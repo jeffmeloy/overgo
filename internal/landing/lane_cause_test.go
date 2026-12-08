@@ -18,12 +18,9 @@ func TestALanesRefusalNamesTheLaneThatFailedFirst(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return "overgo-test-lane-cause-turn", nil }
-	running := func(test string) []string {
-		return []string{"test", "-json", "-count=1", "./internal/p", "-run", "^" + test + "$"}
-	}
 	lanes = []lane{
-		{name: "cuda", packages: []string{"./internal/p"}, tags: "fixturelane", command: running("TestWaits")},
-		{name: "webui", packages: []string{"./internal/p"}, tags: "fixturelane", command: running("TestFails"), hostOnly: true},
+		{name: "cuda", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestWaits"},
+		{name: "webui", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestFails", hostOnly: true},
 	}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)

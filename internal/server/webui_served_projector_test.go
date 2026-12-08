@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelswap"
@@ -20,7 +21,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestModelJourneyServedProjector proves that a model whose store declares a
@@ -34,7 +34,7 @@ import (
 // lane's journey mode with the serving owners, not with every server suite.
 func TestModelJourneyServedProjector(t *testing.T) {
 	t.Parallel()
-	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
+	if os.Getenv(clioptions.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "a served model runs in the model-journey lane")
 	}
 	roots, err := dataroot.Resolve()
@@ -51,6 +51,7 @@ func TestModelJourneyServedProjector(t *testing.T) {
 		t.Fatal("served projector unavailable: no servable model declares a projector with bytes on disk")
 	}
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
+	testutil.SpawnsTheTree(t)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Stdout: os.Stderr, Stderr: os.Stderr,
 	})

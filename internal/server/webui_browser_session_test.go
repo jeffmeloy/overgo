@@ -11,7 +11,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
-	"overgo/internal/webuilane"
 )
 
 // sessionWords: the sentence a sessionGenerator speaks, word i as token 100+i.
@@ -112,5 +111,4 @@ func TestWebUIBrowserSessionContinuation(t *testing.T) {
 	testcheck.NoError(t, browser.Reload(ctx))
 	check(helpers)
 	settle(`document.querySelectorAll('.chat-log .msg.assistant').length === 1 && sessionReplies()[0] === 'The quick brown fox jumps over the dog.' && !sessionStopped() && document.querySelectorAll('.chat-log .msg.user').length === 1`)
-	webuilane.Leg(t, "session continuation leg", "a turn stopped after three words offered Continue, continuing resumed the stopped turn without new input in the same message, and the reopened conversation held the one whole reply")
 }

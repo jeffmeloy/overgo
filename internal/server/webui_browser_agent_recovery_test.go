@@ -6,7 +6,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAgentRecovery drives an agent session through a reload and
@@ -64,5 +63,4 @@ func TestWebUIBrowserAgentRecovery(t *testing.T) {
 	settle(`recoveryCards('tool.stream').length === 1 && recoveryState(recoveryCards('tool.stream')[0]) === 'running' && (recoveryCards('tool.stream')[0].querySelector('.tool-output') || {}).textContent === 'first chunk\n'`)
 	release()
 	settle(`recoveryState(recoveryCards('tool.stream')[0]).startsWith('done') && recoveryCards('tool.stream')[0].textContent.includes('second chunk') && !recoveryCards('tool.stream')[0].querySelector('.tool-output') && recoveryGuard().startsWith('steps 2 / ')`)
-	webuilane.Leg(t, "agent recovery leg", "after a reload the front thread showed the session's turn and tool step again with its step count, and a running tool's output appeared in its card before the step completed")
 }

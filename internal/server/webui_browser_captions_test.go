@@ -129,5 +129,4 @@ func TestWebUIBrowserPicturesAreCaptionedIntoADataset(t *testing.T) {
 	if want := [][2]string{{"A red square.", string(red)}, {"a square of one colour, flat light, plain", string(blue)}}; !slices.Equal(read, want) {
 		t.Fatalf("MOSS's manifest reader reads %d pictures with captions %q, want the red square corrected and the blue one as the model wrote it", len(read), []string{read[0][0], read[len(read)-1][0]})
 	}
-	webuilane.Leg(t, "captions", "two chosen pictures were stored and captioned by the model that reads pictures, one caption was corrected, and the dataset made of them is read by MOSS's manifest reader, each picture's bytes with its caption")
 }

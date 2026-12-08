@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/composition/compositiontest"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserCompositions drives the compositions tab over a published
@@ -41,5 +40,4 @@ func TestWebUIBrowserCompositions(t *testing.T) {
 	check(`(() => { [...compositionCard().querySelectorAll('button')].find(button => button.textContent === 'Activate').click(); return true; })()`)
 	settle(`compositionTags().includes('active') && ['runtime-wired passed', 'production-active passed'].every(tag => compositionTags().includes(tag)) && ![...compositionCard().querySelectorAll('button')].some(button => button.textContent === 'Activate')`)
 	check(`compositionSections().includes('Runtime memory and latency evidence') && [...compositionCard().querySelectorAll('.stat .k')].some(label => label.textContent === 'Session bytes')`)
-	webuilane.Leg(t, "compositions leg", "the card stated compatibility, the recipe graph, bridge training and the promotion history with its completion stages, and activating it made it active with its runtime memory and latency evidence")
 }

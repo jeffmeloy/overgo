@@ -203,5 +203,4 @@ func TestWebUIBrowserPageOpenIsMeasured(t *testing.T) {
 		line := pageOpenLine{At: time.Now().UTC().Format(time.RFC3339), First: first, Second: second}
 		testcheck.NoError(t, appendPageOpen(ctx, repository, record, source, line))
 	}
-	webuilane.Leg(t, "page-open", "first open: %s; second open: %s", first, second)
 }

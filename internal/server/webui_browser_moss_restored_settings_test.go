@@ -12,7 +12,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSRestoredSettingsRunAsChosen holds moss-page/restored (SQA-485). Settings restored with no event
@@ -109,5 +108,4 @@ func TestWebUIBrowserMOSSRestoredSettingsRunAsChosen(t *testing.T) {
 		t.Fatalf("the reloaded builder run asked %+v; want its layout", last)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-restored-settings", "A saved depth preset reapplied shows its control and sends its picture, and a remembered builder run reloaded shows and sends its layout.")
 }

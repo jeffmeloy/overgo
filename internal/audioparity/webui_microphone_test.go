@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/server"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -21,7 +22,7 @@ import (
 // transcription: a model journey the serving owners run through the lane's
 // journey mode. Isolated fixture activations do not promote production models.
 func TestModelJourneyNativeASRMicrophone(t *testing.T) {
-	if os.Getenv(webuilane.ModelJourneyEnvironment) == "" {
+	if os.Getenv(clioptions.ModelJourneyEnvironment) == "" {
 		testskip.NotApplicable(t, "native microphone journey runs in the model-journey lane")
 	}
 	f := newLiveASRFixture(t)
@@ -127,7 +128,6 @@ func TestModelJourneyNativeASRMicrophone(t *testing.T) {
 				}
 			}
 			check(`overgo.errors.length===0`)
-			webuilane.Leg(t, "native ASR microphone leg", "real %s GUI: exact recipe %s, %d source-clip bytes recorded through synthetic microphone, keyboard submit, native transcript %q matches direct native HTTP; isolated model activations, not promotion or held-out quality", name, f.definitions[index].ID, len(f.inputs[index]), want)
 		})
 	}
 }

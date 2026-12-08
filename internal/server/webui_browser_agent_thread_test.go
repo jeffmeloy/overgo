@@ -9,7 +9,6 @@ import (
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAgentThread drives agent mode in the front thread: the
@@ -98,5 +97,4 @@ func TestWebUIBrowserAgentThread(t *testing.T) {
 	// Approved against the previewed operation, it runs.
 	check(`(() => { agentButton('Approve and execute').click(); return true; })()`)
 	settle(`agentCards('store.commit').length === 2 && agentCardState(agentCards('store.commit')[1]).startsWith('done') && agentGuard().startsWith('steps 2 / ') && !agentSurface().querySelector('.card.approval')`)
-	webuilane.Leg(t, "agent thread leg", "the active agent answered in the front thread, an inspection ran as a tool card with the remaining steps, and a mutation was refused unapproved, previewed with its binding, then approved against its operation and ran")
 }

@@ -52,5 +52,4 @@ func TestWebUIBrowserInformationArchitecture(t *testing.T) {
 	check(`(() => { location.hash = 'chat'; return true; })()`)
 	settle(`!!document.querySelector('#conversation-settings h3')`)
 	check(`[...document.querySelectorAll('#settings-dialog h3')].map(title => title.textContent).join(',').includes('Conversation') && [...document.querySelectorAll('#settings-dialog h3')].some(title => title.textContent === 'Connection')`)
-	webuilane.Leg(t, "information architecture leg", "the Library named each way a model or dataset comes in as its own section with each form under its heading; Datasets with no catalog said so plainly and its button opened the Library's dataset import with focus on its file field; Settings titled its Conversation and Connection parts")
 }

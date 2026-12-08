@@ -52,5 +52,4 @@ func TestWebUIBrowserARequestCountsUntilThePageHasItsAnswer(t *testing.T) {
   return true;
 })()`)
 	settle(`window.askedShown === 1`)
-	webuilane.Leg(t, "request-answer", "a wait counts a request until the page has its answer: what an interval's request shows and what a request the page starts shows, each answered 400 ms after its body's end by a clock the wait does not count")
 }

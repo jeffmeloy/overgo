@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSPromptMode holds moss-prompt-mode/page: MOSS's generation page offers the MOSS Ultra workflow's
@@ -81,5 +80,4 @@ func TestWebUIBrowserMOSSPromptMode(t *testing.T) {
 		t.Errorf("the text run asked %+v; want its prompt and no layout", text)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-prompt-mode", "MOSS's generation page offers the MOSS Ultra workflow's one prompt mode, shows the chosen mode's fields alone as the control list declares them, and sends no field the mode hides.")
 }

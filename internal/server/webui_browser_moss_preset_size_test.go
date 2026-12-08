@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/latentimage"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSPresetGivesBackTheSizeSetByHand holds moss-workflow-surface/preset-size (SQA-462): on MOSS's
@@ -107,5 +106,4 @@ func TestWebUIBrowserMOSSPresetGivesBackTheSizeSetByHand(t *testing.T) {
 		t.Errorf("the run sent %d by %d under preset %q; want the 512 by 512 set by hand, no preset", sent.Width, sent.Height, sent.Preset)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-preset-size", "Clearing a MOSS preset gives back the size the form held when it was chosen, however often a preset is chosen and cleared, and the run sends the size set by hand.")
 }

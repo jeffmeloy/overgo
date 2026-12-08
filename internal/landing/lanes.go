@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/envsetting"
@@ -49,11 +50,8 @@ type lane struct {
 	// hostOnly says the lane needs no device, a browser against a server on the
 	// host: it runs beside the lanes that share the device, not after them.
 	hostOnly bool
-	// tests is the lane's own package that holds its tests, and testPrefix
-	// what their names begin with: a path that enters the lane only through
-	// what that package imports reaches just the tests whose files' own
-	// imports take it in, and the lane runs those alone.
-	tests, testPrefix string
+	// testPrefix is what the names of the lane's tests begin with, in packages that hold others.
+	testPrefix string
 	// find finds the lane's packages in the checkout, where packages does not name them, and the lane runs only those
 	// of them whose test closure the change enters, named after its command (reach.packages).
 	find func(repo string) ([]string, error)
@@ -65,11 +63,9 @@ type lane struct {
 
 // reach is what a change reaches a lane by: the first changed path that
 // reached it, with the lane's own package whose closure that path entered,
-// empty when none did, and the lane's tests it runs alone, none when it runs
-// whole.
+// empty when none did.
 type reach struct {
-	by    string
-	tests []string
+	by string
 	// packages are the lane's packages whose test closure the change entered, for a lane that runs those alone (find).
 	packages []string
 }
@@ -89,21 +85,23 @@ func splitLanes(reached []lane) (beside, shared []lane) {
 	return beside, shared
 }
 
+// webuiLanePackages are the packages that hold the page's browser tests.
+var webuiLanePackages = []string{"./internal/server", "./internal/webuilane"}
+
 var lanes = []lane{
 	{
-		// The page's assets, browser tests, lane and page declarations. Its
-		// runner's own files reach it, as a prefix, and what the runner alone
-		// imports does not.
-		name: "webui", packages: []string{"./internal/server", "./internal/webuilane"},
-		prefixes: []string{"internal/server/webui/", "internal/server/webui_", "cmd/webui-lane/", "internal/webuilane/",
+		// The page's assets, browser tests and page declarations. Its tests run by go test as every lane's do
+		// (RunLaneTest), the ones the one rule finds not current, each kept with its reach, under the switch that runs
+		// them (clioptions.WebUILaneEnvironment) and serially, since browsers share the host's transport buffers (SQA-689:
+		// a runner of its own, cmd/webui-lane, ran all 168 by -count=1 at every landing that reached them, keeping none).
+		name: "webui", packages: webuiLanePackages, find: func(string) ([]string, error) { return webuiLanePackages, nil },
+		prefixes: []string{"internal/server/webui/", "internal/server/webui_", "internal/webuilane/",
 			"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
-		command:  []string{"run", "./cmd/webui-lane"},
-		hostOnly: true, gateOnly: true,
-		// The server imports every model runtime, and of its browser tests only
-		// those whose files take one in call it: a media change runs those
-		// alone. The prefix is webuilane.BrowserTestPrefix, which a test holds;
-		// the landing does not import the browser's driver.
-		tests: "internal/server", testPrefix: "TestWebUIBrowser",
+		command:     []string{"test", "-json", "-p=1", "-parallel=1", "-timeout=0"},
+		environment: []string{clioptions.WebUILaneEnvironment + "=1"},
+		hostOnly:    true, gateOnly: true,
+		// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.
+		testPrefix: clioptions.BrowserTestPrefix,
 	},
 	{
 		// The CUDA suites that build their own inputs: the device packages,
@@ -140,12 +138,11 @@ var lanes = []lane{
 		// as its own go test process through the re-test's per-test runner, its -run naming the lane's tests
 		// (LaneTests), so a yield keeps every finished journey and each keeps its pass and reach (SQA-665: one
 		// cmd/webui-lane process ran all five, about 11 minutes, and was killed mid-run 11 times). The journeys switch
-		// themselves on by webuilane.ModelJourneyEnvironment and find the browser themselves.
+		// themselves on by clioptions.ModelJourneyEnvironment and find the browser themselves.
 		name: "model-journey", tags: CycleTags, find: journeyLanePackages,
-		tests:       "internal/server",
 		testPrefix:  "TestModelJourney",
 		command:     []string{"test", "-count=1", "-p=1", "-timeout=0"},
-		environment: []string{cudaTestEnvironment, "OVERGO_MODEL_JOURNEY=1"},
+		environment: []string{cudaTestEnvironment, clioptions.ModelJourneyEnvironment + "=1"},
 		retestOnly:  true,
 	},
 }
@@ -400,18 +397,15 @@ func lanesOf(repo string) ([]lane, error) {
 	return found, nil
 }
 
-// laneEnvironment is the environment a lane's command runs in: the gate's own
-// stable test environment, what the lane adds, the CUDA driver the host runs,
-// and the external data digest, read once a landing (plan.CurrentDataDigest), keying cached passes on driver and data.
-func laneEnvironment(candidate lane, digest string) ([]string, error) {
+// laneEnvironment is the environment a lane's command runs in: the gate's own stable test environment, what the lane
+// adds, the CUDA driver the host runs, and keys, the settings read once a landing that key cached passes on what go
+// test's cache does not see (the external data's digest, the tree's commands' identity).
+func laneEnvironment(candidate lane, keys ...string) ([]string, error) {
 	base, err := stableTestEnvironment(nil)
 	if err != nil {
 		return nil, err
 	}
-	return append(append(base, candidate.environment...),
-		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
-		dataroot.DataDigestEnvironment+"="+digest,
-	), nil
+	return append(append(append(base, candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity()), keys...), nil
 }
 
 // CycleLane is one lane the re-test runs, a set of packages run test by test: its name, the go command it runs a test
@@ -521,11 +515,6 @@ func (l *landing) testInTurn(ctx context.Context) error {
 	}
 	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
 	return errors.Join(l.test(ctx), release())
-}
-
-// arguments run the lane, its build tags after the command's verb.
-func (candidate lane) arguments() []string {
-	return slices.Insert(slices.Clone(candidate.command), 1, "-tags", candidate.tags)
 }
 
 // laneTurn names the turn a landing holds while its lanes that use the card run, and a measurement run while its
@@ -706,14 +695,12 @@ func (l *landing) takeCard(ctx context.Context, share bool) error {
 type resolvedLane struct {
 	lane     lane
 	pulled   string
-	tests    []string
 	packages []string
 	pkgTests map[string][]string
 }
 
 // resolveLanes discovers the gate lanes reached by the change's paths and
-// narrows tagged package-discovered lanes (cuda, models-host, models) to the
-// tagged-only tests that reach the changed declarations.
+// narrows each to the tests the one rule finds not current (CurrentTestsAt), package by package.
 // The answer is resolved once a landing and kept for every stage that asks, the card's turn before the lanes and the
 // scorecard among them (SQA-674: each landing had resolved its lanes three times, 141 to 172 s, two thirds outside the
 // recorded stage walls); one judge of what is current serves every lane it selects in, and one census every discovery.
@@ -772,71 +759,55 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 			skipped = append(skipped, candidate.name)
 			continue
 		}
-		if candidate.find != nil && candidate.tags != "" {
-			rule, ruleErr := current()
-			if ruleErr != nil {
-				return nil, nil, ruleErr
+		rule, ruleErr := current()
+		if ruleErr != nil {
+			return nil, nil, ruleErr
+		}
+		pkgTests, narrowErr := l.reachedTests(candidate, got.packages, rule)
+		if narrowErr != nil {
+			return nil, nil, narrowErr
+		}
+		if len(pkgTests) == 0 {
+			skipped = append(skipped, candidate.name)
+			continue
+		}
+		// Card-using GPU/model suites run pre-commit for directly edited
+		// packages (and any package currently red in lanes_verdict.json);
+		// all other reached GPU/model packages run post-commit in lanesOnClose
+		// so nothing is excluded from reach while commits stay fast
+		// (slow-tests-after-commit/do).
+		if !candidate.hostOnly {
+			runNow := map[string][]string{}
+			var putOff []string
+			for pkg, tests := range pkgTests {
+				if edited[pkg] || redPkgs[pkg] {
+					runNow[pkg] = tests
+				} else {
+					putOff = append(putOff, pkg)
+				}
 			}
-			pkgTests, narrowErr := l.reachedTests(candidate, got.packages, rule)
-			if narrowErr != nil {
-				return nil, nil, narrowErr
+			if len(putOff) > 0 {
+				l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, len(putOff), len(pkgTests)))
 			}
-			if len(pkgTests) == 0 {
+			if len(runNow) == 0 {
 				skipped = append(skipped, candidate.name)
 				continue
 			}
-			// Card-using GPU/model suites run pre-commit for directly edited
-			// packages (and any package currently red in lanes_verdict.json);
-			// all other reached GPU/model packages run post-commit in lanesOnClose
-			// so nothing is excluded from reach while commits stay fast
-			// (slow-tests-after-commit/do).
-			if !candidate.hostOnly {
-				runNow := map[string][]string{}
-				var putOff []string
-				for pkg, tests := range pkgTests {
-					if edited[pkg] || redPkgs[pkg] {
-						runNow[pkg] = tests
-					} else {
-						putOff = append(putOff, pkg)
-					}
-				}
-				if len(putOff) > 0 {
-					l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, len(putOff), len(pkgTests)))
-				}
-				if len(runNow) == 0 {
-					skipped = append(skipped, candidate.name)
-					continue
-				}
-				pkgTests = runNow
-			}
-			testCount := 0
-			for _, tests := range pkgTests {
-				testCount += len(tests)
-			}
-			pulled := fmt.Sprintf("%s, %d of its %d packages", got.by, len(pkgTests), len(candidate.packages))
-			if testCount > 0 {
-				pulled += fmt.Sprintf(" (%d tagged tests)", testCount)
-			}
-			resolved = append(resolved, resolvedLane{
-				lane:     candidate,
-				pulled:   pulled,
-				packages: slices.Sorted(maps.Keys(pkgTests)),
-				pkgTests: pkgTests,
-			})
-			continue
+			pkgTests = runNow
 		}
-		pulled := got.by
-		if len(got.tests) > 0 {
-			pulled += fmt.Sprintf(", %d of its tests", len(got.tests))
+		testCount := 0
+		for _, tests := range pkgTests {
+			testCount += len(tests)
 		}
-		if candidate.find != nil {
-			pulled += fmt.Sprintf(", %d of its %d packages", len(got.packages), len(candidate.packages))
+		pulled := fmt.Sprintf("%s, %d of its %d packages", got.by, len(pkgTests), len(candidate.packages))
+		if testCount > 0 {
+			pulled += fmt.Sprintf(" (%d tagged tests)", testCount)
 		}
 		resolved = append(resolved, resolvedLane{
 			lane:     candidate,
 			pulled:   pulled,
-			tests:    got.tests,
-			packages: got.packages,
+			packages: slices.Sorted(maps.Keys(pkgTests)),
+			pkgTests: pkgTests,
 		})
 	}
 	return resolved, skipped, nil
@@ -993,6 +964,11 @@ func (l *landing) lanes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	commands, err := l.commandsIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	keys := []string{dataroot.DataDigestEnvironment + "=" + digest, envsetting.CommandsIdentity + "=" + commands}
 	var reached []lane
 	byName := map[string]resolvedLane{}
 	for _, item := range resolved {
@@ -1027,56 +1003,34 @@ func (l *landing) lanes(ctx context.Context) error {
 		}
 		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (laneRun, error) {
 			item := byName[candidate.name]
-			if len(item.pkgTests) > 0 {
-				ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
-				fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
-				var ran laneRun
-				for _, pkg := range ordered {
-					if !candidate.hostOnly && l.cardShared {
-						// Drain any handled refusal from an earlier passing package so it cannot trigger a bogus rerun here.
-						_, _ = laneRefused()
-					}
-					runPkg := func() (laneRun, error) {
-						environment, err := laneEnvironment(candidate, digest)
-						if err != nil {
-							return laneRun{}, err
-						}
-						return l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, item.pkgTests[pkg])
-					}
-					var pkgRun laneRun
-					var pkgErr error
-					if candidate.hostOnly {
-						pkgRun, pkgErr = runPkg()
-					} else {
-						pkgRun, pkgErr = l.againAlone(ctx, candidate.name+" "+pkg, runPkg)
-					}
-					ran.passed = append(ran.passed, pkgRun.passed...)
-					if pkgErr != nil {
-						return ran, pkgErr
-					}
+			ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
+			fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
+			var ran laneRun
+			for _, pkg := range ordered {
+				if !candidate.hostOnly && l.cardShared {
+					// Drain any handled refusal from an earlier passing package so it cannot trigger a bogus rerun here.
+					_, _ = laneRefused()
 				}
-				return ran, nil
+				runPkg := func() (laneRun, error) {
+					environment, err := laneEnvironment(candidate, keys...)
+					if err != nil {
+						return laneRun{}, err
+					}
+					return l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, item.pkgTests[pkg])
+				}
+				var pkgRun laneRun
+				var pkgErr error
+				if candidate.hostOnly {
+					pkgRun, pkgErr = runPkg()
+				} else {
+					pkgRun, pkgErr = l.againAlone(ctx, candidate.name+" "+pkg, runPkg)
+				}
+				ran.passed = append(ran.passed, pkgRun.passed...)
+				if pkgErr != nil {
+					return ran, pkgErr
+				}
 			}
-			run := func() (laneRun, error) {
-				arguments := append(candidate.arguments(), item.packages...)
-				if len(item.tests) > 0 {
-					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")
-				}
-				environment, err := laneEnvironment(candidate, digest)
-				if err != nil {
-					return laneRun{}, err
-				}
-				// A lane run whole says each line as it comes, so one that hangs says where (no-endless-loops).
-				output, err := l.runMirrored(ctx, &prefixedLines{log: l.Log, prefix: "land: " + candidate.name + ": "}, l.stageRoot(), environment, "go", arguments...)
-				if err != nil {
-					err = testFailure(output, err)
-				}
-				return laneRun{passed: passedTests(output)}, err
-			}
-			if candidate.hostOnly {
-				return run()
-			}
-			return l.againAlone(ctx, candidate.name, run)
+			return ran, nil
 		})
 		if err != nil {
 			return err
@@ -1210,16 +1164,6 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		directories[tags] = map[string]string{}
 		for file, importPath := range selection.Packages {
 			directories[tags][importPath] = path.Dir(file)
-		}
-	}
-	calls := map[string]map[string][]string{}
-	for _, candidate := range candidates {
-		if candidate.tests != "" {
-			called, err := calledTests(repo, candidate, selections[candidate.tags], directories[candidate.tags])
-			if err != nil {
-				return nil, err
-			}
-			calls[candidate.name] = called
 		}
 	}
 	// serving are, of a lane run package by package that names its tests by prefix, its packages that hold none of
@@ -1360,58 +1304,37 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 				}
 			}
 		}
-		called, narrowed := calls[candidate.name], reach{}
-		if candidate.find != nil {
-			// A lane that runs only the packages a change enters names them: every package taking in the directory a path
-			// entered, a package a path entered alone (a test file's own, a reader of data beneath no package), and all of
-			// them for a path that reaches the lane whole.
-			entered := map[string]bool{}
-			for _, name := range paths {
-				by, entering, own := enters(name)
-				if by == "" {
-					continue
-				}
-				for _, pkg := range own {
-					entered["./"+pkg] = true
-				}
-				for _, directory := range entering {
-					for _, owner := range owners[directory] {
-						entered["./"+owner] = true
-					}
-				}
-				if len(entering)+len(own) == 0 {
-					for _, pattern := range candidate.packages {
-						entered[pattern] = true
-					}
-				}
-				narrowed.by = cmp.Or(narrowed.by, by)
+		narrowed := reach{}
+		// A lane that runs only the packages a change enters names them: every package taking in the directory a path
+		// entered, a package a path entered alone (a test file's own, a reader of data beneath no package), and all of
+		// them for a path that reaches the lane whole.
+		entered := map[string]bool{}
+		for _, name := range paths {
+			by, entering, own := enters(name)
+			if by == "" {
+				continue
 			}
-			if built := serving[candidate.name]; slices.ContainsFunc(slices.Collect(maps.Keys(entered)), func(pkg string) bool { return built[pkg] }) {
+			for _, pkg := range own {
+				entered["./"+pkg] = true
+			}
+			for _, directory := range entering {
+				for _, owner := range owners[directory] {
+					entered["./"+owner] = true
+				}
+			}
+			if len(entering)+len(own) == 0 {
 				for _, pattern := range candidate.packages {
 					entered[pattern] = true
 				}
 			}
-			narrowed.packages = slices.Sorted(maps.Keys(entered))
-			return narrowed
+			narrowed.by = cmp.Or(narrowed.by, by)
 		}
-		for _, name := range paths {
-			// A path that enters the lane's own packages alone runs the lane whole, as one that enters none does.
-			by, entering, _ := enters(name)
-			if by != "" && len(entering) == 0 {
-				return reach{by: by}
-			}
-			for _, entered := range entering {
-				switch owner := closure[entered]; {
-				case called == nil || owner != candidate.tests || entered == owner:
-					return reach{by: by}
-				case len(called[entered]) > 0:
-					narrowed.by = cmp.Or(narrowed.by, by)
-					narrowed.tests = append(narrowed.tests, called[entered]...)
-				}
+		if built := serving[candidate.name]; slices.ContainsFunc(slices.Collect(maps.Keys(entered)), func(pkg string) bool { return built[pkg] }) {
+			for _, pattern := range candidate.packages {
+				entered[pattern] = true
 			}
 		}
-		slices.Sort(narrowed.tests)
-		narrowed.tests = slices.Compact(narrowed.tests)
+		narrowed.packages = slices.Sorted(maps.Keys(entered))
 		return narrowed
 	}, nil
 }
@@ -1430,38 +1353,6 @@ func documentReaders(repo string) (map[string][]string, error) {
 		return nil, err
 	}
 	return repoanalysis.DocumentReaders(census), nil
-}
-
-// calledTests lists, for each directory a test file of the lane's tests
-// package takes in through its own imports, the lane's tests that file holds.
-func calledTests(repo string, candidate lane, selection gosource.BuildSelection, directories map[string]string) (map[string][]string, error) {
-	called := map[string][]string{}
-	for _, file := range slices.Sorted(maps.Keys(selection.Files)) {
-		if path.Dir(file) != candidate.tests || !strings.HasSuffix(file, "_test.go") || !selection.Files[file] {
-			continue
-		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join(repo, filepath.FromSlash(file)), nil, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
-		var tests []string
-		for _, declaration := range parsed.Decls {
-			if function, ok := declaration.(*ast.FuncDecl); ok && function.Recv == nil && strings.HasPrefix(function.Name.Name, candidate.testPrefix) {
-				tests = append(tests, function.Name.Name)
-			}
-		}
-		taken := map[string]bool{}
-		for _, spec := range parsed.Imports {
-			imported, _ := strconv.Unquote(spec.Path.Value)
-			for _, dependency := range append([]string{imported}, selection.Dependencies[imported]...) {
-				if directory, held := directories[dependency]; held && len(tests) > 0 && !taken[directory] {
-					taken[directory] = true
-					called[directory] = append(called[directory], tests...)
-				}
-			}
-		}
-	}
-	return called, nil
 }
 
 // owns reports whether one of the lane's package patterns, ./directory or

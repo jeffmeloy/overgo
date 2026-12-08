@@ -232,7 +232,9 @@ func (browser *Browser) Close() error {
 	}
 	var stopErr, waitErr error
 	if browser.supervised != nil {
-		if !browser.supervised.Exited() {
+		select {
+		case <-browser.supervised.Done():
+		default:
 			stopErr = browser.supervised.Terminate()
 		}
 		_, waitErr = browser.supervised.Wait(context.WithoutCancel(browser.wait))

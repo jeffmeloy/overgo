@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAudioWhileModelsLoad holds a file chosen while a task's
@@ -68,5 +67,4 @@ func TestWebUIBrowserAudioWhileModelsLoad(t *testing.T) {
   const input = document.querySelector('[aria-label="Transcription options"] input');
   return !!input && input.value.startsWith('file:') && !document.querySelector('.composer .send-button').disabled && document.querySelectorAll('.attachment-row').length === 1;
 })()`)
-	webuilane.Leg(t, "audio while models load leg", "a recording chosen while the transcription models were loading waited for them and was stored into the task's audio input, never judged by the chat model's rule")
 }

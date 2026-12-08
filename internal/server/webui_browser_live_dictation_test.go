@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserDictationShowsWordsAsSpoken holds live dictation in the message box (page-voice/live). With a
@@ -118,5 +117,4 @@ func TestWebUIBrowserDictationShowsWordsAsSpoken(t *testing.T) {
 	press()
 	settle(`draft().value === 'the whole recording' && ` + stopped)
 	check(`wholePosts === 3 && livePosts.length === 1 && micStopped === 4 && window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "live-dictation", "with a model that transcribes a stream each chunk's words stood in the draft while the microphone was taken, the chunks resumed one from another and ended with a flush, and the whole recording was sent only when a chunk was refused or the model had no stream")
 }

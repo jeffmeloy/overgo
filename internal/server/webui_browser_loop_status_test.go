@@ -60,5 +60,4 @@ func TestWebUIBrowserLoopStatus(t *testing.T) {
 	testcheck.NoError(t, browser.Evaluate(ctx, `location.href = `+"`"+plain.URL+"/#runtime`", nil))
 	settle(`location.origin === ` + "`" + plain.URL + "`" + ` && !!document.querySelector('#panels table.grid')`)
 	check(`!document.querySelector('#panels .loop-status') || document.querySelector('#panels .loop-status').hidden`)
-	webuilane.Leg(t, "loop status leg", "the Runtime tab stated that the loop runs, the row it works and its last landing; Stop recorded a user stop from the workbench and the tab showed the loop stopped with its reason and how to resume; a server with no loop showed none")
 }

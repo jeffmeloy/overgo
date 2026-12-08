@@ -65,5 +65,4 @@ func TestWebUIBrowserDemoDatasets(t *testing.T) {
 	check(`(() => { [...document.querySelectorAll('#panel-datasets table button')].find((button) => button.textContent === 'demo-identity').click(); return true; })()`)
 	settle(`[...document.querySelectorAll('#panel-datasets .dataset-conversation .dataset-turn')].some((turn) => /Pebble/.test(turn.textContent))`)
 	audited("demo-datasets-added")
-	webuilane.Leg(t, "demo datasets leg", "the Datasets tab of an empty store offered the two demo sets, one press registered the identity set, which then listed, was offered no more and previewed as its conversation")
 }

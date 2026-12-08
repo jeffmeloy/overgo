@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSSharpenedPair holds moss-sharpened-pair/page: each MOSS Ultra section saves its picture as drawn
@@ -66,5 +65,4 @@ func TestWebUIBrowserMOSSSharpenedPair(t *testing.T) {
   return a.selectedOptions[0].textContent.startsWith('drawn');
 })()`)
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-sharpened-pair", "A sharpened MOSS run on the generation page shows its picture as drawn and as sharpened and compares them, A drawn and B sharpened, as the MOSS Ultra workflow's comparers do.")
 }

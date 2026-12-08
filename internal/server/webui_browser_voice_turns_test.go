@@ -119,5 +119,4 @@ func TestWebUIBrowserVoiceTurnsSendAndReadAloud(t *testing.T) {
 	pressOn(t, ctx, browser, `micButton()`)
 	settle(`draft().value === 'never mind' && !micButton().disabled`)
 	check(`sent().length === 2 && speechPosts.length === 2`)
-	webuilane.Leg(t, "voice-turns-press", "with voice turns on, two spoken messages were each sent as the speaker stopped and each reply read aloud once; with it off, what was said stayed a draft")
 }

@@ -49,19 +49,35 @@
       ]
     },
     {
+      "id": "register",
+      "title": "The webui lane runs its browser tests by go test as every lane does, one by one where the one rule finds them not current, each pass and reach kept; the leg calls, the whole-lane branch and the static per-test narrowing go",
+      "steps": [
+        {
+          "id": "wrapper-goes",
+          "title": "cmd/webui-lane and the leg records go, the webui lane running natively from the trunk",
+          "verify": "test ! -e cmd/webui-lane",
+          "files": [
+            "cmd/webui-lane",
+            "internal/webuilane",
+            "internal/clioptions",
+            "cmd/plan",
+            "internal/server",
+            "internal/audioparity",
+            "internal/processcontrol",
+            "internal/modelswap",
+            "internal/landing",
+            "internal/repoanalysis",
+            "README.md",
+            "skill.md"
+          ],
+          "rationale": "The gate runs the trunk's code, so its webui lane ran go run ./cmd/webui-lane against a candidate that had deleted it, and register/sqa-689 was refused. Once the lane runs natively from the trunk, cmd/webui-lane and the leg records go: the browser driver becomes test support, its lane switches in clioptions, the design document derived again by its test's -update."
+        }
+      ]
+    },
+    {
       "id": "native-go-test",
       "title": "Custom test machinery narrows to what go test cannot do, card turn-taking and real-data invalidation for GPU tests: go test's cache, per-package runs, coverage and the compiler take the rest, each replacement measured first",
       "steps": [
-        {
-          "id": "cache-compared",
-          "title": "Measure over the recorded landings what go test's own cache would rerun (no -count=1: keyed by the test binary, its flags, the variables it read and the files it opened inside the module) against what executed reach reruns, in tests and minutes per landing, and record it beside the lines of code that keep passes",
-          "verify": "go test ./internal/landing -count=1 -run '^TestGoCacheAndExecutedReachAreCompared$'",
-          "files": [
-            "internal/landing",
-            "docs/verification"
-          ],
-          "rationale": "Every go test the gate, the lanes and validate start passes -count=1, turning go test's cache off, then keeps passes itself: test_passes.json, test_reach.json, executed reach (1,160 + 274 lines), the data digest. Go's cache keys on the binary, the variables read and files opened inside the module only (cmd/go test.go: outside the module is not rechecked), per package; executed reach is per test. Measure both on the same landings."
-        },
         {
           "id": "hermetic-host-tests",
           "title": "An untagged test cannot read the live data root: dataroot refuses, in a test binary (testing.Testing) built without a real-data tag, any root outside the test's own temporary directories, so every test that reads real data carries its tag and real_data_readers.json goes",
@@ -75,30 +91,7 @@
             "internal/mediacapability",
             "cmd/validate"
           ],
-          "rationale": "Go's test cache does not recheck files outside the module, so a host test reading OVERGO_DATA_ROOT keeps a pass through a data change. Untagged tests read it today: internal/evaluation's retained-acceptance tests, the 36 tests real_data_readers.json lists, and cmd/loop's landing tests, which put the gate's temporary folder under the data root. A host test takes its roots from t.TempDir; refusing the live root in the test binary makes the read impossible."
-        },
-        {
-          "id": "in-process-commands",
-          "title": "A test runs the repository's commands in its own process, through their run functions with roots and arguments it hands them, not by go run or go build of the tree, so go test's cache sees the code it ran",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoUntaggedTestBuildsTheTree$'",
-          "files": [
-            "cmd",
-            "internal"
-          ],
-          "rationale": "16 test files start go test, go run or go build of the tree; what a child process reads is in no test log, so go test's cache cannot see the code it ran and must be turned off for them. cmd/validate's tests already run the command in process (runArgsIn); the rest follow, or carry a lane's tag where a separate process is the thing tested."
-        },
-        {
-          "id": "lanes-run-packages",
-          "title": "A lane runs each package once under go test -json, each test's reach written between tests by runtime/coverage (ClearCounters, WriteCounters) and the card turn taken per test inside the binary, in place of one go test process per test",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALaneRunsAPackageOnceAndKeepsEachTestsReach$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "internal/testevidence",
-            "internal/processcontrol",
-            "internal/testcheck"
-          ],
-          "rationale": "CycleLane.Run gives -run ^Test$ per test, so a lane of 57 tests starts 57 go test processes, each building and loading its model again, for one coverage profile per test; runtime/coverage writes per-test counters in one process. loop -status, 2026-12-08: lanes took 4h32m of the gate's 9.14 hours over 32 landings (models 4h28m, webui 2h29m)."
+          "rationale": "Go's test cache does not recheck files outside the module. The gate already keeps it honest dynamically: tests that resolve the live data root record themselves (real_data_readers.json, 36 tests in 4 packages), are skipped at its cached test stage and re-tested after the commit. This row trades that record and its machinery for a build tag and a resolver that refuses the live root in an untagged test, so such a read cannot be written; cmd/loop's landing tests take roots from t.TempDir."
         },
         {
           "id": "reads-key-real-data",
@@ -122,10 +115,7 @@
             "cmd/validate",
             "internal/plan"
           ],
-          "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs.",
-          "depends_on": [
-            "native-go-test/lanes-run-packages"
-          ]
+          "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs."
         },
         {
           "id": "lazy-package-state",
@@ -171,30 +161,6 @@
             "internal/webuilane"
           ],
           "rationale": "The tree holds 1,687 t.TempDir, 255 t.Setenv and 807 httptest uses; these two restore state by hand. The MkdirTemp calls under a data root stay (they stage on the data volume by rule), as does internal/overgodb's per-crash-state RemoveAll, which frees space inside one test's loop."
-        }
-      ]
-    },
-    {
-      "id": "go-cache-untagged",
-      "title": "The untagged suite runs through go test's own cache, where the measurement and the owner's answer say so",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The untagged suite runs through go test's cache where the measurement and the owner's answer say so, and the kept passes, reach records and code that keep them for it go; executed reach stays only for what go's cache cannot see",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheUntaggedSuiteRunsThroughGoTestsCache$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "internal/testevidence",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "Executed reach was owner-approved; replacing any of it is the owner's call (decision go-cache-or-executed-reach), taken on cache-compared's numbers.",
-          "depends_on": [
-            "native-go-test/cache-compared",
-            "native-go-test/hermetic-host-tests",
-            "native-go-test/in-process-commands"
-          ]
         }
       ]
     },
@@ -605,20 +571,6 @@
     }
   ],
   "decisions": [
-    {
-      "id": "go-cache-or-executed-reach",
-      "question": "Where native-go-test/cache-compared measures that go test's own cache reruns no more minutes per landing than executed reach, should the untagged suite run through go's cache and the gate's own pass keeping for it be deleted?",
-      "options": [
-        "Yes: go's cache for the untagged suite, executed reach kept for the GPU lanes",
-        "No: keep executed reach everywhere",
-        "Yes, and for the GPU lanes too"
-      ],
-      "recommendation": "Yes: go's cache for the untagged suite, executed reach kept for the GPU lanes",
-      "blocks": [
-        "go-cache-untagged"
-      ],
-      "asked": "2026-12-08"
-    },
     {
       "id": "landings-leave-the-card",
       "question": "Should a landing commit after its cheap stages and leave every card lane to the post-commit runner, which files each red test as a row, so no landing waits on or freezes a GPU run?",

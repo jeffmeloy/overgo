@@ -161,13 +161,11 @@ func TestWebUIBrowserStreamLifecycle(t *testing.T) {
 	// Requests a remount started finish first, so what follows is the hidden page alone.
 	settle(`overgo.api.inFlight() === 0`)
 	var hiddenFrom, hidden map[string]float64
-	if err := browser.Evaluate(ctx, `(async () => {
+	testcheck.NoError(t, browser.Evaluate(ctx, `(async () => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
   document.dispatchEvent(new Event('visibilitychange'));
   return await fetch('/__lifecycle').then((answer) => answer.json());
-})()`, &hiddenFrom); err != nil {
-		t.Fatal(err)
-	}
+})()`, &hiddenFrom))
 	testcheck.NoError(t, browser.Evaluate(ctx, `new Promise((resolve) => setTimeout(resolve, 11000)).then(() => fetch('/__lifecycle')).then((answer) => answer.json())`, &hidden))
 	if hidden["health"] != hiddenFrom["health"] || hidden["catalog"] != hiddenFrom["catalog"] {
 		t.Errorf("a hidden page probed the server: before %v, after %v", hiddenFrom, hidden)
@@ -195,5 +193,4 @@ func TestWebUIBrowserStreamLifecycle(t *testing.T) {
 		t.Errorf("a page shown again did not probe health: hidden %v, shown %v", hidden, resumed)
 	}
 	assertBrowserPredicate(t, ctx, browser, `overgo.errors.length === 0`)
-	webuilane.Leg(t, "one event stream leg", "the inbox and library tabs remounted %d times, each remount settled before its tabs were visited, over the runtime stream alone (no tab stream, no download poll), every replaced stream aborted, a cleanly ended stream reconnected, a finished operation reached the page, a compositions change read the open compositions tab again once and another inventory's change left it alone, a hidden page stopped probing, and a page shown again resumes probing", remounts)
 }

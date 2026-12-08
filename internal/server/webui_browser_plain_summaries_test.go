@@ -68,5 +68,4 @@ func TestWebUIBrowserPlainSummaries(t *testing.T) {
 			t.Fatalf("%s: %v %v", viewport.Name, findings, err)
 		}
 	}
-	webuilane.Leg(t, "plain summaries leg", "Recipe opened with a sentence saying what it serves and how, plain labels and its identifiers in a closed fold; the Library's note spoke in sentences with each model's identity after what it does; runs read as how long each took and what it used and made, the commit last")
 }

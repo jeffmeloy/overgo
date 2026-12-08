@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserSpeculativeDecoding drives speculative decoding from
@@ -47,5 +46,4 @@ func TestWebUIBrowserSpeculativeDecoding(t *testing.T) {
 	testcheck.NoError(t, browser.Evaluate(ctx, `location.href = `+"`"+plain.URL+"`", nil))
 	settle(`location.origin === ` + "`" + plain.URL + "`" + ` && !!document.querySelector('#conversation-settings input[aria-label="temperature"]')`)
 	check(`!` + toggle)
-	webuilane.Leg(t, "speculative decoding leg", "a served model declaring a draft head offered the toggle with its draft span, a turn with it on asked to speculate at temperature 0 and its inspector showed the drafts accepted, and a model without a draft head offered no toggle")
 }

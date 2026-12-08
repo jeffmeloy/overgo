@@ -13,7 +13,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserGeneratedMedia drives the front page's generation modes
@@ -110,5 +109,4 @@ func TestWebUIBrowserGeneratedMedia(t *testing.T) {
 	settle(`[...document.querySelectorAll('.msg')].some(message => /embedding · [0-9]+ dimensions · norm /.test(message.textContent))`)
 	check(`(() => { mediaMode('rerank'); mediaSend('query\nfirst document\nsecond document'); return true; })()`)
 	settle(`[...document.querySelectorAll('.msg table')].some(table => table.textContent.includes('first document') && table.textContent.includes('second document'))`)
-	webuilane.Leg(t, "generated media leg", "a speech run landed as a stored media card with its live events, an image output filled an image slot as input, a GIF clip landed as a drawn picture, and embeddings and rerank turns answered in the thread")
 }

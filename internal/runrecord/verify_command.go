@@ -297,7 +297,7 @@ func parseVerifySegment(words []verifyWord) (VerifySegment, error) {
 	case len(words) == 0:
 		return VerifySegment{}, errors.New("verifier segment sets an environment and runs nothing")
 	default:
-		// A wrapper such as cmd/webui-lane forwards -run to its own go test,
+		// A wrapper that forwards -run to its own go test
 		// so its selector is the segment's acceptance target.
 		for i, field := range segment.Fields {
 			value, attached := strings.CutPrefix(field, "-run=")

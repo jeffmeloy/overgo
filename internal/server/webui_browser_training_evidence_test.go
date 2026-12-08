@@ -114,5 +114,4 @@ func TestWebUIBrowserTrainingEvidence(t *testing.T) {
 	check(`(() => { [...runsPanel().querySelectorAll('button')].find(button => button.textContent === 'Set comparison baseline').click(); runButtons()[0].click(); return true; })()`)
 	settle(`rowsOf('measurement').some(row => row[0] === 'loss' && row[1] === '0.6' && row[2] === '0.4')`)
 	check(`rowsOf('measurement').some(row => row[0] === 'policy_margin' && row[1] === '0.3' && row[2] === '0.9')`)
-	webuilane.Leg(t, "training evidence leg", "two stored DPO runs drew their measured loss and margins, the pair inspector stepped through the recorded scores, and a pinned baseline compared with the other run's last step")
 }

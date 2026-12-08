@@ -12,7 +12,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // workbenchSection is a MOSS Ultra section's settings as the workflow's own request records them, as the workbench's
@@ -210,5 +209,4 @@ func TestTheWorkbenchOffersTheUltraPresets(t *testing.T) {
 		t.Errorf("the image to image run asked %+v; want the section's settings and the picture it started from", run)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-workbench", "MOSS's generation page as the MOSS Ultra workflow's workbench: the six section presets show their recorded settings, the three prompt modes, a region drawn on the layout's canvas, the depth control's preview, and an image to image run's picture compared with the picture it started from.")
 }

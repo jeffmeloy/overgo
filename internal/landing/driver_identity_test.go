@@ -20,7 +20,7 @@ func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 	t.Parallel()
 	identity := driver.IdentityEnvironment + "=" + driver.LibraryIdentity()
 	for _, candidate := range lanes {
-		env := testcheck.Must(laneEnvironment(candidate, "sha256:fixture"))(t)
+		env := testcheck.Must(laneEnvironment(candidate, "OVERGO_DATA_DIGEST=sha256:fixture"))(t)
 		if !slices.Contains(env, identity) {
 			t.Errorf("the %s lane runs without %s", candidate.name, identity)
 		}

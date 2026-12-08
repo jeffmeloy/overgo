@@ -3,8 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserRequestsViewKeepsItsRowsWhilePolling holds the Requests view of the API tab to
@@ -82,5 +80,4 @@ func TestWebUIBrowserRequestsViewKeepsItsRowsWhilePolling(t *testing.T) {
   if (overgo.errors.length !== 0) throw new Error('the filter threw after a bad payload: ' + JSON.stringify(overgo.errors));
   return true;
 })()`)
-	webuilane.Leg(t, "requests view leg", "two reads of the ring left the table in place with no placeholder over it; the route filter kept its hidden cards through a switch to the requests view and back and no card showed over the view; a payload that was no list showed the failure card and the filter still drew")
 }

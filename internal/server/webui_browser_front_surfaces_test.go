@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserFrontSurfaces drives the front page's shell over a stored
@@ -103,5 +102,4 @@ func TestWebUIBrowserFrontSurfaces(t *testing.T) {
 	settle(`!document.getElementById('inspector').hidden && document.getElementById('inspector').textContent.includes('Status') && !!frontButton('Logits', document.getElementById('inspector'))`)
 	check(`(() => { frontButton('Logits', document.getElementById('inspector')).click(); return true; })()`)
 	settle(`(document.querySelector('#inspector [aria-label="Prompt to analyze"]')?.value || '').includes('Front answer')`)
-	webuilane.Leg(t, "front surfaces leg", "the welcome starters focused the composer and opened the picker, the dots named the server and device, dropped Markdown and PDF files reached the model, an image past the dimension limit was refused, and the turn's inspector embedded a view seeded with the turn")
 }

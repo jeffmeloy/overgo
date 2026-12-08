@@ -60,5 +60,4 @@ func TestWebUIBrowserMOSSCompareIsAudited(t *testing.T) {
 			t.Errorf("%s: the compare state's layout: %s", viewport.Name, finding)
 		}
 	}
-	webuilane.Leg(t, "moss-compare-audit", "A finished image to image run's A/B compare on MOSS's Generate page passes the layout audit at the desktop and phone sizes, its divide a full-size control, and a stat with no value reads not recorded.")
 }

@@ -10,7 +10,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestTheGenerationPagePreviewsWhatARunReads holds the generation workspace's preview (moss-ultra-compare/depth-preview):
@@ -97,7 +96,6 @@ func TestWebUIBrowserDepthPreview(t *testing.T) {
 		t.Fatalf("the page asked the preview %q; want its request with the control's picture", previewed)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "depth-preview", "MOSS's generation page offers a depth preview beside its depth control and shows the picture the workspace stored of the page's request.")
 
 	// A map shows only the picture chosen now (moss-pictures/stale-preview, SQA-493): another picture chosen clears the
 	// map shown, and a map asked for one picture whose answer comes after another is chosen is never shown; the change
@@ -133,5 +131,4 @@ func TestWebUIBrowserDepthPreview(t *testing.T) {
 		t.Fatalf("the page asked the preview %q; want the first picture's and the second's, and no estimate begun by a change alone", previewed)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "depth-preview-current", "A depth map shows only the picture chosen now: another picture chosen clears it, and an answer for a picture no longer chosen is never shown.")
 }

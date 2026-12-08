@@ -3,8 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAReplyIsReadAloud holds reading a reply aloud (page-voice/read-aloud). On a page whose store holds a
@@ -56,5 +54,4 @@ func TestWebUIBrowserAReplyIsReadAloud(t *testing.T) {
   if (!spoken.startsWith('Gradient descent steps downhill.') || !spoken.endsWith('That is all.') || spoken.includes('rate * gradient') || !spoken.includes('a block of code')) throw new Error('the words read were ' + JSON.stringify(spoken));
   return window.overgo.errors.length === 0;
 })()`)
-	webuilane.Leg(t, "read-aloud", "a reply's speaker button runs the speech model on the reply's words, its block of code named and not read, and stands unpressed once the reading ends")
 }

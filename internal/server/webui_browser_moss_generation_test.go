@@ -14,7 +14,6 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSGeneration checks source controls and exact prompt transport in Chromium.
@@ -176,5 +175,4 @@ func TestWebUIBrowserMOSSGeneration(t *testing.T) {
   return filled && mossField('denoise').value==='' && mossField('width').value==='1024' && mossField('height').value==='1024';
 })()`)
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-generation", "Empty catalog, local source import, registered candidate, activation, refreshed composer modes, model choice, native defaults, optional controls, layout mode with example and coordinate errors, exact Unicode prompt transport, PNG preview/download, invalid size, resource refusal, cancellation without output and retry pass, and a section's schedule and sharpening set part by part. Execution and activation use hermetic fixtures; native quality is checked separately.")
 }

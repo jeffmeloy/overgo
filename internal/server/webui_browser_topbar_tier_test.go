@@ -78,5 +78,4 @@ func TestWebUIBrowserPhoneTopBarHoldsALongSupportTier(t *testing.T) {
   if (tier.scrollWidth <= tier.clientWidth || getComputedStyle(tier).textOverflow !== 'ellipsis') throw new Error('the tag shows ' + tier.clientWidth + ' of ' + tier.scrollWidth + 'px with text-overflow ' + getComputedStyle(tier).textOverflow + '; want it cut with an ellipsis');
   return true;
 })()`)
-	webuilane.Leg(t, "phone top bar leg", "with a support tag of a tier and two rungs and the memory bar shown, the model picker kept a finger's width at a phone's width, nothing stood off the screen and the tag was cut with an ellipsis")
 }

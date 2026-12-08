@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/libraryintake"
 	"overgo/internal/modelswap"
@@ -21,6 +22,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -65,7 +67,7 @@ func hubFixtureServer(t *testing.T, file string) *httptest.Server {
 // validates its text path and keeps the projector as its projection.
 func TestModelJourneyLibraryValidation(t *testing.T) {
 	t.Parallel()
-	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
+	if os.Getenv(clioptions.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "library validation runs in the model-journey lane")
 	}
 	root := testcheck.RepoRoot(t)
@@ -75,11 +77,12 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		t.Fatalf("library validation unavailable: the small text model is absent: %v", err)
 	}
 	ctx := t.Context()
-	projectedName, projectedLocation, projectorPath := smallestDeclaredProjector(t, ctx, roots.Store)
+	_, projectedLocation, projectorPath := smallestDeclaredProjector(t, ctx, roots.Store)
 	if projectedLocation == "" {
 		t.Fatal("library validation unavailable: no model with a declared projector has bytes on disk")
 	}
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
+	testutil.SpawnsTheTree(t)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "./cmd/server"}, Dir: root, Stdout: os.Stderr, Stderr: os.Stderr,
 	})
@@ -186,7 +189,6 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 	rowAnswers(laneHubRepository, "done", "the download")
 	rowAnswers(laneHubRepository, "registered", "the downloaded model's registration")
 	validated(laneHubRepository, "the downloaded model's validation")
-	webuilane.Leg(t, "download leg", "one add downloaded, registered and validated the hub model through the cold proxy's workbench")
 
 	// 2. A local model added with its projector keeps the projector as its projection candidate, and
 	// its text path validates as an operation the workbench behind the shell runs.
@@ -199,7 +201,6 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 	rowAnswers(projectedLocation, "with projector", "the local model's registration with its projector")
 	validated(projectedLocation, "the projector pair's validation")
 	assertBrowserPredicate(t, ctx, browser, rowNote(projectedLocation, "projector"))
-	webuilane.Leg(t, "projector leg", "%s validated its text path with projector %s registered", projectedName, filepath.Base(projectorPath))
 
 	// 4. The validated download serves from the picker: the first child launches from the Library's page.
 	name := filepath.Base(small)
@@ -212,5 +213,4 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
   return true;
 })()`)
 	settle("the chosen model serves", `document.querySelector("#model-pill").textContent === `+strconv.Quote(name)+` && !!document.querySelector("#panel-chat.active .composer textarea") && !window.overgo.modelSwitching()`)
-	webuilane.Leg(t, "library validation leg", "downloaded, registered with a projector, validation admitted and %s served from the cold proxy", name)
 }

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -78,15 +77,13 @@ func TestWebUIBrowserHardenedStates(t *testing.T) {
 		// The tab is read while it mounts where its reads are held open, so the wait is for the open tab and the
 		// visit's own condition, not for a built one.
 		settle(webuilane.TabOpen(tab) + ` && (` + wait + `)`)
-		if err := browser.Evaluate(ctx, `(() => {
+		testcheck.NoError(t, browser.Evaluate(ctx, `(() => {
   const panel = document.querySelector("#panel-`+tab+`");
   const text = panel.innerText.trim();
   return { text, blank: !text && !panel.querySelector("input, select, textarea, button, canvas, svg, img, video, audio"),
     banners: panel.querySelectorAll(".err-banner").length,
     recoveries: [...panel.querySelectorAll(".err-banner")].filter((banner) => banner.querySelector("button")).length };
-})()`, &state); err != nil {
-			t.Fatal(err)
-		}
+})()`, &state))
 		return state
 	}
 	// remount releases every tab under a new key, so the next visit mounts it afresh under the mode.
@@ -151,6 +148,4 @@ func TestWebUIBrowserHardenedStates(t *testing.T) {
 	for _, finding := range findings {
 		t.Error(finding)
 	}
-	encoded, _ := json.Marshal(tabs)
-	webuilane.Leg(t, "hardened states leg", "%d tabs %s through empty, loading, failure (%d showed a failed read, and its reload recovered) and oversized states at desktop and phone with %d findings", len(tabs), encoded, failed, len(findings))
 }

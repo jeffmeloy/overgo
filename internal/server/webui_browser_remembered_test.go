@@ -12,7 +12,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserRememberedSettings drives an image capability's controls
@@ -87,5 +86,4 @@ func TestWebUIBrowserRememberedSettings(t *testing.T) {
 	settle(`!!rememberButton('Use these settings')`)
 	check(`(() => { rememberButton('Use these settings').click(); return true; })()`)
 	settle(`rememberField('class').value === '3' && rememberField('seed').value === '11'`)
-	webuilane.Leg(t, "remembered settings leg", "the entries a run used returned after a reload, a named preset filled them again, and a past output's record started a new run from the settings that made it")
 }

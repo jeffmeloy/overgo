@@ -62,7 +62,6 @@ func TestWebUIBrowserModelOnboarding(t *testing.T) {
 	settle := browserSettle(t, ctx, browser)
 	testcheck.NoError(t, webuilane.SettleViewport(ctx, browser, webuilane.ScreenViewports[0]))
 	settle(`!!document.querySelector('#panel-library.active input[aria-label="Search the Hugging Face hub"]') && overgo.api.inFlight() === 0`)
-	effort, requests := measureEffort(t, ctx, browser, settle, onboardingTask)
+	measureEffort(t, ctx, browser, settle, onboardingTask)
 	assertBrowserPredicate(t, ctx, browser, `overgo.errors.length === 0`)
-	webuilane.Leg(t, "one action onboarding leg", "a hub model reached validation for %+v with %d requests", effort, requests)
 }

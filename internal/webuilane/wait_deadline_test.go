@@ -40,5 +40,4 @@ func TestWebUIBrowserWaitDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || !strings.Contains(err.Error(), brief.String()) || !strings.Contains(err.Error(), shown) {
 		t.Fatalf("a predicate that cannot hold ended with %v, the leg's context ended: %t; want the limit's deadline, naming the %s set and what the page showed", err, ctx.Err() != nil, brief)
 	}
-	Leg(t, "wait deadline leg", "a browser opened by a leg carried no limit no one set, the page's answer ended its wait, and under a limit set of %s a predicate that cannot hold on a live page ended at it with what the page showed", brief)
 }

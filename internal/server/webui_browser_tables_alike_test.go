@@ -85,5 +85,4 @@ func TestWebUIBrowserTablesAlike(t *testing.T) {
 			t.Fatalf("%s: %v %v", viewport.Name, findings, err)
 		}
 	}
-	webuilane.Leg(t, "tables leg", "a failed run's tag kept its own size in the caution tone and a succeeded one read ok; the recipe link read in monospace; measured spans read in the unit that fits; every disclosure opened on the drawn chevron; the Library headed its status column")
 }

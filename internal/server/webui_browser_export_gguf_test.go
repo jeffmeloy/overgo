@@ -54,5 +54,4 @@ func TestWebUIBrowserExportGGUF(t *testing.T) {
 			t.Fatalf("the export did not write %s: %v", name, err)
 		}
 	}
-	webuilane.Leg(t, "export gguf leg", "the Export tab offered the catalogued GGUF model with the types written without an importance matrix, and a run wrote the quantized GGUF with its Modelfile under the output and completed with its run")
 }

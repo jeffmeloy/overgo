@@ -113,5 +113,4 @@ func TestWebUIBrowserAReplyIsKeptAsAnExample(t *testing.T) {
   return keepRequests.length === 2 && first.name === 'capitals' && first.reply === 'Paris.' && /^resp_/.test(first.response) && !('messages' in first) &&
     second.name === 'capitals' && second.response === first.response && !('reply' in second) && overgo.errors.length === 0;
 })()`)
-	webuilane.Leg(t, "kept-example", "a reply's Add to dataset kept the reply corrected as a new dataset of one example and then as it stands in the same dataset, the page naming the response and sending no messages")
 }

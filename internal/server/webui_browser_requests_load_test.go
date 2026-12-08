@@ -3,8 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserRequestsTabReadsOnceAtATime holds the Requests view to one read of the log at a time, however often
@@ -57,5 +55,4 @@ func TestWebUIBrowserRequestsTabReadsOnceAtATime(t *testing.T) {
 	check(`(() => { window.holdReads = false; for (const release of window.heldReads.splice(0)) release(); return true; })()`)
 	settle(`window.logReads >= 2 && [...document.querySelectorAll('#panel-api tr')].filter((row) => row.querySelector('td') && row.textContent.includes('/v1/models')).length >= 3`)
 	check(`window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "requests-load", "three requests heard as changes while one read of the log was out started no second read, and the read that followed showed all three")
 }

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSShowsOnlyTheControlsTheSectionRuns holds moss-page/groups (the owner's review of 2026-11-24,
@@ -69,5 +68,4 @@ func TestWebUIBrowserMOSSShowsOnlyTheControlsTheSectionRuns(t *testing.T) {
   if (!shown(layout) || shown(prompt) || layout.closest('.advanced-controls') || layout.nextElementSibling!==prompt) throw new Error('the builder\'s layout is not where the prompt was');
   return window.overgo.errors.length===0;
 })()`)
-	webuilane.Leg(t, "moss-section-controls", "MOSS's Advanced options are grouped; each section shows only the controls it runs, a depth section's control where the picture was; and the builder's layout stands where the prompt was.")
 }

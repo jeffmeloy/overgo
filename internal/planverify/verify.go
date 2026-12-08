@@ -71,7 +71,7 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 		return "", fmt.Errorf("%w: the check hands a shell a command string, which hides what it runs from the parse and its evidence from the check; run each command as its own", ErrFailed)
 	}
 	structuredGoTest := len(parsed.GoTests()) != 0
-	// A check that runs no go test of its own (a browser check through cmd/webui-lane, a shell pipeline) starts no test
+	// A check that runs no go test of its own (a wrapper command, a shell pipeline) starts no test
 	// binary go test's JSON would say began, so its caller's clock starts with the check (overrun-every-check): on
 	// 2026-11-24 moss-page/pictures' undo run hung 32 minutes in a browser check and nothing said so.
 	if !structuredGoTest && began != nil {
@@ -170,8 +170,8 @@ func (progress *progressLines) show(line []byte) {
 	}
 }
 
-// reportedFailedTests returns the summary line a test-running command such as
-// cmd/webui-lane prints after testevidence.FailedTests, or empty when none was
+// reportedFailedTests returns the summary line a test-running command
+// prints after testevidence.FailedTests, or empty when none was
 // printed (for example a discovery or build failure before any test ran).
 func reportedFailedTests(output string) string {
 	for line := range strings.Lines(output) {

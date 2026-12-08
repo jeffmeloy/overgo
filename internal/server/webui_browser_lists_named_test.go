@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserListsShowNamesAndThumbnails holds moss-page/names (the owner's review of 2026-11-24, point 7). After
@@ -66,5 +65,4 @@ func TestWebUIBrowserListsShowNamesAndThumbnails(t *testing.T) {
   if (getComputedStyle(document.querySelector('#panel-artifacts .artifact-gallery')).display!=='grid') throw new Error('the gallery is no grid');
   return window.overgo.errors.length===0;
 })()`)
-	webuilane.Leg(t, "lists-named", "After a MOSS run, Runs leads each run with its model's name and Artifacts is a grid of cards led by what each item is, a picture a thumbnail that opens it.")
 }

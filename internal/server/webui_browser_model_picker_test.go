@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserModelPicker drives the model picker over a catalog the
@@ -103,5 +102,4 @@ func TestWebUIBrowserModelPicker(t *testing.T) {
 	// Unconfirmed, it says so and offers the retry.
 	settle(`document.querySelector('dialog[open]').textContent.includes('The server did not confirm the requested model') && !![...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Retry loading model')`)
 	settle(`[...document.querySelectorAll('.operation-chip')].some(chip => chip.textContent.startsWith('model switch other.gguf') && chip.textContent.includes('failed'))`)
-	webuilane.Leg(t, "model picker leg", "the header and rows stated measured evidence and capability tags, the served row said so, a stale row gave its reason without Serve, an unverified text model was offered with its state and an image model was not, the remembered model was named, and a switch showed its progress and chip before reporting it unconfirmed with a retry")
 }

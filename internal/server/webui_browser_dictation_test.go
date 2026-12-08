@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserDictationFillsTheDraft holds dictation in the message box (page-voice/dictate, the owner's ask of
@@ -96,5 +95,4 @@ func TestWebUIBrowserDictationFillsTheDraft(t *testing.T) {
 	listening()
 	press()
 	settle(`dictationPosts.length === 3 && /Nothing was heard/.test(said()) && draft().value === 'Tell me about the weather today.' && micStopped === 3 && window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "dictation", "a press of the microphone button listens and the next puts the words into the draft at the cursor, nothing sent or attached; an answer with no words says so")
 }

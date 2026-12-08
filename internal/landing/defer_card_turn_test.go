@@ -18,10 +18,10 @@ func TestACheckoutThatPutsTheCardOffTakesNoCardTurn(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own, and sets the setting.
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return "", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	t.Setenv(DeferCardEnvironment, "1")
-	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
+	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	var said strings.Builder
 	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,

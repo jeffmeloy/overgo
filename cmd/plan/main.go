@@ -26,7 +26,6 @@ import (
 	"overgo/internal/processlock"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
-	"overgo/internal/webuilane"
 )
 
 // CLI repository operations resolve from the current worktree directory.
@@ -812,7 +811,7 @@ func verifyRefusal(command string) error {
 		// and landed under another step).
 		return errors.New("plan: the check false fails whatever the work does; name the test the change will add (go test ./<package> -run '^<Test>$'), which the commit's form stage finds once it is written")
 	case browserVerifyOutsideLane(command):
-		return errors.New("plan: a browser test is evidence only where it runs (outside it the test skips): name a page acceptance through cmd/webui-lane with -run and -leg, and run a model journey with " + webuilane.ModelJourneyEnvironment + "=1 as its lane does")
+		return errors.New("plan: a browser test is evidence only where it runs (outside it the test skips): run a page acceptance with " + clioptions.WebUILaneEnvironment + "=1 and a model journey with " + clioptions.ModelJourneyEnvironment + "=1, as their lanes do")
 	case strings.Contains(command, processlock.StateDirectory):
 		return fmt.Errorf("plan: a check reads %s by hand, which the gate's candidate checkout does not hold; ask the tool that keeps the records: go run ./cmd/validate -passed-since <commit> <package>.<Test>...", processlock.StateDirectory)
 	}
@@ -846,12 +845,12 @@ func checksRefused(items []plan.Item) error {
 	return nil
 }
 
-// browserVerifyOutsideLane: a verify naming a browser test without what makes it run, where outside it the test skips:
-// a page acceptance without the lane runner, cmd/webui-lane, and a model journey without its switch, which the
-// model-journey lane sets as it runs each journey by go test (webuilane.ModelJourneyEnvironment).
+// browserVerifyOutsideLane: a verify naming a browser test without the switch that makes it run, where outside it the
+// test skips: a page acceptance without clioptions.WebUILaneEnvironment and a model journey without
+// clioptions.ModelJourneyEnvironment, which their lanes set as they run each by go test.
 func browserVerifyOutsideLane(command string) bool {
-	return strings.Contains(command, webuilane.BrowserTestPrefix) && !strings.Contains(command, "cmd/webui-lane") ||
-		strings.Contains(command, webuilane.ModelJourneyPrefix) && !strings.Contains(command, webuilane.ModelJourneyEnvironment+"=1")
+	return strings.Contains(command, clioptions.BrowserTestPrefix) && !strings.Contains(command, clioptions.WebUILaneEnvironment+"=1") ||
+		strings.Contains(command, clioptions.ModelJourneyPrefix) && !strings.Contains(command, clioptions.ModelJourneyEnvironment+"=1")
 }
 
 // runVerify executes the step's verify command; its exit code is the verdict.

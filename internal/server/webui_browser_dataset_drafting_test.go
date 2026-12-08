@@ -91,5 +91,4 @@ func TestWebUIBrowserDatasetDrafting(t *testing.T) {
 			}
 		}
 	}
-	webuilane.Leg(t, "dataset drafting leg", "the Datasets tab drafted a conversation dataset from pasted text and from a chosen document with the served model, listed each with no reload, and refused a taken name in place")
 }

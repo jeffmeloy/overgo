@@ -54,5 +54,4 @@ func TestWebUIBrowserNamesFirst(t *testing.T) {
 			t.Fatalf("%s: %v %v", viewport.Name, findings, err)
 		}
 	}
-	webuilane.Leg(t, "names leg", "a file name no other model shares read alone, shared ones read with the folders that tell them apart, a shard with its folder, alike in the Library and the picker")
 }

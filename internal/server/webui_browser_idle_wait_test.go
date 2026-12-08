@@ -13,7 +13,6 @@ import (
 	"overgo/internal/latentimage"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAWaitThatCannotComeTrueFailsWhenIdle holds idle-wait/do (the owner's review of 2026-11-24, cause 3):
@@ -83,5 +82,4 @@ func TestWebUIBrowserAWaitThatCannotComeTrueFailsWhenIdle(t *testing.T) {
 })()`)
 	settle(`(() => { window.idleFrames=(window.idleFrames||0)+1; if (window.idleFrames===120) fetch('/test/release'); return !!document.querySelector('#panel-generation .workbench-output'); })()`)
 	check(`window.overgo.errors.length===0 || (() => { throw new Error('the page recorded errors: '+JSON.stringify(window.overgo.errors).slice(0,600)); })()`)
-	webuilane.Leg(t, "idle-wait", "A browser wait that cannot come true fails once the page is idle, saying what it shows, and a wait on a run the server is drawing is not called idle.")
 }

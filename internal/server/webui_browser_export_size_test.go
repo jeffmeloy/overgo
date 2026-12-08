@@ -102,5 +102,4 @@ func TestWebUIBrowserExportSizePreview(t *testing.T) {
 	settle(shown("model-builder") + ` !== ''`)
 	check(`(() => { window.sizeMerged = ` + shown("model-builder") + `; return true; })()`)
 	written("model-builder", "sizeMerged", filepath.Join(preview.root, "blended", "hermetic.merged.gguf"))
-	webuilane.Leg(t, "export size leg", "the Export tab showed the bytes an export would write, another size for another type and the first again for the first, and Model Builder the bytes of a merge; each run then wrote a file of exactly the bytes shown")
 }

@@ -8,7 +8,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserPresetChoiceSubmitsOnlyWhatThePersonSet holds the generation form to sending what the person set (preset-form/do,
@@ -60,5 +59,4 @@ func TestWebUIBrowserPresetChoiceSubmitsOnlyWhatThePersonSet(t *testing.T) {
 	check(`(() => { presetSet('steps', '50'); presetSet('guidance', '0'); return presetCommand(); })()`)
 	settle(`presetInput().includes('"steps"')`)
 	check(`presetInput().includes(` + "`-input '{\"text\":\"a fox\",\"preset\":\"draft\",\"steps\":50,\"guidance\":0}'`" + `)`)
-	webuilane.Leg(t, "preset leg", "a fresh form composed the prompt and the chosen preset alone, and the steps and guidance the person typed beside them")
 }

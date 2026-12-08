@@ -88,5 +88,4 @@ func TestWebUIBrowserMonitor(t *testing.T) {
   const labels = [...document.querySelectorAll('#panels .monitor .stat .k')].map((label) => label.textContent).join();
   return labels === 'Decode,Prefill,Card memory' && window.overgo.errors.length === 0;
 })()`)
-	webuilane.Leg(t, "monitor leg", "the Runtime tab drew the card's load, memory, temperature, power and link, the experts on the card and in RAM and the share of routed reads found on the card; a change on the card drew on a later read, with the hit share and the prefill speed taken between two reads; the Requests view showed the reused tokens and the prefill and decode speed; a card with no readings and a model with no file-backed experts drew the card's memory alone")
 }

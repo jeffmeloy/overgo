@@ -34,7 +34,9 @@ func TestExternalProcessLifecycle(t *testing.T) {
 	if time.Since(start) > 10*time.Second {
 		t.Fatal("stop did not terminate the child promptly")
 	}
-	if !supervised.Exited() {
+	select {
+	case <-supervised.Done():
+	default:
 		t.Fatal("stop returned before the tree reached a terminal state")
 	}
 }

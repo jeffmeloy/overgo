@@ -82,5 +82,4 @@ func TestWebUIBrowserAPictureIsDescribedIntoAPrompt(t *testing.T) {
 	// No picture, nothing to describe.
 	check(`(() => { slotInput().value = ''; slotInput().dispatchEvent(new Event('change', { bubbles: true })); return true; })()`)
 	settle(`describeButton().hidden`)
-	webuilane.Leg(t, "describe", "a chosen picture's Describe ran the model that reads pictures on it and wrote its answer into the prompt, after the words the prompt held; with no picture it does not stand")
 }

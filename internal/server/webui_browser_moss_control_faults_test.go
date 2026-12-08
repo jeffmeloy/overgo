@@ -10,7 +10,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSControlsReadAsTheyAreSet holds moss-page/faults (the owner's review of 2026-11-24, point 5):
@@ -68,5 +67,4 @@ func TestWebUIBrowserMOSSControlsReadAsTheyAreSet(t *testing.T) {
   if (bench.offered()) throw new Error('Preview depth map is offered under a section that runs no depth control');
   return window.overgo.errors.length===0;
 })()`)
-	webuilane.Leg(t, "moss-control-faults", "MOSS's aspect is a one-line choice, its scheduler named so, no choice reads unset, one control at most is named preset, and Preview depth map shows only with a depth picture under a section that runs it.")
 }

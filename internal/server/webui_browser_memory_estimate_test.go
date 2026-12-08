@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMemoryEstimate drives the measured memory before launch:
@@ -57,5 +56,4 @@ func TestWebUIBrowserMemoryEstimate(t *testing.T) {
 	// The training tab says its runs execute on the host.
 	check(`(() => { location.hash = 'training-jobs'; return true; })()`)
 	settle(`(() => { const note = document.querySelector('#panel-training-jobs.active .workflow-placement'); return !!note && !note.hidden && note.textContent === 'Runs on the host processor: it needs no device memory.'; })()`)
-	webuilane.Leg(t, "memory estimate leg", "a picker row stated its model's measured peak against the device it ran on with after-load bytes and residency and its peak by prompt length in the details, an unmeasured row stated none, and the training tab said its runs execute on the host")
 }

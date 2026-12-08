@@ -47,8 +47,10 @@ import (
 	"overgo/internal/authoritylock"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/envsetting"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
@@ -126,6 +128,8 @@ type landing struct {
 	// reaches are what each lane test the stages passed executed (laneTestRuns), recorded once the change lands.
 	reaches map[string]plan.ExecutedReach
 	reachMu sync.Mutex
+	// commands is the build identity of the tree's commands at the stage root, read once a landing (commandsIdentity).
+	commands func() (string, error)
 	// sliceMeasured is the key of the scorecard slice the landing measured (sliceKey), kept once the change lands.
 	sliceMeasured string
 	// changedTerms are the trailers that state each row's check and count this change alters.
@@ -1015,7 +1019,11 @@ func (l *landing) test(ctx context.Context) error {
 	if err := os.Remove(noted); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	output, err := l.goTestsWith(ctx, "test", []string{dataroot.ReadersEnvironment + "=" + noted}, runs...)
+	commands, err := l.commandsIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	output, err := l.goTestsWith(ctx, "test", []string{dataroot.ReadersEnvironment + "=" + noted, envsetting.CommandsIdentity + "=" + commands}, runs...)
 	if err != nil {
 		return err
 	}
@@ -1134,6 +1142,26 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 	}
 	l.details[stage] = ranPackages(outputs.String())
 	return outputs.String(), nil
+}
+
+// commandsIdentity is the build identity of the tree's commands at the stage root (gosource.BuildIdentity over
+// ./cmd/...), read once a landing: the setting a test that builds or runs one in a child process reads
+// (testutil.SpawnsTheTree), so go test's cache keys its pass on their code, which it does not otherwise see
+// (native-go-test/in-process-commands).
+func (l *landing) commandsIdentity(ctx context.Context) (string, error) {
+	if l.commands == nil {
+		root := l.stageRoot()
+		l.commands = sync.OnceValues(func() (string, error) {
+			// A tree that holds no commands has none for a test to build.
+			if _, err := os.Stat(filepath.Join(root, "cmd")); errors.Is(err, fs.ErrNotExist) {
+				return "", nil
+			} else if err != nil {
+				return "", err
+			}
+			return gosource.BuildIdentity(ctx, root, "./cmd/...")
+		})
+	}
+	return l.commands()
 }
 
 // stableTestEnvironment builds an environment for gate go test runs whose PATH

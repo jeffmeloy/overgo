@@ -318,37 +318,6 @@ func TestTheModelJourneyLaneAdmitsTheCard(t *testing.T) {
 	}
 }
 
-// TestARunnersImportsRunOnlyItsOwnTests holds the browser lane's reach to its tests: its runner's own files reach it,
-// through a prefix of its directory, and what the runner alone imports does not, since that cannot change a browser
-// result and the runner's tests hold the commands it builds. A fixture module pins the
-// reading: a lane whose runner imports a package is reached by the runner's own file and not by that package.
-func TestARunnersImportsRunOnlyItsOwnTests(t *testing.T) {
-	t.Parallel()
-	const runner = "cmd/webui-lane"
-	index := slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == "webui" })
-	if index < 0 {
-		t.Fatal("no webui lane")
-	}
-	if candidate := lanes[index]; slices.Contains(candidate.packages, "./"+runner) || !slices.Contains(candidate.prefixes, runner+"/") {
-		t.Errorf("the webui lane reaches through %v and prefixes %v, want its runner %s by its own files alone", candidate.packages, candidate.prefixes, runner)
-	}
-	repo := t.TempDir()
-	writeModule(t, repo, map[string]string{
-		"go.mod":             "module fixture\n\ngo 1.26\n",
-		"tests/tests.go":     "package tests\n",
-		"runner/main.go":     "package main\n\nimport \"fixture/options\"\n\nfunc main() { _ = options.Name }\n",
-		"options/options.go": "package options\n\nvar Name = \"lane\"\n",
-	})
-	candidate := lane{packages: []string{"./tests"}, prefixes: []string{"runner/"}}
-	reaches := testcheck.Must(discover(repo, nil, candidate))(t)
-	if got := reaches(candidate, []string{"runner/main.go"}).by; got != "runner/main.go" {
-		t.Errorf("a change to the runner's own file reached the lane for %q, want it", got)
-	}
-	if got := reaches(candidate, []string{"options/options.go"}).by; got != "" {
-		t.Errorf("a change to what the runner alone imports reached the lane for %q, want none", got)
-	}
-}
-
 // TestTheJourneyLaneRunsTestByTest holds the model-journey lane to the cycle's per-test runner (SQA-665: one
 // cmd/webui-lane process ran its five journeys, about 11 minutes, with no record of any, and was killed mid-run 11
 // times): over a fixture tree, the lane runs each journey package alone, cmd/server among them for the reach of the

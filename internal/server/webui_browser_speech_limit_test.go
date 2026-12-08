@@ -10,7 +10,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserSpeechSendsNoFrameLimit holds the page's Speech mode to
@@ -75,5 +74,4 @@ func TestWebUIBrowserSpeechSendsNoFrameLimit(t *testing.T) {
   if (input.voice !== 'marius' || input.text !== 'Read this whole text aloud.') throw new Error('the send posted ' + JSON.stringify(input) + ', want the remembered voice and the typed text');
   return true;
 })()`)
-	webuilane.Leg(t, "speech limit leg", "with a frame limit remembered for the model, Speech mode offered none and a send posted none, with the remembered voice")
 }

@@ -82,7 +82,6 @@ func TestWebUIBrowserTabsHaveAHeadingOutline(t *testing.T) {
 	if faults != 0 {
 		t.Errorf("%d faults in the outlines of %d tabs", faults, tabs)
 	}
-	webuilane.Leg(t, "outline", "%d tabs each have one title, the tab's name, and headings a level under it with none skipped; the audit named a planted fault of each of its three kinds", tabs)
 }
 
 // TestWebUIBrowserSectionsStandOnSurfaces holds every section of every tab of the fixture page to a surface of its
@@ -111,5 +110,4 @@ func TestWebUIBrowserSectionsStandOnSurfaces(t *testing.T) {
 	if faults != 0 {
 		t.Errorf("%d sections of %d tabs stand on the page's own background", faults, tabs)
 	}
-	webuilane.Leg(t, "surfaces", "every section of %d tabs stands on a surface of its own, an action beside a heading on the heading's line; the audit named a planted bare section", tabs)
 }

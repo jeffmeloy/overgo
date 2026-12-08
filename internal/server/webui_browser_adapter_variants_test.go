@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/peft"
+	"overgo/internal/testcheck"
 	"overgo/internal/trainingworkflow"
 	"overgo/internal/webuilane"
 )
@@ -61,9 +62,7 @@ func TestWebUIBrowserAdapterVariants(t *testing.T) {
   return true;
 })()`)
 	for _, scheme := range webuilane.ColourSchemes {
-		if err := browser.SetColorScheme(ctx, scheme); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, browser.SetColorScheme(ctx, scheme))
 		for _, viewport := range webuilane.ScreenViewports {
 			findings, err := webuilane.CaptureState(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"), viewport, "adapter-variants-"+scheme)
 			if err != nil || len(findings) != 0 {
@@ -89,13 +88,9 @@ func TestWebUIBrowserAdapterVariants(t *testing.T) {
 })()`, fixture.conversations.String(), adapterSteps, fixture.conversations.String()))
 	settle(`!!verdict() || failed()`)
 	check(`(() => { if (!verdict()) throw new Error('the run ended without its verdict: ' + trainingPanel().querySelector('[aria-label="run status"]').textContent); return true; })()`)
-	adapter, err := peft.Load(filepath.Join(fixture.roots.Checkpoints, "variant", trainingworkflow.LoRAAdapterDirectory))
-	if err != nil {
-		t.Fatal(err)
-	}
+	adapter := testcheck.Must(peft.Load(filepath.Join(fixture.roots.Checkpoints, "variant", trainingworkflow.LoRAAdapterDirectory)))(t)
 	// Rank 2 at the workbench's alpha a rank, scaled by no lora plus rate.
 	if want := float64(2 * trainingworkflow.LoRAAlphaPerRank); !adapter.Config.RSLoRA || adapter.Config.Alpha != want {
 		t.Fatalf("the adapter the run wrote has rslora %t and alpha %v, want rslora and alpha %v: the page sent rslora and no rate", adapter.Config.RSLoRA, adapter.Config.Alpha, want)
 	}
-	webuilane.Leg(t, "adapter variants leg", "the Train tab offered rslora and a lora plus rate for a LoRA adapter and for no whole-model run, and a run with rslora chosen wrote an adapter scaled as rslora scales one")
 }

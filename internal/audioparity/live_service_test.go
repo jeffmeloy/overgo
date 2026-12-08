@@ -77,6 +77,7 @@ func buildLiveASRServer(t *testing.T) (string, string, string) {
 	t.Helper()
 	directory, commit := snapshotAudioSource(t)
 	binary := filepath.Join(t.TempDir(), "server.exe")
+	testutil.SpawnsTheTree(t)
 	baselineCommand(t, directory, "go", "build", "-buildvcs=true", "-trimpath", "-o", binary, "./cmd/server")
 	return binary, directory, commit
 }

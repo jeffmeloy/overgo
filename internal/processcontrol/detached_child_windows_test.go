@@ -79,7 +79,7 @@ func TestWindowsWaitIncludesDetachedDescendant(t *testing.T) {
 			}
 			supervised := testcheck.Must(Start(t.Context(), Command{Path: executable, Args: []string{"-test.run=^TestDetachedJobChildHelper$"}, Env: environment}))(t)
 			defer func() {
-				if !supervised.Exited() {
+				if !isDone(supervised.Done()) {
 					_ = supervised.Terminate()
 				}
 				_, _ = supervised.Wait(context.WithoutCancel(t.Context()))
@@ -109,9 +109,19 @@ func TestWindowsWaitIncludesDetachedDescendant(t *testing.T) {
 			if err != nil || state != syscall.WAIT_OBJECT_0 {
 				t.Fatalf("receipt preceded child exit: %d, %v", state, err)
 			}
-			if !supervised.Exited() {
+			if !isDone(supervised.Done()) {
 				t.Fatal("terminal wait did not publish exit")
 			}
 		})
+	}
+}
+
+// isDone says, without blocking, whether done is closed.
+func isDone(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
 	}
 }

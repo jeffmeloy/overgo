@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserFineTuneLossCurve holds the Train tab to drawing a
@@ -47,5 +45,4 @@ func TestWebUIBrowserFineTuneLossCurve(t *testing.T) {
   if (!curve || !curve.querySelector('svg') || !curve.textContent.startsWith('loss · 4 steps')) throw new Error('the finished fine-tune shows the curves ' + JSON.stringify(drawn) + ', want its loss over 4 steps; the run status reads ' + trainingPanel().querySelector('[aria-label="run status"]').textContent);
   return true;
 })()`)
-	webuilane.Leg(t, "fine-tune loss leg", "a conversation fine-tune of four updates showed its loss on the Train tab as one curve over its four steps")
 }

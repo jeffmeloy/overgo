@@ -59,5 +59,4 @@ func TestWebUIBrowserModelMerge(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "merged", "hermetic.merged.gguf")); err != nil {
 		t.Fatalf("the merge did not write its GGUF: %v", err)
 	}
-	webuilane.Leg(t, "model merge leg", "Model Builder offered the catalogued base with the other model as its fine-tuned choice, listed the adapter fold with its refusal and no way to run it, and a run wrote the merged GGUF under the output and completed with its run")
 }

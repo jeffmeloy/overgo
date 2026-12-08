@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 func TestWebUIBrowserSpeechPlayback(t *testing.T) {
@@ -95,5 +94,4 @@ func TestWebUIBrowserSpeechPlayback(t *testing.T) {
 			}
 		})
 	}
-	webuilane.Leg(t, "speech playback lifecycle", "real AudioContext first playback precedes publication, two buffers bound scheduling, sample bits survive transport, completion drains, Stop/disposal release, late output is refused, stopping final playback preserves published output, cached output uses the stored audio player")
 }

@@ -3,6 +3,7 @@ package webuilane
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,6 +14,10 @@ import (
 
 	"overgo/internal/testcheck"
 )
+
+// update has the design test write the document it derives, as golden files are rewritten:
+// go test ./internal/webuilane -run '^TestDesignDocumentMatchesStylesheet$' -args -update.
+var update = flag.Bool("update", false, "write the design document the stylesheet derives")
 
 // readableContrast is the level-AA ratio body text must reach on its
 // background, the threshold the layout audit measures pages against.
@@ -29,17 +34,21 @@ func derivedDesign(t *testing.T) (DesignDocument, []byte) {
 
 // TestDesignDocumentMatchesStylesheet holds the published design document to
 // the stylesheet it is derived from: style.css is the only token source, so
-// a token changed there without `go run ./cmd/webui-lane -design` leaves the
-// document stale and this test names the drift.
+// a token changed there without the document derived again (-update) leaves it
+// stale and this test names the drift.
 func TestDesignDocumentMatchesStylesheet(t *testing.T) {
 	t.Parallel()
 	document, derived := derivedDesign(t)
-	published, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(DesignDocumentPath)))
+	path := filepath.Join("..", "..", filepath.FromSlash(DesignDocumentPath))
+	if *update {
+		testcheck.NoError(t, os.WriteFile(path, derived, 0o644))
+	}
+	published, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("%s: %v (derive it with go run ./cmd/webui-lane -design)", DesignDocumentPath, err)
+		t.Fatalf("%s: %v (derive it with -args -update)", DesignDocumentPath, err)
 	}
 	if !bytes.Equal(published, derived) {
-		t.Fatalf("%s differs from %s; derive it again with go run ./cmd/webui-lane -design", DesignDocumentPath, StylesheetPath)
+		t.Fatalf("%s differs from %s; derive it again: go test ./internal/webuilane -run '^TestDesignDocumentMatchesStylesheet$' -args -update", DesignDocumentPath, StylesheetPath)
 	}
 	if len(document.Schemes) != 2 || len(document.Spacing) == 0 || len(document.Type) == 0 || len(document.Radius) == 0 {
 		t.Fatalf("design document = %+v", document)

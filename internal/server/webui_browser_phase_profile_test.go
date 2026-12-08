@@ -55,5 +55,4 @@ func TestWebUIBrowserPhaseProfile(t *testing.T) {
 	check(`(() => { location.hash = '#runtime'; return true; })()`)
 	settle(`!!document.querySelector('#panels .turn-trend') && [...document.querySelectorAll('#panels table.grid th')].some(cell => cell.textContent.toLowerCase() === 'per forward')`)
 	check(`document.querySelector('#panels .turn-trend .turn-trend-line:last-child .note').textContent === 'Tokens per forward: 1.00 latest over 3 turns'`)
-	webuilane.Leg(t, "phase profile leg", "each turn's facts stated its tokens per forward, the inspector showed the recent turns' decode rate and tokens per forward as a trend with the latest values, and the Runtime tab listed tokens per forward per slot with the same trend")
 }

@@ -76,5 +76,4 @@ func TestWebUIBrowserSignalNoise(t *testing.T) {
 	check(`(() => { [...document.querySelectorAll('button')].find(button => button.textContent === 'Settings').click(); return true; })()`)
 	settle(`!!document.querySelector('#settings-dialog[open] .dot-label')`)
 	check(`[...document.querySelectorAll('#settings-dialog .dot-label')].map(label => label.textContent.trim()).join('|') === 'server|proxy|device' && !!document.querySelector('#settings-dialog .dot-label #proxy-dot')`)
-	webuilane.Leg(t, "signal and noise leg", "the Datasets header named its registry by short identity with the whole in a tooltip and each status was a tag; an artifact with no payload led with its identity and named producers only when it had them; each connection light was named beside it")
 }

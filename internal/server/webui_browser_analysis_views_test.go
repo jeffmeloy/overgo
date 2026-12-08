@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/inference"
 	"overgo/internal/tokenizer"
-	"overgo/internal/webuilane"
 )
 
 // analysisViewsGenerator declares hidden-state and attention capture, so the
@@ -141,5 +140,4 @@ func TestWebUIBrowserAnalysisViews(t *testing.T) {
 		}
 		check(`true`)
 	}
-	webuilane.Leg(t, "analysis views leg", "a cancelled capture rejected its request as aborted, heatmaps drew a legend and token axes for hidden states and attention, a signed series kept negatives below its zero axis, the model facts were read once and a visible page probed the status")
 }

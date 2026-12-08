@@ -28,7 +28,7 @@ func TestALandingsLanesRideOnTheCardTurnItTakes(t *testing.T) {
 	laneTurn = func() (string, error) { return name, nil }
 	t.Cleanup(func() { laneTurn = turn })
 	rides := func() bool {
-		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}, "sha256:fixture"))(t), func(variable string) bool {
+		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}, "OVERGO_DATA_DIGEST=sha256:fixture"))(t), func(variable string) bool {
 			return strings.HasPrefix(variable, processcontrol.TurnEnvironment+"=") && strings.Contains(variable, name)
 		})
 	}
@@ -68,9 +68,9 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 	cardHeld(t)
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return name, nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
-	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
+	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup

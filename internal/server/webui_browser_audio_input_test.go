@@ -97,7 +97,6 @@ func TestWebUIBrowserAudioInput(t *testing.T) {
 			if got := manifestCount.Load(); got != 2 {
 				t.Fatalf("manifest fetches = %d, want 2 (initial pre-key + single post-key bootstrap without racing remount)", got)
 			}
-			webuilane.Leg(t, "audio input leg", "one declared ASR task, WAV attachment intake and native recipe execution produce fixture transcript x without chat model properties; fixture encoder only, not production ASR quality")
 		})
 	}
 }

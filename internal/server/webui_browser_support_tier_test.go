@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserSupportTier drives the support tier over a catalog the
@@ -93,5 +92,4 @@ func TestWebUIBrowserSupportTier(t *testing.T) {
 	settle(`[...document.querySelectorAll('.chat-log .msg.assistant')].some(message => message.textContent.includes('Tier answer') && [...message.querySelectorAll('button')].some(button => button.textContent === 'inspect'))`)
 	check(`(() => { [...document.querySelectorAll('.chat-log .msg.assistant button')].find(button => button.textContent === 'inspect').click(); return true; })()`)
 	settle(`(() => { const support = document.querySelector('#inspector .turn-support'); return !!support && support.textContent.startsWith('Model support now') && support.querySelectorAll('li').length === 5 && support.querySelectorAll('li.held').length === 3; })()`)
-	webuilane.Leg(t, "support tier leg", "the served model's tier stood beside its pill with every rung in its title, the model details listed the rungs, each picker row carried its tier, and a turn's inspector graded the model that ran it")
 }

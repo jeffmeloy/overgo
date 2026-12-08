@@ -114,5 +114,4 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
 	if given != "[1,2,3,4]" {
 		t.Fatalf("the forecasting model was given %s, want the series alone, [1,2,3,4]", given)
 	}
-	webuilane.Leg(t, "forecast", "a pasted series of four numbers was sent from the Generate tab's form, given to the forecasting model as the list alone, and drawn with its forecast of three steps after it, read from the nine numbers the model gave by its two levels, with the range between them shaded")
 }

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserRemoteTurns drives a model served at a hosted provider
@@ -56,5 +55,4 @@ func TestWebUIBrowserRemoteTurns(t *testing.T) {
 	settle(`[...document.querySelectorAll('.msg.assistant')].some(message => message.textContent.includes('Remote answer') && [...message.querySelectorAll('.tag')].some(tag => tag.textContent === 'remote'))`)
 	settle(`(() => { const stat = (label) => [...document.querySelectorAll('.stat')].find(node => node.querySelector('.k').textContent === label);
   return !!stat('Input') && stat('Input').querySelector('.v').textContent.startsWith('7') && !!stat('Completion'); })()`)
-	webuilane.Leg(t, "remote turns leg", "the picker tagged the hosted entry remote, a turn proceeded though the count route refused, its assistant turn carried the remote marker, and its facts stated the provider's usage")
 }

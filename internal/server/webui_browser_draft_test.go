@@ -6,7 +6,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 func TestWebUIBrowserDraftLifecycle(t *testing.T) {
@@ -135,5 +134,4 @@ func TestWebUIBrowserDraftLifecycle(t *testing.T) {
 	settle(`!!document.querySelector('.composer textarea') && draftInput().value===''`)
 	check(`(() => {overgo.openConversation(draftStoredConversation);return true;})()`)
 	settle(`!!document.querySelector('.composer textarea') && draftInput().value==='The next unsent turn' && document.querySelector('.chat-log').textContent.includes('Stored answer')`)
-	webuilane.Leg(t, "draft lifecycle leg", "navigation, reload, file metadata, recipe limits, settings focus, delayed/failed switch, stale mount and unavailable storage passed; physical devices not exercised")
 }

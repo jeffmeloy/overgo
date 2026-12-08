@@ -11,6 +11,7 @@ import (
 	"testing"
 	"unicode"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelswap"
 	"overgo/internal/overgodbtest"
@@ -34,7 +35,7 @@ import (
 // A function whose model the catalog does not hold fails the journey by name.
 func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	t.Parallel()
-	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
+	if os.Getenv(clioptions.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "the journey runs in the model-journey lane")
 	}
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
@@ -334,6 +335,5 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 		t.Fatalf("the journey used %d functions, want %d of the 10 the plan built: %q", len(used), want, used)
 	}
 	if len(findings) == 0 {
-		webuilane.Leg(t, "real-use", "with real models served from a private copy of the catalog, %d functions were used from the page and %d states captured with no layout finding: %q", len(used), captured, used)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/overgodbtest"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserSubmitKeepsItsNumberThroughAGatewayAnswer holds the page's numbered
@@ -51,7 +50,6 @@ func TestWebUIBrowserSubmitKeepsItsNumberThroughAGatewayAnswer(t *testing.T) {
   } finally { window.fetch = original; }
   return true;
 })()`)
-	webuilane.Leg(t, "submit number leg", "a submission answered by a 408, 502, 503 or 504 went again under the same number, and one answered by a 400 or a success took a new number")
 }
 
 // TestWebUIBrowserSubmitNumberCarriesAComposerRun holds a run started from
@@ -111,5 +109,4 @@ func TestWebUIBrowserSubmitNumberCarriesAComposerRun(t *testing.T) {
 	if generator.executions != 1 {
 		t.Fatalf("the model was asked %d times for one request sent twice, want once", generator.executions)
 	}
-	webuilane.Leg(t, "composer number leg", "a composer run whose first answer was lost went again under the same request number and was answered with the run already started, the model asked once")
 }

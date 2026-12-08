@@ -39,13 +39,13 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 	turn, gated := laneTurn, lanes
 	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-checkout-free-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	answer := func(value string) string {
 		return "package p\n\nfunc a() string { return \"" + value + "\" }\n"
 	}
 	const check = "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n"
-	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": answer("base"), "docs/notes.txt": "base\n"}, shippedCheck)
+	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": answer("base"), "docs/notes.txt": "base\n"}, shippedCheck)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", answer("shipped"))
 	fixture.write("internal/p/p_test.go", check)
@@ -100,9 +100,9 @@ func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 	turn, gated := laneTurn, lanes
 	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-free-card-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
-	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
+	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	freed := false
@@ -127,9 +127,9 @@ func landBesideACommit(t *testing.T) (fixture *sliceFixture, moved, said string,
 	turn, gated := laneTurn, lanes
 	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-commit-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
-	fixture = newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedCheck)
+	fixture = newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedCheck)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 

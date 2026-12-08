@@ -15,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSResumedRunComparesItsRecordedSource holds run-source-resumed/do (SQA-463): a depth section is run
@@ -102,5 +101,4 @@ func TestWebUIBrowserMOSSResumedRunComparesItsRecordedSource(t *testing.T) {
   return true;
 })()`)
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-resumed-source", "A MOSS depth run followed again after the generation page is reloaded is compared with the picture its recorded request names, labelled as its source.")
 }

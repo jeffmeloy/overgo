@@ -8,7 +8,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserCopyCommand drives Show command on a workflow tab: with
@@ -70,5 +69,4 @@ func TestWebUIBrowserCopyCommand(t *testing.T) {
 	// A changed entry clears the commands, and the note with them.
 	check(`(() => { commandType('seed', '18'); return true; })()`)
 	settle(`commandShown().length === 0 && !commandPanel().querySelector('.workflow-commands .note')`)
-	webuilane.Leg(t, "copy command leg", "with the entries typed the workflow tab showed the command line and HTTP request reproducing the submission with copy controls and ran nothing, a changed entry cleared them, and a missing required entry showed none")
 }

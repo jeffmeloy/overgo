@@ -27,6 +27,7 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -84,6 +85,7 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.WriteFile(manifest, encoded, 0600))
 	binary := filepath.Join(t.TempDir(), "train.exe")
+	testutil.SpawnsTheTree(t)
 	baselineCommand(t, l.fixture.root, "go", "build", "-o", binary, "./cmd/train")
 	testcheck.NoError(t, l.store.Close())
 	run := func(name, steps, resume string) (trainingprogram.Checkpoint, string, string) {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -31,43 +30,6 @@ type LegRecord struct {
 	Test    string `json:"test"`
 	Leg     string `json:"leg"`
 	Detail  string `json:"detail"`
-}
-
-// legTest is the part of a test a leg reports through.
-type legTest interface {
-	Helper()
-	Name() string
-	Log(...any)
-	Fatal(...any)
-}
-
-// Leg records that the running test completed the named leg, logging it
-// and, in a lane run, writing its record where the lane reads it. The
-// record names the test binary's package, as go test's events do.
-func Leg(t legTest, name, format string, args ...any) {
-	t.Helper()
-	detail := fmt.Sprintf(format, args...)
-	t.Log(name + ": " + detail)
-	directory := os.Getenv(LegRecordsEnvironment)
-	if directory == "" {
-		return
-	}
-	build, ok := debug.ReadBuildInfo()
-	if !ok {
-		t.Fatal("webui lane: the test binary carries no build information naming its package")
-	}
-	encoded, err := json.Marshal(LegRecord{Package: strings.TrimSuffix(build.Path, ".test"), Test: t.Name(), Leg: name, Detail: detail})
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := os.CreateTemp(directory, "leg-*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, writeErr := file.Write(encoded)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // ReadLegRecords reads every record a lane run's legs wrote.

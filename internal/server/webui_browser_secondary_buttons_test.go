@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"overgo/internal/webuilane"
@@ -37,5 +36,4 @@ func TestWebUIBrowserSecondaryButtons(t *testing.T) {
 		check(outlined)
 		visited = append(visited, tab)
 	}
-	webuilane.Leg(t, "secondary buttons leg", "every visible secondary button on %s had a line unlike its surface and no accent fill, and icon buttons kept their line transparent", strings.Join(visited, ", "))
 }

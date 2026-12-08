@@ -3,8 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAgentTab drives the agent tab as a person would: the page
@@ -72,5 +70,4 @@ func TestWebUIBrowserAgentTab(t *testing.T) {
 	settle(`agentFold('Advanced: structured observables').textContent.includes('step 1')`)
 	check(`(() => { agentButton('Sessions').click(); return true; })()`)
 	settle(`agentFold('Advanced: manual tool steps and approvals').textContent.includes('steps 1')`)
-	webuilane.Leg(t, "agent tab leg", "the agent tab led with its agents and chat, created an active agent, answered a message, and ran a manual inspection into the observables and sessions")
 }

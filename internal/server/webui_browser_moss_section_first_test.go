@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSSectionIsTheFirstChoice holds moss-page/sections (the owner's review of 2026-11-24, point 1): the
@@ -58,5 +57,4 @@ func TestWebUIBrowserMOSSSectionIsTheFirstChoice(t *testing.T) {
 		t.Fatalf("the section chosen by its name ran %+v; want one request naming the preset ultra-text-to-image", inputs)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-section-first", "MOSS's Generate page leads with the MOSS Ultra workflow's section, its six sections first in the workflow's order, every choice by its plain name, and a section chosen by its name runs as its preset.")
 }

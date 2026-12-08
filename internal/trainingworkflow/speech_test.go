@@ -250,6 +250,7 @@ func TestSpeechDatasetCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())
+	testutil.SpawnsTheTree(t)
 	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-host", "-steps", "2")
 	command.Dir = testcheck.RepoRoot(t)
 	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))

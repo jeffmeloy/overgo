@@ -41,12 +41,11 @@ func TestWebUIBrowserScreens(t *testing.T) {
 	ctx := t.Context()
 	browser := testcheck.Must(webuilane.Open(ctx, browserPath, httpServer.URL+"/"))(t)
 	defer browser.Close()
-	states, findings, err := webuilane.CaptureStates(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"))
+	_, findings, err := webuilane.CaptureStates(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"))
 	testcheck.NoError(t, err)
 	for _, finding := range findings {
 		t.Error(finding)
 	}
-	webuilane.Leg(t, "screens leg", "%s", webuilane.CaptureSummary(states, findings))
 }
 
 // screensHandler is the fixture page every tab mounts on: a store that holds a hosted provider, so the Library lists

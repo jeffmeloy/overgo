@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http/httptest"
 	"strconv"
 	"testing"
@@ -94,8 +93,6 @@ func TestWebUIBrowserTaskEffort(t *testing.T) {
 		t.Errorf("navigation holds %d places and %d entries, want 5 places and %d entries", places.Sections, places.Entries, navigationCeiling)
 	}
 	assertBrowserPredicate(t, ctx, browser, `overgo.errors.length === 0`)
-	encoded, _ := json.Marshal(measured)
-	webuilane.Leg(t, "task effort leg", "%d common tasks at their shortest paths %s, with requests %v; five workspace places with %d navigation entries", len(commonTasks), encoded, requests, places.Entries)
 }
 
 // effortCounters makes the page count its tab switches and the requests it

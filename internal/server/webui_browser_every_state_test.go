@@ -140,6 +140,4 @@ func TestWebUIBrowserScreensCoverEveryState(t *testing.T) {
 	for _, finding := range shooter.findings {
 		t.Error(finding)
 	}
-	webuilane.Leg(t, "every-state", "captured %d states at %d viewports under %d colour schemes with %d layout findings",
-		shooter.states, len(webuilane.WalkViewports), len(webuilane.ColourSchemes), len(shooter.findings))
 }

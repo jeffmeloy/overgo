@@ -8,7 +8,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserOneBuilderMakesEveryForm holds the page's forms to one builder (page-forms/builder). The Generate
@@ -67,5 +66,4 @@ func TestWebUIBrowserOneBuilderMakesEveryForm(t *testing.T) {
   if (!lines.length || !lines.every((input) => input.type === 'text' && input.classList.contains('text'))) throw new Error('the API form\'s lines of text are not the builder\'s');
   return window.overgo.errors.length === 0;
 })()`)
-	webuilane.Leg(t, "one-builder", "the Generate form's fields and the API form's are the field part, each input the builder's for its control's kind")
 }

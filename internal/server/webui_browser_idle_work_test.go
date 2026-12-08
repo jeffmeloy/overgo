@@ -103,5 +103,4 @@ func TestWebUIBrowserIdleWaitCountsSoundAndFrames(t *testing.T) {
 })()`)
 	settle(`window.previewShown === true`)
 	check(`(() => { for (const track of window.idlePreview.srcObject.getTracks()) track.stop(); window.idlePreview.remove(); return window.overgo.errors.length === 0; })()`)
-	webuilane.Leg(t, "idle-work", "the page at rest runs no interval, and a wait counts a frame asked for, a sound of over a second to its end, a worklet until it is disconnected and a live stream's clip until its first frame")
 }

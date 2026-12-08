@@ -195,5 +195,4 @@ func TestWebUIBrowserVideoShowsWhatMadeAClip(t *testing.T) {
 		}
 	}
 	check(`window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "video-made-from", "Video clip showed its recorded prompt, start picture, source clip, seed, and preset after mid-run reload and offered each back to the form")
 }

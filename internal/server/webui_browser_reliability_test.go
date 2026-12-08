@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // Exercise timing and recovery failures through the embedded client in Chromium.
@@ -140,5 +139,4 @@ func TestWebUIBrowserReliability(t *testing.T) {
 	if started.Load() != 1 || followed.Load() != 1 || cancelled.Load() != 1 {
 		t.Fatalf("response ownership: started=%d followed=%d cancelled=%d", started.Load(), followed.Load(), cancelled.Load())
 	}
-	webuilane.Leg(t, "reliability leg", "Markdown fences terminate; IME preserves composition; attachments await decoding; protected previews/downloads authenticate; conversation switches cancel old mounts and recover only the selected chain")
 }

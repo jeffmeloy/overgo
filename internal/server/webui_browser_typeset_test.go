@@ -64,7 +64,7 @@ func TestWebUIBrowserTypeset(t *testing.T) {
 			testcheck.NoError(t, webuilane.SettleViewport(ctx, browser, viewport))
 			states++
 			var sizes []string
-			if err := browser.Evaluate(ctx, `(() => {
+			testcheck.NoError(t, browser.Evaluate(ctx, `(() => {
   const scale = `+string(encodedScale)+`, found = new Set();
   for (const node of document.querySelectorAll("body *")) {
     if (![...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim()) || !node.checkVisibility({ checkVisibilityCSS: true })) continue;
@@ -74,22 +74,18 @@ func TestWebUIBrowserTypeset(t *testing.T) {
     if (!scale.includes(size)) found.add(node.tagName.toLowerCase() + (node.className && typeof node.className === "string" ? "." + node.className.trim().split(/\s+/).join(".") : "") + " " + size + "px");
   }
   return [...found];
-})()`, &sizes); err != nil {
-				t.Fatal(err)
-			}
+})()`, &sizes))
 			for _, size := range sizes {
 				offScale[viewport.Name+" "+tab+": "+size] = true
 			}
 			if tab == "chat" && viewport.Name == webuilane.ScreenViewports[0].Name {
-				if err := browser.Evaluate(ctx, `(() => {
+				testcheck.NoError(t, browser.Evaluate(ctx, `(() => {
   const body = document.querySelector("#panel-chat .msg.assistant .body"), style = getComputedStyle(body);
   const context = document.createElement("canvas").getContext("2d");
   context.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
   return { characters: body.getBoundingClientRect().width / context.measureText("0").width,
     measure: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--measure")) };
-})()`, &measure); err != nil {
-					t.Fatal(err)
-				}
+})()`, &measure))
 			}
 		}
 	}
@@ -106,5 +102,4 @@ func TestWebUIBrowserTypeset(t *testing.T) {
 	if !(measure.Measure > 0) || measure.Characters > measure.Measure+0.5 {
 		t.Errorf("a long reply runs %.1f characters wide against a measure of %.1f", measure.Characters, measure.Measure)
 	}
-	webuilane.Leg(t, "typeset leg", "%d states on the %v px scale with %d sizes off it; a long reply runs %.1f of %.0f characters", states, scale, len(findings), measure.Characters, measure.Measure)
 }

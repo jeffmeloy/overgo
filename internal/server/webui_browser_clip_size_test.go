@@ -8,7 +8,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAClipIsAskedAtItsDeclaredSize holds a clip's page to asking the clip's size (clip-scale/do): an
@@ -49,5 +48,4 @@ func TestWebUIBrowserAClipIsAskedAtItsDeclaredSize(t *testing.T) {
 })()`)
 	settle(`clipInput() !== ''`)
 	check(`clipInput().includes('"frames":12') && clipInput().includes('"scale":1') && !clipInput().includes('"steps"')`)
-	webuilane.Leg(t, "clip size leg", "a fresh clip form asked the clip's declared frames and scale, its steps left a hint")
 }

@@ -37,7 +37,7 @@ var limitSetters = map[string]string{
 	"cmd/evaluate/all.go":           "-budget, on an -all pass, sliced across its models, and on a worker",
 	"cmd/longform/main.go":          "-budget and -model-budget",
 	"cmd/validate/smoke.go":         "-smoke -budget",
-	"internal/webuilane/browser.go": "webui-lane -wait, through WaitBudgetEnvironment",
+	"internal/webuilane/browser.go": "a user's limit on a browser test run's waits, through WaitBudgetEnvironment",
 }
 
 // contextClocks are the context package's functions that end a context by a clock.

@@ -14,7 +14,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // sectionOrder is the MOSS Ultra workflow's six sections in its own order, by the slugs section_requests.json states
@@ -161,5 +160,4 @@ func TestWebUIBrowserMOSSSectionRequests(t *testing.T) {
 		}
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-section-requests", "MOSS's generation page sends, for each of the MOSS Ultra workflow's six sections, its preset and what the section sets beside it, the request its section's test draws from.")
 }

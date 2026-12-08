@@ -162,5 +162,4 @@ func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
 			t.Errorf("%s: video compare layout: %s", viewport.Name, finding)
 		}
 	}
-	webuilane.Leg(t, "video-compare", "A/B compare played, paused, and scrubbed two clips in step side by side and passed layout audits")
 }

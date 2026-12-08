@@ -114,5 +114,4 @@ func TestWebUIBrowserRuntimeRecords(t *testing.T) {
 	settle(`runtimeRows('response').length > 0`)
 	check(`(() => { runtimeTable('response').querySelector('button').click(); return true; })()`)
 	settle(`[...document.querySelectorAll('#panel-activity pre')].some(pre => pre.textContent.includes(` + strconv.Quote(`"trace"`) + `))`)
-	webuilane.Leg(t, "runtime records leg", "a stage receipt, a peer spillover attempt, a granted recovery decision and an interaction replay rendered and acted on in the runtime tab")
 }

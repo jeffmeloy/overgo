@@ -128,5 +128,4 @@ func TestWebUIBrowserTheGenerateTabShowsAnOutputAsWhatItIs(t *testing.T) {
 	ran(reading)
 	settle(`!!result().querySelector('p') && result().querySelector('p').textContent === 'A small red boat on a calm lake.' && linked() === 1`)
 	check(`window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "outputs-shown", "from the Generate tab a picture sixteen pixels a side and a clip that is a GIF two pixels a side were each drawn larger, a clip the store calls a video and a sound were each given an element that plays it, the clip over and over and silent, and an answer in words stood as its words, each with its stored output linked beneath")
 }

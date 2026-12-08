@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/operation"
+	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
 
@@ -112,9 +113,7 @@ func TestWebUIBrowserLiveSamples(t *testing.T) {
 	settle(`sampleSections().length > 0`)
 	check(running("0"))
 	for _, scheme := range webuilane.ColourSchemes {
-		if err := browser.SetColorScheme(ctx, scheme); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, browser.SetColorScheme(ctx, scheme))
 		for _, viewport := range webuilane.ScreenViewports {
 			findings, err := webuilane.CaptureState(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"), viewport, "live-samples-"+scheme)
 			if err != nil || len(findings) != 0 {
@@ -124,9 +123,7 @@ func TestWebUIBrowserLiveSamples(t *testing.T) {
 	}
 
 	// Reloaded, the page follows the same run and shows the same strip from its snapshot.
-	if err := browser.Reload(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, browser.Reload(ctx))
 	open()
 	settle(`sampleSections().length > 0`)
 	check(running("0"))
@@ -146,5 +143,4 @@ func TestWebUIBrowserLiveSamples(t *testing.T) {
 	settle(`!!verdict() && runStatus().startsWith('completed')`)
 	settle(`sampleSteps().length > 0 && sampleSteps().every((list) => list === '0,4,8,12')`)
 	check(`(() => { if (sampleSections().length !== 1) throw new Error('the finished run shows ' + sampleSections().length + ' samples sections'); return true; })()`)
-	webuilane.Leg(t, "live samples leg", "a held fine-tune's samples from before training stood on the Train tab while the run was going and after a reload, and the finished run showed its verdict beside one samples section in step order")
 }

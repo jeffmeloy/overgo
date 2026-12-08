@@ -58,5 +58,4 @@ func TestWebUIBrowserStateControls(t *testing.T) {
 	check(`(() => { location.hash = 'activity'; return true; })()`)
 	settle(`!!document.querySelector('#panel-activity.active .empty-table')`)
 	check(`document.querySelector('#panel-activity .empty-table').textContent.startsWith('Nothing is running now.')`)
-	webuilane.Leg(t, "state controls leg", "Generate's presets read as one row across the form and its reproducing commands as a named group; Activity said nothing was running")
 }

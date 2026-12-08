@@ -29,3 +29,8 @@ func UncachedNeutral(name, because string) string {
 	value, _ := syscall.Getenv(name)
 	return value
 }
+
+// CommandsIdentity names the build identity of the tree's commands the gate gives its tests (gosource.BuildIdentity
+// over ./cmd/...): a test that builds or runs one in a child process reads it (testutil.SpawnsTheTree), so go test's
+// cache, which sees the settings a test read and not what its child built, keeps its pass only while that code stands.
+const CommandsIdentity = "OVERGO_COMMANDS_IDENTITY"

@@ -7,7 +7,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAVoiceConversationTakesTurns holds a conversation by voice that goes on by itself
@@ -117,5 +116,4 @@ func TestWebUIBrowserAVoiceConversationTakesTurns(t *testing.T) {
 	pressKey(t, ctx, browser, "b", 66)
 	settle(rest)
 	check(`micTaken === 5 && sent().length === 4 && window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "voice-turns", "with voice turns on, each reply heard to its end took the microphone again and the press that ended what was said sent it; a typed key gave the microphone back, and a reading stopped by its button or by a typed key did not take it")
 }

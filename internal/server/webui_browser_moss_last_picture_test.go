@@ -15,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSLastPictureChosenIsSent holds moss-page/last-picture (SQA-489). A picture file dropped on an
@@ -75,7 +74,6 @@ func TestWebUIBrowserMOSSLastPictureChosenIsSent(t *testing.T) {
 		t.Fatalf("the run asked %+v; want the picture chosen last, %s, not the one stored meanwhile, %s", inputs, stored.Descriptor.ID, dropped)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-last-picture", "A recent picture chosen while a dropped one is stored stays chosen and is sent, and the dropped one is listed among the recent.")
 
 	// Two pictures dropped into the slot while both are stored: the first finishes first, and the last dropped is the
 	// choice and is sent (moss-pictures/last-of-two, SQA-489). Both uploads had read the slot unchanged, so the first
@@ -122,5 +120,4 @@ func TestWebUIBrowserMOSSLastPictureChosenIsSent(t *testing.T) {
 		t.Fatalf("the runs asked %+v; want the second to send the picture dropped last, %s, not the one that finished first, %s", inputs, lastID, firstID)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-last-of-two", "Of two pictures dropped into one slot while both are stored, the one dropped last is chosen and sent, though the first finished first.")
 }

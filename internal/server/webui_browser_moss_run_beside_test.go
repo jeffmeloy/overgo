@@ -12,7 +12,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSRunShowsBesideTheForm holds moss-page/result (the owner's review of 2026-11-24, point 2): at
@@ -83,5 +82,4 @@ func TestWebUIBrowserMOSSRunShowsBesideTheForm(t *testing.T) {
   for (const where of ['foot','top']) { bench.scrolled(where); if (!bench.inView(bench.run())) throw new Error('Run is out of view after the run with the form scrolled to its '+where); }
   return window.overgo.errors.length===0;
 })()`)
-	webuilane.Leg(t, "moss-run-beside", "At 1280 x 800, MOSS's Generate page shows a held run's step and progress beside the form, its finished picture in view, and Run in view with the form scrolled to its top or foot.")
 }

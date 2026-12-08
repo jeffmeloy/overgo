@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/latentimage"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSPromptsUsed holds moss-prompts-used/page: a MOSS run on the generation page shows the prompt and
@@ -74,5 +73,4 @@ func TestWebUIBrowserMOSSPromptsUsed(t *testing.T) {
 		t.Errorf("the run after the prompt was used asked %+v; want the prompt and negative used, as written", last)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-prompts-used", "MOSS's generation page shows the prompt and negative prompt each run's picture was drawn from, as the MOSS Ultra workflow does, and offers each back as the manual prompt.")
 }

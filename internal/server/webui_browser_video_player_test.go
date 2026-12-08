@@ -171,5 +171,4 @@ func TestWebUIBrowserVideoRunPlaysItsClip(t *testing.T) {
   return figs.includes('64×48') && figs.includes('4 frames') && figs.includes('10 fps') && figs.includes('2.25 s') &&
     held.length === 2 && held[0] === ` + "`" + gifID.String() + "`" + ` && held[1] === ` + "`" + mp4ID.String() + "`" + `;
 })()`)
-	webuilane.Leg(t, "video-run-plays", "MP4 clip played in workbench with size/frames/rate/seconds, GIF displayed as picture with figures, and workbench held clips newest first")
 }

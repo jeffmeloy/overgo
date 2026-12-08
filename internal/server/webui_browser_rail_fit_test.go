@@ -65,5 +65,4 @@ func TestWebUIBrowserRailFitsItsScreen(t *testing.T) {
 	testcheck.NoError(t, browser.SetViewport(ctx, 1280, 1400))
 	settle(`[...document.querySelectorAll('#sections .tab')].every(laneShown)`)
 	fits("a tall window")
-	webuilane.Leg(t, "rail-fit", "the rail needs no scroll at 1280 by 800 on any of %d tabs, folds only the headings that would not fit, and folds none in a taller window", len(tabs))
 }

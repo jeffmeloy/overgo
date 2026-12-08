@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserDatasetImport drives a dataset file import from the
@@ -71,5 +70,4 @@ func TestWebUIBrowserDatasetImport(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(datasets, "plain")); !os.IsNotExist(err) {
 		t.Fatalf("a refused import left its directory: %v", err)
 	}
-	webuilane.Leg(t, "dataset import leg", "an alpaca and ShareGPT file imported as conversations, registered and validated in one chain naming its formats, and previewed under Datasets as a conversation; a file in no common format was refused with the record that failed")
 }

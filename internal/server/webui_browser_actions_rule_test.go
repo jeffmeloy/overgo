@@ -91,5 +91,4 @@ func TestWebUIBrowserActionsFollowOneRule(t *testing.T) {
 	if danger == 0 {
 		t.Error("the fixture page shows no danger action, so the rule for a button that removes something was held against nothing")
 	}
-	webuilane.Leg(t, "actions", "%d tabs, the model picker and the settings dialog hold %d buttons outside the rule, %d danger actions among those shown", len(tabs), faults, danger)
 }

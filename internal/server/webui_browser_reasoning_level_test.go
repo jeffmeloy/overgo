@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserReasoningLevel drives the reasoning level from Settings on
@@ -64,5 +63,4 @@ func TestWebUIBrowserReasoningLevel(t *testing.T) {
 	testcheck.NoError(t, browser.Evaluate(ctx, `location.href = `+"`"+plain.URL+"`", nil))
 	settle(`location.origin === ` + "`" + plain.URL + "`" + ` && !!document.querySelector('#conversation-settings input[aria-label="temperature"]')`)
 	check(`!` + control)
-	webuilane.Leg(t, "reasoning level leg", "a model whose chat template reads a reasoning level offered the model default, off and the levels that change its prompt, and a turn's chosen level reached the template; a template reading none offered no control")
 }

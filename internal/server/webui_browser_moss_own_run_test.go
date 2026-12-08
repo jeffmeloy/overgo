@@ -12,7 +12,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSReloadFollowsItsOwnRun holds SQA-486's cure, which landed in b1d6e237a. Two draws of MOSS run
@@ -94,5 +93,4 @@ func TestWebUIBrowserMOSSReloadFollowsItsOwnRun(t *testing.T) {
 		t.Fatalf("the reloaded tab's Cancel left its own draw %s and the other tab's %s; want its own cancelled and the other running", ownState, otherState)
 	}
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-own-run", "A reloaded Generate tab follows the draw it submitted: its Cancel ends that draw while another tab's of the same model runs on.")
 }

@@ -98,7 +98,6 @@ func TestWebUIBrowserTopPSetting(t *testing.T) {
   if (` + posted + `.continue !== true || ` + posted + `.top_p !== 0.5) throw new Error('the continuation posted ' + JSON.stringify(` + posted + `) + ', want it to continue under top_p 0.5');
   return true;
 })()`)
-	webuilane.Leg(t, "top-p setting leg", "Settings showed an empty top-p field with the server's default as its placeholder, kept a typed value across a reload, and a turn named top-p only when it was set, as did the same turn continued")
 
 	// The three fields fit their dialog at each width, in each colour scheme.
 	for _, scheme := range webuilane.ColourSchemes {

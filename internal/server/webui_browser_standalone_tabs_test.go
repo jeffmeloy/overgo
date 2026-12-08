@@ -106,5 +106,4 @@ func TestWebUIBrowserStandaloneTabs(t *testing.T) {
 	settle(`tabRows('outcome').length === 2 && tabButtons('Compare').length === 2`)
 	check(`(() => { tabButtons('Compare')[0].click(); tabButtons('Compare')[1].click(); return true; })()`)
 	settle(`tabRows('metric').some(row => row[0] === 'accuracy' && row[3] === '0.25' && row[4] === 'improved')`)
-	webuilane.Leg(t, "standalone tabs leg", "the recipe tab showed compiled stage order, required facts and a refusal, and the evaluations tab ran the selected plan, listed its history and compared two runs")
 }

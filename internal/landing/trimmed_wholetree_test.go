@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestCommitCheckTestsHoldUnderTrimmedBuilds holds a commit's checks to building trimmed, which
@@ -65,6 +66,7 @@ func TestCommitCheckTestsHoldUnderTrimmedBuilds(t *testing.T) {
 		{"./internal/clioptions", "^TestCLIInferenceDependencyBoundary$"},
 		{"./internal/plan", "^(TestColibriCampaign|TestSinglePlanAuthority|TestDoctrineParagraphsNameWhatTheyGovern)$"},
 	} {
+		testutil.SpawnsTheTree(t)
 		if output, err := clioptions.CombinedOutputIn(root, nil, "go", "test", "-trimpath", "-count=1", "-run", trimmed[1], trimmed[0]); err != nil {
 			t.Errorf("built trimmed, the tests %s of %s do not pass: %v\n%s", trimmed[1], trimmed[0], err, output)
 		}

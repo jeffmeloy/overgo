@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"overgo/internal/overgodbtest"
-	"overgo/internal/webuilane"
 )
 
 // firstTokenDelay is how long the fixture holds back every token, and every request a turn makes before
@@ -91,5 +90,4 @@ func TestWebUIBrowserShowsTheFirstTokenTime(t *testing.T) {
   }
   return true;
 })()`)
-	webuilane.Leg(t, "first token leg", "a turn sent through the composer and the same turn continued each showed its first token time in the context meter, timed from the person's action: at least the fixture's delays of the count or the stored turn, the stream's headers and the token")
 }

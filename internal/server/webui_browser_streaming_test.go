@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/overgodbtest"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserStreamingComposerAppendsInPlace holds the streaming
@@ -86,5 +85,4 @@ func TestWebUIBrowserStreamingComposerAppendsInPlace(t *testing.T) {
   for (const view of [burst, reader, stopped]) view.host.remove();
   return true;
 })()`)
-	webuilane.Leg(t, "streaming composer leg", "a burst of 3000 tokens appended exact text, built the role header a few times and wrote the scroll position a few times and still followed the bottom; a reader who scrolled up kept their place and the way back; a stopped turn kept its text, note and announcement and a disposed thread wrote nothing")
 }

@@ -79,5 +79,4 @@ func TestWebUIBrowserNavAvailability(t *testing.T) {
 			check(`(() => { delete window.manifestRead; delete window.manifestDelivered; return true; })()`)
 		}
 	}
-	webuilane.Leg(t, "nav availability leg", "every refused workspace was marked off in the navigation and no open one was, and a refused workspace said what is missing and how to turn it on in plain words under its own heading")
 }

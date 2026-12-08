@@ -25,6 +25,9 @@ func newRowFixture(t *testing.T, stub map[string]string) *sliceFixture {
 // production restored, as the undo run asks of every check (undo-every-check/every-kind), where true passes either way.
 const shippedCheck = "grep -q shipped internal/p/p.go"
 
+// laneFixtureTest is the test a fixture lane runs in its package, as every lane runs its package's tests one by one.
+const laneFixtureTest = "package p\n\nimport \"testing\"\n\nfunc TestP(t *testing.T) {}\n"
+
 // newCheckedFixture is newRowFixture with its row's check named and its step
 // scoped to the top-level paths present in stub (or plan.Path when stub is empty).
 func newCheckedFixture(t *testing.T, stub map[string]string, check string) *sliceFixture {

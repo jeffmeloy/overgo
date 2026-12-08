@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/overgodbtest"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserChatDefaults drives the chat's output budget and its
@@ -43,5 +42,4 @@ func TestWebUIBrowserChatDefaults(t *testing.T) {
 	settle(reply + ` === 'The quick brown'`)
 	check(`(() => { ` + continueButton + `.click(); return true; })()`)
 	settle(`document.querySelectorAll('.chat-log .msg.assistant').length === 1 && ` + reply + ` === 'The quick brown fox jumps over'`)
-	webuilane.Leg(t, "chat defaults leg", "Settings started at the output the server accepts rather than the API's default budget, and a reply cut at its output limit said so and offered Continue, which carried the reply on in the same message")
 }

@@ -15,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSPictureIsChosenNotTyped holds moss-page/pictures (the owner's review of 2026-11-24, point 3):
@@ -92,5 +91,4 @@ func TestWebUIBrowserMOSSPictureIsChosenNotTyped(t *testing.T) {
 })()`)
 	settle(`bench.value('source')===` + strconv.Quote(stored.Descriptor.ID.String()) + ` && bench.shows('source', ` + strconv.Quote(stored.Descriptor.ID.String()) + `)`)
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-picture-chosen", "MOSS's picture, depth-control picture and depth map are chosen by a dropped file, an upload or a recent picture's thumbnail, each shown by its thumbnail, and none takes typed text.")
 }

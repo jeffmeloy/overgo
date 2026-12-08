@@ -49,5 +49,4 @@ func TestWebUIBrowserMemoryTiers(t *testing.T) {
 	testcheck.NoError(t, browser.Evaluate(ctx, `location.href = `+"`"+plain.URL+"`", nil))
 	settle(`location.origin === ` + "`" + plain.URL + "`" + ` && document.getElementById('device-dot').classList.contains('ok')`)
 	check(`document.getElementById('memory-bar').hidden`)
-	webuilane.Leg(t, "memory tiers leg", "the bar beside the pill showed the served model's owners largest first and another process's share, each sized against the device total with the free bytes in its label; a changed device read on the next probe; a device reporting no total showed no bar")
 }

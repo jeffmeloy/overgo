@@ -90,7 +90,13 @@ func TestSupervisorRetainsMeasurementFailure(t *testing.T) {
 	// Invalidate only this process's clock; no global counter hook or sleep.
 	supervised.clock = processmeasure.Stopwatch{}
 	receipt, firstErr := supervised.Wait(t.Context())
-	if firstErr == nil || receipt.ExitCode != 0 || receipt.StdoutBytes == 0 || !supervised.Exited() {
+	exited := false
+	select {
+	case <-supervised.Done():
+		exited = true
+	default:
+	}
+	if firstErr == nil || receipt.ExitCode != 0 || receipt.StdoutBytes == 0 || !exited {
 		t.Fatalf("terminal receipt/failure lost: %+v, %v", receipt, firstErr)
 	}
 	again, againErr := supervised.Wait(t.Context())

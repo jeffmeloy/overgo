@@ -56,6 +56,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		stagedDirs[entry.Directory] = true
 		stageDirInRoot(t, filepath.Join(privateRoots.Models, entry.Directory), filepath.Join(dataRoot, "models", entry.Directory))
 	}
+	testutil.SpawnsTheTree(t)
 	commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/recipe", "register",
 		"-root", privateRoots.Models, "-spec", declarationPath)
 	store := overgodbtest.Open(t, storeRoot)
@@ -205,6 +206,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(path, encoded, 0600))
 	}
 	testcheck.NoError(t, store.Close())
+	testutil.SpawnsTheTree(t)
 	output := commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/evaluate", "-transcription-resource-manifest", manifestPath)
 	var reportID artifact.ID
 	for field := range strings.FieldsSeq(output) {

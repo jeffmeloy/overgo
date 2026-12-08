@@ -744,8 +744,7 @@ func testEnvironment(environment []string) []string {
 // passing test its -run selector matches, as requiredPass judges. Its
 // packages' progress and any failure's retained output go to output. Any
 // other command is a producer whose exit is its own verdict: it publishes
-// records, or, like the journeys lane's cmd/webui-lane, judges its own typed
-// test report.
+// records or judges its own typed test report.
 func acquire(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (testevidence.GoTestReport, error) {
 	if name != "go" || len(args) == 0 || args[0] != "test" {
 		return testevidence.GoTestReport{}, runCell(ctx, output, root, name, args, environment...)

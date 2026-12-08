@@ -3,8 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserTrainingPreview drives the training page's preview over a
@@ -44,5 +42,4 @@ func TestWebUIBrowserTrainingPreview(t *testing.T) {
 	// The next record pages in.
 	check(`(() => { previewButton('Next').click(); return true; })()`)
 	settle(`previewStatus() === 'record 2 of 2' && previewTokens('chosen', 'masked') === 'ba' && previewTokens('chosen', 'trained') === 'dc' && previewButton('Next').disabled && !previewButton('Previous').disabled`)
-	webuilane.Leg(t, "training preview leg", "the preview showed each record's prompt masked and responses trained token by token, paged between records, and drew the token lengths of every sequence")
 }

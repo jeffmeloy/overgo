@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserDatasetLibrary drives the Library tab over a hub serving
@@ -93,5 +92,4 @@ func TestWebUIBrowserDatasetLibrary(t *testing.T) {
 	if joined := strings.Join(names, ","); !strings.Contains(joined, "fetched") || !strings.Contains(joined, "added") {
 		t.Fatalf("registered datasets = %s", joined)
 	}
-	webuilane.Leg(t, "dataset library leg", "a finished download offered register and held validate until registered, validation previewed its first row, and a dataset added from a search downloaded, registered and validated in one chain")
 }

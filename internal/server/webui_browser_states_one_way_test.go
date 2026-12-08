@@ -92,5 +92,4 @@ func TestWebUIBrowserStatesReadOneWay(t *testing.T) {
 	if absent == 0 || empty == 0 || refusals == 0 {
 		t.Errorf("the fixture page shows %d absent values, %d empty lists and %d refusals: each part was to be read at least once", absent, empty, refusals)
 	}
-	webuilane.Leg(t, "states", "%d tabs say %d values not given, %d empty lists and %d refusals each by its one part, and show no error over an empty store", len(tabs), absent, empty, refusals)
 }

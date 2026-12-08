@@ -7,7 +7,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserApproveInPlace decides waiting operations where they
@@ -50,5 +49,4 @@ func TestWebUIBrowserApproveInPlace(t *testing.T) {
 	check(`(() => { approveButton(document.querySelector('#panel-inbox'), 'Grant selected').click(); return true; })()`)
 	settle(`document.querySelector('#panel-inbox').textContent.includes('grant recorded for 2 operations')`)
 	settle(`document.querySelector('#panel-inbox').textContent.includes('Nothing is waiting on an operator decision.') && document.getElementById('inbox-count').hidden && !approveLine().querySelector('button')`)
-	webuilane.Leg(t, "approve in place leg", "the status line named the first waiting decision and granted it in one click with an offer to grant all, and the Inbox granted the two checked decisions together, leaving nothing waiting")
 }

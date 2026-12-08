@@ -2,8 +2,6 @@ package server
 
 import (
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserRowsKeepRhythmAndMeasure holds every tab of the fixture page to a readable width and one rhythm
@@ -28,5 +26,4 @@ func TestWebUIBrowserRowsKeepRhythmAndMeasure(t *testing.T) {
 	if faults != 0 {
 		t.Errorf("%d controls or forms of %d tabs are wider than the measure or unevenly spaced", faults, tabs)
 	}
-	webuilane.Leg(t, "spacing", "on %d tabs every text control and figure keeps within the measure and the fields of a form stand evenly apart; the audit named a planted fault of each kind", tabs)
 }

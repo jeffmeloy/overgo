@@ -9,7 +9,6 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/tokenizer"
-	"overgo/internal/webuilane"
 )
 
 // adapterGenerator: a served model with one loaded adapter; a run with the
@@ -76,5 +75,4 @@ func TestWebUIBrowserAdapterCompare(t *testing.T) {
   return compareRequests.length === 2 && same('input') && same('seed') && same('temperature') && same('previous_response_id') && Number.isInteger(base.seed) &&
     base.store === false && adapted.store === false && JSON.stringify(base.lora) === '[]' && JSON.stringify(adapted.lora) === '[{"id":0,"scale":1}]';
 })()`)
-	webuilane.Leg(t, "adapter compare leg", "a turn's Compare adapter ran its prompt on the base model and on the loaded adapter with one seed, unstored, and showed the two outputs side by side under the turn")
 }

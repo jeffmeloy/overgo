@@ -15,7 +15,6 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserAVoiceTurnEndsWhenTheSpeakerStops holds a voice turn that ends with no press
@@ -161,5 +160,4 @@ func TestWebUIBrowserAVoiceTurnEndsWhenTheSpeakerStops(t *testing.T) {
 	if len(asked) != after || len(asked) != 13 {
 		t.Fatalf("the model that hears speech ran %d times and the page asked %d, want 13 of each", len(asked), after)
 	}
-	webuilane.Leg(t, "hears-stop", "with voice turns on and a model that hears speech listed, one press began a turn recorded at the model's rate, each recorded second was asked of the model, and the turn was sent with no second press after the third, the first to leave a second of silence behind the last speech; a turn of ten silent seconds gave the microphone back with nothing sent, and with voice turns off the model was asked nothing")
 }

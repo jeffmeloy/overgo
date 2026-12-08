@@ -282,17 +282,6 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 // Done closes when the process tree and its pipes reach a terminal state.
 func (s *Supervised) Done() <-chan struct{} { return s.exited }
 
-// Exited reports, without blocking, whether the process tree and its
-// pipes have reached a terminal state.
-func (s *Supervised) Exited() bool {
-	select {
-	case <-s.exited:
-		return true
-	default:
-		return false
-	}
-}
-
 // Run supervises one command to completion: start, wait for the tree
 // and pipes, and return the receipt. The context deadline terminates
 // the whole tree.

@@ -76,7 +76,6 @@ func TestWebUIBrowserAcceptance(t *testing.T) {
 			t.Error(finding)
 		}
 	}
-	webuilane.Leg(t, "states leg", "picker-empty captured at %d viewports", len(webuilane.ScreenViewports))
 	assertBrowserPredicate(t, ctx, browser, `(() => { [...document.querySelectorAll(".topbar .card button")].pop().click(); return true; })()`)
 	testcheck.NoError(t, browser.Eventually(ctx, `!!document.querySelector("#panel-library.active") && document.activeElement.getAttribute("aria-label") === "provider name"`))
 	assertBrowserPredicate(t, ctx, browser, `(() => { location.hash = "api"; return !document.querySelector(".topbar dialog[open]"); })()`)
@@ -96,10 +95,8 @@ func TestWebUIBrowserAcceptance(t *testing.T) {
 	assertBrowserPredicate(t, ctx, browser, `getComputedStyle(document.querySelector(".shell")).flexDirection === "row" &&
       document.querySelector(".sidebar").getBoundingClientRect().width < innerWidth`)
 	testcheck.NoError(t, browser.SetViewport(ctx, 640, 900))
-	if err := browser.Eventually(ctx, `getComputedStyle(document.querySelector(".sidebar")).display === "none" &&
-      document.querySelector("#navigation-toggle").getBoundingClientRect().width > 0`); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, browser.Eventually(ctx, `getComputedStyle(document.querySelector(".sidebar")).display === "none" &&
+      document.querySelector("#navigation-toggle").getBoundingClientRect().width > 0`))
 
 	assertBrowserPredicate(t, ctx, browser, `(() => {
       const input = document.querySelector("#panel-api .schema-form input");
@@ -223,12 +220,10 @@ func assertChatAttachmentModeReset(t *testing.T, ctx context.Context, browser *w
       picker.files = files.files; picker.dispatchEvent(new Event("change"));
       return window.modeResetProbe.uploads === 0;
     })()`)
-	if err := browser.Eventually(ctx, `(() => {
+	testcheck.NoError(t, browser.Eventually(ctx, `(() => {
       const attachment = [...document.querySelectorAll('.composer .attachment-row[data-state=ready]')].find(row => row.textContent.includes('mode-reset.txt'));
       return !!attachment && window.modeResetProbe.uploads === 0 && ![...attachment.querySelectorAll('a')].some(link => link.textContent === 'Stored file');
-    })()`); err != nil {
-		t.Fatal(err)
-	}
+    })()`))
 }
 
 func publishBrowserLaneOperations(t *testing.T, handler *Handler) (artifact.ID, artifact.ID) {
@@ -378,10 +373,8 @@ func TestWebUIBrowserFrontPage(t *testing.T) {
 		t.Fatalf("%v; page: %s", err, page)
 	}
 	// The conversation rail renders after its own request, so the check waits for every control.
-	if err := browser.Eventually(ctx, `["#workbench-toggle", "#model-pill", ".composer textarea", ".composer .btn", "#inbox-count", "#conversation-list button"]
-      .every((selector) => { const node = document.querySelector(selector); return !!node && node.tabIndex >= 0 && ["BUTTON", "TEXTAREA", "SELECT", "INPUT", "A"].includes(node.tagName); })`); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, browser.Eventually(ctx, `["#workbench-toggle", "#model-pill", ".composer textarea", ".composer .btn", "#inbox-count", "#conversation-list button"]
+      .every((selector) => { const node = document.querySelector(selector); return !!node && node.tabIndex >= 0 && ["BUTTON", "TEXTAREA", "SELECT", "INPUT", "A"].includes(node.tagName); })`))
 	assertBrowserPredicate(t, ctx, browser, `(() => { document.querySelector(".composer textarea").focus(); return document.activeElement.tagName === "TEXTAREA"; })()`)
 	pressKey(t, ctx, browser, "Tab", 9)
 	assertBrowserPredicate(t, ctx, browser, `document.activeElement !== document.body && document.activeElement.tagName !== "TEXTAREA" &&
@@ -465,11 +458,9 @@ func pressKey(t *testing.T, ctx context.Context, browser *webuilane.Browser, key
 // emulateMedia sets one media feature the page's stylesheet responds to.
 func emulateMedia(t *testing.T, ctx context.Context, browser *webuilane.Browser, name, value string) {
 	t.Helper()
-	if err := browser.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
+	testcheck.NoError(t, browser.Call(ctx, "Emulation.setEmulatedMedia", map[string]any{
 		"features": []map[string]string{{"name": name, "value": value}},
-	}, nil); err != nil {
-		t.Fatal(err)
-	}
+	}, nil))
 }
 
 // browserSettle waits until expression holds in browser, failing the test with expression when it does not.

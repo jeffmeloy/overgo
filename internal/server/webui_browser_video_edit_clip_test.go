@@ -263,5 +263,4 @@ func TestWebUIBrowserVideoEditsAClipItHolds(t *testing.T) {
 		}
 	}
 	check(`window.overgo.errors.length === 0`)
-	webuilane.Leg(t, "video-edit-clip", "Held clip opened LiveEdit by stored identity without re-uploading, played edited clip beside its source, offered re-editing, and sent the last-chosen of two uploaded clips")
 }

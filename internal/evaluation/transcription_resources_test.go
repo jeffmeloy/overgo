@@ -234,6 +234,7 @@ func testTranscriptionResourcesModelMismatch(t *testing.T) {
 
 func testTranscriptionResourcesProfileRefusal(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "profile.pprof")
+	testutil.SpawnsTheTree(t)
 	command := exec.CommandContext(t.Context(), "go", "run", "../../cmd/evaluate",
 		"-transcription-resource-manifest", filepath.Join(t.TempDir(), "absent.json"), "-cpuprofile", profile)
 	output, err := command.CombinedOutput()

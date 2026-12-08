@@ -99,5 +99,4 @@ func TestWebUIBrowserScorecardView(t *testing.T) {
 	settle(`location.origin === ` + "`" + plain.URL + "`")
 	openScorecard()
 	settle(`!!document.querySelector('#panel-library.active .view-host') && document.querySelector('#panel-library .view-host').textContent.includes("Scorecard isn't available on this server")`)
-	webuilane.Leg(t, "scorecard leg", "the Scorecard was a view the Library offered beside its models, with no navigation entry; each model and task was a row whose measured cells read in their units with what measured them in their titles, a cell no record measures was one dash with its reason, and a trained model's quality read against its base; a server without the scorecard reader refused the view")
 }

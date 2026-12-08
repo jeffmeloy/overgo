@@ -18,7 +18,6 @@ import (
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSResumedRunReadsItsRequestBesideItsEnhancement holds recorded-request/do (SQA-470): a depth run
@@ -124,5 +123,4 @@ func TestWebUIBrowserMOSSResumedRunReadsItsRequestBesideItsEnhancement(t *testin
   return true;
 })()`)
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-resumed-request", "A MOSS depth run the generation page did not send, its prompt enhancement kept beside its request, is compared with the picture its recorded request names.")
 }

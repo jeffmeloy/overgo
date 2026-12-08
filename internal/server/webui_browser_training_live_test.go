@@ -13,7 +13,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 // steppedTraining: a training capability whose steps the test releases, one
@@ -123,5 +122,4 @@ func TestWebUIBrowserTrainingLive(t *testing.T) {
 	// The run ends completed.
 	close(training.losses)
 	settle(`trainingStatus().startsWith('completed') && trainingRemaining() === '' && ![...trainingPanel().querySelectorAll('button')].find(button => button.textContent === 'Run').disabled`)
-	webuilane.Leg(t, "training live leg", "a running training showed its step against the total, the time remaining and the loss as it fell, followed the same run again with its loss after a reload, and ended completed")
 }

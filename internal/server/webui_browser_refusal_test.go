@@ -3,8 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
-
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserWorkspaceRefusal: a refused workspace stays in the
@@ -38,7 +36,6 @@ func TestWebUIBrowserWorkspaceRefusal(t *testing.T) {
 	settle(`!!document.querySelector('#panel-chat.active')`)
 	assertBrowserPredicate(t, ctx, browser, `(() => { location.hash = 'attention'; return true; })()`)
 	settle(`!!document.querySelector('#panel-inspect.active .workspace-refusal') && !document.querySelector('#panel-inspect select, #panel-inspect textarea, #panel-inspect canvas')`)
-	webuilane.Leg(t, "workspace refusal leg", "the refused view answers a choice and a fragment with its reason and enabling action")
 
 	// 2. The Inbox listens on the shell's shared runtime stream and opens none of its own; a remount
 	// (a key change re-reads every mounted tab and restarts the shared stream) leaves exactly one live one.
@@ -60,5 +57,4 @@ func TestWebUIBrowserWorkspaceRefusal(t *testing.T) {
   return true;
 })()`)
 	settle(`(window.liveStreams['/runtime/activity/stream'] || []).filter((signal) => !signal.aborted).length === 1 && !window.liveStreams['/agents/stream']`)
-	webuilane.Leg(t, "remount leg", "the inbox listens on the shared runtime stream, and a remount leaves exactly one live runtime stream")
 }

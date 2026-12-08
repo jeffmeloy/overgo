@@ -111,5 +111,4 @@ func TestWebUIBrowserATablesRowsAreClassed(t *testing.T) {
 	if !reflect.DeepEqual(given, want) || tabularicl.ValidateRequest(given) != nil {
 		t.Fatalf("the table model was given %s (validity: %v), want %+v", sent, tabularicl.ValidateRequest(given), want)
 	}
-	webuilane.Leg(t, "table", "a pasted table of five rows made a request the table model accepts, three rows teaching and two classed, and the two were shown with their classes by the table's own names")
 }

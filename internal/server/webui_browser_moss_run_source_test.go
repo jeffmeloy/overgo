@@ -15,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserMOSSComparesTheSourceItsRunStartedFrom holds moss-workflow-surface/source (SQA-463): a depth section
@@ -103,5 +102,4 @@ func TestWebUIBrowserMOSSComparesTheSourceItsRunStartedFrom(t *testing.T) {
   return true;
 })()`)
 	check(`window.overgo.errors.length===0`)
-	webuilane.Leg(t, "moss-run-source", "A MOSS depth run on the generation page is compared with the picture it was sent with, labelled as its source, though the form's picture changed while it drew.")
 }

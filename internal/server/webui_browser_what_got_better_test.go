@@ -84,5 +84,4 @@ func TestWebUIBrowserWhatGotBetter(t *testing.T) {
 	openScorecard()
 	settle(`!!document.querySelector('#panel-library .view-host .scorecard-history .note')`)
 	check(`document.querySelector('#panel-library .view-host .scorecard-history .note').textContent === 'What moved between scorecards could not be read: scorecard-x.json: unknown field' && !!document.querySelector('#panel-library .view-host table.grid')`)
-	webuilane.Leg(t, "what got better leg", "with two published scorecards the Scorecard said how many cells got better and worse and listed every move under its kind, including changes with no direction and cells measured differently, whether or not work aimed at it; before two were published it said when they would show; an unreadable record named itself while the scorecard still showed")
 }

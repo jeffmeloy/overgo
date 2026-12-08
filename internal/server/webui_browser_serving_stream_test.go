@@ -13,7 +13,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/webuilane"
 )
 
 func TestWebUIBrowserServingStream(t *testing.T) {
@@ -98,5 +97,4 @@ func TestWebUIBrowserServingStream(t *testing.T) {
 	if polls.Load() != 0 || streams.Load() < 2 {
 		t.Fatalf("activity GETs=%d authenticated streams=%d", polls.Load(), streams.Load())
 	}
-	webuilane.Leg(t, "serving stream leg", "live turns, late Activity tab, bounded rows, reconnect, bearer stream; activity GETs=%d", polls.Load())
 }

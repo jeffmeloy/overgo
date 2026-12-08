@@ -336,5 +336,4 @@ func TestWebUIBrowserVideoStartsFromWhatThePageHolds(t *testing.T) {
 	if got[2].Preset != latentvideo.OfficialPresetControl || got[2].SourceClip != clip2ID.String() || got[2].StartImage != "" || got[2].EndImage != "" || got[2].CameraMove != "" {
 		t.Errorf("submission 3 (Control) = %+v", got[2])
 	}
-	webuilane.Leg(t, "video-from-held", "Held pictures opened InP and Camera without re-upload, paused clip frames captured with madeFrom race guard, held clips opened Control for depth redraw, and replacements cleared stale slots")
 }

@@ -70,7 +70,7 @@ func TestACheckThatRepeatsATestIsRefusedWhenFiled(t *testing.T) {
 	for _, command := range []string{
 		"go test ./internal/server -count=1 -run '^TestEventHubFansOutOnce$'",
 		"go test ./internal/server -run '^TestEventHubFansOutOnce$'",
-		"go run ./cmd/webui-lane -run '^TestWebUIBrowserScreens$' -leg screens",
+		"OVERGO_WEBUI_LANE=1 go test ./internal/webuilane -count=1 -run '^TestWebUIBrowserCaptureWaitsForTransition$'",
 	} {
 		if err := verifyRefusal(command); err != nil {
 			t.Errorf("the check %q, which runs its tests once, was refused: %v", command, err)

@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"sync"
 
 	"overgo/internal/processmeasure"
@@ -302,6 +304,20 @@ func Run(ctx context.Context, command Command) (Receipt, error) {
 	return supervised.Wait(ctx)
 }
 
+// detachedEnvironment is environment, this process's where it is none, as a process that outlives its starter takes it:
+// without what says its starter holds a turn or the quiet machine for it (an OVERGO_..._HELD setting: TurnEnvironment,
+// quietmachine's), since the starter's hold ends before such a process does (SQA-682: three generations of re-test
+// runners rode a commit attempt's turn from a process 14 hours dead, so none yielded to a commit attempt).
+func detachedEnvironment(environment []string) []string {
+	if environment == nil {
+		environment = os.Environ()
+	}
+	return slices.DeleteFunc(slices.Clone(environment), func(setting string) bool {
+		name, _, _ := strings.Cut(setting, "=")
+		return strings.HasPrefix(name, "OVERGO_") && strings.HasSuffix(name, "_HELD")
+	})
+}
+
 // StartDetached starts command as a process that outlives this one, which nothing here contains or waits on: a run that
 // goes on once its starter has ended, as the cycle's lanes a closing landing starts (lanes-on-close). It leaves the tree
 // this process runs in (detach), so the tree's end does not end it; a tree that admits no leaving refuses the start. It
@@ -320,7 +336,7 @@ func StartDetached(command Command) (int, error) {
 		}
 	}
 	child := exec.Command(command.Path, command.Args...)
-	child.Dir, child.Env, child.Stdout, child.Stderr = command.Dir, command.Env, command.Stdout, command.Stderr
+	child.Dir, child.Env, child.Stdout, child.Stderr = command.Dir, detachedEnvironment(command.Env), command.Stdout, command.Stderr
 	if err := detach(child); err != nil {
 		return 0, err
 	}

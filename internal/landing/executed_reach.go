@@ -192,9 +192,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		}
 	}
 	if len(named) > 0 {
-		if err := changes.nameUsers(tree, ModulePath(root), named, packages); err != nil {
+		packageLevel, err := changes.nameUsers(tree, ModulePath(root), named, packages)
+		if err != nil {
 			return codeChanges{}, err
 		}
+		changes.packageLevel = append(changes.packageLevel, packageLevel...)
 	}
 	return changes, nil
 }
@@ -329,7 +331,7 @@ func declaredNames(general *ast.GenDecl) (names []string) {
 // none is new. A file that holds a name as a word is read, as git grep finds it (package-level-uses: a change of a
 // package's declarations had made owed every test of every package that imports it, though most named nothing
 // changed).
-func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]string, packages map[string]string) error {
+func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	pending, seen := changed, map[string]bool{}
 	for len(pending) > 0 {
 		var words []string
@@ -345,7 +347,7 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 		}
 		listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		next := map[string][]string{}
 		for line := range strings.Lines(string(listed)) {
@@ -355,11 +357,11 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 				continue
 			}
 			if err != nil {
-				return err
+				return nil, err
 			}
 			parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
 			if !test && packages[directory] == "" {
@@ -456,6 +458,13 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					case typed.Tok == token.IMPORT || !names(parts...):
 					case test:
 						c.testPackages[directory] = true
+					case effectful(typed):
+						// One that acts as its package initializes changes what every function of the package reads,
+						// named or not, as a change to it there would (changedDeclarations): the package changes at its
+						// level (SQA-681: a registration that read a changed constant left the tests of its package's
+						// registry current).
+						c.packages[directory] = true
+						packageLevel = append(packageLevel, file)
 					default:
 						for _, name := range declaredNames(typed) {
 							if !seen[directory+" "+name] {
@@ -468,7 +477,7 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 		}
 		pending = next
 	}
-	return nil
+	return packageLevel, nil
 }
 
 // cgoPreambles are the comments above import "C" in an import declaration, the cgo preamble whose C code and #cgo

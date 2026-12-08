@@ -38,8 +38,11 @@ const (
 	reranCode   = "internal/work/work.go"
 	reranConsts = "internal/consts/consts.go"
 	reranWork   = "package work\n\nimport \"fixture/internal/consts\"\n\n// Do works.\nfunc Do() int { return consts.Limit }\n\n" +
-		"// First doubles.\nfunc First(x int) int { return 2 * x }\n\n// Second triples.\nfunc Second(x int) int { return 3 * x }\n"
-	reranLimits = "package consts\n\n// Limit bounds.\nconst Limit = 1\n\n// Unused is called by nothing.\nfunc Unused() int { return 1 }\n"
+		"// First doubles.\nfunc First(x int) int { return 2 * x }\n\n// Second triples.\nfunc Second(x int) int { return 3 * x }\n\n" +
+		"var registered = map[string]bool{}\n\nfunc register(name string) bool { registered[name] = true; return true }\n\n" +
+		"var entry = register(consts.Name)\n\nvar _ = register(consts.Blank)\n"
+	reranLimits = "package consts\n\n// Limit bounds.\nconst Limit = 1\n\n// Unused is called by nothing.\nfunc Unused() int { return 1 }\n\n" +
+		"// Name is registered by name.\nconst Name = \"alpha\"\n\n// Blank is registered blank.\nconst Blank = \"beta\"\n"
 	reranModels = "//go:build modeltest\n\npackage work\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/consts\"\n)\n\n" +
 		"func TestFirst(t *testing.T) { _ = First(1) }\n\nfunc TestSecond(t *testing.T) { _ = Second(consts.Limit) }\n\n" +
 		"func TestNew(t *testing.T) { _ = t.Name() }\n\nfunc TestOtherData(t *testing.T) { _ = Second(2) }\n"
@@ -75,8 +78,9 @@ func reranStages(stage, main string) string {
 // changed constant of an imported package makes owed the tests that executed a function naming it and those whose own
 // code names it (SQA-667, package-level-uses); an added one nothing names makes owed only those judged by package
 // reach, as a body no pass executed does; an imported package's init or computed variable, which runs in every
-// importer, makes every test owed. A test whose lane the index lacks is judged by its package's own reach, as its lane
-// would judge it (SQA-661, SQA-679).
+// importer, makes every test owed, and so does a changed constant a registration of the package reads as it
+// initializes, named or blank (SQA-681). A test whose lane the index lacks is judged by its package's own reach, as its
+// lane would judge it (SQA-661, SQA-679).
 func TestWhatAChangeReruns(t *testing.T) {
 	// Serial: the data root is set to one of the test's own, so the test kept at another one is owed wherever it runs.
 	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
@@ -154,6 +158,8 @@ func TestWhatAChangeReruns(t *testing.T) {
 			owed: owed(slices.Concat([]string{"TestOne", "TestSecond"}, byPackageReach)...)},
 		{name: "an added constant nothing names", edits: map[string]string{reranConsts: reranLimits + "\n// More is more.\nconst More = 2\n"}, owed: owed(byPackageReach...)},
 		{name: "an imported package's init", edits: map[string]string{reranConsts: reranLimits + "\nfunc init() { println() }\n"}, owed: every},
+		{name: "a constant a registration reads as its package initializes", edits: map[string]string{reranConsts: strings.Replace(reranLimits, `"alpha"`, `"gamma"`, 1)}, owed: every},
+		{name: "a constant a blank registration reads", edits: map[string]string{reranConsts: strings.Replace(reranLimits, `"beta"`, `"delta"`, 1)}, owed: every},
 		{name: "an imported package's computed variable", edits: map[string]string{reranConsts: reranLimits + "\n// Table is built.\nvar Table = make([]int, Limit)\n"}, owed: every},
 		{name: "an imported function no pass executed", edits: map[string]string{reranConsts: strings.Replace(reranLimits, "return 1", "return 2", 1)}, owed: owed(byPackageReach...)},
 		{name: "an added file of a comment", edits: map[string]string{"internal/work/notes.go": "// Package work's notes say nothing.\npackage work\n"},

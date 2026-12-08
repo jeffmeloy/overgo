@@ -36,12 +36,21 @@ const AttemptTurnPrefix = "overgo-commit-attempt:"
 // began). A turn it holds runs to its end.
 const BackgroundEnvironment = "OVERGO_BACKGROUND"
 
-// holdsAnyTurn says this process holds a turn in its own place or rides one its starter holds.
+// holdsAnyTurn says this process holds a turn in its own place or rides one its starter still holds: a turn named to it
+// whose holder holds it no more is none (SQA-682).
 func holdsAnyTurn() bool {
 	turnMu.Lock()
 	own := len(ownTurns())
 	turnMu.Unlock()
-	return own > 0 || len(heldTurns()) > 0
+	if own > 0 {
+		return true
+	}
+	for name := range heldTurns() {
+		if riding, err := ridesTurn(name); err == nil && riding {
+			return true
+		}
+	}
+	return false
 }
 
 // yieldToAttempts waits, before work no one waits on takes a turn, until no commit attempt holds a turn under prefix:

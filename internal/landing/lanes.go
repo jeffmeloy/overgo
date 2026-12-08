@@ -854,7 +854,7 @@ func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
 }
 
 // reachedTests are the tests of each of packages, by candidate's tags, that one rule over records says the landing runs
-// (CurrentTests, the rule the re-test reads): a test with no pass kept at the data it reads, or one a change reaches
+// (CurrentTestsAt, the rule the re-test reads): a test with no pass kept at the data it reads, or one a change reaches
 // through what its pass executed, its package's declarations, its own tests or the machine; a package with none left
 // runs nothing. It replaces the static reach of changed symbols, which ran every test that could name one.
 func (l *landing) reachedTests(candidate lane, packages []string, current func(lane, pkg, key string) bool) (map[string][]string, error) {

@@ -66,7 +66,7 @@ func reranStages(stage, main string) string {
 		"func TestChildStage(t *testing.T) {\n\t" + stage + "\n}\n"
 }
 
-// TestWhatAChangeReruns holds the one rule over records that the landing and the re-test read (CurrentTests) to what
+// TestWhatAChangeReruns holds the one rule over records that the landing and the re-test read (CurrentTestsAt) to what
 // each kind of change makes owed, one row a change over one fixture whose tests passed at its base, each row's edit
 // made in the working tree, where a landing's candidate stands, and undone after it (rule-tables: eight tests had each
 // built a repository and records for one case). A test with no result, or one kept at another data root, is owed by
@@ -190,7 +190,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 			if row.deleted != "" {
 				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(row.deleted))))
 			}
-			current := testcheck.Must(CurrentTests(t.Context(), root, root, plan.ReadTestResults(root)))(t)
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, plan.ReadTestResults(root)))(t)
 			var stale []string
 			for _, test := range every {
 				if !current(lanes[test], "./internal/work", key(test)) {

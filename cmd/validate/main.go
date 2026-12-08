@@ -332,7 +332,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			}
 			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
 			if *reached {
-				if lanes.Current, err = reachedCurrent(ctx, *root, kept); err != nil {
+				if lanes.Standing, err = reachedStanding(ctx, *root, kept); err != nil {
 					return err
 				}
 			}

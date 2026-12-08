@@ -62,7 +62,7 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	digest := testcheck.Must(plan.CurrentDataDigest())(t)
 	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest}}
 	current := func() func(lane, pkg, key string) bool {
-		return testcheck.Must(landing.CurrentTests(t.Context(), root, kept, results))(t)
+		return testcheck.Must(landing.CurrentTestsAt(t.Context(), root, "", kept, results))(t)
 	}
 	write("lib/lib.go", lib("1", "3"))
 	commit("a function no test ran")
@@ -103,7 +103,7 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 		testcheck.NoError(t, plan.RecordTestReach(kept, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
 	}
 	current := func() func(pkg, test string) bool {
-		rule := testcheck.Must(landing.CurrentTests(t.Context(), root, kept, results))(t)
+		rule := testcheck.Must(landing.CurrentTestsAt(t.Context(), root, "", kept, results))(t)
 		return func(pkg, test string) bool { return rule("cuda", pkg, testKey(pkg, test)) }
 	}
 	commit(lib("1", "3"))

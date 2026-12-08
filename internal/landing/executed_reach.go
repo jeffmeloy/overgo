@@ -836,7 +836,7 @@ func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Decl)
 // reachStillHolds says a pass of a test in the package directory pkg, whose reach is reach, holds across changes: no
 // function it executed changed, no package it executed code of changed beyond its functions, no test code of its own
 // package changed beyond other tests' own functions, it ran on this machine and started no process; a change to its
-// own function (testEntries) and the paths outside any package are left to the caller (CurrentTests, elsewhere).
+// own function (testEntries) and the paths outside any package are left to the caller (CurrentTestsAt, elsewhere).
 func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes codeChanges) bool {
 	if reach.Spawns || reach.Machine != machine || changes.testPackages[strings.TrimPrefix(pkg, "./")] {
 		return false
@@ -993,25 +993,20 @@ func changesAt(tree treeAt) func(base string) (codeChanges, error) {
 	}
 }
 
-// CurrentTests is the one rule over records the landing and the re-test both read (one-rule-decides-what-runs): whether
-// the test kept under key, of the package directory pkg in lane, passed at a commit since which nothing it executed or
-// reads changed, nor its own function, for the checkout at root (its working tree, where a landing's candidate stands)
-// against the results and reaches kept at kept (holdingAt). A test file whose edit changed only some tests' own
-// functions, or only comments and layout, reaches no other test, judged by what it executed or by its lane's package
-// reach alike (SQA-666). A test kept as declared inapplicable here is current as a pass is, until what it reads changes,
-// and is no pass to anything that counts passes (SQA-672).
-func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
-	return CurrentTestsAt(ctx, root, "", kept, results)
-}
-
-// CurrentTestsAt is CurrentTests at the commit at of the checkout at root, its changes read up to that commit rather
-// than to the working tree, so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads (SQA-672);
-// at empty is the working tree.
+// CurrentTestsAt is the one rule over records the landing and the re-test both read (one-rule-decides-what-runs), as
+// a pass: whether the test kept under key, of the package directory pkg in lane, passed at a commit since which nothing
+// it executed or reads changed, nor its own function, for the checkout at root at the commit at, its changes read up to
+// that commit, or to the working tree where a landing's candidate stands where at is empty, against the results and
+// reaches kept at kept (holdingAt), so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads
+// (SQA-672). A test file whose edit changed only some tests' own functions, or only comments and layout, reaches no
+// other test, judged by what it executed or by its lane's package reach alike (SQA-666). A test kept as declared
+// inapplicable here is current as a pass is, until what it reads changes, and is no pass to anything that counts passes
+// (SQA-672).
 func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
 	return holdingAt(ctx, root, at, kept, results, nil, false)
 }
 
-// holdingAt is the one rule, read of passes (failed false: CurrentTests) and of failures (failed true: FailingTests)
+// holdingAt is the one rule, read of passes (failed false: CurrentTestsAt) and of failures (failed true: FailingTests)
 // alike: whether the result kept under key is of that kind and still holds at the commit at of the checkout at root,
 // nothing it executed or reads having changed since (StillHolds, executedReach), nor its test's own function; its lanes'
 // reach is discovered with the document census readers gives (discover). A failure is judged as a pass is, so a change
@@ -1019,6 +1014,16 @@ func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[stri
 // (SQA-679: a copy of part of the rule for failures read every changed path outside a package, the plan among them, as
 // one that reached them, and an edit to the failing test itself as none).
 func holdingAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census, failed bool) (func(lane, pkg, key string) bool, error) {
+	holds, err := resultsHolding(ctx, root, at, kept, results, readers)
+	if err != nil {
+		return nil, err
+	}
+	return func(lane, pkg, key string) bool { return results[key].Failed == failed && holds(lane, pkg, key) }, nil
+}
+
+// resultsHolding is the one rule whatever a result says (holdingAt): whether the result kept under key, a pass or a
+// failure, still says what the test does at the commit at of the checkout at root.
+func resultsHolding(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) bool, error) {
 	digest, err := plan.CurrentDataDigest()
 	if err != nil {
 		return nil, err
@@ -1029,11 +1034,23 @@ func holdingAt(ctx context.Context, root, at, kept string, results map[string]pl
 		return changed.wholePaths(), err
 	}, executedReach(changes, kept), readers)
 	return func(lane, pkg, key string) bool {
-		if results[key].Failed != failed || !holds(lane, pkg, key) {
+		if !holds(lane, pkg, key) {
 			return false
 		}
 		changed, err := changes(results[key].Commit)
 		_, test, _ := strings.Cut(key, " ")
 		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test]
 	}, nil
+}
+
+// StandingResults is the one rule as a re-test reads it at the checkout at root, whose HEAD its tests run at, against
+// the results and reaches kept at kept: whether the result kept under key still holds, and whether it is a failure. A
+// pass that holds is current (CurrentTestsAt), and a failure that holds fails again at the inputs it failed at, so the
+// re-test runs neither (no-rerun-at-same-inputs).
+func StandingResults(ctx context.Context, root, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) (holds, failed bool), error) {
+	holds, err := resultsHolding(ctx, root, "", kept, results, nil)
+	if err != nil {
+		return nil, err
+	}
+	return func(lane, pkg, key string) (bool, bool) { return holds(lane, pkg, key), results[key].Failed }, nil
 }

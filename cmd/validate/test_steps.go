@@ -20,13 +20,15 @@ type laneStep struct {
 
 // testSteps are the steps a lane takes (lanes-yield): each of its packages' tests one at a time, as the lane lists and
 // runs them (landing.CycleLane's Tests and Run, the gate's list), so the card and the test turn pass to a waiting
-// commit or probe between tests; in the run at c79cfc121 one package held them 1 h 26 min. A test current says is
-// current is left out (lanes-record), and current is nil where every test runs. A package whose tests cannot be read
-// runs whole, its run saying what failed; one that holds none of the lane's tests, as cmd/server in the model-journey
-// lane, takes no step. The steps run in the lane's own order, and left is how many tests of each package, by its
-// place, were left out, each a pass the package holds (laneVerdict).
-func testSteps(root string, lane landing.CycleLane, current func(pkg, test string) bool) (steps []laneStep, left map[int]int) {
-	left = map[int]int{}
+// commit or probe between tests; in the run at c79cfc121 one package held them 1 h 26 min. A test whose last result
+// standing says still holds is left out (lanes-record), and standing is nil where every test runs: a pass that holds
+// is a pass the package holds, counted in left by the package's place, and a failure that holds fails again at the
+// inputs it failed at, named in failing (no-rerun-at-same-inputs: a test that failed was run again by every re-test,
+// at the inputs it failed at). A package whose tests cannot be read runs whole, its run saying what failed; one that
+// holds none of the lane's tests, as cmd/server in the model-journey lane, takes no step. The steps run in the lane's
+// own order (laneVerdict).
+func testSteps(root string, lane landing.CycleLane, standing func(pkg, test string) (holds, failed bool)) (steps []laneStep, left map[int]int, failing map[int][]string) {
+	left, failing = map[int]int{}, map[int][]string{}
 	for index, pkg := range lane.Packages {
 		names, err := lane.Tests(root, pkg)
 		if err != nil {
@@ -34,26 +36,33 @@ func testSteps(root string, lane landing.CycleLane, current func(pkg, test strin
 			continue
 		}
 		for _, name := range names {
-			if current != nil && current(pkg, name) {
-				left[index]++
-				continue
+			holds, failed := false, false
+			if standing != nil {
+				holds, failed = standing(pkg, name)
 			}
-			steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name})
+			switch {
+			case holds && failed:
+				failing[index] = append(failing[index], testKey(pkg, name))
+			case holds:
+				left[index]++
+			default:
+				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name})
+			}
 		}
 	}
-	return steps, left
+	return steps, left, failing
 }
 
 // laneVerdict judges a lane's steps, each step's verdict as acquire gave it, as the lane's packages were judged run
 // whole (lanes-verdict): a package passes when a step of it passed and none failed, is inapplicable when declared
-// exclusions alone answered, and fails when a step failed; a pass in one package lends another nothing. The lane fails
+// exclusions alone answered, and fails when a step failed or a test of it left out fails still (failing); a pass in one package lends another nothing. The lane fails
 // when a package failed, its error then wrapping no testevidence.ErrInapplicable, so a failure is never reported as inapplicable;
 // else it passes when a package passed, and is inapplicable when none did and a package was. Judged test by test, a package whose one test declared itself
 // inapplicable had been an inapplicable lane, and one with a failure beside such a test an inapplicable lane too. A
 // package a test of which was left out as current (testSteps' left) holds that pass: left out, a package's passes had
 // left its optional probes, which declare themselves inapplicable, to answer for it, and the lane, inapplicable, ended
 // the measurement before its cells (SQA-523).
-func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
+func laneVerdict(steps []laneStep, verdicts []error, left map[int]int, failing map[int][]string) error {
 	var failed, declared, halted []error
 	answered := false
 	packages := 0
@@ -66,8 +75,14 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	for pkg := range left {
 		packages = max(packages, pkg+1)
 	}
+	for pkg := range failing {
+		packages = max(packages, pkg+1)
+	}
 	for pkg := range packages {
 		passed, broke, excluded, yielded := left[pkg] > 0, []error(nil), []error(nil), []error(nil)
+		if len(failing[pkg]) > 0 {
+			broke = append(broke, fmt.Errorf("%s %w", strings.Join(failing[pkg], ", "), errStandingFailure))
+		}
 		for index, step := range steps {
 			switch verdict := verdicts[index]; {
 			case step.pkg != pkg:
@@ -107,6 +122,10 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	}
 	return errors.Join(declared...)
 }
+
+// errStandingFailure is the verdict of a test left out whose failure still holds: nothing it ran or read changed since
+// it failed, so it would fail again, and the trunk stays red until a change reaches it.
+var errStandingFailure = errors.New("failed at inputs nothing has changed since, so it is not run again")
 
 // errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due
 // (lanes-first/yield): its package neither passes nor fails, and the lane is not passed.

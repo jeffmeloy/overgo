@@ -131,7 +131,7 @@ func TestAPackageWhosePassIsKeptPassesBesideItsProbes(t *testing.T) {
 	source := "package passes\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n\n" + elsewhere
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "passes", "passes_test.go"), []byte(source), 0o644))
 	lanes := Plan{Suites: []landing.CycleLane{{Name: "kept", Command: []string{"test", "-count=1"}, Packages: []string{"./passes"}}},
-		Current: func(_, _, test string) bool { return test == "TestPasses" }}
+		Standing: func(_, _, test string) (bool, bool) { return test == "TestPasses", false }}
 	var out bytes.Buffer
 	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil {
 		t.Fatalf("a package whose test's pass is kept, beside a probe that declares itself inapplicable, failed its lane: %v\n%s", err, out.String())
@@ -269,7 +269,7 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	write("p/model_test.go", "//go:build modeltest\n\npackage p\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n\nfunc BenchmarkModel(b *testing.B) {}\n")
 	write("p/host_test.go", "package p\n\nimport \"testing\"\n\nfunc TestHost(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) { t.Skip(\"outside its lane\") }\n")
 	lane := landing.CycleLane{Name: "models", Command: []string{"test", "-count=1"}, Tags: "modeltest", Packages: []string{"./p"}}
-	steps, _ := testSteps(root, lane, nil)
+	steps, _, _ := testSteps(root, lane, nil)
 	if len(steps) != 1 || steps[0].test != "TestModel" {
 		t.Fatalf("the models lane takes steps %+v; want TestModel alone", steps)
 	}
@@ -299,7 +299,7 @@ func TestAJourneyLaneStepsEachJourney(t *testing.T) {
 	write("cmdserver/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestServes(t *testing.T) {}\n")
 	lane := landing.CycleLane{Name: "model-journey", Command: []string{"test", "-count=1"}, Tags: "modeltest,integration", TestPrefix: "TestModelJourney",
 		Packages: []string{"./cmdserver", "./server"}}
-	steps, _ := testSteps(root, lane, nil)
+	steps, _, _ := testSteps(root, lane, nil)
 	var ran []string
 	for _, step := range steps {
 		ran = append(ran, strings.Join(step.arguments, " "))
@@ -341,10 +341,10 @@ func TestAnInapplicablePackageLeavesItsLanePassing(t *testing.T) {
 // answers the lane, which passes, where the packages counted only up to the last step's and the lane read inapplicable.
 func TestACurrentPackageAfterTheStepsAnswersItsLane(t *testing.T) {
 	t.Parallel()
-	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{testevidence.ErrInapplicable}, map[int]int{1: 10}); err != nil {
+	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{testevidence.ErrInapplicable}, map[int]int{1: 10}, nil); err != nil {
 		t.Fatalf("a lane whose second package was current beside an inapplicable first reads %v; want it passing", err)
 	}
-	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{testevidence.ErrInapplicable}, nil); !errors.Is(err, testevidence.ErrInapplicable) {
+	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{testevidence.ErrInapplicable}, nil, nil); !errors.Is(err, testevidence.ErrInapplicable) {
 		t.Fatalf("a lane of one inapplicable package alone reads %v; want it inapplicable", err)
 	}
 }

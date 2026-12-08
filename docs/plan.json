@@ -9,40 +9,9 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "implicit-invariants",
-      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
-      "steps": [
-        {
-          "id": "rest-of-tree",
-          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
-        }
-      ]
-    },
-    {
       "id": "no-endless-loops",
       "title": "No loop runs forever: long model work is never repeated at the inputs it failed at, and resumes instead of restarting",
       "steps": [
-        {
-          "id": "no-rerun-at-same-inputs",
-          "title": "A failure is recorded against its inputs as a pass is (the code it reaches, the data, the machine); the tools refuse to dispatch, relaunch or re-measure a landing lane, re-test, measurement cell or model evaluation whose recorded failure's inputs have not changed, and the verdict's next action is to change what the failure reaches or to escalate, so the same long run cannot be repeated hoping for another result",
-          "verify": "go test ./internal/landing ./cmd/loop ./cmd/validate -count=1 -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "From 2026-11-29 to 2026-12-06 the most retried rows took 9, 7, 6 and 5 attempts, one with lanes of 19, 34, 33 and 218 minutes, and 21 landings were relaunched after ending with no verdict. Deterministic work rerun at unchanged inputs gives the same answer; refusing it ends the loop without a counter.",
-          "depends_on": [
-            "retries-keep-passes/do"
-          ]
-        },
         {
           "id": "long-runs-resume-by-case",
           "title": "A measurement or model evaluation records each case and cell as it ends, so a rerun after a fix runs only the cases that failed, whose inputs changed or that never ran, not the whole phase; each cell runs its cheapest proof (its preflight and smallest case) before its long work, and the cells that failed last or whose inputs changed run first, so a failure shows in minutes rather than at a phase's end; and a re-test or measurement that hands the card to a landing never throws away the test it is running: the handoff waits for that test to end and records its result, so a handoff costs the landing a wait but never repeats work",
@@ -87,6 +56,22 @@
           "depends_on": [
             "linux-baseline/one-environment"
           ]
+        }
+      ]
+    },
+    {
+      "id": "implicit-invariants",
+      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
+      "steps": [
+        {
+          "id": "rest-of-tree",
+          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
         }
       ]
     },
@@ -245,7 +230,7 @@
           "rationale": "Each decides an outcome with no input behind it: a two-second doorbell wait fails a correct step on a busy card, a day or week window changes what status counts as time passes, three attempts and forty invocations stop or continue the loop whatever changed, and a six-hour guess orders benchmarks however the run it came from has moved. Wan's oversized test geometry was typed and retyped when memory shrank.",
           "depends_on": [
             "no-magic-numbers/census",
-            "no-endless-loops/no-rerun-at-same-inputs"
+            "no-endless-loops/retest-holds-failures"
           ]
         },
         {
@@ -379,7 +364,7 @@
             "retries-keep-passes/do",
             "tools-not-hands/no-second-preflight",
             "implicit-invariants/loop-machinery",
-            "no-endless-loops/no-rerun-at-same-inputs",
+            "no-endless-loops/retest-holds-failures",
             "no-endless-loops/long-runs-resume-by-case",
             "linux-baseline/one-environment",
             "linux-baseline/complete",

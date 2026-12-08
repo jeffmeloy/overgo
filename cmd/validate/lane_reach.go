@@ -99,15 +99,15 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 	return ordered
 }
 
-// reachedCurrent is how a re-test leaves out what is current (lanes-record): a lane's test whose last result kept at
-// kept is a pass current at root's HEAD, by the one rule (landing.CurrentTests). What the landings put off is owed so,
-// by the same rule, recorded nowhere else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650), a
-// pass at any commit but HEAD had not counted (SQA-668), and a put-off lane had been read from a record the gate never
-// wrote (SQA-680).
-func reachedCurrent(ctx context.Context, root, kept string) (func(lane, pkg, test string) bool, error) {
-	current, err := landing.CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
+// reachedStanding is how a re-test leaves out what it would only repeat (lanes-record): a lane's test whose last result
+// kept at kept still holds at root's HEAD, by the one rule (landing.StandingResults), a pass as current and a failure as
+// failing again at the inputs it failed at. What the landings put off is owed so, by the same rule, recorded nowhere
+// else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650), a pass at any commit but HEAD had not
+// counted (SQA-668), and a put-off lane had been read from a record the gate never wrote (SQA-680).
+func reachedStanding(ctx context.Context, root, kept string) (func(lane, pkg, test string) (holds, failed bool), error) {
+	standing, err := landing.StandingResults(ctx, root, kept, plan.ReadTestResults(kept))
 	if err != nil {
 		return nil, err
 	}
-	return func(lane, pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }, nil
+	return func(lane, pkg, test string) (bool, bool) { return standing(lane, pkg, testKey(pkg, test)) }, nil
 }

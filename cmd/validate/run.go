@@ -293,11 +293,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// (lanes-turns) and a step waiting for the card holds no test turn (lanes-card-order): a commit beside the lanes
 		// was refused for memory, its lanes waited the models lane's hours, and a commit waited 81 min for a package that
 		// held the card (lanes-yield). The lane is judged by its packages, each once over its steps (laneVerdict).
-		var current func(pkg, test string) bool
-		if selected.Current != nil {
-			current = func(pkg, test string) bool { return selected.Current(suite.Name, pkg, test) }
+		var standing func(pkg, test string) (bool, bool)
+		if selected.Standing != nil {
+			standing = func(pkg, test string) (bool, bool) { return selected.Standing(suite.Name, pkg, test) }
 		}
-		steps, left := testSteps(root, suite, current)
+		steps, left, failing := testSteps(root, suite, standing)
 		steps = orderKept(steps, selected.LanesKept, orderStepsOldestPackageFirst)
 		total := 0
 		for _, count := range left {
@@ -305,6 +305,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		if total > 0 {
 			fmt.Fprintf(output, "validate -run: cycle lane %s leaves out %d tests whose passes nothing changed since reaches\n", suite.Name, total)
+		}
+		for _, tests := range failing {
+			fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s: %v\n", suite.Name, strings.Join(tests, ", "), errStandingFailure)
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(selected, suite.Environment)
@@ -420,7 +423,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		err := each("the cycle lane "+suite.Name, outer, runs)
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
-		verdict := laneVerdict(steps, verdicts, left)
+		verdict := laneVerdict(steps, verdicts, left, failing)
 		switch {
 		case err == nil:
 			err = verdict

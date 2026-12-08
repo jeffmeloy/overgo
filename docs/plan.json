@@ -9,62 +9,35 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "journey-binary-reach",
-      "title": "A change to a package a lane's tests build and start as a process, cmd/server for the model-journey lane, reaches every test of the lane, by what the lane's test packages own: an entered package that holds none of the lane's tests stands for all of them (SQA-670)",
+      "id": "coverage-where-read",
+      "title": "A lane test is run with coverage only where its profile is read: a test that starts a process, whose profile executed reach discards, runs uninstrumented and keeps its reach as spawning; the one per-test coverage run is shared by the gate and the re-test; and hostmath's LinearBF16 widens bf16 inline as its backward pass does, out of the counters' contention (SQA-677)",
       "steps": [
         {
           "id": "do",
-          "title": "A change to a package a lane's tests build and start as a process, cmd/server for the model-journey lane, reaches every test of the lane, by what the lane's test packages own: an entered package that holds none of the lane's tests stands for all of them (SQA-670)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAServedBinaryChangeReachesEveryJourney$'",
+          "title": "A lane test is run with coverage only where its profile is read: a test that starts a process, whose profile executed reach discards, runs uninstrumented and keeps its reach as spawning; the one per-test coverage run is shared by the gate and the re-test; and hostmath's LinearBF16 widens bf16 inline as its backward pass does, out of the counters' contention (SQA-677)",
+          "verify": "go test ./internal/plan ./cmd/validate -count=1 -run '^TestASpawningTestRunsWithoutCoverage$'",
           "files": [
-            "internal/landing"
+            "internal/plan",
+            "cmd/validate",
+            "internal/landing",
+            "internal/hostmath"
           ],
-          "rationale": "SQA-670: 860234b5a gave model-journey a package list with cmd/server for reach, and discover narrows a per-package lane to the packages a change enters, so an edit to cmd/server reached ./cmd/server alone, which holds no journey, and left all five journeys current."
+          "rationale": "SQA-677: every lane test ran under -coverpkg=overgo/..., set in two copies (cmd/validate and internal/landing), the 76 spawning tests too, whose profiles are discarded (+19.2 min on 5 cmd/evaluate tests at b5158e298); the counters' writes across 32 workers slowed LinearBF16 9.6x-10.3x, a 3-minute test taking 29 minutes or more."
         }
       ]
     },
     {
-      "id": "spawned-tests-named",
-      "title": "A test function that another test names in a string, as a -test.run selector its process runs, is no test of its own to the declaration diff: changing it reaches every test of its package (SQA-671)",
+      "id": "reach-holes",
+      "title": "The one rule's four reach holes close together: a change to a binary a lane's tests start reaches every test of the lane (SQA-670), a test run by its name in another test's string reaches its caller when it changes (SQA-671), a package-level change reaches every test whose test imports the package (SQA-667), and an added or deleted Go file is read by its declarations (SQA-666)",
       "steps": [
         {
           "id": "do",
-          "title": "A test function that another test names in a string, as a -test.run selector its process runs, is no test of its own to the declaration diff: changing it reaches every test of its package (SQA-671)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestATestRunByNameElsewhereReachesItsCaller$'",
+          "title": "The one rule's four reach holes close together: a change to a binary a lane's tests start reaches every test of the lane (SQA-670), a test run by its name in another test's string reaches its caller when it changes (SQA-671), a package-level change reaches every test whose test imports the package (SQA-667), and an added or deleted Go file is read by its declarations (SQA-666)",
+          "verify": "go test ./internal/landing -count=1 -run '^(TestAServedBinaryChangeReachesEveryJourney|TestATestRunByNameElsewhereReachesItsCaller|TestAPackageLevelChangeReachesItsImporters|TestAnAddedOrDeletedFileIsReadByItsDeclarations)$'",
           "files": [
             "internal/landing"
           ],
-          "rationale": "SQA-671: bade7cc5c's namedInTests reads identifiers alone, so a stage test a parent runs as \"-test.run=^TestStage$\" counted as unnamed: editing it made only itself owed, which skips standalone, and left its parent current."
-        }
-      ]
-    },
-    {
-      "id": "package-level-reach",
-      "title": "A package-level change, a constant, variable, type, init or directive, reaches every recorded test whose package imports the changed package, executed function or not; a function body no test executed still reaches none (SQA-667)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A package-level change, a constant, variable, type, init or directive, reaches every recorded test whose package imports the changed package, executed function or not; a function body no test executed still reaches none (SQA-667)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAPackageLevelChangeReachesItsImporters$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-667: reachStillHolds weighs a package-level change only for packages a test executed a function of, so editing a constant, a variable or a type of a package a test reads without calling its functions kept the test's pass current in the gate and the re-test."
-        }
-      ]
-    },
-    {
-      "id": "added-files-by-declaration",
-      "title": "An added or deleted Go file is read by the same declaration diff as a changed one, against an empty file: a file of comments and a package clause reaches nothing, an added or deleted test function only that test, and a helper, declaration, import or directive every test of the package (SQA-666)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "An added or deleted Go file is read by the same declaration diff as a changed one, against an empty file: a file of comments and a package clause reaches nothing, an added or deleted test function only that test, and a helper, declaration, import or directive every test of the package (SQA-666)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnAddedOrDeletedFileIsReadByItsDeclarations$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-666, its remaining half: bade7cc5c read modified files alone, so adding or deleting a declaration-free .go or _test.go file still reached every test of its package, among them its GPU tests."
+          "rationale": "Four findings of one class in internal/landing's reach, each a test the one rule left current or ran without cause. They land as one change so the re-test, which yields to each landing and restarts at its commit, is moved on once; each keeps the test that proves it, and each test fails without its part of the change."
         }
       ]
     },

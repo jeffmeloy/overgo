@@ -747,16 +747,19 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	if err := runToolEnvContext(ctx, env, nil, output, os.Stderr, "go", "-C", checkout, "build", "-ldflags="+identities, "-o", binary, "./cmd/validate"); err != nil {
 		return err
 	}
-	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path:   binary,
-		Dir:    checkout,
-		Env:    env,
-		Args:   arguments,
-		Stdout: output,
-		Stderr: os.Stderr,
-	})
+	return runValidate(ctx, processcontrol.Command{Path: binary, Dir: checkout, Env: env, Args: arguments, Stdout: output, Stderr: os.Stderr})
+}
+
+// runValidate runs a built validate as command says and, where it exits nonzero, says why: its exit status, which a
+// caller tells a yield and contention by (toolExit), with the last of what it printed on each stream, so the verdict a
+// re-test writes from it names the failures validate named, its go test FAIL lines and its failed tests (SQA-675: the
+// status alone made lanes_verdict.json read "exit status 1" with no failed test, which a fix could not reach).
+func runValidate(ctx context.Context, command processcontrol.Command) error {
+	said, complained := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes), clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
+	command.Stdout, command.Stderr = io.MultiWriter(command.Stdout, said), io.MultiWriter(command.Stderr, complained)
+	receipt, err := processcontrol.Run(ctx, command)
 	if err == nil && receipt.ExitCode != 0 {
-		err = toolExit(receipt.ExitCode)
+		err = fmt.Errorf("%w\n%s\n%s", toolExit(receipt.ExitCode), strings.TrimSpace(said.Tail()), strings.TrimSpace(complained.Tail()))
 	}
 	return err
 }

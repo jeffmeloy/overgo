@@ -131,6 +131,12 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	for _, step := range steps {
 		packages = max(packages, step.pkg+1)
 	}
+	// A package whose tests were all left out as current took no step, and its place may lie past every step's
+	// (SQA-676: the deferred cuda lane's packages after ./internal/adaptiveparity were all current, and the lane read as
+	// inapplicable).
+	for pkg := range left {
+		packages = max(packages, pkg+1)
+	}
 	for pkg := range packages {
 		passed, broke, excluded, yielded := left[pkg] > 0, []error(nil), []error(nil), []error(nil)
 		for index, step := range steps {

@@ -343,3 +343,16 @@ func TestAnInapplicablePackageLeavesItsLanePassing(t *testing.T) {
 		t.Errorf("the run said\n%s\nwant the lane beside the inapplicable package acquired and the deferred lane alone said inapplicable", said)
 	}
 }
+
+// TestACurrentPackageAfterTheStepsAnswersItsLane holds a lane to a package whose tests were all left out as current,
+// though its place lies past every step's (SQA-676): beside a package whose one step declared itself inapplicable, it
+// answers the lane, which passes, where the packages counted only up to the last step's and the lane read inapplicable.
+func TestACurrentPackageAfterTheStepsAnswersItsLane(t *testing.T) {
+	t.Parallel()
+	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{errInapplicable}, map[int]int{1: 10}); err != nil {
+		t.Fatalf("a lane whose second package was current beside an inapplicable first reads %v; want it passing", err)
+	}
+	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{errInapplicable}, nil); !errors.Is(err, errInapplicable) {
+		t.Fatalf("a lane of one inapplicable package alone reads %v; want it inapplicable", err)
+	}
+}

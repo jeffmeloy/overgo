@@ -55,7 +55,7 @@ func TestARealDataTestOfAnUneditedPackageRunsAfterTheCommit(t *testing.T) {
 
 	kept := t.TempDir()
 	testcheck.NoError(t, jsonfile.Write(testcheck.Must(processlock.RealDataReaders.Place(kept))(t), map[string][]string{"./internal/audio": {"TestASRAcceptance"}}, 0o600))
-	cycles := RetestLanes(t.TempDir(), kept)
+	cycles := testcheck.Must(RetestLanes(t.TempDir(), kept))(t)
 	if at := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == RealDataLane }); at < 0 ||
 		!slices.Equal(cycles[at].Packages, []string{"./internal/audio"}) || !slices.Equal(cycles[at].Named["./internal/audio"], []string{"TestASRAcceptance"}) ||
 		len(cycles[at].Environment) != 0 || slices.Contains(cycles[at].Run("./internal/audio", "TestASRAcceptance"), "-json") {

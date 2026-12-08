@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -141,9 +142,10 @@ func testFunctionExists(root, key string) bool {
 	}
 	rel := strings.TrimPrefix(pkg, "overgo/")
 	dir := filepath.Join(root, filepath.FromSlash(rel))
+	// A directory gone holds no test; one that cannot be read is taken as holding it, so its failure is not dropped.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return false
+		return !errors.Is(err, fs.ErrNotExist)
 	}
 	needle := []byte("func " + name + "(")
 	for _, entry := range entries {

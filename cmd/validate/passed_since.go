@@ -60,7 +60,10 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 			before[key] = result
 		}
 	}
-	current := landing.CurrentTestsAt(ctx, root, at, keptRoot, before)
+	current, err := landing.CurrentTestsAt(ctx, root, at, keptRoot, before)
+	if err != nil {
+		return err
+	}
 	// The lanes and their tests are those the commit holds, read from a checkout of it: each run had kept every lane's
 	// tests beside the results for this question alone (lane_inventory.json), and without that record the checkout as
 	// it stood was listed instead.
@@ -74,7 +77,11 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if err != nil {
 		return err
 	}
-	return errors.Join(lanesPassedAt(output, tree, landing.RetestLanes(tree, keptRoot), at, current), remove())
+	lanes, err := landing.RetestLanes(tree, keptRoot)
+	if err != nil {
+		return errors.Join(err, remove())
+	}
+	return errors.Join(lanesPassedAt(output, tree, lanes, at, current), remove())
 }
 
 // lanesPassedAt answers, from the results the lanes keep (plan.RecordTestResults), whether the slow tests passed at commit

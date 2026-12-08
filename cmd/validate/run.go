@@ -942,7 +942,10 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 		return nil, err
 	}
 	commit := strings.TrimSpace(string(head))
-	dataDigest := plan.CurrentDataDigest()
+	dataDigest, err := plan.CurrentDataDigest()
+	if err != nil {
+		return nil, err
+	}
 	return func(outcome plan.TestResult, tests ...string) {
 		outcome.Commit, outcome.DataDigest, outcome.Ended = commit, dataDigest, time.Now()
 		if err := plan.RecordTestResults(kept, outcome, tests...); err != nil {

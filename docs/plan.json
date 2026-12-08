@@ -13,16 +13,14 @@
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
         {
-          "id": "assumptions-checked",
-          "title": "Nothing assumes what it can check: found by search, every error answered by a built-in fallback (on 2026-12-05 internal/landing/lanes.go's CycleLanes fell back to its compiled-in list when discovery failed) and every ignored error fails loud or is handled, all in one change after one run over the tree, and a repository check refuses new ones; a number typed where a check or a derivation belongs is no-magic-numbers",
+          "id": "rest-of-tree",
+          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
           "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "cmd/validate",
-            "cmd/loop"
+            "internal",
+            "cmd"
           ],
-          "rationale": "A fallback hides the failure it answers and an ignored error is an invariant nobody wrote down: modelcli's OpenRunner discards registerDerived's error (model.go:234), turning a staging bug into a missing observation on 2026-12-05; checkRedRetest admits a landing when lanes_verdict.json cannot be read (internal/landing/retest.go:214-216)."
+          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
         }
       ]
     },
@@ -380,7 +378,7 @@
             "live-visibility-and-hygiene/red-verdict-names-its-tests",
             "retries-keep-passes/do",
             "tools-not-hands/no-second-preflight",
-            "implicit-invariants/assumptions-checked",
+            "implicit-invariants/loop-machinery",
             "no-endless-loops/no-rerun-at-same-inputs",
             "no-endless-loops/long-runs-resume-by-case",
             "linux-baseline/one-environment",

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -390,9 +391,14 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 			members = append(members, pid)
 			continue
 		}
+		// A member file gone since the directory was read is no member; one that cannot be opened otherwise is not
+		// read as none, which would let a turn its member holds be taken.
 		f, openErr := os.OpenFile(path, os.O_RDWR, 0)
-		if openErr != nil {
+		if errors.Is(openErr, fs.ErrNotExist) {
 			continue
+		}
+		if openErr != nil {
+			return nil, openErr
 		}
 		lockErr := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if lockErr == nil {

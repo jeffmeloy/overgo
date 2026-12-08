@@ -7,12 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"overgo/internal/gosource"
-	"overgo/internal/jsonfile"
-	"overgo/internal/plan"
-	"overgo/internal/processlock"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,7 +18,11 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
+	"overgo/internal/jsonfile"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/scorecard/metric"
 )
 
@@ -53,9 +55,11 @@ var timedMetrics = []struct {
 // options and environment. It reports and never refuses: a slice that does
 // not measure says why.
 func (l *landing) scorecard(ctx context.Context) error {
-	if _, err := os.Stat(filepath.Join(l.stageRoot(), filepath.FromSlash(sliceDocument))); err != nil {
+	if _, err := os.Stat(filepath.Join(l.stageRoot(), filepath.FromSlash(sliceDocument))); errors.Is(err, fs.ErrNotExist) {
 		l.details["scorecard"] = "not reached"
 		return nil
+	} else if err != nil {
+		return err
 	}
 	// A slice measures a binary: one whose build identity, document, machine and data a landed slice measured
 	// measures nothing new, so a change the benchmark does not compile from, a document among them, runs none.
@@ -76,8 +80,7 @@ func (l *landing) scorecard(ctx context.Context) error {
 	defer os.RemoveAll(directory)
 	binary := filepath.Join(directory, artifact.ExecutableName("benchmark"))
 	if _, err := l.runIn(ctx, l.stageRoot(), nil, "go", "build", "-o", binary, "./cmd/benchmark"); err != nil {
-		l.details["scorecard"] = "failed: the benchmark does not build"
-		return nil
+		return fmt.Errorf("the benchmark does not build: %w", err)
 	}
 	record, err := l.runSlice(ctx, directory, binary)
 	if err != nil {
@@ -261,7 +264,11 @@ func (l *landing) sliceKey(ctx context.Context) (string, error) {
 		return "", err
 	}
 	digest := sha256.Sum256(document)
-	return strings.Join([]string{hex.EncodeToString(linked[:]), hex.EncodeToString(digest[:]), plan.MachineIdentity(), plan.CurrentDataDigest()}, " "), nil
+	data, err := plan.CurrentDataDigest()
+	if err != nil {
+		return "", err
+	}
+	return strings.Join([]string{hex.EncodeToString(linked[:]), hex.EncodeToString(digest[:]), plan.MachineIdentity(), data}, " "), nil
 }
 
 // readSliceKey reads the kept slice key at root, the newest slice a landing measured and landed; none where none is kept.

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/testcheck"
 )
 
 // TestACachedCUDAPassIsKeyedOnItsDriver holds every lane's command to the environment that names the CUDA driver the
@@ -19,7 +20,7 @@ func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 	t.Parallel()
 	identity := driver.IdentityEnvironment + "=" + driver.LibraryIdentity()
 	for _, candidate := range lanes {
-		env := laneEnvironment(candidate)
+		env := testcheck.Must(laneEnvironment(candidate))(t)
 		if !slices.Contains(env, identity) {
 			t.Errorf("the %s lane runs without %s", candidate.name, identity)
 		}

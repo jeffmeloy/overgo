@@ -51,7 +51,7 @@ func TestTheReTestRunsAHostModelPackageOffTheCard(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(dir, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "tiny_model_test.go"), []byte("//go:build modeltest\n\npackage tiny\n\nimport \"testing\"\n\nfunc TestTiny(t *testing.T) {}\n"), 0o644))
 
-	cycle := RetestLanes(fixture, fixture)
+	cycle := testcheck.Must(RetestLanes(fixture, fixture))(t)
 	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models-host" })
 	if at < 0 {
 		t.Fatal("the re-test's lanes hold no models-host")

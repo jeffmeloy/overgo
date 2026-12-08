@@ -117,7 +117,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
 			row.record(t, root, at)
 
-			if failing := FailingTests(t.Context(), root); (len(failing) > 0) != row.red || row.red && !slices.Equal(failing, []string{key}) {
+			if failing := testcheck.Must(FailingTests(t.Context(), root))(t); (len(failing) > 0) != row.red || row.red && !slices.Equal(failing, []string{key}) {
 				t.Fatalf("the trunk fails %v; want red %t on %s", failing, row.red, key)
 			}
 			unrelated := &landing{Options: Options{Repo: root, Ref: "other/do"}, paths: []string{"unrelated/unrelated.go"}}

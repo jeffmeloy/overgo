@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -64,12 +65,30 @@ func laneTests(repo, pkg string, tags []string, prefix string) ([]string, error)
 // names it, so a long lane says where it is; nothing where log is nil.
 func testProgress(log io.Writer, lane string) func(testevidence.TestProgress) {
 	return func(progress testevidence.TestProgress) {
-		switch {
-		case log == nil:
-		case progress.Action == "run":
-			fmt.Fprintf(log, "land: %s: run %s %s\n", lane, progress.Package, progress.Test)
-		case progress.Action == "pass" || progress.Action == "fail":
-			fmt.Fprintf(log, "land: %s: %s %s %s (%.1fs)\n", lane, progress.Action, progress.Package, progress.Test, progress.Elapsed.Seconds())
+		if log != nil && progress.Action != "skip" {
+			fmt.Fprintf(log, "land: %s: %s\n", lane, progress)
 		}
+	}
+}
+
+// prefixedLines writes each whole line written to it to log after prefix, as it comes; nothing where log is nil.
+type prefixedLines struct {
+	log     io.Writer
+	prefix  string
+	pending []byte
+}
+
+// Write keeps p and writes each line it completes.
+func (lines *prefixedLines) Write(p []byte) (int, error) {
+	lines.pending = append(lines.pending, p...)
+	for {
+		end := bytes.IndexByte(lines.pending, '\n')
+		if end < 0 {
+			return len(p), nil
+		}
+		if lines.log != nil {
+			fmt.Fprintf(lines.log, "%s%s\n", lines.prefix, lines.pending[:end])
+		}
+		lines.pending = lines.pending[end+1:]
 	}
 }

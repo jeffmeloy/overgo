@@ -137,11 +137,15 @@ func (l *landing) changedSource(ctx context.Context) (gosyntax.Snapshot, gosynta
 			continue
 		}
 		directories[path.Dir(entry.Path)] = true
-		// A renamed file's base is what HEAD held at its old path; a file
-		// HEAD lacks is absent from the base.
+		// A renamed file's base is what HEAD held at its old path; a file the change adds is absent from the base, and
+		// any other the base holds.
+		if entry.IndexStatus == "?" || entry.IndexStatus == "A" || entry.WorktreeStatus == "A" {
+			before[entry.Path] = nil
+			continue
+		}
 		data, err := gitauthority.Query(ctx, l.Repo, "show", l.builtOn()+":"+cmp.Or(entry.OriginalPath, entry.Path))
 		if err != nil {
-			data = nil
+			return gosyntax.Snapshot{}, gosyntax.Snapshot{}, err
 		}
 		before[entry.Path] = data
 	}

@@ -102,12 +102,9 @@ func DataDigest(base string) (string, error) {
 	return "sha256:" + hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// CurrentDataDigest returns DataDigest for the process's OVERGO_DATA_ROOT, or
-// "" when OVERGO_DATA_ROOT is unset or unavailable.
-func CurrentDataDigest() string {
-	digest, err := DataDigest(os.Getenv("OVERGO_DATA_ROOT"))
-	if err != nil {
-		return ""
-	}
-	return digest
+// CurrentDataDigest returns DataDigest for the process's OVERGO_DATA_ROOT: none where it is unset or absent, and an
+// error where it is there and cannot be read. An unreadable root had read as none, which the one rule takes as no data
+// to compare, so every pass kept at any data stayed current (implicit-invariants).
+func CurrentDataDigest() (string, error) {
+	return DataDigest(os.Getenv("OVERGO_DATA_ROOT"))
 }

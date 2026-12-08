@@ -3,10 +3,12 @@ package landing
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -36,8 +38,11 @@ func (l *landing) rewriteTests() error {
 		}
 		file := filepath.Join(l.Repo, filepath.FromSlash(name))
 		source, err := os.ReadFile(file)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue // a file the change removed
+		}
+		if err != nil {
+			return err
 		}
 		written := source
 		if module != "" && missing == nil && path.Dir(name) != testcheckPackage {
@@ -62,7 +67,7 @@ func (l *landing) rewriteTests() error {
 // ModulePath is the module the checkout at root declares, empty where it declares none.
 func ModulePath(root string) string {
 	declared, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
 	for line := range strings.Lines(string(declared)) {

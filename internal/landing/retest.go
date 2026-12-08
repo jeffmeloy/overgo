@@ -25,18 +25,21 @@ const deferredRetestMarker = "deferred to post-commit re-test"
 // the data, a lane the index lacks reading as its package's own. A failure whose inputs changed is owed a rerun, which
 // says again whether it fails; a run that recorded no failed test leaves none:
 // trunk is red only while a test fails (red-from-records, the owner's "why red if no failure").
-func FailingTests(ctx context.Context, root string) []string {
+func FailingTests(ctx context.Context, root string) ([]string, error) {
 	failed := slices.DeleteFunc(plan.FailedLaneTests(root), func(key string) bool { return strings.HasPrefix(key, "cycle lane ") })
 	if len(failed) == 0 {
-		return nil
+		return nil, nil
 	}
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
-		return failed
+		return nil, err
 	}
 	results := plan.ReadTestResults(root)
-	holds := holdingAt(ctx, root, strings.TrimSpace(string(head)), root, results, nil, true)
-	return slices.DeleteFunc(failed, func(key string) bool { return !holds(results[key].Lane, moduleRelativePackage(key), key) })
+	holds, err := holdingAt(ctx, root, strings.TrimSpace(string(head)), root, results, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(failed, func(key string) bool { return !holds(results[key].Lane, moduleRelativePackage(key), key) }), nil
 }
 
 // moduleRelativePackage normalizes a failing target such as
@@ -85,9 +88,12 @@ func (l *landing) checkRedRetest(ctx context.Context) error {
 	if l.planOnly() {
 		return nil
 	}
-	failing := FailingTests(ctx, cmp.Or(l.trunk, l.Repo))
-	if len(failing) == 0 || l.reachesFailing(failingPackages(failing)) {
-		return nil
+	failing, err := FailingTests(ctx, cmp.Or(l.trunk, l.Repo))
+	if err != nil || len(failing) == 0 {
+		return err
+	}
+	if reaches, err := l.reachesFailing(failingPackages(failing)); err != nil || reaches {
+		return err
 	}
 	return fmt.Errorf("land: the trunk is red, %s failing at inputs no commit since changed; only a change reaching them may land",
 		strings.Join(failing, ", "))
@@ -105,11 +111,11 @@ func failingPackages(failing []string) map[string]bool {
 }
 
 // reachesFailing reports whether l.paths directly edits or transitively reaches a package of red.
-func (l *landing) reachesFailing(red map[string]bool) bool {
+func (l *landing) reachesFailing(red map[string]bool) (bool, error) {
 	edited := editedPackages(l.paths)
 	for pkg := range red {
 		if edited[pkg] {
-			return true
+			return true, nil
 		}
 	}
 	pkgList := slices.Sorted(maps.Keys(red))
@@ -120,12 +126,12 @@ func (l *landing) reachesFailing(red map[string]bool) bool {
 	}
 	reaches, err := discover(l.stageRoot(), l.census(), probes...)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, probe := range probes {
 		if reaches(probe, l.paths).by != "" {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

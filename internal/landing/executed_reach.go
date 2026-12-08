@@ -170,16 +170,16 @@ func buildConstraint(parsed *ast.File) string {
 }
 
 // sourceConstraint is the //go:build line of the side of a file an edit kept, or of the one it deleted.
-func sourceConstraint(file string, before, after []byte) string {
+func sourceConstraint(file string, before, after []byte) (string, error) {
 	source := after
 	if len(source) == 0 {
 		source = before
 	}
 	parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.ImportsOnly|parser.ParseComments)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return buildConstraint(parsed)
+	return buildConstraint(parsed), nil
 }
 
 // changesSince reads what changed in tree since base: up to its commit, or to its working tree.
@@ -249,7 +249,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 				return codeChanges{}, err
 			}
 			if len(imports) > 0 && !packageLevel {
-				linked, err := linksAnyway(tree, path, sourceConstraint(path, before, after), imports)
+				constraint, err := sourceConstraint(path, before, after)
+				if err != nil {
+					return codeChanges{}, err
+				}
+				linked, err := linksAnyway(tree, path, constraint, imports)
 				if err != nil {
 					return codeChanges{}, err
 				}
@@ -662,7 +666,11 @@ func changedTests(tree treeAt, file string, before, after []byte) (tests []strin
 		return nil, true, err
 	}
 	if len(imports) > 0 {
-		if linked, err := linksAnyway(tree, file, sourceConstraint(file, before, after), imports); err != nil || !linked {
+		constraint, err := sourceConstraint(file, before, after)
+		if err != nil {
+			return nil, true, err
+		}
+		if linked, err := linksAnyway(tree, file, constraint, imports); err != nil || !linked {
 			return nil, true, err
 		}
 	}
@@ -962,11 +970,9 @@ func executedReach(changes func(base string) (codeChanges, error), kept string) 
 		if !recorded || reach.Commit != base || reach.Spawns || len(reach.Functions) == 0 {
 			return false, false, nil
 		}
+		// A pass whose changes since cannot be read holds nothing.
 		changed, err := changes(base)
-		if err != nil {
-			return true, false, nil
-		}
-		return true, reachStillHolds(reach, pkg, machine, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
+		return true, err == nil && reachStillHolds(reach, pkg, machine, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
 	}
 }
 
@@ -994,14 +1000,14 @@ func changesAt(tree treeAt) func(base string) (codeChanges, error) {
 // functions, or only comments and layout, reaches no other test, judged by what it executed or by its lane's package
 // reach alike (SQA-666). A test kept as declared inapplicable here is current as a pass is, until what it reads changes,
 // and is no pass to anything that counts passes (SQA-672).
-func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
+func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
 	return CurrentTestsAt(ctx, root, "", kept, results)
 }
 
 // CurrentTestsAt is CurrentTests at the commit at of the checkout at root, its changes read up to that commit rather
 // than to the working tree, so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads (SQA-672);
 // at empty is the working tree.
-func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
+func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
 	return holdingAt(ctx, root, at, kept, results, nil, false)
 }
 
@@ -1012,9 +1018,13 @@ func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[stri
 // that would rerun a pass owes a failure its rerun, and one that would leave a pass current leaves the failure standing
 // (SQA-679: a copy of part of the rule for failures read every changed path outside a package, the plan among them, as
 // one that reached them, and an edit to the failing test itself as none).
-func holdingAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census, failed bool) func(lane, pkg, key string) bool {
+func holdingAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census, failed bool) (func(lane, pkg, key string) bool, error) {
+	digest, err := plan.CurrentDataDigest()
+	if err != nil {
+		return nil, err
+	}
 	changes := changesAt(treeAt{ctx: ctx, root: root, at: at})
-	holds := StillHolds(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
+	holds := StillHolds(root, results, digest, func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
 	}, executedReach(changes, kept), readers)
@@ -1025,5 +1035,5 @@ func holdingAt(ctx context.Context, root, at, kept string, results map[string]pl
 		changed, err := changes(results[key].Commit)
 		_, test, _ := strings.Cut(key, " ")
 		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test]
-	}
+	}, nil
 }

@@ -458,7 +458,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
-		if kept := plan.RecordTestResults(cmp.Or(l.trunk, l.Repo), plan.TestResult{Commit: landed, DataDigest: plan.CurrentDataDigest(), Ended: time.Now()}, l.passed...); kept != nil {
+		digest, kept := plan.CurrentDataDigest()
+		if kept == nil {
+			kept = plan.RecordTestResults(cmp.Or(l.trunk, l.Repo), plan.TestResult{Commit: landed, DataDigest: digest, Ended: time.Now()}, l.passed...)
+		}
+		if kept != nil {
 			fmt.Fprintf(options.Log, "land: the passes of %s's tests are not kept: %v\n", l.Ref, kept)
 		}
 		if kept := l.recordReaches(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
@@ -881,7 +885,7 @@ func (l *landing) goPackages() []string {
 		if !strings.HasSuffix(name, ".go") || slices.Contains(strings.Split(name, "/"), "testdata") {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(l.Repo, filepath.FromSlash(name))); err != nil {
+		if _, err := os.Stat(filepath.Join(l.Repo, filepath.FromSlash(name))); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		directories = append(directories, "./"+path.Dir(name))
@@ -1523,7 +1527,7 @@ func (l *landing) hooked(ctx context.Context) error {
 // the hook exactly when it names the hook's folder, however it is written, and overgo.trunk names a branch ref.
 func trunkHooked(ctx context.Context, repo string) (carried, on bool) {
 	folder := filepath.Join(repo, filepath.FromSlash(trunkHookDirectory))
-	if _, err := os.Stat(filepath.Join(folder, trunkHook)); err != nil {
+	if _, err := os.Stat(filepath.Join(folder, trunkHook)); errors.Is(err, fs.ErrNotExist) {
 		return false, false
 	}
 	set, _ := gitauthority.Query(ctx, repo, "config", "core.hooksPath")
@@ -1635,9 +1639,18 @@ func (l *landing) commandEnvironment(directory string, environment []string) []s
 
 // runIn is run in the directory named.
 func (l *landing) runIn(ctx context.Context, directory string, environment []string, name string, arguments ...string) (string, error) {
+	return l.runMirrored(ctx, nil, directory, environment, name, arguments...)
+}
+
+// runMirrored is runIn whose command's output is also written to mirror as it comes, where one is given.
+func (l *landing) runMirrored(ctx context.Context, mirror io.Writer, directory string, environment []string, name string, arguments ...string) (string, error) {
 	var output, diagnostics bytes.Buffer
+	var stdout io.Writer = &output
+	if mirror != nil {
+		stdout = io.MultiWriter(&output, mirror)
+	}
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: name, Args: arguments, Dir: directory, Env: l.commandEnvironment(directory, environment), Stdout: &output, Stderr: &diagnostics,
+		Path: name, Args: arguments, Dir: directory, Env: l.commandEnvironment(directory, environment), Stdout: stdout, Stderr: &diagnostics,
 	})
 	if err == nil && receipt.ExitCode != 0 {
 		// The reason comes first, the line the command ended on, then its exit and itself, so the refusal leads with

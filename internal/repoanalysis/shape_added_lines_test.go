@@ -79,26 +79,26 @@ func TestPreexisting(t *testing.T) {
 
 	// Clean checkout: whole-tree counts are non-zero, added violations are zero.
 	added := readAddedLines(t, repo)
-	if total, hit := scanTestFiles(t, repo, added, valueThenCheckLines); total != 2 || len(hit) != 0 {
+	if total, hit := scanGoFiles(t, repo, added, true, valueThenCheckLines); total != 2 || len(hit) != 0 {
 		t.Fatalf("clean tree value_then_check = (%d total, %d added), want (2, 0)", total, len(hit))
 	}
-	if total, hit := scanTestFiles(t, repo, added, threeLineCheckLines); total != 1 || len(hit) != 0 {
+	if total, hit := scanGoFiles(t, repo, added, true, threeLineCheckLines); total != 1 || len(hit) != 0 {
 		t.Fatalf("clean tree three_line_check = (%d total, %d added), want (1, 0)", total, len(hit))
 	}
-	if total, hit := scanTestFiles(t, repo, added, threeLineStoreLines); total != 1 || len(hit) != 0 {
+	if total, hit := scanGoFiles(t, repo, added, true, threeLineStoreLines); total != 1 || len(hit) != 0 {
 		t.Fatalf("clean tree three_line_store = (%d total, %d added), want (1, 0)", total, len(hit))
 	}
 
 	// Editing an unrelated line (such as a build tag on line 1) must not charge pre-existing code.
 	testcheck.WriteTextFile(t, repo, "internal/p/p_test.go", "// unrelated comment\n"+baseTest)
 	added = readAddedLines(t, repo)
-	if _, hit := scanTestFiles(t, repo, added, valueThenCheckLines); len(hit) != 0 {
+	if _, hit := scanGoFiles(t, repo, added, true, valueThenCheckLines); len(hit) != 0 {
 		t.Fatalf("unrelated edit charged pre-existing value_then_check: %v", hit)
 	}
-	if _, hit := scanTestFiles(t, repo, added, threeLineCheckLines); len(hit) != 0 {
+	if _, hit := scanGoFiles(t, repo, added, true, threeLineCheckLines); len(hit) != 0 {
 		t.Fatalf("unrelated edit charged pre-existing three_line_check: %v", hit)
 	}
-	if _, hit := scanTestFiles(t, repo, added, threeLineStoreLines); len(hit) != 0 {
+	if _, hit := scanGoFiles(t, repo, added, true, threeLineStoreLines); len(hit) != 0 {
 		t.Fatalf("unrelated edit charged pre-existing three_line_store: %v", hit)
 	}
 
@@ -118,13 +118,13 @@ func TestAdded(t *testing.T) {
 }
 `)
 	added = readAddedLines(t, repo)
-	if total, hit := scanTestFiles(t, repo, added, valueThenCheckLines); total != 4 || len(hit) != 2 {
+	if total, hit := scanGoFiles(t, repo, added, true, valueThenCheckLines); total != 4 || len(hit) != 2 {
 		t.Fatalf("added value_then_check = (%d total, %d added), want (4, 2)", total, len(hit))
 	}
-	if total, hit := scanTestFiles(t, repo, added, threeLineCheckLines); total != 2 || len(hit) != 1 {
+	if total, hit := scanGoFiles(t, repo, added, true, threeLineCheckLines); total != 2 || len(hit) != 1 {
 		t.Fatalf("added three_line_check = (%d total, %d added), want (2, 1)", total, len(hit))
 	}
-	if total, hit := scanTestFiles(t, repo, added, threeLineStoreLines); total != 2 || len(hit) != 1 {
+	if total, hit := scanGoFiles(t, repo, added, true, threeLineStoreLines); total != 2 || len(hit) != 1 {
 		t.Fatalf("added three_line_store = (%d total, %d added), want (2, 1)", total, len(hit))
 	}
 

@@ -56,7 +56,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	now := time.Now()
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Ended: now}, plan.LaneTest("models")))
 	found := false
-	for _, s := range laneStandings(root) {
+	for _, s := range testcheck.Must(laneStandings(root))(t) {
 		if s.Lane == "models" {
 			found = true
 			if s.LastPassed != second {

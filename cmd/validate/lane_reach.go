@@ -104,7 +104,10 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 // by the same rule, recorded nowhere else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650), a
 // pass at any commit but HEAD had not counted (SQA-668), and a put-off lane had been read from a record the gate never
 // wrote (SQA-680).
-func reachedCurrent(ctx context.Context, root, kept string) func(lane, pkg, test string) bool {
-	current := landing.CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
-	return func(lane, pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }
+func reachedCurrent(ctx context.Context, root, kept string) (func(lane, pkg, test string) bool, error) {
+	current, err := landing.CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
+	if err != nil {
+		return nil, err
+	}
+	return func(lane, pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }, nil
 }

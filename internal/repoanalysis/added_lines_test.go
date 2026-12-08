@@ -121,10 +121,10 @@ type lineSite struct {
 	line int
 }
 
-// scanTestFiles walks every *_test.go file under cmd/ and internal/ in root
-// (excluding testdata) and collects every line reported by scan, returning
-// the whole-tree total and those falling on lines in added.
-func scanTestFiles(t *testing.T, root string, added addedLineSet, scan func(*token.FileSet, *ast.File) []int) (total int, addedSites []lineSite) {
+// scanGoFiles walks the Go files under cmd/ and internal/ in root (excluding testdata), the *_test.go files where tests
+// is set and the others where not, and collects every line reported by scan, returning the whole-tree total and those
+// falling on lines in added.
+func scanGoFiles(t *testing.T, root string, added addedLineSet, tests bool, scan func(*token.FileSet, *ast.File) []int) (total int, addedSites []lineSite) {
 	t.Helper()
 	for _, top := range []string{"cmd", "internal"} {
 		topDir := filepath.Join(root, top)
@@ -132,7 +132,7 @@ func scanTestFiles(t *testing.T, root string, added addedLineSet, scan func(*tok
 			continue
 		}
 		testcheck.NoError(t, filepath.WalkDir(topDir, func(full string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(full, "_test.go") || strings.Contains(filepath.ToSlash(full), "/testdata/") {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(full, ".go") || strings.HasSuffix(full, "_test.go") != tests || strings.Contains(filepath.ToSlash(full), "/testdata/") {
 				return err
 			}
 			source, err := os.ReadFile(full)

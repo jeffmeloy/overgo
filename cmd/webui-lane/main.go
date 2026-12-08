@@ -148,6 +148,12 @@ func runLane(ctx context.Context, stdout io.Writer, run string, packages, extra,
 		Progress: func(done testevidence.PackageProgress) {
 			fmt.Fprintf(stdout, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		},
+		// Each test is said as it starts and ends, so a lane that hangs says in which test (no-endless-loops).
+		Tests: func(progress testevidence.TestProgress) {
+			if progress.Action != "skip" {
+				fmt.Fprintln(stdout, progress)
+			}
+		},
 	})
 	// The landing names a refusal of this lane by the tests this line names.
 	if failures := testevidence.Failures(report); failures != "" {

@@ -25,5 +25,5 @@ func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 			t.Fatalf("modelsLanePackages omitted %s: %v", mustInclude, pkgs)
 		}
 	}
-	modelPackagesRunAlone(t, RetestLanes(repo, repo), pkgs)
+	modelPackagesRunAlone(t, testcheck.Must(RetestLanes(repo, repo))(t), pkgs)
 }

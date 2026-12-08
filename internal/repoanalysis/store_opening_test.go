@@ -124,7 +124,7 @@ func opened(t *testing.T) {
 	if got := len(threeLineStoreLines(fset, parsed)); got != 2 {
 		t.Fatalf("the fixture holds %d three-line store openings, want the deferred close's and the cleanup's", got)
 	}
-	total, added := scanTestFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), threeLineStoreLines)
+	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), true, threeLineStoreLines)
 	t.Logf("%sthree_line_store=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {
 		t.Errorf("%s:%d: opens a throwaway store in three lines; use overgodbtest", site.file, site.line)

@@ -23,11 +23,11 @@ func TestTheStatusReadsTheDeclaredLanesAlone(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c2", Failed: true, Ended: newest}, "overgo/internal/latentimage TestC"))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c2", Ended: newest}, plan.LaneTest("passes")))
 	said := map[string]string{}
-	for _, standing := range laneStandings(root) {
+	for _, standing := range testcheck.Must(laneStandings(root))(t) {
 		said[standing.Lane] = standing.String()
 	}
-	if len(said) != len(landing.RetestLanes(root, root)) || said["passes"] != "" {
-		t.Fatalf("the status reads %v; want the %d declared lanes and no other", said, len(landing.RetestLanes(root, root)))
+	if len(said) != len(testcheck.Must(landing.RetestLanes(root, root))(t)) || said["passes"] != "" {
+		t.Fatalf("the status reads %v; want the %d declared lanes and no other", said, len(testcheck.Must(landing.RetestLanes(root, root))(t)))
 	}
 	if said["models"] != "lane models: never run" ||
 		!strings.HasPrefix(said["model-journey"], "lane model-journey: 1 passed, 0 failed; the newest at c1") {
@@ -45,7 +45,7 @@ func TestLaneStandingsReadsLaneOwnRecordOnly(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "gate1", Ended: now}, "overgo/internal/inference TestFast"))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "lane1", Failed: true, Ended: now.Add(-time.Hour)}, plan.LaneTest("models")))
 	said := map[string]string{}
-	for _, standing := range laneStandings(root) {
+	for _, standing := range testcheck.Must(laneStandings(root))(t) {
 		said[standing.Lane] = standing.String()
 	}
 	if !strings.HasPrefix(said["models"], "lane models: 0 passed, 1 failed; the newest at lane1") {
@@ -62,7 +62,7 @@ func TestLaneStatusDistinguishesYieldedFromFailed(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "yield1", Yielded: true, Ended: now}, plan.LaneTest("models")))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "fail1", Failed: true, Ended: now}, plan.LaneTest("model-journey")))
 	said := map[string]string{}
-	for _, standing := range laneStandings(root) {
+	for _, standing := range testcheck.Must(laneStandings(root))(t) {
 		said[standing.Lane] = standing.String()
 	}
 	if !strings.HasPrefix(said["models"], "lane models: yielded at yield1") {

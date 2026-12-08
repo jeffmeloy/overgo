@@ -2,7 +2,9 @@ package landing
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,9 +52,16 @@ func (l *landing) sinceFirst(entries []repoanalysis.DirtyPath) []repoanalysis.Di
 // recordWrites runs stage, which rewrites whole packages in the checkout (gofmt, go fix, rewriteTests), and records
 // each Go file of directories whose content it changed as one the gate wrote (noteWrite).
 func (l *landing) recordWrites(directories []string, stage func() error) error {
-	before := l.goFileContents(directories)
+	before, err := l.goFileContents(directories)
+	if err != nil {
+		return err
+	}
 	stageErr := stage()
-	for name, after := range l.goFileContents(directories) {
+	written, err := l.goFileContents(directories)
+	if err != nil {
+		return errors.Join(stageErr, err)
+	}
+	for name, after := range written {
 		if orig, found := before[name]; !found || !bytes.Equal(orig, after) {
 			l.noteWrite(name)
 		}
@@ -61,22 +70,25 @@ func (l *landing) recordWrites(directories []string, stage func() error) error {
 }
 
 // goFileContents reads all Go files in directories, keyed by slash path from l.Repo.
-func (l *landing) goFileContents(directories []string) map[string][]byte {
+func (l *landing) goFileContents(directories []string) (map[string][]byte, error) {
 	contents := map[string][]byte{}
 	for _, directory := range directories {
 		names, err := filepath.Glob(filepath.Join(l.Repo, filepath.FromSlash(strings.TrimPrefix(directory, "./")), "*.go"))
 		if err != nil {
-			continue
+			return nil, err
 		}
 		for _, name := range names {
 			data, err := os.ReadFile(name)
-			if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
 				continue
+			}
+			if err != nil {
+				return nil, err
 			}
 			if relative, err := filepath.Rel(l.Repo, name); err == nil {
 				contents[filepath.ToSlash(relative)] = data
 			}
 		}
 	}
-	return contents
+	return contents, nil
 }

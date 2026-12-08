@@ -68,10 +68,14 @@ type laneStanding struct {
 // (plan.LaneTest): a lane that has not finished a run says so, a yielded lane
 // is distinguished from a failed lane (SQA-618), and gate test-stage passes
 // for the same packages are never counted as a lane run (SQA-608).
-func laneStandings(root string) []laneStanding {
+func laneStandings(root string) ([]laneStanding, error) {
 	results := plan.ReadTestResults(root)
 	var standings []laneStanding
-	for _, lane := range landing.RetestLanes(root, root) {
+	lanes, err := landing.RetestLanes(root, root)
+	if err != nil {
+		return nil, err
+	}
+	for _, lane := range lanes {
 		standing := laneStanding{Lane: lane.Name}
 		if result, ok := results[plan.LaneTest(lane.Name)]; ok {
 			switch {
@@ -87,7 +91,7 @@ func laneStandings(root string) []laneStanding {
 		}
 		standings = append(standings, standing)
 	}
-	return standings
+	return standings, nil
 }
 
 // String is a lane's standing in a line: how many of its results passed and failed and when the newest was taken,
@@ -144,8 +148,12 @@ func writeStatus(root string, said io.Writer) error {
 	if status.Worklist, err = landing.Worklist(root); err != nil {
 		return err
 	}
-	status.Lanes = laneStandings(root)
-	status.Failing = landing.FailingTests(context.Background(), root)
+	if status.Lanes, err = laneStandings(root); err != nil {
+		return err
+	}
+	if status.Failing, err = landing.FailingTests(context.Background(), root); err != nil {
+		return err
+	}
 	if run, found, err := lastLanesRun(root); err == nil && found {
 		status.RetestRun = &run
 	}

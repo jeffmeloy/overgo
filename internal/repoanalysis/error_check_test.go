@@ -60,7 +60,7 @@ func checked(t *testing.T) {
 	if got := len(threeLineCheckLines(fset, parsed)); got != 2 {
 		t.Fatalf("the fixture holds %d three-line checks, want the bare check and its init form", got)
 	}
-	total, added := scanTestFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), threeLineCheckLines)
+	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), true, threeLineCheckLines)
 	t.Logf("%sthree_line_check=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {
 		t.Errorf("%s:%d: checks an error in three lines; use testcheck.NoError", site.file, site.line)

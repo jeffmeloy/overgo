@@ -31,10 +31,10 @@ func TestTheReTestRunsWhatNoLandingRan(t *testing.T) {
 	head := commitFixture(t, root, "the fixture's packages")
 	kept := t.TempDir()
 	testcheck.NoError(t, jsonfile.Write(testcheck.Must(processlock.RealDataReaders.Place(kept))(t), map[string][]string{"./internal/real": {"TestReads"}}, 0o600))
-	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: head, DataDigest: plan.CurrentDataDigest()}, testKey("./internal/card", "TestRan")))
+	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: head, DataDigest: testcheck.Must(plan.CurrentDataDigest())(t)}, testKey("./internal/card", "TestRan")))
 
-	current, steps := reachedCurrent(t.Context(), root, kept), map[string][]string{}
-	for _, lane := range cycleSuites(root, kept) {
+	current, steps := testcheck.Must(reachedCurrent(t.Context(), root, kept))(t), map[string][]string{}
+	for _, lane := range testcheck.Must(cycleSuites(root, kept))(t) {
 		laneSteps, _ := testSteps(root, lane, func(pkg, test string) bool { return current(lane.Name, pkg, test) })
 		for _, step := range laneSteps {
 			steps[lane.Name] = append(steps[lane.Name], step.path+" "+step.test)

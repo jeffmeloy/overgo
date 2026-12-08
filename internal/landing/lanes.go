@@ -350,7 +350,7 @@ func modelsCardPartition(repo string) (card, host []string, err error) {
 				}
 				parsed, parseErr := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, parser.ImportsOnly)
 				if parseErr != nil {
-					continue
+					return nil, nil, parseErr
 				}
 				for _, spec := range parsed.Imports {
 					imported, _ := strconv.Unquote(spec.Path.Value)
@@ -403,15 +403,19 @@ func lanesOf(repo string) ([]lane, error) {
 // laneEnvironment is the environment a lane's command runs in: the gate's own
 // stable test environment, what the lane adds, the CUDA driver the host runs,
 // and the external data digest, keying cached passes on driver and data.
-func laneEnvironment(candidate lane) []string {
+func laneEnvironment(candidate lane) ([]string, error) {
 	base, err := stableTestEnvironment(nil)
 	if err != nil {
-		base = os.Environ()
+		return nil, err
+	}
+	digest, err := plan.CurrentDataDigest()
+	if err != nil {
+		return nil, err
 	}
 	return append(append(base, candidate.environment...),
 		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
-		dataroot.DataDigestEnvironment+"="+plan.CurrentDataDigest(),
-	)
+		dataroot.DataDigestEnvironment+"="+digest,
+	), nil
 }
 
 // CycleLane is one lane the re-test runs, a set of packages run test by test: its name, the go command it runs a test
@@ -748,13 +752,20 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 		return nil, nil, err
 	}
 	kept := cmp.Or(l.trunk, l.Repo)
-	current := sync.OnceValue(func() func(lane, pkg, key string) bool {
+	current := sync.OnceValues(func() (func(lane, pkg, key string) bool, error) {
 		return holdingAt(ctx, l.stageRoot(), "", kept, plan.ReadTestResults(kept), l.census(), false)
 	})
 	l.deferredLanes = nil
-	paths := l.reachingPaths(ctx)
+	paths, err := l.reachingPaths(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	edited := editedPackages(paths)
-	redPkgs := failingPackages(FailingTests(ctx, kept))
+	failing, err := FailingTests(ctx, kept)
+	if err != nil {
+		return nil, nil, err
+	}
+	redPkgs := failingPackages(failing)
 	for _, candidate := range candidates {
 		got := reaches(candidate, paths)
 		if got.by == "" {
@@ -762,7 +773,11 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 			continue
 		}
 		if candidate.find != nil && candidate.tags != "" {
-			pkgTests, narrowErr := l.reachedTests(candidate, got.packages, current())
+			rule, ruleErr := current()
+			if ruleErr != nil {
+				return nil, nil, ruleErr
+			}
+			pkgTests, narrowErr := l.reachedTests(candidate, got.packages, rule)
 			if narrowErr != nil {
 				return nil, nil, narrowErr
 			}
@@ -830,12 +845,12 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 // reachingPaths are the change's paths that can reach a lane: a Go file whose edit is only comments and layout changes
 // no test and reaches none (SQA-666: a comment in cmd/evaluate/soak_test.go ran its 23 GPU tests); where the change
 // cannot be read so, every path.
-func (l *landing) reachingPaths(ctx context.Context) []string {
+func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
 	changed, err := changesSince(treeAt{ctx: ctx, root: l.stageRoot()}, l.builtOn())
 	if err != nil {
-		return l.paths
+		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(l.paths), changed.silent)
+	return slices.DeleteFunc(slices.Clone(l.paths), changed.silent), nil
 }
 
 // reachedTests are the tests of each of packages, by candidate's tags, that one rule over records says the landing runs
@@ -1001,7 +1016,10 @@ func (l *landing) lanes(ctx context.Context) error {
 	beforeCard := l.spent.Turn
 	return l.inTurnFor(ctx, shared, func() error {
 		turnWait := l.spent.Turn - beforeCard
-		refusedPkgs := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
+		refusedPkgs, err := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
+		if err != nil {
+			return err
+		}
 		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (laneRun, error) {
 			item := byName[candidate.name]
 			if len(item.pkgTests) > 0 {
@@ -1014,7 +1032,11 @@ func (l *landing) lanes(ctx context.Context) error {
 						_, _ = laneRefused()
 					}
 					runPkg := func() (laneRun, error) {
-						return l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
+						environment, err := laneEnvironment(candidate)
+						if err != nil {
+							return laneRun{}, err
+						}
+						return l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, item.pkgTests[pkg])
 					}
 					var pkgRun laneRun
 					var pkgErr error
@@ -1035,7 +1057,12 @@ func (l *landing) lanes(ctx context.Context) error {
 				if len(item.tests) > 0 {
 					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")
 				}
-				output, err := l.runIn(ctx, l.stageRoot(), laneEnvironment(candidate), "go", arguments...)
+				environment, err := laneEnvironment(candidate)
+				if err != nil {
+					return laneRun{}, err
+				}
+				// A lane run whole says each line as it comes, so one that hangs says where (no-endless-loops).
+				output, err := l.runMirrored(ctx, &prefixedLines{log: l.Log, prefix: "land: " + candidate.name + ": "}, l.stageRoot(), environment, "go", arguments...)
 				if err != nil {
 					err = testFailure(output, err)
 				}

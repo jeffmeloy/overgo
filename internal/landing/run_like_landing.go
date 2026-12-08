@@ -61,7 +61,10 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 			break
 		}
 	}
-	digest := plan.CurrentDataDigest()
+	digest, err := plan.CurrentDataDigest()
+	if err != nil {
+		return RunLikeReport{}, err
+	}
 	env = append(env,
 		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
 		dataroot.DataDigestEnvironment+"="+digest,

@@ -336,13 +336,13 @@ func refusedBy(refusal Refusal) []string {
 // lastRefusedPackages returns the module-relative package paths (such as
 // "./internal/latentimage") named by the most recent lanes refusal for
 // reference in root's refusal record, so fail-fast ordering retries them first.
-func lastRefusedPackages(root, reference string) map[string]bool {
+func lastRefusedPackages(root, reference string) (map[string]bool, error) {
 	if root == "" || reference == "" {
-		return nil
+		return nil, nil
 	}
 	_, refusals, err := stateRecords[Refusal](root, processlock.LandingRefusals)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	for _, refusal := range slices.Backward(refusals) {
 
@@ -357,7 +357,7 @@ func lastRefusedPackages(root, reference string) map[string]bool {
 				packages["./"+pkg] = true
 			}
 		}
-		return packages
+		return packages, nil
 	}
-	return nil
+	return nil, nil
 }

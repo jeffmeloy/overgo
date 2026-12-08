@@ -364,7 +364,7 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n",
 		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n\nfunc TestModel(t *testing.T) {}\n",
 	})
-	cycles := RetestLanes(repo, repo)
+	cycles := testcheck.Must(RetestLanes(repo, repo))(t)
 	index := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == "model-journey" })
 	if index < 0 {
 		t.Fatal("no model-journey lane")
@@ -432,6 +432,12 @@ func TestALandingResolvesItsLanesOnce(t *testing.T) {
 		"internal/a/a.go":      "package a\n\n// A is one.\nfunc A() int { return 1 }\n",
 		"internal/a/a_test.go": "//go:build " + cudaTag + "\n\npackage a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n",
 	})
+	// The change is read against the commit it is made on, as every landing's is.
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	testcheck.WriteTextFile(t, repo, "internal/a/a.go", "package a\n\n// A is two.\nfunc A() int { return 2 }\n")
 	l := &landing{Options: Options{Repo: repo}, paths: []string{"internal/a/a.go"}}
 	first := testcheck.Must(l.reachedLanes())(t)
 	if !slices.ContainsFunc(first, func(candidate lane) bool { return candidate.name == "cuda" }) {

@@ -53,6 +53,11 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	}
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(repo, "docs"), 0o755))
 	testcheck.NoError(t, plan.Save(filepath.Join(repo, filepath.FromSlash(plan.Path)), planDoc))
+	// The change is read against the commit it is made on, as every landing's is.
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
 
 	// Edit shared (which consumer's modeltest reaches): consumer's GPU test is
 	// deferred to the post-commit re-test rather than blocking the commit.

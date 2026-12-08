@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -281,8 +282,11 @@ func Save(path string, d Plan) error {
 // open decision on disk disappears without a recorded answer in d.Answered (SQA-566).
 func forbidDroppedDecisions(path string, next Plan) error {
 	existing, err := Load(path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	kept := map[string]bool{}
 	for _, decision := range next.Decisions {

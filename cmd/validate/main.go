@@ -326,9 +326,15 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if scope == scopeLanes {
 			// The lanes need no model resolved: only they run.
 			kept := trunkCheckout(ctx, *root)
-			lanes := Plan{Suites: cycleSuites(*root, kept), LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
+			suites, err := cycleSuites(*root, kept)
+			if err != nil {
+				return err
+			}
+			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
 			if *reached {
-				lanes.Current = reachedCurrent(ctx, *root, kept)
+				if lanes.Current, err = reachedCurrent(ctx, *root, kept); err != nil {
+					return err
+				}
 			}
 			// A run a runner starts yields to a newer commit due between packages (lanes-first/yield).
 			lanes.Yields = lanesYield(ctx, *root)
@@ -366,7 +372,9 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 
 	plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
-	plan.Suites = cycleSuites(*root, trunkCheckout(ctx, *root))
+	if plan.Suites, err = cycleSuites(*root, trunkCheckout(ctx, *root)); err != nil {
+		return err
+	}
 	if listed {
 		plan = plan.Chosen(chosen, compared)
 	}

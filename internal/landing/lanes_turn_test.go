@@ -76,7 +76,7 @@ func TestTheLanesGiveTheirTurnToAReadyCommit(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
 		testcheck.NoError(t, os.WriteFile(full, []byte("//go:build modeltest\n\npackage fixture\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n"), 0o644))
 	}
-	modelPackagesRunAlone(t, RetestLanes(fixture, fixture), testcheck.Must(modelsLanePackages(fixture))(t))
+	modelPackagesRunAlone(t, testcheck.Must(RetestLanes(fixture, fixture))(t), testcheck.Must(modelsLanePackages(fixture))(t))
 }
 
 // TestALanesPackageWaitingForTheCardHoldsNoTestTurn holds a lanes package on the card to taking the card's turn before

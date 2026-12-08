@@ -59,10 +59,10 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 		t.Fatalf("the reach kept for %s is %+v; want it to say the test starts a process", spawner, reaches[spawner])
 	}
 
-	digest := plan.CurrentDataDigest()
+	digest := testcheck.Must(plan.CurrentDataDigest())(t)
 	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest}}
 	current := func() func(lane, pkg, key string) bool {
-		return landing.CurrentTests(t.Context(), root, kept, results)
+		return testcheck.Must(landing.CurrentTests(t.Context(), root, kept, results))(t)
 	}
 	write("lib/lib.go", lib("1", "3"))
 	commit("a function no test ran")
@@ -96,14 +96,14 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 		return "package lib\n\nfunc Used() int { return " + used + " }\n\nfunc Unused() int { return " + unused + " }\n"
 	}
 	ran := commit(lib("1", "2"))
-	kept, digest := t.TempDir(), plan.CurrentDataDigest()
+	kept, digest := t.TempDir(), testcheck.Must(plan.CurrentDataDigest())(t)
 	passed, yielded := testKey("./app", "TestApp"), testKey("./app", "TestYielded")
 	results := map[string]plan.TestResult{passed: {Commit: ran, DataDigest: digest}, yielded: {Commit: ran, DataDigest: digest, Yielded: true}}
 	for _, key := range []string{passed, yielded} {
 		testcheck.NoError(t, plan.RecordTestReach(kept, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
 	}
 	current := func() func(pkg, test string) bool {
-		rule := landing.CurrentTests(t.Context(), root, kept, results)
+		rule := testcheck.Must(landing.CurrentTests(t.Context(), root, kept, results))(t)
 		return func(pkg, test string) bool { return rule("cuda", pkg, testKey(pkg, test)) }
 	}
 	commit(lib("1", "3"))
@@ -136,7 +136,7 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 	testcheck.WriteTextFile(t, root, "internal/app/app_model_test.go", "//go:build modeltest\n\npackage app\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/lib\"\n)\n\n"+
 		"func TestApp(t *testing.T) { _ = lib.Used() }\n\nfunc TestElsewhere(t *testing.T) { _ = lib.Used() }\n")
 	ran := commit(lib("1", "2"))
-	digest, passed, skips := plan.CurrentDataDigest(), testKey("./internal/app", "TestApp"), testKey("./internal/app", "TestElsewhere")
+	digest, passed, skips := testcheck.Must(plan.CurrentDataDigest())(t), testKey("./internal/app", "TestApp"), testKey("./internal/app", "TestElsewhere")
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest}, passed))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}, skips))
 	for _, key := range []string{passed, skips} {

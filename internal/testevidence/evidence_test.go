@@ -239,12 +239,21 @@ func TestVerifyGoTestEvidenceMixedCommand(t *testing.T) {
 	}
 }
 
+// TestFailureSummary holds a failed run's summary to what failed and where it hung: the failed tests and packages,
+// and a test that started and never ended, with what it said last, as a goroutine dump that ended its process
+// (no-endless-loops: a browser lane hung 80 minutes, and the dump of the test it hung in was left out).
 func TestFailureSummary(t *testing.T) {
 	evidence := "{\"Action\":\"fail\",\"Package\":\"x\",\"Test\":\"TestBroken\"}\n" +
 		"{\"Action\":\"fail\",\"Package\":\"x\"}\n" +
 		"device diagnostics\n"
 	if got := FailureSummary(evidence); got != "x: TestBroken, x" {
 		t.Fatalf("failure summary = %q", got)
+	}
+	hung := "{\"Action\":\"run\",\"Package\":\"y\",\"Test\":\"TestWaits\"}\n" +
+		"{\"Action\":\"output\",\"Package\":\"y\",\"Test\":\"TestWaits\",\"Output\":\"goroutine 7 [select]: y.wait()\\n\"}\n" +
+		"{\"Action\":\"fail\",\"Package\":\"y\"}\n"
+	if got := FailureSummary(hung); !strings.HasPrefix(got, "y, y: TestWaits (did not finish)") || !strings.Contains(got, "goroutine 7 [select]: y.wait()") {
+		t.Fatalf("a hung test's summary = %q; want it named unfinished with what it said last", got)
 	}
 }
 

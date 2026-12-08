@@ -42,6 +42,14 @@ type TestProgress struct {
 	Output                string
 }
 
+// String is the progress as a log line says it: run and the test as it starts, and how it ended with its time.
+func (progress TestProgress) String() string {
+	if progress.Action == "run" {
+		return "run " + progress.Package + " " + progress.Test
+	}
+	return fmt.Sprintf("%s %s %s (%.1fs)", progress.Action, progress.Package, progress.Test, progress.Elapsed.Seconds())
+}
+
 // testProgressObserver sends each top-level test's start and end to tests, keeping the newest tail bytes of each
 // running test's output for its failure.
 func testProgressObserver(tests func(TestProgress), tail int) func(goTestEvent) {

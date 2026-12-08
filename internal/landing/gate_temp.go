@@ -3,9 +3,11 @@ package landing
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 )
 
 // processes is where the machine lists its processes, each a directory named by its id holding its environment.
@@ -26,9 +28,13 @@ func GateTempUsers(dir string, self int) ([]int, error) {
 			continue
 		}
 		// A process another user runs, or one that ended as it was read, is not one of the gate's.
+		// A process that ended as it was read says it is gone (ESRCH) or absent; another user's is not readable.
 		environment, err := os.ReadFile(filepath.Join(processes, entry.Name(), "environ"))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) || errors.Is(err, fs.ErrPermission) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for variable := range bytes.SplitSeq(environment, []byte{0}) {
 			if bytes.Equal(variable, naming) {

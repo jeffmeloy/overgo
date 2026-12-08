@@ -99,7 +99,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 	base := git("rev-parse", "HEAD")
 	key := func(test string) string { return plan.PassedTest("fixture/internal/work", test) }
-	digest, machine := plan.CurrentDataDigest(), plan.MachineIdentity()
+	digest, machine := testcheck.Must(plan.CurrentDataDigest())(t), plan.MachineIdentity()
 	keep := func(lane, data string, tests ...string) {
 		t.Helper()
 		keys := make([]string, len(tests))
@@ -190,7 +190,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 			if row.deleted != "" {
 				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(row.deleted))))
 			}
-			current := CurrentTests(t.Context(), root, root, plan.ReadTestResults(root))
+			current := testcheck.Must(CurrentTests(t.Context(), root, root, plan.ReadTestResults(root)))(t)
 			var stale []string
 			for _, test := range every {
 				if !current(lanes[test], "./internal/work", key(test)) {
@@ -208,7 +208,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 				if row.reaches == none {
 					want = nil
 				}
-				if got := (&landing{Options: Options{Repo: root}, paths: []string{edited}}).reachingPaths(t.Context()); !slices.Equal(got, want) {
+				if got := testcheck.Must((&landing{Options: Options{Repo: root}, paths: []string{edited}}).reachingPaths(t.Context()))(t); !slices.Equal(got, want) {
 					t.Errorf("the change reaches the lanes by %v; want %v", got, want)
 				}
 			}

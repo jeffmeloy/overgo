@@ -47,6 +47,6 @@ func checked(t *testing.T) {
 	if got := len(valueThenCheckLines(fset, parsed)); got != 2 {
 		t.Fatalf("the fixture holds %d value-then-check pairs, want the defined and the assigned one", got)
 	}
-	total, _ := scanTestFiles(t, checkoutRoot, addedLineSet{}, valueThenCheckLines)
+	total, _ := scanGoFiles(t, checkoutRoot, addedLineSet{}, true, valueThenCheckLines)
 	t.Logf("%svalue_then_check=%d", testevidence.ShapeCountPrefix, total)
 }

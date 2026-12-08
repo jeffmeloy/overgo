@@ -270,7 +270,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
-	recordReach, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
+	reaches, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
 	}
@@ -343,14 +343,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 						return nil
 					}
 				}
-				// A step of one test also keeps what it executed, which its pass keeps (retries-keep-passes).
-				arguments, keepReach, covered := step.arguments, func() {}, plan.CoveredRun{}
-				if step.test != "" && recordReach != nil && landing.ModulePath(root) != "" {
-					covered, keepReach = recordReach(step.arguments, step.path, step.test)
-					arguments = covered.Arguments
+				// A step runs as the gate's lane tests run (landing.RunLaneTest), a step of one test covered where its
+				// result is kept, so what it executed is kept beside it (retries-keep-passes).
+				options, ended := watchedRun(output)
+				tested, err := landing.RunLaneTest(stepCtx, landing.LaneTest{Root: root, Module: reaches.module, Lane: suite, Package: step.path,
+					Test: step.test, Environment: testEnvironment(environment), Spawns: reaches.known[testKey(step.path, step.test)].Spawns, Options: options})
+				report := tested.Report
+				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) && stepCtx.Err() == nil {
+					ended(report, err)
 				}
-				defer covered.Close()
-				report, err := acquire(stepCtx, output, root, "go", arguments, environment...)
 				stopWatch()
 				cancelStep()
 				if pausedForWaiter.Load() && ctx.Err() == nil {
@@ -383,8 +384,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// is red only while nothing it executed changed (landing.FailingTests). A step paused for a waiter or one
 				// go test reported nothing of returned above with no result, and keeps no reach either: its profile is
 				// empty, which had read as a test that executed nothing (SQA-678).
-				if !errors.Is(err, testevidence.ErrInapplicable) {
-					keepReach()
+				if !errors.Is(err, testevidence.ErrInapplicable) && step.test != "" {
+					reaches.keep(step.path, step.test, tested)
 				}
 				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 					failedFast = step.test
@@ -710,8 +711,34 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 // machine (contended-credit, SQA-481). It is neither a failure of the cell nor a measurement of it.
 var errMeasuredBesideWork = errors.New("measured beside other work both times, the scorecard keeping the times it had and a resumed cycle measuring them again")
 
-// acquire runs one cell's or lane's command and says why it acquired
-// nothing. A go test command is acquired by the outcomes it requires, never
+// watchedRun is how a go test run of the lanes or the cells is watched on output: each test named as it starts and each
+// long test's wall reported, one that fails reported, and recorded in the run this is a phase of, as it fails
+// (laneWatch); and, called once a run failed, what it left without a result and its diagnostics.
+func watchedRun(output io.Writer) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
+	watch := newLaneWatch(output)
+	options := testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
+		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
+		watch.ran(done)
+	}, Tests: watch.observe}
+	return options, func(report testevidence.GoTestReport, err error) {
+		watch.ended(err)
+		for _, diagnostic := range report.Diagnostics {
+			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
+		}
+	}
+}
+
+// testEnvironment is the environment a go test of the lanes or the cells runs in: this process's, but for the run
+// record it is a phase of, in which its own tests record nothing, and what it adds.
+func testEnvironment(environment []string) []string {
+	inherited := slices.DeleteFunc(os.Environ(), func(variable string) bool {
+		return strings.HasPrefix(variable, clioptions.MeasurementRunEnvironment+"=")
+	})
+	return mergeEnvironment(inherited, environment)
+}
+
+// acquire runs one cell's command and says why it acquired nothing; a lane's tests run as the gate's
+// (landing.RunLaneTest). A go test command is acquired by the outcomes it requires, never
 // by its exit: it runs once with -json, and testevidence's report of that
 // run's events must show each package the command names completing with a
 // passing test its -run selector matches, as requiredPass judges. Its
@@ -737,30 +764,16 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	if invocation.Target != nil {
 		selected = invocation.Target.MatchString
 	}
-	// Each test is named as it starts and each long test's wall reported, and one that fails is reported, and recorded
-	// in the run this lane is a phase of, as it fails.
-	watch := newLaneWatch(output)
-	// The lane's own tests record nothing in that run.
-	inherited := slices.DeleteFunc(os.Environ(), func(variable string) bool {
-		return strings.HasPrefix(variable, clioptions.MeasurementRunEnvironment+"=")
-	})
-	// Stop at the first failing test (SQA-618) so a multi-test lane never
-	// spends hours running remaining tests after a red.
+	// Stop at the first failing test (SQA-618) so a multi-test command never spends hours running remaining tests after
+	// a red.
 	testArgs := slices.Insert(slices.Clone(args), 1, "-json")
 	if !slices.Contains(testArgs, "-failfast") {
 		testArgs = slices.Insert(testArgs, 2, "-failfast")
 	}
-	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{
-		Path: name, Args: testArgs, Dir: root, Env: mergeEnvironment(inherited, environment),
-	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
-		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
-		watch.ran(done)
-	}, Tests: watch.observe})
+	options, ended := watchedRun(output)
+	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: name, Args: testArgs, Dir: root, Env: testEnvironment(environment)}, options)
 	if err != nil && ctx.Err() == nil {
-		watch.ended(err)
-		for _, diagnostic := range report.Diagnostics {
-			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
-		}
+		ended(report, err)
 	}
 	return report, errors.Join(err, testevidence.RequiredPass(report, invocation.Packages, selected))
 }
@@ -938,32 +951,41 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	}, nil
 }
 
-// reachKeeper is how a step of one test runs so its pass keeps what it executed: the run the gate's lanes take too
-// (plan.CoveredRun, its last kept reach saying whether it starts a process), and, called once the step passed, keeping
-// that reach with the commit it ran at in the state of the checkout kept (plan.RecordTestReach); none where none is
-// kept or no lane runs.
-func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(arguments []string, pkg, test string) (plan.CoveredRun, func()), error) {
+// keptReaches is where a run's lane tests keep what they executed: the module their runs cover, none where nothing is
+// kept, what each test's last kept reach says, and the commit the run is at.
+type keptReaches struct {
+	module, kept, commit string
+	known                map[string]plan.ExecutedReach
+	output               io.Writer
+}
+
+// reachKeeper is where a run keeps what each lane test executed, beside its result, in the state of the checkout kept
+// (plan.RecordTestReach), at the commit root holds; none where none is kept or no lane runs.
+func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (keptReaches, error) {
 	if kept == "" || !lanes {
-		return nil, nil
+		return keptReaches{}, nil
 	}
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
-		return nil, err
+		return keptReaches{}, err
 	}
-	commit, known, module := strings.TrimSpace(string(head)), plan.ReadTestReach(kept), landing.ModulePath(root)
-	return func(arguments []string, pkg, test string) (plan.CoveredRun, func()) {
-		run := plan.NewCoveredRun(root, module, "", arguments, pkg, test, known[testKey(pkg, test)].Spawns)
-		return run, func() {
-			reach, err := run.Reach()
-			if err == nil {
-				reach.Commit = commit
-				err = plan.RecordTestReach(kept, testKey(pkg, test), reach)
-			}
-			if err != nil {
-				fmt.Fprintf(output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, err)
-			}
-		}
-	}, nil
+	return keptReaches{module: landing.ModulePath(root), kept: kept, commit: strings.TrimSpace(string(head)), known: plan.ReadTestReach(kept), output: output}, nil
+}
+
+// keep keeps what the test of pkg executed, as its run says, at the run's commit; nothing where nothing is kept.
+func (reaches keptReaches) keep(pkg, test string, tested landing.LaneTestRun) {
+	if reaches.module == "" {
+		return
+	}
+	err := tested.ReachErr
+	if err == nil {
+		reach := tested.Reach
+		reach.Commit = reaches.commit
+		err = plan.RecordTestReach(reaches.kept, testKey(pkg, test), reach)
+	}
+	if err != nil {
+		fmt.Fprintf(reaches.output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, err)
+	}
 }
 
 // cleanStaleScratch removes only abandoned pid-<pid>-* scratch directories

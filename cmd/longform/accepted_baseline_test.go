@@ -1,15 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,41 +15,9 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/longform"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
-
-// Failed records are diagnostic counterexamples only; this reader cannot
-// promote a failure.
-func measuredGuardRecord(t *testing.T, store *overgodb.Store, text string) longform.Summary {
-	t.Helper()
-	id := testcheck.Must(artifact.ParseID(text))(t)
-	content, found, err := artifact.ReadContent(t.Context(), store, id)
-	if err != nil || !found {
-		t.Fatalf("counterexample %s absent: %v", id, err)
-	}
-	record, err := runrecord.ParseModelVerification(content.Data)
-	if err != nil || record.ID != id || len(record.Claims) != 1 || record.Claims[0].Capability != longform.Capability || len(record.Claims[0].Evidence) != 1 {
-		t.Fatalf("invalid measurement record %s: %v", id, err)
-	}
-	content, found, err = artifact.ReadContent(t.Context(), store, record.Claims[0].Evidence[0])
-	if err != nil || !found {
-		t.Fatalf("measurement body absent: %v", err)
-	}
-	var result longform.Result
-	testcheck.NoError(t, json.Unmarshal(content.Data, &result))
-	// Validate original bytes; newer optional fields change a reserialization.
-	body, _, err := artifact.Identify(artifact.KindEvidence, bytes.NewReader(content.Data))
-	testcheck.NoError(t, err)
-	claim, _, _, err := longform.Claim(result)
-	claim.Evidence = []artifact.ID{body}
-	if err != nil || body != record.Claims[0].Evidence[0] || !reflect.DeepEqual(claim, record.Claims[0]) || result.Inputs.Model != record.Model {
-		t.Fatalf("counterexample provenance differs: %v", err)
-	}
-	return longform.Summary{Record: id, Result: result}
-}
 
 func guardResult(t *testing.T) longform.Result {
 	t.Helper()

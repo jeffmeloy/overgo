@@ -15,6 +15,39 @@ import (
 // liveStoreReader is the call by which a test reads the live store: the one helper every reader names.
 const liveStoreReader = "overgodbtest." + "LiveStore("
 
+// storeOpeners are the calls that open a store by its folder: a test that resolves the data root (dataRootResolve) and
+// hands one of them the root's store reads the live store as surely as through liveStoreReader (SQA-701: 27 test
+// files opened roots.Store so and passed the rule, measurement pins among them).
+var storeOpeners = []string{"overgodb." + "Open(", "overgodb." + "OpenReadOnly(", "overgodb." + "OpenContext(", "overgodbtest." + "Open(", "overgodbtest." + "OpenReadOnly("}
+
+// dataRootResolve is the call that resolves the live data root, whose store a test then opens.
+const dataRootResolve = "dataroot." + "Resolve()"
+
+// readsLiveStore says a test file's source reads the live store: through liveStoreReader, or by resolving the data root
+// and opening a store whose folder the call names by a .Store field.
+func readsLiveStore(source string) bool {
+	if strings.Contains(source, liveStoreReader) {
+		return true
+	}
+	if !strings.Contains(source, dataRootResolve) {
+		return false
+	}
+	for _, opener := range storeOpeners {
+		for rest := source; ; {
+			_, after, found := strings.Cut(rest, opener)
+			if !found {
+				break
+			}
+			arguments, _, _ := strings.Cut(after, ")")
+			if strings.Contains(arguments, ".Store") {
+				return true
+			}
+			rest = after
+		}
+	}
+	return false
+}
+
 // liveStoreInputs are the test files that read the live store (liveStoreReader), each with the product code it runs on
 // what it reads there. They still assert, beside that code, what the store holds measured, which leaves with their
 // inputs moved to committed fixtures in store-pins/mixed, and the list empties.
@@ -42,6 +75,30 @@ var liveStoreInputs = map[string]string{
 	"internal/latentvideo/frozen_generation_cuda_test.go":        "a latent video generation against its frozen reference",
 	"internal/mediacapability/frozen_krea_cuda_test.go":          "a Krea generation against its frozen reference",
 	"internal/sensenovarecipe/frozen_generation_cuda_test.go":    "a SenseNova generation against its frozen reference",
+	"cmd/evaluate/judge_calibration_windows_model_test.go":       "the served judge answering the calibration suites' degraded outputs",
+	"cmd/evaluate/judge_repeat_windows_model_test.go":            "the served judge answering the same questions twice",
+	"cmd/evaluate/negative_prompt_windows_model_test.go":         "Krea's drawing with and without a negative prompt and the judge's answer",
+	"cmd/evaluate/reader_windows_model_test.go":                  "the command's OCR reader over a reference page and a drawn-text picture",
+	"cmd/evaluate/render_mp4_windows_model_test.go":              "the Wan student's render to MP4 and the judge's runtime binding it",
+	"cmd/evaluate/transcription_projected_test.go":               "Parquet selection, projection and transcription on E4B",
+	"cmd/longform/e4b_recovery_test.go":                          "the long-form plan's text resource recovery on E4B",
+	"cmd/recipe/projection_execution_test.go":                    "the recipe's projection execution on E4B",
+	"cmd/validate/viewed_text_models_model_test.go":              "serving every text model a view serves from its directory",
+	"internal/adaptiveparity/multimodal_input_test.go":           "the multimodal input matrix through the projector sessions",
+	"internal/audioparity/reference_roots_test.go":               "the reference roots the package's audio parity tests read",
+	"internal/audioparity/second_asr_test.go":                    "the second ASR's transducer over its stored captures",
+	"internal/discovery/catalog_bound_model_test.go":             "the servable catalog's read under CatalogBound",
+	"internal/evaluation/mmlu_pro_store_model_test.go":           "the MMLU-Pro kind's case identities over the stored cases",
+	"internal/inference/continuation_score_model_test.go":        "the device-cache and host continuation scoring paths",
+	"internal/inference/e4b_image_mask_test.go":                  "E4B's image mask under a future-image intervention",
+	"internal/modelcli/dense_tensor_cores_model_test.go":         "the tensor-core prompt attention of the dense models",
+	"internal/modelintake/projection_test.go":                    "the intake's projection candidate against its stored binding",
+	"internal/modelrecipe/moss_ultra_import_modeltest_test.go":   "the MOSS Ultra workflow's import of its six files",
+	"internal/seriesforecast/real_dataset_model_test.go":         "the forecast stream over the supernova dataset",
+	"internal/server/e4b_resource_test.go":                       "request preparation, projection and media resource recovery on E4B",
+	"internal/server/generation_store_workspace_model_test.go":   "the generation workspace serving the store's media",
+	"internal/server/webui_browser_library_validation_test.go":   "the library's validation journey from a cold proxy",
+	"internal/server/webui_library_projector_test.go":            "the front page library's projector",
 }
 
 // TestNoTestReadsTheLiveStoresMeasurements holds the tests that read the live store, in every package under cmd and
@@ -59,7 +116,7 @@ func TestNoTestReadsTheLiveStoresMeasurements(t *testing.T) {
 				return err
 			}
 			source, err := os.ReadFile(path)
-			if err == nil && strings.Contains(string(source), liveStoreReader) {
+			if err == nil && readsLiveStore(string(source)) {
 				relative, _ := filepath.Rel(root, path)
 				readers = append(readers, filepath.ToSlash(relative))
 			}

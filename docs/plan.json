@@ -53,18 +53,18 @@
           "title": "No CycleTags lane runs before a commit: models-host's stress suites go to the re-test with the card's",
           "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCycleLane$'",
           "files": [
-            "internal/landing"
+            "internal/landing",
+            "skill.md"
           ],
           "rationale": "SQA-702: TestLongStoreLifecycles (~4m48s, integration) ran before 9 of the last 13 code landings through the host-only models-host lane, though its comment says no commit runs it."
         },
         {
           "id": "parallel-suites",
           "title": "The slow host suites run their independent tests in parallel, and TestRSLoRAAndLoRAPlus computes each variant's gradients once",
-          "verify": "go test ./internal/loratrain -count=1 -run '^TestRSLoRAAndLoRAPlus$'",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestATestThatGoesParallelAtItsOwnLevelIsNotSerial$'",
           "files": [
             "internal/loratrain",
             "internal/trainingworkflow",
-            "internal/landing",
             "internal/repoanalysis"
           ],
           "rationale": "SQA-709: internal/trainingworkflow (133-186 s), internal/landing (126-142 s) and internal/loratrain (48-62 s, an O(N^2) recomputation) run serially, outside the hand-kept ParallelSuites list, and bound every test stage."

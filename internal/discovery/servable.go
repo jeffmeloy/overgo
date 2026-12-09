@@ -59,11 +59,23 @@ func Servable(ctx context.Context, store *overgodb.Store, limit int) ([]Entry, e
 	return ServableWithMemo(ctx, store, limit, nil)
 }
 
-// ServableWithMemo is Servable with digest reuse for interactive callers: a
-// nil memo hashes every file fresh, exactly as Servable always has.
+// ServableWithMemo is Servable over memo, a caller's own kept across its
+// calls; given none, it runs over the store's memo and keeps it (Remembered).
 // Exact model identities or locations filter metadata before any file hashing
 // or active-recipe resolution. An empty selection retains full-catalog discovery.
-func ServableWithMemo(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, selectedInputs ...string) ([]Entry, error) {
+func ServableWithMemo(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, selectedInputs ...string) (entries []Entry, err error) {
+	if memo != nil {
+		return servable(ctx, store, limit, memo, selectedInputs...)
+	}
+	err = Remembered(ctx, store, func(memo *Memo) (err error) {
+		entries, err = servable(ctx, store, limit, memo, selectedInputs...)
+		return err
+	})
+	return entries, err
+}
+
+// servable lists the servable models over memo (ServableWithMemo).
+func servable(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, selectedInputs ...string) ([]Entry, error) {
 	result, err := store.Query(ctx, overgodb.Query{
 		Kind: artifact.KindModel, MaxResults: limit, Projection: overgodb.ProjectManifests,
 	})
@@ -478,7 +490,7 @@ type SizedEntry struct {
 func LocalServable(ctx context.Context, store *overgodb.Store) ([]SizedEntry, error) {
 	// The denominator is the whole catalog: the listing bound is the
 	// widest the query accepts, never a sample.
-	entries, err := ServableWithMemo(ctx, store, math.MaxInt, LoadMemo(ctx, store))
+	entries, err := ServableWithMemo(ctx, store, math.MaxInt, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -138,9 +138,7 @@ func checkCapabilityCensus(ctx context.Context, store *overgodb.Store, value cap
 	if err := capabilityCensusCodec().ValidateIdentity(value); err != nil {
 		return err
 	}
-	current, truncated, err := discovery.RememberedCatalog(ctx, store, func(memo *discovery.Memo) ([]discovery.CatalogEntry, bool, error) {
-		return discovery.RegisteredCatalog(ctx, store, limit, memo)
-	})
+	current, truncated, err := discovery.RegisteredCatalog(ctx, store, limit, nil)
 	if err != nil {
 		return err
 	}

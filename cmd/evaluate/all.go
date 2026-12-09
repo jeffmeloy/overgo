@@ -35,8 +35,7 @@ func servableModels(ctx context.Context, repository string, limit int) ([]string
 		return nil, err
 	}
 	defer store.Close()
-	memo := discovery.LoadMemo(ctx, store)
-	entries, err := discovery.ServableWithMemo(ctx, store, limit, memo)
+	entries, err := discovery.ServableWithMemo(ctx, store, limit, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -232,8 +231,7 @@ func declareEvalDomain(ctx context.Context, repository, modelPath, domainsCSV st
 		return err
 	}
 	defer store.Close()
-	memo := discovery.LoadMemo(ctx, store)
-	entries, err := discovery.ServableWithMemo(ctx, store, limit, memo)
+	entries, err := discovery.ServableWithMemo(ctx, store, limit, nil)
 	if err != nil {
 		return err
 	}

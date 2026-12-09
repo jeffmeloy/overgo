@@ -20,7 +20,7 @@ import (
 // interpreting its weights as GGUF. A model with an inference activation keeps
 // the existing inference launch path and its optional transcription workspace.
 func resolveTranscriptionServing(ctx context.Context, store *overgodb.Store, reference string) (*recipe.Definition, error) {
-	entries, truncated, err := discovery.CapabilityCatalogForTasks(ctx, store, generationCatalogLimit, discovery.LoadMemo(ctx, store), recipe.TaskTranscription)
+	entries, truncated, err := discovery.CapabilityCatalogForTasks(ctx, store, generationCatalogLimit, nil, recipe.TaskTranscription)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -33,6 +34,19 @@ type memoEntry struct {
 
 // NewMemo returns an empty digest memo.
 func NewMemo() *Memo { return &Memo{entries: map[string]memoEntry{}} }
+
+// absorb takes into m each identity other holds, other's where both hold one, and marks m changed, so a pass whose
+// memo another pass published past keeps what both hashed (keepMemo).
+func (m *Memo) absorb(other *Memo) {
+	other.mu.Lock()
+	entries := make(map[string]memoEntry, len(other.entries))
+	maps.Copy(entries, other.entries)
+	other.mu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.Copy(m.entries, entries)
+	m.dirty = true
+}
 
 // lookup returns the remembered identity if the file still matches the stat
 // under which it was hashed.

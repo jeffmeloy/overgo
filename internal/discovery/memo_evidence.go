@@ -5,13 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
+	"overgo/internal/overgodb"
 )
 
 const (
@@ -172,11 +173,40 @@ func RememberInventory(ctx context.Context, repository artifact.Repository, inve
 	return PublishMemo(ctx, repository, memo)
 }
 
-// PublishMemo commits the memo's identities to the store and rebinds
-// the alias. Publishing only happens when hashing added rows since the
-// memo was loaded; an unchanged memo is a no-op so interactive
-// surfaces can call this after every catalog pass.
+// PublishMemo commits what memo hashed to the store and rebinds the alias: memo's identities are taken into the
+// evidence the store holds now, loaded again, so a pass that published since memo was loaded keeps its identities too,
+// and taken again where another publication came between (the alias's compare-and-set refuses it). A memo that hashed
+// nothing since it was loaded publishes nothing, so interactive surfaces can call this after every catalog pass. Each
+// publication had been the evidence its memo loaded with its own identities, and the later of two dropped what the
+// earlier had hashed.
 func PublishMemo(ctx context.Context, repository artifact.Repository, memo *Memo) error {
+	if memo == nil {
+		return nil
+	}
+	memo.mu.Lock()
+	dirty := memo.dirty
+	memo.mu.Unlock()
+	if !dirty {
+		return nil
+	}
+	for {
+		merged := LoadMemo(ctx, repository)
+		merged.absorb(memo)
+		err := publishMemoRows(ctx, repository, merged)
+		if errors.Is(err, overgodb.ErrAliasConflict) {
+			continue
+		}
+		if err == nil {
+			memo.mu.Lock()
+			memo.dirty = false
+			memo.mu.Unlock()
+		}
+		return err
+	}
+}
+
+// publishMemoRows commits memo's identities as the identity evidence and moves the alias to it.
+func publishMemoRows(ctx context.Context, repository artifact.Repository, memo *Memo) error {
 	if memo == nil {
 		return nil
 	}
@@ -200,8 +230,8 @@ func PublishMemo(ctx context.Context, repository artifact.Repository, memo *Memo
 	if !dirty || len(rows) == 0 {
 		return nil
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		return rows[i].Path+"\x00"+rows[i].Kind < rows[j].Path+"\x00"+rows[j].Kind
+	slices.SortFunc(rows, func(a, b identityRow) int {
+		return strings.Compare(a.Path+"\x00"+a.Kind, b.Path+"\x00"+b.Kind)
 	})
 	evidence, err := identityEvidenceCodec.New(IdentityEvidence{Rows: rows})
 	if err != nil {

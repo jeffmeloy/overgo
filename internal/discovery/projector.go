@@ -34,7 +34,14 @@ func ActiveDraft(ctx context.Context, store *overgodb.Store, modelID artifact.ID
 // activeComponent resolves the bytes of the role a model's active recipe for task binds.
 func activeComponent(
 	ctx context.Context, store *overgodb.Store, modelID artifact.ID, task recipe.Task, role recipe.DependencyRole, memo *Memo,
-) (string, bool, error) {
+) (path string, found bool, err error) {
+	if memo == nil {
+		err = Remembered(ctx, store, func(memo *Memo) (err error) {
+			path, found, err = activeComponent(ctx, store, modelID, task, role, memo)
+			return err
+		})
+		return path, found, err
+	}
 	activation, active, err := modelrecipe.ActiveRecord(ctx, store, modelID, task)
 	if err != nil {
 		return "", false, err

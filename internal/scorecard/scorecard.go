@@ -533,9 +533,7 @@ func Build(ctx context.Context, store *overgodb.Store) ([]Row, error) {
 	// The registered weights this pass hashes persist, so the next build answers from stat checks, as
 	// the capability census does, instead of reading every model's bytes again: about 21 of the
 	// 26 seconds of a build on the real store, 2026-10-05.
-	entries, truncated, err := discovery.RememberedCatalog(ctx, store, func(memo *discovery.Memo) ([]discovery.CatalogEntry, bool, error) {
-		return discovery.CapabilityCatalog(ctx, store, catalogLimit, memo)
-	})
+	entries, truncated, err := discovery.CapabilityCatalog(ctx, store, catalogLimit, nil)
 	if err != nil {
 		return nil, err
 	}

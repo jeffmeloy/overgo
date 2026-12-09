@@ -43,8 +43,7 @@ func declareReferenceScores(ctx context.Context, repository, specPath string, li
 		return err
 	}
 	defer store.Close()
-	memo := discovery.LoadMemo(ctx, store)
-	entries, err := discovery.ServableWithMemo(ctx, store, limit, memo)
+	entries, err := discovery.ServableWithMemo(ctx, store, limit, nil)
 	if err != nil {
 		return err
 	}

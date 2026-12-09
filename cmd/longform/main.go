@@ -137,9 +137,18 @@ func listTargets(ctx context.Context, options options) ([]target, error) {
 	})
 }
 
-func readTargets(ctx context.Context, store *overgodb.Store, options options, readBenchmarks func() map[string]evaluation.BenchmarkSummary) ([]target, error) {
+// readTargets reads the measured targets over the store's own digest memo, which keeps what the reading hashed
+// (discovery.Remembered).
+func readTargets(ctx context.Context, store *overgodb.Store, options options, readBenchmarks func() map[string]evaluation.BenchmarkSummary) (targets []target, err error) {
+	err = discovery.Remembered(ctx, store, func(memo *discovery.Memo) (err error) {
+		targets, err = readTargetsOver(ctx, store, memo, options, readBenchmarks)
+		return err
+	})
+	return targets, err
+}
+
+func readTargetsOver(ctx context.Context, store *overgodb.Store, memo *discovery.Memo, options options, readBenchmarks func() map[string]evaluation.BenchmarkSummary) ([]target, error) {
 	requested := options.Models
-	memo := discovery.LoadMemo(ctx, store)
 	entries, err := discovery.ServableWithMemo(ctx, store, discovery.CatalogBound, memo, requested...)
 	if err != nil {
 		return nil, err

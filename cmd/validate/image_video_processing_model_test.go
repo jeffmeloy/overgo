@@ -26,3 +26,16 @@ type mediaProcessingComparison struct {
 	Observations map[string][]mediaProcessingObservation `json:"observations"`
 	Quality      []mediaSharedCheck                      `json:"quality"`
 }
+
+type mediaProcessingObservation struct {
+	Variant   string            `json:"variant"`
+	State     string            `json:"state"`
+	Head      artifact.CommitID `json:"store_head"`
+	Sequence  uint64            `json:"store_sequence"`
+	Wall      uint64            `json:"wall_ns"`
+	Allocated uint64            `json:"allocated_bytes"`
+	Calls     uint64            `json:"allocation_calls"`
+	Peak      uint64            `json:"peak_host_bytes"`
+	Report    string            `json:"report_sha256"`
+	Samples   map[string]string `json:"samples"`
+}

@@ -49,9 +49,7 @@ func exportMediaSamples(root, repository string, scope mediaReportScope) error {
 	}
 	defer store.Close()
 	ctx := context.Background()
-	entries, truncated, err := discovery.RememberedCatalog(ctx, store, func(memo *discovery.Memo) ([]discovery.CatalogEntry, bool, error) {
-		return discovery.CapabilityCatalogForTasks(ctx, store, catalogLimit, memo, scope.Tasks...)
-	})
+	entries, truncated, err := discovery.CapabilityCatalogForTasks(ctx, store, catalogLimit, nil, scope.Tasks...)
 	if err != nil {
 		return err
 	}

@@ -36,6 +36,43 @@
       ]
     },
     {
+      "id": "hardened-states-flake",
+      "title": "The hardened-states browser test opens each tab whatever the machine's load",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Find why TestWebUIBrowserHardenedStates's visit of the chat tab, after the failure-mode remount, finds the page idle with no panel active under load, and make the wait or the page's routing hold it, proven by a run under a loaded machine",
+          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserHardenedStates$'",
+          "files": [
+            "internal/server/webui_browser_hardened_states_test.go",
+            "internal/webuilane",
+            "internal/server/webui"
+          ],
+          "rationale": "It refused four landings, memo-default/do on 2026-12-09 at load average 45 (an agent's go test ./...) and three before, each unrelated: 'the page is idle and the predicate does not hold' for #panel-chat.active after remount(failure). It passes alone, three runs of three. A hash set to the one the page already holds fires no hashchange; that is the first suspect."
+        }
+      ]
+    },
+    {
+      "id": "host-test-cache",
+      "title": "An edit busts go test's cache only for the packages whose tests read what it changed",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Host tests that read the whole tree move behind the wholetree build constraint, which the invariants stage runs, fixture-package tests read synthetic modules of their own, and a package's go subprocess keys only on the packages it targets, so an edit outside a package leaves its cached pass standing",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheLoopsSuitesReadOnlyTheirOwnPackages$'",
+          "files": [
+            "internal/landing",
+            "internal/processcontrol/module_child.go",
+            "internal/inferencesurface",
+            "cmd/overgodb",
+            "cmd/validate",
+            "internal/testevidence"
+          ],
+          "rationale": "SQA-721: every edit busts go test's cache for 18 to 20 unrelated packages, 75 to 90% of a small landing's gate wall (cmd/validate 54-84 s, internal/landing 28-38 s): host tests walk files outside their package or read OVERGO_TREE_IDENTITY through processcontrol.treeRead (lazy_package_state_test.go, inferencesurface's digest graph, overgodb's precheck, cmd/validate's tree readers), and TestTheLoopsSuitesReadOnlyTheirOwnPackages runs at no gate."
+        }
+      ]
+    },
+    {
       "id": "one-training-machinery",
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [

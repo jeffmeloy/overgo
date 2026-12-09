@@ -58,31 +58,26 @@ func CapabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 	return capabilityCatalog(ctx, store, limit, memo, false)
 }
 
-// Remembered runs pass over the store's own digest memo and keeps what it hashed (PublishMemo), so the next pass, in
-// this process or another, answers each registered file from its stat instead of reading its bytes again; a pass that
+// Remembered runs pass over the store's own digest memo and keeps what it hashed (keepMemo), so the next pass, in this
+// process or another, answers each registered file from its stat instead of reading its bytes again; a pass that
 // hashed nothing publishes nothing. A store opened for reading cannot keep what the pass hashed: the pass is whole all
-// the same, and the next pass that can write keeps it. A memo loaded and not kept had each validate read the registered
-// Safetensors weights again, a dry selection 89.6 GB in two minutes and a measurement's preflight 610 GB
-// (catalog-memo, 2026-12-09).
+// the same, and the next pass that can write keeps it. A catalog or servable listing given no memo runs so: a memo
+// loaded and not kept, or none given, had each validate read the registered Safetensors weights again, a dry selection
+// 89.6 GB in two minutes and a measurement's preflight 610 GB (catalog-memo, SQA-722).
 func Remembered(ctx context.Context, store *overgodb.Store, pass func(memo *Memo) error) error {
 	memo := LoadMemo(ctx, store)
 	if err := pass(memo); err != nil {
 		return err
 	}
+	return keepMemo(ctx, store, memo)
+}
+
+// keepMemo publishes what memo hashed to store (PublishMemo); a store opened for reading keeps nothing.
+func keepMemo(ctx context.Context, store *overgodb.Store, memo *Memo) error {
 	if err := PublishMemo(ctx, store, memo); err != nil && !errors.Is(err, overgodb.ErrReadOnly) {
 		return err
 	}
 	return nil
-}
-
-// RememberedCatalog is the catalog list gives over the store's own digest memo, which keeps what the listing hashed
-// (Remembered).
-func RememberedCatalog(ctx context.Context, store *overgodb.Store, list func(memo *Memo) ([]CatalogEntry, bool, error)) (entries []CatalogEntry, truncated bool, err error) {
-	err = Remembered(ctx, store, func(memo *Memo) (err error) {
-		entries, truncated, err = list(memo)
-		return err
-	})
-	return entries, truncated, err
 }
 
 // ModelCatalog is the catalog a person reads and picks from: every model whose bytes are here, activated or not, and every
@@ -113,7 +108,19 @@ func CapabilityCatalogForTasks(ctx context.Context, store *overgodb.Store, limit
 	return capabilityCatalog(ctx, store, limit, memo, false, tasks...)
 }
 
-func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) ([]CatalogEntry, bool, error) {
+// capabilityCatalog lists the catalog over memo, or, given none, over the store's own, kept (Remembered).
+func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) (entries []CatalogEntry, truncated bool, err error) {
+	if memo != nil {
+		return listCapabilities(ctx, store, limit, memo, includeInactive, tasks...)
+	}
+	err = Remembered(ctx, store, func(memo *Memo) (err error) {
+		entries, truncated, err = listCapabilities(ctx, store, limit, memo, includeInactive, tasks...)
+		return err
+	})
+	return entries, truncated, err
+}
+
+func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) ([]CatalogEntry, bool, error) {
 	for _, task := range tasks {
 		if !task.Valid() {
 			return nil, false, fmt.Errorf("capability catalog: invalid task %q", task)

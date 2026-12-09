@@ -49,7 +49,7 @@ func run(args []string) error {
 	ctx := context.Background()
 	// The store's identity for the location, not a fresh file digest: a
 	// model catalogued by component manifest keeps its manifest identity.
-	entries, err := discovery.ServableWithMemo(ctx, store, math.MaxInt, discovery.LoadMemo(ctx, store))
+	entries, err := discovery.ServableWithMemo(ctx, store, math.MaxInt, nil)
 	if err != nil {
 		return err
 	}

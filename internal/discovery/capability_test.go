@@ -318,7 +318,7 @@ func publishCatalogCapability(
 	return manifest.ID, location
 }
 
-// rememberedCatalog is the capability catalog listed over the store's own memo (RememberedCatalog).
+// rememberedCatalog is the capability catalog listed given no memo, over the store's own, kept (Remembered).
 func rememberedCatalog(ctx context.Context, store *overgodb.Store) ([]CatalogEntry, bool, error) {
-	return RememberedCatalog(ctx, store, func(memo *Memo) ([]CatalogEntry, bool, error) { return CapabilityCatalog(ctx, store, 100, memo) })
+	return CapabilityCatalog(ctx, store, 100, nil)
 }

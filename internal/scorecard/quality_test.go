@@ -258,7 +258,7 @@ func TestQualityReadsTranscriptionReports(t *testing.T) {
 	score("the cat", "on mat", "hello")
 	newest := score("the cat sat", "on a mat", "hello world")
 
-	records := testcheck.Must(heldoutRecords(ctx, store, nil))(t)
+	records := testcheck.Must(heldoutRecords(ctx, store, nil, onMachine{platform.ID: true}))(t)
 	cell := records[transcriber].cell(recipe.TaskTranscription)
 	if verdict, why := holds(metric.Quality, cell, cell); verdict != holding || !cell.Contract.Comparison.Valid() || cell.CodeCommit != commit || cell.Environment != environment {
 		t.Fatalf("fully checked transcription cannot compare: %+v (%s)", cell, why)
@@ -445,7 +445,7 @@ func testQualityReadsHeldoutVerdict(t *testing.T, complete, losing, missingCheck
 	records, err := heldoutRecords(ctx, store, []discovery.CatalogEntry{
 		{Model: trainedWeights, Capabilities: []discovery.Capability{{Task: recipe.TaskTraining, Recipe: training}}},
 		{Model: directory.ID, Capabilities: []discovery.Capability{{Task: recipe.TaskTabular, Recipe: tabular}, {Task: recipe.TaskInference, Recipe: inference}}},
-	})
+	}, onMachine{environment: true})
 	if unreadableObservation {
 		if err != nil {
 			t.Fatalf("a verdict whose observation cannot be read stopped the read: %v", err)

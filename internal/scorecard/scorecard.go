@@ -527,8 +527,8 @@ func lengthPeakMetric(length int) string { return "peak device memory, " + fresh
 // lengthFirstMetric is the measure of a row's first output at a longer prompt, its prompt processing there.
 func lengthFirstMetric(length int) string { return "time to prefill, " + freshPrompt(length) }
 
-// Build reads the scorecard from the store: one row for every activation
-// the capability catalog lists, across every task.
+// Build reads the scorecard from the store as this machine measured it (runrecord.ThisMachine): one row for every
+// activation the capability catalog lists, across every task, each cell read from the readings taken here alone.
 func Build(ctx context.Context, store *overgodb.Store) ([]Row, error) {
 	// The registered weights this pass hashes persist, so the next build answers from stat checks, as
 	// the capability census does, instead of reading every model's bytes again: about 21 of the
@@ -553,16 +553,24 @@ func build(ctx context.Context, store *overgodb.Store, entries []discovery.Catal
 	if truncated {
 		return nil, fmt.Errorf("scorecard: the activation listing was truncated at %d", catalogLimit)
 	}
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return nil, err
+	}
+	environments, err := environmentsOf(ctx, store, machine)
+	if err != nil {
+		return nil, err
+	}
 	suites, descriptors := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
 	if err := nameEvaluatedSets(ctx, store, suites, descriptors); err != nil {
 		return nil, err
 	}
-	index := evaluation.LatestEvidence(ctx, store, suites, 0)
-	heldout, err := heldoutRecords(ctx, store, entries)
+	index := environments.evidence(evaluation.LatestEvidence(ctx, store, suites, 0))
+	heldout, err := heldoutRecords(ctx, store, entries, environments)
 	if err != nil {
 		return nil, err
 	}
-	serving, err := servingByRecipe(ctx, store)
+	serving, err := servingByRecipe(ctx, store, environments)
 	if err != nil {
 		return nil, err
 	}
@@ -1165,7 +1173,7 @@ func (summary *servingSummary) cell(source artifact.ID, value float64, unit, met
 // way, so its recipe's cells keep what the earlier attempts gave them. An
 // attempt made while nothing stood behind its model is left out too
 // (unverifiedAside), so a recipe activated since does not read it as its own.
-func servingByRecipe(ctx context.Context, store *overgodb.Store) (map[artifact.ID]*servingSummary, error) {
+func servingByRecipe(ctx context.Context, store *overgodb.Store, environments onMachine) (map[artifact.ID]*servingSummary, error) {
 	summaries := map[artifact.ID]*servingSummary{}
 	proofs := map[artifact.ID]artifact.ID{}
 	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
@@ -1174,6 +1182,9 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store) (map[artifact.I
 		}},
 		Order: overgodb.DocumentNewestFirst,
 	}, runrecord.ParseServingObservation, func(view overgodb.DocumentView, observation runrecord.ServingObservation) error {
+		if !environments[observation.Environment] {
+			return nil
+		}
 		if aside, err := setAside(ctx, store, view.Content.Descriptor.ID); err != nil || aside {
 			return err
 		}
@@ -1444,7 +1455,7 @@ func (record heldoutRecord) cell(task recipe.Task) Cell {
 // recipe's held-out quality, and each set the evaluation circuit scored the
 // recipe on stays among its other held-out qualities, so a baseline measured
 // on one still compares.
-func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discovery.CatalogEntry) (map[artifact.ID]heldoutRecord, error) {
+func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discovery.CatalogEntry, environments onMachine) (map[artifact.ID]heldoutRecord, error) {
 	// A report that cannot be reconstructed leaves its recipe's quality a gap that says why, and the
 	// other recipes' measured.
 	unreadable := map[artifact.ID]string{}
@@ -1456,7 +1467,9 @@ func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discov
 	}
 	records := make(map[artifact.ID]heldoutRecord, len(reports)+len(unreadable))
 	for recipeID, report := range reports {
-		records[recipeID] = heldoutRecord{summary: report}
+		if environments[report.Environment] {
+			records[recipeID] = heldoutRecord{summary: report}
+		}
 	}
 	for recipeID, reason := range unreadable {
 		records[recipeID] = heldoutRecord{unreadable: "its transcription report cannot be reconstructed: " + reason}
@@ -1499,6 +1512,11 @@ func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discov
 		if err != nil {
 			return err
 		}
+		// A verdict is the session's, measured where its observation was.
+		if !environments[session.Environment] {
+			return nil
+		}
+		base.Environment, trained.Environment = session.Environment, session.Environment
 		_, value, _ := evaluation.HeadlineMetric(base.Metrics)
 		read(session.Recipe, heldoutRecord{summary: trained, base: &value})
 		for _, recipeID := range served[session.Model.DigestHex()] {
@@ -1512,6 +1530,9 @@ func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discov
 			if unattributed == "" {
 				unattributed = fmt.Sprintf("a newer held-out verdict %s cannot be attributed to a recipe (it cannot be reconstructed: %v; its observation %s cannot be read: %v), so an older verdict is not known to be this recipe's newest", verdict, reason, observation, err)
 			}
+			return
+		}
+		if !environments[session.Environment] {
 			return
 		}
 		read(session.Recipe, heldoutRecord{unreadable: "its held-out verdict " + verdict.String() + " cannot be reconstructed: " + reason.Error()})

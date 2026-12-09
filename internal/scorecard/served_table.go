@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 )
@@ -145,10 +146,15 @@ func (record Record) HighlightsSummary() string {
 	if len(commit) > 12 {
 		commit = commit[:12]
 	}
+	// A record holds one machine's readings, which it names (Build); one published before records named theirs claims none.
+	var measured string
+	if record.Machine != (runrecord.Machine{}) {
+		measured = ", measured on " + record.Machine.String() + " alone"
+	}
 	if recordID != "" && commit != "" {
-		fmt.Fprintf(&out, "Derived from `%s` (commit `%s`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB, Linux; Windows last tested 2026-12-05):\n\n", recordID, commit)
+		fmt.Fprintf(&out, "Derived from `%s` (commit `%s`%s):\n\n", recordID, commit, measured)
 	} else if recordID != "" {
-		fmt.Fprintf(&out, "Derived from `%s`:\n\n", recordID)
+		fmt.Fprintf(&out, "Derived from `%s`%s:\n\n", recordID, measured)
 	}
 	fmt.Fprintf(&out, "- **Active coverage:** %d served models across %d tasks, plus %d active training recipes.\n",
 		len(servedModels), len(servedTasks), len(trainingModels))

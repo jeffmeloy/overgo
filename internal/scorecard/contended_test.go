@@ -65,7 +65,7 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 	// read is the recipe's first-output cell and its count of failures, as the scorecard reads them now.
 	read := func() (Cell, int) {
 		t.Helper()
-		summaries, err := servingByRecipe(ctx, store)
+		summaries, err := servingByRecipe(ctx, store, onMachine{environment: true})
 		if err != nil || summaries[served] == nil {
 			t.Fatalf("the recipe's attempts read as %v (%v)", summaries[served], err)
 		}

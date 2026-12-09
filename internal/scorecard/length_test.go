@@ -116,6 +116,6 @@ func servedAttempts(t *testing.T, attempts []runrecord.ServingObservation) (arti
 			t.Fatal(err)
 		}
 	}
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	return model, summaries[served]
 }

@@ -137,7 +137,7 @@ func TestAVideoIsReadAtTheSizeAPersonAsksFor(t *testing.T) {
 	}
 	attempt("small", 1, small, smallPeak, false)
 	attempt("sized", 2, sized, sizedPeak, true)
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	summary := summaries[recipeID]
 	if summary == nil || summary.attempts != 2 || summary.peakDeviceBytes != smallPeak {
 		t.Fatalf("the summary reads %+v, want both attempts and the small request's memory", summary)
@@ -186,7 +186,7 @@ func TestAFailureRateSurvivesItsMeasuredAttempt(t *testing.T) {
 		attempt(started+1, runrecord.OutcomeFailed)
 	}
 	attempt(failed+1, runrecord.OutcomeSucceeded)
-	summary := testcheck.Must(servingByRecipe(ctx, store))(t)[recipeID]
+	summary := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)[recipeID]
 	if summary == nil || summary.failures != failed || summary.attempts != failed+1 || !summary.measured.Valid() {
 		t.Fatalf("eight failures and one success under one commit read as %+v, want 8 failed of 9 attempts", summary)
 	}

@@ -58,7 +58,7 @@ func TestAReadingFromAnUnverifiedModelSaysSo(t *testing.T) {
 	}
 	failures := func() int {
 		t.Helper()
-		summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+		summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 		summary := summaries[definition.ID]
 		if summary == nil {
 			return 0

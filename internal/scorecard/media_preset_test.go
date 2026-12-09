@@ -44,7 +44,7 @@ func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
 	attempt("small", kept, 3, 13_000_000_000, small, false)
 	attempt("sized", kept, 2, 374_000_000_000, sized, true)
 	attempt("no preset", bare, 4, 13_000_000_000, media.Preset{}, false)
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	first := firstOutputCell(recipe.TaskVideoGen, evaluation.BenchmarkSummary{}, false, summaries[kept])
 	if first.Preset != small || first.Value != 13_000 {
 		t.Fatalf("the clip's time reads %v ms at %+v, want 13000 ms at %+v alone", first.Value, first.Preset, small)
@@ -87,7 +87,7 @@ func TestAGenerationRecordsItsStageTimes(t *testing.T) {
 		Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: 1}},
 	}))(t)
 	testcheck.Must(store.Commit(ctx, testcheck.Must(observation.Batch("staged/sized"))(t)))(t)
-	summary := testcheck.Must(servingByRecipe(ctx, store))(t)[recipeID]
+	summary := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)[recipeID]
 	row := Row{Name: "LiveEdit", Task: recipe.TaskVideoGen, Warm: userSizeCells(summary), Stages: userSizeStages(summary),
 		Cells: map[metric.Name]Cell{metric.FirstOutput: {Value: 10_500, Preset: preset}}}
 	var sum time.Duration

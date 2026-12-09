@@ -70,7 +70,7 @@ func TestOneBusyAttemptCannotMaskADecline(t *testing.T) {
 	// published is a recipe's first-output cell as a scorecard published now would carry it.
 	published := func(served artifact.ID) Cell {
 		t.Helper()
-		summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+		summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{here: true, elsewhere: true}))(t)
 		return firstOutputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, summaries[served])
 	}
 	// at is a later reading of a published cell: its contract and environment, another value.

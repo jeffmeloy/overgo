@@ -119,3 +119,14 @@ func canonicalizeEnvironment(environment *Environment) error {
 	}
 	return nil
 }
+
+// Machine is the machine the environment names.
+func (e Environment) Machine() Machine { return Machine{Host: e.Host, OS: e.OS, Arch: e.Arch} }
+
+// String names the machine by its host, then its operating system and architecture.
+func (machine Machine) String() string {
+	return machine.Host + " (" + machine.OS + "/" + machine.Arch + ")"
+}
+
+// ParseEnvironment reads an environment record's content.
+func ParseEnvironment(content []byte) (Environment, error) { return environmentCodec.Parse(content) }

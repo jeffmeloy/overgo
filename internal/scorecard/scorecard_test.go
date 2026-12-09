@@ -66,7 +66,7 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 	if _, err := store.Commit(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	summary := summaries[recipeID]
 	if summary == nil || summary.attempts != 2 || summary.failures != 1 {
 		t.Fatalf("serving summary = %+v, want the two attempts of the user, not the validation run's, nor the failure a success with no commit ended", summary)
@@ -94,7 +94,7 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 		t.Errorf("first-output cell of a recipe that has only failed = %+v, want a gap: no attempt took a timing", cell)
 	}
 	observe("first-success", runrecord.ServingObservation{Recipe: never, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: 2, MeasuredNS: wholeOutputNS})
-	if summaries, err = servingByRecipe(ctx, store); err != nil {
+	if summaries, err = servingByRecipe(ctx, store, onMachine{environment: true}); err != nil {
 		t.Fatal(err)
 	}
 	if verdict, why := holds(metric.Failures, failing, failureCell(summaries[never])); verdict != holding {
@@ -165,7 +165,7 @@ func TestServingTimingsReadTheMedianOfTheNewestMeasuredAttempts(t *testing.T) {
 	attempt("between-page", between, 2, 0, 5, 200, 50, 0)
 	resumed := attempt("between-fast", between, 3, 4000, 100, 1000, 80, peak)
 
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	stale := evaluation.BenchmarkSummary{FirstTokenMS: 250, DecodeTokensPerSecond: 4, LoadMS: 12000, PeakDeviceBytes: 2 * peak}
 	comparison := testutil.ArtifactID(t, artifact.KindProfile, "benchmark-execution")
 	staleData := testcheck.Must(json.Marshal(map[string]any{"record": latest, "code_commit": "0123456789abcdef0123456789abcdef01234567", "environment": environment, "comparison": comparison}))(t)
@@ -256,7 +256,7 @@ func TestPeakMemoryReadsASampledZero(t *testing.T) {
 		}
 		observed[name] = observation.ID
 	}
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	var none evaluation.BenchmarkSummary
 	host := summaries[recipes["host"]]
 	want := Cell{Unit: "bytes", Label: "0 bytes: runs on the host", Source: observed["host"], Environment: host.environment,

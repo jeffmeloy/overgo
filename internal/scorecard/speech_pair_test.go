@@ -92,7 +92,7 @@ func TestSpeechReadingsAreEachModelsOwn(t *testing.T) {
 	first, firstReport, firstTranscripts := recognize("first recognizer", "the cat", "on the mat")
 	second, secondReport, secondTranscripts := recognize("second recognizer", "the cat sat", "on mat")
 
-	records := testcheck.Must(heldoutRecords(ctx, store, nil))(t)
+	records := testcheck.Must(heldoutRecords(ctx, store, nil, onMachine{platform.ID: true}))(t)
 	one, other := records[first].cell(recipe.TaskTranscription), records[second].cell(recipe.TaskTranscription)
 	if !one.Measured() || !other.Measured() || one.Value != 1.0/6 || other.Value != one.Value {
 		t.Fatalf("the two recognizers read %+v and %+v, want the same word error rate of one word in six", one, other)

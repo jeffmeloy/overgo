@@ -58,7 +58,7 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 			}
 		}
 	}
-	summaries := testcheck.Must(servingByRecipe(ctx, store))(t)
+	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
 	cell := firstOutputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, summaries[noisy])
 	if want := 23.0; cell.Value != want || math.Abs(cell.Spread-7.0/23) > 1e-9 {
 		t.Fatalf("first output = %v with spread %v, want %v, the median of 16, 23 and 49 ms, and 7/23, their median distance from it over it", cell.Value, cell.Spread, want)

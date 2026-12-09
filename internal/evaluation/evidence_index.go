@@ -139,6 +139,9 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 	if err != nil {
 		return summary
 	}
+	// The environment the run recorded is where it was measured, its execution known or not: a reader that holds one
+	// machine's readings alone tells by it whose this is.
+	summary.Environment = bound.Environment
 	var carried artifact.ID
 	summary.Carried, carried, _ = carriedReceipt(ctx, store, bound)
 	if carried.Valid() {
@@ -174,7 +177,7 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 			return summary
 		}
 	}
-	summary.Comparison, summary.Environment, summary.CodeCommit = comparison, bound.Environment, bound.CodeCommit
+	summary.Comparison, summary.CodeCommit = comparison, bound.CodeCommit
 	summary.Prompting, summary.Reproducible, summary.ExecutionKnown = policy.Prompting.Label(), environment.Reproducible(), true
 	if counting := namedCounting(ctx, store, plan); len(counting) != 0 {
 		summary.Prompting = strings.Join(append([]string{summary.Prompting}, counting...), protocolSeparator)

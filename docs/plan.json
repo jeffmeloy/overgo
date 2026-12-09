@@ -38,19 +38,6 @@
           "rationale": "one-environment was refused at the models lane: TestTheWanStudentHasItsOwnCells reads the live store, where Self-Forcing's user-size and held-out cells were measured only on Windows, so a scorecard of this machine's readings holds none. A full cycle at HEAD measures them here first (with cell-credit in, a failed cell keeps the others' credit); then one-environment lands and complete publishes the Linux-only record."
         },
         {
-          "id": "one-environment",
-          "title": "A published scorecard holds the cells of the environment that measured it and never carries another environment's, and the README shows each environment's table under its own name",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAPublishedScorecardHoldsOneEnvironment$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "README.md",
-            "internal/evaluation",
-            "internal/runrecord"
-          ],
-          "rationale": "Each cell names its environment record, yet scorecard-20261204T142017Z, the newest at 6c50922d5, carries 57 cells measured on Windows (go1.26.2, six environments) beside 176 Linux cells, so a Linux regression can hide behind a Windows number. Carrying a cell across environments becomes impossible."
-        },
-        {
           "id": "complete",
           "title": "Measure on Linux the cells the newest scorecard carries from Windows, after the lead's rows measure its never-measured cells, and publish the first Linux-only scorecard as the baseline",
           "verify": "go run ./cmd/validate -scorecard",
@@ -112,17 +99,6 @@
             "cmd/validate"
           ],
           "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
-        },
-        {
-          "id": "runner-yields",
-          "title": "The re-test gives the machine's test turn to a waiting landing between tests",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestTheReTestYieldsToALanding$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "cmd/validate"
-          ],
-          "rationale": "2026-12-08: a re-test of the stale commit 66701b87 held the machine's test turn for 3.5 h through a cycle lane (18 of 329), and a landing's test stage waited behind it until the runner was stopped. Now that card lanes run after the commit, the re-test runs more, so it must give the test turn to a waiting landing between tests."
         },
         {
           "id": "one-owed-set",

@@ -47,7 +47,7 @@ func TestATimingIsReadUnderOneRuntimePolicy(t *testing.T) {
 			}))(t)
 			testcheck.Must(store.Commit(ctx, testcheck.Must(observation.Batch(fmt.Sprintf("policy/%d", index)))(t)))(t)
 		}
-		return throughputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, testcheck.Must(servingByRecipe(ctx, store))(t)[recipeID])
+		return throughputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)[recipeID])
 	}
 	then := rate(attempt{first, fast}, attempt{first, fast})
 	now := rate(attempt{first, fast}, attempt{first, fast}, attempt{second, slow})

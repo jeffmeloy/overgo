@@ -184,8 +184,12 @@ func scorecardFixture(t *testing.T) dataroot.Roots {
 	forecastModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
 	imageModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-image")
 	retired := testutil.ArtifactID(t, artifact.KindRecipe, "scorecard-retired-recipe")
-	environment := testutil.ArtifactID(t, artifact.KindEvidence, "scorecard-environment")
-	for _, id := range []artifact.ID{forecastModel, imageModel, retired, environment} {
+	// The attempts are this machine's, which alone a scorecard reads (linux-baseline/one-environment).
+	environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
+	if _, err := artifact.Publish(ctx, store, testcheck.Must(environment.Batch("scorecard/environment"))(t)); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []artifact.ID{forecastModel, imageModel, retired} {
 		testutil.PublishArtifact(t, store, id)
 	}
 	forecast := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, forecastModel))(t)
@@ -209,7 +213,7 @@ func scorecardFixture(t *testing.T) dataroot.Roots {
 		{retired, runrecord.OutcomeFailed, "device-lost", 0},
 	} {
 		observation := runrecord.ServingObservation{
-			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: attempt.recipe, Environment: environment,
+			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: attempt.recipe, Environment: environment.ID,
 			Task: recipe.TaskForecast, Outcome: attempt.outcome, Failure: attempt.failure,
 			StartedUnixNS: time.Unix(int64(index+1), 0).UnixNano(), MeasuredNS: uint64(10 * time.Second),
 		}
@@ -294,10 +298,10 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 		t.Helper()
 		store := testcheck.Must(overgodb.Open(roots.Store))(t)
 		forecastModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
-		environment := testutil.ArtifactID(t, artifact.KindEvidence, "scorecard-environment")
+		environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
 		forecast := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, forecastModel))(t)
 		if _, err := runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
-			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: forecast.ID, Environment: environment,
+			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: forecast.ID, Environment: environment.ID,
 			Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: commit,
 			StartedUnixNS: when.UnixNano(), MeasuredNS: uint64(10 * time.Second),
 			Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(20 * time.Millisecond)}},

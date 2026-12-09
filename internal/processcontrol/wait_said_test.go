@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package processcontrol
 
 // waitSaid is where a riding probe's TakeTurn writes: anything it says is a wait, which the probe reports.

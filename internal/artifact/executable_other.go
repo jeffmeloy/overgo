@@ -1,5 +1,3 @@
-//go:build !windows
-
 package artifact
 
 // ExecutableName returns name with the host executable suffix appended.

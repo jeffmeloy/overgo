@@ -1,5 +1,5 @@
-//go:build !windows
-
+// Package nvvfx is the binding of NVIDIA Video Effects, whose runtime ships for Windows alone: on Linux, which overgo
+// runs on, every call answers that the runtime is unsupported, and the video finish runs without super resolution.
 package nvvfx
 
 import (

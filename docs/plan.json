@@ -176,22 +176,6 @@
       ]
     },
     {
-      "id": "linux-only",
-      "title": "The tree builds for the one platform it runs on",
-      "steps": [
-        {
-          "id": "windows-code-goes",
-          "title": "The Windows-only code goes, files and build constraints, and the gate vets Linux alone",
-          "verify": "test -z \"$(git ls-files '*_windows.go' '*_windows_test.go')\"",
-          "files": [
-            "cmd",
-            "internal"
-          ],
-          "rationale": "Overgo measures, judges and publishes Linux alone; the Windows code is built by nothing that runs, vetted on every landing, and churns (SQA-664 to 669 were one Windows test file). Git keeps it for a return. The memo path mapping that reads Windows-recorded paths stays while the store holds them."
-        }
-      ]
-    },
-    {
       "id": "synthetic-plumbing",
       "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
       "steps": [

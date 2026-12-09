@@ -5,9 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"unicode"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/pathidentity"
@@ -38,18 +36,6 @@ func IsWindowsDrivePath(raw string) bool {
 // in raw into forward slashes.
 func NormalizeSlashes(raw string) string {
 	return strings.ReplaceAll(filepath.ToSlash(raw), "\\", "/")
-}
-
-// POSIXDriveToWindows rewrites a POSIX shell spelling of a Windows drive path
-// (such as "/c/Users/...") into its Windows drive form ("c:/Users/...") when
-// running on Windows; other paths and non-Windows hosts are returned unchanged.
-func POSIXDriveToWindows(raw string) string {
-	rest, rooted := strings.CutPrefix(raw, "/")
-	drive, after, nested := strings.Cut(rest, "/")
-	if runtime.GOOS != "windows" || !rooted || !nested || len(drive) != 1 || !unicode.IsLetter(rune(drive[0])) {
-		return raw
-	}
-	return drive + ":/" + after
 }
 
 // NewManagedLocation constructs and validates a portable managed location.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -107,17 +106,11 @@ func TestSupervisorRetainsMeasurementFailure(t *testing.T) {
 
 func shellCommand(t *testing.T, script string) Command {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		return Command{Path: "cmd", Args: []string{"/c", script}}
-	}
 	return Command{Path: "sh", Args: []string{"-c", script}}
 }
 
 func sleepCommand(t *testing.T) Command {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		return Command{Path: "cmd", Args: []string{"/c", "ping -n 60 127.0.0.1 >nul"}}
-	}
 	return Command{Path: "sh", Args: []string{"-c", "sleep 60"}}
 }
 
@@ -130,9 +123,5 @@ const grandchildAnnouncement = "grandchild="
 // announces the child's pid, and then waits on it.
 func grandchildCommand(t *testing.T) Command {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		spawn := "$child = Start-Process -WindowStyle Hidden -PassThru cmd -ArgumentList '/c','ping -n 600 127.0.0.1 > nul'; Write-Output ('" + grandchildAnnouncement + "' + $child.Id); Wait-Process -Id $child.Id"
-		return Command{Path: "powershell", Args: []string{"-NoProfile", "-Command", spawn}}
-	}
 	return Command{Path: "sh", Args: []string{"-c", "sleep 600 & echo " + grandchildAnnouncement + "$!; wait"}}
 }

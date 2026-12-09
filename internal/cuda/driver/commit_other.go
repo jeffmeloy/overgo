@@ -1,5 +1,3 @@
-//go:build !windows
-
 package driver
 
 // commitReservation is a no-op on Linux, where the CUDA driver does not require

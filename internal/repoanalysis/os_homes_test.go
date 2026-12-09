@@ -29,19 +29,12 @@ var osBuildTags = map[string]bool{
 // operating-system build tags, OS filename suffixes, or runtime.GOOS branches,
 // each with the mechanic it owns. Adding a home is a reviewed edit of this map.
 var osHomes = map[string]string{
-	"internal/artifact/":               "host path rules, drive-letter normalization, and executable suffix",
-	"internal/cuda/driver/commit_":     "Windows VirtualAlloc commit reservation beside the CUDA driver",
-	"internal/cuda/dynlib/":            "native shared-library loading and platform CUDA library names and search paths",
-	"internal/cuda/nvvfx/":             "NVIDIA Video Effects Windows library binding",
-	"internal/fsatomic/":               "atomic file replacement, file/volume sync, volume free space, open-file rename semantics, supported systems list, and directory-link test fixtures",
-	"internal/heldfile/":               "Windows share-locked file handles and write-refusal capability",
-	"internal/hostexpert/cores_":       "Windows physical-core topology and thread affinity",
-	"internal/modeldevice/shard_file_": "Windows unbuffered shard reads",
-	"internal/processcontrol/":         "process supervision, turns, process listing, and directory change watches",
-	"internal/processlock/":            "OS file locks",
-	"internal/processmeasure/":         "OS process memory and CPU counters",
-	"internal/quietmachine/":           "host-wide quiet-machine coordination",
-	"internal/testprocess/":            "test-child process counters",
+	"internal/cuda/dynlib/":    "native shared-library loading and platform CUDA library names and search paths",
+	"internal/fsatomic/":       "atomic file replacement, file/volume sync, volume free space, open-file rename semantics, supported systems list, and directory-link test fixtures",
+	"internal/processcontrol/": "process supervision, turns, process listing, and directory change watches",
+	"internal/processlock/":    "OS file locks",
+	"internal/processmeasure/": "OS process memory and CPU counters",
+	"internal/testprocess/":    "test-child process counters",
 }
 
 // TestOperatingSystemCodeLivesInItsHomes verifies os-homes/homes-held,

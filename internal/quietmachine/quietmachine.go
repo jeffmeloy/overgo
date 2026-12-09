@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"time"
 
 	"overgo/internal/processcontrol"
@@ -34,17 +33,11 @@ const Name = "overgo-quiet-machine"
 // parent to release the machine.
 const HeldEnvironment = "OVERGO_QUIET_MACHINE_HELD"
 
-// holdsOnHost reports whether the current OS supports cross-process quiet-machine holds.
-func holdsOnHost() bool { return runtime.GOOS == "windows" || runtime.GOOS == "linux" }
-
 // Status reports whether the quiet machine named is currently held by another
 // process without waiting: empty when free, "shared (...)" when held shared by
 // commit checks or workloads, or "exclusive (...)" when held alone by a timed
 // measurement or recording.
 func Status(name string) string {
-	if !holdsOnHost() {
-		return ""
-	}
 	release, err := processcontrol.HoldResource(name)
 	if err == nil {
 		_ = release()
@@ -132,7 +125,7 @@ func Workload(name string, output io.Writer, work func() error) func() error {
 
 // sharing is Workload's run on the machine named.
 func sharing(ctx context.Context, machine, name string, output io.Writer, work func() error) (err error) {
-	if os.Getenv(HeldEnvironment) != "" || !holdsOnHost() {
+	if os.Getenv(HeldEnvironment) != "" {
 		return work()
 	}
 	release, waited, err := Await(ctx, machine, false, func() {

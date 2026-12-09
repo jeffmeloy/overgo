@@ -1,5 +1,3 @@
-//go:build !windows
-
 package hostexpert
 
 // physicalCores answers no cores off Windows: the pool's workers are not pinned there.

@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package quietmachine
 
 import (
@@ -221,12 +219,4 @@ func TestExclusiveQuietMachineWaiterIsNotStarvedBySharedWorkloads(t *testing.T) 
 	if !secondSawExclusiveDone.Load() {
 		t.Fatal("second shared workload cut ahead of a waiting exclusive timed measurement")
 	}
-}
-
-// TestQuietMachineHoldsOnLinuxAndWindows verifies quietmachine holds cross-process locks on both Linux and Windows.
-func TestQuietMachineHoldsOnLinuxAndWindows(t *testing.T) {
-	if !holdsOnHost() {
-		t.Fatal("quietmachine does not hold on this host")
-	}
-	TestOvergoWorkloadsShareTheQuietMachine(t)
 }

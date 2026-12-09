@@ -3,7 +3,6 @@ package artifact
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"overgo/internal/dataroot"
@@ -35,17 +34,6 @@ func TestADrivePathIsMappedInOnePlace(t *testing.T) {
 
 	if got := NormalizeSlashes(`C:\Users\jeffm\overgo_data\models`); got != "C:/Users/jeffm/overgo_data/models" {
 		t.Errorf("NormalizeSlashes = %q, want forward slashes", got)
-	}
-
-	posix := "/c/Users/jeffm/file.txt"
-	if runtime.GOOS == "windows" {
-		if got := POSIXDriveToWindows(posix); got != "c:/Users/jeffm/file.txt" {
-			t.Errorf("POSIXDriveToWindows(%q) on windows = %q, want c:/Users/jeffm/file.txt", posix, got)
-		}
-	} else {
-		if got := POSIXDriveToWindows(posix); got != posix {
-			t.Errorf("POSIXDriveToWindows(%q) off windows = %q, want unchanged", posix, got)
-		}
 	}
 }
 

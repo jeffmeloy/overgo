@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
@@ -68,7 +67,7 @@ func written(call ToolCall, root string) []string {
 		if name == "" || harmlessSink(name) || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "$`*?") {
 			continue
 		}
-		if name = artifact.POSIXDriveToWindows(name); !filepath.IsAbs(name) {
+		if !filepath.IsAbs(name) {
 			name = filepath.Join(cmp.Or(call.Directory, root), name)
 		}
 		paths = append(paths, filepath.Clean(name))

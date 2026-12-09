@@ -97,6 +97,22 @@ const idleScript = `(() => {
   };
   counted(Blob.prototype, "arrayBuffer");
   counted(Blob.prototype, "text");
+  // A read of a body counts until it answers, whatever made the answer: a test that answers window.fetch itself, with a
+  // Response it builds, wraps the fetch counted above, and its answers' reads had gone uncounted (SQA-713).
+  for (const name of ["arrayBuffer", "blob", "bytes", "formData", "json", "text"]) counted(Response.prototype, name);
+  // A hash set is the page's work until its hashchange is dispatched: the browser queues the event, and the page's
+  // handler opens the tab the hash names only then. A wait that read the page between the two called it idle with the
+  // last tab still open (SQA-713: TestWebUIBrowserHardenedStates, twice, 0.5 s and 0.7 s into its run). A hash the
+  // history methods set fires no hashchange, and is seen as it is set.
+  let hashSeen = location.hash;
+  window.addEventListener("hashchange", () => { hashSeen = location.hash; }, true);
+  for (const name of ["pushState", "replaceState"]) {
+    const original = history[name];
+    history[name] = function (...args) {
+      try { return original.apply(this, args); } finally { hashSeen = location.hash; }
+    };
+  }
+  idle.hashQueued = () => location.hash !== hashSeen;
   // A picture the page encodes or decodes counts until it is done: the capture dialog encodes its photo in toBlob,
   // and a wait read the page idle mid-encode on a busy machine (2026-12-07).
   counted(window, "createImageBitmap");
@@ -188,12 +204,13 @@ const idleScript = `(() => {
   }
   const loading = (element) => !loaded.has(element) && (element.tagName === "SCRIPT" ? !!element.src : element.rel === "stylesheet" && !element.sheet);
   // busy says the page awaits work of its own: a request, a timer, a file or blob read, a recording, a run it follows,
-  // or a script, stylesheet, picture or clip still loading. A clip fed by a live stream, a camera's preview, has no
+  // a key change's remount (overgo.remounting, SQA-713), a hash whose hashchange is still queued, or a script,
+  // stylesheet, picture or clip still loading. A clip fed by a live stream, a camera's preview, has no
   // address to load and is loading until its first frame is in: the capture dialog waits for that frame to show its
   // preview, and a wait for the preview was called idle before the frame came, one run of every browser test in
   // eight, once no interval gave the wait time (2026-11-27).
   idle.busy = () => document.readyState !== "complete" || idle.work > 0 || idle.timeouts.size > 0 ||
-    ((window.overgo && window.overgo.awaiting) || 0) > 0 ||
+    ((window.overgo && window.overgo.awaiting) || 0) > 0 || ((window.overgo && window.overgo.remounting) || 0) > 0 || idle.hashQueued() ||
     [...document.querySelectorAll("script[src], link[rel=stylesheet]")].some(loading) ||
     [...document.images].some((picture) => picture.src && !picture.complete) ||
     [...document.querySelectorAll("video, audio")].some((media) => !media.error &&

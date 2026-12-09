@@ -90,6 +90,7 @@ func TestWebUIBrowserHardenedStates(t *testing.T) {
 	remount := func(mode string) {
 		t.Helper()
 		assertBrowserPredicate(t, ctx, browser, `(() => { window.laneMode = `+mode+`; const key = document.getElementById("api-key"); key.value = key.value ? "" : "hardened"; key.dispatchEvent(new Event("change")); return true; })()`)
+		settle(keyRemounted)
 	}
 	for _, tab := range tabs {
 		if state := visit(tab, "overgo.api.inFlight() === 0"); state.Blank {

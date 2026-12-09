@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
@@ -100,6 +101,10 @@ var objectiveRoutes = map[trainingprogram.ObjectiveKind]string{
 	trainingprogram.ObjectiveImageLatent:     codecRoute,
 }
 
+// unrecordedProof is why a training cell whose run recorded no command, and which no route of the table or alias
+// reproduces, is the operator's.
+const unrecordedProof = "its run predates recorded training commands, and no route of the table or alias reproduces it: a run of its route records the command its proof reads (trainingworkflow.RecordedCommandFile)"
+
 // operatorProofs says, by the kind of objective, why the measurement run does
 // not run a training cell's proof: the cell is filed as the operator's with
 // that reason, and its recipe and activation stay as they are. A kind with no
@@ -166,6 +171,15 @@ func groundTraining(ctx context.Context, root string, store *overgodb.Store, cel
 				}
 				cells[index].Objective, cells[index].Route = registered[id], route
 			}
+			// A checkpoint trained before runs recorded their commands, which neither a route of the table nor an
+			// alias reproduces, is the operator's: a run of its route records the command its proof reads.
+			_, recorded, readErr := trainingworkflow.ReadRecordedCommand(cellFolder(cells[index]))
+			if readErr != nil {
+				return readErr
+			}
+			if !recorded && cells[index].Grounding == "" && cells[index].Objective == "" && !cells[index].OperatorOnly {
+				cells[index].OperatorOnly, cells[index].OperatorReason = true, unrecordedProof
+			}
 		}
 		if cells[index].Grounding == ditGrounding && filepath.Base(cell.Location) == ditWeights {
 			stacks = append(stacks, filepath.Dir(cell.Location))
@@ -181,6 +195,30 @@ func groundTraining(ctx context.Context, root string, store *overgodb.Store, cel
 		}
 	}
 	return nil
+}
+
+// cellFolder is the folder a cell's checkpoint was published to: the directory the catalog recorded for it, else its
+// weights' own.
+func cellFolder(cell ModelValidation) string {
+	return cmp.Or(cell.Directory, filepath.Dir(cell.Location))
+}
+
+// withoutFlags is args without the flags named, given as -name value, -name=value or, for a bool, -name alone.
+func withoutFlags(args []string, names ...string) []string {
+	var kept []string
+	for index := 0; index < len(args); index++ {
+		flagged, isFlag := strings.CutPrefix(args[index], "-")
+		name, _, joined := strings.Cut(strings.TrimPrefix(flagged, "-"), "=")
+		if !isFlag || !slices.Contains(names, name) {
+			kept = append(kept, args[index])
+			continue
+		}
+		// A flag given no value joined takes the next argument as its value, unless that is a flag itself.
+		if !joined && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+			index++
+		}
+	}
+	return kept
 }
 
 // aliasNames names each target an alias binds by the first alias, in name
@@ -208,6 +246,13 @@ func aliasNames(ctx context.Context, store *overgodb.Store) (map[artifact.ID]str
 // recipe and no alias registers its objective, naming the recipe and how it is
 // freed, or the route lacks an input.
 func trainingRun(cell ModelValidation, store string) (args []string, err error) {
+	// A checkpoint whose run recorded its command is proved by that command, whatever its model or modality: the run's
+	// own arguments, bounded to the proof's steps, publishing to the acquisition's folder.
+	recorded, found, err := trainingworkflow.ReadRecordedCommand(cellFolder(cell))
+	if err != nil || found {
+		args = append([]string{"run", "./cmd/train", "-route", recorded.Route}, withoutFlags(recorded.Args, "out", "steps", "proof")...)
+		return append(args, "-proof", "-steps", routeSteps, "-out", "checkpoint"), err
+	}
 	at := slices.IndexFunc(trainingRoutes, func(route trainingRoute) bool { return route.grounding == cell.Grounding })
 	route := trainingRoute{arguments: append([]string{"-objective", cell.Objective}, objectiveProof...)}
 	if at >= 0 {

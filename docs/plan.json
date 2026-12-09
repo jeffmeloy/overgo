@@ -40,17 +40,6 @@
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [
         {
-          "id": "command-recorded",
-          "title": "Every cmd/train route's run records its route and arguments beside its checkpoint, validate proves a checkpoint from that record whatever its model or modality, and a run before recording that nothing reproduces is the operator's",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestATrainingProofRunsFromItsRecordedCommand$'",
-          "files": [
-            "cmd/train",
-            "cmd/validate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "The Linux baseline's preflight of 2026-12-09 refused vision-bridge-9b's seed-2 checkpoints: their token-prediction objective is trained by the caption-projector route, whose inputs are chosen by hand, and proofs routed by objective kind or alias. Every route's run now records its command beside its checkpoint; a run before that, which no route reproduces, is the operator's. recorded-command deletes the table once every proof has a record."
-        },
-        {
           "id": "recorded-command",
           "title": "A training run records in its recipe the command that reproduces it, and validate re-runs any model's training proof from that record alone; the per-kind route table and MeasuredAnywhere go",
           "verify": "go test ./cmd/validate -count=1 -run '^TestEveryTrainingProofRunsFromItsRecipe$'",
@@ -66,22 +55,6 @@
       ]
     },
     {
-      "id": "browser-waits",
-      "title": "No browser wait reads the page idle while the page still works",
-      "steps": [
-        {
-          "id": "remount-awaited",
-          "title": "A key change's remount is page work, and every browser test that changes the key waits for its remount through one helper; a fetch a test answers itself is counted as the page's work",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserAKeyChangeRemountsBeforeAVisit$'",
-          "files": [
-            "internal/server",
-            "internal/webuilane"
-          ],
-          "rationale": "SQA-713: linux-truth's refusal #224 at the web UI lane was TestWebUIBrowserHardenedStates racing boot.js's async remountActive after an #api-key change; five sibling tests change the key the same way, and nine browser tests answer window.fetch with Responses the idle script never counts."
-        }
-      ]
-    },
-    {
       "id": "landing-speed",
       "title": "A landing runs only what it must, as fast as the machine allows",
       "steps": [
@@ -90,9 +63,10 @@
           "title": "The web UI lane builds each package's covered test binary once and runs its parallel browser tests side by side, each keeping its own executed reach",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheWebUILaneRunsItsParallelTestsTogether$'",
           "files": [
-            "internal/landing",
-            "internal/server",
-            "internal/webuilane"
+            "internal/landing/lane_reach.go",
+            "internal/landing/lanes.go",
+            "internal/landing/side_by_side_test.go",
+            "internal/repoanalysis/test_forms.go"
           ],
           "rationale": "SQA-714: the web UI lane, the gate's last, ran 168 browser tests one go test process at a time under -parallel=1, 6m49s-8m04s on 8 of the last 11 code landings, 6 of them with no web UI edit; 155 of the 160 browser tests already call t.Parallel() on their own servers and profiles."
         },

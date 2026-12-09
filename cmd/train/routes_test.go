@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingworkflow"
 )
 
 // TestTrainRoutesFoldedProbes holds each route, one subtest by its name, to
@@ -96,5 +98,31 @@ func TestAProofThatCannotVerifyIsRefusedFirst(t *testing.T) {
 		if printed, refusal := command(false, arguments...); strings.Contains(refusal, unrevisionedReason) || !strings.Contains(printed, "will verify no recipe") {
 			t.Errorf("train %v by hand printed %q and wrote %q; want it told it will verify no recipe and refused for nothing of that", arguments, printed, refusal)
 		}
+	}
+}
+
+// TestARouteRunRecordsItsCommand holds a route's run to recording, beside the checkpoint it publishes to -out, the route
+// and the arguments that trained it, which validate proves the checkpoint from; a -proof run, which keeps no
+// checkpoint, records none.
+func TestARouteRunRecordsItsCommand(t *testing.T) {
+	t.Parallel()
+	run := func(args ...string) string {
+		t.Helper()
+		flags := flag.NewFlagSet("caption-projector", flag.ContinueOnError)
+		out := flags.String("out", "", "")
+		flags.Bool("proof", false, "")
+		flags.Int("steps", 0, "")
+		testcheck.NoError(t, flags.Parse(args))
+		testcheck.NoError(t, recordRoute(flags, append([]string{"caption-projector"}, args...)))
+		return *out
+	}
+	out := run("-out", t.TempDir(), "-steps", "450")
+	recorded, found, err := trainingworkflow.ReadRecordedCommand(out)
+	if err != nil || !found || recorded.Route != "caption-projector" || !slices.Equal(recorded.Args, []string{"-out", out, "-steps", "450"}) {
+		t.Fatalf("a route's run recorded %+v (found %t, %v); want the route and its arguments", recorded, found, err)
+	}
+	proof := run("-out", t.TempDir(), "-steps", "2", "-proof")
+	if _, found, err := trainingworkflow.ReadRecordedCommand(proof); err != nil || found {
+		t.Fatalf("a -proof run recorded a command beside the checkpoint it does not keep (%t, %v)", found, err)
 	}
 }

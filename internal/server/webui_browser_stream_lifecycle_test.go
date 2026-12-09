@@ -100,9 +100,7 @@ func TestWebUIBrowserStreamLifecycle(t *testing.T) {
 	const remounts = 3
 	for range remounts {
 		assertBrowserPredicate(t, ctx, browser, `(() => { const key = document.getElementById('api-key'); key.value = key.value === '' ? 'lane-remount' : ''; key.dispatchEvent(new Event('change')); return true; })()`)
-		// The remount reads the manifest, then releases every tab; tabs visited before it
-		// settles would be released under the visit.
-		settle(`overgo.api.inFlight() === 0`)
+		settle(keyRemounted)
 		visit()
 	}
 	// The runtime stream is the page's only stream: every one a remount replaced was aborted and

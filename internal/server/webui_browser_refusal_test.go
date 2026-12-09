@@ -56,5 +56,6 @@ func TestWebUIBrowserWorkspaceRefusal(t *testing.T) {
   key.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 })()`)
+	settle(keyRemounted)
 	settle(`(window.liveStreams['/runtime/activity/stream'] || []).filter((signal) => !signal.aborted).length === 1 && !window.liveStreams['/agents/stream']`)
 }

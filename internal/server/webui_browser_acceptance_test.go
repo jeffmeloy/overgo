@@ -175,6 +175,7 @@ func TestWebUIBrowserAcceptance(t *testing.T) {
       remember.dispatchEvent(new Event("change", {bubbles:true}));
       return localStorage.getItem("overgo.apiKey") === null;
     })()`)
+	testcheck.NoError(t, browser.Eventually(ctx, keyRemounted))
 	// Model output renders through the sanitizing DOM builder: markup in the
 	// text becomes text, never elements, while the markdown subset still
 	// produces real formatting nodes.
@@ -464,6 +465,12 @@ func emulateMedia(t *testing.T, ctx context.Context, browser *webuilane.Browser,
 }
 
 // browserSettle waits until expression holds in browser, failing the test with expression when it does not.
+// keyRemounted is the predicate a test that changes the API key waits on before it reads a tab: the page has no key
+// change whose remount has not ended (overgo.remounting). The remount reads the manifest, then releases every tab and
+// activates the open one, so a tab visited before it ends is released beneath the visit (SQA-713: the hardened states'
+// failure banner was wiped by it).
+const keyRemounted = `window.overgo.remounting === 0`
+
 func browserSettle(t *testing.T, ctx context.Context, browser *webuilane.Browser) func(expression string) {
 	return func(expression string) {
 		t.Helper()

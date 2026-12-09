@@ -598,11 +598,19 @@
 
   // remountActive: the active tab reloads under a new key, a newly served model or a
   // changed store, from the capability document re-read for it.
+  // remounting counts the remounts that have not yet released their tabs and started the open one's activation: the
+  // page's work, so no wait calls it idle while a remount reads the manifest, and what a test waits for after a key
+  // change, so no tab it visits is released beneath the visit (SQA-713). The open tab's own mount is counted as every
+  // mount's reads are, and a mount whose reads are held keeps no remount open.
   let remountAttempt = 0;
+  window.overgo.remounting = 0;
   async function remountActive(manifest, target) {
     const attempt = ++remountAttempt;
     const targetTab = tabs.find(tab => tab.id === target);
     const targetAttempt = targetTab && targetTab.mountAttempt;
+    let releasing = true;
+    window.overgo.remounting++;
+    const released = () => { if (releasing) { releasing = false; window.overgo.remounting--; } };
     try {
       const next = manifest || await api.get("/workspace/manifest");
       if (attempt !== remountAttempt || (targetTab && targetTab.mountAttempt !== targetAttempt)) return false;
@@ -617,7 +625,9 @@
       applyCapabilities();
       const current = target || location.hash.slice(1) || (tabs[0] && tabs[0].id);
       if (current && (capabilityDocument || routeOf(location.hash.slice(1)).tab)) {
-        const ready = await activate(current, true);
+        const activation = activate(current, true);
+        released();
+        const ready = await activation;
         if (attempt !== remountAttempt) return false;
         if (!ready) throw new Error("The selected workspace could not load. Choose the model again to retry.");
       }
@@ -627,6 +637,8 @@
     } catch (err) {
       if (attempt !== remountAttempt || (targetTab && targetTab.mountAttempt !== targetAttempt)) return false;
       throw err;
+    } finally {
+      released();
     }
   }
 

@@ -88,5 +88,20 @@ func runRoute(ctx context.Context, args []string) error {
 	if !known {
 		return fmt.Errorf("%s %q is not a trainer; routes: %s", routeFlag, args[0], strings.Join(names, ", "))
 	}
-	return route(ctx, flag.NewFlagSet(routeFlag+" "+args[0], flag.ContinueOnError), args[1:])
+	flags := flag.NewFlagSet(routeFlag+" "+args[0], flag.ContinueOnError)
+	if err := route(ctx, flags, args[1:]); err != nil {
+		return err
+	}
+	return recordRoute(flags, args)
+}
+
+// recordRoute writes, beside the checkpoint a route's run published to its -out folder, the route and the arguments
+// that trained it, from which validate proves the checkpoint (trainingworkflow.RecordedCommand). A proof keeps no
+// checkpoint, and a route with no -out publishes none, so neither records.
+func recordRoute(flags *flag.FlagSet, args []string) error {
+	out, proof := flags.Lookup("out"), flags.Lookup("proof")
+	if out == nil || out.Value.String() == "" || proof != nil && proof.Value.String() == "true" {
+		return nil
+	}
+	return trainingworkflow.RecordCommand(out.Value.String(), trainingworkflow.RecordedCommand{Route: args[0], Args: slices.Clone(args[1:])})
 }

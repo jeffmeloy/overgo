@@ -45,6 +45,7 @@ func TestWebUIBrowserArtifactLinks(t *testing.T) {
 	defer browser.Close()
 	settle(`!!document.querySelector('.composer textarea')`)
 	check(`(() => { const key = document.getElementById('api-key'); key.value = ` + strconv.Quote(testAPIKey) + `; key.dispatchEvent(new Event('change')); return overgo.getKey() === key.value; })()`)
+	settle(keyRemounted)
 	// The page records every artifact read's status, so an unauthenticated one would show as 401.
 	check(`(() => {
   window.laneArtifactStatuses = [];

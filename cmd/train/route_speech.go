@@ -10,7 +10,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
-	"overgo/internal/recipe"
 	"overgo/internal/trainingworkflow"
 )
 
@@ -47,18 +46,7 @@ func trainSpeech(ctx context.Context, flags *flag.FlagSet, args []string) error 
 	if *recipeText != "" {
 		id, err = artifact.ParseID(*recipeText)
 	} else {
-		base, baseErr := recipe.RequireDefinition(ctx, store, spec.BaseRecipe)
-		if baseErr != nil {
-			return baseErr
-		}
-		if base.Task != recipe.TaskSpeech {
-			return fmt.Errorf("speech training: base task %q is not speech", base.Task)
-		}
-		objective, objectiveErr := trainingworkflow.LoadObjectiveAlias(ctx, store, *objectiveAlias)
-		if objectiveErr != nil {
-			return objectiveErr
-		}
-		id, err = trainingworkflow.BootstrapObjectiveForModel(ctx, store, base.Model, objective)
+		id, err = trainingworkflow.SpeechObjectiveRecipe(ctx, store, spec, *objectiveAlias)
 	}
 	if err != nil {
 		return err

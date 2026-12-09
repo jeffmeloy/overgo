@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,12 +15,10 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechsynth"
@@ -235,24 +234,23 @@ func (speechMissingLineage) Parents(context.Context, artifact.ID) ([]artifact.Li
 	return nil, nil
 }
 
-// TestSpeechDatasetCommand retains the route's publication contract on the same dataset fixture.
+// TestSpeechDatasetCommand retains the route's publication contract on the same dataset fixture: the recipe its
+// -objective binds, then its training.
 func TestSpeechDatasetCommand(t *testing.T) {
 	t.Parallel()
 	store, request, _ := speechDatasetFixture(t)
-	storePath := store.DataRoots().Store
-	manifest := filepath.Join(t.TempDir(), "training.json")
-	data := testcheck.Must(json.Marshal(request.Speech))(t)
-	testcheck.NoError(t, os.WriteFile(manifest, data, 0o600))
 	definition := testcheck.Must(recipe.RequireDefinition(t.Context(), store, request.Recipe))(t)
 	objective, _ := definition.PrimaryDependency(recipe.DependencyObjective)
 	const alias = "objective.fixture.speech"
 	if _, err := artifact.Publish(t.Context(), store, artifact.Batch{Key: "speech-command-objective", Aliases: []artifact.AliasBinding{{Name: alias, Target: objective}}}); err != nil {
 		t.Fatal(err)
 	}
-	testcheck.NoError(t, store.Close())
-	if output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-host", "-steps", "2"},
-		Dir: testcheck.RepoRoot(t), Env: dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))}); err != nil {
-		t.Fatalf("speech command: %v\n%s", err, output)
+	// The route cmd/train's -objective takes, in this process: its recipe, then the training (register/sqa-699-commands:
+	// run by go run, the command keyed this package's 176 s of tests on the whole tree).
+	id := testcheck.Must(SpeechObjectiveRecipe(t.Context(), store, *request.Speech, alias))(t)
+	if _, err := Execute(t.Context(), Request{Repository: store, Recipe: id, Speech: request.Speech, OutputDirectory: request.OutputDirectory,
+		Steps: 2, Host: true, Observations: store, Progress: io.Discard}); err != nil {
+		t.Fatalf("speech route: %v", err)
 	}
 	checkpoint, err := trainingprogram.LoadCheckpoint(request.OutputDirectory)
 	if err != nil || checkpoint.Optimizer.Step != 2 || checkpoint.Stream.Position != 2 {

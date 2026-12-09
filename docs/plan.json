@@ -36,24 +36,6 @@
       ]
     },
     {
-      "id": "register",
-      "title": "The register's open findings, fixed at their class",
-      "steps": [
-        {
-          "id": "sqa-699-commands",
-          "title": "The tests that ran cmd/train and cmd/evaluate by go run run them in their own package, in process",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestATimedTranscriptionRefusesAProfile$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/evaluation",
-            "cmd/train",
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-699, its other half. Three tests still run another package's command through go run, so each keys its whole package on the tree: internal/trainingworkflow TestSpeechDatasetCommand (./cmd/train, 168 s package), internal/evaluation testTranscriptionResourcesProfileRefusal (../../cmd/evaluate) and internal/audioparity verifySpeakerCommand (./cmd/evaluate). Each moves into its command's package and runs the command in-process."
-        }
-      ]
-    },
-    {
       "id": "store-pins",
       "title": "What the store holds measured is the scorecard's, not a test's",
       "steps": [

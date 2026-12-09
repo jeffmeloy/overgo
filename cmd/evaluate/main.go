@@ -181,11 +181,8 @@ func run() error {
 		}
 		return evaluateAlignmentManifest(ctx, repository, path)
 	}
-	if strings.TrimSpace(*transcriptionManifest) != "" && strings.TrimSpace(*transcriptionResourceManifest) != "" {
-		return errors.New("evaluate: select one transcription manifest")
-	}
-	if *cpuProfile != "" && strings.TrimSpace(*transcriptionResourceManifest) != "" {
-		return errors.New("evaluate: CPU profiling is not allowed during timed transcription evaluation")
+	if err := transcriptionFlagsRefused(*transcriptionManifest, *transcriptionResourceManifest, *cpuProfile); err != nil {
+		return err
 	}
 	if *cpuProfile != "" {
 		profile, err := os.Create(*cpuProfile)
@@ -614,4 +611,16 @@ func runParent(ctx context.Context, value manifest, launch workerLauncher) error
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// transcriptionFlagsRefused refuses, before any file is made, two transcription manifests at once and a CPU profile of
+// a timed transcription evaluation, whose timing the profiler would change.
+func transcriptionFlagsRefused(transcription, transcriptionResource, cpuProfile string) error {
+	if strings.TrimSpace(transcription) != "" && strings.TrimSpace(transcriptionResource) != "" {
+		return errors.New("evaluate: select one transcription manifest")
+	}
+	if cpuProfile != "" && strings.TrimSpace(transcriptionResource) != "" {
+		return errors.New("evaluate: CPU profiling is not allowed during timed transcription evaluation")
+	}
+	return nil
 }

@@ -420,3 +420,21 @@ func bootstrapRecipeForObjective(
 	fmt.Printf("training recipe published: %s (model %s); the first run under it that succeeds verifies and activates it\n", definition.ID, modelID)
 	return definition.ID, nil
 }
+
+// SpeechObjectiveRecipe is the speech training recipe that binds the dataset objective registered as alias to the
+// exact speech base the training manifest names (spec.BaseRecipe), bootstrapped where it is not yet held: the recipe
+// cmd/train's speech route trains under its -objective, which its tests reach in their own process.
+func SpeechObjectiveRecipe(ctx context.Context, store *overgodb.Store, spec SpeechTrainingSpec, alias string) (artifact.ID, error) {
+	base, err := recipe.RequireDefinition(ctx, store, spec.BaseRecipe)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if base.Task != recipe.TaskSpeech {
+		return artifact.ID{}, fmt.Errorf("speech training: base task %q is not speech", base.Task)
+	}
+	objective, err := LoadObjectiveAlias(ctx, store, alias)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	return BootstrapObjectiveForModel(ctx, store, base.Model, objective)
+}

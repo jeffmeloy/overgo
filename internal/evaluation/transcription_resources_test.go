@@ -14,7 +14,6 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
@@ -41,7 +40,6 @@ func TestTranscriptionResourceEvidenceContract(t *testing.T) {
 	t.Run("unknown-not-zero", testTranscriptionResourcesUnknownCounters)
 	t.Run("repeated-and-mismatched-attempts", testTranscriptionResourcesRunAuthority)
 	t.Run("model-definition-mismatch", testTranscriptionResourcesModelMismatch)
-	t.Run("profiling-refused-before-side-effects", testTranscriptionResourcesProfileRefusal)
 }
 
 func testTranscriptionResourcesNativeExecution(t *testing.T) {
@@ -229,18 +227,6 @@ func testTranscriptionResourcesModelMismatch(t *testing.T) {
 	if _, err := EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,
 		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 0); err == nil {
 		t.Fatal("absent memory bound accepted")
-	}
-}
-
-func testTranscriptionResourcesProfileRefusal(t *testing.T) {
-	profile := filepath.Join(t.TempDir(), "profile.pprof")
-	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", "../../cmd/evaluate",
-		"-transcription-resource-manifest", filepath.Join(t.TempDir(), "absent.json"), "-cpuprofile", profile}})
-	if err == nil || !strings.Contains(string(output), "CPU profiling is not allowed during timed transcription evaluation") {
-		t.Fatalf("profile refusal: %v\n%s", err, output)
-	}
-	if _, err := os.Stat(profile); !os.IsNotExist(err) {
-		t.Fatalf("profile created before refusal: %v", err)
 	}
 }
 

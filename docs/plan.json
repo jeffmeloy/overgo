@@ -99,17 +99,6 @@
           "rationale": "SQA-711: 1168e7186's cuda lane spent 5m14s (26.6%) between tests, rewriting 11.4 MB of records per test and parsing files anew."
         },
         {
-          "id": "spawns",
-          "title": "A test that no longer spawns clears its spawns mark once its own code changed",
-          "verify": "go test ./internal/plan -count=1 -run '^TestATestThatStopsSpawningIsReadAgain$'",
-          "files": [
-            "internal/plan",
-            "cmd/validate",
-            "internal/landing"
-          ],
-          "rationale": "SQA-712: NewCoveredRun latched a prior spawns=true forever, so a test moved in-process never regained executed reach."
-        },
-        {
           "id": "one-owed-set",
           "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
           "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",

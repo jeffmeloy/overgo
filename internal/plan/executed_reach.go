@@ -2,6 +2,7 @@ package plan
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -169,6 +170,19 @@ func FunctionKey(file string, function *ast.FuncDecl) string {
 		return file + " " + identifier.Name + "." + function.Name.Name
 	}
 	return file + " " + function.Name.Name
+}
+
+// StillSpawns says the reach a test's last pass kept, that it starts a process, stands for its next run in the checkout
+// at root: nothing in its package directory pkg has changed since the commit the reach was kept at. Once something
+// there has, the test runs again with coverage, which reads it anew, and a test moved into its own process regains
+// what it executes; the mark had stood for ever once a pass kept it (SQA-712). A commit that cannot be compared to
+// reads as changed, so the test is read anew.
+func StillSpawns(root, pkg string, kept ExecutedReach) bool {
+	if !kept.Spawns || kept.Commit == "" {
+		return false
+	}
+	_, err := gitCommand(context.Background(), root, "diff", "--quiet", kept.Commit, "--", filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+	return err == nil
 }
 
 // TestSpawns says the test named in the package directory pkg of the checkout at root starts, by its own body or a

@@ -110,7 +110,7 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 	one := func(test string) {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)
 		tested, err := RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test,
-			Environment: l.commandEnvironment(l.stageRoot(), environment), Spawns: known[key].Spawns,
+			Environment: l.commandEnvironment(l.stageRoot(), environment), Spawns: plan.StillSpawns(l.stageRoot(), pkg, known[key]),
 			Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, run.Name)}})
 		mu.Lock()
 		defer mu.Unlock()

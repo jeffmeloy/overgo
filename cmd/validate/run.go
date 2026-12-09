@@ -342,7 +342,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
 				options, ended := watchedRun(output)
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Lane: suite, Package: step.path,
-					Test: step.test, Environment: testEnvironment(environment), Spawns: reaches.known[testKey(step.path, step.test)].Spawns, Options: options})
+					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Options: options})
 				report := tested.Report
 				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) && ctx.Err() == nil {
 					ended(report, err)

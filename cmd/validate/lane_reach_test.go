@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -144,5 +146,48 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	}
 	if !current("fixtures/unnamed.json") {
 		t.Error("seq2seq's pass, a file no package names deleted since, is not current; want it left current")
+	}
+}
+
+// TestCycleSuitesRunCheapestAndFailedFirst holds the cycle's lanes to their order by what they owe (SQA-720): the
+// minute's cuda lane runs before the models lane's hours though the models lane finished longer ago, and a lane among
+// whose due tests one last failed runs before both. The lanes had run oldest finished first, and the Linux baseline met
+// its failure 1 h 33 min in.
+func TestCycleSuitesRunCheapestAndFailedFirst(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	lane := func(name, pkg string, tests ...string) dueLane {
+		due := dueLane{suite: landing.CycleLane{Name: name}}
+		for _, test := range tests {
+			due.steps = append(due.steps, laneStep{path: pkg, test: test})
+		}
+		return due
+	}
+	models := lane("models", "./internal/train", "TestTrains", "TestServes")
+	cuda := lane("cuda", "./internal/cuda", "TestKernel")
+	host := lane("models-host", "./internal/host", "TestHost")
+	results := map[string]plan.TestResult{
+		testKey("./internal/train", "TestTrains"): {Wall: 2 * time.Hour, Ended: now.Add(-3 * time.Hour)},
+		testKey("./internal/train", "TestServes"): {Wall: time.Hour, Ended: now.Add(-3 * time.Hour)},
+		testKey("./internal/cuda", "TestKernel"):  {Wall: time.Minute, Ended: now.Add(-time.Hour)},
+		testKey("./internal/host", "TestHost"):    {Wall: 10 * time.Minute, Ended: now.Add(-2 * time.Hour)},
+		plan.LaneTest("models"):                   {Ended: now.Add(-3 * time.Hour)},
+		plan.LaneTest("cuda"):                     {Ended: now.Add(-time.Hour)},
+		plan.LaneTest("models-host"):              {Ended: now.Add(-2 * time.Hour)},
+	}
+	names := func(lanes []dueLane) (named []string) {
+		for _, lane := range lanes {
+			named = append(named, lane.suite.Name)
+		}
+		return named
+	}
+	if got := names(orderLanesCheapestFirst([]dueLane{models, host, cuda}, results)); !slices.Equal(got, []string{"cuda", "models-host", "models"}) {
+		t.Errorf("the lanes run %v; want the cheapest first: cuda, models-host, models", got)
+	}
+	failed := results[testKey("./internal/host", "TestHost")]
+	failed.Failed = true
+	results[testKey("./internal/host", "TestHost")] = failed
+	if got := names(orderLanesCheapestFirst([]dueLane{models, host, cuda}, results)); !slices.Equal(got, []string{"models-host", "cuda", "models"}) {
+		t.Errorf("the lanes run %v; want the lane whose due test failed first, then the cheapest: models-host, cuda, models", got)
 	}
 }

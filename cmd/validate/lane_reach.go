@@ -39,14 +39,41 @@ func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.Te
 	return order(items, results), nil
 }
 
-// orderSuitesOldestFinished orders cycle suites by each lane's last finished
-// run record (plan.LaneTest), oldest first (never-run lanes first, preserving
-// declaration order on ties), so steady landings that yield partway through do
-// not starve later lanes (SQA-608).
-func orderSuitesOldestFinished(suites []landing.CycleLane, results map[string]plan.TestResult) []landing.CycleLane {
-	ordered := slices.Clone(suites)
-	slices.SortStableFunc(ordered, func(a, b landing.CycleLane) int {
-		return results[plan.LaneTest(a.Name)].Ended.Compare(results[plan.LaneTest(b.Name)].Ended)
+// dueLane is a cycle lane with the steps it owes (testSteps): its due tests, the tests a standing pass leaves out, by
+// package, and those a standing failure leaves out.
+type dueLane struct {
+	suite   landing.CycleLane
+	steps   []laneStep
+	left    map[int]int
+	failing map[int][]string
+}
+
+// orderLanesCheapestFirst orders the cycle's lanes by what they owe (SQA-720): a lane among whose due tests one last
+// failed first, then by the walls its due tests last took, summed, cheapest first, then the lane finished longest ago,
+// declaration order on ties. The lanes had run oldest finished first, so the Linux baseline's models lane, 471 tests and
+// hours, ran before the cuda lane's minute, whose last run had failed, and a failure surfaced 1 h 33 min in.
+func orderLanesCheapestFirst(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
+	owes := func(lane dueLane) (failed bool, wall time.Duration) {
+		for _, step := range lane.steps {
+			result := results[testKey(step.path, step.test)]
+			failed = failed || result.Failed
+			wall += result.Wall
+		}
+		return failed, wall
+	}
+	ordered := slices.Clone(lanes)
+	slices.SortStableFunc(ordered, func(a, b dueLane) int {
+		aFailed, aWall := owes(a)
+		bFailed, bWall := owes(b)
+		switch {
+		case aFailed != bFailed && aFailed:
+			return -1
+		case aFailed != bFailed:
+			return 1
+		case aWall != bWall:
+			return cmp.Compare(aWall, bWall)
+		}
+		return results[plan.LaneTest(a.suite.Name)].Ended.Compare(results[plan.LaneTest(b.suite.Name)].Ended)
 	})
 	return ordered
 }

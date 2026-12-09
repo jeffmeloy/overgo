@@ -263,7 +263,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
-	suites, err := orderKept(suites, selected.LanesKept, orderSuitesOldestFinished)
+	// Each lane's due steps are read before the lanes are ordered, so the lanes run failing first, then cheapest by the
+	// walls their due tests last took (orderLanesCheapestFirst, SQA-720).
+	lanes := make([]dueLane, len(suites))
+	for index, suite := range suites {
+		var standing func(pkg, test string) (bool, bool)
+		if selected.Standing != nil {
+			standing = func(pkg, test string) (bool, bool) { return selected.Standing(suite.Name, pkg, test) }
+		}
+		lanes[index].suite = suite
+		lanes[index].steps, lanes[index].left, lanes[index].failing = testSteps(root, suite, standing)
+	}
+	lanes, err := orderKept(lanes, selected.LanesKept, orderLanesCheapestFirst)
 	if err != nil {
 		return err
 	}
@@ -299,7 +310,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if importsErr != nil {
 		fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
 	}
-	for _, suite := range suites {
+	for _, lane := range lanes {
+		suite := lane.suite
 		if yielded != "" {
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Name, yielded)
 			continue
@@ -314,12 +326,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// (lanes-turns) and a step waiting for the card holds no test turn (lanes-card-order): a commit beside the lanes
 		// was refused for memory, its lanes waited the models lane's hours, and a commit waited 81 min for a package that
 		// held the card (lanes-yield). The lane is judged by its packages, each once over its steps (laneVerdict).
-		var standing func(pkg, test string) (bool, bool)
-		if selected.Standing != nil {
-			standing = func(pkg, test string) (bool, bool) { return selected.Standing(suite.Name, pkg, test) }
-		}
-		steps, left, failing := testSteps(root, suite, standing)
-		steps, orderErr := orderKept(steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
+		left, failing := lane.left, lane.failing
+		steps, orderErr := orderKept(lane.steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
 			return orderStepsNearestFirst(root, imports, steps, results)
 		})
 		if orderErr != nil {

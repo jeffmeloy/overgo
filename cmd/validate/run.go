@@ -278,6 +278,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
+	// The run's lane tests keep their test binaries, some hundreds of MB each, and profiles in a scratch of the run's
+	// own, which goes with it (landing.LaneTest's Scratch).
+	laneScratch, err := os.MkdirTemp("", "overgo-validate-lanes-")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := os.RemoveAll(laneScratch); err != nil {
+			fmt.Fprintf(output, "validate -run: the lane tests' scratch %s is not removed: %v\n", laneScratch, err)
+		}
+	}()
 	// yielded is the newer commit due the run yielded to as a lane turned to another package (Plan.Yields,
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
@@ -353,7 +364,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06, so a handoff
 				// costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
 				options, ended := watchedRun(output)
-				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Lane: suite, Package: step.path,
+				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
 					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Options: options})
 				report := tested.Report
 				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) && ctx.Err() == nil {

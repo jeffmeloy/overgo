@@ -1,0 +1,49 @@
+package landing
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"overgo/internal/testcheck"
+)
+
+// TestOneBuildServesEveryLaneTest holds a lane's tests of one package to one build of its covered test binary, each
+// test run from it with a profile of its own (SQA-717: each test had been one go test, which checked and linked the
+// binary again, 2.1 to 2.6 s of a browser test that runs in 0.6 s): two tests of a package pass from the one binary,
+// built once, and each keeps what it alone executed.
+func TestOneBuildServesEveryLaneTest(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":      "module fixture\n\ngo 1.26\n",
+		"p/p.go":      "package p\n\n// A is one.\nfunc A() int { return 1 }\n\n// B is two.\nfunc B() int { return 2 }\n",
+		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n\nfunc TestB(t *testing.T) { _ = B() }\n",
+	})
+	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Packages: []string{"./p"}}
+	// The tests of one run share its scratch, which holds the binary they share.
+	scratch := t.TempDir()
+	run := func(test string) LaneTestRun {
+		t.Helper()
+		return testcheck.Must(RunLaneTest(t.Context(), LaneTest{Root: repo, Module: "fixture", Scratch: scratch, Lane: lane, Package: "./p", Test: test,
+			Environment: append(os.Environ(), "GOFLAGS=")}))(t)
+	}
+	a := run("TestA")
+	var built []string
+	laneBinaries.Range(func(key, held any) bool {
+		if strings.HasPrefix(key.(string), scratch+"\x00"+repo+"\x00") {
+			built = append(built, held.(*laneBinary).path)
+		}
+		return true
+	})
+	info := testcheck.Must(os.Stat(built[0]))(t)
+	b := run("TestB")
+	if again := testcheck.Must(os.Stat(built[0]))(t); len(built) != 1 || !again.ModTime().Equal(info.ModTime()) {
+		t.Fatalf("the package's binary was built %d times, its file changed between its tests: %t; want one build serving both", len(built), !again.ModTime().Equal(info.ModTime()))
+	}
+	if !slices.Contains(a.Reach.Functions, "p/p.go A") || slices.Contains(a.Reach.Functions, "p/p.go B") ||
+		!slices.Contains(b.Reach.Functions, "p/p.go B") || slices.Contains(b.Reach.Functions, "p/p.go A") {
+		t.Fatalf("the tests kept %v and %v; want each what it alone executed", a.Reach.Functions, b.Reach.Functions)
+	}
+}

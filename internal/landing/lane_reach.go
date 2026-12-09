@@ -59,7 +59,14 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	defer covered.Close()
 	options := test.Options
 	options.DiagnosticBytes = cmp.Or(options.DiagnosticBytes, clioptions.DiagnosticTailBytes)
-	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: covered.Arguments, Dir: test.Root, Env: test.Environment}, options)
+	command := processcontrol.Command{Path: "go", Args: covered.Arguments, Dir: test.Root, Env: test.Environment}
+	// The package's test binary, built once, runs the test where go test's arguments allow it (binaryRun).
+	if binary, built, err := binaryRun(ctx, test.Root, test.Module, test.Scratch, covered.Arguments, test.Environment); err != nil {
+		return LaneTestRun{ReachErr: err}, err
+	} else if built {
+		command = binary
+	}
+	report, err := testevidence.RunGoTestCommand(ctx, command, options)
 	selected := func(name string) bool { return strings.HasPrefix(name, test.Lane.TestPrefix) }
 	if test.Test != "" {
 		selected = func(name string) bool { return name == test.Test }

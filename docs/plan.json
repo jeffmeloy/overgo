@@ -42,11 +42,10 @@
         {
           "id": "sqa-699-commands",
           "title": "The tests that ran cmd/train and cmd/evaluate by go run run them in their own package, in process",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestStartsGoOutsideProcesscontrol$'",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestATimedTranscriptionRefusesAProfile$'",
           "files": [
             "internal/trainingworkflow",
             "internal/evaluation",
-            "internal/audioparity",
             "cmd/train",
             "cmd/evaluate"
           ],

@@ -101,9 +101,17 @@ var objectiveRoutes = map[trainingprogram.ObjectiveKind]string{
 	trainingprogram.ObjectiveImageLatent:     codecRoute,
 }
 
-// unrecordedProof is why a training cell whose run recorded no command, and which no route of the table or alias
-// reproduces, is the operator's.
-const unrecordedProof = "its run predates recorded training commands, and no route of the table or alias reproduces it: a run of its route records the command its proof reads (trainingworkflow.RecordedCommandFile)"
+// operatorRecipes are the training recipes, each by name, whose proof the measurement run does not run, with why: a
+// checkpoint no route of the table or alias reproduces and whose run recorded no command. Each is named alone, so a
+// proof nothing grounds still refuses the run (TestEveryScorecardCellHasABoundCommandOrIsRetired): every unrecorded run
+// had been filed as the operator's, which hid each new one (2026-12-09, the Linux baseline's lanes).
+var operatorRecipes = map[string]string{
+	"recipe:sha256:0306f49fb51a44c5cd2e158b014dd8ef16df4d7d5b98320e1a9eefe9bb61c782": visionBridgeSeedTwo,
+	"recipe:sha256:66b3283fa19aeafd7e0183518d1c1b05c17c96f52f2751eb7131d53f3394643c": visionBridgeSeedTwo,
+}
+
+// visionBridgeSeedTwo is why vision-bridge-9b's seed-2 checkpoints are the operator's.
+const visionBridgeSeedTwo = "vision-bridge-9b's seed-2 run, trained by the caption-projector route before runs recorded their commands, kept no record of its placeholder, held sources or seed, so no proof can reproduce it; a run of the route records the command its proof reads (trainingworkflow.RecordedCommandFile)"
 
 // operatorProofs says, by the kind of objective, why the measurement run does
 // not run a training cell's proof: the cell is filed as the operator's with
@@ -171,14 +179,8 @@ func groundTraining(ctx context.Context, root string, store *overgodb.Store, cel
 				}
 				cells[index].Objective, cells[index].Route = registered[id], route
 			}
-			// A checkpoint trained before runs recorded their commands, which neither a route of the table nor an
-			// alias reproduces, is the operator's: a run of its route records the command its proof reads.
-			_, recorded, readErr := trainingworkflow.ReadRecordedCommand(cellFolder(cells[index]))
-			if readErr != nil {
-				return readErr
-			}
-			if !recorded && cells[index].Grounding == "" && cells[index].Objective == "" && !cells[index].OperatorOnly {
-				cells[index].OperatorOnly, cells[index].OperatorReason = true, unrecordedProof
+			if reason, declared := operatorRecipes[cells[index].Recipe.String()]; declared && !cells[index].OperatorOnly {
+				cells[index].OperatorOnly, cells[index].OperatorReason = true, reason
 			}
 		}
 		if cells[index].Grounding == ditGrounding && filepath.Base(cell.Location) == ditWeights {

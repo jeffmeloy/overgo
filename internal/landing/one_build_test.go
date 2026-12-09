@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 )
 
 // TestOneBuildServesEveryLaneTest holds a lane's tests of one package to one build of its covered test binary, each
@@ -63,5 +64,32 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	}
 	if spawned := run("TestSpawned"); spawned.Reads != nil {
 		t.Fatalf("a test that starts a process kept the data reads %v; want none kept", spawned.Reads)
+	}
+}
+
+// TestALaneTestsChildSaysOnlyWhatItSays holds a lane test that starts its own binary again through another package's
+// function, which the reading of what a test spawns does not follow, as a command its TestMain runs and ends with a
+// status, to its child's output alone:
+// the covered binary, run with no GOCOVERDIR, had told its child's standard error that it wrote no coverage, which a test
+// reading that output took for the child's own line (TestTrainingCommandRunsAWorkbenchRewardRun failed the Linux
+// baseline's lanes, 2026-12-09). Each lane test run has a coverage folder of its own.
+func TestALaneTestsChildSaysOnlyWhatItSays(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.26\n",
+		"p/p.go": "package p\n\n// A is one.\nfunc A() int { return 1 }\n",
+		"q/q.go": "package q\n\nimport (\n\t\"bytes\"\n\t\"os\"\n\t\"os/exec\"\n)\n\n" +
+			"// Again runs the binary that runs it as a child and returns what the child said on its standard error.\n" +
+			"func Again() string {\n\tchild := exec.Command(os.Args[0])\n\tchild.Env = append(os.Environ(), \"FIXTURE_CHILD=1\")\n\tvar said bytes.Buffer\n\tchild.Stderr = &said\n\t_ = child.Run()\n\treturn said.String()\n}\n",
+		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"fixture/q\"\n)\n\n" +
+			"func TestMain(m *testing.M) {\n\tif os.Getenv(\"FIXTURE_CHILD\") == \"1\" {\n\t\t_ = A()\n\t\tos.Exit(3)\n\t}\n\tos.Exit(m.Run())\n}\n\n" +
+			"func TestSpawnsItself(t *testing.T) {\n\tif said := q.Again(); said != \"\" {\n\t\tt.Fatalf(\"the child said %q; want nothing on its standard error\", said)\n\t}\n}\n",
+	})
+	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Packages: []string{"./p"}}
+	ran := testcheck.Must(RunLaneTest(t.Context(), LaneTest{Root: repo, Module: "fixture", Scratch: t.TempDir(), Lane: lane, Package: "./p", Test: "TestSpawnsItself",
+		Environment: append(os.Environ(), "GOFLAGS=")}))(t)
+	if failures := testevidence.Failures(ran.Report); failures != "" {
+		t.Fatalf("the lane test failed: %s", failures)
 	}
 }

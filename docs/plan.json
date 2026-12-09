@@ -167,9 +167,37 @@
       ]
     },
     {
+      "id": "coverage-verify",
+      "title": "A coverage document's Verify command names a package the tree holds and a test it runs",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The coverage documents' Verify commands name the tests that hold each claim where they live now, or drop where the test went; a docs rule refuses a Verify command naming a package the tree lacks, a run's record (a training run's text) excepted, which keeps the command it ran",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryVerifyCommandNamesAPackageTheTreeHolds$'",
+          "files": [
+            "docs/verification/text-vision-coverage.json",
+            "docs/verification/image-video-coverage.json",
+            "internal/repoanalysis"
+          ],
+          "rationale": "Found by the lead, 2026-12-09: 10 of text-vision-coverage.json's 18 Verify commands run go test ./cmd/compatibility, which the tree no longer holds, some with Windows data roots, and several name tests store-pins removed; image-video-coverage.json names it too. The docs rules pass them, reading only that a cited file exists."
+        }
+      ]
+    },
+    {
       "id": "selection-cleanup",
       "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
       "steps": [
+        {
+          "id": "child-reach",
+          "title": "A lane test's reach holds what its children ran: the counters a child of the same covered binary writes to the run's coverage folder join the test's executed reach, and a test that starts any other process, read at run time where the reading of its package misses it, is held by package reach",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAChildsExecutedCodeOwesItsTest$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/processcontrol"
+          ],
+          "rationale": "Found with lane-coverdir (2026-12-09): plan.TestSpawns reads a test's own package for a process start, so a test that starts one through another package's function (cmd/train's TestTrainingCommandRunsAWorkbenchRewardRun through trainingworkflow.ExecuteInCommand) is covered as one that starts none, and the reach it keeps holds its own process's functions alone: an edit to what its child ran owes it nothing. Its child, the same covered binary, now writes its counters to the run's GOCOVERDIR."
+        },
         {
           "id": "do",
           "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",

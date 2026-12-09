@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -74,6 +75,18 @@ func binaryRun(ctx context.Context, root, module, scratch, testLog string, argum
 	if testLog != "" {
 		args = append(args, "-test.testlogfile="+testLog)
 	}
+	// A covered binary a test starts again (os.Args[0]) writes its coverage where GOCOVERDIR says, and without one says
+	// on its standard error that it wrote none, which a test reading its child's output took for the child's own last
+	// line (TestTrainingCommandRunsAWorkbenchRewardRun failed the Linux baseline's lanes, 2026-12-09). Each run has a
+	// folder of its own in the scratch, which goes with the run.
+	coverage, err := os.MkdirTemp(scratch, "covdata-")
+	if err != nil {
+		return processcontrol.Command{}, false, err
+	}
+	if environment == nil {
+		environment = os.Environ()
+	}
+	environment = append(slices.Clone(environment), "GOCOVERDIR="+coverage)
 	return processcontrol.Command{Path: "go", Args: args, Dir: filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./"))), Env: environment}, true, nil
 }
 

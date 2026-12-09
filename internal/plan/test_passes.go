@@ -32,6 +32,10 @@ type TestResult struct {
 	// Wall is how long the test ran as go test measured it, where it measured it, which orders the re-test's next run of
 	// the test's package fastest first (SQA-710).
 	Wall time.Duration `json:"wall_ns,omitzero"`
+	// Reads are the paths of the data root the test read, each by what its pass holds it by (DataReadDigest): where kept,
+	// the pass holds while they do, and the digest of the whole data root (DataDigest) is not read; where not, it is.
+	// One new checkpoint had owed every kept pass, 6,136 of 6,392 keyed on one digest (reads-key-real-data).
+	Reads map[string]string `json:"reads,omitzero"`
 }
 
 // Passed says the result is a pass: it neither failed, yielded nor declared itself inapplicable.

@@ -385,9 +385,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					broke = append(broke, testKey(step.path, step.test))
 				}
 				wall := stepWall(report, step)
-				keep(plan.TestResult{Lane: suite.Name, Wall: wall}, passed...)
-				keep(plan.TestResult{Lane: suite.Name, Failed: true, Wall: wall}, broke...)
-				keep(plan.TestResult{Lane: suite.Name, Inapplicable: true, Wall: wall}, inapplicable...)
+				if tested.ReadsErr != nil {
+					fmt.Fprintf(output, "validate -run: what %s read of the data is not kept, so its pass is held by the whole data root: %v\n", step.test, tested.ReadsErr)
+				}
+				keep(plan.TestResult{Lane: suite.Name, Wall: wall, Reads: tested.Reads}, passed...)
+				keep(plan.TestResult{Lane: suite.Name, Failed: true, Wall: wall, Reads: tested.Reads}, broke...)
+				keep(plan.TestResult{Lane: suite.Name, Inapplicable: true, Wall: wall, Reads: tested.Reads}, inapplicable...)
 				// What the step's test executed is kept beside the result just kept, a failure's as a pass's, so the trunk
 				// is red only while nothing it executed changed (landing.FailingTests). A step go test reported nothing of
 				// returned above with no result, and keeps no reach either: its profile is empty, which had read as a test

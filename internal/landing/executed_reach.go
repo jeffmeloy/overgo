@@ -27,6 +27,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
+	"overgo/internal/testevidence"
 )
 
 // codeChanges are what changed in a checkout's Go code between two commits, as a pass's reach reads it: the functions
@@ -1095,7 +1096,15 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 		if !held || result.Yielded || result.Commit == "" {
 			return false
 		}
-		if dataDigest != "" && result.DataDigest != dataDigest {
+		// A pass that kept what it read of the data holds while each path holds as it did; one that kept nothing holds
+		// while the whole data root does (reads-key-real-data).
+		if result.Reads != nil {
+			for path, held := range result.Reads {
+				if plan.DataReadDigest(path, testevidence.ContentDigest) != held {
+					return false
+				}
+			}
+		} else if dataDigest != "" && result.DataDigest != dataDigest {
 			return false
 		}
 		if judge != nil && pkg != "" {

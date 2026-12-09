@@ -8,9 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
@@ -92,19 +95,52 @@ func readTestLog(path, packageDir string, value func(string) string) (Reads, err
 			reads.Looked[absolute] = statErr == nil
 		case "open":
 			if _, held := reads.Opened[absolute]; !held {
-				reads.Opened[absolute] = contentDigest(absolute)
+				reads.Opened[absolute] = ContentDigest(absolute)
 			}
 		}
 	}
 	return reads, lines.Err()
 }
 
-// contentDigest is the SHA-256 of the file's content, empty for a directory or a file that cannot be read.
-func contentDigest(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
+// ContentDigest is the SHA-256 of the file's content, read as a stream and once while the file's size and time stand,
+// since a test's reads are models of gigabytes; empty for a directory or a file gone, and the error for one that
+// cannot be read, which no kept digest equals.
+func ContentDigest(path string) string {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	if info.IsDir() {
+		return ""
+	}
+	key := fmt.Sprintf("%s %d %d", path, info.Size(), info.ModTime().UnixNano())
+	if kept, found := digests.Load(key); found {
+		return kept.(string)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, file); err != nil {
+		return "unreadable: " + err.Error()
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	digests.Store(key, digest)
+	return digest
+}
+
+// digests holds each file's content digest by its path, size and time (ContentDigest).
+var digests sync.Map
+
+// LoggedReads are what a test binary's test log at path says it read (-test.testlogfile), its relative paths read from
+// the package's folder, packageDir, where go test runs it.
+func LoggedReads(path, packageDir string) (Reads, error) {
+	return readTestLog(path, packageDir, func(name string) string {
+		return envsetting.Neutral(name, "a test binary's variable is reported with the value the run had")
+	})
 }

@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"os"
+	"overgo/internal/dataroot"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -39,6 +42,11 @@ type LaneTestRun struct {
 	Report   testevidence.GoTestReport
 	Reach    plan.ExecutedReach
 	ReachErr error
+	// Reads are the paths of the data root the test opened or looked at, each by what its pass holds it by, as its
+	// binary's test log says; nil where the run kept no log (landing-speed/reads-key-real-data), or its log could not be
+	// read (ReadsErr).
+	Reads    map[string]string
+	ReadsErr error
 }
 
 // RunLaneTest runs test by its lane's command (CycleLane.Run) under go test's events, covering its module where one is
@@ -60,10 +68,25 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	options := test.Options
 	options.DiagnosticBytes = cmp.Or(options.DiagnosticBytes, clioptions.DiagnosticTailBytes)
 	command := processcontrol.Command{Path: "go", Args: covered.Arguments, Dir: test.Root, Env: test.Environment}
-	// The package's test binary, built once, runs the test where go test's arguments allow it (binaryRun).
-	if binary, built, err := binaryRun(ctx, test.Root, test.Module, test.Scratch, covered.Arguments, test.Environment); err != nil {
+	// The package's test binary, built once, runs the test where go test's arguments allow it (binaryRun), and its test
+	// log says what it read.
+	testLog := ""
+	if test.Scratch != "" && test.Test != "" {
+		made, err := os.CreateTemp(test.Scratch, "overgo-test-*.log")
+		if err != nil {
+			return LaneTestRun{ReachErr: err}, err
+		}
+		testLog = made.Name()
+		defer os.Remove(testLog)
+		if err := made.Close(); err != nil {
+			return LaneTestRun{ReachErr: err}, err
+		}
+	}
+	binary, built, err := binaryRun(ctx, test.Root, test.Module, test.Scratch, testLog, covered.Arguments, test.Environment)
+	if err != nil {
 		return LaneTestRun{ReachErr: err}, err
-	} else if built {
+	}
+	if built {
 		command = binary
 	}
 	report, err := testevidence.RunGoTestCommand(ctx, command, options)
@@ -72,6 +95,14 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		selected = func(name string) bool { return name == test.Test }
 	}
 	ran := LaneTestRun{Report: report, ReachErr: errors.New("no module is covered")}
+	base := os.Getenv(dataroot.Env)
+	if test.Environment != nil {
+		base = envLookup(test.Environment, dataroot.Env)
+	}
+	if built && testLog != "" && base != "" {
+		// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.
+		ran.Reads, ran.ReadsErr = dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
+	}
 	if test.Module != "" && test.Test != "" {
 		ran.Reach, ran.ReachErr = covered.Reach()
 	}
@@ -205,4 +236,22 @@ func (l *landing) recordReaches(root, landed string) error {
 		reaches[key] = reach
 	}
 	return plan.RecordTestReaches(root, reaches)
+}
+
+// dataReads are the paths of the data root at base a test's binary opened or looked at, as its test log says, read from
+// the package's folder, each by what its pass holds it by (plan.DataReadDigest).
+func dataReads(base, packageDir, testLog string) (map[string]string, error) {
+	logged, err := testevidence.LoggedReads(testLog, packageDir)
+	if err != nil {
+		return nil, fmt.Errorf("the test's log of what it read: %w", err)
+	}
+	reads := map[string]string{}
+	for _, paths := range []iter.Seq[string]{maps.Keys(logged.Opened), maps.Keys(logged.Looked)} {
+		for path := range paths {
+			if plan.IsDataRead(base, path) {
+				reads[path] = plan.DataReadDigest(path, testevidence.ContentDigest)
+			}
+		}
+	}
+	return reads, nil
 }

@@ -2,6 +2,7 @@ package landing
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,17 +18,24 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	writeModule(t, repo, map[string]string{
-		"go.mod":      "module fixture\n\ngo 1.26\n",
-		"p/p.go":      "package p\n\n// A is one.\nfunc A() int { return 1 }\n\n// B is two.\nfunc B() int { return 2 }\n",
-		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n\nfunc TestB(t *testing.T) { _ = B() }\n",
+		"go.mod": "module fixture\n\ngo 1.26\n",
+		"p/p.go": "package p\n\n// A is one.\nfunc A() int { return 1 }\n\n// B is two.\nfunc B() int { return 2 }\n",
+		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
+			"func TestA(t *testing.T) { _ = A(); _, _ = os.ReadFile(filepath.Join(os.Getenv(\"OVERGO_DATA_ROOT\"), \"models\", \"m.bin\")) }\n\n" +
+			"func TestB(t *testing.T) { _ = B() }\n",
 	})
+	// A data root of the test's own, whose model TestA reads.
+	data := t.TempDir()
+	model := filepath.Join(data, "models", "m.bin")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(model), 0o700))
+	testcheck.NoError(t, os.WriteFile(model, []byte("weights"), 0o600))
 	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Packages: []string{"./p"}}
 	// The tests of one run share its scratch, which holds the binary they share.
 	scratch := t.TempDir()
 	run := func(test string) LaneTestRun {
 		t.Helper()
 		return testcheck.Must(RunLaneTest(t.Context(), LaneTest{Root: repo, Module: "fixture", Scratch: scratch, Lane: lane, Package: "./p", Test: test,
-			Environment: append(os.Environ(), "GOFLAGS=")}))(t)
+			Environment: append(os.Environ(), "GOFLAGS=", "OVERGO_DATA_ROOT="+data)}))(t)
 	}
 	a := run("TestA")
 	var built []string
@@ -45,5 +53,10 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	if !slices.Contains(a.Reach.Functions, "p/p.go A") || slices.Contains(a.Reach.Functions, "p/p.go B") ||
 		!slices.Contains(b.Reach.Functions, "p/p.go B") || slices.Contains(b.Reach.Functions, "p/p.go A") {
 		t.Fatalf("the tests kept %v and %v; want each what it alone executed", a.Reach.Functions, b.Reach.Functions)
+	}
+	// What a test read of the data root is kept with it, each path by its content's digest, and a test that read none
+	// keeps none (landing-speed/reads-key-real-data).
+	if len(a.Reads) != 1 || a.Reads[model] == "" || len(b.Reads) != 0 || b.Reads == nil {
+		t.Fatalf("the tests kept the data reads %v and %v; want TestA's model alone, and TestB none", a.Reads, b.Reads)
 	}
 }

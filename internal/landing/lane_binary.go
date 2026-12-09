@@ -31,7 +31,7 @@ var laneBinaries sync.Map
 // binary is kept in the run's scratch, which goes with the run, and the runs of one scratch share it. It answers false
 // where no scratch is given, an argument is none it knows, or the run is not read as events, and go test runs the test
 // itself.
-func binaryRun(ctx context.Context, root, module, scratch string, arguments, environment []string) (processcontrol.Command, bool, error) {
+func binaryRun(ctx context.Context, root, module, scratch, testLog string, arguments, environment []string) (processcontrol.Command, bool, error) {
 	if module == "" || scratch == "" || len(arguments) < 2 || arguments[0] != "test" {
 		return processcontrol.Command{}, false, nil
 	}
@@ -71,6 +71,9 @@ func binaryRun(ctx context.Context, root, module, scratch string, arguments, env
 	}
 	importPath := module + "/" + strings.TrimPrefix(pkg, "./")
 	args := append([]string{"tool", "test2json", "-t", "-p", importPath, binary.path, "-test.v=test2json", "-test.paniconexit0"}, run...)
+	if testLog != "" {
+		args = append(args, "-test.testlogfile="+testLog)
+	}
 	return processcontrol.Command{Path: "go", Args: args, Dir: filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./"))), Env: environment}, true, nil
 }
 

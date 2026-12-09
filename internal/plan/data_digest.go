@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -107,4 +108,47 @@ func DataDigest(base string) (string, error) {
 // to compare, so every pass kept at any data stayed current (implicit-invariants).
 func CurrentDataDigest() (string, error) {
 	return DataDigest(os.Getenv("OVERGO_DATA_ROOT"))
+}
+
+// IsDataRead says path, absolute, is a file or folder of the data root at base that a test's pass depends on: under one
+// of its data trees (externalDataTrees) or one of its data files (externalDataFiles); a test's scratch, the store and
+// what the system holds are none.
+func IsDataRead(base, path string) bool {
+	if base == "" {
+		return false
+	}
+	relative, err := filepath.Rel(filepath.Clean(base), filepath.Clean(path))
+	if err != nil || relative == "." || strings.HasPrefix(relative, "..") {
+		return false
+	}
+	relative = filepath.ToSlash(relative)
+	top, _, _ := strings.Cut(relative, "/")
+	return slices.Contains(externalDataTrees, top) || slices.Contains(externalDataFiles, relative)
+}
+
+// DataReadDigest is what a pass that read path, absolute, holds it by: the digest of a file's content (contentOf), of a
+// folder's listing, each entry by its name, size and time, "absent" where nothing is there, and the error where the
+// path cannot be read, which no kept digest equals.
+func DataReadDigest(path string, contentOf func(string) string) string {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "absent"
+	}
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	if !info.IsDir() {
+		return contentOf(path)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	hasher := sha256.New()
+	for _, entry := range entries {
+		if entryInfo, err := entry.Info(); err == nil {
+			fmt.Fprintf(hasher, "%s\x00%d\x00%d\n", entry.Name(), entryInfo.Size(), entryInfo.ModTime().UnixNano())
+		}
+	}
+	return "listing:" + hex.EncodeToString(hasher.Sum(nil))
 }

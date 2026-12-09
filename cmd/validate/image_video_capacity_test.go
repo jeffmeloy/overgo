@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,12 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/gitauthority"
-	"overgo/internal/jsonfile"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
 )
 
 const imageVideoCapacitySHA256 = "517a6f7db31f78634eae6a71ca61ff00daa48f1c62b1cac285cc47509b42f27f"
@@ -61,26 +54,6 @@ type mediaCapacityEnvironment struct {
 	Total     uint64  `json:"host_total_bytes"`
 	CPUs      float64 `json:"cpu_logical_processors"`
 	GPU       string  `json:"gpu"`
-}
-
-func checkMediaCapacityBinding(bundle mediaCapacityBundle, protocol, environment []byte) (mediaCapacityEnvironment, error) {
-	if !gitauthority.ValidObjectID(bundle.Source) {
-		return mediaCapacityEnvironment{}, errors.New("capacity acquisition source is invalid")
-	}
-	if err := checkMediaProtocolIdentity(protocol, bundle.ProtocolSHA); err != nil {
-		return mediaCapacityEnvironment{}, err
-	}
-	var identity struct {
-		Source string `json:"source_base"`
-	}
-	if err := json.Unmarshal(protocol, &identity); err != nil || identity.Source != bundle.Source {
-		return mediaCapacityEnvironment{}, errors.New("capacity acquisition source differs")
-	}
-	var observed mediaCapacityEnvironment
-	if err := json.Unmarshal(environment, &observed); err != nil || observed.Source != bundle.Source || observed.Available == 0 || observed.Available > observed.Total || observed.CPUs == 0 || observed.GPU == "" {
-		return mediaCapacityEnvironment{}, errors.New("capacity environment is incomplete")
-	}
-	return observed, nil
 }
 
 type mediaCapacityNativeObservation struct {
@@ -153,167 +126,6 @@ func TestImageVideoCapacityMeasurementsReassembleOutput(t *testing.T) {
 	rows := mediaCapacityMeasurements(t, stream.Bytes())
 	if len(rows) != 1 || string(rows[0]) != `{"case":"changed","wall_ns":1}` {
 		t.Fatal("split measurement lost or changed", rows)
-	}
-}
-
-func TestImageVideoCapacityAcceptance(t *testing.T) {
-	t.Parallel()
-	root := testcheck.RepoRoot(t)
-	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_capacity.json")))(t)
-	testcheck.NoError(t, checkMediaProtocolIdentity(raw, imageVideoCapacitySHA256))
-	var bundle mediaCapacityBundle
-	if err := json.Unmarshal(raw, &bundle); err != nil || bundle.Version != 1 || !gitauthority.ValidObjectID(bundle.Source) || len(bundle.Checks) == 0 || len(bundle.Limitations) == 0 {
-		t.Fatal("incomplete capacity record", err)
-	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
-	read := evidenceReader(t, store, "capacity evidence")
-	protocol := read(bundle.Protocol)
-	current, err := os.ReadFile(filepath.Join(root, "docs/image_video_capacity_protocol.json"))
-	if err != nil || checkMediaProtocolIdentity(current, bundle.ProtocolSHA) != nil {
-		t.Fatal("capacity protocol changed", err)
-	}
-	environment := testcheck.Must(checkMediaCapacityBinding(bundle, protocol, read(bundle.Environment)))(t)
-	for path, digest := range bundle.Prior {
-		data, err := os.ReadFile(filepath.Join(root, path))
-		if err != nil || checkMediaProtocolIdentity(data, digest) != nil {
-			t.Fatal("retained optimization or validation changed", path, err)
-		}
-	}
-	for digest, id := range bundle.Harnesses {
-		if fmt.Sprintf("%x", sha256.Sum256(read(id))) != digest {
-			t.Fatal("resource harness identity differs", id)
-		}
-	}
-	if len(bundle.Harnesses) == 0 {
-		t.Fatal("missing resource harnesses")
-	}
-	sources := map[string]string{}
-	for path, source := range bundle.SourceFiles {
-		// A harness retained before the samples moved to the checkout's assets names their old folder: its source is
-		// the retained harness with the move alone applied, and every other byte stays its own.
-		retained := read(source.Evidence)
-		moved := bytes.ReplaceAll(retained, []byte("docs/media_samples/"), []byte(mediaSamplesDir+"/"))
-		if bundle.Harnesses[fmt.Sprintf("%x", sha256.Sum256(retained))] != source.Evidence || fmt.Sprintf("%x", sha256.Sum256(moved)) != source.SHA256 {
-			t.Fatal("resource source is not a retained harness", path)
-		}
-		sources[path] = source.SHA256
-	}
-	var acquisition struct {
-		Source string            `json:"source_base"`
-		Files  map[string]string `json:"source_sha256"`
-	}
-	if err := json.Unmarshal(read(bundle.Acquisition), &acquisition); err != nil || acquisition.Source != bundle.Source || len(acquisition.Files) == 0 {
-		t.Fatal("missing native acquisition identity", err)
-	}
-	// The record is a dated measurement: a source changed since it was taken is named as one it no longer describes, and
-	// the record's own evidence above and below is still checked (capacity-record-history).
-	for _, path := range append(capacityHistory(root, sources), capacityHistory(root, acquisition.Files)...) {
-		t.Logf("%s has changed since the capacity record was measured at %s, which no longer describes it", path, bundle.Source)
-	}
-	for _, id := range bundle.Failed {
-		report, err := testevidence.GoTestJSONReport(string(read(id)))
-		if err == nil && testevidence.RequireComplete(report) == nil {
-			t.Fatal("failed attempt was replaced by successful evidence", id)
-		}
-	}
-	measurements := map[string][]json.RawMessage{}
-	var assertions map[string]map[string][]string
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, mediaAssertionsPath), &assertions))
-	for _, check := range bundle.Checks {
-		if check.Name == "" || check.Command == "" || check.Scope == "" {
-			t.Fatal("incomplete resource execution")
-		}
-		raw := read(check.Evidence)
-		requireMediaTestReceipt(t, check.Name, raw, check.Required, assertions)
-		measurements[check.Name] = mediaCapacityMeasurements(t, raw)
-	}
-	matchMeasurements := func(name string, id artifact.ID) {
-		t.Helper()
-		raw := testcheck.Must(json.Marshal(measurements[name]))(t)
-		var stored any
-		testcheck.NoError(t, json.Unmarshal(read(id), &stored))
-		canonical, err := json.Marshal(stored)
-		if err != nil || !bytes.Equal(raw, canonical) {
-			t.Fatal("resource rows differ from actual test output", name, err)
-		}
-	}
-	matchMeasurements("SenseNova request transitions", bundle.Native)
-	matchMeasurements("Un-0 CPU and shape transitions", bundle.Host)
-	var native []mediaCapacityNativeObservation
-	if err := json.Unmarshal(read(bundle.Native), &native); err != nil || len(native) != len([]string{"native", "changed", "native-repeat", "changed-repeat", "changed-fresh"}) {
-		t.Fatal("incomplete native request transitions", err)
-	}
-	byCase := map[string]mediaCapacityNativeObservation{}
-	for _, row := range native {
-		if row.Wall == 0 || row.Allocated == 0 || row.Peak < row.Idle || row.PNG == "" {
-			t.Fatal("incomplete native observation", row.Case)
-		}
-		byCase[row.Case] = row
-	}
-	if byCase["native"].PNG != bundle.NativeOracle || bundle.NativeOracle == "" {
-		t.Fatal("native resource case lost its prior oracle")
-	}
-	for _, pair := range [][2]string{{"native", "native-repeat"}, {"changed", "changed-repeat"}, {"changed", "changed-fresh"}} {
-		before, after := byCase[pair[0]], byCase[pair[1]]
-		if before.PNG == "" || before.PNG != after.PNG || !bytes.Equal(before.Request, after.Request) {
-			t.Fatal("request transition changed output", pair)
-		}
-	}
-	if byCase["changed"].Idle != byCase["changed-repeat"].Idle || bytes.Equal(byCase["native"].Request, byCase["changed"].Request) {
-		t.Fatal("shape coverage or stable reusable memory is absent")
-	}
-	var host []mediaCapacityHostObservation
-	if err := json.Unmarshal(read(bundle.Host), &host); err != nil || len(host) == 0 {
-		t.Fatal("missing CPU observations", err)
-	}
-	profiles, outputs := map[int]bool{}, map[string]string{}
-	for _, row := range host {
-		if row.Wall == 0 || row.Allocated == 0 || row.CPUs != int(environment.CPUs) || row.GIF == "" {
-			t.Fatal("invalid CPU observation")
-		}
-		profiles[row.Threads] = true
-		key := string(row.Request)
-		if before, found := outputs[key]; found && before != row.GIF {
-			t.Fatal("CPU or shape transition changed clip bytes")
-		}
-		outputs[key] = row.GIF
-	}
-	if !profiles[1] || !profiles[int(environment.CPUs)] || len(outputs) < 2 {
-		t.Fatal("CPU or changed-shape coverage is absent")
-	}
-	var accepted mediaSharedComponents
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(root, "docs/image_video_shared_components.json"), &accepted))
-	if len(bundle.Loaders) != len(accepted.Acquisitions) {
-		t.Fatal("incomplete complete-loader coverage")
-	}
-	for _, prior := range accepted.Acquisitions {
-		var before, after []mediaLoaderObservation
-		testcheck.NoError(t, json.Unmarshal(read(prior.Observations), &before))
-		if err := json.Unmarshal(read(bundle.Loaders[prior.Consumer]), &after); err != nil || checkMediaLoaderObservations(prior.Consumer, after) != nil || len(before) != len(after) {
-			t.Fatal("invalid current loader observations", err)
-		}
-		for index, row := range before {
-			current := after[index]
-			if current.Values != row.Values || current.Elements != row.Elements || current.Tensors != row.Tensors || current.Source != row.Source {
-				t.Fatal("combined implementation changed loaded tensors", prior.Consumer)
-			}
-		}
-	}
-	var first mediaProcessingObservation
-	for index, id := range bundle.Processing {
-		var row mediaProcessingObservation
-		if err := json.Unmarshal(read(id), &row); err != nil || row.Wall == 0 || len(row.Samples) == 0 || row.Report == "" {
-			t.Fatal("invalid current report/export observations", err)
-		}
-		if index == 0 {
-			first = row
-		} else if row.Head != first.Head || row.Sequence != first.Sequence || row.Report != first.Report || !maps.Equal(row.Samples, first.Samples) {
-			t.Fatal("report/export repeat changed its store or outputs")
-		}
-	}
-	if len(bundle.Processing) != len([]string{"first", "repeat"}) {
-		t.Fatal("missing report/export repeat")
 	}
 }
 

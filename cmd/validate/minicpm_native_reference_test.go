@@ -1,120 +1,14 @@
 package main
 
 import (
-	"encoding/json"
-	"os"
 	"slices"
 	"testing"
-
-	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
-	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
-	"overgo/internal/testcheck"
 )
 
 const (
 	miniNativeModel  = "model:sha256:3007c05b8ece556726a37980069cf6c0f1f966a48572b1c130c5643810c23a32"
 	miniNativeRecipe = "recipe:sha256:5155b720ce15e6b05acf713a5f9c5bf86bf7e52963178c18503b03206578543c"
 )
-
-func readMiniNativeCaptures(t testing.TB) {
-	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
-	defer store.Close()
-	id := testcheck.Must(artifact.ParseID("evidence:sha256:39ce1caf0a126eb35fb73510350972a27d6acf8a483e326e80b80425b1311d5a"))(t)
-	root := testcheck.Must(artifact.RequireTypedContent(t.Context(), store, id))(t)
-	var provenance struct {
-		Schema       string                 `json:"schema"`
-		Model        string                 `json:"model"`
-		Recipe       string                 `json:"recipe"`
-		GoCommit     string                 `json:"go_commit"`
-		NativeCommit string                 `json:"native_commit"`
-		Inputs       map[string]artifact.ID `json:"inputs"`
-	}
-	testcheck.NoError(t, json.Unmarshal(root.Data, &provenance))
-	if provenance.Schema != "overgo/native-reference-provenance/v1" ||
-		provenance.Model != miniNativeModel ||
-		provenance.Recipe != miniNativeRecipe ||
-		provenance.GoCommit != "f278ca230121df1d0bedf8fc58bf7881a9ebc475" || provenance.NativeCommit != "42fc243060709331ff9b158a9ed2cbe37219ae83" {
-		t.Fatal("MiniCPM native reference: producer or model authority differs")
-	}
-	var goCapture, native nativeTextCapture
-	for _, name := range []string{"go_capture", "native_capture", "native_input", "go_source", "native_source", "native_build", "conversion_source", "conversion_verifier", "conversion_verification"} {
-		content, err := artifact.RequireTypedContent(t.Context(), store, provenance.Inputs[name])
-		testcheck.NoError(t, err)
-		switch name {
-		case "go_capture":
-			err = json.Unmarshal(content.Data, &goCapture)
-		case "native_capture":
-			err = json.Unmarshal(content.Data, &native)
-		case "conversion_verification":
-			var conversion struct {
-				SourceSHA256, DestinationSHA256      string
-				WidenedVectors, ByteIdenticalTensors int
-			}
-			err = json.Unmarshal(content.Data, &conversion)
-			if err == nil && (conversion.SourceSHA256 != "55f23e065a62cf5a831359aa9ef7856cbb27bf8dee8439dcfe351a7e9be2eb8f" || conversion.DestinationSHA256 != "9a25e3e5f642f2b18e7500e940e1ef0cecf53c811662f102983b8531d211b2ce" || conversion.WidenedVectors != 49 || conversion.ByteIdenticalTensors != 170) {
-				t.Fatal("MiniCPM native reference: value-preserving conversion differs")
-			}
-		}
-		testcheck.NoError(t, err)
-	}
-	testcheck.NoError(t, checkNativeTextCaptures(goCapture, native, 48, 82))
-	deviceID := testcheck.Must(artifact.ParseID("evidence:sha256:2b3944a01a6fad3a8db1c5742aea84ea95ffccccd0929c4730b15196f33ef7d9"))(t)
-	deviceRoot := testcheck.Must(artifact.RequireTypedContent(t.Context(), store, deviceID))(t)
-	var deviceBinding struct {
-		Schema          string                 `json:"schema"`
-		NativeReference artifact.ID            `json:"native_reference"`
-		Producer        string                 `json:"producer"`
-		Inputs          map[string]artifact.ID `json:"inputs"`
-	}
-	testcheck.NoError(t, json.Unmarshal(deviceRoot.Data, &deviceBinding))
-	if deviceBinding.Schema != "overgo/native-device-reference/v1" || deviceBinding.NativeReference != id || deviceBinding.Producer != provenance.GoCommit {
-		t.Fatal("MiniCPM device reference: native or producer authority differs")
-	}
-	if _, err := artifact.RequireTypedContent(t.Context(), store, deviceBinding.Inputs["source"]); err != nil {
-		t.Fatal(err)
-	}
-	deviceContent := testcheck.Must(artifact.RequireTypedContent(t.Context(), store, deviceBinding.Inputs["capture"]))(t)
-	var device struct {
-		nativeTextCapture
-		Identity    modelrecipe.ProgramIdentity `json:"identity"`
-		Environment runrecord.Environment       `json:"environment"`
-		Source      string                      `json:"source"`
-		Sampling    string                      `json:"sampling"`
-	}
-	testcheck.NoError(t, json.Unmarshal(deviceContent.Data, &device))
-	if device.Identity.Model.String() != miniNativeModel || device.Identity.Recipe.String() != miniNativeRecipe || device.Source != provenance.GoCommit || device.Sampling != "device-greedy" || device.Environment.Backend != "cuda" {
-		t.Fatal("MiniCPM device reference: executed model, recipe or protocol differs")
-	}
-	if _, err := runrecord.NewEnvironment(device.Environment); err != nil {
-		t.Fatal(err)
-	}
-	definition := testcheck.Must(recipe.RequireDefinition(t.Context(), store, device.Identity.Recipe))(t)
-	for role, expected := range map[recipe.DependencyRole]artifact.ID{
-		recipe.DependencyModel:      device.Identity.Model,
-		recipe.DependencyProfile:    device.Identity.Profile,
-		recipe.DependencyDefinition: device.Identity.Definition,
-	} {
-		if actual, found := definition.PrimaryDependency(role); !found || actual != expected {
-			t.Fatalf("MiniCPM device reference: recipe %s binding differs", role)
-		}
-	}
-	testcheck.NoError(t, checkNativeTextCaptures(device.nativeTextCapture, native, 48, 82))
-}
-
-func TestAcceptedMiniCPMNativeReference(t *testing.T) {
-	t.Parallel()
-	if os.Getenv(dataroot.Env) == "" {
-		t.Fatal("integration: set OVERGO_DATA_ROOT for retained MiniCPM native evidence")
-	}
-	readMiniNativeCaptures(t)
-	t.Log("four host-greedy and four device-greedy cases match pinned native CPU: exact 48 input and 82 output tokens per path; source, loaded model/recipe and conversion bound; model executions=0")
-}
 
 func TestMiniCPMNativeContract(t *testing.T) {
 	t.Parallel()

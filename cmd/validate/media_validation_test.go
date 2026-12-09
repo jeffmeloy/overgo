@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,22 +12,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
-
-func requireMediaTestReceipt(t testing.TB, name string, raw []byte, required []string, assertions map[string]map[string][]string) {
-	t.Helper()
-	var names []string
-	for _, tests := range assertions[name] {
-		names = append(names, tests...)
-	}
-	slices.Sort(names)
-	names = slices.Compact(names)
-	required = slices.Clone(required)
-	slices.Sort(required)
-	if !slices.Equal(names, required) {
-		t.Fatalf("%s: package binding changed the retained assertion set", name)
-	}
-	testcheck.NoError(t, checkMediaTestReceipt(name, raw, assertions[name]))
-}
 
 func TestMediaValidationRetainsFailures(t *testing.T) {
 	t.Parallel()

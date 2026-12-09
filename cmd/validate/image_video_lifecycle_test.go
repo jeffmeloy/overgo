@@ -1,19 +1,13 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/jsonfile"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
 )
 
 const imageVideoLifecycleSHA256 = "3c61e885b7c979140ffdcb8956e26836d9223cfd4dc3779ef8d137cc1e718159"
@@ -59,83 +53,6 @@ func readMediaLifecycleBundle(root string) (mediaLifecycleBundle, error) {
 	}
 	err = json.Unmarshal(raw, &bundle)
 	return bundle, err
-}
-
-func TestImageVideoLifecycleAcceptance(t *testing.T) {
-	t.Parallel()
-	root := testcheck.RepoRoot(t)
-	bundle := testcheck.Must(readMediaLifecycleBundle(root))(t)
-	if bundle.Version != artifact.InitialDocumentVersion || bundle.Scope == "" || len(bundle.Checks) == 0 || len(bundle.Failed) == 0 {
-		t.Fatal("incomplete lifecycle evidence")
-	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
-	read := evidenceReader(t, store, "lifecycle evidence")
-	var protocol struct {
-		Source     string   `json:"source_base"`
-		Acceptance []string `json:"acceptance"`
-	}
-	if err := json.Unmarshal(read(bundle.Protocol), &protocol); err != nil || protocol.Source != bundle.Source || len(protocol.Acceptance) == 0 {
-		t.Fatal("lifecycle protocol differs", err)
-	}
-	var surfaceReview struct{ Source, Reason string }
-	if err := json.Unmarshal(read(bundle.SurfaceReview), &surfaceReview); err != nil || surfaceReview.Source != bundle.Source || surfaceReview.Reason == "" {
-		t.Fatal("missing reviewed source-size rationale", err)
-	}
-	var patch map[string]struct{ Before, After string }
-	if err := json.Unmarshal(read(bundle.Patch), &patch); err != nil || len(patch) != len(bundle.Changes) {
-		t.Fatal("incomplete lifecycle source patch", err)
-	}
-	for path, change := range bundle.Changes {
-		entry, found := patch[path]
-		if !found || change.Reason == "" || change.After != fmt.Sprintf("%x", sha256.Sum256([]byte(entry.After))) {
-			t.Fatal("lifecycle patch differs", path)
-		}
-		if (change.Before == "" && entry.Before != "") || (change.Before != "" && change.Before != fmt.Sprintf("%x", sha256.Sum256([]byte(entry.Before)))) {
-			t.Fatal("lifecycle prior patch differs", path)
-		}
-	}
-	covered := map[string]bool{}
-	var assertions map[string]map[string][]string
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, mediaAssertionsPath), &assertions))
-	for _, check := range bundle.Checks {
-		if check.Name == "" || check.Command == "" || check.Scope == "" || len(check.Required) == 0 {
-			t.Fatal("incomplete lifecycle check", check.Name)
-		}
-		raw := read(check.Evidence)
-		requireMediaTestReceipt(t, check.Name, raw, check.Required, assertions)
-		var acquisition struct {
-			Source string            `json:"source_base"`
-			Files  map[string]string `json:"production_source_sha256"`
-		}
-		if err := json.Unmarshal(read(check.Protocol), &acquisition); err != nil || acquisition.Source != bundle.Source {
-			t.Fatal("acquisition source protocol differs", check.Name, err)
-		}
-		for path, hash := range acquisition.Files {
-			if change, found := bundle.Changes[path]; found && change.After == hash {
-				covered[path] = true
-			}
-		}
-	}
-	for path := range bundle.Changes {
-		if !covered[path] {
-			t.Fatal("final source lacks a passing acquisition identity", path)
-		}
-	}
-	for _, failure := range bundle.Failed {
-		report, err := testevidence.GoTestJSONReport(string(read(failure)))
-		if err == nil && testevidence.RequireComplete(report) == nil {
-			t.Fatal("failed attempt was relabeled successful", failure)
-		}
-	}
-	if len(bundle.Harnesses) == 0 {
-		t.Fatal("missing lifecycle test sources")
-	}
-	for digest, id := range bundle.Harnesses {
-		if fmt.Sprintf("%x", sha256.Sum256(read(id))) != digest {
-			t.Fatal("lifecycle test source identity differs", id)
-		}
-	}
 }
 
 func TestImageVideoLifecycleRejectsChangedEvidence(t *testing.T) {

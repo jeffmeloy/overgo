@@ -3,102 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
-
-func TestMediaEvidenceBinding(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
-	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_capacity.json")))(t)
-	testcheck.NoError(t, checkMediaProtocolIdentity(raw, imageVideoCapacitySHA256))
-	var inputs struct {
-		Bundle     mediaCapacityBundle
-		Assertions map[string]map[string][]string
-	}
-	testcheck.NoError(t, json.Unmarshal(raw, &inputs.Bundle))
-	var assertions map[string]map[string][]string
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, mediaAssertionsPath), &assertions))
-	inputs.Assertions = map[string]map[string][]string{}
-	for _, check := range inputs.Bundle.Checks {
-		inputs.Assertions[check.Name] = assertions[check.Name]
-	}
-	identify := func(value any) artifact.ID {
-		t.Helper()
-		id := testcheck.Must(artifact.JSONID(artifact.KindEvidence, value))(t)
-		return id
-	}
-	inputID := identify(inputs)
-	var reader artifact.Reader = store
-	read := func(ctx context.Context, id artifact.ID) ([]byte, error) {
-		content, found, err := artifact.ReadContent(ctx, reader, id)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, fmt.Errorf("media binding: missing %s", id)
-		}
-		return content.Data, nil
-	}
-	audit := func(ctx context.Context) error {
-		refs := []artifact.ID{inputs.Bundle.Native, inputs.Bundle.Host, inputs.Bundle.Acquisition}
-		refs = append(refs, inputs.Bundle.Processing...)
-		refs = append(refs, inputs.Bundle.Failed...)
-		refs = append(refs, slices.Collect(maps.Values(inputs.Bundle.Harnesses))...)
-		refs = append(refs, slices.Collect(maps.Values(inputs.Bundle.Loaders))...)
-		for _, source := range inputs.Bundle.SourceFiles {
-			refs = append(refs, source.Evidence)
-		}
-		if err := artifact.ReadContents(ctx, reader, refs, func(artifact.Content) error { return nil }); err != nil {
-			return err
-		}
-		protocol, err := read(ctx, inputs.Bundle.Protocol)
-		if err != nil {
-			return err
-		}
-		environment, err := read(ctx, inputs.Bundle.Environment)
-		if err != nil {
-			return err
-		}
-		if _, err := checkMediaCapacityBinding(inputs.Bundle, protocol, environment); err != nil {
-			return err
-		}
-		for _, check := range inputs.Bundle.Checks {
-			receipt, err := read(ctx, check.Evidence)
-			if err != nil {
-				return err
-			}
-			if err := checkMediaTestReceipt(check.Name, receipt, inputs.Assertions[check.Name]); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	testcheck.NoError(t, audit(t.Context()))
-	t.Run("missing native fixture", func(t *testing.T) {
-		reader = verificationContentFaultReader{Reader: store, id: inputs.Bundle.Native, absent: true}
-		defer func() { reader = store }()
-		if err := audit(t.Context()); err == nil {
-			t.Fatal("missing native fixture gained audit credit")
-		}
-	})
-	t.Logf("%d retained receipt contracts audited against input %s; historical scope retained", len(inputs.Bundle.Checks), inputID)
-}
 
 type verificationContentFaultReader struct {
 	artifact.Reader

@@ -21,10 +21,6 @@ func TestAcceptedProtocolCoverageProjection(t *testing.T) {
 
 func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 	t.Helper()
-	// Frozen independent assignments and native-output checks remain lower bounds.
-	t.Run("text-vision", TestAcceptedTextVisionEvidence)
-	t.Run("image-video", TestAcceptedImageVideoEvidence)
-	t.Run("specialized", TestAcceptedSpecializedTaskEvidence)
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)

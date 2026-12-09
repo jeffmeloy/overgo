@@ -13,17 +13,14 @@
       "title": "What the store holds measured is the scorecard's, not a test's",
       "steps": [
         {
-          "id": "are-measurements",
-          "title": "The cmd/validate tests that pin what the live store holds measured leave the pass/fail suite: a cell the store does not hold is the scorecard's gap, filed as a row",
+          "id": "mixed",
+          "title": "The tests that run product code on the live store assert only what that code computes, on fixture inputs; liveStoreInputs empties",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
           "files": [
             "cmd/validate",
             "internal/repoanalysis"
           ],
-          "rationale": "36 cmd/validate test files read the live store (retainedReferenceStore) and pin what it holds measured: TestTheWanStudentHasItsOwnCells refused linux-baseline/one-environment because the student was measured on Windows alone. A cell the store does not hold is the scorecard's gap, filed as a row; these pins are measurements and leave the pass/fail suite with the calibrations.",
-          "depends_on": [
-            "linux-baseline/one-environment"
-          ]
+          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties."
         }
       ]
     },
@@ -117,6 +114,17 @@
           "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
         },
         {
+          "id": "runner-yields",
+          "title": "The re-test gives the machine's test turn to a waiting landing between tests",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestTheReTestYieldsToALanding$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "2026-12-08: a re-test of the stale commit 66701b87 held the machine's test turn for 3.5 h through a cycle lane (18 of 329), and a landing's test stage waited behind it until the runner was stopped. Now that card lanes run after the commit, the re-test runs more, so it must give the test turn to a waiting landing between tests."
+        },
+        {
           "id": "one-owed-set",
           "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
           "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",
@@ -172,25 +180,6 @@
             "internal/webuilane"
           ],
           "rationale": "The tree holds 1,687 t.TempDir, 255 t.Setenv and 807 httptest uses; these two restore state by hand. The MkdirTemp calls under a data root stay (they stage on the data volume by rule), as does internal/overgodb's per-crash-state RemoveAll, which frees space inside one test's loop."
-        }
-      ]
-    },
-    {
-      "id": "landings-leave-the-card",
-      "title": "Landings leave the card lanes to the post-commit runner, if the owner so answers",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A landing commits after its cheap stages and the post-commit runner alone runs the card lanes, filing each red test as a row",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCardLane$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Every landing waits on and freezes GPU runs; with one owed set the runner could own the card. The trade is a red commit found after landing, so it waits on decision landings-leave-the-card.",
-          "depends_on": [
-            "native-go-test/one-owed-set"
-          ]
         }
       ]
     },

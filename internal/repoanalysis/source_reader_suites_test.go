@@ -195,10 +195,8 @@ func TestReleaseIsTheOnlyRetentionWriter(t *testing.T) {
 func TestCrossLaneCapabilityReuseDoesNotImportRuntimeCode(t *testing.T) {
 	t.Parallel()
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	forbidden := []string{
-		"overgo/internal/inference", "overgo/internal/server",
-		"overgo/internal/llamaserver", "overgo/internal/composition",
-	}
+	// internal/server is not named: it imports capabilityruntime, so the compiler refuses the import back as a cycle.
+	forbidden := []string{"overgo/internal/inference", "overgo/internal/llamaserver", "overgo/internal/composition"}
 	for _, file := range []string{"peer.go", "peer_invoke.go"} {
 		parsed := testcheck.Must(parser.ParseFile(token.NewFileSet(), filepath.Join(root, "internal", "capabilityruntime", file), nil, parser.ImportsOnly))(t)
 		for _, imported := range parsed.Imports {

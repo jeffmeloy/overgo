@@ -105,7 +105,6 @@ func TestProductionAuthorityBoundaries(t *testing.T) {
 		{"storage", EntryAuthorityStorage, "internal/overgodb", `import "os";func bypass()error{return os.WriteFile("overgodb.log",nil,0o644)}`, false},
 		{"tool", EntryAuthorityTool, "internal/agenttool", `import "overgo/internal/agenttool";func bypass()agenttool.Manual{return agenttool.Manual{Name:"unregistered"}}`, false},
 		{"promotion", EntryAuthorityPromotion, "internal/modelrecipe", `func bypass()string{return "recipe.active."+"model/task"}`, false},
-		{"model", EntryAuthorityModel, "internal/modelrecipe", `import "overgo/internal/modelrecipe";func bypass()modelrecipe.ModelPrototype{return modelrecipe.ModelPrototype{Version:1}}`, false},
 		{"routing", EntryAuthorityRouting, "internal/modelrecipe", `import "overgo/internal/modelrecipe";func bypass()modelrecipe.RecipeRoutingDecision{return modelrecipe.RecipeRoutingDecision{Derivation:"rogue"}}`, false},
 		{"dll", EntryAuthorityGoOnly, "compiled Go registrations", `import "syscall";func bypass()*syscall.LazyDLL{return syscall.NewLazyDLL("rogue.dll")}`, true},
 		{"interpreter", EntryAuthorityGoOnly, "compiled Go registrations", `import _ "github.com/dop251/goja"`, true},

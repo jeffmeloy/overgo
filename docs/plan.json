@@ -105,16 +105,6 @@
           "depends_on": [
             "retest-speed/lazy-package-state"
           ]
-        },
-        {
-          "id": "policy-rules-to-layout",
-          "title": "Every internal/repoanalysis rule that a package layout (internal/ directories), a build constraint or a type can hold is replaced by it and deleted, found by reading each rule; a rule that stays says why the compiler cannot hold it",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestTheCompilerHoldsWhatTheRulesHeld$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "internal/repoanalysis is 1,486 production and 12,713 test lines of AST policy every landing runs; its rules refused about 50 attempts this week (production repeats 36, call values 11, declaration reach 9). A boundary the compiler holds (internal/ packages, an unbuilt file) cannot be broken and needs no test: the owner's direction of 2026-12-07."
         }
       ]
     },

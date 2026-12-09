@@ -21,8 +21,8 @@ const (
 	CandidateVerificationMediaType = "application/vnd.overgo.agent-tool-candidate-verification+json"
 	// CandidateVerificationSchema identifies the exact stored candidate-verification schema.
 	CandidateVerificationSchema = "overgo/agent-tool-candidate-verification/v2"
-	// ActiveCatalogAlias names the store alias of the active tool catalog.
-	ActiveCatalogAlias = "tool.catalog.active"
+	// activeCatalogAlias names the store alias of the active tool catalog.
+	activeCatalogAlias = "tool.catalog.active"
 )
 
 // CandidateCatalog binds an inactive snapshot to its exact discovery source.
@@ -246,7 +246,7 @@ func ActivateCandidateCatalog(
 	if err != nil {
 		return CatalogActivation{}, err
 	}
-	active, found, err := repository.ResolveAlias(ctx, ActiveCatalogAlias)
+	active, found, err := repository.ResolveAlias(ctx, activeCatalogAlias)
 	if err != nil {
 		return CatalogActivation{}, err
 	}
@@ -262,7 +262,7 @@ func ActivateCandidateCatalog(
 		return CatalogActivation{}, err
 	}
 	if !found || active != snapshot.ID {
-		binding := artifact.AliasMove(ActiveCatalogAlias, snapshot.ID, active)
+		binding := artifact.AliasMove(activeCatalogAlias, snapshot.ID, active)
 		batch.Aliases = append(batch.Aliases, binding)
 	}
 	batch.Key = "agent-tool/activate/" + candidate.ID.String() + "/" + verification.ID.String()

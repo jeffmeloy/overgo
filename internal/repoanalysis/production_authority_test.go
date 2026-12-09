@@ -56,8 +56,9 @@ type productionAuthoritySource struct {
 }
 
 // AuditProductionAuthorityBoundaries refuses new or displaced production
-// entry paths around storage, process, tool, trigger, and promotion
-// authorities. It parses the already-discovered candidate snapshot
+// entry paths around storage, process, trigger, and promotion authorities;
+// the active tool catalog's alias is agenttool's own, unexported, so no
+// other package can bind it. It parses the already-discovered candidate snapshot
 // once and launches no subprocess.
 func AuditProductionAuthorityBoundaries(snapshot gosyntax.Snapshot) (ProductionAuthorityReport, error) {
 	report := ProductionAuthorityReport{SourceIdentity: snapshot.Identity()}
@@ -66,7 +67,6 @@ func AuditProductionAuthorityBoundaries(snapshot gosyntax.Snapshot) (ProductionA
 		return ProductionAuthorityReport{}, err
 	}
 	auditStorageAndProcessAuthorities(sources, &report)
-	auditToolAuthorities(sources, &report)
 	auditTriggerAndPromotionAuthorities(sources, &report)
 	auditRSIAuthorities(sources, &report)
 	slices.SortFunc(report.Findings, func(left, right ProductionAuthorityFinding) int {

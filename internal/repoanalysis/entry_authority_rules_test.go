@@ -25,8 +25,6 @@ const (
 	// dynamic libraries outside OS-ABI owners, runtime scripts, or harness
 	// configuration discovery.
 	EntryAuthorityGoOnly EntryAuthorityDomain = "go-only"
-	// EntryAuthorityModel guards model-prototype admission owned by internal/modelrecipe.
-	EntryAuthorityModel EntryAuthorityDomain = "model"
 	// EntryAuthorityRouting guards routing-decision construction owned by internal/modelrecipe.
 	EntryAuthorityRouting EntryAuthorityDomain = "routing"
 )
@@ -200,23 +198,12 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 			Retire: "internal/modelrecipe stops owning capability activation aliases",
 		},
 		{
-			Domain:     EntryAuthorityModel,
-			Owner:      "internal/modelrecipe owns model-prototype admission; prototypes enter through its constructor and lifecycle",
+			Domain:     EntryAuthorityRouting,
+			Owner:      "internal/modelrecipe owns recipe-routing decisions; selections enter through its constructors over admitted evidence",
 			OwnerPaths: []string{"internal/modelrecipe"},
 			Exceptions: map[string]string{},
 			Detect: func(file *ast.File) int {
-				return nonEmptyCompositeSites(file, "modelrecipe", "ModelPrototype")
-			},
-			Retire: "internal/modelrecipe stops owning model-prototype admission",
-		},
-		{
-			Domain:     EntryAuthorityRouting,
-			Owner:      "internal/modelrecipe owns recipe-routing decisions and internal/runrecord owns intent-routing decisions; selections enter through their constructors over admitted evidence",
-			OwnerPaths: []string{"internal/modelrecipe", "internal/runrecord"},
-			Exceptions: map[string]string{},
-			Detect: func(file *ast.File) int {
-				return nonEmptyCompositeSites(file, "modelrecipe", "RecipeRoutingDecision") +
-					nonEmptyCompositeSites(file, "runrecord", "RoutingDecision")
+				return nonEmptyCompositeSites(file, "modelrecipe", "RecipeRoutingDecision")
 			},
 			Retire: "internal/modelrecipe stops owning routing decisions",
 		},

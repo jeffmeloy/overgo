@@ -175,7 +175,7 @@ func ResolveRegisteredManual(ctx context.Context, reader artifact.Reader, name s
 	if manual.Name != name {
 		return Manual{}, fmt.Errorf("agent tool: registered alias %q binds a different tool", alias)
 	}
-	active, activeFound, err := reader.ResolveAlias(ctx, ActiveCatalogAlias)
+	active, activeFound, err := reader.ResolveAlias(ctx, activeCatalogAlias)
 	if err != nil {
 		return Manual{}, err
 	}

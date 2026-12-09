@@ -81,29 +81,27 @@ func groundProjection(ctx context.Context, root string, store *overgodb.Store, c
 		}
 		names[index] = dataset.String()
 	}
-	var memo *discovery.Memo
-	for index, cell := range cells {
-		if cell.Validation != projectionProof || !cell.Recipe.Valid() {
-			continue
+	return discovery.Remembered(ctx, store, func(memo *discovery.Memo) error {
+		for index, cell := range cells {
+			if cell.Validation != projectionProof || !cell.Recipe.Valid() {
+				continue
+			}
+			passed, err := passedVerifications(ctx, store, cell.Recipe)
+			if err != nil {
+				return err
+			}
+			if at := slices.IndexFunc(names, func(name string) bool { return passed[name] }); at >= 0 {
+				cells[index].Grounding = grounds[at]
+			}
+			if cells[index].Grounding == "" || cells[index].Grounding == protocolOracle {
+				continue
+			}
+			if projector, found, err := discovery.ActiveProjector(ctx, store, cell.Model, memo); err == nil && found {
+				cells[index].Projector = projector
+			}
 		}
-		passed, err := passedVerifications(ctx, store, cell.Recipe)
-		if err != nil {
-			return err
-		}
-		if at := slices.IndexFunc(names, func(name string) bool { return passed[name] }); at >= 0 {
-			cells[index].Grounding = grounds[at]
-		}
-		if cells[index].Grounding == "" || cells[index].Grounding == protocolOracle {
-			continue
-		}
-		if memo == nil {
-			memo = discovery.LoadMemo(ctx, store)
-		}
-		if projector, found, err := discovery.ActiveProjector(ctx, store, cell.Model, memo); err == nil && found {
-			cells[index].Projector = projector
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // passedVerifications names what each succeeded verification of a recipe

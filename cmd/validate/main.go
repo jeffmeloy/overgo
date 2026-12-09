@@ -419,8 +419,9 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 // function maps to the appropriate validation for its kind. No per-model
 // knowledge participates.
 func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidation, error) {
-	memo := discovery.LoadMemo(ctx, store)
-	entries, truncated, err := discovery.RegisteredCatalog(ctx, store, catalogLimit, memo)
+	entries, truncated, err := discovery.RememberedCatalog(ctx, store, func(memo *discovery.Memo) ([]discovery.CatalogEntry, bool, error) {
+		return discovery.RegisteredCatalog(ctx, store, catalogLimit, memo)
+	})
 	if err != nil {
 		return nil, err
 	}

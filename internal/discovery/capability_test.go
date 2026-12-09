@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,18 +62,18 @@ func activatedForecaster(t *testing.T, store *overgodb.Store) (artifact.Manifest
 	return manifest, definition, location
 }
 
-// TestRememberedCapabilityCatalogPersistsWhatItHashed lists the catalog twice over the store's own
+// TestARememberedPassKeepsWhatItHashed lists the catalog twice over the store's own
 // memo: the first pass hashes the registered weights and publishes their identities, so the memo a
 // later pass loads (in this process or another) answers the same file from its stat alone; a pass
 // that hashed nothing publishes nothing, so the alias does not move.
-func TestRememberedCapabilityCatalogPersistsWhatItHashed(t *testing.T) {
+func TestARememberedPassKeepsWhatItHashed(t *testing.T) {
 	ctx := t.Context()
 	_, store := overgodbtest.DataRoot(t)
 	manifest, _, location := activatedForecaster(t, store)
 	if _, bound, err := artifact.ResolveAlias(ctx, store, IdentityEvidenceAlias); err != nil || bound {
 		t.Fatalf("a store nothing has listed holds identity evidence (%t, %v)", bound, err)
 	}
-	entries, _, err := RememberedCapabilityCatalog(ctx, store, 100)
+	entries, _, err := rememberedCatalog(ctx, store)
 	if err != nil || len(entries) != 1 || entries[0].Model != manifest.ID || !entries[0].Present {
 		t.Fatalf("first listing = (%+v, %v), want the forecast model present", entries, err)
 	}
@@ -84,7 +85,7 @@ func TestRememberedCapabilityCatalogPersistsWhatItHashed(t *testing.T) {
 	if _, hit := LoadMemo(ctx, store).lookup(location+"\x00"+artifact.KindTensorSet.String(), info); !hit {
 		t.Error("the memo a later pass loads does not answer the weights from their stat")
 	}
-	if _, _, err := RememberedCapabilityCatalog(ctx, store, 100); err != nil {
+	if _, _, err := rememberedCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	if second, _, err := artifact.ResolveAlias(ctx, store, IdentityEvidenceAlias); err != nil || second != first {
@@ -92,11 +93,11 @@ func TestRememberedCapabilityCatalogPersistsWhatItHashed(t *testing.T) {
 	}
 }
 
-// TestRememberedCapabilityCatalogAnswersAStoreItCannotWrite holds a listing over a store opened
+// TestARememberedPassAnswersAStoreItCannotWrite holds a listing over a store opened
 // for reading to answering: a model registered since the memo was last kept is hashed, the catalog
 // names it present, and the pass does not fail because it cannot keep the digest. The scorecard
 // reads the store this way, and it read "store is read-only" after every registration.
-func TestRememberedCapabilityCatalogAnswersAStoreItCannotWrite(t *testing.T) {
+func TestARememberedPassAnswersAStoreItCannotWrite(t *testing.T) {
 	ctx := t.Context()
 	roots := dataroot.ForBase(t.TempDir())
 	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
@@ -104,7 +105,7 @@ func TestRememberedCapabilityCatalogAnswersAStoreItCannotWrite(t *testing.T) {
 	manifest, _, _ := activatedForecaster(t, store)
 	testcheck.NoError(t, store.Close())
 	reader := overgodbtest.OpenReadOnly(t, roots.Store)
-	entries, _, err := RememberedCapabilityCatalog(ctx, reader, 100)
+	entries, _, err := rememberedCatalog(ctx, reader)
 	if err != nil || len(entries) != 1 || entries[0].Model != manifest.ID || !entries[0].Present {
 		t.Fatalf("a read-only listing = (%+v, %v), want the forecast model present", entries, err)
 	}
@@ -315,4 +316,9 @@ func publishCatalogCapability(
 		t.Fatal(err)
 	}
 	return manifest.ID, location
+}
+
+// rememberedCatalog is the capability catalog listed over the store's own memo (RememberedCatalog).
+func rememberedCatalog(ctx context.Context, store *overgodb.Store) ([]CatalogEntry, bool, error) {
+	return RememberedCatalog(ctx, store, func(memo *Memo) ([]CatalogEntry, bool, error) { return CapabilityCatalog(ctx, store, 100, memo) })
 }

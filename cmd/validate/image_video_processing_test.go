@@ -41,18 +41,35 @@ func checkMediaMemoOptimisation(path string, source []byte) error {
 		}
 		return owner.Name + "." + named.Sel.Name
 	}
+	// A catalog read takes the memo the store's remembered pass hands it (discovery.RememberedCatalog), which keeps
+	// what the read hashed: a memo loaded inline was never kept (catalog-memo).
 	catalogs, memoed := 0, 0
-	ast.Inspect(syntax, func(node ast.Node) bool {
-		call, isCall := node.(*ast.CallExpr)
-		if !isCall || selector(call) != "discovery.CapabilityCatalogForTasks" {
+	var visit func(remembered bool) func(ast.Node) bool
+	visit = func(remembered bool) func(ast.Node) bool {
+		return func(node ast.Node) bool {
+			call, isCall := node.(*ast.CallExpr)
+			switch {
+			case !isCall:
+				return true
+			case selector(call) == "discovery.RememberedCatalog" && !remembered:
+				for _, argument := range call.Args {
+					ast.Inspect(argument, visit(true))
+				}
+				return false
+			case selector(call) != "discovery.CapabilityCatalogForTasks":
+				return true
+			}
+			catalogs++
+			if len(call.Args) > mediaCatalogMemoArgument {
+				memo, isIdent := call.Args[mediaCatalogMemoArgument].(*ast.Ident)
+				if remembered && isIdent && memo.Name != "nil" {
+					memoed++
+				}
+			}
 			return true
 		}
-		catalogs++
-		if len(call.Args) > mediaCatalogMemoArgument && selector(call.Args[mediaCatalogMemoArgument]) == "discovery.LoadMemo" {
-			memoed++
-		}
-		return true
-	})
+	}
+	ast.Inspect(syntax, visit(false))
 	if catalogs == 0 {
 		return fmt.Errorf("%s: no capability catalog is read; the accepted optimisation has no site", path)
 	}
@@ -77,7 +94,7 @@ func TestMediaReportOwnersKeepTheMemo(t *testing.T) {
 	for _, owner := range []string{"cmd/validate/media.go", "cmd/validate/samples.go"} {
 		current := testcheck.Must(os.ReadFile(filepath.Join(root, owner)))(t)
 		testcheck.NoError(t, checkMediaMemoOptimisation(owner, current))
-		withoutMemo := bytes.ReplaceAll(current, []byte("discovery.LoadMemo(ctx, store)"), []byte("nil"))
+		withoutMemo := bytes.ReplaceAll(current, []byte("catalogLimit, memo,"), []byte("catalogLimit, nil,"))
 		if bytes.Equal(withoutMemo, current) {
 			t.Fatalf("%s: memo-removal mutation did not change the source", owner)
 		}

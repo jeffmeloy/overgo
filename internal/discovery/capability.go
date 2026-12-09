@@ -58,22 +58,31 @@ func CapabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 	return capabilityCatalog(ctx, store, limit, memo, false)
 }
 
-// RememberedCapabilityCatalog is CapabilityCatalog over the store's own digest
-// memo: what the pass hashes is published, so the next one, in this process or
-// another, answers each registered file from its stat instead of reading its
-// bytes again. A pass that hashed nothing publishes nothing. A store opened for
-// reading cannot keep what the pass hashed: the catalog it read is whole all
-// the same, so it is returned, and the next pass that can write keeps it.
-func RememberedCapabilityCatalog(ctx context.Context, store *overgodb.Store, limit int) ([]CatalogEntry, bool, error) {
+// Remembered runs pass over the store's own digest memo and keeps what it hashed (PublishMemo), so the next pass, in
+// this process or another, answers each registered file from its stat instead of reading its bytes again; a pass that
+// hashed nothing publishes nothing. A store opened for reading cannot keep what the pass hashed: the pass is whole all
+// the same, and the next pass that can write keeps it. A memo loaded and not kept had each validate read the registered
+// Safetensors weights again, a dry selection 89.6 GB in two minutes and a measurement's preflight 610 GB
+// (catalog-memo, 2026-12-09).
+func Remembered(ctx context.Context, store *overgodb.Store, pass func(memo *Memo) error) error {
 	memo := LoadMemo(ctx, store)
-	entries, truncated, err := CapabilityCatalog(ctx, store, limit, memo)
-	if err != nil {
-		return nil, false, err
+	if err := pass(memo); err != nil {
+		return err
 	}
 	if err := PublishMemo(ctx, store, memo); err != nil && !errors.Is(err, overgodb.ErrReadOnly) {
-		return nil, false, err
+		return err
 	}
-	return entries, truncated, nil
+	return nil
+}
+
+// RememberedCatalog is the catalog list gives over the store's own digest memo, which keeps what the listing hashed
+// (Remembered).
+func RememberedCatalog(ctx context.Context, store *overgodb.Store, list func(memo *Memo) ([]CatalogEntry, bool, error)) (entries []CatalogEntry, truncated bool, err error) {
+	err = Remembered(ctx, store, func(memo *Memo) (err error) {
+		entries, truncated, err = list(memo)
+		return err
+	})
+	return entries, truncated, err
 }
 
 // ModelCatalog is the catalog a person reads and picks from: every model whose bytes are here, activated or not, and every

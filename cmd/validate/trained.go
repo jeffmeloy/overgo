@@ -62,7 +62,9 @@ func unmeasuredTrained(ctx context.Context, repository string) (models []trained
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	entries, truncated, err := discovery.RegisteredCatalog(ctx, store, catalogLimit, discovery.LoadMemo(ctx, store))
+	entries, truncated, err := discovery.RememberedCatalog(ctx, store, func(memo *discovery.Memo) ([]discovery.CatalogEntry, bool, error) {
+		return discovery.RegisteredCatalog(ctx, store, catalogLimit, memo)
+	})
 	if err != nil {
 		return nil, err
 	}

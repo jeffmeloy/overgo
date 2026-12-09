@@ -644,8 +644,17 @@ func fillCycle(checkout, store string, run *runRecorder, start validateStart) er
 // phase it ran, how long it took and whether it passed. The cells, which are timed, run in turn; the other phases in
 // none (cardTurn).
 func measureCyclePhases(statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(ctx context.Context, environment []string, arguments ...string) error, turn func(work func() error) error) error {
-	errorFile := filepath.Join(os.TempDir(), fmt.Sprintf("overgo-loop-measure-%d.error", os.Getpid()))
+	// Each measurement writes its phases' causes to a file of its own: named by the process alone, measurements in one
+	// process, as the loop's tests run them side by side, removed each other's causes before they were read.
+	made, err := os.CreateTemp("", "overgo-loop-measure-*.error")
+	if err != nil {
+		return err
+	}
+	errorFile := made.Name()
 	defer os.Remove(errorFile)
+	if err := made.Close(); err != nil {
+		return err
+	}
 	state, err := readCycleState(statePath, key)
 	if err != nil {
 		return err

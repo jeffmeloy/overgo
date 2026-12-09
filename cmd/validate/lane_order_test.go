@@ -30,7 +30,7 @@ func TestTheReTestRunsAPackagesFastestTestFirst(t *testing.T) {
 		testKey("./internal/older", "TestOld"):            {Ended: now.Add(-4 * time.Hour), Wall: time.Second},
 	}
 	var order []string
-	for _, step := range orderStepsNearestFirst("", steps, results) {
+	for _, step := range orderStepsNearestFirst("", nil, steps, results) {
 		order = append(order, step.test)
 	}
 	// The latentvideo package leads by its failed test, then its never-run test, then its fastest; the older package's
@@ -67,10 +67,48 @@ func TestTheReTestRunsTheNearestTestsFirst(t *testing.T) {
 		testKey("./internal/broke", "TestBroke"): {Commit: base, Ended: now.Add(-time.Minute), Failed: true},
 	}
 	var order []string
-	for _, step := range orderStepsNearestFirst(root, steps, results) {
+	for _, step := range orderStepsNearestFirst(root, nil, steps, results) {
 		order = append(order, step.test)
 	}
 	if want := []string{"TestBroke", "TestFresh", "TestNear", "TestFar"}; !slices.Equal(order, want) {
 		t.Fatalf("the re-test orders %v; want the failed, the never run, the changed package and then the older one: %v", order, want)
+	}
+}
+
+// TestTheReTestRunsAPackageByItsOldestAndNearestTest holds a package's place in the re-test's order to all its due
+// tests (SQA-716): a package whose fast test ran after the edit, while a slower due test ran before it, is as old as
+// the slower test and as near as the edit made it, where its first test after the fastest-first order had hidden both;
+// and a package that imports an edited package runs after the edited ones and before older packages the change did
+// not reach.
+func TestTheReTestRunsAPackageByItsOldestAndNearestTest(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	for _, name := range []string{"edited", "far"} {
+		testcheck.WriteTextFile(t, root, "internal/"+name+"/"+name+".go", "package "+name+"\n")
+	}
+	testcheck.WriteTextFile(t, root, "internal/caller/caller.go", "package caller\n\nimport _ \"overgo/internal/edited\"\n")
+	base := commitFixture(t, root, "the packages")
+	testcheck.WriteTextFile(t, root, "internal/edited/edited.go", "package edited\n\n// Changed is the commit's change.\nconst Changed = 1\n")
+	later := commitFixture(t, root, "the change")
+	now := time.Now()
+	steps := []laneStep{
+		{path: "./internal/far", pkg: 0, test: "TestFar"},
+		{path: "./internal/caller", pkg: 1, test: "TestCaller"},
+		{path: "./internal/edited", pkg: 2, test: "TestFastSinceTheEdit"},
+		{path: "./internal/edited", pkg: 2, test: "TestSlowBeforeIt"},
+	}
+	results := map[string]plan.TestResult{
+		testKey("./internal/far", "TestFar"):                 {Commit: base, Ended: now.Add(-4 * time.Hour)},
+		testKey("./internal/caller", "TestCaller"):           {Commit: base, Ended: now.Add(-2 * time.Hour)},
+		testKey("./internal/edited", "TestFastSinceTheEdit"): {Commit: later, Ended: now.Add(-time.Minute), Wall: time.Second},
+		testKey("./internal/edited", "TestSlowBeforeIt"):     {Commit: base, Ended: now.Add(-3 * time.Hour), Wall: time.Hour},
+	}
+	var order []string
+	for _, step := range orderStepsNearestFirst(root, testcheck.Must(moduleImports(t.Context(), root))(t), steps, results) {
+		order = append(order, step.test)
+	}
+	if want := []string{"TestFastSinceTheEdit", "TestSlowBeforeIt", "TestCaller", "TestFar"}; !slices.Equal(order, want) {
+		t.Fatalf("the re-test orders %v; want the edited package by its older test, then its importer, then the far one: %v", order, want)
 	}
 }

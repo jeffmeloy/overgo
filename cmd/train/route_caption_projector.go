@@ -80,9 +80,9 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	held := flags.Int("held", 0, "source videos, the first in the capture's seeded order, whose samples no step trains on and whose loss scores the run before and after in place of its first batch")
 	seed := flags.Uint64("seed", 0, "the seed that orders the samples the run trains on, for an independent run of the same bridge; 0 keeps the capture's order")
 	host := flags.Bool("host", false, "run the frozen text model on the host instead of the card")
-	proof := flags.Bool("proof", false, "re-verify the recipe without keeping the published checkpoint file")
+	proof := proofFlag(flags)
 	out := flags.String("out", "", "directory the trained bridge's checkpoint publishes to")
-	if err := flags.Parse(args); err != nil {
+	if err := parseProving(flags, args, proof); err != nil {
 		return err
 	}
 	roots, err := dataroot.Resolve()

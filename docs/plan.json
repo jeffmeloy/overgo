@@ -69,6 +69,17 @@
             "cmd/validate"
           ],
           "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
+        },
+        {
+          "id": "one-binary",
+          "title": "The gate's lanes and the re-test build each package's covered test binary once and run it once per test, each with its own profile",
+          "verify": "go test ./internal/landing -count=1 -run '^TestOneBuildServesEveryLaneTest$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "SQA-717: the web UI lane and the re-test still start one go test, a build and a link, per test; one covered test binary per package, run once per test with its own profile, keeps each test's reach and builds once."
         }
       ]
     },

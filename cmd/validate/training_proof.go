@@ -203,18 +203,18 @@ func cellFolder(cell ModelValidation) string {
 	return cmp.Or(cell.Directory, filepath.Dir(cell.Location))
 }
 
-// withoutFlags is args without the flags named, given as -name value, -name=value or, for a bool, -name alone.
-func withoutFlags(args []string, names ...string) []string {
+// withoutFlags is args without the flags named: those that take a value (valued), given as -name value or
+// -name=value, and the bools (bare), given as -name or -name=value. A bool takes no argument after it: read as one that
+// takes a value, -proof had swallowed the argument after it (SQA-715).
+func withoutFlags(args, valued, bare []string) []string {
 	var kept []string
 	for index := 0; index < len(args); index++ {
 		flagged, isFlag := strings.CutPrefix(args[index], "-")
 		name, _, joined := strings.Cut(strings.TrimPrefix(flagged, "-"), "=")
-		if !isFlag || !slices.Contains(names, name) {
+		switch {
+		case !isFlag || !slices.Contains(valued, name) && !slices.Contains(bare, name):
 			kept = append(kept, args[index])
-			continue
-		}
-		// A flag given no value joined takes the next argument as its value, unless that is a flag itself.
-		if !joined && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+		case slices.Contains(valued, name) && !joined && index+1 < len(args):
 			index++
 		}
 	}
@@ -250,7 +250,7 @@ func trainingRun(cell ModelValidation, store string) (args []string, err error) 
 	// own arguments, bounded to the proof's steps, publishing to the acquisition's folder.
 	recorded, found, err := trainingworkflow.ReadRecordedCommand(cellFolder(cell))
 	if err != nil || found {
-		args = append([]string{"run", "./cmd/train", "-route", recorded.Route}, withoutFlags(recorded.Args, "out", "steps", "proof")...)
+		args = append([]string{"run", "./cmd/train", "-route", recorded.Route}, withoutFlags(recorded.Args, []string{"out", "steps"}, []string{"proof"})...)
 		return append(args, "-proof", "-steps", routeSteps, "-out", "checkpoint"), err
 	}
 	at := slices.IndexFunc(trainingRoutes, func(route trainingRoute) bool { return route.grounding == cell.Grounding })

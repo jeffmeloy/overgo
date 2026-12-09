@@ -97,10 +97,13 @@ func runRoute(ctx context.Context, args []string) error {
 
 // recordRoute writes, beside the checkpoint a route's run published to its -out folder, the route and the arguments
 // that trained it, from which validate proves the checkpoint (trainingworkflow.RecordedCommand). A proof keeps no
-// checkpoint, and a route with no -out publishes none, so neither records.
+// checkpoint, and a route with no -out publishes none, so neither records; nor does a route that cannot run as a
+// proof, bounded to the proof's steps (-proof, -steps), whose recorded command validate's proof would fail to parse:
+// 13 of the 20 routes recorded one so (SQA-715). Their checkpoints are proved as before, by the route table or the
+// operator.
 func recordRoute(flags *flag.FlagSet, args []string) error {
-	out, proof := flags.Lookup("out"), flags.Lookup("proof")
-	if out == nil || out.Value.String() == "" || proof != nil && proof.Value.String() == "true" {
+	out, proof, steps := flags.Lookup("out"), flags.Lookup("proof"), flags.Lookup("steps")
+	if out == nil || out.Value.String() == "" || proof == nil || steps == nil || proof.Value.String() == "true" {
 		return nil
 	}
 	return trainingworkflow.RecordCommand(out.Value.String(), trainingworkflow.RecordedCommand{Route: args[0], Args: slices.Clone(args[1:])})

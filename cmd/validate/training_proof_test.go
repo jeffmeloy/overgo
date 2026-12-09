@@ -35,14 +35,15 @@ func TestAStrandedProofNamesItsRecovery(t *testing.T) {
 
 // TestATrainingProofRunsFromItsRecordedCommand holds a training proof to the command its checkpoint's run recorded,
 // whatever its model or modality: the route and its arguments, without the run's own output folder and step count,
-// bounded to the proof's steps and published to the acquisition's folder. Proofs had routed by the objective's kind,
+// bounded to the proof's steps and published to the acquisition's folder; a bool among them, -proof, takes no argument
+// after it (SQA-715). Proofs had routed by the objective's kind,
 // and the caption projector's checkpoints of vision-bridge-9b, trained by a route whose inputs are chosen by hand,
 // refused the Linux baseline's preflight (2026-12-09).
 func TestATrainingProofRunsFromItsRecordedCommand(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
 	testcheck.NoError(t, trainingworkflow.RecordCommand(folder, trainingworkflow.RecordedCommand{Route: "caption-projector",
-		Args: []string{"-capture", "/data/capture.json", "-steps", "450", "-out=" + folder, "-batch", "8", "-host"}}))
+		Args: []string{"-proof", "-capture", "/data/capture.json", "-steps", "450", "-out=" + folder, "-batch", "8", "-host"}}))
 	cell := ModelValidation{
 		Model: testutil.ArtifactID(t, artifact.KindModel, "bridge"), Validation: trainingProof, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "bridge"),
 		Location: filepath.Join(folder, "model.safetensors"),

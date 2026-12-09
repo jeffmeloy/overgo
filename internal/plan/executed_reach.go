@@ -106,11 +106,7 @@ func ExecutedFunctions(root, module, profile string) ([]string, error) {
 		}
 		known, read := spans[relative]
 		if !read {
-			source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))
-			if err != nil {
-				return nil, err
-			}
-			if known, err = functionSpans(relative, source); err != nil {
+			if known, err = fileSpans(root, relative); err != nil {
 				return nil, err
 			}
 			spans[relative] = known
@@ -125,6 +121,33 @@ func ExecutedFunctions(root, module, profile string) ([]string, error) {
 	slices.Sort(executed)
 	return slices.Compact(executed), nil
 }
+
+// fileSpans are the functions of the file relative to root, parsed once while the file is unchanged, by its path, size
+// and time: each lane test's reach had parsed every file its profile covers again, 28,133 parses in one web UI lane and
+// 105,394 in a cycle's lanes (SQA-717).
+func fileSpans(root, relative string) ([]functionSpan, error) {
+	path := filepath.Join(root, filepath.FromSlash(relative))
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("%s %d %d", path, info.Size(), info.ModTime().UnixNano())
+	if kept, found := parsedFiles.Load(key); found {
+		return kept.([]functionSpan), nil
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	spans, err := functionSpans(relative, source)
+	if err == nil {
+		parsedFiles.Store(key, spans)
+	}
+	return spans, err
+}
+
+// parsedFiles holds each parsed file's function spans by its path, size and time (fileSpans).
+var parsedFiles sync.Map
 
 // functionSpan is a function of a file by its key and the lines it spans.
 type functionSpan struct {

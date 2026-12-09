@@ -282,6 +282,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
 	var yielded, failedFast string
+	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
+	// that cannot be listed orders by edits alone, and says so.
+	imports, importsErr := moduleImports(ctx, root)
+	if importsErr != nil {
+		fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
+	}
 	for _, suite := range suites {
 		if yielded != "" {
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Name, yielded)
@@ -303,7 +309,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		steps, left, failing := testSteps(root, suite, standing)
 		steps, orderErr := orderKept(steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
-			return orderStepsNearestFirst(root, steps, results)
+			return orderStepsNearestFirst(root, imports, steps, results)
 		})
 		if orderErr != nil {
 			return orderErr

@@ -23,7 +23,7 @@ func TestIFEvalTokenizerAcceptance(t *testing.T) {
 		return id
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	var selection struct {
 		Oracle   artifact.ID
 		Native   artifact.ID `json:"native_scores"`

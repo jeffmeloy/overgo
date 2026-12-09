@@ -20,7 +20,7 @@ import (
 func TestMiniCPMRetainedChoiceAcceptance(t *testing.T) {
 	t.Parallel()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
 	model := parse("model:sha256:3007c05b8ece556726a37980069cf6c0f1f966a48572b1c130c5643810c23a32")
 	// The conversion's activation is retired since MiniCPM5-1B is served from its own files

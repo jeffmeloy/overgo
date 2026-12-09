@@ -39,7 +39,7 @@ func TestAcceptedRxBrainVQA(t *testing.T) {
 	}
 	claim := spec.Claims[0]
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	read := func(id artifact.ID, value any) artifact.Content {
 		t.Helper()
 		content := testcheck.Must(artifact.RequireTypedContent(t.Context(), store, id))(t)

@@ -11,6 +11,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -57,7 +58,7 @@ func TestGemmaNativeIFEvalAcceptance(t *testing.T) {
 func checkFullNativeIFEvalScores(t *testing.T, requestText, prefix, nativeText, expectedModel string) {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
+	store := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
 	defer store.Close()
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
 	// The immutable request fixes the producer, model, recipe and cumulative budget.

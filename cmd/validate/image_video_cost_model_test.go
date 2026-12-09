@@ -153,7 +153,7 @@ func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_inventory.json"), &inventory))
 	testcheck.NoError(t, checkMediaCostCoverage(cost, inventory))
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	for _, p := range cost.Pipelines {
 		definition, err := recipe.RequireDefinition(t.Context(), store, p.Recipe)
 		if err != nil {

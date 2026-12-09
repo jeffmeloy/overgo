@@ -54,7 +54,7 @@ func TestQwenSmallRetainedTextAcceptance(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
 	var retained struct {
 		Inputs       map[string]artifact.ID

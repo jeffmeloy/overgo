@@ -65,7 +65,7 @@ func TestImageVideoCompositionAcceptance(t *testing.T) {
 		t.Fatal("incomplete composition bundle")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	read := func(id artifact.ID) []byte {
 		t.Helper()
 		content, found, err := artifact.ReadContent(t.Context(), store, id)

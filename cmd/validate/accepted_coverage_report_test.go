@@ -11,6 +11,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -23,7 +24,7 @@ func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
+	store := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
 	defer store.Close()
 	entries, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))
 	if err != nil || truncated {
@@ -62,7 +63,7 @@ func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 			}
 		})
 	}
-	output := testcheck.Must(generateMediaReport(root, retainedReferenceStore(roots.Store)))(t)
+	output := testcheck.Must(generateMediaReport(root, overgodbtest.LiveStore(roots.Store)))(t)
 	var report mediaProjection
 	testcheck.NoError(t, json.Unmarshal(output.JSON, &report))
 	if report.Coverage == nil {

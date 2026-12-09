@@ -13,7 +13,7 @@ import (
 func TestQwenFourRetainedBenchmarkAcceptance(t *testing.T) {
 	t.Parallel()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	parse := func(s string) artifact.ID {
 		id, e := artifact.ParseID(s)
 		if e != nil {

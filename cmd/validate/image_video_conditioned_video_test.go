@@ -100,7 +100,7 @@ func TestImageVideoConditionedVideoAcceptance(t *testing.T) {
 		t.Fatal("incomplete conditioned video bundle")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	read := evidenceReader(t, store, "conditioned video evidence")
 	decode := func(id artifact.ID, value any) {
 		t.Helper()

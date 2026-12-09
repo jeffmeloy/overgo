@@ -23,7 +23,7 @@ func TestEveryReadGeneratorHasAnActiveRecipe(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	for name, task := range map[string]recipe.Task{
 		"Krea-2-Turbo":                       recipe.TaskImageGen,
 		"MOSS-Image-SFT-797fa8e678b4f":       recipe.TaskImageGen,

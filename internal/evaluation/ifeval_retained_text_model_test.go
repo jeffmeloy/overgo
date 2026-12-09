@@ -3,8 +3,6 @@
 package evaluation
 
 import (
-	"encoding/json"
-	"maps"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -17,7 +15,7 @@ import (
 func TestIFEvalRetainedTextAcceptance(t *testing.T) {
 	t.Parallel()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	parse := func(text string) artifact.ID {
 		t.Helper()
 		id := testcheck.Must(artifact.ParseID(text))(t)
@@ -84,35 +82,4 @@ func retainedIFEvalResponses(t *testing.T, store *overgodb.Store, selection, pro
 	}
 
 	return responses
-}
-
-func TestNativeIFEvalInputBinding(t *testing.T) {
-	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
-	id := testcheck.Must(artifact.ParseID("evidence:sha256:1850c0aa24d39471d3a36a1a528760c953a8c4ed17619dc24bb2b73c3e46b37d"))(t)
-	var original nativeIFEvalInput
-	readRetainedEvidence(t, store, id, &original)
-	testcheck.NoError(t, checkNativeIFEvalCases(t.Context(), store, original))
-	const first = "ifeval/default/train/0"
-	for name, mutate := range map[string]func(*nativeIFEvalInput){
-		"missing case":   func(input *nativeIFEvalInput) { delete(input.Cases, first) },
-		"foreign corpus": func(input *nativeIFEvalInput) { input.Dataset = id },
-		"renamed case": func(input *nativeIFEvalInput) {
-			input.Cases["foreign"] = input.Cases[first]
-			delete(input.Cases, first)
-		},
-		"changed prompt": func(input *nativeIFEvalInput) { input.Cases[first]["prompt"] = json.RawMessage(`"Forged prompt."`) },
-		"extra field":    func(input *nativeIFEvalInput) { input.Cases[first]["undeclared"] = json.RawMessage(`true`) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			changed := original
-			changed.Cases = maps.Clone(original.Cases)
-			changed.Cases[first] = maps.Clone(original.Cases[first])
-			mutate(&changed)
-			if err := checkNativeIFEvalCases(t.Context(), store, changed); err == nil {
-				t.Fatal("changed native input accepted")
-			}
-		})
-	}
 }

@@ -44,7 +44,7 @@ func (s *musrRetainedScorer) ScoreContinuations(_ context.Context, prompt string
 func TestMuSRNativeNormalizationAcceptance(t *testing.T) {
 	t.Parallel()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	canonical := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	canonical := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	read := func(value string, target any) {
 		t.Helper()
 		id, err := artifact.ParseID(value)

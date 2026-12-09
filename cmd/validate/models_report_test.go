@@ -11,6 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -30,7 +31,7 @@ var modelsReportRender = sync.OnceValues(func() (modelsReport, error) {
 	if err != nil {
 		return modelsReport{}, err
 	}
-	store, err := overgodb.OpenReadOnly(retainedReferenceStore(roots.Store))
+	store, err := overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store))
 	if err != nil {
 		return modelsReport{}, err
 	}

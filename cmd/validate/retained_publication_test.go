@@ -13,6 +13,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -102,7 +103,7 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 		}
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
+	store := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
 	defer store.Close()
 	for _, id := range append(slices.Clone(fixture.Preserve), record.ID) {
 		if _, err := artifact.RequireTypedContent(t.Context(), store, id); err != nil {

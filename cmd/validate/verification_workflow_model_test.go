@@ -30,7 +30,7 @@ func TestStructuredMediaReportProjection(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	storePath := retainedReferenceStore(roots.Store)
+	storePath := overgodbtest.LiveStore(roots.Store)
 	store := overgodbtest.OpenReadOnly(t, storePath)
 	t.Run("shared retained projection", func(t *testing.T) {
 		assertStructuredMediaReport(t, root, storePath)

@@ -40,7 +40,7 @@ import (
 func TestFrozenLatentVideoGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	reference := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
+	reference := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := reference.Close(); err != nil {
 			t.Error(err)

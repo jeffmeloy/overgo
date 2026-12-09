@@ -3,7 +3,6 @@
 package mediacapability
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"math"
@@ -31,7 +30,7 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	reference, err := overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store))
+	reference, err := overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store))
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := reference.Close(); err != nil {

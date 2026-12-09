@@ -38,7 +38,7 @@ func TestRetainedProjectionResults(t *testing.T) {
 		t.Fatal("projection denominator is empty")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
+	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
 	for _, fixture := range fixtures {
 		t.Run(fixture.Name, func(t *testing.T) {
 			var retained struct {

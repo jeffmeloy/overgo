@@ -50,7 +50,6 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/envsetting"
-	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
@@ -949,13 +948,9 @@ func (l *landing) generators() []generator {
 }
 
 func (l *landing) vet(ctx context.Context) error {
-	for _, system := range fsatomic.SupportedSystems {
-		if _, err := l.runIn(ctx, l.stageRoot(), append(os.Environ(), "GOOS="+system), "go", "vet", "-tags", checkedTags, "./..."); err != nil {
-			return fmt.Errorf("GOOS=%s: %w", system, err)
-		}
-	}
-	l.details["vet"] = strings.Join(fsatomic.SupportedSystems, ", ")
-	return nil
+	// Overgo is built and run on Linux alone, which the host is (linux-only/windows-code-goes).
+	_, err := l.runIn(ctx, l.stageRoot(), nil, "go", "vet", "-tags", checkedTags, "./...")
+	return err
 }
 
 // test runs every package; go test's cache replays a package whose inputs

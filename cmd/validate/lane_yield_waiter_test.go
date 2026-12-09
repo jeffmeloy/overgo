@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"overgo/internal/plan"
@@ -32,15 +31,8 @@ func TestAHandoffKeepsTheRunningTestsResult(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
-	origTurns, hadTurns := syscall.Getenv(processcontrol.TurnEnvironment)
-	testcheck.NoError(t, os.Unsetenv(processcontrol.TurnEnvironment))
-	t.Cleanup(func() {
-		if hadTurns {
-			_ = os.Setenv(processcontrol.TurnEnvironment, origTurns)
-		} else {
-			_ = os.Unsetenv(processcontrol.TurnEnvironment)
-		}
-	})
+	// The test holds no turn its starter held for it (TurnEnvironment), which reads empty as unset.
+	t.Setenv(processcontrol.TurnEnvironment, "")
 	root, head := fixtureRepository(t)
 	noopStop := testcheck.Must(processcontrol.WatchTurnWaiters(func() {}))(t)
 	noopStop()

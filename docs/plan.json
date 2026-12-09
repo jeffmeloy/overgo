@@ -115,16 +115,6 @@
             "cmd"
           ],
           "rationale": "internal/repoanalysis is 1,486 production and 12,713 test lines of AST policy every landing runs; its rules refused about 50 attempts this week (production repeats 36, call values 11, declaration reach 9). A boundary the compiler holds (internal/ packages, an unbuilt file) cannot be broken and needs no test: the owner's direction of 2026-12-07."
-        },
-        {
-          "id": "testing-lifecycle",
-          "title": "The last tests that restore their own state use the testing package's: cmd/validate's handoff test saves and restores the turn variable by hand where t.Setenv does it, and internal/webuilane's lifecycle test pairs os.MkdirTemp with defer os.RemoveAll where t.TempDir does it",
-          "verify": "go test ./cmd/validate ./internal/webuilane -count=1 -run '^(TestAHandoffKeepsTheRunningTestsResult|TestBrowserCloseReportsCleanupFailure)$'",
-          "files": [
-            "cmd/validate",
-            "internal/webuilane"
-          ],
-          "rationale": "The tree holds 1,687 t.TempDir, 255 t.Setenv and 807 httptest uses; these two restore state by hand. The MkdirTemp calls under a data root stay (they stage on the data volume by rule), as does internal/overgodb's per-crash-state RemoveAll, which frees space inside one test's loop."
         }
       ]
     },

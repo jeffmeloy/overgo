@@ -20,8 +20,9 @@ func TestBrowserCloseReportsCleanupFailure(t *testing.T) {
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "unowned" {
 		t.Fatalf("unowned profile changed: %q, %v", data, err)
 	}
+	// An owned profile is one the lane made in the temporary folder, here the test's own, which goes with the test.
+	t.Setenv("TMPDIR", t.TempDir())
 	owned := testcheck.Must(os.MkdirTemp("", "overgo-webui-lane-"))(t)
-	defer os.RemoveAll(owned)
 	browser := &Browser{profile: owned}
 	testcheck.NoError(t, browser.Close())
 	if _, err := os.Stat(owned); !errors.Is(err, os.ErrNotExist) {

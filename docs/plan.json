@@ -77,17 +77,6 @@
       "title": "The re-test runs the nearest tests first, keeps its records per package, and reads reach exactly",
       "steps": [
         {
-          "id": "records",
-          "title": "The re-test keeps results and reaches per package, parses each file once and runs a package's tests in one go test",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestWritesItsRecordsOncePerPackage$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "SQA-711: 1168e7186's cuda lane spent 5m14s (26.6%) between tests, rewriting 11.4 MB of records per test and parsing files anew."
-        },
-        {
           "id": "one-owed-set",
           "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
           "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",

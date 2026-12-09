@@ -100,7 +100,7 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 	passed, yielded := testKey("./app", "TestApp"), testKey("./app", "TestYielded")
 	results := map[string]plan.TestResult{passed: {Commit: ran, DataDigest: digest}, yielded: {Commit: ran, DataDigest: digest, Yielded: true}}
 	for _, key := range []string{passed, yielded} {
-		testcheck.NoError(t, plan.RecordTestReach(kept, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
+		testcheck.NoError(t, plan.RecordTestReaches(kept, map[string]plan.ExecutedReach{key: plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}}))
 	}
 	current := func() func(pkg, test string) bool {
 		rule := testcheck.Must(landing.CurrentTestsAt(t.Context(), root, "", kept, results))(t)
@@ -140,7 +140,7 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest}, passed))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}, skips))
 	for _, key := range []string{passed, skips} {
-		testcheck.NoError(t, plan.RecordTestReach(root, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"internal/lib/lib.go Used"}}))
+		testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key: plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"internal/lib/lib.go Used"}}}))
 	}
 	answer := func(at string) error {
 		var said bytes.Buffer

@@ -61,8 +61,19 @@ func ReadTestResults(root string) (map[string]TestResult, error) {
 // cut short or yielded keeps what it ran (single-source/claim-record, lanes-record), except over a result kept at a
 // commit result's descends from, on the same data (ancestorOf). Concurrent writers (a landing and a background lane)
 // serialize read-merge-write under the state directory lock (SQA-573).
-func RecordTestResults(root string, result TestResult, tests ...string) (err error) {
-	if len(tests) == 0 {
+func RecordTestResults(root string, result TestResult, tests ...string) error {
+	each := make(map[string]TestResult, len(tests))
+	for _, test := range tests {
+		each[test] = result
+	}
+	return RecordEachTestResult(root, each)
+}
+
+// RecordEachTestResult keeps each test's result at root in one reading and one writing of the record, as
+// RecordTestResults keeps one: a run keeps a package's results so as the package ends, where it had rewritten the
+// whole record after each test (SQA-711).
+func RecordEachTestResult(root string, each map[string]TestResult) (err error) {
+	if len(each) == 0 {
 		return nil
 	}
 	lock, err := authoritylock.AcquireContext(context.Background(), root)
@@ -75,7 +86,7 @@ func RecordTestResults(root string, result TestResult, tests ...string) (err err
 		return err
 	}
 	older := ancestorOf(root)
-	for _, test := range tests {
+	for test, result := range each {
 		if kept, recorded := results[test]; recorded && kept.DataDigest == result.DataDigest && older(result.Commit, kept.Commit) {
 			continue
 		}

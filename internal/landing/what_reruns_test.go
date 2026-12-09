@@ -127,7 +127,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 		"TestOtherData": {Functions: []string{"internal/work/work.go Second"}},
 	} {
 		ran.Commit, ran.Machine = base, machine
-		testcheck.NoError(t, plan.RecordTestReach(root, key(test), ran))
+		testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key(test): ran}))
 	}
 	lanes := map[string]string{"TestOne": "cuda", "TestTwo": "cuda", "TestSpawns": "cuda", "TestParent": "cuda",
 		"TestFirst": "models", "TestSecond": "models", "TestNew": "models", "TestOtherData": "models"}

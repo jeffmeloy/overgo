@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"overgo/internal/processcontrol"
 )
@@ -190,13 +192,53 @@ func StillSpawns(root, pkg string, kept ExecutedReach) bool {
 // coverage cannot see (startsModuleCode). A process it starts through processcontrol is read from its run's coverage
 // instead (spawnStarters), and one that runs git, ffmpeg or a browser starts none of the module's code.
 func TestSpawns(root, pkg, test string) bool {
-	files, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./")), "*_test.go"))
-	bodies, spawning := map[string][]ast.Node{}, map[string]bool{}
-	names := map[string][]string{}
+	graph := packageCalls(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./"))))
+	if graph.unreadable {
+		return true
+	}
+	reached, pending := map[string]bool{test: true}, []string{test}
+	for len(pending) > 0 {
+		name := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if graph.spawning[name] {
+			return true
+		}
+		for _, next := range graph.names[name] {
+			if graph.declared[next] && !reached[next] {
+				reached[next], pending = true, append(pending, next)
+			}
+		}
+	}
+	return false
+}
+
+// callGraph is what a package directory's test files declare: each function, the names its body uses, and whether it
+// starts the module's code itself (startsModuleCode); unreadable where a file does not parse.
+type callGraph struct {
+	declared, spawning map[string]bool
+	names              map[string][]string
+	unreadable         bool
+}
+
+// packageCalls is the call graph of the test files in dir, parsed once while none of them changes: a lane of 266 tests
+// in one package had parsed all its test files again for each test (SQA-711).
+func packageCalls(dir string) callGraph {
+	files, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	var stamp strings.Builder
+	for _, path := range files {
+		if info, err := os.Stat(path); err == nil {
+			fmt.Fprintf(&stamp, "%s %d %d\n", path, info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	if kept, found := parsedPackages.Load(stamp.String()); found {
+		return kept.(callGraph)
+	}
+	graph := callGraph{declared: map[string]bool{}, spawning: map[string]bool{}, names: map[string][]string{}}
 	for _, path := range files {
 		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
-			return true
+			graph.unreadable = true
+			break
 		}
 		for _, declaration := range parsed.Decls {
 			function, isFunction := declaration.(*ast.FuncDecl)
@@ -204,33 +246,24 @@ func TestSpawns(root, pkg, test string) bool {
 				continue
 			}
 			name := function.Name.Name
-			bodies[name] = append(bodies[name], function.Body)
+			graph.declared[name] = true
 			ast.Inspect(function.Body, func(node ast.Node) bool {
 				switch value := node.(type) {
 				case *ast.CallExpr:
-					spawning[name] = spawning[name] || startsModuleCode(value)
+					graph.spawning[name] = graph.spawning[name] || startsModuleCode(value)
 				case *ast.Ident:
-					names[name] = append(names[name], value.Name)
+					graph.names[name] = append(graph.names[name], value.Name)
 				}
 				return true
 			})
 		}
 	}
-	reached, pending := map[string]bool{test: true}, []string{test}
-	for len(pending) > 0 {
-		name := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if spawning[name] {
-			return true
-		}
-		for _, next := range names[name] {
-			if _, declared := bodies[next]; declared && !reached[next] {
-				reached[next], pending = true, append(pending, next)
-			}
-		}
-	}
-	return false
+	parsedPackages.Store(stamp.String(), graph)
+	return graph
 }
+
+// parsedPackages holds each package directory's call graph by its test files' names, sizes and times (packageCalls).
+var parsedPackages sync.Map
 
 // startsModuleCode says call starts a process, by exec.Command, exec.CommandContext or os.StartProcess, that runs the
 // module's own Go code: go run, go test or go generate, the test binary again (os.Args[0]), or a program the call does

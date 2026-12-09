@@ -64,7 +64,7 @@ func TestAnUnreadableRecordFailsLoud(t *testing.T) {
 	if err := RecordTestResults(root, TestResult{Commit: "abc"}, PassedTest("overgo/internal/p", "TestOne")); err == nil {
 		t.Error("a result was recorded over a malformed test_passes.json")
 	}
-	if err := RecordTestReach(root, PassedTest("overgo/internal/p", "TestOne"), ExecutedReach{Commit: "abc"}); err == nil {
+	if err := RecordTestReaches(root, map[string]ExecutedReach{PassedTest("overgo/internal/p", "TestOne"): ExecutedReach{Commit: "abc"}}); err == nil {
 		t.Error("a reach was recorded over a malformed test_reach.json")
 	}
 	for _, path := range []string{results, reach} {

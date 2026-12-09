@@ -67,11 +67,6 @@ type ExecutedReach struct {
 	Functions       []string
 }
 
-// RecordTestReach keeps reach as what test's last pass executed at root (RecordTestReaches).
-func RecordTestReach(root, test string, reach ExecutedReach) error {
-	return RecordTestReaches(root, map[string]ExecutedReach{test: reach})
-}
-
 // RecordTestReaches keeps each reach as what its test's last pass executed at root, in one reading and one writing of
 // the record under the state directory's lock, as test results are kept (RecordTestResults), except over a reach kept
 // at a commit its reach's descends from, on the same machine (ancestorOf). A landing's lane tests had each read and

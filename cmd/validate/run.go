@@ -267,11 +267,14 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
-	keep, err := resultKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
+	keep, flushResults, err := resultKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
 	}
 	reaches, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
+	// flush writes what the run's tests kept so far, results and reaches, each record once.
+	flush := func() { flushResults(); reaches.flush() }
+	defer flush()
 	if err != nil {
 		return err
 	}
@@ -330,6 +333,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					}
 				}
 				if yielded != "" {
+					flush()
 					// This step and the rest are yielded, and no turn is taken for them (SQA-438).
 					for rest := index; rest < len(steps); rest++ {
 						verdicts[rest] = fmt.Errorf("%w %.12s", errYielded, yielded)
@@ -374,6 +378,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				if !errors.Is(err, testevidence.ErrInapplicable) && step.test != "" {
 					reaches.keep(step.path, step.test, tested)
 				}
+				// A package's results and reaches are written as it ends, each record once: they had been rewritten whole
+				// after each test, 11.4 MB a test, 26.6% of the cuda lane's time at 1168e7186 (SQA-711).
+				if index == len(steps)-1 || steps[index+1].pkg != step.pkg {
+					flush()
+				}
 				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 					failedFast = step.test
 					if failedFast == "" {
@@ -406,6 +415,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			each = inNoTurn
 		}
 		err := each("the cycle lane "+suite.Name, outer, runs)
+		flush()
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left, failing)
 		switch {
@@ -937,28 +947,38 @@ func displayName(cell ModelValidation) string {
 // may be a worktree of the trunk's, in the state of the checkout kept, so a run cut short or yielded keeps what it ran
 // (lanes-record); it keeps nothing where none is kept, no lane runs, or the checkout holds uncommitted changes, whose
 // results are no commit's (gitauthority.CleanHead).
-func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(outcome plan.TestResult, tests ...string), error) {
+func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
+	none := func(plan.TestResult, ...string) {}
 	if kept == "" || !lanes {
-		return func(plan.TestResult, ...string) {}, nil
+		return none, func() {}, nil
 	}
 	commit, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !clean {
 		fmt.Fprintf(output, "validate -run: the checkout holds uncommitted changes, so no result is kept as %.12s's\n", commit)
-		return func(plan.TestResult, ...string) {}, nil
+		return none, func() {}, nil
 	}
 	dataDigest, err := plan.CurrentDataDigest()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return func(outcome plan.TestResult, tests ...string) {
+	// Results wait here until flush writes them, as a package, the lane or the run ends.
+	pending := map[string]plan.TestResult{}
+	keep = func(outcome plan.TestResult, tests ...string) {
 		outcome.Commit, outcome.DataDigest, outcome.Ended = commit, dataDigest, time.Now()
-		if err := plan.RecordTestResults(kept, outcome, tests...); err != nil {
-			fmt.Fprintf(output, "validate -run: the results of %s are not kept: %v\n", strings.Join(tests, ", "), err)
+		for _, test := range tests {
+			pending[test] = outcome
 		}
-	}, nil
+	}
+	flush = func() {
+		if err := plan.RecordEachTestResult(kept, pending); err != nil {
+			fmt.Fprintf(output, "validate -run: the results of %d tests are not kept: %v\n", len(pending), err)
+		}
+		clear(pending)
+	}
+	return keep, flush, nil
 }
 
 // keptReaches is where a run's lane tests keep what they executed: the module their runs cover, none where nothing is
@@ -967,6 +987,8 @@ type keptReaches struct {
 	module, kept, commit string
 	known                map[string]plan.ExecutedReach
 	output               io.Writer
+	// pending are the reaches kept since the last flush, written together as a package ends.
+	pending map[string]plan.ExecutedReach
 }
 
 // reachKeeper is where a run keeps what each lane test executed, beside its result, in the state of the checkout kept
@@ -984,7 +1006,7 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 	if err != nil {
 		return keptReaches{}, err
 	}
-	return keptReaches{module: landing.ModulePath(root), kept: kept, commit: commit, known: known, output: output}, nil
+	return keptReaches{module: landing.ModulePath(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
 }
 
 // keep keeps what the test of pkg executed, as its run says, at the run's commit; nothing where nothing is kept.
@@ -992,15 +1014,24 @@ func (reaches keptReaches) keep(pkg, test string, tested landing.LaneTestRun) {
 	if reaches.module == "" {
 		return
 	}
-	err := tested.ReachErr
-	if err == nil {
-		reach := tested.Reach
-		reach.Commit = reaches.commit
-		err = plan.RecordTestReach(reaches.kept, testKey(pkg, test), reach)
+	if tested.ReachErr != nil {
+		fmt.Fprintf(reaches.output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, tested.ReachErr)
+		return
 	}
-	if err != nil {
-		fmt.Fprintf(reaches.output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, err)
+	reach := tested.Reach
+	reach.Commit = reaches.commit
+	reaches.pending[testKey(pkg, test)] = reach
+}
+
+// flush writes the reaches kept since the last flush, in one reading and one writing of the record.
+func (reaches keptReaches) flush() {
+	if len(reaches.pending) == 0 {
+		return
 	}
+	if err := plan.RecordTestReaches(reaches.kept, reaches.pending); err != nil {
+		fmt.Fprintf(reaches.output, "validate -run: what %d tests executed is not kept: %v\n", len(reaches.pending), err)
+	}
+	clear(reaches.pending)
 }
 
 // cleanStaleScratch removes only abandoned pid-<pid>-* scratch directories

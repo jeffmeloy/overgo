@@ -53,7 +53,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			if reach != nil {
 				kept := *reach
 				kept.Commit = commit
-				testcheck.NoError(t, plan.RecordTestReach(root, key, kept))
+				testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key: kept}))
 			}
 		}
 	}

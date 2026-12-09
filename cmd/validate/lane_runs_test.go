@@ -26,9 +26,11 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 	if output, err := add.CombinedOutput(); err != nil {
 		t.Fatalf("git worktree add: %v: %s", err, output)
 	}
-	keep := testcheck.Must(resultKeeper(t.Context(), io.Discard, worktree, testcheck.Must(gitauthority.TrunkCheckout(t.Context(), worktree))(t), true))(t)
+	keep, flush, err := resultKeeper(t.Context(), io.Discard, worktree, testcheck.Must(gitauthority.TrunkCheckout(t.Context(), worktree))(t), true)
+	testcheck.NoError(t, err)
 	keep(plan.TestResult{}, "overgo/internal/audioparity TestPasses")
 	keep(plan.TestResult{Failed: true}, "overgo/internal/audioparity TestFails")
+	flush()
 	results := testcheck.Must(plan.ReadTestResults(trunk))(t)
 	passed, failed := results["overgo/internal/audioparity TestPasses"], results["overgo/internal/audioparity TestFails"]
 	if passed.Commit != head || passed.Failed || failed.Commit != head || !failed.Failed || passed.Ended.IsZero() {

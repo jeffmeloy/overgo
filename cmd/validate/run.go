@@ -952,7 +952,7 @@ func acquireTraining(ctx context.Context, output io.Writer, root string, store *
 		}
 	}
 	fmt.Fprintf(output, "validate -run: acquired training proof %s/%s\n", handoff.Gate, handoff.Run)
-	return nil
+	return recordProof(cell, args)
 }
 
 // displayName names a cell by its model name when present, else its identity.

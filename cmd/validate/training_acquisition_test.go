@@ -90,7 +90,9 @@ func TestTrainingAcquisitionRequiresItsFreshProof(t *testing.T) {
 			encoded := testcheck.Must(json.Marshal(pair))(t)
 			reader := overgodbtest.OpenReadOnly(t, filepath.Join(root, "store"))
 			_, before := reader.Head()
-			err = acquireTraining(t.Context(), io.Discard, root, reader, ModelValidation{Recipe: selected}, executable,
+			proved := ModelValidation{Recipe: selected, Location: filepath.Join(root, "model", mode, "model.safetensors")}
+			testcheck.NoError(t, os.MkdirAll(filepath.Dir(proved.Location), 0o700))
+			err = acquireTraining(t.Context(), io.Discard, root, reader, proved, executable,
 				[]string{"-test.run=^TestTrainingProofChild$", "-out", filepath.Join(root, "shared", "checkpoint")},
 				"OVERGO_TEST_PROOF_CHILD="+mode, "OVERGO_TEST_PROOF_PAIR="+string(encoded), "OVERGO_TEST_PROOF_STORE="+filepath.Join(root, "store"), "OVERGO_TEST_PROOF_RECIPE="+selected.String())
 			if mode == "fresh" {
@@ -130,7 +132,7 @@ func TestTrainingAcquisitionRetainsPrivateScratchUntilCompletion(t *testing.T) {
 	stop := context.AfterFunc(ctx, func() { control.Close() })
 	defer stop()
 	args := []string{"-test.run=^TestTrainingProofChild$", "-out", filepath.Join(root, "shared", "checkpoint")}
-	cell := ModelValidation{Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "shared recipe")}
+	cell := ModelValidation{Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "shared recipe"), Location: filepath.Join(root, "model", "model.safetensors")}
 	done := make(chan error, 1)
 	go func() {
 		done <- acquireTraining(ctx, io.Discard, root, store, cell, executable, args,

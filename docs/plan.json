@@ -55,24 +55,6 @@
       ]
     },
     {
-      "id": "retest-speed",
-      "title": "The re-test runs the nearest tests first, keeps its records per package, and reads reach exactly",
-      "steps": [
-        {
-          "id": "one-owed-set",
-          "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs."
-        }
-      ]
-    },
-    {
       "id": "ocr-determinism",
       "title": "Unlimited-OCR's exact projection proof reads the same on every machine, or names what varies",
       "steps": [
@@ -92,7 +74,7 @@
     },
     {
       "id": "store-pins",
-      "title": "What the store holds measured is the scorecard's, not a test's",
+      "title": "The live store is found by what a test opens, not by a substring: the rule reads each test's syntax for a store opened on the resolved data root, the 15 files it missed (two writing the live store) and the 10 liveStoreInputs keeps assert only what product code computes on fixture inputs, and liveStoreInputs empties (SQA-719)",
       "steps": [
         {
           "id": "mixed",

@@ -200,8 +200,11 @@ func groundTraining(ctx context.Context, root string, store *overgodb.Store, cel
 }
 
 // cellFolder is the folder a cell's checkpoint was published to: the directory the catalog recorded for it, else its
-// weights' own.
+// weights' own, and none where the cell names neither, which no record is read from or written to.
 func cellFolder(cell ModelValidation) string {
+	if cell.Directory == "" && cell.Location == "" {
+		return ""
+	}
 	return cmp.Or(cell.Directory, filepath.Dir(cell.Location))
 }
 
@@ -221,6 +224,25 @@ func withoutFlags(args, valued, bare []string) []string {
 		}
 	}
 	return kept
+}
+
+// recordProof records beside the checkpoint of cell the command a proof that passed ran (args, cmd/train's run as
+// trainingRun built it), where its run recorded none: its route, where it names one, and its arguments without its
+// output folder, step count and -proof, which the next proof's run from the record bounds again. A proof the route
+// table or an objective's alias chose is thereby run from its record next, as a route's run records its own, and the
+// table goes once every trained checkpoint carries one (one-training-machinery/recorded-command).
+func recordProof(cell ModelValidation, args []string) error {
+	folder := cellFolder(cell)
+	if _, found, err := trainingworkflow.ReadRecordedCommand(folder); err != nil || found {
+		return err
+	}
+	var command trainingworkflow.RecordedCommand
+	rest := withoutFlags(args[min(2, len(args)):], []string{"out", "steps"}, []string{"proof"})
+	if at := slices.Index(rest, "-route"); at >= 0 && at+1 < len(rest) {
+		command.Route, rest = rest[at+1], slices.Delete(slices.Clone(rest), at, at+2)
+	}
+	command.Args = rest
+	return trainingworkflow.RecordCommand(folder, command)
 }
 
 // aliasNames names each target an alias binds by the first alias, in name
@@ -252,7 +274,11 @@ func trainingRun(cell ModelValidation, store string) (args []string, err error) 
 	// own arguments, bounded to the proof's steps, publishing to the acquisition's folder.
 	recorded, found, err := trainingworkflow.ReadRecordedCommand(cellFolder(cell))
 	if err != nil || found {
-		args = append([]string{"run", "./cmd/train", "-route", recorded.Route}, withoutFlags(recorded.Args, []string{"out", "steps"}, []string{"proof"})...)
+		args = []string{"run", "./cmd/train"}
+		if recorded.Route != "" {
+			args = append(args, "-route", recorded.Route)
+		}
+		args = append(args, withoutFlags(recorded.Args, []string{"out", "steps"}, []string{"proof"})...)
 		return append(args, "-proof", "-steps", routeSteps, "-out", "checkpoint"), err
 	}
 	at := slices.IndexFunc(trainingRoutes, func(route trainingRoute) bool { return route.grounding == cell.Grounding })

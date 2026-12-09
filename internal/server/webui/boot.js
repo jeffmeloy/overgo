@@ -173,7 +173,11 @@
   function invalidateModel() { modelPromise = null; window.overgo.forgetCatalog(); }
 
   // Native media and links cannot send a bearer header. Fetch protected bytes
-  // through the shared client and release their object URLs when removed.
+  // through the shared client and release their object URLs when removed. An
+  // element's own load (its src) stops with it; a download the person asked
+  // for by a link has no controller here and completes though a re-render
+  // replaces the link (SQA-698: an operation's live events re-drew its detail
+  // and dropped the result the person was downloading).
   const artifactResources = new Map();
   new MutationObserver(() => {
     for (const [node, resource] of artifactResources) {
@@ -202,29 +206,33 @@
   function artifactResource(node, attribute, path) {
     const load = async () => {
       const resource = resourceFor(node);
-      if (resource.controller) return;
+      if (resource.loading) return;
       if (resource.failure) {
         const restoreFocus = resource.failure.contains(document.activeElement);
         resource.failure.remove(); resource.failure = null;
         if (restoreFocus) node.focus();
       }
-      const controller = resource.controller = new AbortController();
+      resource.loading = true;
+      const controller = attribute === 'src' ? (resource.controller = new AbortController()) : null;
       try {
-        const body = await api.blob(path, { signal: controller.signal });
-        if (!node.isConnected || controller.signal.aborted) return;
-        const url = resourceURL(node, body);
-        if (attribute === 'src') node.src = url;
-        else {
+        const body = await api.blob(path, controller ? { signal: controller.signal } : {});
+        if (controller) {
+          if (!node.isConnected || controller.signal.aborted) return;
+          node.src = resourceURL(node, body);
+        } else {
           let name = node.getAttribute('download') || 'artifact';
           if (name === 'audio' && body.type === 'audio/wav') name += '.wav';
-          el('a', { href: url, download: name }).click();
+          downloadBlob(node, body, name);
         }
       } catch (err) {
-        if (!node.isConnected || controller.signal.aborted) return;
+        if (!node.isConnected || controller?.signal.aborted) return;
         // The artifact's own Retry recovers it, in place of the tab reload.
         resource.failure = el('div', { class: 'artifact-load-error' }, failure(err, action("quiet", { text: 'Retry', onclick: load })));
         node.after(resource.failure);
-      } finally { if (resource.controller === controller) resource.controller = null; }
+      } finally {
+        resource.loading = false;
+        if (resource.controller === controller) resource.controller = null;
+      }
     };
     if (attribute === 'href') {
       node.setAttribute('href', path);

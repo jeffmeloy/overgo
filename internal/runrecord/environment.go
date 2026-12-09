@@ -3,6 +3,7 @@ package runrecord
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 
@@ -51,18 +52,36 @@ func RequireEnvironment(ctx context.Context, reader artifact.Reader, id artifact
 	return environmentCodec.Require(ctx, reader, id)
 }
 
-// CurrentEnvironment returns the process runtime identity.
-func CurrentEnvironment(device, backend string) (Environment, error) {
+// Machine is what an environment names of the machine a run took its readings on: its host, operating system and
+// architecture. The device, backend, Go runtime and budget a run chose vary on one machine, and a reading under any of
+// them is that machine's.
+type Machine struct {
+	Host string `json:"host"`
+	OS   string `json:"os"`
+	Arch string `json:"arch"`
+}
+
+// ThisMachine is the machine this process runs on, as its environments name it.
+func ThisMachine() (Machine, error) {
 	host, err := os.Hostname()
 	if err != nil {
-		host = "unknown"
+		return Machine{}, fmt.Errorf("run record: naming this machine: %w", err)
+	}
+	return Machine{Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH}, nil
+}
+
+// CurrentEnvironment returns the process runtime identity.
+func CurrentEnvironment(device, backend string) (Environment, error) {
+	machine, err := ThisMachine()
+	if err != nil {
+		return Environment{}, err
 	}
 	budget, err := devicebudget.Declared()
 	if err != nil {
 		return Environment{}, err
 	}
 	return NewEnvironment(Environment{
-		Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Host: machine.Host, OS: machine.OS, Arch: machine.Arch,
 		Device: device, Backend: backend, Driver: "process", Runtime: runtime.Version(), DeviceBudgetBytes: budget,
 	})
 }

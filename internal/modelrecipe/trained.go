@@ -2,9 +2,11 @@ package modelrecipe
 
 import (
 	"context"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 )
 
 // A trained model holds two marks, each an alias naming its inference recipe. trained says a training run produced the
@@ -20,9 +22,21 @@ func MarkTrained(ctx context.Context, store artifact.Repository, definition reci
 	return mark(ctx, store, trainedAliasPrefix, definition.Model, definition.Task, definition.ID)
 }
 
-// MarkMeasured records that a trained model's one measurement finished under recipeID.
+// measuredOn is the prefix of the measured marks taken on machine: a trained model is measured once on each machine,
+// and a measurement the store a dual boot shares holds from Windows is none of Linux's (SQA-696: a Linux cycle skipped
+// for good two trained models measured on Windows alone). Its host, system and architecture name it, a dot in the host
+// read as a dash, so the task and the model follow the first dot after it as in every mark.
+func measuredOn(machine runrecord.Machine) string {
+	return measuredAliasPrefix + "on-" + strings.ReplaceAll(machine.Host, ".", "-") + "-" + machine.OS + "-" + machine.Arch + "."
+}
+
+// MarkMeasured records that a trained model's one measurement on this machine finished under recipeID.
 func MarkMeasured(ctx context.Context, store artifact.Repository, model artifact.ID, task recipe.Task, recipeID artifact.ID) error {
-	return mark(ctx, store, measuredAliasPrefix, model, task, recipeID)
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return err
+	}
+	return mark(ctx, store, measuredOn(machine), model, task, recipeID)
 }
 
 // IsTrained says a training run produced model for task.
@@ -54,8 +68,16 @@ func ParseTrainedAlias(name string) (artifact.ID, bool) {
 	return model, marked
 }
 
-// ParseMeasuredAlias names the model a measured mark is of.
-func ParseMeasuredAlias(name string) (artifact.ID, bool) {
-	model, _, marked := parseModelAlias(measuredAliasPrefix, name)
-	return model, marked
+// MeasuredHere reads the measured marks taken on this machine: the model a mark is of, and none for a mark another
+// machine took or one taken before marks named their machine.
+func MeasuredHere() (func(name string) (artifact.ID, bool), error) {
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return nil, err
+	}
+	prefix := measuredOn(machine)
+	return func(name string) (artifact.ID, bool) {
+		model, _, marked := parseModelAlias(prefix, name)
+		return model, marked
+	}, nil
 }

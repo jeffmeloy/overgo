@@ -60,6 +60,9 @@ type landOutcome struct {
 	// Lanes says, of a confirmed landing that closed a row, where and when the cycle's lanes run at its commit
 	// (lanesOnClose).
 	Lanes string `json:"lanes,omitzero"`
+	// After is what failed once the gate had moved the trunk (a working plan that could not follow the commit): the
+	// commit stands landed, its lanes named due and its clearing run, and the command fails to say what is left.
+	After string `json:"after,omitzero"`
 }
 
 // rowWorld is what the row sequence drives. A step that refuses returns its
@@ -69,7 +72,8 @@ type rowWorld interface {
 	// Attempt holds a commit-attempt turn of the repository from before the gate takes its own until the function it
 	// returns is called (landing.HoldAttemptTurn).
 	Attempt(reference string) (func() error, error)
-	Gate(reference, messageFile string) (failure string, err error)
+	// Gate answers a refusal, or what failed after the gate published its commit (landOutcome.After).
+	Gate(reference, messageFile string) (failure, after string, err error)
 	Landed(reference string) (commit string, err error)
 	Cleared(reference string) string
 }
@@ -79,7 +83,7 @@ type rowWorld interface {
 // nothing of the outcome but what it says of itself.
 func landRow(world rowWorld, reference, messageFile string) (landOutcome, error) {
 	outcome := landOutcome{Reference: reference, Outcome: outcomeRefused, Phase: phaseGate}
-	refusal, err := world.Gate(reference, messageFile)
+	refusal, after, err := world.Gate(reference, messageFile)
 	if err != nil || refusal != "" {
 		outcome.Detail = refusal
 		return outcome, err
@@ -89,7 +93,7 @@ func landRow(world rowWorld, reference, messageFile string) (landOutcome, error)
 	if err != nil {
 		return outcome, err
 	}
-	outcome.Commit, outcome.Outcome, outcome.Cleared = commit, outcomeReady, world.Cleared(reference)
+	outcome.Commit, outcome.Outcome, outcome.Cleared, outcome.After = commit, outcomeReady, world.Cleared(reference), after
 	return outcome, nil
 }
 
@@ -203,10 +207,10 @@ func buildChecker(root, output, command string, build func(arguments ...string) 
 // into a directory of its own: a fixed path collided with the previous
 // landing's gate while Windows still released its executable, and the build
 // refused the half-released file.
-func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
+func (w *execRowWorld) Gate(reference, messageFile string) (string, string, error) {
 	directory, err := os.MkdirTemp("", "overgo-gate-*")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer os.RemoveAll(directory)
 	gate := filepath.Join(directory, artifact.ExecutableName("gate"))
@@ -223,10 +227,12 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
 		refusal, _ = w.tool(io.MultiWriter(os.Stderr, &said), os.Stderr, arguments...)
 		if _, commit, found := strings.Cut(said.String(), landedAs); found {
+			// The gate says its commit whatever failed after the trunk moved: what failed is no refusal.
 			w.reported, _, _ = strings.Cut(commit, "\n")
+			return "", refusal, nil
 		}
 	}
-	return refusal, nil
+	return refusal, "", nil
 }
 
 // Attempt holds the checkout's commit-attempt turn for this process (landing.HoldAttemptTurn).
@@ -308,6 +314,9 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	}
 	if err == nil && outcome.Outcome != outcomeReady {
 		err = fmt.Errorf("%s %s at %s", reference, outcome.Outcome, outcome.Phase)
+	}
+	if err == nil && outcome.After != "" {
+		err = fmt.Errorf("%s landed as %.12s, and after: %s", reference, outcome.Commit, outcome.After)
 	}
 	return err
 }

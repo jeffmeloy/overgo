@@ -9,6 +9,60 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "landing-records",
+      "title": "The landing records count every run once, at its true end, by its rows",
+      "steps": [
+        {
+          "id": "one-writer",
+          "title": "landing_waits.json and landing_refusals.json are written under one lock and read without writing: a killed run's refusal is derived at read, and the loop's own refusal carries its run's start",
+          "verify": "go test ./internal/landing -count=1 -run '^TestRecordsKeepEveryConcurrentWrite$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Owner 2026-12-08: writeSpent, RecordRefusal and the sweep read, change and write unlocked, so a landing beside cmd/loop -status loses entries. ReadRefusals writes, and its errors are discarded. The loop's fallback refusal has no RunStarted (15 rows) and is deduplicated by count."
+        },
+        {
+          "id": "true-end",
+          "title": "A stopped landing records its true end: the gate survives its parent's pipe and writes its record as it stops",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAStoppedGateRecordsItsEnd$'",
+          "files": [
+            "internal/landing",
+            "cmd/gate"
+          ],
+          "rationale": "Owner 2026-12-08: a killed run ends at Heard, so the 1h39m webui hang counted 5m39s. Cause: systemctl stop kills the loop, then the gate's next stderr write gets SIGPIPE and it dies before writing its end (2148408, 2386540)."
+        },
+        {
+          "id": "row-keyed",
+          "title": "Attempts and recurrences are counted by the rows a run lands, not by its reference's text",
+          "verify": "go test ./internal/landing -count=1 -run '^TestARetriedRowCountsItsAttemptsWhateverItsBatch$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Owner 2026-12-08: DayDelivery and RecordRefusal key on the comma-joined reference, so a refused batch landed again with more rows counts as a first pass."
+        }
+      ]
+    },
+    {
+      "id": "store-pins",
+      "title": "What the store holds measured is the scorecard's, not a test's",
+      "steps": [
+        {
+          "id": "are-measurements",
+          "title": "The cmd/validate tests that pin what the live store holds measured leave the pass/fail suite: a cell the store does not hold is the scorecard's gap, filed as a row",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis"
+          ],
+          "rationale": "36 cmd/validate test files read the live store (retainedReferenceStore) and pin what it holds measured: TestTheWanStudentHasItsOwnCells refused linux-baseline/one-environment because the student was measured on Windows alone. A cell the store does not hold is the scorecard's gap, filed as a row; these pins are measurements and leave the pass/fail suite with the calibrations.",
+          "depends_on": [
+            "linux-baseline/one-environment"
+          ]
+        }
+      ]
+    },
+    {
       "id": "linux-baseline",
       "title": "A Linux baseline that holds only Linux numbers",
       "steps": [
@@ -49,6 +103,24 @@
       ]
     },
     {
+      "id": "ocr-determinism",
+      "title": "Unlimited-OCR's exact projection proof reads the same on every machine, or names what varies",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Find why Unlimited-OCR's page-top-and-next case decodes boxes 1-2 px apart and 455 of 457 tokens on Linux (a reduction ordered by worker count, 32 here, is the first suspect), and make the decode fixed in order, or ground the suite per machine with the cause named",
+          "verify": "go run ./cmd/validate -run -model Unlimited-OCR-bf16.gguf -validation projection-proof",
+          "files": [
+            "internal/hostmath",
+            "internal/inference",
+            "internal/evaluation",
+            "docs/verification"
+          ],
+          "rationale": "The Linux cycle at c4456fd8b failed one cell: Unlimited-OCR-bf16.gguf projection-proof, its exact suite (recorded on Windows) refusing page-top-and-next: title box [76, 102, 236, 123] where [76, 100, 236, 123] was kept, every box's lower edge a pixel or two off, and 455 tokens where 457. Every other exact projection proof passed here. The run's record named hostmath's calibration preamble (SQA-695, now fixed)."
+        }
+      ]
+    },
+    {
       "id": "native-go-test",
       "title": "Custom test machinery narrows to what go test cannot do, card turn-taking and real-data invalidation for GPU tests: go test's cache, per-package runs, coverage and the compiler take the rest, each replacement measured first",
       "steps": [
@@ -78,6 +150,17 @@
             "cmd/validate"
           ],
           "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
+        },
+        {
+          "id": "card-after-commit",
+          "title": "Landings run no card lane and no benchmark: every reached card package is re-tested after the commit, and the card-off setting and the pre-commit card paths go",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCardLane$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/gate"
+          ],
+          "rationale": "Owner 2026-12-08: card lanes took 325 of 479 gate minutes. Landings run no card lane and no benchmark; a row's own check still runs on the card. The re-test files a red, which executed reach attributes to its commit, as a blocking row. Flakes are fixed, never retried. OVERGO_DEFER_CARD and the pre-commit card paths go."
         },
         {
           "id": "one-owed-set",
@@ -185,25 +268,6 @@
             "internal"
           ],
           "rationale": "Overgo measures, judges and publishes Linux alone; the Windows code is built by nothing that runs, vetted on every landing, and churns (SQA-664 to 669 were one Windows test file). Git keeps it for a return. The memo path mapping that reads Windows-recorded paths stays while the store holds them."
-        }
-      ]
-    },
-    {
-      "id": "store-pins",
-      "title": "What the store holds measured is the scorecard's, not a test's",
-      "steps": [
-        {
-          "id": "are-measurements",
-          "title": "The cmd/validate tests that pin what the live store holds measured leave the pass/fail suite: a cell the store does not hold is the scorecard's gap, filed as a row",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
-          "files": [
-            "cmd/validate",
-            "internal/repoanalysis"
-          ],
-          "rationale": "36 cmd/validate test files read the live store (retainedReferenceStore) and pin what it holds measured: TestTheWanStudentHasItsOwnCells refused linux-baseline/one-environment because the student was measured on Windows alone. A cell the store does not hold is the scorecard's gap, filed as a row; these pins are measurements and leave the pass/fail suite with the calibrations.",
-          "depends_on": [
-            "linux-baseline/one-environment"
-          ]
         }
       ]
     },
@@ -542,36 +606,6 @@
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "landings-leave-the-card",
-      "question": "Should a landing commit after its cheap stages and leave every card lane to the post-commit runner, which files each red test as a row, so no landing waits on or freezes a GPU run?",
-      "options": [
-        "Yes: landings run no card lane",
-        "No: landings keep running the card lanes their change owes",
-        "Decide after native-go-test/one-owed-set lands, on its measured minutes"
-      ],
-      "recommendation": "Decide after native-go-test/one-owed-set lands, on its measured minutes",
-      "blocks": [
-        "landings-leave-the-card"
-      ],
-      "asked": "2026-12-08"
-    },
-    {
-      "id": "windows-code",
-      "question": "Overgo is Linux-only for now: should the Windows-only code go (44 *_windows files, 2,995 production and 1,833 test lines, and 31 more files with Windows build constraints), git keeping it, and the gate stop vetting Windows?",
-      "options": [
-        "Delete it now; git keeps it for a return to Windows",
-        "Stop vetting and testing Windows, keep the files",
-        "Keep gating Windows"
-      ],
-      "recommendation": "Delete it now; git keeps it for a return to Windows",
-      "blocks": [
-        "linux-only"
-      ],
-      "asked": "2026-12-08"
     }
   ]
 }

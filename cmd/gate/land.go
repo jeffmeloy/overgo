@@ -27,13 +27,13 @@ func land(reference, messageFile string, preflight bool) error {
 		return err
 	}
 	commit, err := landing.Run(context.Background(), landing.Options{Repo: ".", Ref: reference, Message: message, Log: os.Stderr, Preflight: preflight, Quiet: !preflight, Free: landing.VolumeFree, Dispatch: &plan.DispatchRequest{}})
-	if err != nil {
+	// A commit on the trunk is said whatever failed after it moved there, so no caller reads a landing as refused.
+	if commit != "" {
+		fmt.Printf("land: %s landed as %s\n", reference, commit)
+	}
+	if err != nil || !preflight {
 		return err
 	}
-	if preflight {
-		fmt.Printf("land: %s passes the cheap stages; nothing was committed\n", reference)
-		return nil
-	}
-	fmt.Printf("land: %s landed as %s\n", reference, commit)
+	fmt.Printf("land: %s passes the cheap stages; nothing was committed\n", reference)
 	return nil
 }

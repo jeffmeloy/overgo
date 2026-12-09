@@ -96,6 +96,32 @@ func (l *landing) followedPlan(working, held []byte) (plan.Plan, error) {
 	return document, nil
 }
 
+// planLeft is the working plan a landed commit leaves: the candidate's plan advanced past its rows, or, where the
+// plan was written during the landing (the measurement loop files its gap rows under the lock the commit takes), what
+// was written with the commit's own change made to it again (followedPlan), less the retirements and answers the
+// commit's message carries. Until 2026-12-08 a plan written during the landing was left for the lead to reconcile by
+// hand, and the landing read as refused (SQA-697).
+func (l *landing) planLeft(held []byte) (plan.Plan, error) {
+	if bytes.Equal(held, l.planned) {
+		return l.advanced, nil
+	}
+	document, err := l.followedPlan(held, l.planned)
+	if err != nil {
+		return plan.Plan{}, err
+	}
+	carried, err := plan.Parse(l.planned)
+	if err != nil {
+		return plan.Plan{}, err
+	}
+	document.Retired = slices.DeleteFunc(document.Retired, func(retired plan.Retirement) bool {
+		return slices.Contains(carried.Retired, retired)
+	})
+	document.Answered = slices.DeleteFunc(document.Answered, func(answered plan.Decision) bool {
+		return slices.ContainsFunc(carried.Answered, func(decision plan.Decision) bool { return decision.ID == answered.ID })
+	})
+	return document, nil
+}
+
 // samePlans says two plans read alike, an empty list of rows or of decisions and none being one.
 func samePlans(one, other plan.Plan) (bool, error) {
 	var said [2][]byte

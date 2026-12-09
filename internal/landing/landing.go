@@ -1459,8 +1459,7 @@ func (l *landing) settled(ctx context.Context) error {
 // stays out of it (settled), and HEAD moves by
 // one compare-and-set, so a refusal writes nothing: the plan keeps its row
 // and any edit made meanwhile. Only a landed commit advances the working
-// plan, and only while that plan is still the candidate's; a plan edited
-// during the landing is left as edited and the landing says so.
+// plan (planLeft).
 func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	lock, err := authoritylock.AcquireContext(ctx, l.Repo)
 	if err != nil {
@@ -1503,7 +1502,10 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	// uncommitted there kept (trunkFollows); the checkout follows next, and
 	// the worktree's own HEAD moves last, so a commit stopped anywhere after
 	// the trunk moved is found on it when begun again.
+	// Once the trunk has moved the commit is published, and whatever fails after it is said beside the commit,
+	// never in its place (SQA-697: a plan written during the landing read as a refusal of a commit on the trunk).
 	var followed error
+	published := ""
 	if l.onto != "" {
 		follow, err := l.trunkFollows(ctx, landed)
 		if err != nil {
@@ -1512,21 +1514,23 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 		if _, err := l.moveRef(ctx, "-m", "land "+l.Ref, l.onto, landed, l.head); err != nil {
 			return "", errors.Join(fmt.Errorf("land: publish %s onto the trunk %s at %.12s: %w", l.Ref, l.onto, l.head, err), follow(false))
 		}
+		published = landed
 		if followed = follow(true); followed != nil {
 			followed = fmt.Errorf("land: %s landed as %.12s, but the trunk's checkout %s did not follow it and holds the files of %.12s: %w", l.Ref, landed, l.trunk, l.head, followed)
 		}
 	}
 	if _, err := l.moveRef(ctx, "-m", "land "+l.Ref, "HEAD", landed, l.head); err != nil {
-		return "", errors.Join(fmt.Errorf("land: publish %s onto %.12s: %w", l.Ref, l.head, err), followed)
+		return published, errors.Join(fmt.Errorf("land: publish %s onto %.12s: %w", l.Ref, l.head, err), followed)
 	}
 	planPath := filepath.Join(l.Repo, filepath.FromSlash(plan.Path))
 	held, err := os.ReadFile(planPath)
-	switch {
-	case err != nil:
-	case !bytes.Equal(held, l.planned):
-		err = fmt.Errorf("land: %s landed as %.12s, but %s changed during the landing and is left as edited; reconcile it with HEAD's", l.Ref, landed, plan.Path)
-	default:
-		err = plan.Save(planPath, l.advanced)
+	if err == nil {
+		var left plan.Plan
+		if left, err = l.planLeft(held); err != nil {
+			err = fmt.Errorf("land: %s landed as %.12s, but %s was written during the landing so that its change cannot be made to it, and is left as written; reconcile it with HEAD's: %w", l.Ref, landed, plan.Path, err)
+		} else {
+			err = plan.Save(planPath, left)
+		}
 	}
 	derivedErr := l.syncDerived(ctx)
 	// The checkout's index follows the commit, and a merge it concluded ends.

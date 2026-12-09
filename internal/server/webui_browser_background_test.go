@@ -256,11 +256,14 @@ func TestWebUIBrowserBackgroundWork(t *testing.T) {
 	check(`(() => {overgo.showOperation(` + strconv.Quote(work.String()) + `);return true;})()`)
 	settle(`document.querySelector('.operation-detail').textContent.includes('Download result')`)
 	check(`!![...document.querySelectorAll('.operation-detail a')].find(link=>new URL(link.href).searchParams.get('id')===` + strconv.Quote(outputID.String()) + `)`)
+	// The detail is drawn again while the result is read, as the operation's live events draw it: the download the
+	// person asked for completes though its link is gone (SQA-698: it was dropped, and the await below held the lane
+	// for an hour).
 	check(`(async () => {
   window.backgroundAnchorClick=HTMLAnchorElement.prototype.click;window.backgroundBlob=overgo.api.blob;window.backgroundOutputRead='';window.backgroundOutputDownload=false;
   let downloaded;const done=new Promise(resolve=>downloaded=resolve);
   HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')){backgroundOutputDownload=true;downloaded();return;}return backgroundAnchorClick.call(this);};
-  overgo.api.blob=async function(path,options){const body=await backgroundBlob.call(this,path,options);backgroundOutputRead=await body.text();return body;};
+  overgo.api.blob=async function(path,options){overgo.showOperation(` + strconv.Quote(work.String()) + `);const body=await backgroundBlob.call(this,path,options);backgroundOutputRead=await body.text();return body;};
   [...document.querySelectorAll('.operation-detail a')].find(link=>new URL(link.href).searchParams.get('id')===` + strconv.Quote(outputID.String()) + `).click();
   await done;return backgroundOutputDownload && backgroundOutputRead==='Completed background output';
 })()`)

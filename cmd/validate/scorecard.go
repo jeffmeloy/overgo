@@ -23,6 +23,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
 )
@@ -103,7 +104,12 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 	if err != nil {
 		return err
 	}
-	current := scorecard.Record{Commit: commit, Rows: rows}
+	// The record names the machine it was published on, which a later run on that machine compares with (reachedFrom).
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return err
+	}
+	current := scorecard.Record{Commit: commit, Machine: machine, Rows: rows}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {
 		return err
@@ -126,7 +132,10 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 // commit had compared with that partial record: it reached its cells from it, found nothing changed and measured no
 // cell, and a failed first reading whose model and task another cell's reading there answered was dropped, while its
 // cells phase passed (SQA-524). Head is root's checked-out commit; outside a checkout it is the newest record, and nil
-// when none is published.
+// when none is published. Only a record published on this machine is one (runrecord.ThisMachine): the store a dual boot
+// shares holds Windows readings, and a Linux run that reached its cells from a Windows record measured none whose inputs
+// stood, leaving 159 Windows readings in the first Linux scorecard (linux-baseline). With no record of this machine every
+// cell is measured.
 func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record, error) {
 	checkedOut, _ := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	head := strings.TrimSpace(string(checkedOut))
@@ -134,8 +143,12 @@ func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record
 	if err != nil {
 		return nil, err
 	}
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return nil, err
+	}
 	for index := len(published) - 1; index >= 0; index-- {
-		if head == "" || published[index].Commit != head {
+		if published[index].Machine == machine && (head == "" || published[index].Commit != head) {
 			return &published[index], nil
 		}
 	}

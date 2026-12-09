@@ -47,4 +47,14 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 		!slices.Equal(world.calls, []string{attemptCall, phaseGate, phaseLanded, clearedCall, startCall, givenCall}) {
 		t.Fatalf("a landing ended %+v (%v) with calls %v, the due record naming %q as the turn went; want the commit %.12s named before the turn goes", outcome, err, world.calls, named, closed)
 	}
+
+	// A commit the gate published before something failed after it is named due as any landing's is (SQA-697: the
+	// plan written during 2fa12ad07's landing left its deferred re-tests unnamed).
+	testcheck.NoError(t, os.Remove(filepath.Join(state, processlock.LanesDue.Name())))
+	after := &fakeRowWorld{commit: closed, after: "the plan could not follow"}
+	outcome, err = landNamingDue(root, after, "closing/do", "message.txt", func() error { return nil })
+	due, _, readErr := lanesRecords(root)
+	if err != nil || readErr != nil || outcome.Outcome != outcomeReady || outcome.After == "" || due.Commit != closed {
+		t.Fatalf("a landing with a failure after it ended %+v (%v), the due record naming %q (%v); want it landed and %.12s named due", outcome, err, due.Commit, readErr, closed)
+	}
 }

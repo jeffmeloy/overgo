@@ -7,7 +7,8 @@ package webuilane
 //
 // The page is busy while it awaits a fetch to its body's end (a streamed answer included) and to the answer of each
 // read of the whole body it asked for, a one-shot timer, a file
-// read, a blob's bytes, a picture it encodes or decodes, a recording until it stops, an audio context's resumption, a picture or a clip loading, a
+// read, a blob's bytes, a picture it encodes or decodes, a recording until it stops, an audio context's resumption, an
+// animation that ends until it has, a picture or a clip loading, a
 // frame it asked for until the frame runs, a sound it plays until the sound ends, a worklet it made until the worklet
 // is disconnected, or a run it follows (overgo.awaiting). The activity stream, open for the page's life, is no work. The work an interval
 // starts, synchronously in its handler, is polling: it does not make the page busy, but a wait does not end while it
@@ -196,7 +197,10 @@ const idleScript = `(() => {
     [...document.querySelectorAll("script[src], link[rel=stylesheet]")].some(loading) ||
     [...document.images].some((picture) => picture.src && !picture.complete) ||
     [...document.querySelectorAll("video, audio")].some((media) => !media.error &&
-      (media.srcObject ? media.readyState < 2 && media.srcObject.active : !!media.currentSrc && media.readyState < 1));
+      (media.srcObject ? media.readyState < 2 && media.srcObject.active : !!media.currentSrc && media.readyState < 1)) ||
+    // An animation that ends is still changing what the page shows until it does; one that runs for ever never ends.
+    document.getAnimations().some((animation) => (animation.playState === "running" || animation.pending) &&
+      Number.isFinite(animation.effect?.getComputedTiming().endTime));
   idle.fired = () => new Map([...idle.intervals].map(([id, entry]) => [id, entry.fired]));
   // laneShown is the browser's own answer to whether a person sees an element (checkVisibility): an element in a closed
   // fold keeps a rectangle, so a count of rectangles calls it shown. laneTabBuilt says a tab's panel is the active one,

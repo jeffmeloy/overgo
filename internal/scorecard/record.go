@@ -44,8 +44,11 @@ const (
 // Name is the file it was read from.
 type Record struct {
 	Commit string `json:"commit"`
-	Rows   []Row  `json:"rows"`
-	Name   string `json:"-"`
+	// Machine is the machine the record was published on; none on a record published before records named theirs,
+	// whose cells came from any machine the store's readings were taken on.
+	Machine runrecord.Machine `json:"machine,omitzero"`
+	Rows    []Row             `json:"rows"`
+	Name    string            `json:"-"`
 }
 
 // Directory is where the scorecards of the store at root are published.

@@ -250,30 +250,113 @@ func (browser *Browser) Call(ctx context.Context, method string, parameters any,
 	return browser.socket.call(ctx, method, parameters, result)
 }
 
-// Evaluate runs JavaScript in the page and decodes its returned value.
+// evaluation is what the browser answers of a script it ran: its value, or the exception it ended on.
+type evaluation struct {
+	Result struct {
+		ObjectID string          `json:"objectId"`
+		Value    json.RawMessage `json:"value"`
+	} `json:"result"`
+	Exception json.RawMessage `json:"exceptionDetails"`
+}
+
+// Evaluate runs JavaScript in the page and decodes its returned value. A promise it answers is awaited while the page
+// has work that can settle it, and no longer: once the page is idle (idleWait) with the promise unsettled, the
+// evaluation fails and says what the page shows, where it had waited for ever (SQA-698: a download the page dropped
+// left a test's await unanswered for an hour under its lane's -timeout=0). An object is read by value.
 func (browser *Browser) Evaluate(ctx context.Context, expression string, result any) error {
-	var response struct {
-		Result struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"result"`
-		Exception json.RawMessage `json:"exceptionDetails"`
-	}
-	if err := browser.Call(ctx, "Runtime.evaluate", map[string]any{
-		"expression": expression, "returnByValue": true, "awaitPromise": true,
-	}, &response); err != nil {
+	var evaluated evaluation
+	if err := browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": expression}, &evaluated); err != nil {
 		return err
 	}
-	if len(response.Exception) != 0 {
-		return fmt.Errorf("webui lane: JavaScript exception: %s", response.Exception)
+	if len(evaluated.Exception) != 0 {
+		return fmt.Errorf("webui lane: JavaScript exception: %s", evaluated.Exception)
 	}
+	value := evaluated.Result.Value
+	if object := evaluated.Result.ObjectID; object != "" {
+		var settled evaluation
+		err := browser.Call(ctx, "Runtime.callFunctionOn", map[string]any{
+			"objectId": object, "functionDeclaration": settledWhileBusy, "awaitPromise": true, "returnByValue": true,
+		}, &settled)
+		// An object the page has already let go of with its document needs no release.
+		if released := browser.Call(ctx, "Runtime.releaseObject", map[string]any{"objectId": object}, nil); err == nil && released != nil && !navigationInterrupted(released) {
+			err = released
+		}
+		if err != nil {
+			return err
+		}
+		if len(settled.Exception) != 0 {
+			return fmt.Errorf("webui lane: JavaScript exception: %s", settled.Exception)
+		}
+		var answer struct {
+			Value json.RawMessage `json:"value"`
+			Idle  string          `json:"idle"`
+		}
+		if err := json.Unmarshal(settled.Result.Value, &answer); err != nil {
+			return err
+		}
+		if answer.Idle != "" {
+			return browser.withPageState(fmt.Errorf("webui lane: the page is idle and the promise the script answered is unsettled, so it cannot settle: %s%s", answer.Idle, browser.loadsFailed()))
+		}
+		value = answer.Value
+	}
+	return decoded(value, result)
+}
+
+// awaited runs a script whose promise ends of itself, as a wait's does once the page is idle (predicateWait), and
+// decodes what it settles to.
+func (browser *Browser) awaited(ctx context.Context, expression string, result any) error {
+	var evaluated evaluation
+	if err := browser.Call(ctx, "Runtime.evaluate", map[string]any{
+		"expression": expression, "returnByValue": true, "awaitPromise": true,
+	}, &evaluated); err != nil {
+		return err
+	}
+	if len(evaluated.Exception) != 0 {
+		return fmt.Errorf("webui lane: JavaScript exception: %s", evaluated.Exception)
+	}
+	return decoded(evaluated.Result.Value, result)
+}
+
+// decoded decodes a script's value into result, where one is asked for.
+func decoded(value json.RawMessage, result any) error {
 	if result == nil {
 		return nil
 	}
-	if len(response.Result.Value) == 0 {
+	if len(value) == 0 {
 		return errors.New("webui lane: JavaScript result has no value")
 	}
-	return json.Unmarshal(response.Result.Value, result)
+	return json.Unmarshal(value, result)
 }
+
+// settledWhileBusy is called on what a script answered: an object it gives by value, and a promise once it settles,
+// or what the page shows once the page is idle with the promise unsettled (idleWait). The wait's own frames are the
+// browser's and no work of the page's, and a hidden page is read on its task queue, where frames stop.
+const settledWhileBusy = `function () {
+	const awaited = this;
+	if (typeof awaited.then !== "function") return { value: awaited };
+	return new Promise((resolve, reject) => {
+		let done = false;
+		awaited.then((value) => { done = true; resolve({ value }); }, (error) => { done = true; reject(error); });` + pageShown + idleWait + `
+		const loop = () => {
+			if (done) return;
+			if (idle()) { done = true; resolve({ idle: shown() }); return; }
+			if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
+		};
+		loop();
+	});
+}`
+
+// pageShown is the part of a wait that says what the page shows: its ready state, its panels' text, bounded, and the
+// last error the workspace recorded.
+const pageShown = `
+	const shown = () => {
+		const bound = ` + pageStateCharacters + `;
+		// The open tab's title stands above the panels, in the page's main part, and is read with them.
+		const text = (document.querySelector("main") || document.getElementById("panels") || {innerText: ""}).innerText.trim();
+		const errors = (window.overgo && window.overgo.errors) || [];
+		return "readyState " + document.readyState + ", panels " + JSON.stringify(text.length > 2 * bound ? text.slice(0, bound) + " ... " + text.slice(-bound) : text) +
+			", last error " + JSON.stringify(errors.at(-1) ?? null);
+	};`
 
 // Eventually waits for a JavaScript predicate: the page re-checks it on each
 // of its own animation frames and answers once it holds, so the wait follows
@@ -286,7 +369,7 @@ func (browser *Browser) Evaluate(ctx context.Context, expression string, result 
 func (browser *Browser) Eventually(ctx context.Context, expression string) error {
 	for {
 		var answer json.RawMessage
-		err := browser.Evaluate(ctx, predicateWait(expression), &answer)
+		err := browser.awaited(ctx, predicateWait(expression), &answer)
 		var ready bool
 		if err == nil && json.Unmarshal(answer, &ready) == nil && ready {
 			return nil
@@ -368,14 +451,7 @@ func predicateWait(expression string) string {
 		return Promise.resolve(answer).then((ready) => ready, () => false);
 	};
 	const failed = () => [...document.querySelectorAll("#panels button")].some((button) => button.textContent === "Reload the page");
-	const shown = () => {
-		const bound = ` + strconv.Itoa(pageStateCharacters) + `;
-		// The open tab's title stands above the panels, in the page's main part, and is read with them.
-		const text = (document.querySelector("main") || document.getElementById("panels") || {innerText: ""}).innerText.trim();
-		const errors = (window.overgo && window.overgo.errors) || [];
-		return "readyState " + document.readyState + ", panels " + JSON.stringify(text.length > 2 * bound ? text.slice(0, bound) + " ... " + text.slice(-bound) : text) +
-			", last error " + JSON.stringify(errors.at(-1) ?? null);
-	};` + idleWait + `
+` + pageShown + idleWait + `
 	const report = () => {
 		if (typeof window.` + pageStateBinding + ` !== "function") return;
 		const state = shown();
@@ -420,7 +496,7 @@ const pageStateBinding = "webuiLanePageState"
 
 // pageStateCharacters bounds each end of the panels text a reported state
 // carries: the start names the screen, the end what changed last.
-const pageStateCharacters = 400
+const pageStateCharacters = "400"
 
 // navigationInterrupted recognises the DevTools errors a navigation raises
 // against an evaluation in the document it replaced.

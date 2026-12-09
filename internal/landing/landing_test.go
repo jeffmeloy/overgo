@@ -257,7 +257,8 @@ func TestLandingPublishesTheCheckedCandidate(t *testing.T) {
 // plan only where it holds what the landing read: a publication that fails
 // leaves a plan edited meanwhile as edited, a HEAD that moved refuses the
 // compare-and-set with the row still in the plan, and a commit that lands
-// while the plan is edited leaves the edit and says so.
+// over a plan its change cannot be made to leaves it as written, its commit
+// said beside the failure.
 func TestLandingLeavesAConcurrentPlanEditAlone(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
@@ -293,11 +294,35 @@ func TestLandingLeavesAConcurrentPlanEditAlone(t *testing.T) {
 	l = fixture.candidate()
 	fixture.hook("echo edited > " + plan.Path + "\n")
 	commit, err := l.commit(t.Context())
-	if err == nil || commit == "" || !strings.Contains(err.Error(), "left as edited") {
-		t.Fatalf("a landing over a plan edited meanwhile = %q, %v; want the commit and the conflict", commit, err)
+	if err == nil || commit == "" || !strings.Contains(err.Error(), "left as written") {
+		t.Fatalf("a landing over a plan its change cannot be made to = %q, %v; want the commit and the failure", commit, err)
 	}
 	if held := fixture.read(plan.Path); held != "edited\n" {
 		t.Fatalf("a landed commit overwrote the plan edited meanwhile with %q", held)
+	}
+}
+
+// TestARowFiledDuringALandingStays holds a landing over a plan written while it ran, a row filed into it as the
+// measurement loop files its gaps, to landing with no failure, the filed row kept and the landed row advanced: such a
+// plan was left for the lead to reconcile, and the landing read as refused (SQA-697).
+func TestARowFiledDuringALandingStays(t *testing.T) {
+	t.Parallel()
+	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
+	filed := testcheck.Must(plan.Parse([]byte(fixture.read(plan.Path))))(t)
+	filed.Items = append(filed.Items, plan.Item{ID: "gap", Title: "gap", Steps: []plan.Step{{ID: "close", Title: "gap", Verify: "true", Files: []string{plan.Path}}}})
+	written := filepath.Join(t.TempDir(), "filed.json")
+	testcheck.NoError(t, plan.Save(written, filed))
+	fixture.write("a.txt", "checked\n")
+	l := fixture.candidate()
+	// The row is filed once, at the commit's first reference update: the reset after it updates ORIG_HEAD.
+	fixture.hook("[ -e " + written + ".filed ] || { cp " + written + " " + plan.Path + " && touch " + written + ".filed; }\n")
+	commit, err := l.commit(t.Context())
+	if err != nil || commit == "" {
+		t.Fatalf("a landing over a plan a row was filed into meanwhile = %q, %v; want it landed with no failure", commit, err)
+	}
+	left := testcheck.Must(plan.Parse([]byte(fixture.read(plan.Path))))(t)
+	if len(left.Items) != 1 || left.Items[0].ID != "gap" {
+		t.Fatalf("the plan left = %+v, want the filed row alone, the landed row advanced", left.Items)
 	}
 }
 

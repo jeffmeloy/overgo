@@ -72,7 +72,11 @@ func TestWebUIBrowserAudioOutput(t *testing.T) {
 	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `nativeAudio.play()`, "userGesture": true, "awaitPromise": true}, nil))
 	check(`(()=>{nativeDownloadLink.click();return true;})()`)
 	settle(`nativeDownloadCalls.length===3`)
+	// The card leaving stops its player and releases its URLs; the download the person asked for still completes
+	// (SQA-698: a re-render that replaced a result's link dropped its download).
 	check(`(()=>{nativeAudioCard.remove();return true;})()`)
-	settle(`nativeAudio.paused && nativeDownloadCalls[2].signal.aborted && nativeRevokedURLs.has(nativeAudio.src) && nativeRevokedURLs.has(nativeDownloads[0].url)`)
-	check(`(async()=>{nativeDownloadCalls[2].resolve(nativeExpectedBody);await new Promise(resolve=>requestAnimationFrame(resolve));HTMLAnchorElement.prototype.click=nativeOriginalClick;URL.createObjectURL=nativeOriginalCreateURL;URL.revokeObjectURL=nativeOriginalRevokeURL;overgo.api.blob=nativeOriginalBlob;return nativeDownloads.length===1 && !document.querySelector('.artifact-load-error');})()`)
+	settle(`nativeAudio.paused && nativeRevokedURLs.has(nativeAudio.src) && nativeRevokedURLs.has(nativeDownloads[0].url)`)
+	check(`(()=>{nativeDownloadCalls[2].resolve(nativeExpectedBody);return true;})()`)
+	settle(`nativeDownloads.length===2`)
+	check(`(()=>{HTMLAnchorElement.prototype.click=nativeOriginalClick;URL.createObjectURL=nativeOriginalCreateURL;URL.revokeObjectURL=nativeOriginalRevokeURL;overgo.api.blob=nativeOriginalBlob;return nativeDownloads[1].name==='audio.wav' && !document.querySelector('.artifact-load-error');})()`)
 }

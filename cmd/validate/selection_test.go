@@ -69,7 +69,7 @@ func TestCycleRunsWhatPromotionCompares(t *testing.T) {
 	cells[metric.Quality] = scorecard.Cell{Value: 0.5, Label: "accuracy, store/mmlu-pro (chat-template)", Source: source, Direction: runrecord.DirectionMaximize,
 		Contract: scorecard.Contract{Metric: "accuracy", Origin: "evaluation", Suite: "store/mmlu-pro", Protocol: chat}}
 	row := scorecard.Row{Model: model, Name: "compared", Task: recipe.TaskInference, Cells: cells}
-	if _, err := scorecard.Publish(scorecard.Directory(store), time.Now(), scorecard.Record{Commit: promoted, Rows: []scorecard.Row{row}}); err != nil {
+	if _, err := scorecard.Publish(scorecard.Directory(store), time.Now(), scorecard.Record{Commit: promoted, Machine: testcheck.Must(runrecord.ThisMachine())(t), Rows: []scorecard.Row{row}}); err != nil {
 		t.Fatal(err)
 	}
 	baseline, err := reachedFrom(t.Context(), t.TempDir(), store)

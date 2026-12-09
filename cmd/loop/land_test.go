@@ -11,7 +11,9 @@ import (
 
 // fakeRowWorld scripts each step's answer and records the order of calls.
 type fakeRowWorld struct {
-	gate      string
+	gate string
+	// after is what the gate says failed once its commit was published.
+	after     string
 	landedErr error
 	calls     []string
 	// commit is what git confirms as the landing, a fixed hash where it is empty.
@@ -34,9 +36,9 @@ func (w *fakeRowWorld) Attempt(string) (func() error, error) {
 	}, nil
 }
 
-func (w *fakeRowWorld) Gate(string, string) (string, error) {
+func (w *fakeRowWorld) Gate(string, string) (string, string, error) {
 	w.calls = append(w.calls, phaseGate)
-	return w.gate, nil
+	return w.gate, w.after, nil
 }
 
 func (w *fakeRowWorld) Landed(string) (string, error) {
@@ -74,12 +76,17 @@ func TestRowSequenceStateMachine(t *testing.T) {
 		{name: "gate refusal", world: fakeRowWorld{gate: "land: test: failed tests/packages: p"}, phase: phaseGate, outcome: outcomeRefused, calls: full[:1]},
 		{name: "gate success git does not confirm", world: fakeRowWorld{landedErr: errors.New("HEAD is not the landing")}, phase: phaseLanded, outcome: outcomeRefused, calls: full[:2], failed: true},
 		{name: "landed", phase: phaseLanded, outcome: outcomeReady, calls: full},
+		// A failure after the trunk moved is no refusal: the commit is confirmed and cleared, the failure said beside it (SQA-697).
+		{name: "landed with a failure after", world: fakeRowWorld{after: "the plan could not follow"}, phase: phaseLanded, outcome: outcomeReady, calls: full},
 	} {
 		world := scenario.world
 		outcome, err := landRow(&world, "row/do", "message.txt")
 		if (err != nil) != scenario.failed || outcome.Phase != scenario.phase || outcome.Outcome != scenario.outcome ||
 			!slices.Equal(world.calls, scenario.calls) {
 			t.Fatalf("%s: outcome=%+v err=%v calls=%v", scenario.name, outcome, err, world.calls)
+		}
+		if outcome.After != scenario.world.after || outcome.Detail != "" && scenario.world.after != "" {
+			t.Fatalf("%s: the outcome says %q after the landing and %q of a refusal, want the gate's failure after it and no refusal", scenario.name, outcome.After, outcome.Detail)
 		}
 		if (outcome.Outcome == outcomeReady) != (outcome.Commit != "") {
 			t.Fatalf("%s: commit %q does not match a confirmed landing", scenario.name, outcome.Commit)

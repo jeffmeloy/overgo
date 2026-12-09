@@ -140,11 +140,15 @@ func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 		}
 	}
 	trained, measured := map[artifact.ID]bool{}, map[artifact.ID]bool{}
+	measuredHere, err := modelrecipe.MeasuredHere()
+	if err != nil {
+		return nil, false, err
+	}
 	for _, alias := range aliases {
 		if model, marked := modelrecipe.ParseTrainedAlias(alias.Name); marked {
 			trained[model] = true
 		}
-		if model, marked := modelrecipe.ParseMeasuredAlias(alias.Name); marked {
+		if model, marked := measuredHere(alias.Name); marked {
 			measured[model] = true
 		}
 		model, task, ok := modelrecipe.ParseActiveAlias(alias.Name)

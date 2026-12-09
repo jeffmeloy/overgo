@@ -3,12 +3,12 @@ package landing
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
 )
 
 // TestARealDataPassFollowsTheFilesItRead holds a pass that kept what it read of the data root to those paths alone
@@ -37,7 +37,7 @@ func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 	keyed, kept := plan.PassedTest("fixture/p", "TestReads"), plan.PassedTest("fixture/p", "TestKept")
 	digest := testcheck.Must(plan.CurrentDataDigest())(t)
 	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{
-		keyed: {Commit: head, Lane: "models", DataDigest: digest, Ended: time.Now(), Reads: map[string]string{read: plan.DataReadDigest(read, testevidence.ContentDigest)}},
+		keyed: {Commit: head, Lane: "models", DataDigest: digest, Ended: time.Now(), Reads: map[string]string{read: plan.DataReadDigest(read)}},
 		kept:  {Commit: head, Lane: "models", DataDigest: digest, Ended: time.Now()},
 	}))
 	reach := plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"p/p.go Do"}}
@@ -60,5 +60,33 @@ func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(read, []byte("retrained weights"), 0o600))
 	if holds(keyed) {
 		t.Fatal("the pass stands though the model it read changed")
+	}
+}
+
+// TestAPassHoldsADataReadByItsSizeAndTime holds what a lane test read of the data root to each path's size and time
+// (SQA-718): its content is read by neither the recording nor a check, a model of gigabytes as a file none may read
+// alike, where each run had hashed hundreds of gigabytes of models, and each new process hashed them again; a path
+// outside the data root's data, the test's scratch among it, is not kept; a path looked at and not there is kept
+// absent; and the digest moves with the file's time.
+func TestAPassHoldsADataReadByItsSizeAndTime(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	model := filepath.Join(data, "models", "m", "model.bin")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(model), 0o700))
+	testcheck.NoError(t, os.WriteFile(model, []byte("weights"), 0o000))
+	scratch := filepath.Join(data, "scratch", "link.bin")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(scratch), 0o700))
+	testcheck.NoError(t, os.WriteFile(scratch, []byte("scratch"), 0o600))
+	absent := filepath.Join(data, "models", "absent", "config.json")
+	testLog := filepath.Join(t.TempDir(), "test.log")
+	testcheck.NoError(t, os.WriteFile(testLog, []byte("open "+model+"\nopen "+scratch+"\nstat "+absent+"\n"), 0o600))
+	reads := testcheck.Must(dataReads(data, t.TempDir(), testLog))(t)
+	if len(reads) != 2 || reads[absent] != "absent" || reads[model] == "" || strings.HasPrefix(reads[model], "unreadable") {
+		t.Fatalf("the test kept %v; want the model by its size and time, though none may read it, and the absent path, and not the scratch", reads)
+	}
+	later := time.Now().Add(time.Hour)
+	testcheck.NoError(t, os.Chtimes(model, later, later))
+	if again := testcheck.Must(dataReads(data, t.TempDir(), testLog))(t); again[model] == reads[model] {
+		t.Fatalf("the model's digest stayed %s once its time moved", reads[model])
 	}
 }

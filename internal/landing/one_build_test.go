@@ -22,7 +22,8 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 		"p/p.go": "package p\n\n// A is one.\nfunc A() int { return 1 }\n\n// B is two.\nfunc B() int { return 2 }\n",
 		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
 			"func TestA(t *testing.T) { _ = A(); _, _ = os.ReadFile(filepath.Join(os.Getenv(\"OVERGO_DATA_ROOT\"), \"models\", \"m.bin\")) }\n\n" +
-			"func TestB(t *testing.T) { _ = B() }\n",
+			"func TestB(t *testing.T) { _ = B() }\n\n" +
+			"func TestSpawned(t *testing.T) { _ = A(); _, _ = os.ReadFile(filepath.Join(os.Getenv(\"OVERGO_DATA_ROOT\"), \"models\", \"m.bin\")) }\n",
 	})
 	// A data root of the test's own, whose model TestA reads.
 	data := t.TempDir()
@@ -35,7 +36,7 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	run := func(test string) LaneTestRun {
 		t.Helper()
 		return testcheck.Must(RunLaneTest(t.Context(), LaneTest{Root: repo, Module: "fixture", Scratch: scratch, Lane: lane, Package: "./p", Test: test,
-			Environment: append(os.Environ(), "GOFLAGS=", "OVERGO_DATA_ROOT="+data)}))(t)
+			Environment: append(os.Environ(), "GOFLAGS=", "OVERGO_DATA_ROOT="+data), Spawns: test == "TestSpawned", Reads: true}))(t)
 	}
 	a := run("TestA")
 	var built []string
@@ -54,9 +55,13 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 		!slices.Contains(b.Reach.Functions, "p/p.go B") || slices.Contains(b.Reach.Functions, "p/p.go A") {
 		t.Fatalf("the tests kept %v and %v; want each what it alone executed", a.Reach.Functions, b.Reach.Functions)
 	}
-	// What a test read of the data root is kept with it, each path by its content's digest, and a test that read none
-	// keeps none (landing-speed/reads-key-real-data).
+	// What a test read of the data root is kept with it, each path by its size and time, and a test that read none
+	// keeps none (landing-speed/reads-key-real-data); one that starts a process keeps no reads, its processes' being in
+	// no log, and its pass is held by the whole data root (SQA-718).
 	if len(a.Reads) != 1 || a.Reads[model] == "" || len(b.Reads) != 0 || b.Reads == nil {
 		t.Fatalf("the tests kept the data reads %v and %v; want TestA's model alone, and TestB none", a.Reads, b.Reads)
+	}
+	if spawned := run("TestSpawned"); spawned.Reads != nil {
+		t.Fatalf("a test that starts a process kept the data reads %v; want none kept", spawned.Reads)
 	}
 }

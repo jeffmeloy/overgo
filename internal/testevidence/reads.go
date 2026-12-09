@@ -4,29 +4,24 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
 )
 
 // Reads are what one package's test binary read while it ran, from the binary's own test log (-test.testlogfile, the
-// log go test keeps a pass by): each file it opened, by the digest of its content as the run left it, each path it
-// looked at, with whether it was there, and each environment variable it read, with its value. What a process the tests
+// log go test keeps a pass by): each file it opened, each path it looked at, with whether it was there, and each
+// environment variable it read, with its value. How a pass holds a read is its keeper's to say: the data root's by
+// each path's size and time (plan.DataReadDigest), which reads none of a model's gigabytes (SQA-718). What a process the tests
 // start reads (a git, a go build) is in no log, as go test's cache does not see it either (observed-inputs/measure).
 type Reads struct {
-	// Opened is each file the binary opened, by its absolute path, to the SHA-256 of its content; a directory, or a
-	// file gone by the run's end, is the empty digest.
-	Opened map[string]string
+	// Opened is each file the binary opened, by its absolute path.
+	Opened map[string]bool
 	// Looked is each path the binary looked at (stat), absolute, to whether it was there when the run ended.
 	Looked map[string]bool
 	// Environment is each variable the binary read, to its value in the run.
@@ -72,7 +67,7 @@ func readTestLog(path, packageDir string, value func(string) string) (Reads, err
 		return Reads{}, err
 	}
 	defer file.Close()
-	reads := Reads{Opened: map[string]string{}, Looked: map[string]bool{}, Environment: map[string]string{}}
+	reads := Reads{Opened: map[string]bool{}, Looked: map[string]bool{}, Environment: map[string]string{}}
 	working := packageDir
 	lines := bufio.NewScanner(file)
 	lines.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -94,48 +89,11 @@ func readTestLog(path, packageDir string, value func(string) string) (Reads, err
 			_, statErr := os.Stat(absolute)
 			reads.Looked[absolute] = statErr == nil
 		case "open":
-			if _, held := reads.Opened[absolute]; !held {
-				reads.Opened[absolute] = ContentDigest(absolute)
-			}
+			reads.Opened[absolute] = true
 		}
 	}
 	return reads, lines.Err()
 }
-
-// ContentDigest is the SHA-256 of the file's content, read as a stream and once while the file's size and time stand,
-// since a test's reads are models of gigabytes; empty for a directory or a file gone, and the error for one that
-// cannot be read, which no kept digest equals.
-func ContentDigest(path string) string {
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
-	if err != nil {
-		return "unreadable: " + err.Error()
-	}
-	if info.IsDir() {
-		return ""
-	}
-	key := fmt.Sprintf("%s %d %d", path, info.Size(), info.ModTime().UnixNano())
-	if kept, found := digests.Load(key); found {
-		return kept.(string)
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return "unreadable: " + err.Error()
-	}
-	defer file.Close()
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		return "unreadable: " + err.Error()
-	}
-	digest := hex.EncodeToString(hasher.Sum(nil))
-	digests.Store(key, digest)
-	return digest
-}
-
-// digests holds each file's content digest by its path, size and time (ContentDigest).
-var digests sync.Map
 
 // LoggedReads are what a test binary's test log at path says it read (-test.testlogfile), its relative paths read from
 // the package's folder, packageDir, where go test runs it.

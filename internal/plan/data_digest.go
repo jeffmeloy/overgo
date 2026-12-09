@@ -126,10 +126,12 @@ func IsDataRead(base, path string) bool {
 	return slices.Contains(externalDataTrees, top) || slices.Contains(externalDataFiles, relative)
 }
 
-// DataReadDigest is what a pass that read path, absolute, holds it by: the digest of a file's content (contentOf), of a
-// folder's listing, each entry by its name, size and time, "absent" where nothing is there, and the error where the
-// path cannot be read, which no kept digest equals.
-func DataReadDigest(path string, contentOf func(string) string) string {
+// DataReadDigest is what a pass that read path, absolute, holds it by: a file by its size and time, as DataDigest holds
+// the whole root, so a check reads none of its content; a folder by its listing, each entry by its name, size and time;
+// "absent" where nothing is there; and the error where the path cannot be read, which no kept digest equals. A file's
+// content had been hashed, and each new process hashed again what it read, hundreds of gigabytes of models a run
+// (SQA-718).
+func DataReadDigest(path string) string {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "absent"
@@ -138,7 +140,7 @@ func DataReadDigest(path string, contentOf func(string) string) string {
 		return "unreadable: " + err.Error()
 	}
 	if !info.IsDir() {
-		return contentOf(path)
+		return fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {

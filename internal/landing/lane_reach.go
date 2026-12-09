@@ -33,7 +33,10 @@ type LaneTest struct {
 	Package, Test         string
 	Environment           []string
 	Spawns                bool
-	Options               testevidence.GoTestOptions
+	// Reads asks the run to keep what the test read of the data root (LaneTestRun.Reads), for a caller that keeps it
+	// with its pass.
+	Reads   bool
+	Options testevidence.GoTestOptions
 }
 
 // LaneTestRun is how a lane test ran: go test's report, and what it executed where its module was covered, or why
@@ -71,7 +74,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	// The package's test binary, built once, runs the test where go test's arguments allow it (binaryRun), and its test
 	// log says what it read.
 	testLog := ""
-	if test.Scratch != "" && test.Test != "" {
+	if test.Reads && test.Scratch != "" && test.Test != "" {
 		made, err := os.CreateTemp(test.Scratch, "overgo-test-*.log")
 		if err != nil {
 			return LaneTestRun{ReachErr: err}, err
@@ -99,12 +102,15 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	if test.Environment != nil {
 		base = envLookup(test.Environment, dataroot.Env)
 	}
-	if built && testLog != "" && base != "" {
-		// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.
-		ran.Reads, ran.ReadsErr = dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
-	}
 	if test.Module != "" && test.Test != "" {
 		ran.Reach, ran.ReachErr = covered.Reach()
+	}
+	// A test that starts a process keeps no reads: what its processes read is in no log, so its pass is held by the
+	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone).
+	spawns := test.Spawns || ran.Reach.Spawns || ran.ReachErr != nil && plan.TestSpawns(test.Root, test.Package, test.Test)
+	if built && testLog != "" && base != "" && !spawns {
+		// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.
+		ran.Reads, ran.ReadsErr = dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
 	}
 	verdict := testevidence.RequiredPass(report, []string{test.Package}, selected)
 	if err != nil && errors.Is(verdict, testevidence.ErrInapplicable) {
@@ -249,7 +255,7 @@ func dataReads(base, packageDir, testLog string) (map[string]string, error) {
 	for _, paths := range []iter.Seq[string]{maps.Keys(logged.Opened), maps.Keys(logged.Looked)} {
 		for path := range paths {
 			if plan.IsDataRead(base, path) {
-				reads[path] = plan.DataReadDigest(path, testevidence.ContentDigest)
+				reads[path] = plan.DataReadDigest(path)
 			}
 		}
 	}

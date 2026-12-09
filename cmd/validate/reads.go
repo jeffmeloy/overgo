@@ -59,7 +59,7 @@ func answerReads(ctx context.Context, output io.Writer, root, pkg string) error 
 		return count
 	}
 	inside, outside := map[string]bool{}, map[string]bool{}
-	for _, paths := range []map[string]bool{boolKeys(reads.Opened), reads.Looked} {
+	for _, paths := range []map[string]bool{reads.Opened, reads.Looked} {
 		for path := range paths {
 			relative, err := filepath.Rel(absoluteRoot, path)
 			switch {
@@ -102,13 +102,4 @@ func answerReads(ctx context.Context, output io.Writer, root, pkg string) error 
 	}
 	fmt.Fprintf(output, "  variables: %s\n", strings.Join(slices.Sorted(maps.Keys(reads.Environment)), ", "))
 	return nil
-}
-
-// boolKeys are the keys of a map as a set.
-func boolKeys(values map[string]string) map[string]bool {
-	keys := map[string]bool{}
-	for key := range values {
-		keys[key] = true
-	}
-	return keys
 }

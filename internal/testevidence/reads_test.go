@@ -1,8 +1,6 @@
 package testevidence
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,10 +26,9 @@ func TestAPackageRunNamesWhatItRead(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(path, []byte(text), 0o600))
 	}
 	reads := testcheck.Must(ReadsOf(t.Context(), directory, "./probe"))(t)
-	sum := sha256.Sum256([]byte(content))
 	read := filepath.Join(directory, "probe", "data.txt")
-	if reads.Opened[read] != hex.EncodeToString(sum[:]) {
-		t.Errorf("the run named its opened files %v; want %s by its content's digest", reads.Opened, read)
+	if !reads.Opened[read] {
+		t.Errorf("the run named its opened files %v; want %s", reads.Opened, read)
 	}
 	if present, looked := reads.Looked[filepath.Join(directory, "probe", "absent.txt")]; !looked || present {
 		t.Errorf("the run named the paths it looked at %v; want absent.txt looked at and not there", reads.Looked)

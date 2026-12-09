@@ -59,12 +59,16 @@ func RecordChosen(path string, chosen []string) error {
 // the run, and on 2026-10-31 one failed in its first minute and said so only
 // when the lane ended hours later.
 type MeasurementPhase struct {
-	Name     string    `json:"name"`
-	Started  time.Time `json:"started"`
-	Ended    time.Time `json:"ended,omitzero"`
-	Passed   bool      `json:"passed,omitzero"`
-	Credited bool      `json:"credited,omitzero"`
-	Failed   []string  `json:"failed,omitempty"`
+	Name    string    `json:"name"`
+	Started time.Time `json:"started"`
+	Ended   time.Time `json:"ended,omitzero"`
+	Passed  bool      `json:"passed,omitzero"`
+	// Cause is why a phase that did not pass ended, as its command said: the preflight's refused cells among them.
+	// The Linux baseline's preflight of 2026-12-08 kept no cause, and the plan said only that preflight did not pass
+	// (SQA-704).
+	Cause    string   `json:"cause,omitempty"`
+	Credited bool     `json:"credited,omitzero"`
+	Failed   []string `json:"failed,omitempty"`
 	// Packages is each test package a lane of the phase ran, as its process records it the moment the package ends
 	// (RecordPackage): on 2026-10-31 the lanes took 5h30m of the run's 9h05m, and the walls of a minute or more were
 	// kept only in the lane's own process state.

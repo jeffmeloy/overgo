@@ -77,17 +77,21 @@ func (r *runRecorder) begin(commit string) {
 	r.write()
 }
 
-// phase records the phase named as begun and returns what records its end and verdict.
-func (r *runRecorder) phase(name string) func(passed bool) {
+// phase records the phase named as begun and returns what records its end: passed where it ends with no cause, and
+// otherwise the cause it ended on.
+func (r *runRecorder) phase(name string) func(cause error) {
 	if r == nil {
-		return func(bool) {}
+		return func(error) {}
 	}
 	begun := plan.MeasurementPhase{Name: name, Started: time.Now()}
 	r.run.Phases = append(r.run.Phases, begun)
 	at := len(r.run.Phases) - 1
 	r.write()
-	return func(passed bool) {
-		r.run.Phases[at].Ended, r.run.Phases[at].Passed = time.Now(), passed
+	return func(cause error) {
+		r.run.Phases[at].Ended, r.run.Phases[at].Passed = time.Now(), cause == nil
+		if cause != nil {
+			r.run.Phases[at].Cause = cause.Error()
+		}
 		r.write()
 	}
 }
@@ -439,7 +443,7 @@ func (w improvement) Fill(commit string, finished bool) {
 		fmt.Printf("loop: filling the background validations at %.12s in %s\n", commit, checkout)
 		return w.fill(checkout)
 	})
-	filled(err == nil)
+	filled(err)
 	w.run.end()
 	if err != nil {
 		fmt.Printf("loop: the background validations failed: %v\n", err)
@@ -653,14 +657,17 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 		env := append([]string{clioptions.ErrorFileEnvironment + "=" + errorFile, cycleCreditEnvironment(filepath.Dir(statePath)),
 			plan.PublishedByTheLoopEnvironment + "=1"}, run.environment()...)
 		err := held(func() error { return validate(context.Background(), env, arguments...) })
-		ended(err == nil)
+		if err != nil {
+			err = fmt.Errorf("validate %s failed: %w: %s", strings.Join(arguments, " "), err, clioptions.CommandCause(errorFile, ""))
+		}
+		ended(err)
 		verdict := "passed"
 		if err != nil {
 			verdict = "did not pass"
 		}
 		fmt.Fprintf(report, "loop: cycle phase %s %s in %s\n", name, verdict, time.Since(started).Round(time.Millisecond))
 		if err != nil {
-			failed = append(failed, fmt.Errorf("loop: the plan is empty, but validate %s failed: %w: %s", strings.Join(arguments, " "), err, clioptions.CommandCause(errorFile, "")))
+			failed = append(failed, fmt.Errorf("loop: the plan is empty, but %w", err))
 		}
 		return err == nil
 	}

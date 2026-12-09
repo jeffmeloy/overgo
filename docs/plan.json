@@ -73,23 +73,6 @@
       ]
     },
     {
-      "id": "measurement-records",
-      "title": "A measurement keeps on disk why any phase of it failed",
-      "steps": [
-        {
-          "id": "phase-cause",
-          "title": "A measurement phase that fails says why on disk: preflight's refused cells and an early phase's cause are recorded in the run",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestAFailedPhaseKeepsItsCause$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "SQA-704: the cycle at 47d9f0a8e failed its preflight, and measurement_run.json kept no cause; plan -next said only that preflight did not pass."
-        }
-      ]
-    },
-    {
       "id": "retest-speed",
       "title": "The re-test runs the nearest tests first, keeps its records per package, and reads reach exactly",
       "steps": [

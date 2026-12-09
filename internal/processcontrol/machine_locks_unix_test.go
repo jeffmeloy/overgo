@@ -62,14 +62,14 @@ func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 }
 
 // TestHeldTurnRecordsPrunesDeadTurnRecords holds SQA-636: scanning turns or members prunes records and member files
-// belonging to dead processes, and releasing a per-PID attempt turn leaves none of its files behind.
+// belonging to dead processes, and the lock files no process holds (TestAReleasedTurnLeavesNoFile).
 func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 	const deadPID uint32 = 1 << 30
 	name := AttemptTurnPrefix + "dead-prune-test"
 	recordPath := testcheck.Must(unixLockPath(name, unixTurnRecordSuffix))(t)
 	lockPath := testcheck.Must(unixLockPath(name, unixTurnLockSuffix))(t)
-	txPath := testcheck.Must(unixLockPath(name, ".tx.lock"))(t)
-	resPath := testcheck.Must(unixLockPath(name, ".res.lock"))(t)
+	txPath := testcheck.Must(unixLockPath(name, unixTransactionLockSuffix))(t)
+	resPath := testcheck.Must(unixLockPath(name, unixResourceLockSuffix))(t)
 	partPath := testcheck.Must(unixLockPath(name, unixPartToken+"0"))(t)
 	dir := testcheck.Must(unixResourceDir())(t)
 	holderPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.1", unixResourceHash(name), unixHolderToken, deadPID))
@@ -97,13 +97,4 @@ func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 		}
 	}
 
-	liveAttempt := AttemptTurnPrefix + "live-cleanup-test"
-	release := testcheck.Must(TakeTurn(liveAttempt, "live cleanup test", nil))(t)
-	testcheck.NoError(t, release())
-	for _, suffix := range []string{unixTurnRecordSuffix, unixTurnLockSuffix, ".tx.lock", ".res.lock"} {
-		path := testcheck.Must(unixLockPath(liveAttempt, suffix))(t)
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("ended attempt turn file %s survived release: err=%v", path, err)
-		}
-	}
 }

@@ -370,9 +370,7 @@ func takePlace(name, purpose string, output io.Writer) (give func() error, count
 		return rewrite(record)
 	}
 	return func() error {
-		releaseErr := errors.Join(setHeldTurn(name, false), unrecord(), leave())
-		cleanupEndedTurn(name)
-		return releaseErr
+		return errors.Join(setHeldTurn(name, false), unrecord(), leave())
 	}, count, nil
 }
 

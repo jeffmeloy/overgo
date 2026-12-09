@@ -71,12 +71,8 @@ func (h *unixPartsHolder) takeFree(want int) (busy int, err error) {
 		if err != nil {
 			return -1, err
 		}
-		f, err := openFlockFile(path)
+		f, err := lockFile(path, syscall.LOCK_EX|syscall.LOCK_NB)
 		if err != nil {
-			return -1, fmt.Errorf("processcontrol: open part %d of card %q: %w", part, h.name, err)
-		}
-		if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			_ = f.Close()
 			if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 				if busy < 0 {
 					busy = part
@@ -97,7 +93,12 @@ func (h *unixPartsHolder) giveBack(kept []bool) error {
 		if f == nil || (kept != nil && kept[part]) {
 			continue
 		}
-		failed = errors.Join(failed, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+		path, err := unixLockPath(h.name, unixPartToken+strconv.Itoa(part))
+		if err != nil {
+			failed = errors.Join(failed, err, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+		} else {
+			failed = errors.Join(failed, unlock(path, f))
+		}
 		h.files[part] = nil
 		h.count--
 	}
@@ -131,12 +132,8 @@ func (h *unixPartsHolder) take(need int, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		f, err := openFlockFile(path)
+		f, err := lockFile(path, syscall.LOCK_EX)
 		if err != nil {
-			return fmt.Errorf("processcontrol: open part %d of card %q: %w", busy, h.name, err)
-		}
-		if err := flockRetry(int(f.Fd()), syscall.LOCK_EX); err != nil {
-			_ = f.Close()
 			return fmt.Errorf("processcontrol: wait for part %d of card %q: %w", busy, h.name, err)
 		}
 		h.files[busy] = f

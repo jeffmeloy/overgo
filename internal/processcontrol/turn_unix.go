@@ -18,13 +18,15 @@ import (
 )
 
 const (
-	unixTurnRecordSuffix  = ".turn.json"
-	unixTurnLockSuffix    = ".turn.lock"
-	unixWaiterToken       = ".waiter."
-	unixHolderToken       = ".holder."
-	unixRefusedToken      = ".refused."
-	unixPartToken         = ".part."
-	unixMemberStagePrefix = ".staging."
+	unixTurnRecordSuffix      = ".turn.json"
+	unixTurnLockSuffix        = ".turn.lock"
+	unixTransactionLockSuffix = ".tx.lock"
+	unixResourceLockSuffix    = ".res.lock"
+	unixWaiterToken           = ".waiter."
+	unixHolderToken           = ".holder."
+	unixRefusedToken          = ".refused."
+	unixPartToken             = ".part."
+	unixMemberStagePrefix     = ".staging."
 )
 
 var unixWaiterSeq atomic.Uint64
@@ -102,21 +104,23 @@ func parseUnixEntryPID(name, token string) (uint32, bool) {
 	return uint32(pid64), true
 }
 
-// removeUnlockedFile unlinks path only when it already exists and no process holds an flock on it.
+// removeUnlockedFile unlinks path only when it already exists and no process holds an flock on it (unlock).
 func removeUnlockedFile(path string) {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return
 	}
-	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-		_ = os.Remove(path)
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	}
-	_ = f.Close()
+	_ = unlock(path, f)
 }
 
-// pruneDeadUnixEntry removes a dead process's member, refusal, or temp record file during a directory scan.
+// pruneDeadUnixEntry removes, during a directory scan, a lock file no process holds, which its last holder had left as
+// it ended, and a dead process's member, refusal, or temp record file.
 func pruneDeadUnixEntry(dir, name string, self uint32) {
+	if strings.HasSuffix(name, unixTurnLockSuffix) || strings.HasSuffix(name, unixTransactionLockSuffix) ||
+		strings.HasSuffix(name, unixResourceLockSuffix) || strings.Contains(name, unixPartToken) {
+		removeUnlockedFile(filepath.Join(dir, name))
+		return
+	}
 	if pid, ok := parseUnixEntryPID(name, unixHolderToken); ok {
 		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
 			removeUnlockedFile(filepath.Join(dir, name))
@@ -142,8 +146,7 @@ func pruneDeadUnixEntry(dir, name string, self uint32) {
 	}
 }
 
-// pruneDeadUnixTurnRecord removes a dead holder's turn record when no live process holds its turn lock.
-// For one-shot per-PID attempt turns (AttemptTurnPrefix), it also removes all unused files of that turn.
+// pruneDeadUnixTurnRecord removes a dead holder's turn record, and its turn lock, when no live process holds that lock.
 func pruneDeadUnixTurnRecord(name, recordPath string) {
 	lockPath, err := unixLockPath(name, unixTurnLockSuffix)
 	if err != nil {
@@ -153,58 +156,13 @@ func pruneDeadUnixTurnRecord(name, recordPath string) {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			_ = os.Remove(recordPath)
-			cleanupEndedTurn(name)
 		}
 		return
 	}
-	locked := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
-	if locked {
+	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
 		_ = os.Remove(recordPath)
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	}
-	_ = f.Close()
-	if locked {
-		cleanupEndedTurn(name)
-	}
-}
-
-// cleanupEndedTurn removes the lock, part, member, and refusal files of a one-shot per-PID attempt turn once unused.
-func cleanupEndedTurn(name string) {
-	if !strings.HasPrefix(name, AttemptTurnPrefix) {
-		return
-	}
-	for _, suffix := range []string{unixTurnLockSuffix, ".tx.lock", ".res.lock"} {
-		if path, err := unixLockPath(name, suffix); err == nil {
-			removeUnlockedFile(path)
-		}
-	}
-	dir, err := unixResourceDir()
-	if err != nil {
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	hashPrefix := unixResourceHash(name) + "."
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		entryName := entry.Name()
-		if !strings.HasPrefix(entryName, hashPrefix) {
-			continue
-		}
-		path := filepath.Join(dir, entryName)
-		switch {
-		case strings.Contains(entryName, unixHolderToken),
-			strings.Contains(entryName, unixWaiterToken),
-			strings.Contains(entryName, unixPartToken):
-			removeUnlockedFile(path)
-		case strings.Contains(entryName, unixRefusedToken):
-			_ = os.Remove(path)
-		}
-	}
+	_ = unlock(lockPath, f)
 }
 
 func isUnixTurnLive(name string, pid uint32) bool {
@@ -236,12 +194,8 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 	if err != nil {
 		return nil, nil, err
 	}
-	lockFile, err := openFlockFile(lockPath)
+	turnLock, err := lockFile(lockPath, syscall.LOCK_SH)
 	if err != nil {
-		return nil, nil, fmt.Errorf("processcontrol: open turn lock %q: %w", name, err)
-	}
-	if err := flockRetry(int(lockFile.Fd()), syscall.LOCK_SH); err != nil {
-		_ = lockFile.Close()
 		return nil, nil, fmt.Errorf("processcontrol: lock turn %q: %w", name, err)
 	}
 	writeRecord := func(rec turnRecord) error {
@@ -260,23 +214,19 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 		return nil
 	}
 	if err := writeRecord(record); err != nil {
-		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
-		_ = lockFile.Close()
-		return nil, nil, err
+		return nil, nil, errors.Join(err, unlock(lockPath, turnLock))
 	}
 	unmarkHolder, err := markTurnMember(name, unixHolderToken)
 	if err != nil {
-		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
-		_ = lockFile.Close()
-		return nil, nil, err
+		return nil, nil, errors.Join(err, unlock(lockPath, turnLock))
 	}
 	unrecord := sync.OnceValue(func() error {
 		holderErr := unmarkHolder()
-		// Remove the record only if no other sharer still holds a shared lock on the turn.
-		if flockRetry(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		// The last sharer of the turn removes its record, and its lock as it lets it go (unlock).
+		if flockRetry(int(turnLock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
 			_ = os.Remove(recordPath)
 		}
-		return errors.Join(holderErr, syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN), lockFile.Close())
+		return errors.Join(holderErr, unlock(lockPath, turnLock))
 	})
 	return writeRecord, unrecord, nil
 }

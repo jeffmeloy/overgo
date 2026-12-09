@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,6 +54,63 @@ func openFlockFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o666)
 }
 
+// lockFile opens path, making it where it is missing, locks it as how asks (flock), and returns it once path still
+// names the file it locked. The holder that lets the last lock on a file go removes it (unlock), so a locker that had
+// opened the file before it went holds a lock no later locker can find, and opens path again: a lock file outlives no
+// lock, where 19,466 of turns long released stood under the resource directory on 2026-12-09 (turn-files).
+func lockFile(path string, how int) (*os.File, error) {
+	for {
+		f, err := openFlockFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if err := flockRetry(int(f.Fd()), how); err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		named, err := namesFile(path, f)
+		if err != nil {
+			return nil, errors.Join(err, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+		}
+		if named {
+			return f, nil
+		}
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}
+}
+
+// namesFile says path names the file f has open, and not another file or none.
+func namesFile(path string, f *os.File) (bool, error) {
+	held, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	named, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(held, named), nil
+}
+
+// unlock lets f's lock go and closes it, removing path first where it names f and no other process holds a lock on
+// it. While any lock is held on the file path names, nothing removes it, so a holder's file stays its own (lockFile).
+func unlock(path string, f *os.File) error {
+	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		named, err := namesFile(path, f)
+		if err != nil {
+			return errors.Join(err, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+		}
+		if named {
+			_ = os.Remove(path)
+		}
+	}
+	return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+}
+
 func flockRetry(fd int, how int) error {
 	for {
 		err := syscall.Flock(fd, how)
@@ -68,16 +126,12 @@ func claimResource(name string) error {
 	if _, held := unixClaimFiles[name]; held {
 		return nil
 	}
-	path, err := unixLockPath(name, ".res.lock")
+	path, err := unixLockPath(name, unixResourceLockSuffix)
 	if err != nil {
 		return err
 	}
-	f, err := openFlockFile(path)
+	f, err := lockFile(path, syscall.LOCK_EX|syscall.LOCK_NB)
 	if err != nil {
-		return fmt.Errorf("processcontrol: open resource lock %q: %w", name, err)
-	}
-	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return &ResourceBusyError{Name: name}
 		}
@@ -92,52 +146,43 @@ func lockResource(name string, exclusive bool) (func() error, error) {
 	if exclusive {
 		mode, kind = syscall.LOCK_EX|syscall.LOCK_NB, "exclusive"
 	}
-	path, err := unixLockPath(name, ".res.lock")
+	path, err := unixLockPath(name, unixResourceLockSuffix)
 	if err != nil {
 		return nil, err
 	}
-	f, err := openFlockFile(path)
+	f, err := lockFile(path, mode)
 	if err != nil {
-		return nil, fmt.Errorf("processcontrol: open %s resource lock %q: %w", kind, name, err)
-	}
-	if err := flockRetry(int(f.Fd()), mode); err != nil {
-		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return nil, &ResourceBusyError{Name: name}
 		}
 		return nil, fmt.Errorf("processcontrol: lock %s resource %q: %w", kind, name, err)
 	}
-	return sync.OnceValue(func() error {
-		return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
-	}), nil
+	return sync.OnceValue(func() error { return unlock(path, f) }), nil
 }
 
 func resourceTransaction(name string, action func() error) error {
-	path, err := unixLockPath(name, ".tx.lock")
+	path, err := unixLockPath(name, unixTransactionLockSuffix)
 	if err != nil {
 		return err
 	}
-	f, err := openFlockFile(path)
+	f, err := lockFile(path, syscall.LOCK_EX)
 	if err != nil {
-		return fmt.Errorf("processcontrol: open transaction lock %q: %w", name, err)
-	}
-	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
 		return fmt.Errorf("processcontrol: acquire transaction lock %q: %w", name, err)
 	}
-	defer func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
-	}()
+	defer func() { _ = unlock(path, f) }()
 	return action()
 }
 
 func resourceTransactionHeld(name string) (bool, error) {
-	path, err := unixLockPath(name, ".tx.lock")
+	path, err := unixLockPath(name, unixTransactionLockSuffix)
 	if err != nil {
 		return false, err
 	}
-	f, err := openFlockFile(path)
+	// A probe makes no file: one missing is a transaction no process holds.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("processcontrol: probe transaction lock %q: %w", name, err)
 	}
@@ -371,11 +416,15 @@ func openReleaseWaiter(name string) (*releaseWaiter, error) {
 func (*releaseWaiter) arm() error { return nil }
 
 func (w *releaseWaiter) wait(ctx context.Context) error {
-	path, err := unixLockPath(w.name, ".res.lock")
+	path, err := unixLockPath(w.name, unixResourceLockSuffix)
 	if err != nil {
 		return err
 	}
-	f, err := openFlockFile(path)
+	// A lock file missing is a resource no process holds: its last holder removed it (unlock).
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -383,7 +432,8 @@ func (w *releaseWaiter) wait(ctx context.Context) error {
 	go func() {
 		lockErr := flockRetry(int(f.Fd()), syscall.LOCK_EX)
 		if lockErr == nil {
-			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			done <- unlock(path, f)
+			return
 		}
 		_ = f.Close()
 		done <- lockErr

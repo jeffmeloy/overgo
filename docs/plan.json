@@ -169,21 +169,6 @@
       ]
     },
     {
-      "id": "turn-files",
-      "title": "A turn leaves no file behind it",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A turn's lock and record files go with the turn: released and unheld they are removed, and a test probe names its turn from a bounded set, so the directory waiters list holds the turns that stand",
-          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAReleasedTurnLeavesNoFile$'",
-          "files": [
-            "internal/processcontrol"
-          ],
-          "rationale": "/tmp/overgo-processcontrol holds 12,804 files on 2026-12-08, 12,088 of them lock files of turns long released, one pair per resource name and each test probe naming its own, and turn_unix.go lists that directory in three places a waiter or pruner runs; dead probes' turn records stand beside the live ones. Removal must not race a waiter holding the old file."
-        }
-      ]
-    },
-    {
       "id": "synthetic-plumbing",
       "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
       "steps": [

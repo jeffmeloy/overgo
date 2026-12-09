@@ -36,25 +36,6 @@
       ]
     },
     {
-      "id": "nvvfx-linux",
-      "title": "NVIDIA Video Effects runs on Linux",
-      "steps": [
-        {
-          "id": "port",
-          "title": "nvvfx loads the Linux SDK's libraries through internal/cuda/dynlib, resolves the ten entry points the Windows binding called, and super resolution passes its model test here",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/cuda/nvvfx -count=1 -run '^TestVideoSuperResMatchesNvidiasBinding$'",
-          "files": [
-            "internal/cuda/nvvfx",
-            "internal/cuda/dynlib",
-            "internal/latentvideo",
-            "cmd/generate",
-            "cmd/evaluate"
-          ],
-          "rationale": "The Windows binding (git show 73742bf3c:internal/cuda/nvvfx/nvvfx_windows.go) loaded the runtime's DLLs with syscall.LoadDLL and called NvVFX_CreateEffect, DestroyEffect, SetImage, SetU32, SetCudaStream, Load and Run, plus NvCVImage_Init, Transfer and GetErrorStringFromCode. On Linux, dynlib's dlopen and dlsym do the same. The effect, image and upscaler code carries over, and its deleted model tests come back on Linux."
-        }
-      ]
-    },
-    {
       "id": "store-pins",
       "title": "What the store holds measured is the scorecard's, not a test's",
       "steps": [

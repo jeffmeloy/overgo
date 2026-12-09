@@ -7,18 +7,20 @@ import (
 	"overgo/internal/media"
 )
 
-// runtimeFiles are the runtime's libraries in the order NVIDIA's binding loads them (nvidia-vfx 0.1.0.1, _lib_loader.py):
-// each part before the libraries that ask for it by name, so a name asked for is a library already loaded.
+// runtimeFiles are the runtime's libraries in the order NVIDIA's binding loads them on Linux (nvidia-vfx 0.1.0.1,
+// _lib_loader.py): each part before the libraries that ask for it by its SONAME, so a name asked for is a library
+// already loaded.
 var runtimeFiles = []string{
-	"nppc64_12.dll", "nppial64_12.dll", "nppicc64_12.dll", "nppidei64_12.dll", "nppif64_12.dll", "nppig64_12.dll",
-	"nppim64_12.dll", "nppist64_12.dll", "nppitc64_12.dll", "nvinfer_10.dll", "nvinfer_plugin_10.dll",
-	"nvonnxparser_10.dll", imageLibrary, "nvngxruntime.dll", effectsLibrary, "nvVFXVideoSuperRes.dll", "nvngx_vsr.dll",
+	"libnppc.so.12", "libnppial.so.12", "libnppicc.so.12", "libnppidei.so.12", "libnppif.so.12", "libnppig.so.12",
+	"libnppim.so.12", "libnppist.so.12", "libnppitc.so.12", "libcudnn.so.9", "libnvinfer.so.10", "libnvinfer_plugin.so.10",
+	"libnvonnxparser.so.10", imageLibrary, "libnvngxruntime.so", "libVideoFXLocal.so", effectsLibrary,
+	"libnvVFXVideoSuperRes.so", "libnvidia-ngx-vsr.so.1.8.2",
 }
 
 // The two libraries whose entry points overgo calls.
 const (
-	imageLibrary   = "NVCVImage.dll"
-	effectsLibrary = "NVVideoEffects.dll"
+	imageLibrary   = "libNVCVImage.so"
+	effectsLibrary = "libVideoFX.so"
 )
 
 // Found is the directory the runtime is loaded from, the one the data root's record or NVIDIA's installer names, that

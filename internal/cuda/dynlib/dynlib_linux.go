@@ -105,6 +105,30 @@ static uintptr_t overgo_call(void *fn, int n, const uintptr_t *a) {
 	default: return 0;
 	}
 }
+
+// overgo_call_float calls fn with up to six integer arguments and one float. The System V AMD64 convention gives the
+// integer arguments their registers in order and the float the first vector register, wherever it stands among them,
+// so the integer arguments are passed in their own order and the float apart.
+typedef uintptr_t (*ff0)(float);
+typedef uintptr_t (*ff1)(uintptr_t, float);
+typedef uintptr_t (*ff2)(uintptr_t, uintptr_t, float);
+typedef uintptr_t (*ff3)(uintptr_t, uintptr_t, uintptr_t, float);
+typedef uintptr_t (*ff4)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, float);
+typedef uintptr_t (*ff5)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, float);
+typedef uintptr_t (*ff6)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, float);
+
+static uintptr_t overgo_call_float(void *fn, int n, const uintptr_t *a, float f) {
+	switch (n) {
+	case 0: return ((ff0)fn)(f);
+	case 1: return ((ff1)fn)(a[0], f);
+	case 2: return ((ff2)fn)(a[0], a[1], f);
+	case 3: return ((ff3)fn)(a[0], a[1], a[2], f);
+	case 4: return ((ff4)fn)(a[0], a[1], a[2], a[3], f);
+	case 5: return ((ff5)fn)(a[0], a[1], a[2], a[3], a[4], f);
+	case 6: return ((ff6)fn)(a[0], a[1], a[2], a[3], a[4], a[5], f);
+	default: return 0;
+	}
+}
 */
 import "C"
 
@@ -205,6 +229,20 @@ func (p *Proc) Call(args ...uintptr) uintptr {
 		ptr = &cArgs[0]
 	}
 	return uintptr(C.overgo_call(p.fn, C.int(len(args)), ptr))
+}
+
+// CallFloat invokes the native symbol whose one float argument is f and whose other arguments, up to six integers or
+// pointers, are args in their order, and returns its primary integer return value: NvCVImage_Transfer's scale, which
+// an integer call would hand the symbol in an integer register where it reads a vector one.
+func (p *Proc) CallFloat(f float32, args ...uintptr) uintptr {
+	if len(args) > 6 {
+		panic(fmt.Sprintf("dynlib: %s called with %d integer arguments beside a float (max 6)", p.Name, len(args)))
+	}
+	var cArgs [6]C.uintptr_t
+	for i, arg := range args {
+		cArgs[i] = C.uintptr_t(arg)
+	}
+	return uintptr(C.overgo_call_float(p.fn, C.int(len(args)), &cArgs[0], C.float(f)))
 }
 
 // BytePtrFromString returns a NUL-terminated C string pointer for s.

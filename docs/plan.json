@@ -36,6 +36,34 @@
       ]
     },
     {
+      "id": "nvvfx-linux",
+      "title": "NVIDIA Video Effects runs on Linux",
+      "steps": [
+        {
+          "id": "sdk",
+          "title": "The NVIDIA Video Effects SDK for Linux is installed on this machine, with the TensorRT and CUDA it was built for, where nvvfx.Found finds it",
+          "verify": "test -n \"$(find / -xdev -name 'libNVVideoEffects.so*' -print -quit 2\u003e/dev/null)\"",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Owner, 2026-12-09: keep the Video Effects capability on Linux. No Linux SDK is installed (no libNVVideoEffects or libNVCVImage under /usr/local or elsewhere). NVIDIA ships it through NGC under its licence, so downloading and installing it is the owner's act. The binding port can be written beside it."
+        },
+        {
+          "id": "port",
+          "title": "nvvfx loads the Linux SDK's libraries through internal/cuda/dynlib, resolves the ten entry points the Windows binding called, and super resolution passes its model test here",
+          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/cuda/nvvfx -count=1 -run '^TestVideoSuperResolutionRunsOnLinux$'",
+          "files": [
+            "internal/cuda/nvvfx",
+            "internal/cuda/dynlib",
+            "internal/latentvideo",
+            "cmd/generate",
+            "cmd/evaluate"
+          ],
+          "rationale": "The Windows binding (git show 73742bf3c:internal/cuda/nvvfx/nvvfx_windows.go) loaded the runtime's DLLs with syscall.LoadDLL and called NvVFX_CreateEffect, DestroyEffect, SetImage, SetU32, SetCudaStream, Load and Run, plus NvCVImage_Init, Transfer and GetErrorStringFromCode. On Linux, dynlib's dlopen and dlsym do the same. The effect, image and upscaler code carries over, and its deleted model tests come back on Linux."
+        }
+      ]
+    },
+    {
       "id": "store-pins",
       "title": "What the store holds measured is the scorecard's, not a test's",
       "steps": [

@@ -50,11 +50,10 @@ func writeDefaultConfig(path string, said io.Writer) error {
 		return err
 	}
 	defaults := config{Name: defaultWorkerName, Environment: map[string]string{}}
-	// The data root and the role the commands run under, which a scheduled task starts with neither, and whether the
-	// checkout puts the card off, which its commits and its rows' closes read. A clone's data root is the one its
-	// setup found a store under, whether or not the session's environment named it: a commit's tools run in other
-	// folders too, where the checkout's own data file is not read.
-	for _, name := range []string{dataroot.Env, plan.AutomationRoleEnvironment, landing.DeferCardEnvironment} {
+	// The data root and the role the commands run under, which a scheduled task starts with neither. A clone's data
+	// root is the one its setup found a store under, whether or not the session's environment named it: a commit's
+	// tools run in other folders too, where the checkout's own data file is not read.
+	for _, name := range []string{dataroot.Env, plan.AutomationRoleEnvironment} {
 		if value := os.Getenv(name); value != "" {
 			defaults.Environment[name] = value
 		}

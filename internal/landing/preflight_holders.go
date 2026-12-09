@@ -33,15 +33,11 @@ func (l *landing) reportPreflightHolders() {
 		fmt.Fprintf(l.Log, "land: landing lanes: unread (%v)\n", err)
 		return
 	}
-	var laneNames, cardLanes []string
+	var laneNames []string
 	for _, candidate := range hit {
 		laneNames = append(laneNames, candidate.name)
-		if !candidate.hostOnly {
-			cardLanes = append(cardLanes, candidate.name)
-		}
 	}
-	verifyOnCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
-	needsCard := verifyOnCard || (len(cardLanes) > 0 && !l.cardOff)
+	needsCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	lanesSummary := "none"
 	if len(laneNames) > 0 {
 		lanesSummary = strings.Join(laneNames, ", ")
@@ -54,9 +50,9 @@ func (l *landing) reportPreflightHolders() {
 	cardNote := "no"
 	switch {
 	case needsCard:
-		cardNote = "yes"
-	case len(cardLanes) > 0 && l.cardOff:
-		cardNote = "deferred"
+		cardNote = "the step's check"
+	case len(l.deferredLanes) > 0:
+		cardNote = "after the commit: " + strings.Join(l.deferredLanes, ", ")
 	}
 	fmt.Fprintf(l.Log, "land: landing lanes: %s (card: %s; full landing takes: %s)\n", lanesSummary, cardNote, strings.Join(waits, ", "))
 	var contending []string

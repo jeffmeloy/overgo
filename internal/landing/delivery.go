@@ -227,7 +227,8 @@ func (delivery *Delivery) readRuns(root string) error {
 	}
 	runs = settled(runs)
 	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
-	// A landing's attempts are its reference's refused commit attempts since that reference last landed, and itself.
+	// A landing's attempts are the refused commit attempts of the row of it most attempted, since that row last landed,
+	// and itself: rows, not the reference's text, so a batch landed again with a row more is no first pass (sharesRow).
 	attempts := map[string]int{}
 	for _, run := range runs {
 		if delivery.RecordSince.IsZero() && run.Kind != "" {
@@ -237,8 +238,11 @@ func (delivery *Delivery) readRuns(root string) error {
 		inWindow := !run.Started.Before(delivery.Since)
 		switch {
 		case run.Outcome == outcomeLanded:
-			took := attempts[run.Reference] + 1
-			delete(attempts, run.Reference)
+			took := 1
+			for _, row := range referenceRows(run.Reference) {
+				took = max(took, attempts[row]+1)
+				delete(attempts, row)
+			}
 			if kinded {
 				delivery.LandingsAll++
 				if took == 1 {
@@ -255,7 +259,9 @@ func (delivery *Delivery) readRuns(root string) error {
 				}
 			}
 		case run.Kind == kindCommit:
-			attempts[run.Reference]++
+			for _, row := range referenceRows(run.Reference) {
+				attempts[row]++
+			}
 		}
 		if !inWindow {
 			continue

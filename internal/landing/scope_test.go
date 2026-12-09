@@ -20,7 +20,7 @@ import (
 // the commit, and the landing names them; and a step that lists nothing takes the whole tree as before.
 func TestALandingCommitsOnlyItsStepsFiles(t *testing.T) {
 	t.Parallel()
-	taken := func(fixture *sliceFixture) (*landing, string) {
+	taken := func(fixture *repoFixture) (*landing, string) {
 		t.Helper()
 		var output bytes.Buffer
 		l := &landing{Options: Options{Repo: fixture.repo, Ref: "row/do", Log: &output}, scratch: t.TempDir(), details: map[string]string{}}
@@ -28,7 +28,7 @@ func TestALandingCommitsOnlyItsStepsFiles(t *testing.T) {
 		testcheck.NoError(t, l.shipSet(t.Context()))
 		return l, output.String()
 	}
-	committed := func(fixture *sliceFixture, l *landing) []string {
+	committed := func(fixture *repoFixture, l *landing) []string {
 		return strings.Fields(fixture.git("ls-tree", "-r", "--name-only", l.candidate))
 	}
 	fixture := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n", "internal/y/y.go": "package y\n"})

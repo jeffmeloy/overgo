@@ -17,7 +17,7 @@ import (
 func TestALandingNamesAStrayDocument(t *testing.T) {
 	t.Parallel()
 	harnessFile := protection.HarnessConfigDirectory + "scheduled_tasks.json"
-	fixture := newSliceFixture(t, map[string]string{
+	fixture := newRepoFixture(t, map[string]string{
 		".gitignore": "docs/draft.json\ndocs/hand-off.md\ntmp/\n.overgo-runtime/\nlocal-models.json\n*.log\n**/" + harnessFile + "\n",
 	})
 	for name, content := range map[string]string{

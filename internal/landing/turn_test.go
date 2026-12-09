@@ -34,10 +34,10 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 	fixture.git("branch", "-M", "trunk")
 	// The repository's files are the bytes git holds, as this repository's are: a checkout rewrites none.
 	fixture.git("config", "core.autocrlf", "false")
-	linked := &sliceFixture{t: t, repo: filepath.Join(t.TempDir(), "linked")}
+	linked := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "linked")}
 	fixture.git("worktree", "add", "-q", "--detach", linked.repo, "HEAD")
 	main := testcheck.Must(os.Stat(fixture.repo))(t)
-	for _, checkout := range []*sliceFixture{fixture, linked} {
+	for _, checkout := range []*repoFixture{fixture, linked} {
 		root, branch, err := trunkOf(ctx, checkout.repo)
 		if err != nil || branch != "refs/heads/trunk" {
 			t.Fatalf("read from %s the trunk is %q on %q (%v), want the main worktree on its branch", checkout.repo, root, branch, err)

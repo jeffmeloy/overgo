@@ -20,7 +20,7 @@ func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 		"internal/plan/p_test.go": older,
 	}
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
-	run := func(fixture *sliceFixture, preflight bool) (string, error) {
+	run := func(fixture *repoFixture, preflight bool) (string, error) {
 		var said bytes.Buffer
 		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: &said, Preflight: preflight})
 		return said.String(), err

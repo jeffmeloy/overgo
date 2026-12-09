@@ -49,12 +49,12 @@ func TestTwoWorktreesLandThroughOneQueue(t *testing.T) {
 	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first", "test -f internal/p/a.go"), row("second", "true"), row("third", "true")}})
 	base := fixture.git("rev-parse", "HEAD")
 	outside := t.TempDir()
-	one, two := &sliceFixture{t: t, repo: filepath.Join(outside, "one")}, &sliceFixture{t: t, repo: filepath.Join(outside, "two")}
-	for _, linked := range []*sliceFixture{one, two} {
+	one, two := &repoFixture{t: t, repo: filepath.Join(outside, "one")}, &repoFixture{t: t, repo: filepath.Join(outside, "two")}
+	for _, linked := range []*repoFixture{one, two} {
 		fixture.git("worktree", "add", "-q", "--detach", linked.repo, base)
 	}
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
-	land := func(ctx context.Context, checkout *sliceFixture, reference string, log io.Writer) (string, string, error) {
+	land := func(ctx context.Context, checkout *repoFixture, reference string, log io.Writer) (string, string, error) {
 		var said strings.Builder
 		landed, err := Run(ctx, Options{Repo: checkout.repo, Ref: reference, Message: message, Log: io.MultiWriter(&said, log)})
 		return landed, said.String(), err

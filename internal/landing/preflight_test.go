@@ -28,7 +28,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 	if want := []string{"format", "fix", "vet", "rules", "form", "verify", "invariants"}; !slices.Equal(cheap, want) {
 		t.Errorf("the preflight runs %v, want %v", cheap, want)
 	}
-	if want := []string{"test", "lanes", "scorecard"}; !slices.Equal(long, want) {
+	if want := []string{"test", "lanes"}; !slices.Equal(long, want) {
 		t.Errorf("the stages it leaves to the landing are %v, want %v", long, want)
 	}
 	// A card-bound verify is excluded from preflight and ordered after invariants and test (SQA-601).
@@ -43,7 +43,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 	if want := []string{"format", "fix", "vet", "rules", "form", "invariants"}; !slices.Equal(cardCheap, want) {
 		t.Errorf("card-bound preflight runs %v, want %v", cardCheap, want)
 	}
-	if want := []string{"test", "verify", "lanes", "scorecard"}; !slices.Equal(cardLong, want) {
+	if want := []string{"test", "verify", "lanes"}; !slices.Equal(cardLong, want) {
 		t.Errorf("card-bound stages left to landing are %v, want %v", cardLong, want)
 	}
 }
@@ -54,7 +54,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 // A preflight, which has no test stage, runs the invariant suites in its invariants stage.
 func TestALandingRunsEachSuiteOnce(t *testing.T) {
 	t.Parallel()
-	fixture := newSliceFixture(t, map[string]string{
+	fixture := newRepoFixture(t, map[string]string{
 		"internal/plan/plan.go":                   "// Package plan is a fixture.\npackage plan\n",
 		"internal/plan/plan_test.go":              "package plan\n\nimport \"testing\"\n\nfunc TestHeld(t *testing.T) {}\n",
 		"internal/landing/landing.go":             "// Package landing is a fixture.\npackage landing\n",

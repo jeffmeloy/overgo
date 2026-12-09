@@ -23,6 +23,7 @@ var lockResources = map[string]string{
 	"gate.lock":                           "a checkout's plan and its publication to the trunk",
 	"landing_turn.lock":                   "the trunk, one landing's commit at a time across the worktrees",
 	"stop.lock":                           "a checkout's stop record",
+	"landing_records.lock":                "a checkout's landing records, landing_waits.json and landing_refusals.json",
 	"removal.lock":                        "the removal of leftovers and its receipt",
 	"overgodb.lock":                       "nothing any longer: an older store's lock file, which a clone leaves behind",
 	"cycle.lock":                          "the measurement cycle's checkout and its state",

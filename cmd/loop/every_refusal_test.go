@@ -14,8 +14,8 @@ import (
 )
 
 // TestAKilledLandingIsRecordedWithItsStage verifies that a killed landing's
-// unclosed landing_waits.json record is promoted into landing_refusals.json
-// with its stage and cause when the loop inspects the checkout's worklist.
+// unclosed landing_waits.json record reads as a refusal with its stage and
+// cause when the loop inspects the checkout's worklist.
 func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -39,27 +39,41 @@ func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 	if len(items) != 1 || items[0].By != "lanes" || !strings.Contains(items[0].Latest, "lanes") {
 		t.Fatalf("Worklist after killed lanes run = %+v; want 1 lanes item with cause", items)
 	}
-	var refusals []landing.Refusal
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, "landing_refusals.json"), &refusals))
-	if len(refusals) != 1 || refusals[0].Class != "lanes" || refusals[0].Reference != "row/do" {
-		t.Fatalf("landing_refusals.json = %+v; want 1 lanes refusal", refusals)
+	if refusals := testcheck.Must(landing.ReadRefusals(root))(t); len(refusals) != 1 || refusals[0].Class != "lanes" || refusals[0].Reference != "row/do" {
+		t.Fatalf("the refusals read %+v; want 1 lanes refusal", refusals)
 	}
 }
 
-// TestEveryStageRefusalIsRecorded verifies that refusals recorded directly by
-// landing.Run are not duplicated by the loop's refusal recorder.
+// TestEveryStageRefusalIsRecorded verifies that a refusal landing.Run recorded is not duplicated by the loop's refusal
+// recorder, which finds it by the run's start, after its own; that one recorded before the loop's attempt started is
+// not taken for it; and that one the gate never recorded (its checker not building) is recorded with the attempt's
+// start, where the loop's own refusals had kept none (2026-12-08).
 func TestEveryStageRefusalIsRecorded(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	first := landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/p: TestFail, overgo/internal/p")
-	testcheck.Must(landing.RecordRefusal(root, first))(t)
-	got := testcheck.Must(recordLoopRefusal(root, "row/do", "gate: land: test: failed tests/packages: overgo/internal/p: TestFail, overgo/internal/p", false, 0))(t)
-	if got.Class != "test" {
-		t.Fatalf("recordLoopRefusal returned %+v; want test refusal", got)
+	const detail = "gate: land: test: failed tests/packages: overgo/internal/p: TestFail, overgo/internal/p"
+	earlier := landing.Classify("row/do", detail)
+	earlier.RunStarted = time.Now().Add(-time.Hour)
+	testcheck.Must(landing.RecordRefusal(root, earlier))(t)
+	started := time.Now()
+	gates := landing.Classify("row/do", detail)
+	gates.RunStarted = started.Add(time.Second)
+	testcheck.Must(landing.RecordRefusal(root, gates))(t)
+	got := testcheck.Must(recordLoopRefusal(root, "row/do", detail, false, started))(t)
+	if got.Class != "test" || !got.RunStarted.Equal(gates.RunStarted) {
+		t.Fatalf("recordLoopRefusal returned %+v; want the gate's test refusal of this attempt", got)
 	}
-	var refusals []landing.Refusal
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, "landing_refusals.json"), &refusals))
-	if len(refusals) != 1 {
-		t.Fatalf("landing_refusals.json has %d entries after loop handled already-recorded refusal; want 1", len(refusals))
+	read := func() []landing.Refusal {
+		var refusals []landing.Refusal
+		testcheck.NoError(t, jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, "landing_refusals.json"), &refusals))
+		return refusals
+	}
+	if refusals := read(); len(refusals) != 2 {
+		t.Fatalf("landing_refusals.json has %d entries after loop handled already-recorded refusal; want 2", len(refusals))
+	}
+	later := gates.RunStarted.Add(time.Second)
+	own := testcheck.Must(recordLoopRefusal(root, "row/do", "the checker does not build", false, later))(t)
+	if refusals := read(); len(refusals) != 3 || !own.RunStarted.Equal(later) || !refusals[2].RunStarted.Equal(later) {
+		t.Fatalf("a refusal the gate never recorded was kept as %+v (%d entries); want it recorded once with the attempt's start", own, len(refusals))
 	}
 }

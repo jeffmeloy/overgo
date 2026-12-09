@@ -13,7 +13,7 @@ import (
 // own cache, so no selection narrower than the module lets a broken package the change never touched pass.
 func TestTheTestStageRunsEveryPackage(t *testing.T) {
 	t.Parallel()
-	fixture := newSliceFixture(t, map[string]string{
+	fixture := newRepoFixture(t, map[string]string{
 		"p/p.go":      "// Package p is a fixture.\npackage p\n",
 		"q/q.go":      "// Package q is a fixture.\npackage q\n",
 		"q/q_test.go": "package q\n\nimport \"testing\"\n\nfunc TestUntouched(t *testing.T) { t.Fatal(\"broken where the change never went\") }\n",
@@ -30,7 +30,7 @@ func TestTheTestStageRunsEveryPackage(t *testing.T) {
 // with goroutine stack traces instead of holding turns indefinitely.
 func TestGoTestsKeepDefaultTimeout(t *testing.T) {
 	t.Parallel()
-	fixture := newSliceFixture(t, map[string]string{
+	fixture := newRepoFixture(t, map[string]string{
 		"p/p.go": "// Package p is a fixture.\npackage p\n",
 		"p/p_test.go": `package p
 
@@ -57,7 +57,7 @@ func TestTimeoutIsNotDisabled(t *testing.T) {
 // not bust Go's test cache for packages that read PATH or create t.TempDir().
 func TestGoTestsReplayFromCacheAcrossSessionPATHAndTMPDIR(t *testing.T) {
 	// Serial: mutates process PATH and temp-dir environment variables.
-	fixture := newSliceFixture(t, map[string]string{
+	fixture := newRepoFixture(t, map[string]string{
 		"p/p.go": "// Package p is a fixture.\npackage p\n",
 		"p/p_test.go": `package p
 

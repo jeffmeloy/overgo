@@ -39,7 +39,7 @@ func TestAWorktreesAddedRowLandsBesideTheLeadsEditedPlan(t *testing.T) {
 	}
 	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first", "do"), row("second", "do")}})
 	outside := t.TempDir()
-	linked, other := &sliceFixture{t: t, repo: filepath.Join(outside, "linked")}, &sliceFixture{t: t, repo: filepath.Join(outside, "other")}
+	linked, other := &repoFixture{t: t, repo: filepath.Join(outside, "linked")}, &repoFixture{t: t, repo: filepath.Join(outside, "other")}
 	fixture.git("worktree", "add", "-q", "--detach", linked.repo, "HEAD")
 	// Another line: a commit of its own on a branch of its own.
 	fixture.git("worktree", "add", "-q", "-b", "side", other.repo, "HEAD")
@@ -53,7 +53,7 @@ func TestAWorktreesAddedRowLandsBesideTheLeadsEditedPlan(t *testing.T) {
 		return Run(ctx, Options{Repo: linked.repo, Ref: reference, Message: message, Log: io.Discard})
 	}
 	// edit writes a checkout's working plan in place, uncommitted.
-	edit := func(checkout *sliceFixture, change func(*plan.Plan)) { editPlan(t, checkout, change) }
+	edit := func(checkout *repoFixture, change func(*plan.Plan)) { editPlan(t, checkout, change) }
 	ids := func(items []plan.Item) string {
 		var named []string
 		for _, item := range items {

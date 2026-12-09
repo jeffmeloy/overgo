@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
@@ -296,14 +297,10 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 			return err
 		}
 	}
-	beforeRefusals, _ := landing.ReadRefusals(loopWorktree)
-	start := startLanesRunner
-	if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
-		start = nil
-	}
-	outcome, err := landNamingDue(loopWorktree, &execRowWorld{message: message}, reference, messageFile, start)
+	started := time.Now()
+	outcome, err := landNamingDue(loopWorktree, &execRowWorld{message: message}, reference, messageFile, startLanesRunner)
 	if outcome.Detail != "" {
-		refusal, recordErr := recordLoopRefusal(loopWorktree, reference, outcome.Detail, false, len(beforeRefusals))
+		refusal, recordErr := recordLoopRefusal(loopWorktree, reference, outcome.Detail, false, started)
 		outcome.Refusal, err = &refusal, errors.Join(err, recordErr)
 		if refusal.External != "" {
 			outcome.Outcome = outcomeExternal
@@ -361,20 +358,23 @@ func commitReady(root string) error {
 	return nil
 }
 
-// recordLoopRefusal ensures a failed landing or preflight is recorded once in
-// landing_refusals.json: if the gate itself already recorded it (or a killed
-// gate sweep promoted it), that entry is returned without duplicating; otherwise
-// (such as a checker build failure before landing.Run began) it is classified
-// and appended here.
-func recordLoopRefusal(root, reference, detail string, dryRun bool, beforeCount int) (landing.Refusal, error) {
-	if after, err := landing.ReadRefusals(root); err == nil && len(after) > beforeCount {
-		last := after[len(after)-1]
-		if last.Reference == reference && last.DryRun == dryRun {
-			return last, nil
+// recordLoopRefusal records a failed landing or preflight once in landing_refusals.json: the refusal the gate run that
+// started after started recorded, or one read for it where its process ended without finishing, is returned as it
+// stands; where there is none (the checker's build failing before landing.Run began) it is classified and recorded
+// with started as its run's start. The refusal had been taken for the gate's where the record merely grew, and the
+// loop's own kept no start: 15 rows of the record had none (2026-12-08).
+func recordLoopRefusal(root, reference, detail string, dryRun bool, started time.Time) (landing.Refusal, error) {
+	refusals, err := landing.ReadRefusals(root)
+	if err != nil {
+		return landing.Refusal{}, err
+	}
+	for _, refusal := range slices.Backward(refusals) {
+		if refusal.Reference == reference && refusal.DryRun == dryRun && !refusal.RunStarted.Before(started) {
+			return refusal, nil
 		}
 	}
 	classed := landing.Classify(reference, detail)
-	classed.DryRun = dryRun
+	classed.DryRun, classed.RunStarted = dryRun, started
 	return landing.RecordRefusal(root, classed)
 }
 
@@ -382,16 +382,6 @@ func recordLoopRefusal(root, reference, detail string, dryRun bool, beforeCount 
 // opts into the card (OVERGO_CUDA_TEST) itself, and a CUDA test's measured child (cudatest) is marked by its parent
 // alone, so a session that holds one of them would run every test of the gate under it.
 var withheldFromLandings = []string{"OVERGO_CUDA_TEST", "OVERGO_CUDA_MEASUREMENT_TEST"}
-
-// cardDeferred says the checkout puts the card off: the setting stands in the session's environment or in the loop's
-// configuration (landing.DeferCardEnvironment), where a landing's tools read it too (landingEnvironment).
-func cardDeferred() (bool, error) {
-	if landing.CardDeferred() {
-		return true, nil
-	}
-	configured, err := configuredEnvironment()
-	return configured[landing.DeferCardEnvironment] == "1", err
-}
 
 // configuredEnvironment is what the loop's configuration sets in its environment (config.Environment, the role and the
 // data roots), none where the checkout keeps no configuration. One it cannot reach, read or decode is refused.

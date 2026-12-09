@@ -8,22 +8,18 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"slices"
-	"strings"
 	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
 	"overgo/internal/inference"
 	"overgo/internal/model"
 	"overgo/internal/modelcli"
-	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
@@ -66,8 +62,6 @@ type options struct {
 	LoRA           []string
 	Publish        bool
 	CPUProfile     string
-	Slice          bool
-	Documents      []string
 }
 
 type benchmarkOptions = options
@@ -186,22 +180,12 @@ func parseOptions(args []string) (options, error) {
 	flags.IntVar(&result.BatchSequences, "batch-sequences", 0, "continuous-batch sequence count; zero uses Generate")
 	flags.BoolVar(&result.Publish, "publish", false, "commit the result as benchmark evidence with a verification claim (requires OVERGO_DATA_ROOT and a clean worktree)")
 	flags.StringVar(&result.CPUProfile, "cpuprofile", "", "write a Go CPU profile of the whole run to this file (host-side time between kernels)")
-	flags.BoolVar(&result.Slice, "slice", false, "measure each scorecard slice document on its task's smallest local model: a record line naming what it selected, then one with its outcome")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
 	result.Device = *modelFlags.DeviceOrdinal
 	result.LoRA = modelFlags.LoRAPaths()
-	if result.Slice {
-		// A document states its own runs and warmup; a slice is printed,
-		// never published or compared.
-		stated := false
-		flags.Visit(func(set *flag.Flag) { stated = stated || set.Name == "runs" || set.Name == "warmup" })
-		if flags.NArg() == 0 || stated || result.PromptSuite != "" || result.Publish || result.CompareFactor != "" {
-			return options{}, errors.New("usage: benchmark -slice [options] <slice.json>...; a document states its runs, warmup and input")
-		}
-		result.Documents = flags.Args()
-	} else if result.PromptSuite == "" {
+	if result.PromptSuite == "" {
 		if flags.NArg() != 2 || flags.Arg(1) == "" {
 			return options{}, errors.New("usage: benchmark [options] <model.gguf> <prompt>")
 		}
@@ -268,9 +252,6 @@ func run(args []string) error {
 			return profileErr
 		}
 		defer pprof.StopCPUProfile()
-	}
-	if options.Slice {
-		return runSlices(context.Background(), options, os.Stdout)
 	}
 	prompts, err := benchmarkPrompts(options)
 	if err != nil {
@@ -603,31 +584,6 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 		return benchmarkResult{}, nil, nil, err
 	}
 	return result, &candidateResult, pairFirst, nil
-}
-
-// smallestModel resolves the store and its smallest local GGUF with an
-// active inference recipe: the cheapest model that still runs the real
-// inference path.
-func smallestModel(ctx context.Context) (string, error) {
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return "", err
-	}
-	store, err := overgodb.OpenReadOnly(roots.Store)
-	if err != nil {
-		return "", err
-	}
-	defer store.Close()
-	entries, err := discovery.LocalServable(ctx, store)
-	if err != nil {
-		return "", err
-	}
-	for _, entry := range entries {
-		if strings.EqualFold(filepath.Ext(entry.Location), ".gguf") {
-			return entry.Location, nil
-		}
-	}
-	return "", errors.New("benchmark: the store serves no local GGUF model")
 }
 
 func subtractExecutionStats(after, before driver.ExecutionStats) driver.ExecutionStats {

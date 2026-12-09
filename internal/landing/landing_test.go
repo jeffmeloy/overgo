@@ -16,7 +16,7 @@ import (
 
 // newRowFixture commits a module whose plan holds one open row, row/do,
 // whose check passes.
-func newRowFixture(t *testing.T, stub map[string]string) *sliceFixture {
+func newRowFixture(t *testing.T, stub map[string]string) *repoFixture {
 	t.Helper()
 	return newCheckedFixture(t, stub, "true")
 }
@@ -25,14 +25,21 @@ func newRowFixture(t *testing.T, stub map[string]string) *sliceFixture {
 // production restored, as the undo run asks of every check (undo-every-check/every-kind), where true passes either way.
 const shippedCheck = "grep -q shipped internal/p/p.go"
 
+// shippedOnTheCard is shippedCheck as a step's check on the card (plan.OnTheCard), the one stage a landing holds the
+// card's turn for, run over shippedModelTest.
+const shippedOnTheCard = "go test -tags modeltest ./internal/p -count=1 -run '^TestShipped$'"
+
+// shippedModelTest is the card test of a fixture whose change makes internal/p's a() return "shipped".
+const shippedModelTest = "//go:build modeltest\n\npackage p\n\nimport \"testing\"\n\nfunc TestShipped(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n"
+
 // laneFixtureTest is the test a fixture lane runs in its package, as every lane runs its package's tests one by one.
 const laneFixtureTest = "package p\n\nimport \"testing\"\n\nfunc TestP(t *testing.T) {}\n"
 
 // newCheckedFixture is newRowFixture with its row's check named and its step
 // scoped to the top-level paths present in stub (or plan.Path when stub is empty).
-func newCheckedFixture(t *testing.T, stub map[string]string, check string) *sliceFixture {
+func newCheckedFixture(t *testing.T, stub map[string]string, check string) *repoFixture {
 	t.Helper()
-	fixture := newSliceFixture(t, stub)
+	fixture := newRepoFixture(t, stub)
 	fixture.git("config", "user.name", "fixture")
 	fixture.git("config", "user.email", "fixture@example.com")
 	var files []string
@@ -54,15 +61,15 @@ func newCheckedFixture(t *testing.T, stub map[string]string, check string) *slic
 	return fixture
 }
 
-func (f *sliceFixture) planPath() string {
+func (f *repoFixture) planPath() string {
 	return filepath.Join(f.repo, filepath.FromSlash(plan.Path))
 }
 
 // candidate takes the dirty tree as a landing of row/do at HEAD takes it.
-func (f *sliceFixture) candidate() *landing { return f.candidateOf("row/do") }
+func (f *repoFixture) candidate() *landing { return f.candidateOf("row/do") }
 
 // candidateOf takes the dirty tree as a landing of the named steps at HEAD takes it.
-func (f *sliceFixture) candidateOf(reference string) *landing {
+func (f *repoFixture) candidateOf(reference string) *landing {
 	f.t.Helper()
 	l := &landing{Options: Options{Repo: f.repo, Ref: reference, Message: []byte("change"), Log: io.Discard},
 		scratch: f.t.TempDir(), details: map[string]string{}}
@@ -84,7 +91,7 @@ func (f *sliceFixture) candidateOf(reference string) *landing {
 // hook installs the reference-transaction hook, which git runs as a ref
 // moves: script runs where the publication's compare-and-set does, as a
 // worker writing into the tree at that moment would.
-func (f *sliceFixture) hook(script string) {
+func (f *repoFixture) hook(script string) {
 	f.t.Helper()
 	path := filepath.Join(f.repo, ".git", "hooks", "reference-transaction")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = prepared ] || exit 0\n"+script), 0o755); err != nil {
@@ -93,7 +100,7 @@ func (f *sliceFixture) hook(script string) {
 	f.t.Cleanup(func() { os.Remove(path) })
 }
 
-func (f *sliceFixture) read(name string) string {
+func (f *repoFixture) read(name string) string {
 	f.t.Helper()
 	data, err := os.ReadFile(filepath.Join(f.repo, filepath.FromSlash(name)))
 	if err != nil {

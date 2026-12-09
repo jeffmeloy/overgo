@@ -9,41 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-records",
-      "title": "The landing records count every run once, at its true end, by its rows",
-      "steps": [
-        {
-          "id": "one-writer",
-          "title": "landing_waits.json and landing_refusals.json are written under one lock and read without writing: a killed run's refusal is derived at read, and the loop's own refusal carries its run's start",
-          "verify": "go test ./internal/landing -count=1 -run '^TestRecordsKeepEveryConcurrentWrite$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Owner 2026-12-08: writeSpent, RecordRefusal and the sweep read, change and write unlocked, so a landing beside cmd/loop -status loses entries. ReadRefusals writes, and its errors are discarded. The loop's fallback refusal has no RunStarted (15 rows) and is deduplicated by count."
-        },
-        {
-          "id": "true-end",
-          "title": "A stopped landing records its true end: the gate survives its parent's pipe and writes its record as it stops",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAStoppedGateRecordsItsEnd$'",
-          "files": [
-            "internal/landing",
-            "cmd/gate"
-          ],
-          "rationale": "Owner 2026-12-08: a killed run ends at Heard, so the 1h39m webui hang counted 5m39s. Cause: systemctl stop kills the loop, then the gate's next stderr write gets SIGPIPE and it dies before writing its end (2148408, 2386540)."
-        },
-        {
-          "id": "row-keyed",
-          "title": "Attempts and recurrences are counted by the rows a run lands, not by its reference's text",
-          "verify": "go test ./internal/landing -count=1 -run '^TestARetriedRowCountsItsAttemptsWhateverItsBatch$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Owner 2026-12-08: DayDelivery and RecordRefusal key on the comma-joined reference, so a refused batch landed again with more rows counts as a first pass."
-        }
-      ]
-    },
-    {
       "id": "store-pins",
       "title": "What the store holds measured is the scorecard's, not a test's",
       "steps": [
@@ -150,17 +115,6 @@
             "cmd/validate"
           ],
           "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
-        },
-        {
-          "id": "card-after-commit",
-          "title": "Landings run no card lane and no benchmark: every reached card package is re-tested after the commit, and the card-off setting and the pre-commit card paths go",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCardLane$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate"
-          ],
-          "rationale": "Owner 2026-12-08: card lanes took 325 of 479 gate minutes. Landings run no card lane and no benchmark; a row's own check still runs on the card. The re-test files a red, which executed reach attributes to its commit, as a blocking row. Flakes are fixed, never retried. OVERGO_DEFER_CARD and the pre-commit card paths go."
         },
         {
           "id": "one-owed-set",

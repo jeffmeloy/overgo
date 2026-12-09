@@ -79,15 +79,16 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	if !slices.Contains(skipped, "models") {
 		t.Fatalf("expected models in skipped when all reached packages are deferred; got %v", skipped)
 	}
-	if len(l.deferredLanes) == 0 || !strings.Contains(l.deferredLanes[0], "models 1 of 1 reached packages") {
-		t.Fatalf("deferredLanes = %v; want models 1 of 1 reached packages", l.deferredLanes)
+	if len(l.deferredLanes) == 0 || !strings.Contains(l.deferredLanes[0], "models 1 reached packages") {
+		t.Fatalf("deferredLanes = %v; want models 1 reached packages", l.deferredLanes)
 	}
 	testcheck.NoError(t, l.lanes(t.Context()))
 	if !strings.Contains(l.details["lanes"], deferredRetestMarker) {
 		t.Fatalf("lanes detail %q missing %q", l.details["lanes"], deferredRetestMarker)
 	}
 
-	// Directly editing consumer runs consumer's own GPU test pre-commit.
+	// Directly editing consumer leaves its own GPU test to the re-test as well: a landing runs no lane on the card
+	// (landings-leave-the-card, 2026-12-08).
 	direct := &landing{
 		Options: Options{Repo: repo, Ref: "row/do", Log: &bytes.Buffer{}},
 		paths:   []string{"consumer/consumer.go"},
@@ -95,7 +96,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	}
 	directResolved, _, err := direct.resolveLanes(t.Context())
 	testcheck.NoError(t, err)
-	if len(directResolved) != 1 || !slices.Equal(directResolved[0].packages, []string{"./consumer"}) {
-		t.Fatalf("direct edit of GPU package resolved=%+v; want ./consumer pre-commit", directResolved)
+	if len(directResolved) != 0 || len(direct.deferredLanes) == 0 {
+		t.Fatalf("direct edit of GPU package resolved=%+v, leaving %v; want ./consumer left to the re-test", directResolved, direct.deferredLanes)
 	}
 }

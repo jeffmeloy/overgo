@@ -65,11 +65,6 @@ func lanesAfterLanding(root, reference, commit string, start func() error) (stri
 	if err := jsonfile.Write(due, lanesDue{Commit: commit}, clioptions.PrivateFileMode); err != nil {
 		return "", err
 	}
-	// A checkout that puts the card off names the commit due and starts nothing (landing.DeferCardEnvironment).
-	if start == nil {
-		return fmt.Sprintf("%s: the cycle's lanes are due at %.12s and no run starts, this checkout putting the card off (%s); go run ./cmd/loop -lanes-due runs them",
-			label, commit, landing.DeferCardEnvironment), nil
-	}
 	said := fmt.Sprintf("%s: the cycle's lanes run at %.12s in %s", label, commit, processlock.Lanes.Path(root))
 	lock, err := processlock.Acquire(processlock.LanesLock.Path(root), clioptions.PrivateFileMode)
 	if errors.Is(err, processlock.ErrBusy) {

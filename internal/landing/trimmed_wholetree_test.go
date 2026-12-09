@@ -39,7 +39,7 @@ func TestCommitCheckTestsHoldUnderTrimmedBuilds(t *testing.T) {
 		"\tfor _, candidate := range values {\n\t\tif candidate == value {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
 	// checkout is a committed module holding the loop go fix rewrites, with a change to another
 	// file of the same package, so the fix stage has a changed package.
-	checkout := func() *sliceFixture {
+	checkout := func() *repoFixture {
 		t.Helper()
 		fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n", legacy: loop})
 		fixture.write("internal/p/p.go", "// Package p is the fixture.\npackage p\n")

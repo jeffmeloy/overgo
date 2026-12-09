@@ -1,0 +1,44 @@
+package landing
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// repoFixture is a committed module a landing's stages run in.
+type repoFixture struct {
+	t    *testing.T
+	repo string
+}
+
+// newRepoFixture commits a module holding stub and a document.
+func newRepoFixture(t *testing.T, stub map[string]string) *repoFixture {
+	t.Helper()
+	fixture := &repoFixture{t: t, repo: t.TempDir()}
+	fixture.write("go.mod", "module fixture\n\ngo 1.26\n")
+	fixture.write("docs/readme.md", "fixture\n")
+	for name, content := range stub {
+		fixture.write(name, content)
+	}
+	fixture.git("init", "-q")
+	fixture.git("add", "-A")
+	fixture.git("commit", "-q", "-m", "fixture")
+	return fixture
+}
+
+func (f *repoFixture) write(name, content string) {
+	f.t.Helper()
+	writeModule(f.t, f.repo, map[string]string{name: content})
+}
+
+func (f *repoFixture) git(arguments ...string) string {
+	f.t.Helper()
+	command := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
+	command.Dir = f.repo
+	output, err := command.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("git %v: %v: %s", arguments, err, output)
+	}
+	return strings.TrimSpace(string(output))
+}

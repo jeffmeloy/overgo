@@ -16,7 +16,7 @@ import (
 func TestEveryRuleRefusalFixesOrPrintsItsEdit(t *testing.T) {
 	t.Parallel()
 	// refused takes the fixture's dirty tree as row/do's landing and returns its rules refusal, which names an edit.
-	refused := func(fixture *sliceFixture, want string) string {
+	refused := func(fixture *repoFixture, want string) string {
 		t.Helper()
 		err := fixture.candidate().rules(t.Context())
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "edit") {

@@ -10,7 +10,7 @@ import (
 
 // rowChangeFixture is a checkout whose plan holds row/do, ready to land, and later/do, whose check is "false", with a
 // Go package for the stages to read; land lands named under a message that ends with extra.
-func rowChangeFixture(t *testing.T) (*sliceFixture, func(named, extra string) error) {
+func rowChangeFixture(t *testing.T) (*repoFixture, func(named, extra string) error) {
 	t.Helper()
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "p/p.go": "// Package p is a fixture.\npackage p\n"})
 	testcheck.NoError(t, plan.Save(fixture.planPath(), plan.Plan{Campaign: "fixture", Items: []plan.Item{
@@ -29,7 +29,7 @@ func rowChangeFixture(t *testing.T) (*sliceFixture, func(named, extra string) er
 }
 
 // editPlan rewrites the fixture's plan through edit.
-func editPlan(t *testing.T, fixture *sliceFixture, edit func(*plan.Plan)) {
+func editPlan(t *testing.T, fixture *repoFixture, edit func(*plan.Plan)) {
 	t.Helper()
 	document := testcheck.Must(plan.Load(fixture.planPath()))(t)
 	edit(&document)

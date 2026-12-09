@@ -97,9 +97,6 @@ type landing struct {
 	// the heads a merge in progress joins to it.
 	head    string
 	merging []string
-	// cardOff says the landing's checkout puts the card off (CardDeferred), read once as the landing starts: its
-	// lanes on the card and its benchmark are left out, and it takes no turn on the card for them.
-	cardOff bool
 	// scratch holds the private index and temporary files the landing writes.
 	scratch string
 	// roots are the main checkout's resolved absolute data-root bindings passed to nested worktree subprocesses.
@@ -146,11 +143,9 @@ type landing struct {
 	// (holdCard).
 	quiet        func() error
 	quietMachine string
-	// card gives back the card's turn while the landing holds it, from its first stage on the card to its end
-	// (holdCard), and cardShared says the landing holds a share of the card and not the whole of it, as it does for
-	// its untimed lanes (takeCard).
-	card       func() error
-	cardShared bool
+	// card gives back the card's turn while the landing holds it, from a step's check on the card to its end
+	// (holdCard).
+	card func() error
 	// candidate is the tree the checks validate and the commit publishes.
 	candidate string
 	// first is the tree the landing first captured, the source of its commit, and wrote the paths the gate's own
@@ -252,7 +247,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
-	l := &landing{Options: options, scratch: scratch, details: map[string]string{}, cardOff: CardDeferred()}
+	l := &landing{Options: options, scratch: scratch, details: map[string]string{}}
 	// A non-preflight attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a
 	// landing starts) finds it and starts nothing new until it ends (turn-priority).
 	if !options.Preflight {
@@ -276,11 +271,8 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}
 		}
 	}()
-	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	ctx, stopSignals := stopOnSignals(ctx)
 	defer stopSignals()
-	// Sweep any earlier killed landing before recording this run so its stage and cause
-	// are preserved in landing_refusals.json.
-	_ = SweepKilledRefusals(options.Repo)
 	// Where the run's time went is recorded as it starts, as each stage starts, and as it ends however it ends; a run
 	// ended from outside is read from where it was last heard (settled).
 	l.spent = spent{Reference: options.Ref, Started: time.Now(), Outcome: gateClass, Kind: runKind(options.Preflight), Stages: map[string]time.Duration{},
@@ -299,8 +291,8 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}
 			refusal.DryRun = options.Preflight
 			refusal.RunStarted = l.spent.Started
-			if _, recErr := RecordRefusal(l.Repo, refusal); recErr == nil {
-				l.spent.RefusalRecorded = true
+			if _, recErr := RecordRefusal(l.Repo, refusal); recErr != nil {
+				fmt.Fprintf(options.Log, "land: the refusal was not recorded: %v\n", recErr)
 			}
 		}
 		l.writeSpent()
@@ -412,16 +404,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		// the stage's own: one set after the hold recorded a 130-minute wait on 2026-11-14 under the stage before it.
 		l.spent.Outcome = check.name
 		l.writeSpent()
-		// The card's turn is held from the landing's first stage on the card to its end, a check on the card's apart.
-		// The lanes, which nothing times, hold a share of a card the machine marks as shared, and a stage after them
-		// that is timed takes the whole card (takeCard).
-		if !options.Preflight && (l.card == nil || l.cardShared) {
-			if card, err := l.onCard(check.name); err != nil {
+		// The card's turn is held from a step's check on the card to the landing's end (onCard).
+		if !options.Preflight && l.card == nil && l.onCard(check.name) {
+			if err := l.holdCard(ctx); err != nil {
 				return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
-			} else if card {
-				if err := l.takeCard(ctx, check.name == "lanes"); err != nil {
-					return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
-				}
 			}
 		}
 		// Each stage is said as it starts, by its count, so a reader knows how far the landing has come without a clock.
@@ -473,9 +459,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		if kept := l.recordReaches(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
 		}
-		if kept := l.recordSlice(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
-			fmt.Fprintf(options.Log, "land: the scorecard slice %s measured is not kept: %v\n", l.Ref, kept)
-		}
 	}
 	return landed, err
 }
@@ -513,36 +496,21 @@ func (l *landing) checks() []check {
 	}
 	onCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true}
-	test, lanes, scorecard := check{name: "test", run: l.testInTurn}, check{name: "lanes", run: l.lanes}, check{name: "scorecard", run: l.scorecard}
+	test, lanes := check{name: "test", run: l.testInTurn}, check{name: "lanes", run: l.lanes}
 	if onCard {
-		return slices.Concat(early, []check{invariants, test, verify, lanes, scorecard})
+		return slices.Concat(early, []check{invariants, test, verify, lanes})
 	}
-	return slices.Concat(early, []check{verify, invariants, test, lanes, scorecard})
+	return slices.Concat(early, []check{verify, invariants, test, lanes})
 }
 
-// cardStages are the stages that use the card, the lanes and the scorecard's benchmark, a step's check on the card
-// running before the host's tests on a turn of its own (checks); the landing holds the card's turn from the first of
-// them (holdCard). A host test
-// is refused the card (driver's hostTestReach), and the host stages' programs reach none: cmd/loop's tests in the
-// invariants start git, the plan command, and a fixture's go test and checker. The host stages had held the card idle
-// about ten minutes of each landing whose change reaches a card lane, while a campaign waited (lanes-turn/do).
-var cardStages = []string{"lanes", "scorecard"}
-
-// onCard says a stage uses the card: a step's check that runs on it, whatever the change reaches, or the lanes and the
-// scorecard of a change that reaches a lane on it (reachesCard). A check on the card that held no turn took the card
-// per context and waited out a render's clip at each: tabfm-cases/do's waited on its first context for a Wan clip
-// while its trainer, run with the turn held, takes 11.5 minutes in all (check-turn/do). A checkout that puts the card
-// off (cardOff) runs neither a lane on it nor the benchmark, so it takes no turn for them: on 2026-11-27 a clone's
-// merge of the trunk, whose change reached the lanes on the card, passed its test stage and then waited for a turn a
-// measurement run held, for lanes it was to leave out.
-func (l *landing) onCard(stage string) (bool, error) {
-	if stage == "verify" && slices.ContainsFunc(l.verifiers, plan.OnTheCard) {
-		return true, nil
-	}
-	if !slices.Contains(cardStages, stage) || l.cardOff {
-		return false, nil
-	}
-	return l.reachesCard()
+// onCard says a stage uses the card: a step's check that runs on it, and no other. A landing runs no lane on the card
+// and no benchmark: every card package it reaches is re-tested after its commit, which every landing of code names due
+// (landings-leave-the-card, the owner's answer of 2026-12-08: the card lanes held 325 of the day's 479 gate minutes,
+// and a landing that reached one waited for the card behind a measurement or a re-test). A check on the card that held
+// no turn took the card per context and waited out a render's clip at each: tabfm-cases/do's waited on its first
+// context for a Wan clip while its trainer, run with the turn held, takes 11.5 minutes in all (check-turn/do).
+func (l *landing) onCard(stage string) bool {
+	return stage == "verify" && slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 }
 
 // stagePrefix opens the refusal of a stage, before the stage's name.
@@ -1537,6 +1505,19 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	_, synced := l.git(ctx, "reset", "-q")
 	return landed, errors.Join(err, derivedErr, followed, synced)
 }
+
+// stopOnSignals ends the landing's context on an interrupt or a stop, and keeps the process alive where what it writes
+// to has gone: a stop of the loop's service ends the loop that reads the gate's output beside the gate, and the gate's
+// next line to the closed pipe killed it by SIGPIPE before it wrote its end, so a landing hung 1h39m in its lanes was
+// recorded as ending when its test stage did (2026-12-08). A write to the closed pipe fails instead, and the landing
+// records where its time went to its end.
+func stopOnSignals(ctx context.Context) (context.Context, context.CancelFunc) {
+	signal.Ignore(syscall.SIGPIPE)
+	return signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+}
+
+// trailerSeparator joins a commit's trailers of one key on one log line (%x1f); no trailer holds it.
+const trailerSeparator = "\x1f"
 
 // message is the composed message, what the undo run found, what the gate measured, and the trailers:
 // the scorecard slices, then the landed row.

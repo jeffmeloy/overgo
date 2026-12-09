@@ -2,6 +2,7 @@ package landing
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -198,73 +199,106 @@ func stateRecords[Record any](root string, entry processlock.StateEntry) (record
 	return record, earlier, nil
 }
 
-// RecordRefusal adds the refusal, its recurrences counted, to the record of
-// the checkout at root. A refusal carrying a RunStarted already recorded for
-// the same reference is returned as recorded without adding a duplicate.
+// keptRecords changes the list the checkout at root keeps as entry, one of the landing's two records, under the lock
+// every writer of them takes (processlock.LandingRecordsLock): each writer had read the list, changed it and written
+// it whole, so a landing, a dry run and the loop beside one another lost each other's entries (2026-12-08).
+func keptRecords[Record any](root string, entry processlock.StateEntry, change func(earlier []Record) []Record) error {
+	path, err := processlock.LandingRecordsLock.Place(root)
+	if err != nil {
+		return err
+	}
+	lock, err := processlock.AcquireContext(context.Background(), path, clioptions.PrivateFileMode)
+	if err != nil {
+		return err
+	}
+	record, earlier, err := stateRecords[Record](root, entry)
+	if err == nil {
+		err = jsonfile.Write(record, change(earlier), clioptions.PrivateFileMode)
+	}
+	return errors.Join(err, lock.Close())
+}
+
+// RecordRefusal adds the refusal, its recurrences counted, to the record of the checkout at root. A refusal carrying
+// a RunStarted already recorded for the same reference is returned as recorded without adding a duplicate.
 func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
-	record, earlier, err := stateRecords[Refusal](root, processlock.LandingRefusals)
+	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
 	if err != nil {
 		return refusal, err
 	}
-	if !refusal.RunStarted.IsZero() {
-		for _, past := range earlier {
-			if past.Reference == refusal.Reference && past.RunStarted.Equal(refusal.RunStarted) {
-				return past, nil
+	err = keptRecords(root, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
+		if at := slices.IndexFunc(earlier, refusal.sameRun); at >= 0 {
+			refusal = earlier[at]
+			return earlier
+		}
+		for _, past := range append(slices.Clone(earlier), killedRefusals(runs, earlier)...) {
+			if past.DryRun == refusal.DryRun && past.Class == refusal.Class && (refusal.External != "" || sharesRow(past.Reference, refusal.Reference)) {
+				refusal.Recurrences++
 			}
 		}
-	}
-	for _, past := range earlier {
-		if past.DryRun == refusal.DryRun && past.Class == refusal.Class && (refusal.External != "" || past.Reference == refusal.Reference) {
-			refusal.Recurrences++
-		}
-	}
-	return refusal, jsonfile.Write(record, append(earlier, refusal), clioptions.PrivateFileMode)
+		return append(earlier, refusal)
+	})
+	return refusal, err
 }
 
-// SweepKilledRefusals promotes any unclosed run in landing_waits.json whose
-// process has exited without finishing (killed or interrupted) into
-// landing_refusals.json with the stage it had reached, and marks the run
-// recorded so later sweeps do not duplicate it.
-func SweepKilledRefusals(root string) error {
-	record, runs, err := stateRecords[spent](root, processlock.LandingWaits)
-	if err != nil || len(runs) == 0 {
-		return err
+// sameRun says other records the run refusal does: the same reference, by a run that started at the same moment.
+func (refusal Refusal) sameRun(other Refusal) bool {
+	return !refusal.RunStarted.IsZero() && other.Reference == refusal.Reference && other.RunStarted.Equal(refusal.RunStarted)
+}
+
+// sharesRow says two landing references name a row in common, so a row's refusals and attempts are counted by the row
+// whatever batch it was landed in: register/sqa-696,linux-baseline/machine-records was refused, landed again with two
+// rows more, and read as a first pass (2026-12-08).
+func sharesRow(one, other string) bool {
+	rows := referenceRows(one)
+	return slices.ContainsFunc(referenceRows(other), func(row string) bool { return slices.Contains(rows, row) })
+}
+
+// referenceRows are the rows a landing reference names, comma-separated.
+func referenceRows(reference string) []string {
+	var rows []string
+	for row := range strings.SplitSeq(reference, ",") {
+		rows = append(rows, strings.TrimSpace(row))
 	}
-	changed := false
-	for index := range runs {
-		run := &runs[index]
-		if !run.Ended.IsZero() || run.RefusalRecorded || processcontrol.Running(run.Process, run.Began) {
+	return rows
+}
+
+// killedRefusals are the refusals of the runs whose process ended without finishing (killed or interrupted), each at
+// the stage it had reached, that no refusal recorded names by its reference and start. They are read, never written:
+// reading had swept them into both records, unlocked, beside the writers (2026-12-08).
+func killedRefusals(runs []spent, recorded []Refusal) []Refusal {
+	var killed []Refusal
+	for _, run := range runs {
+		if !run.Ended.IsZero() || run.Outcome == outcomeLanded || processcontrol.Running(run.Process, run.Began) {
 			continue
 		}
 		stage := cmp.Or(run.Outcome, gateClass)
-		cause := fmt.Sprintf("%s: landing process %d ended without finishing (interrupted or killed)", stage, run.Process)
 		refusal := Refusal{
 			Reference:  run.Reference,
 			Class:      stage,
-			Cause:      cause,
+			Cause:      fmt.Sprintf("%s: landing process %d ended without finishing (interrupted or killed)", stage, run.Process),
 			DryRun:     run.Kind == kindPreflight,
 			By:         []string{stage},
 			RunStarted: run.Started,
 		}
-		if _, err := RecordRefusal(root, refusal); err != nil {
-			return err
+		if !slices.ContainsFunc(recorded, refusal.sameRun) {
+			killed = append(killed, refusal)
 		}
-		run.Ended = cmp.Or(run.Heard, run.Started)
-		run.RefusalRecorded = true
-		changed = true
 	}
-	if !changed {
-		return nil
-	}
-	return jsonfile.Write(record, runs, clioptions.PrivateFileMode)
+	return killed
 }
 
-// ReadRefusals sweeps killed landing runs and returns all recorded refusals for
-// the checkout at root.
+// ReadRefusals returns the refusals recorded for the checkout at root, and one for each run ended without finishing
+// (killedRefusals). It writes nothing.
 func ReadRefusals(root string) ([]Refusal, error) {
-	_ = SweepKilledRefusals(root)
 	_, refusals, err := stateRecords[Refusal](root, processlock.LandingRefusals)
-	return refusals, err
+	if err != nil {
+		return nil, err
+	}
+	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+	if err != nil {
+		return nil, err
+	}
+	return append(refusals, killedRefusals(runs, refusals)...), nil
 }
 
 // WorkItem is a rule or test on the worklist: the refusals it made, how many of them said the edit that clears them,
@@ -346,7 +380,7 @@ func lastRefusedPackages(root, reference string) (map[string]bool, error) {
 	}
 	for _, refusal := range slices.Backward(refusals) {
 
-		if refusal.Reference != reference || refusal.Class != "lanes" {
+		if !sharesRow(refusal.Reference, reference) || refusal.Class != "lanes" {
 			continue
 		}
 		packages := map[string]bool{}

@@ -37,7 +37,6 @@ func (f freedLog) Write(p []byte) (int, error) {
 func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
-	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-checkout-free-turn", nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
@@ -45,7 +44,7 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 		return "package p\n\nfunc a() string { return \"" + value + "\" }\n"
 	}
 	const check = "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n"
-	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": answer("base"), "docs/notes.txt": "base\n"}, shippedCheck)
+	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": answer("base"), "docs/notes.txt": "base\n"}, shippedOnTheCard)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", answer("shipped"))
 	fixture.write("internal/p/p_test.go", check)
@@ -98,11 +97,10 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
-	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-free-card-turn", nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
-	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
+	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedOnTheCard)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	freed := false
@@ -122,14 +120,13 @@ func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 // landBesideACommit lands a change whose lane is reached while another holds the lane turn, and once the landing lets
 // the checkout go takes the repository's commit turn it gave up and commits, as another session's report does. It
 // returns the fixture, the commit made, what the landing said and how it ended.
-func landBesideACommit(t *testing.T) (fixture *sliceFixture, moved, said string, landing error) {
+func landBesideACommit(t *testing.T) (fixture *repoFixture, moved, said string, landing error) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
-	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-commit-turn", nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
-	fixture = newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedCheck)
+	fixture = newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedOnTheCard)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 
@@ -204,7 +201,7 @@ func TestALandingTakesItsCommitTurnBackOnceTheCardIsItsOwn(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "card turn: land: ") || !strings.Contains(err.Error(), "while this waited for the device") {
 		t.Fatalf("a landing whose trunk moved during its card wait = %v, want it refused at the card's turn", err)
 	}
-	for _, stage := range []string{"lanes", "scorecard"} {
+	for _, stage := range []string{"lanes"} {
 		if strings.Contains(said, ": "+stage+"\n") {
 			t.Fatalf("the landing ran its %s stage before refusing:\n%s", stage, said)
 		}

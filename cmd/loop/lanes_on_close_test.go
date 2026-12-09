@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -32,33 +31,6 @@ func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string
 		gitFixture(t, root, "add", plan.Path)
 		gitFixture(t, root, "commit", "-q", "-m", "plan of "+strings.Join(rows, ", "))
 		return gitFixture(t, root, "rev-parse", "HEAD")
-	}
-}
-
-// TestACheckoutThatPutsTheCardOffStartsNoRun holds a checkout that puts the card off (landing.DeferCardEnvironment, the
-// owner's direction of 2026-11-25 for a clone that works beside the trunk's checkout while that one holds the card): a
-// commit that closes a row there names the commit the cycle's lanes are due at, keeps it where a later run reads it,
-// and starts no run; the setting is read from the session's environment or from the checkout's configuration.
-func TestACheckoutThatPutsTheCardOffStartsNoRun(t *testing.T) {
-	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
-	commitPlan("kept", "closing")
-	closed := commitPlan("kept")
-	said := testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil))(t)
-	if !strings.Contains(said, "closing/do landed code") || !strings.Contains(said, closed[:12]) || !strings.Contains(said, "no run starts") || !strings.Contains(said, "-lanes-due") {
-		t.Fatalf("a close in a checkout that puts the card off said %q; want the row, its commit, that no run starts and the command that runs them", said)
-	}
-	due, _, err := lanesRecords(root)
-	if err != nil || due.Commit != closed {
-		t.Fatalf("the commit kept as due reads %+v (%v); want %s", due, err, closed)
-	}
-	// Set here and never assumed: in a checkout that puts the card off, a commit's tools have the setting at 1.
-	t.Setenv(landing.DeferCardEnvironment, "")
-	if deferred, err := cardDeferred(); err != nil || deferred {
-		t.Fatalf("a checkout with the setting empty reads as putting the card off (%t, %v)", deferred, err)
-	}
-	t.Setenv(landing.DeferCardEnvironment, "1")
-	if deferred, err := cardDeferred(); err != nil || !deferred {
-		t.Fatalf("a checkout with the setting at 1 does not read as putting the card off (%t, %v)", deferred, err)
 	}
 }
 

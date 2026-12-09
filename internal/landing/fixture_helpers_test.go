@@ -32,15 +32,6 @@ func TestLaneTurnHolder(t *testing.T) {
 	testcheck.NoError(t, errors.Join(err, release()))
 }
 
-// cardHeld has the test's landings take the card's turn as a checkout that does not put the card off does. A commit's
-// tools run with what the checkout's configuration sets, so in a checkout that puts the card off this test's own
-// process has the setting at 1, where a landing takes no turn on the card (cardOff) and a test of that turn would
-// see it end without one.
-func cardHeld(t *testing.T) {
-	t.Helper()
-	t.Setenv(DeferCardEnvironment, "")
-}
-
 // heldTurn holds the lane turn for a test's goroutine, from a process of its own as a run holds it: it closes held once
 // the turn is the holder's and keeps it until let closes. A turn held in the test's own process was ridden by the
 // landing it ran, which then went on without waiting, so the commit a test made "during the wait" raced it.
@@ -73,7 +64,7 @@ func heldTurn(t *testing.T, held, let chan struct{}) func() {
 }
 
 // heldFile is what the checkout holds at the slash path name, or nothing where it holds no such file.
-func heldFile(checkout *sliceFixture, name string) string {
+func heldFile(checkout *repoFixture, name string) string {
 	data, err := os.ReadFile(filepath.Join(checkout.repo, filepath.FromSlash(name)))
 	if err != nil {
 		return ""

@@ -53,8 +53,8 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 		// A dry run whose step's check fails goes on to the stages after it (dry-run-all/do), and is recorded as ended
 		// in the check.
 		{"row/refused", "verify", true, []string{"format", "fix", "vet", "rules", "form", "verify", "invariants"}},
-		{"row/moved", outcomeConflict, false, []string{"format", "fix", "vet", "rules", "form", "invariants", "test", "lanes", "verify", "scorecard"}},
-		{"row/do", outcomeLanded, false, []string{"format", "fix", "vet", "rules", "form", "invariants", "test", "lanes", "verify", "scorecard"}},
+		{"row/moved", outcomeConflict, false, []string{"format", "fix", "vet", "rules", "form", "invariants", "test", "lanes", "verify"}},
+		{"row/do", outcomeLanded, false, []string{"format", "fix", "vet", "rules", "form", "invariants", "test", "lanes", "verify"}},
 	} {
 		fixture.write("a.txt", "changed for "+run.outcome+"\n")
 		before := len(recorded())

@@ -48,12 +48,3 @@ type Record struct {
 	Unmeasured string           `json:"unmeasured,omitempty"`
 	Metrics    map[Name]float64 `json:"metrics,omitempty"`
 }
-
-// VariedOutputs stands for the outputs of a slice whose runs disagreed:
-// there is no one output to compare.
-const VariedOutputs = "varies"
-
-// Selected reports whether the record only names what a run selected.
-func (record Record) Selected() bool {
-	return record.Outputs == "" && record.Failure == "" && record.Unmeasured == "" && len(record.Metrics) == 0
-}

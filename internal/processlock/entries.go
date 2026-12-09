@@ -65,14 +65,14 @@ var (
 	LandingWaits = stateEntry("landing_waits.json")
 	// LandingRefusals is the record of the landings refused (internal/landing).
 	LandingRefusals = stateEntry("landing_refusals.json")
+	// LandingRecordsLock is the lock every writer of the landing's two records takes (internal/landing).
+	LandingRecordsLock = stateEntry("landing_records.lock")
 	// LandingTurnLock is the lock of the trunk's commit-attempt turn (internal/landing).
 	LandingTurnLock = stateEntry("landing_turn.lock")
 	// LandingCandidate names the checkouts a landing's candidate stands in, each with its lock (internal/landing).
 	LandingCandidate = statePrefix("landing-candidate-")
 	// RealDataReaders is the record of the tests found reading the real data (internal/landing).
 	RealDataReaders = stateEntry("real_data_readers.json")
-	// ScorecardSlice is the slice a landing last measured and landed (internal/landing).
-	ScorecardSlice = stateEntry("scorecard_slice.json")
 	// PlanAside is the lead's plan a landing sets aside while the file holds the tip's (internal/landing).
 	PlanAside = stateEntry("plan.following")
 

@@ -19,7 +19,7 @@ const (
 )
 
 // commitPlan commits document as the fixture's plan.
-func (f *sliceFixture) commitPlan(document plan.Plan) {
+func (f *repoFixture) commitPlan(document plan.Plan) {
 	f.t.Helper()
 	if err := plan.Save(f.planPath(), document); err != nil {
 		f.t.Fatal(err)

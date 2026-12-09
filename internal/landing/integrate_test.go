@@ -52,19 +52,19 @@ func TestWorktreeCandidateIsIntegratedOntoTheTrunk(t *testing.T) {
 	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first", "test -f internal/p/a.go"), row("second", "false"), row("third", "true")}})
 	base := fixture.git("rev-parse", "HEAD")
 	outside := t.TempDir()
-	one, two := &sliceFixture{t: t, repo: filepath.Join(outside, "one")}, &sliceFixture{t: t, repo: filepath.Join(outside, "two")}
-	for _, linked := range []*sliceFixture{one, two} {
+	one, two := &repoFixture{t: t, repo: filepath.Join(outside, "one")}, &repoFixture{t: t, repo: filepath.Join(outside, "two")}
+	for _, linked := range []*repoFixture{one, two} {
 		fixture.git("worktree", "add", "-q", "--detach", linked.repo, base)
 	}
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	// land commits a checkout's change for a row and returns the commit, what the commit said, and its refusal.
-	land := func(checkout *sliceFixture, reference string) (string, string, error) {
+	land := func(checkout *repoFixture, reference string) (string, string, error) {
 		var said strings.Builder
 		landed, err := Run(ctx, Options{Repo: checkout.repo, Ref: reference, Message: message, Log: &said})
 		return landed, said.String(), err
 	}
 	holds := heldFile
-	rows := func(checkout *sliceFixture) (ids []string) {
+	rows := func(checkout *repoFixture) (ids []string) {
 		t.Helper()
 		document := testcheck.Must(plan.Load(checkout.planPath()))(t)
 		for _, item := range document.Items {
@@ -100,7 +100,7 @@ func TestWorktreeCandidateIsIntegratedOntoTheTrunk(t *testing.T) {
 	if fixture.git("rev-parse", "refs/heads/trunk") != second || two.git("rev-parse", "HEAD") != second || fixture.git("rev-parse", second+"^") != leads {
 		t.Fatalf("the second commit %s is on %s with the trunk at %s, want it the trunk's tip on the lead's %s", second, fixture.git("rev-parse", second+"^"), fixture.git("rev-parse", "refs/heads/trunk"), leads)
 	}
-	for name, checkout := range map[string]*sliceFixture{"the trunk's checkout": fixture, "the second worktree": two} {
+	for name, checkout := range map[string]*repoFixture{"the trunk's checkout": fixture, "the second worktree": two} {
 		if holds(checkout, fileOne) != oneFunction || holds(checkout, fileTwo) != sourceTwo || strings.Join(rows(checkout), ",") != "third" || checkout.git("status", "--porcelain") != "" {
 			t.Fatalf("after the second commit %s holds %q and %q, the rows %v and uncommitted %q; want both files, the third row alone and nothing uncommitted", name, holds(checkout, fileOne), holds(checkout, fileTwo), rows(checkout), checkout.git("status", "--porcelain"))
 		}

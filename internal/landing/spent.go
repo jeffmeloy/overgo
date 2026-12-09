@@ -5,8 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"overgo/internal/clioptions"
-	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -48,9 +46,6 @@ type spent struct {
 	// Fall is the greatest fall of free space the run saw, so far where it has not ended (WatchFall): what the next
 	// run's space floor reads, where it landed.
 	Fall uint64 `json:"space_fall,omitzero"`
-	// RefusalRecorded marks that this run's non-landing outcome has already been
-	// appended to landing_refusals.json so sweeping killed runs never duplicates it.
-	RefusalRecorded bool `json:"refusal_recorded,omitzero"`
 	// ReachedLanes names the card or browser lanes this run's change reached
 	// (empty when the change reached no card or browser lane).
 	ReachedLanes []string `json:"reached_lanes,omitempty"`
@@ -98,11 +93,10 @@ func (l *landing) writeSpent() {
 	if l.fall != nil {
 		l.spent.Fall = l.fall()
 	}
-	record, earlier, err := stateRecords[spent](l.Repo, processlock.LandingWaits)
-	if err == nil {
+	err := keptRecords(l.Repo, processlock.LandingWaits, func(earlier []spent) []spent {
 		earlier = slices.DeleteFunc(earlier, func(run spent) bool { return run.Process == l.spent.Process && run.Started.Equal(l.spent.Started) })
-		err = jsonfile.Write(record, append(earlier, l.spent), clioptions.PrivateFileMode)
-	}
+		return append(earlier, l.spent)
+	})
 	if err != nil {
 		fmt.Fprintf(l.Log, "land: where the run's time went was not recorded: %v\n", err)
 	}

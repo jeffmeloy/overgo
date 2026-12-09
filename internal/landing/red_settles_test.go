@@ -136,8 +136,8 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			testcheck.NoError(t, fix.checkRedRetest(t.Context()))
 			resolved, _, err := fix.resolveLanes(t.Context())
 			testcheck.NoError(t, err)
-			if len(resolved) != 1 || !slices.Equal(resolved[0].packages, []string{"./consumer"}) {
-				t.Fatalf("a fix reaching the failing test resolves %+v; want ./consumer run before its commit", resolved)
+			if len(resolved) != 0 || len(fix.deferredLanes) == 0 {
+				t.Fatalf("a fix reaching the failing test resolves %+v, leaving %v; want ./consumer left to the re-test after its commit", resolved, fix.deferredLanes)
 			}
 		})
 	}

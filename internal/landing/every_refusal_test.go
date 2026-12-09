@@ -105,21 +105,17 @@ func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 	testcheck.NoError(t, proc.Process.Kill())
 	_ = proc.Wait()
 
-	// Worklist sweeps the killed run into landing_refusals.json with its stage and cause.
+	// The worklist reads the killed run as a refusal with its stage and cause, and a second read reads it once.
 	items := testcheck.Must(Worklist(fixture.repo))(t)
 	if len(items) == 0 {
 		t.Fatal("Worklist returned no items after killed landing")
 	}
-	var refusals []Refusal
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingRefusals.Name()), &refusals))
+	refusals := testcheck.Must(ReadRefusals(fixture.repo))(t)
 	if len(refusals) != 1 || refusals[0].Reference != "row/do" || refusals[0].Class != "verify" || !strings.Contains(refusals[0].Cause, "verify") {
-		t.Fatalf("after killed landing, landing_refusals.json = %+v; want 1 verify refusal with cause", refusals)
+		t.Fatalf("after killed landing, the refusals read %+v; want 1 verify refusal with cause", refusals)
 	}
-	// A second Worklist call must not duplicate the swept refusal.
 	testcheck.Must(Worklist(fixture.repo))(t)
-	refusals = nil
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingRefusals.Name()), &refusals))
-	if len(refusals) != 1 {
-		t.Fatalf("second Worklist duplicated killed refusal: %d entries", len(refusals))
+	if refusals = testcheck.Must(ReadRefusals(fixture.repo))(t); len(refusals) != 1 {
+		t.Fatalf("a second read duplicated the killed refusal: %d entries", len(refusals))
 	}
 }

@@ -236,34 +236,9 @@ func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
 	}
 }
 
-// TestCPULanesOverlapTheCardLanes holds the lanes a change reaches to the schedule that shares the
-// device and no more: the lanes that need none start at once, beside the rest, and the lanes that
-// share it keep their order and run one at a time; the page's lane and the host models lane need no
-// device, and the cuda and models lanes do.
-func TestCPULanesOverlapTheCardLanes(t *testing.T) {
-	t.Parallel()
-	names := func(candidates []lane) []string {
-		var named []string
-		for _, candidate := range candidates {
-			named = append(named, candidate.name)
-		}
-		return named
-	}
-	beside, shared := splitLanes(slices.DeleteFunc(slices.Clone(lanes), func(candidate lane) bool { return candidate.retestOnly }))
-	if !slices.Equal(names(beside), []string{"webui", "models-host"}) || !slices.Equal(names(shared), []string{"cuda", "models"}) {
-		t.Fatalf("lanes split into %v beside and %v sharing the device, want webui and models-host beside cuda and models in order", names(beside), names(shared))
-	}
-	reached := []lane{{name: "a"}, {name: "page", hostOnly: true}, {name: "b"}, {name: "other", hostOnly: true}}
-	beside, shared = splitLanes(reached)
-	if !slices.Equal(names(beside), []string{"page", "other"}) || !slices.Equal(names(shared), []string{"a", "b"}) {
-		t.Fatalf("a host-only lane stayed in the device queue: %v beside, %v sharing", names(beside), names(shared))
-	}
-}
-
 // TestLanesMeasurementLine pins the lanes stage's entry in the Measured line over fake lane results: the discovery
-// time, the wait for the card's turn the landing takes once for its lanes, each passed lane with how many tests it
-// passed, a lane that read none with its time alone, and the unreached lanes as skipped. With no lane reached there is
-// no turn to wait for.
+// time, each passed lane with how many tests it passed, a lane that read none with its time alone, and the unreached
+// lanes as skipped.
 func TestLanesMeasurementLine(t *testing.T) {
 	t.Parallel()
 	var passed []string
@@ -278,12 +253,12 @@ func TestLanesMeasurementLine(t *testing.T) {
 	} {
 		passed = append(passed, describeLane(described.name, described.wall, described.ran))
 	}
-	got := describeLanes(41200*time.Millisecond, 12*time.Minute, passed, []string{"audio", "e4b"})
-	want := "discovery 41.2s, card wait 12m0s, models passed 2m0s, 1 test, cuda passed 30m1s, 2 tests, webui passed 3s, skipped audio e4b"
+	got := describeLanes(41200*time.Millisecond, passed, []string{"audio", "e4b"})
+	want := "discovery 41.2s, models passed 2m0s, 1 test, cuda passed 30m1s, 2 tests, webui passed 3s, skipped audio e4b"
 	if got != want {
 		t.Errorf("lanes measurement = %q, want %q", got, want)
 	}
-	if got := describeLanes(900*time.Millisecond, 0, nil, []string{"models", "cuda"}); got != "discovery 900ms, skipped models cuda" {
+	if got := describeLanes(900*time.Millisecond, nil, []string{"models", "cuda"}); got != "discovery 900ms, skipped models cuda" {
 		t.Errorf("lanes measurement with no lane reached = %q", got)
 	}
 }
@@ -409,14 +384,14 @@ func TestALandingResolvesItsLanesOnce(t *testing.T) {
 	testcheck.WriteTextFile(t, repo, "internal/a/a.go", "package a\n\n// A is two.\nfunc A() int { return 2 }\n")
 	l := &landing{Options: Options{Repo: repo}, paths: []string{"internal/a/a.go"}}
 	first := testcheck.Must(l.reachedLanes())(t)
-	if !slices.ContainsFunc(first, func(candidate lane) bool { return candidate.name == "cuda" }) {
-		t.Fatalf("a change to the cuda package reached lanes %v; want the cuda lane", first)
+	leftCuda := func() bool {
+		return slices.ContainsFunc(l.deferredLanes, func(left string) bool { return strings.HasPrefix(left, "cuda ") })
+	}
+	if len(first) != 0 || !leftCuda() {
+		t.Fatalf("a change to the cuda package reached lanes %v and left %v to the re-test; want the cuda lane left", first, l.deferredLanes)
 	}
 	l.paths = nil
-	if !testcheck.Must(l.reachesCard())(t) {
-		t.Fatal("the card's turn asked after the lanes were resolved read a fresh resolution; want the first")
-	}
-	if again, _, err := l.resolveLanes(t.Context()); err != nil || len(again) != len(first) {
-		t.Fatalf("the lanes stage resolved %d lanes (%v); want the %d first resolved", len(again), err, len(first))
+	if again, _, err := l.resolveLanes(t.Context()); err != nil || len(again) != len(first) || !leftCuda() {
+		t.Fatalf("the lanes stage resolved %d lanes (%v), leaving %v; want the first resolution", len(again), err, l.deferredLanes)
 	}
 }

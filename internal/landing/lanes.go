@@ -70,21 +70,6 @@ type reach struct {
 	packages []string
 }
 
-// splitLanes divides the lanes a change reached into those that need no device,
-// which run at once beside the rest, and those that share it, which run one after
-// another in their order: the wall of the lanes is then the device lanes' alone
-// when a host lane is shorter than they are.
-func splitLanes(reached []lane) (beside, shared []lane) {
-	for _, candidate := range reached {
-		if candidate.hostOnly {
-			beside = append(beside, candidate)
-		} else {
-			shared = append(shared, candidate)
-		}
-	}
-	return beside, shared
-}
-
 // webuiLanePackages are the packages that hold the page's browser tests.
 var webuiLanePackages = []string{"./internal/server", "./internal/webuilane"}
 
@@ -177,35 +162,6 @@ func OnCard(environment []string) bool { return slices.Contains(environment, cud
 // cudaTestEnvironment opts a lane's tests into the real device; without it
 // cudatest.Require skips them.
 const cudaTestEnvironment = "OVERGO_CUDA_TEST=1"
-
-// DeferCardEnvironment names the setting by which a checkout puts the card off (the owner, 2026-11-25: a clone that
-// works beside the trunk's checkout goes on with what needs no card while that one holds it). Set to 1, in the
-// checkout's loop.json, its commits run no lane that uses the card and say which they left out (withoutCard), and a
-// row's close names the commit the cycle's lanes are due at and starts no run of them (cmd/loop lanesOnClose): go run
-// ./cmd/loop -lanes-due runs them at that commit once the card is free.
-const DeferCardEnvironment = "OVERGO_DEFER_CARD"
-
-// CardDeferred says this process's checkout puts the card off (DeferCardEnvironment).
-func CardDeferred() bool {
-	return envsetting.Neutral(DeferCardEnvironment, "says the checkout runs no lane on the card now: what a lane computes is as it was") == "1"
-}
-
-// withoutCard leaves out of reached the lanes that use the card and names each among skipped with why, for a checkout
-// that puts the card off: the lanes that need none run as they would.
-func withoutCard(reached []lane, skipped []string) ([]lane, []string) {
-	var kept []lane
-	for _, candidate := range reached {
-		if candidate.hostOnly {
-			kept = append(kept, candidate)
-			continue
-		}
-		skipped = append(skipped, candidate.name+" ("+cardPutOff+")")
-	}
-	return kept, skipped
-}
-
-// cardPutOff is what a commit says of a lane or a benchmark it left out because its checkout puts the card off.
-const cardPutOff = "put off with the card"
 
 // walkTestPackages walks every *_test.go file under internal/ and cmd/ in repo
 // and returns sorted "./dir" package patterns for directories where include
@@ -630,30 +586,13 @@ func (l *landing) takeTurnBack(ctx context.Context) error {
 	return nil
 }
 
-// holdCard takes the card's turn for the rest of the landing, which gives it up as it ends (Run): every process it starts
-// from then rides on its place, the lanes' and the scorecard's benchmark alike, where each had taken the card per
-// context and waited out a render's clip, and the
-// benchmark timed its wait as its load (card-stages/whole-landing). It waits with the checkout let go (letGo) and no
-// side of the quiet machine held, which it takes again once the turn is its own: a timed cell of a run that holds the
-// turn takes the machine alone, and would otherwise wait on a landing that waits on the run. The wait is said on the
-// landing's log as it starts and measured here.
-func (l *landing) holdCard(ctx context.Context) error { return l.takeCard(ctx, false) }
-
-// takeCard takes the card's turn as holdCard says: the whole card, or where share is asked a share of it, for the
-// lanes, whose tests nothing times, so they run beside a served model and another commit's tests on a machine that
-// marks the card as shared (card-held/lanes). A landing that holds a share gives it up for the whole card when that
-// is asked: for the scorecard's benchmark, which is timed, and for a lane one of whose processes was refused memory
-// under the share (againAlone).
-func (l *landing) takeCard(ctx context.Context, share bool) error {
-	if l.card != nil && (share || !l.cardShared) {
-		return nil
-	}
-	if release := l.card; release != nil {
-		l.card, l.cardShared = nil, false
-		if err := release(); err != nil {
-			return err
-		}
-	}
+// holdCard takes the card's turn for a step's check on the card and the rest of the landing, which gives it up as it
+// ends (Run): every process it starts from then rides on its place, where each had taken the card per context and
+// waited out a render's clip (card-stages/whole-landing). It waits with the checkout let go (letGo) and no side of the
+// quiet machine held, which it takes again once the turn is its own: a timed cell of a run that holds the turn takes
+// the machine alone, and would otherwise wait on a landing that waits on the run. The wait is said on the landing's
+// log as it starts and measured here.
+func (l *landing) holdCard(ctx context.Context) error {
 	freed, err := l.letGo()
 	if err != nil {
 		return err
@@ -667,12 +606,11 @@ func (l *landing) takeCard(ctx context.Context, share bool) error {
 		}
 	}
 	waiting := time.Now()
-	release, shared, err := takeLaneTurn("the commit checks of "+l.Ref, share, l.Log)
+	release, _, err := takeLaneTurn("the commit checks of "+l.Ref, false, l.Log)
 	if err != nil {
 		return err
 	}
-	// A check on the card takes the turn and gives it up before the lanes take it again (checks), so the waits add.
-	l.card, l.cardShared = release, shared
+	l.card = release
 	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
 	if machine != "" {
 		quiet, err := l.holdQuiet(ctx, machine)
@@ -747,12 +685,6 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	if err != nil {
 		return nil, nil, err
 	}
-	edited := editedPackages(paths)
-	failing, err := FailingTests(ctx, kept)
-	if err != nil {
-		return nil, nil, err
-	}
-	redPkgs := failingPackages(failing)
 	for _, candidate := range candidates {
 		got := reaches(candidate, paths)
 		if got.by == "" {
@@ -771,29 +703,14 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 			skipped = append(skipped, candidate.name)
 			continue
 		}
-		// Card-using GPU/model suites run pre-commit for directly edited
-		// packages (and any package currently red in lanes_verdict.json);
-		// all other reached GPU/model packages run post-commit in lanesOnClose
-		// so nothing is excluded from reach while commits stay fast
-		// (slow-tests-after-commit/do).
+		// A landing runs no lane on the card: every package of one it reaches is re-tested after the commit, which every
+		// landing of code names due (cmd/loop lanesOnClose), and a red there files a row that blocks the next landing
+		// (landings-leave-the-card, 2026-12-08). Until then the packages the change edited, and those red, ran here,
+		// and a landing that reached one waited for the card behind a measurement or a re-test.
 		if !candidate.hostOnly {
-			runNow := map[string][]string{}
-			var putOff []string
-			for pkg, tests := range pkgTests {
-				if edited[pkg] || redPkgs[pkg] {
-					runNow[pkg] = tests
-				} else {
-					putOff = append(putOff, pkg)
-				}
-			}
-			if len(putOff) > 0 {
-				l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, len(putOff), len(pkgTests)))
-			}
-			if len(runNow) == 0 {
-				skipped = append(skipped, candidate.name)
-				continue
-			}
-			pkgTests = runNow
+			l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d reached packages", candidate.name, len(pkgTests)))
+			skipped = append(skipped, candidate.name)
+			continue
 		}
 		testCount := 0
 		for _, tests := range pkgTests {
@@ -859,35 +776,6 @@ func (l *landing) reachedLanes() ([]lane, error) {
 	return hit, nil
 }
 
-// reachesCard says whether the change reaches a lane that shares the device, so the landing holds the card's turn from
-// its first stage on the card (holdCard). A landing that reaches none takes no turn, so a measurement run's phases
-// keep it waiting for nothing it uses: on 2026-10-31 a landing whose one lane was webui waited 7.99 h for a run's turn
-// (e63fd568a).
-func (l *landing) reachesCard() (bool, error) {
-	hit, err := l.reachedLanes()
-	if err != nil {
-		return false, err
-	}
-	for _, candidate := range hit {
-		if !candidate.hostOnly {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// inTurnFor runs work in the card's turn when one of shared needs the device, the resource the turn guards, taking it
-// if the landing holds it not yet (holdCard). Lanes that need none run at once.
-func (l *landing) inTurnFor(ctx context.Context, shared []lane, work func() error) error {
-	if len(shared) == 0 {
-		return work()
-	}
-	if err := l.takeCard(ctx, true); err != nil {
-		return err
-	}
-	return work()
-}
-
 // orderFailFastPackages sorts a tagged lane's packages so packages that failed
 // the row's previous refusal run first, then edited packages, then packages
 // with fewer tagged tests (putting multi-hour suites such as cmd/evaluate
@@ -925,34 +813,9 @@ func orderFailFastPackages(packages []string, pkgTests map[string][]string, chan
 	return ordered
 }
 
-// againAlone runs a lane on the card, and where the landing holds a share of the card and a process of the lane was
-// refused memory that another run held, runs the lane again once the landing holds the whole card and answers that
-// run alone: the refusal says nothing of the change (card-held/lanes).
-func (l *landing) againAlone(ctx context.Context, name string, run func() (laneRun, error)) (laneRun, error) {
-	ran, err := run()
-	if !l.cardShared {
-		return ran, err
-	}
-	refused, asked := laneRefused()
-	if asked != nil || err == nil || !refused {
-		return ran, errors.Join(err, asked)
-	}
-	fmt.Fprintf(l.Log, "land: lane %s was refused memory of the card that other runs held: it runs again with the whole card\n", name)
-	if err := l.holdCard(ctx); err != nil {
-		return ran, err
-	}
-	return run()
-}
-
-// lanes runs every lane the change reaches: the lanes that share the device one
-// after another, and the lanes that need none beside them. A change that reaches a
-// lane of the device runs them in the host's lane turn, so another landing on this
-// machine waits for it rather than running its lanes beside these on the one GPU;
-// one that reaches none takes no turn (inTurnFor). A turn, not a claim on the device: a
-// claim would make every lane process its member and erase the process
-// identities the device's own admission tests exercise. The measurement says how
-// long finding the reached lanes and waiting for the turn took, and how each lane
-// ended (runLanes).
+// lanes runs every lane the change reaches that needs no device, side by side; the lanes on the card it reaches are
+// left to the re-test after the commit (resolveLanes). The measurement says how long finding the reached lanes took,
+// how each lane ended (runLanes) and which it left to the re-test.
 func (l *landing) lanes(ctx context.Context) error {
 	started := time.Now()
 	resolved, skipped, err := l.resolveLanes(ctx)
@@ -975,9 +838,6 @@ func (l *landing) lanes(ctx context.Context) error {
 		reached = append(reached, item.lane)
 		byName[item.lane.name] = item
 	}
-	if l.cardOff {
-		reached, skipped = withoutCard(reached, skipped)
-	}
 	l.spent.ReachedLanes = nil
 	l.spent.LaneWalls = nil
 	for _, candidate := range reached {
@@ -985,74 +845,55 @@ func (l *landing) lanes(ctx context.Context) error {
 	}
 	discovery := time.Since(started).Round(time.Millisecond)
 	if len(reached) == 0 {
-		detail := describeLanes(discovery, 0, nil, skipped)
+		detail := describeLanes(discovery, nil, skipped)
 		if len(l.deferredLanes) > 0 {
 			detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
 		}
 		l.details["lanes"] = detail
 		return nil
 	}
-	beside, shared := splitLanes(reached)
-	// The card's turn is the landing's from its first stage on the card (holdCard), and its wait is measured there.
-	beforeCard := l.spent.Turn
-	return l.inTurnFor(ctx, shared, func() error {
-		turnWait := l.spent.Turn - beforeCard
-		refusedPkgs, err := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
+	refusedPkgs, err := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
+	if err != nil {
+		return err
+	}
+	entries, err := l.runLanes(ctx, reached, func(ctx context.Context, candidate lane) (laneRun, error) {
+		item := byName[candidate.name]
+		ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
+		fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
+		environment, err := laneEnvironment(candidate, keys...)
 		if err != nil {
-			return err
+			return laneRun{}, err
 		}
-		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (laneRun, error) {
-			item := byName[candidate.name]
-			ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
-			fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
-			var ran laneRun
-			for _, pkg := range ordered {
-				if !candidate.hostOnly && l.cardShared {
-					// Drain any handled refusal from an earlier passing package so it cannot trigger a bogus rerun here.
-					_, _ = laneRefused()
-				}
-				runPkg := func() (laneRun, error) {
-					environment, err := laneEnvironment(candidate, keys...)
-					if err != nil {
-						return laneRun{}, err
-					}
-					return l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, item.pkgTests[pkg])
-				}
-				var pkgRun laneRun
-				var pkgErr error
-				if candidate.hostOnly {
-					pkgRun, pkgErr = runPkg()
-				} else {
-					pkgRun, pkgErr = l.againAlone(ctx, candidate.name+" "+pkg, runPkg)
-				}
-				ran.passed = append(ran.passed, pkgRun.passed...)
-				if pkgErr != nil {
-					return ran, pkgErr
-				}
+		var ran laneRun
+		for _, pkg := range ordered {
+			pkgRun, pkgErr := l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, item.pkgTests[pkg])
+			ran.passed = append(ran.passed, pkgRun.passed...)
+			if pkgErr != nil {
+				return ran, pkgErr
 			}
-			return ran, nil
-		})
-		if err != nil {
-			return err
 		}
-		var passed []string
-		for _, candidate := range reached {
-			passed = append(passed, entries[candidate.name]+" for "+byName[candidate.name].pulled)
-		}
-		detail := describeLanes(discovery, turnWait, passed, skipped)
-		if len(l.deferredLanes) > 0 {
-			detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
-		}
-		l.details["lanes"] = detail
-		return nil
+		return ran, nil
 	})
+	if err != nil {
+		return err
+	}
+	var passed []string
+	for _, candidate := range reached {
+		passed = append(passed, entries[candidate.name]+" for "+byName[candidate.name].pulled)
+	}
+	detail := describeLanes(discovery, passed, skipped)
+	if len(l.deferredLanes) > 0 {
+		detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
+	}
+	l.details["lanes"] = detail
+	return nil
 }
 
-// runLanes runs, by run, the lanes beside the device's at once and the device's one after another, and says how each
-// passed lane ended. The first lane to fail refuses the landing, by the tests it failed, and cancels the others, which
-// are not its cause: the web UI lane's failed test once cancelled the device lane, and the refusal named the device
-// lane's cancellation (lane-cause/do).
-func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(context.Context, lane) (laneRun, error)) (map[string]string, error) {
+// runLanes runs the reached lanes, which need no device, at once, and says how each passed lane ended. The first lane
+// to fail refuses the landing, by the tests it failed, and cancels the others, which are not its cause: the web UI
+// lane's failed test once cancelled the device lane, and the refusal named the device lane's cancellation
+// (lane-cause/do).
+func (l *landing) runLanes(ctx context.Context, reached []lane, run func(context.Context, lane) (laneRun, error)) (map[string]string, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	entries := map[string]string{}
@@ -1080,14 +921,8 @@ func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(
 		}
 	}
 	var group sync.WaitGroup
-	for _, candidate := range beside {
+	for _, candidate := range reached {
 		group.Go(func() { each(candidate) })
-	}
-	for _, candidate := range shared {
-		if ctx.Err() != nil {
-			break
-		}
-		each(candidate)
 	}
 	group.Wait()
 	return entries, context.Cause(ctx)
@@ -1107,14 +942,10 @@ func describeLane(name string, wall time.Duration, ran laneRun) string {
 }
 
 // describeLanes is the lanes stage's measurement: the time finding the
-// reached lanes took, the wait for the card's turn when a lane ran,
-// each passed lane's entry, and the lanes the change did not reach.
-func describeLanes(discovery, turnWait time.Duration, passed, skipped []string) string {
-	entries := []string{"discovery " + discovery.String()}
-	if len(passed) > 0 {
-		entries = append(entries, "card wait "+turnWait.String())
-	}
-	entries = append(entries, passed...)
+// reached lanes took, each passed lane's entry, and the lanes the change did
+// not reach or left to the re-test.
+func describeLanes(discovery time.Duration, passed, skipped []string) string {
+	entries := append([]string{"discovery " + discovery.String()}, passed...)
 	if len(skipped) > 0 {
 		entries = append(entries, "skipped "+strings.Join(skipped, " "))
 	}

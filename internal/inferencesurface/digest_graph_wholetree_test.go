@@ -1,3 +1,8 @@
+//go:build wholetree
+
+// The digest graph check reads every production Go source of the module, so go test would key this package's suite on
+// the whole tree: built apart, it runs in the landing's invariants stage (SQA-721).
+
 package inferencesurface
 
 import (

@@ -16,7 +16,11 @@ import (
 )
 
 func TestVerifyGoTestEvidenceSubtests(t *testing.T) {
-	fixture := filepath.Join(t.TempDir(), "selector_test.go")
+	// The fixture is a module of its own, where go test runs it: run from this package's folder, go test kept this
+	// package's pass under the identity of the whole tree, which every commit changes (SQA-721).
+	module := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(module, "go.mod"), []byte("module selector\n\ngo 1.26\n"), 0600))
+	fixture := filepath.Join(module, "selector_test.go")
 	const source = `package selector
 import "testing"
 func TestProbe(t *testing.T) {
@@ -53,7 +57,7 @@ func TestLogsPass(t *testing.T) { t.Log("--- PASS: TestLogsPass (0.00s)"); t.Ski
 		{`^TestProbe$/\`, false},
 	} {
 		t.Run(tc.pattern, func(t *testing.T) {
-			out, runErr := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-json", fixture, "-run", tc.pattern, "-count=1"}})
+			out, runErr := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-json", fixture, "-run", tc.pattern, "-count=1"}, Dir: module})
 			command := "go test ./fixture -run '" + tc.pattern + "' -count=1"
 			if err := VerifyGoTestEvidence(command, string(out)); (err == nil) != tc.accept {
 				t.Errorf("evidence = %v, accept = %v; go test = %v\n%s", err, tc.accept, runErr, out)

@@ -43,7 +43,7 @@ func TestACellTheRunDidNotChooseOwesNoReading(t *testing.T) {
 	measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) { return landing.Reading{}, nil }
 	var out bytes.Buffer
 	chosen := Plan{Run: []Selected{qwen}, NotChosen: []Selected{moss}}
-	testcheck.NoError(t, executeMeasured(t.Context(), &out, testcheck.RepoRoot(t), "C:/stores/selected", nil, chosen, scopeCells, measure))
+	testcheck.NoError(t, executeMeasured(t.Context(), &out, recipeModule(t), "C:/stores/selected", nil, chosen, scopeCells, measure))
 
 	root := t.TempDir()
 	testcheck.WriteTextFile(t, root, "docs/verification/measured_models.json", `{"models": [{"name": "MOSS"}, {"name": "Qwen3.5-4B"}]}`, 0o600)

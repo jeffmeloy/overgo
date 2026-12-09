@@ -1,3 +1,9 @@
+//go:build wholetree
+
+// The claim-fields check derives each claim's command from the test files of the packages the claims name, over a
+// hundred sources across the module, so go test would key this package's suite on each of them: built apart, it runs
+// in the landing's invariants stage (SQA-721).
+
 package main
 
 import (

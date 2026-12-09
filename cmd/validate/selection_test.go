@@ -22,6 +22,17 @@ import (
 	"overgo/internal/testutil"
 )
 
+// recipeModule is a module of its own whose cmd/recipe does nothing, the command a serving or proof cell names: a test
+// that runs cells lists the module's packages, and links that command, there. Run on this checkout, go test kept the
+// package's pass under the identity of the whole tree, which every commit changes (SQA-721).
+func recipeModule(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/recipe/main.go", "package main\n\nfunc main() {}\n")
+	return root
+}
+
 // fixtureRepository writes a repository of one commit, which a test promotes,
 // and returns its root with that commit.
 func fixtureRepository(t *testing.T) (root, head string) {

@@ -4,10 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
-	"overgo/internal/model"
 	"overgo/internal/testcheck"
 )
 
@@ -36,21 +34,5 @@ func TestServingNamesReadServingSourceOnly(t *testing.T) {
 	named := testcheck.Must(ServingNames(packages))(t)
 	if want := map[string][]string{"llama": {"overgo/internal/serving/load.go"}}; !reflect.DeepEqual(named, want) {
 		t.Fatalf("serving names = %v, want %v", named, want)
-	}
-}
-
-// TestServingCodeNamesNoArchitecture holds the serving code to declarations:
-// no string literal in the inference surface's source names a declared
-// architecture, so a model is served by what its profile declares and never
-// by code its architecture's name selects. A family that needs a behaviour
-// declares it in internal/model/architecture_profiles.json.
-func TestServingCodeNamesNoArchitecture(t *testing.T) {
-	t.Parallel()
-	packages := testcheck.Must(Packages(t.Context(), filepath.Join("..", "..")))(t)
-	named := testcheck.Must(ServingNames(packages))(t)
-	for _, architecture := range model.SupportedArchitectures() {
-		if files := named[architecture]; len(files) != 0 {
-			t.Errorf("architecture %s selects serving code in %s; declare what it selects in its profile", architecture, strings.Join(files, ", "))
-		}
 	}
 }

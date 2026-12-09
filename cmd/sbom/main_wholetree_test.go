@@ -1,3 +1,9 @@
+//go:build wholetree
+
+// The bill of materials is of what the repository's own build compiles in, which these tests list with go over the
+// whole module, and its notices are checked against every source: go test would key this package's suite on the whole
+// tree, so they are built apart and run in the landing's invariants stage (SQA-721).
+
 package main
 
 import (

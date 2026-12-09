@@ -1,3 +1,8 @@
+//go:build wholetree
+
+// The lazy-state check reads the production sources of fourteen packages of the module, so go test would key this
+// package's suite on each of them: built apart, it runs in the landing's invariants stage (SQA-721).
+
 package landing
 
 import (

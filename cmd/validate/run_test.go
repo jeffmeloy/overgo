@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -262,8 +264,8 @@ func TestValidateRunEmpty(t *testing.T) {
 // said, and fails nothing (SQA-673).
 func TestValidateRunCycleLanes(t *testing.T) {
 	t.Parallel()
-	const fixtures = "./internal/testevidence/testdata/"
-	repo := testcheck.RepoRoot(t)
+	const fixtures = "./testdata/"
+	repo := laneModule(t, fixtures)
 	var out bytes.Buffer
 	passingPlan := Plan{Suites: []landing.CycleLane{
 		{Name: "tested", Command: []string{"test"}, Packages: []string{fixtures + "probefixture"}},
@@ -295,6 +297,23 @@ func TestValidateRunCycleLanes(t *testing.T) {
 	}
 }
 
+// laneModule is a module of its own holding the cycle lanes' fixture packages under fixtures: probefixture, whose
+// TestExisting and TestUnavailableCapability pass and whose TestElsewhere declares itself inapplicable as
+// testskip.NotApplicable declares it, and skipfixture, whose TestUnavailableCapability skips. The lanes run there: run
+// on this checkout, go test kept the package's pass under the identity of the whole tree, which every commit changes
+// (SQA-721).
+func laneModule(t *testing.T, fixtures string) string {
+	t.Helper()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, path.Join(fixtures, "probefixture", "probe_test.go"), "package probefixture\n\nimport \"testing\"\n\n"+
+		"func TestExisting(t *testing.T) {}\n\nfunc TestUnavailableCapability(t *testing.T) {}\n\n"+
+		fmt.Sprintf("func TestElsewhere(t *testing.T) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a fixture of another lane"))
+	testcheck.WriteTextFile(t, root, path.Join(fixtures, "skipfixture", "skip_test.go"), "package skipfixture\n\nimport \"testing\"\n\n"+
+		"func TestUnavailableCapability(t *testing.T) {\n\tt.Skip(\"fixture unavailable\")\n}\n")
+	return root
+}
+
 // TestValidateRunUnbound proves an unbound cell is reported as incomplete
 // coverage without executing anything, never silently skipped.
 func TestValidateRunUnbound(t *testing.T) {
@@ -302,7 +321,7 @@ func TestValidateRunUnbound(t *testing.T) {
 	var out bytes.Buffer
 	model := testutil.ArtifactID(t, artifact.KindModel, "wan")
 	plan := Plan{Run: []Selected{{ModelValidation: ModelValidation{Model: model, ModelName: "Wan", Kind: recipe.TaskVideoGen, Validation: "video-proof"}}}}
-	err := executeRun(t.Context(), &out, ".", "C:/stores/selected", nil, plan, scopeCells)
+	err := executeRun(t.Context(), &out, recipeModule(t), "C:/stores/selected", nil, plan, scopeCells)
 	if err == nil || !strings.Contains(err.Error(), "no bound command") {
 		t.Fatalf("unbound run = %v", err)
 	}

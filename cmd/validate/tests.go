@@ -61,7 +61,8 @@ func runTests(packages []string, output io.Writer, runner testRunner) error {
 	return err
 }
 
-func runGoTest(ctx context.Context, packages []string) (testevidence.GoTestReport, error) {
+// runGoTest runs go test over packages in directory, the working directory where it is empty, and reads its events.
+func runGoTest(ctx context.Context, directory string, packages []string) (testevidence.GoTestReport, error) {
 	args := append([]string{"test", "-json", "-count=1"}, packages...)
-	return testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes})
+	return testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: directory}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes})
 }

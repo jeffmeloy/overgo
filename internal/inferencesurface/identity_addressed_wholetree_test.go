@@ -1,3 +1,8 @@
+//go:build wholetree
+
+// The store-edit check computes the repository's own surface and lists its decode packages with go, which keys a test on
+// the whole tree (processcontrol): built apart, it runs in the landing's invariants stage (SQA-721).
+
 package inferencesurface
 
 import (

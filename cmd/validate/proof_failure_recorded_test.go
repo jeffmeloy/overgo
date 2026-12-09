@@ -44,7 +44,7 @@ func TestABrokenProofIsRecordedInItsPhase(t *testing.T) {
 		return landing.Reading{}, cause
 	}
 	var out bytes.Buffer
-	if err := executeMeasured(t.Context(), &out, testcheck.RepoRoot(t), "C:/stores/selected", nil, Plan{Run: []Selected{proof}}, scopeCells, measure); err == nil {
+	if err := executeMeasured(t.Context(), &out, recipeModule(t), "C:/stores/selected", nil, Plan{Run: []Selected{proof}}, scopeCells, measure); err == nil {
 		t.Fatalf("a broken proof ended its run as passed\n%s", out.String())
 	}
 	var run plan.MeasurementRun

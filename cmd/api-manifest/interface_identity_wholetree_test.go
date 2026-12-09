@@ -1,3 +1,9 @@
+//go:build wholetree
+
+// The interface-identity check compiles the manifest from the repository's own tree, listing its packages with go: go
+// test would key this package's suite on the whole tree, so it is built apart and runs in the landing's invariants
+// stage (SQA-721).
+
 package main
 
 import (

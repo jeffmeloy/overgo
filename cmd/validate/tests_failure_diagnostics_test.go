@@ -192,7 +192,12 @@ func TestFailureDiagnostics(t *testing.T) {
 		}
 	})
 	t.Run("streamed successful process", func(t *testing.T) {
-		report, err := runGoTest(t.Context(), []string{"../../internal/testevidence"})
+		// A passing package of a module of its own: run on this checkout, go test kept this package's pass under the
+		// identity of the whole tree, which every commit changes (SQA-721).
+		module := t.TempDir()
+		testcheck.WriteTextFile(t, module, "go.mod", "module fixture\n\ngo 1.26\n")
+		testcheck.WriteTextFile(t, module, "passing/passing_test.go", "package passing\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n")
+		report, err := runGoTest(t.Context(), module, []string{"./passing"})
 		if err != nil || testevidence.RequireComplete(report) != nil || report.PassedTests == 0 || report.PassedPackages != 1 {
 			t.Fatalf("err=%v report=%+v", err, report)
 		}

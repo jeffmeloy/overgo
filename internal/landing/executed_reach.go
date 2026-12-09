@@ -183,7 +183,7 @@ var buildContexts = [][]string{nil, {cudaTag}, strings.Split(CycleTags, ","), st
 
 // linked are the import paths the binary of the package in directory links at the tree under tags, as go/build chooses
 // its files by their names and build lines on this machine: the package's files', a test binary's test files' too
-// (test), and testing's and what it imports (testingLinks).
+// (test), and testing's and what it imports (testingLinksIn).
 func (tree treeAt) linked(directory string, test bool, tags []string) (map[string]bool, error) {
 	key := fmt.Sprintf("%s %t %s", directory, test, strings.Join(tags, ","))
 	return kept(tree, func(reads *treeReads) map[string]treeRead[map[string]bool] { return reads.linked }, key, func() (map[string]bool, error) {
@@ -198,7 +198,11 @@ func (tree treeAt) linked(directory string, test bool, tags []string) (map[strin
 			source, err := tree.read(name)
 			return io.NopCloser(bytes.NewReader(source)), err
 		}
-		held := maps.Clone(testingLinks())
+		links, err := testingLinksIn(tree.root)
+		if err != nil {
+			return nil, err
+		}
+		held := maps.Clone(links)
 		for _, file := range files {
 			if !test && strings.HasSuffix(file, "_test.go") {
 				continue
@@ -251,22 +255,32 @@ func linkedChanged(base, tree treeAt, file string, imports []string) (bool, erro
 	return false, nil
 }
 
-// testingLinks are the packages every test binary links, testing and what it imports, as the package graph lists them
-// (gosource.ListGraph): an import of one runs nothing a test binary did not run. None where the graph cannot be read.
-var testingLinks = sync.OnceValue(func() map[string]bool {
-	links := map[string]bool{}
-	listed, err := gosource.ListGraph(context.Background(), "", false, "testing")
-	if err != nil {
-		return links
-	}
-	for _, pkg := range listed {
-		links[pkg.ImportPath] = true
-		for _, dependency := range pkg.Deps {
-			links[dependency] = true
+// testingLinks holds, for each tree's root, the packages every test binary of the tree links (testingLinksIn), each
+// listed once a process.
+var testingLinks sync.Map
+
+// testingLinksIn are the packages every test binary of the tree at root links, testing and what it imports, as the
+// package graph lists them in that root (gosource.ListGraph): an import of one runs nothing a test binary did not run.
+// They are listed in the tree's own root: listed in this process's folder, a fixture landing's test started go on this
+// module, so go test kept each such test's package, and its cached pass, under the identity of the whole tree
+// (SQA-721).
+func testingLinksIn(root string) (map[string]bool, error) {
+	links, _ := testingLinks.LoadOrStore(root, sync.OnceValues(func() (map[string]bool, error) {
+		listed, err := gosource.ListGraph(context.Background(), root, false, "testing")
+		if err != nil {
+			return nil, err
 		}
-	}
-	return links
-})
+		links := map[string]bool{}
+		for _, pkg := range listed {
+			links[pkg.ImportPath] = true
+			for _, dependency := range pkg.Deps {
+				links[dependency] = true
+			}
+		}
+		return links, nil
+	}))
+	return links.(func() (map[string]bool, error))()
+}
 
 // changesSince reads what changed in tree since base: up to its commit, or to its working tree.
 func changesSince(tree treeAt, base string) (codeChanges, error) {

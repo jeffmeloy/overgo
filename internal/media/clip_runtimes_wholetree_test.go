@@ -1,3 +1,8 @@
+//go:build wholetree
+
+// The clip-runtimes check reads every Go source of the module for a read of either setting, so go test would key this
+// package's suite on the whole tree: built apart, it runs in the landing's invariants stage (SQA-721).
+
 package media
 
 import (
@@ -91,7 +96,7 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 		testcheck.NoError(t, filepath.WalkDir(filepath.Join(repository, tree), func(path string, entry fs.DirEntry, err error) error {
 			// Tests too: a test that reads a retired setting skips where it should run (SQA-705: three Video Effects
 			// tests skipped on Linux for an OVERGO_NVVFX no session names).
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || filepath.Base(path) == "clip_runtimes_test.go" {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || filepath.Base(path) == "clip_runtimes_wholetree_test.go" {
 				return err
 			}
 			text := string(testcheck.Must(os.ReadFile(path))(t))

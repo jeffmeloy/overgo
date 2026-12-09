@@ -18,8 +18,12 @@ const wholeTreeTag = "wholetree"
 // wholeTreeSuffix ends the name of a file of whole-tree tests, which carries wholeTreeTag.
 const wholeTreeSuffix = "_wholetree_test.go"
 
-// wholeTreePackages are the packages whose suites hold whole-tree tests: the commit tool's and the driver's.
-var wholeTreePackages = []string{"./internal/landing", "./cmd/loop"}
+// wholeTreePackages are the packages whose suites hold whole-tree tests: the commit tool's and the driver's, and each
+// whose tests read the module's other packages, by their sources or by a go command run on the module.
+var wholeTreePackages = []string{
+	"./internal/landing", "./cmd/loop", "./cmd/validate", "./cmd/overgodb", "./internal/inferencesurface", "./cmd/api-manifest",
+	"./cmd/sbom", "./cmd/kernel-bindings", "./internal/apimanifest", "./internal/commanddoc", "./internal/media", "./internal/plan",
+}
 
 // wholeTreeRun is the go test arguments that run the whole-tree tests of root, those its whole-tree files declare, and
 // none when it has none (a fixture's tree).

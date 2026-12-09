@@ -1,3 +1,8 @@
+//go:build wholetree
+
+// The launch check reads every Go source of the module for the kernels it names, so go test would key this package's
+// suite on the whole tree: built apart, it runs in the landing's invariants stage (SQA-721).
+
 package main
 
 import (

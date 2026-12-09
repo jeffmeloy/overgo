@@ -150,7 +150,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	case *parityRun:
 		return runParity(flags.Args(), output)
 	case *testLane:
-		return runTests(flags.Args(), output, func(packages []string) (testevidence.GoTestReport, error) { return runGoTest(ctx, packages) })
+		return runTests(flags.Args(), output, func(packages []string) (testevidence.GoTestReport, error) { return runGoTest(ctx, "", packages) })
 	case *passedSince != "":
 		return answerPassedSince(ctx, output, *root, *passedSince, flags.Args())
 	case *testReads != "":

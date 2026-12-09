@@ -11,11 +11,9 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/kernel"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
-	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -114,20 +112,6 @@ func checkImageVideoWorktreeReadiness(ctx context.Context, root string, roots da
 		return identity, errors.New("media readiness: backup commit does not match local replay")
 	}
 	return identity, nil
-}
-
-func TestImageVideoWorktreeReadiness(t *testing.T) {
-	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	for _, dir := range []string{roots.Store, roots.Models, roots.Datasets, roots.Checkpoints} {
-		info, err := os.Stat(dir)
-		if err != nil || !info.IsDir() {
-			t.Fatalf("media readiness: missing directory %q: %v", dir, err)
-		}
-	}
-	testcheck.NoError(t, kernel.ValidateAssets())
-	ffmpeg := testcheck.Must(media.ResolveFFmpeg(""))(t)
-	t.Logf("store=%s models=%s datasets=%s checkpoints=%s FFmpeg=%s", roots.Store, roots.Models, roots.Datasets, roots.Checkpoints, ffmpeg)
 }
 
 func TestImageVideoWorktreeReadinessRejectsInvalidState(t *testing.T) {

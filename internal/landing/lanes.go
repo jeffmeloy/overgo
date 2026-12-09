@@ -345,8 +345,7 @@ func laneEnvironment(candidate lane, keys ...string) ([]string, error) {
 }
 
 // CycleLane is one lane the re-test runs, a set of packages run test by test: its name, the go command it runs a test
-// by, its build tags, what its tests' names begin with, the environment it adds, its packages, and the tests of each
-// package a record names where it runs those alone (the real-data lane's, RealDataReaders). Tests lists a package's
+// by, its build tags, what its tests' names begin with, the environment it adds and its packages. Tests lists a package's
 // tests and Run is the command for one, which the gate's lanes, the re-test and -lanes-passed-at all read
 // (one-lane-kind/one-lister): the re-test had read the tags and prefix back out of a lane's arguments and listed an
 // untagged lane's tests by go test -list, building each package's test binary to name them.
@@ -357,21 +356,16 @@ type CycleLane struct {
 	TestPrefix  string
 	Environment []string
 	Packages    []string
-	Named       map[string][]string
 }
 
 // Tests are the tests of the package pkg (./directory) the lane runs in the checkout at root: those its test files
-// declare under its tags and test prefix (laneTests), and of them, where the lane names its tests, those named.
+// declare under its tags and test prefix (laneTests).
 func (c CycleLane) Tests(root, pkg string) ([]string, error) {
 	var tags []string
 	if c.Tags != "" {
 		tags = strings.Split(c.Tags, ",")
 	}
-	tests, err := laneTests(root, pkg, tags, c.TestPrefix)
-	if err != nil || c.Named == nil {
-		return tests, err
-	}
-	return slices.DeleteFunc(tests, func(test string) bool { return !slices.Contains(c.Named[pkg], test) }), nil
+	return laneTests(root, pkg, tags, c.TestPrefix)
 }
 
 // Run is the go command's arguments that run the test named of the package pkg alone, its build tags after the

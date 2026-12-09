@@ -54,7 +54,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
-	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/testevidence"
@@ -950,49 +949,16 @@ func (l *landing) vet(ctx context.Context) error {
 	return err
 }
 
-// test runs every package; go test's cache replays a package whose inputs
-// did not change, and go test's default per-package timeout bounds hangs. A test the record says reads the real data
-// root runs here only where the change edits its package, and otherwise after the commit, in its re-test
-// (realDataRuns); the tests that resolve it as this stage runs them are added to the record, through a file at one path
-// in the gate's folder, since the path is a setting a test reads and Go's cache keys on it.
+// test runs every package; go test's cache replays a package whose inputs did not change, and go test's default
+// per-package timeout bounds hangs. No test it runs reads the real data: a test built without the cycle's tags cannot
+// open the live data root (dataroot's testReach), and the tagged ones run in the cycle's lanes after the commit. The
+// stage had run the tests a record named reading the real data only where the change edited their package, put the rest
+// off to a lane of the re-test of their own, and kept the record from notes four helpers wrote, which missed the
+// readers in nine packages (SQA-707).
 func (l *landing) test(ctx context.Context) error {
-	root := cmp.Or(l.trunk, l.Repo)
-	record, err := RealDataReaders(root)
+	output, err := l.goTestsWith(ctx, "test", nil, []string{"./..."})
 	if err != nil {
 		return err
-	}
-	reached, err := l.recordedReached(record)
-	if err != nil {
-		return err
-	}
-	packages := []string{"./..."}
-	if len(reached) > 0 {
-		if packages, err = l.modulePackages(ctx); err != nil {
-			return err
-		}
-	}
-	runs, putOff := realDataRuns(packages, record, editedPackages(l.paths), reached)
-	gateTemp, err := GateTempDir(nil)
-	if err != nil {
-		return err
-	}
-	noted := filepath.Join(gateTemp, "data-root-readers.txt")
-	if err := os.Remove(noted); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	output, err := l.goTestsWith(ctx, "test", []string{dataroot.ReadersEnvironment + "=" + noted}, runs...)
-	if err != nil {
-		return err
-	}
-	// What the record holds is said every landing, so a test it should not hold is seen the day it is recorded
-	// (SQA-649 found a record no one had looked at).
-	if tests, recorded, err := keepRealDataReaders(root, noted, ModulePath(l.stageRoot()), envLookup(os.Environ(), dataroot.Env)); err != nil {
-		l.details["test"] += "; the tests that read the real data were not recorded: " + err.Error()
-	} else {
-		l.details["test"] += fmt.Sprintf("; %d tests in %d packages read the real data (%s)", tests, recorded, processlock.RealDataReaders.Name())
-	}
-	if len(putOff) > 0 {
-		l.details["test"] += "; " + deferredRetestMarker + ": " + RealDataLane + " " + strings.Join(putOff, ", ")
 	}
 	l.collectShapeCounts(output)
 	return nil

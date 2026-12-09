@@ -308,7 +308,7 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n",
 		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n\nfunc TestModel(t *testing.T) {}\n",
 	})
-	cycles := testcheck.Must(RetestLanes(repo, repo))(t)
+	cycles := testcheck.Must(RetestLanes(repo))(t)
 	index := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == "model-journey" })
 	if index < 0 {
 		t.Fatal("no model-journey lane")

@@ -85,6 +85,9 @@ func OpenBase(base string) (Roots, error) {
 	if err != nil {
 		return Roots{}, fmt.Errorf("dataroot: resolve %s=%q: %w", Env, trimmed, err)
 	}
+	if err := testReach(abs); err != nil {
+		return Roots{}, err
+	}
 	info, err := os.Stat(abs)
 	if err != nil || !info.IsDir() {
 		return Roots{}, fmt.Errorf("dataroot: %s=%q is not a directory", Env, abs)
@@ -98,12 +101,12 @@ func OpenBase(base string) (Roots, error) {
 }
 
 // Resolve reads OVERGO_DATA_ROOT and returns its validated fixed role layout,
-// failing when OVERGO_DATA_ROOT is unset or names a folder without a store.
-// It also reads DataDigestEnvironment so Go's test cache keys tests that read
-// external data on the lane's data digest (SQA-640).
+// failing when OVERGO_DATA_ROOT is unset or names a folder without a store. It
+// had read DataDigestEnvironment so Go's test cache keyed a cached real-model
+// pass on the data (SQA-640); no test go caches reads the live data now
+// (testReach), and the cycle's lanes, whose tests do, run with -count=1.
 func Resolve() (Roots, error) {
 	base := strings.TrimSpace(envsetting.Neutral(Env, "says where overgo's data is: the libraries found there are counted as libraries"))
-	_ = envsetting.Neutral(DataDigestEnvironment, "fingerprints the external data root so cached real-model test passes invalidate when external data changes")
 	return OpenBase(base)
 }
 

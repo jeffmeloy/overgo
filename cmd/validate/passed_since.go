@@ -91,7 +91,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if err != nil {
 		return errors.Join(err, remove())
 	}
-	lanes, err := landing.RetestLanes(tree, keptRoot)
+	lanes, err := landing.RetestLanes(tree)
 	if err != nil {
 		return errors.Join(err, remove())
 	}

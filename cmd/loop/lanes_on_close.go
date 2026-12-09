@@ -199,7 +199,17 @@ func holdingTheLanes(root string, output io.Writer, work, next func() error) err
 	if err != nil {
 		return err
 	}
-	lock, err := processlock.AcquireContext(context.Background(), locked, clioptions.PrivateFileMode)
+	lock, err := processlock.Acquire(locked, clioptions.PrivateFileMode)
+	if errors.Is(err, processlock.ErrBusy) {
+		// A wait for the re-test says whose it is, as it starts: the Linux baseline's run of 2026-12-09 sat behind the
+		// re-test of c7d16c843 with its log empty.
+		holder := "a run of the lanes"
+		if run, found, readErr := lastLanesRun(root); readErr == nil && found {
+			holder = fmt.Sprintf("the re-test at %.12s (pid %d, since %s)", run.Commit, run.Process, run.Began.Format(time.DateTime))
+		}
+		fmt.Fprintf(output, "loop: the measurement waits for %s, which holds the lanes, to finish\n", holder)
+		lock, err = processlock.AcquireContext(context.Background(), locked, clioptions.PrivateFileMode)
+	}
 	if err != nil {
 		return err
 	}

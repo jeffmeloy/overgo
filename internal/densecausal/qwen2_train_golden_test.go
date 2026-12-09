@@ -60,7 +60,3 @@ func TestQwen2PartialBiasTripleRejected(t *testing.T) {
 		t.Logf("rejected as expected: %v", err)
 	}
 }
-
-func TestRealQwen2ArtifactTrainingStepDecreasesLoss(t *testing.T) {
-	runRealArtifactStep(t, "Qwen2.5-0.5B")
-}

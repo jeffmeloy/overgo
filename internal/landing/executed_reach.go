@@ -1048,7 +1048,7 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 	// empty package asks whether they reach the lane at all; no path is read as reaching nothing without a discovery,
 	// whatever the lane. A package its lane does not own, as a result kept under a lane before its packages moved to
 	// another holds, and a lane the index
-	// lacks, as the real-data lane and a result kept with none are, is the package's own: the paths reach it where they
+	// lacks, as a retired lane's (the real-data lane's, SQA-707) and a result kept with none are, is the package's own: the paths reach it where they
 	// enter its test closure built with every lane's tags, which hold each lane's code (SQA-679: such a result had
 	// read as reached by every change, the plan's among them, and a failure kept so as owed even at the trunk's HEAD).
 	// Paths that cannot be read reach every package, so its tests run.

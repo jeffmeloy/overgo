@@ -197,7 +197,7 @@ func requireFullImageQuality(t testing.TB, got, want fullImageQuality) {
 
 func loadFullGenerationPrompt(t testing.TB, oracle fullGenerationOracle) string {
 	t.Helper()
-	path := filepath.Join(senseNovaModelDir, filepath.FromSlash(oracle.Source.PromptPath))
+	path := filepath.Join(senseNovaModelDir(t), filepath.FromSlash(oracle.Source.PromptPath))
 	if got := fullGenerationFileSHA(t, path); got != oracle.Source.SourceSHA {
 		t.Fatalf("SenseNova prompt source sha256=%s, want %s", got, oracle.Source.SourceSHA)
 	}

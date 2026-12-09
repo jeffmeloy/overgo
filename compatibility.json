@@ -1048,7 +1048,7 @@
     },
     {
      "contains": "func TestSpeakE2EProducesReferenceAudio(",
-     "path": "internal/speechsynth/codec_golden_test.go",
+     "path": "internal/speechsynth/codec_golden_model_test.go",
      "role": "artifact"
     }
    ],
@@ -1149,7 +1149,7 @@
      "role": "source"
     },
     {
-     "path": "internal/capabilityruntime/native_asr_session_test.go",
+     "path": "internal/capabilityruntime/native_asr_session_model_test.go",
      "contains": "func TestNativeASRSessionAcceptance(",
      "role": "artifact"
     },
@@ -1173,7 +1173,7 @@
      "role": "source"
     },
     {
-     "path": "internal/server/streaming_transcriptions_test.go",
+     "path": "internal/server/streaming_transcriptions_model_test.go",
      "contains": "func TestStreamingTranscriptionAcceptance(",
      "role": "artifact"
     },
@@ -1197,7 +1197,7 @@
      "role": "source"
     },
     {
-     "path": "internal/capabilityruntime/native_asr_session_test.go",
+     "path": "internal/capabilityruntime/native_asr_session_model_test.go",
      "contains": "func TestNativeASRSessionAcceptance(",
      "role": "artifact"
     },

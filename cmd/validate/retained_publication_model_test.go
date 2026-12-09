@@ -1,0 +1,190 @@
+//go:build modeltest
+
+package main
+
+import (
+	"errors"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
+	"overgo/internal/jsonfile"
+	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
+)
+
+type retainedPublicationFixture struct {
+	Name          string        `json:"name"`
+	Specification string        `json:"specification"`
+	Record        artifact.ID   `json:"record"`
+	Preserve      []artifact.ID `json:"preserve"`
+}
+
+func retainedPublicationFixtures(t *testing.T) []retainedPublicationFixture {
+	t.Helper()
+	var fixtures []retainedPublicationFixture
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(testcheck.RepoRoot(t), "docs/verification/retained_publications.json"), &fixtures))
+	if len(fixtures) == 0 {
+		t.Fatal("retained publication denominator is empty")
+	}
+	names, records := map[string]bool{}, map[artifact.ID]bool{}
+	for _, fixture := range fixtures {
+		if fixture.Name == "" || names[fixture.Name] || records[fixture.Record] || fixture.Record.Kind() != artifact.KindEvidence || !filepath.IsLocal(fixture.Specification) {
+			t.Fatal("retained publication fixture is invalid or duplicated")
+		}
+		names[fixture.Name], records[fixture.Record] = true, true
+		for _, id := range fixture.Preserve {
+			if id.Kind() != artifact.KindEvidence {
+				t.Fatal("retained predecessor is not evidence")
+			}
+		}
+	}
+	return fixtures
+}
+
+func TestRetainedModelPublicationRecords(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range retainedPublicationFixtures(t) {
+		t.Run(fixture.Name, func(t *testing.T) { checkRetainedModelPublication(t, fixture) })
+	}
+}
+
+func TestQwenFourVerificationPublication(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range retainedPublicationFixtures(t) {
+		if fixture.Name == "qwen-four" {
+			if fixture.Record.String() != "evidence:sha256:d625011eb8f92c10301bcb71a48bb25e9962277c8920033f38ddc075bbb6c161" {
+				t.Fatal("original Qwen4 acceptance authority changed")
+			}
+			checkRetainedModelPublication(t, fixture)
+			return
+		}
+	}
+	t.Fatal("original Qwen4 acceptance is absent")
+}
+
+func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixture) {
+	t.Helper()
+	root := testcheck.RepoRoot(t)
+	path := filepath.Join(root, "docs/verification", fixture.Specification)
+	var spec verificationSpecification
+	testcheck.NoError(t, jsonfile.DecodeStrict(path, &spec))
+	// Canonical identity freezes the complete reviewed claim set, not JSON layout.
+	check := func(spec verificationSpecification) (runrecord.ModelVerification, error) {
+		record, err := runrecord.NewModelVerificationCorrection(spec.Model, spec.Name, spec.Claims, spec.Supersedes)
+		if err == nil && record.ID != fixture.Record {
+			err = errors.New("publication changed the reviewed model, source, protocol claims or evidence")
+		}
+		return record, err
+	}
+	record := testcheck.Must(check(spec))(t)
+	for _, mutate := range []func(*verificationSpecification){
+		func(s *verificationSpecification) { s.Claims = s.Claims[1:] },
+		func(s *verificationSpecification) { s.Claims = append(s.Claims, s.Claims[0]) },
+		func(s *verificationSpecification) {
+			s.Model = testutil.ArtifactID(t, artifact.KindModel, "foreign model")
+		},
+		func(s *verificationSpecification) { s.Claims[0].Commit = strings.Repeat("b", len(s.Claims[0].Commit)) },
+		func(s *verificationSpecification) {
+			s.Claims[0].Evidence = []artifact.ID{testutil.ArtifactID(t, artifact.KindEvidence, "foreign evidence")}
+		},
+	} {
+		changed := spec
+		changed.Claims = slices.Clone(spec.Claims)
+		mutate(&changed)
+		if _, err := check(changed); err == nil {
+			t.Fatal("incomplete, duplicate or changed claim received publication credit")
+		}
+	}
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	store := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
+	defer store.Close()
+	for _, id := range append(slices.Clone(fixture.Preserve), record.ID) {
+		if _, err := artifact.RequireTypedContent(t.Context(), store, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs := []artifact.ID{}
+	for _, claim := range record.Claims {
+		refs = append(refs, claim.Evidence...)
+	}
+	var typed []artifact.ID
+	testcheck.NoError(t, artifact.ReadContents(t.Context(), store, refs, func(content artifact.Content) error {
+		if content.Descriptor.Schema == evaluation.EvaluationEvidenceSchema {
+			typed = append(typed, content.Descriptor.ID)
+		}
+		return nil
+	}))
+	for _, id := range typed {
+		if _, err := evaluation.RequireEvaluationEvidence(t.Context(), store, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The report a reader renders from these specifications and this store.
+	report := renderedModelsReport(t)
+	matches := 0
+	for _, prototype := range report.Prototypes {
+		for _, model := range prototype.Models {
+			if model.Model != record.Model.String() {
+				continue
+			}
+			matches++
+			for _, claim := range record.Claims {
+				if !slices.ContainsFunc(model.Inference, func(c claimRecord) bool {
+					return c.Capability == claim.Capability && c.Tier == string(claim.Tier) && c.Commit == claim.Commit
+				}) {
+					t.Fatalf("report lost or restamped %s", claim.Capability)
+				}
+			}
+		}
+	}
+	if matches != 1 {
+		t.Fatal("report omitted or duplicated the registered model identity")
+	}
+
+	// Tiny fixture exercises the real publisher without copying model or response data.
+	fixtureRoot := t.TempDir()
+	fixtureStore := testcheck.Must(overgodb.Create(fixtureRoot))(t)
+	seed := artifact.Batch{Key: "publication-fixture"}
+	seedIDs := append(slices.Clone(refs), record.Model)
+	for _, claim := range record.Claims {
+		if claim.Dataset.Valid() {
+			seedIDs = append(seedIDs, claim.Dataset)
+		}
+	}
+	slices.SortFunc(seedIDs, artifact.CompareID)
+	for _, id := range slices.Compact(seedIDs) {
+		seed.Artifacts = append(seed.Artifacts, artifact.Descriptor{ID: id})
+	}
+	for _, id := range record.Supersedes {
+		content := testcheck.Must(artifact.RequireTypedContent(t.Context(), store, id))(t)
+		seed.Contents = append(seed.Contents, content)
+	}
+	_, seedErr := fixtureStore.Commit(t.Context(), seed)
+	testcheck.NoError(t, errors.Join(seedErr, fixtureStore.Close()))
+	head := func() artifact.CommitID {
+		t.Helper()
+		store := testcheck.Must(overgodb.OpenReadOnly(fixtureRoot))(t)
+		defer store.Close()
+		id, _ := store.Head()
+		return id
+	}
+	testcheck.NoError(t, runRecordVerification(path, fixtureRoot, io.Discard))
+	first := head()
+	testcheck.NoError(t, runRecordVerification(path, fixtureRoot, io.Discard))
+	if head() != first {
+		t.Fatal("exact publication replay appended another store transaction")
+	}
+	if err := artifact.ReadContents(t.Context(), verificationContentFaultReader{Reader: store, id: refs[0], absent: true}, refs, func(artifact.Content) error { return nil }); err == nil {
+		t.Fatal("missing claimed evidence gained publication credit")
+	}
+	t.Logf("%s: %d exact claims and %d predecessors retained; exact replay adds no transaction or model acquisition", spec.Name, len(record.Claims), len(fixture.Preserve))
+}

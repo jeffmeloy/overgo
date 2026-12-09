@@ -257,8 +257,7 @@ func TestLaterLane(t *testing.T) {
 // TestATaggedLaneListsOnlyItsTaggedTests holds a lane's steps and -lanes-passed-at to the tests the lane lists
 // (landing.CycleLane.Tests, the gate's list, SQA-664): a package of a modeltest file, an untagged host test and an
 // untagged browser test is one step of the models lane, the modeltest test, which -lanes-passed-at alone asks of it, and
-// once that test passes the lane passes at the commit; an untagged lane lists every test its package declares, and the
-// real-data lane those of them its record names, a test the record names that the package no longer declares none. The
+// once that test passes the lane passes at the commit; an untagged lane lists every test its package declares. The
 // re-test had listed every test go test -list names under the tags, so the models lane held 2,150 untagged tests and 165
 // browser tests that skip there and record no pass, and -lanes-passed-at could never pass.
 func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
@@ -280,10 +279,6 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	}
 	if untagged := testcheck.Must(landing.CycleLane{}.Tests(root, "./p"))(t); !slices.Equal(untagged, []string{"TestHost", "TestWebUIBrowserPage"}) {
 		t.Fatalf("the untagged lane lists %v; want every test the package declares, TestHost and TestWebUIBrowserPage", untagged)
-	}
-	named := landing.CycleLane{Named: map[string][]string{"./p": {"TestHost", "TestRenamedAway"}}}
-	if listed := testcheck.Must(named.Tests(root, "./p"))(t); !slices.Equal(listed, []string{"TestHost"}) {
-		t.Fatalf("a lane naming TestHost and a test the package no longer declares lists %v; want TestHost alone", listed)
 	}
 }
 

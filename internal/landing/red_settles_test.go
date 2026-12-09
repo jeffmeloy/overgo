@@ -19,7 +19,7 @@ import (
 // later commit changing one file. The trunk is red while the test's last result failed and still holds by the one rule
 // a pass is judged by (SQA-679), in the lane it was kept in: what the failing run executed, where its record says, else
 // its lane's package reach, read the plan, an unrelated package's declarations and a spawning run as a pass's would; its
-// own function or the data changing owes it a rerun. A failure kept in a lane the index lacks, the real-data lane or
+// own function or the data changing owes it a rerun. A failure kept in a lane the index lacks, a retired lane or
 // none, is judged by its package's own reach, so it stands at the trunk's HEAD and across the plan's edits, and goes
 // once what it reads changes. A test that passed since is no failure, and a run that failed no test leaves the trunk
 // green. While red the gate
@@ -74,8 +74,6 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		{"failed at the trunk's HEAD, kept with no lane", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedIn("", true, nil), true},
 		{"failed before, kept with no lane, nothing it reads changed", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedIn("", false, nil), true},
 		{"failed before, kept with no lane, what it reads changed", "shared/shared.go", "package shared\n\n// Value returns the shared value.\nfunc Value() int { return 2 }\n", failedIn("", false, nil), false},
-		{"failed reading the real data, the plan changed since", plan.Path, "{\"later\": true}\n", failedIn(RealDataLane, false, &ran), true},
-		{"failed reading the real data starting a process, the plan changed since", plan.Path, "{\"later\": true}\n", failedIn(RealDataLane, false, spawning), true},
 		{"failed before, what it ran unchanged", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedAt(&ran), true},
 		{"failed before, what it ran changed", "shared/shared.go", "package shared\n\n// Value returns the shared value.\nfunc Value() int { return 2 }\n", failedAt(&ran), false},
 		{"failed before, the plan changed since", plan.Path, "{\"later\": true}\n", failedAt(&ran), true},

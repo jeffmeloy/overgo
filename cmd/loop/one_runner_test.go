@@ -2,8 +2,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
@@ -37,4 +44,39 @@ func TestACloseDuringAMeasurementRunsWhenItLetsGo(t *testing.T) {
 	if started != 1 {
 		t.Fatalf("a close during a measurement started the runner %d times; want once, when the measurement let the lanes go\n%s", started, output.String())
 	}
+}
+
+// TestAMeasurementSaysWhoseLanesItWaitsFor holds a measurement that finds the lanes held to saying, before it waits, the
+// re-test that holds them: its commit and process. What it said is read once the kernel holds it waiting on the lanes'
+// lock. The Linux baseline's run of 2026-12-09 waited behind the re-test of c7d16c843 with its log empty.
+func TestAMeasurementSaysWhoseLanesItWaitsFor(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	locked := testcheck.Must(processlock.LanesLock.Place(root))(t)
+	held := testcheck.Must(processlock.Acquire(locked, clioptions.PrivateFileMode))(t)
+	testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(root), lanesRun{Commit: "c7d16c8438c6dcc6", Process: os.Getpid(), Began: time.Now()}, clioptions.PrivateFileMode))
+	said := testcheck.Must(os.Create(filepath.Join(t.TempDir(), "said")))(t)
+	done := make(chan error, 1)
+	go func() { done <- holdingTheLanes(root, said, func() error { return nil }, func() error { return nil }) }()
+	for !waitingOn(t, locked) {
+		runtime.Gosched()
+	}
+	if text := string(testcheck.Must(os.ReadFile(said.Name()))(t)); !strings.Contains(text, "waits for the re-test at c7d16c8438c6 (pid") {
+		t.Errorf("a measurement waiting on the held lanes had said %q; want the re-test it waits for", text)
+	}
+	testcheck.NoError(t, held.Close())
+	testcheck.NoError(t, errors.Join(<-done, said.Close()))
+}
+
+// waitingOn says a process waits on the lock of the file at path: the kernel's lock table lists a waiter with "->"
+// before its device and inode.
+func waitingOn(t *testing.T, path string) bool {
+	t.Helper()
+	inode := ":" + strconv.FormatUint(testcheck.Must(os.Stat(path))(t).Sys().(*syscall.Stat_t).Ino, 10)
+	for line := range strings.Lines(string(testcheck.Must(os.ReadFile("/proc/locks"))(t))) {
+		if fields := strings.Fields(line); len(fields) > 6 && fields[1] == "->" && strings.HasSuffix(fields[6], inode) {
+			return true
+		}
+	}
+	return false
 }

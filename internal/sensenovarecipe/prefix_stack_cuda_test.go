@@ -64,8 +64,8 @@ func TestSenseNovaPrefixStackMatchesOracle(t *testing.T) {
 	var generation generationTextOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &generation))
 	binding := routedlm.SenseNovaBinding()
-	cfg := testcheck.Must(routedlm.LoadConfig(senseNovaModelDir, binding))(t)
-	source := testcheck.Must(safetensors.OpenSource(senseNovaModelDir))(t)
+	cfg := testcheck.Must(routedlm.LoadConfig(senseNovaModelDir(t), binding))(t)
+	source := testcheck.Must(safetensors.OpenSource(senseNovaModelDir(t)))(t)
 	defer source.Close()
 	rope := testcheck.Must(routedlm.CompileRopePlan(source, cfg, binding))(t)
 	worker := testcheck.Must(device.New(0))(t)

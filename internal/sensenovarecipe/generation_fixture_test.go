@@ -69,7 +69,7 @@ func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Progr
 	})
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "sensenova-production")
 	testutil.PublishArtifact(t, store, modelID)
-	flowProfile := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir))(t)
+	flowProfile := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir(t)))(t)
 	flowContent := testcheck.Must(flowProfile.Content())(t)
 	if _, err := store.Commit(ctx, artifact.Batch{
 		Key: "fixture/sensenova/runtime-flow-profile", Contents: []artifact.Content{flowContent},
@@ -78,7 +78,7 @@ func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Progr
 	}
 	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleRoutedImagePrepare, modelID, flowProfile.ID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	generator := testcheck.Must(LoadGenerator(ctx, store, senseNovaModelDir, definition))(t)
+	generator := testcheck.Must(LoadGenerator(ctx, store, senseNovaModelDir(t), definition))(t)
 	t.Cleanup(func() {
 		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("close: %v", err)
@@ -114,17 +114,13 @@ type generationLeadershipOracle struct {
 	Steps []generationStep `json:"steps"`
 }
 
-// senseNovaModelDir is the real SenseNova artifact under the model roots,
-// resolved once from the repository root two directories up: a value, not a
-// function of a test, because the pinned production-oracle test reads it as
-// one.
-var senseNovaModelDir = func() string {
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		panic(err)
-	}
-	return roots.ResolveModelPath("SenseNova-U1-8B-MoT-Infographic-V3")
-}()
+// senseNovaModelDir is the real SenseNova artifact under the model roots. It is resolved by the test that reads it:
+// a package variable resolved the data root in every test binary of the package, and refused there, it ended each
+// before its first test ran.
+func senseNovaModelDir(t testing.TB) string {
+	t.Helper()
+	return testcheck.Must(dataroot.Resolve())(t).ResolveModelPath("SenseNova-U1-8B-MoT-Infographic-V3")
+}
 
 type seededLatentOracle struct {
 	Request struct {

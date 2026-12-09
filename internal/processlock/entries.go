@@ -57,8 +57,6 @@ var (
 	LandingTurnLock = StateEntry{name: "landing_turn.lock"}
 	// LandingCandidate names the checkouts a landing's candidate stands in, each with its lock (internal/landing).
 	LandingCandidate = StateEntry{name: "landing-candidate-", prefix: true}
-	// RealDataReaders is the record of the tests found reading the real data (internal/landing).
-	RealDataReaders = StateEntry{name: "real_data_readers.json"}
 	// PlanAside is the lead's plan a landing sets aside while the file holds the tip's (internal/landing).
 	PlanAside = StateEntry{name: "plan.following"}
 
@@ -128,7 +126,6 @@ var keptEntries = []StateEntry{
 	LandingRecordsLock,
 	LandingTurnLock,
 	LandingCandidate,
-	RealDataReaders,
 	PlanAside,
 	StopRecord,
 	StopLock,

@@ -22,12 +22,12 @@ func TestSenseNovaSeededLatentMatchesOracle(t *testing.T) {
 	}
 
 	binding := routedlm.SenseNovaBinding()
-	cfg, err := routedlm.LoadConfig(senseNovaModelDir, binding)
+	cfg, err := routedlm.LoadConfig(senseNovaModelDir(t), binding)
 	testcheck.NoError(t, err)
-	flowCfg := testcheck.Must(routedlm.LoadFlowConfig(senseNovaModelDir))(t)
-	source := testcheck.Must(safetensors.OpenSource(senseNovaModelDir))(t)
+	flowCfg := testcheck.Must(routedlm.LoadFlowConfig(senseNovaModelDir(t)))(t)
+	source := testcheck.Must(safetensors.OpenSource(senseNovaModelDir(t)))(t)
 	defer source.Close()
-	flowProfile := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir))(t)
+	flowProfile := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir(t)))(t)
 	plan := testcheck.Must(routedlm.CompileFlowPlan(source, cfg, flowCfg, flowProfile))(t)
 	image := testcheck.Must(plan.ImagePlan(oracle.Request.Width, oracle.Request.Height))(t)
 

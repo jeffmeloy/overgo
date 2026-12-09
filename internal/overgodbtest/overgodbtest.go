@@ -3,6 +3,7 @@
 package overgodbtest
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -133,7 +134,6 @@ func linkFile(dst, src string) (string, error) {
 // StageFile hard-links src at dst inside a private data root, failing the test on error.
 func StageFile(t testing.TB, dst, src string) string {
 	t.Helper()
-	noteRead(t, src)
 	return testcheck.Must(linkFile(dst, src))(t)
 }
 
@@ -169,7 +169,6 @@ func linkDir(dstDir, srcDir string) (string, error) {
 // StageDir mirrors srcDir's directory tree at dstDir inside a private data root.
 func StageDir(t testing.TB, dstDir, srcDir string) string {
 	t.Helper()
-	noteRead(t, srcDir)
 	return testcheck.Must(linkDir(dstDir, srcDir))(t)
 }
 
@@ -201,7 +200,6 @@ func StageModel(t testing.TB, roots dataroot.Roots, src string) string {
 // Open opens the store at directory, as overgodb.Open does, for the rest of the test.
 func Open(t testing.TB, directory string) *overgodb.Store {
 	t.Helper()
-	noteRead(t, directory)
 	return held(t, overgodb.Open, directory)
 }
 
@@ -214,7 +212,6 @@ func Create(t testing.TB, directory string) *overgodb.Store {
 // OpenReadOnly opens the store at directory for reading, as overgodb.OpenReadOnly does, for the rest of the test.
 func OpenReadOnly(t testing.TB, directory string) *overgodb.Store {
 	t.Helper()
-	noteRead(t, directory)
 	return held(t, overgodb.OpenReadOnly, directory)
 }
 
@@ -224,4 +221,25 @@ func held(t testing.TB, open func(string) (*overgodb.Store, error), directory st
 	store := testcheck.Must(open(directory))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
 	return store
+}
+
+// MainDataRoot runs a package's untagged tests, from its TestMain, on a data root of their own under the temporary
+// directory, removed after them, and its tests built with the cycle's tags on the live one they read
+// (dataroot.RealDataTests): a package whose tests run the gate's machinery, which keeps its temporary folder in the data
+// root's scratch, or the page's, which finds FFmpeg through the data root's record of its runtimes, had used the live
+// root, which an untagged test may not open (dataroot's testReach).
+func MainDataRoot(m *testing.M) int {
+	if dataroot.RealDataTests {
+		return m.Run()
+	}
+	base, err := os.MkdirTemp("", "overgo-data-root-")
+	if err == nil {
+		err = errors.Join(os.Mkdir(dataroot.ForBase(base).Store, 0o700), os.Setenv(dataroot.Env, base))
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "overgodbtest:", err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(base) }()
+	return m.Run()
 }

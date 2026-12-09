@@ -206,7 +206,7 @@ func (plan Plan) OnlyTrained() Plan {
 // cycleSuites lists the improvement cycle's lanes under root that have a package to run (landing.RetestLanes): a lane
 // that found none is listed for status and -lanes-passed-at alone.
 func cycleSuites(root, kept string) ([]landing.CycleLane, error) {
-	lanes, err := landing.RetestLanes(root, kept)
+	lanes, err := landing.RetestLanes(root)
 	return slices.DeleteFunc(lanes, func(lane landing.CycleLane) bool { return len(lane.Packages) == 0 }), err
 }
 

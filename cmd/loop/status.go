@@ -74,7 +74,7 @@ func laneStandings(root string) ([]laneStanding, error) {
 		return nil, err
 	}
 	var standings []laneStanding
-	lanes, err := landing.RetestLanes(root, root)
+	lanes, err := landing.RetestLanes(root)
 	if err != nil {
 		return nil, err
 	}

@@ -65,10 +65,10 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	var prefixGold prefixOracle
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/sensenova/prefix_oracle.json")), &prefixGold))
 	binding := routedlm.SenseNovaBinding()
-	flowBinding := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir))(t)
-	cfg := testcheck.Must(routedlm.LoadConfig(senseNovaModelDir, binding))(t)
-	flowCfg := testcheck.Must(routedlm.LoadFlowConfig(senseNovaModelDir))(t)
-	source := testcheck.Must(safetensors.OpenSource(senseNovaModelDir))(t)
+	flowBinding := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir(t)))(t)
+	cfg := testcheck.Must(routedlm.LoadConfig(senseNovaModelDir(t), binding))(t)
+	flowCfg := testcheck.Must(routedlm.LoadFlowConfig(senseNovaModelDir(t)))(t)
+	source := testcheck.Must(safetensors.OpenSource(senseNovaModelDir(t)))(t)
 	defer source.Close()
 	rope := testcheck.Must(routedlm.CompileRopePlan(source, cfg, binding))(t)
 	flow := testcheck.Must(routedlm.CompileFlowPlan(source, cfg, flowCfg, flowBinding))(t)
@@ -240,10 +240,10 @@ func checkGenerationSample(t *testing.T, name string, got []float32, want genera
 func checkGenerationSource(t *testing.T, oracle generationLeadershipOracle) {
 	t.Helper()
 	checks := map[string]string{
-		filepath.Join(senseNovaModelDir, "config.json"):                               oracle.Source.ConfigSHA,
-		filepath.Join(senseNovaModelDir, "model.safetensors.index.json"):              oracle.Source.TensorIndexSHA,
-		filepath.Join(senseNovaModelDir, "SenseNova-U1", oracle.Source.InferencePath): oracle.Source.InferenceSHA,
-		filepath.Join(senseNovaModelDir, "SenseNova-U1", oracle.Source.ModelingPath):  oracle.Source.ModelingSHA,
+		filepath.Join(senseNovaModelDir(t), "config.json"):                               oracle.Source.ConfigSHA,
+		filepath.Join(senseNovaModelDir(t), "model.safetensors.index.json"):              oracle.Source.TensorIndexSHA,
+		filepath.Join(senseNovaModelDir(t), "SenseNova-U1", oracle.Source.InferencePath): oracle.Source.InferenceSHA,
+		filepath.Join(senseNovaModelDir(t), "SenseNova-U1", oracle.Source.ModelingPath):  oracle.Source.ModelingSHA,
 	}
 	for path, want := range checks {
 		file := testcheck.Must(os.Open(path))(t)

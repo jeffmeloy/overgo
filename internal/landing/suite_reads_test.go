@@ -27,6 +27,9 @@ var suiteDependencies = []string{
 	"cmd/benchmark",
 	// internal/landing's hook tests: the module and the hook a trunk carries.
 	"go.mod", "internal/go.mod", "scripts/githooks/reference-transaction",
+	// cmd/loop's tests that start go through processcontrol: the module's root, the nearest go.mod above the working
+	// directory (treeRead), absent here, as internal/go.mod is for internal/landing's.
+	"cmd/go.mod",
 }
 
 // TestTheLoopsSuitesReadOnlyTheirOwnPackages holds the commit tool's and the driver's suites, as the test stage builds

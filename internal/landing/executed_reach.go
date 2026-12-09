@@ -547,12 +547,15 @@ var pureConstructors = map[string][]string{"errors": {"New"}, "sync": {"OnceValu
 
 // pureConstruction says call is one of pureConstructors.
 func pureConstruction(call *ast.CallExpr) bool {
-	selector, isSelector := call.Fun.(*ast.SelectorExpr)
-	if !isSelector {
-		if indexed, isIndexed := call.Fun.(*ast.IndexExpr); isIndexed {
-			selector, isSelector = indexed.X.(*ast.SelectorExpr)
-		}
+	function := call.Fun
+	// A generic call names its type arguments, one (sync.OnceValue[T]) or more (sync.OnceValues[A, B], SQA-700).
+	switch generic := function.(type) {
+	case *ast.IndexExpr:
+		function = generic.X
+	case *ast.IndexListExpr:
+		function = generic.X
 	}
+	selector, isSelector := function.(*ast.SelectorExpr)
 	if !isSelector {
 		return false
 	}

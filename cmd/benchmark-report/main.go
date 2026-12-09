@@ -103,7 +103,7 @@ func generate(ctx context.Context, repository string) ([]byte, error) {
 	names, descriptors := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
 	// A zero bound visits the complete history; newest-first keeps the
 	// latest record per suite, so every row is the current evidence.
-	index := evaluation.LatestEvidence(ctx, store, names, 0)
+	index := evaluation.LatestEvidence(ctx, store, names, 0, nil)
 	longForms := longform.LatestByLocation(ctx, store, 0)
 	rows := make([]modelRow, 0, len(entries))
 	for _, entry := range entries {

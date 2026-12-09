@@ -156,7 +156,7 @@ func indexedChatReading(t *testing.T, runtime Runtime, suite MultipleChoiceSuite
 	if _, err := campaign.Evaluate(ctx, compiled); err != nil {
 		t.Fatal(err)
 	}
-	summaries := LatestEvidence(ctx, store, map[artifact.ID]string{compiled.Descriptor().Dataset: suite.Source}, 0).EvaluationsByRecipe[identity.Recipe]
+	summaries := LatestEvidence(ctx, store, map[artifact.ID]string{compiled.Descriptor().Dataset: suite.Source}, 0, nil).EvaluationsByRecipe[identity.Recipe]
 	if len(summaries) != 1 {
 		t.Fatalf("the evidence index reads %+v; want the one evaluation", summaries)
 	}

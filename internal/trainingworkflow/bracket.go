@@ -75,7 +75,7 @@ func captureBracketSlice(
 	model, recipeID artifact.ID,
 ) BracketSlice {
 	names, _ := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
-	index := evaluation.LatestEvidence(ctx, store, names, bracketEvidenceScanLimit)
+	index := evaluation.LatestEvidence(ctx, store, names, bracketEvidenceScanLimit, nil)
 	slice := BracketSlice{Evals: index.EvaluationsByRecipe[recipeID]}
 	if locations, err := store.Locations(ctx, model); err == nil {
 		for _, location := range locations {

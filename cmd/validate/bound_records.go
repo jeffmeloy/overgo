@@ -77,7 +77,7 @@ func readBenchmarkEvidence(ctx context.Context, store *overgodb.Store) benchmark
 			names[descriptor.Dataset] = descriptor.Source
 		}
 	}
-	return benchmarkEvidence{suites: suites, evidence: evaluation.LatestEvidence(ctx, store, names, 0)}
+	return benchmarkEvidence{suites: suites, evidence: evaluation.LatestEvidence(ctx, store, names, 0, nil)}
 }
 
 // bind gives a benchmark cell the protocol and cost of its

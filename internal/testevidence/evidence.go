@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"overgo/internal/clioptions"
@@ -279,21 +280,37 @@ func readGoTestJSON(reader io.Reader, short, allowAuxiliary bool, diagnosticByte
 	return report, err
 }
 
-// diagnosticTail preserves a cause separately because a panic stack can push
-// its first line out of the bounded output tail.
+// diagnosticTail keeps a failure's cause apart from its bounded output tail, from the cause's start: a panic's stack
+// can push its first line out of the tail, and so can the rest of one long line. An assertion's own line, where go test
+// prints the file and line a check failed at, had been kept only by its tail, and linux-truth's web UI refusal of
+// 2026-12-09 named the page's text without the predicate or the file that waited for it. The latest assertion is the
+// cause until a panic, a fatal error or a timeout, which stays (final).
 type diagnosticTail struct {
 	tail  string
 	cause string
+	final bool
+}
+
+// assertionLine says line opens as go test opens a check's message: indented under its test, the file and line the
+// check failed at.
+func assertionLine(line string) bool {
+	trimmed := strings.TrimLeft(line, " \t")
+	location, _, said := strings.Cut(trimmed, ": ")
+	file, number, numbered := strings.Cut(location, ".go:")
+	_, err := strconv.Atoi(number)
+	return len(trimmed) < len(line) && said && numbered && err == nil && file != "" && !strings.ContainsAny(file, " \t")
 }
 
 func (tail *diagnosticTail) append(output string, limit int) {
 	tail.tail = boundedDiagnostic(tail.tail+output, limit)
-	if tail.cause == "" {
-		for line := range strings.SplitSeq(output, "\n") {
-			if strings.Contains(line, "panic:") || strings.Contains(line, "fatal error:") || strings.Contains(line, "test timed out") {
-				tail.cause = boundedDiagnostic(line, limit)
-				break
-			}
+	for line := range strings.SplitSeq(output, "\n") {
+		switch {
+		case tail.final:
+			return
+		case strings.Contains(line, "panic:") || strings.Contains(line, "fatal error:") || strings.Contains(line, "test timed out"):
+			tail.cause, tail.final = strings.Clone(line[:min(len(line), limit)]), true
+		case assertionLine(line):
+			tail.cause = strings.Clone(line[:min(len(line), limit)])
 		}
 	}
 }

@@ -76,7 +76,7 @@ func TestBenchmarkDoesNotReuseUnknownExecution(t *testing.T) {
 	cell := ModelValidation{Model: model, Location: "C:/models/m.gguf", Recipe: authorities.RuntimeRecipe, Kind: recipe.TaskInference, Validation: "mmlu"}
 	read := func(cell ModelValidation) ModelValidation {
 		t.Helper()
-		benchmarks := benchmarkEvidence{suites: []evaluation.CompiledSuite{suite}, evidence: evaluation.LatestEvidence(t.Context(), store, map[artifact.ID]string{suite.Descriptor().Dataset: "store/mmlu"}, 0)}
+		benchmarks := benchmarkEvidence{suites: []evaluation.CompiledSuite{suite}, evidence: evaluation.LatestEvidence(t.Context(), store, map[artifact.ID]string{suite.Descriptor().Dataset: "store/mmlu"}, 0, nil)}
 		value := testcheck.Must(benchmarks.bind(t.Context(), store, cell))(t)
 		return value
 	}

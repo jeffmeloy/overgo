@@ -194,7 +194,7 @@ func WithOutputObserver(ctx context.Context, observe func([]byte)) context.Conte
 // toolBaseEnvironment is what a program needs to find its files and the programs it runs, on either system: a provider's
 // key stays in the server unless the manual names it.
 var toolBaseEnvironment = []string{
-	"PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG",
+	"PATH", "TEMP", "TMP", "TMPDIR", "HOME", "LANG",
 }
 
 // toolEnvironment is an argv tool's whole environment, never nil since nil inherits the server's.

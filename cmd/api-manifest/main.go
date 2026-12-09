@@ -97,7 +97,6 @@ func writeChanged(file string, data []byte) (bool, error) {
 // independent of the host OS that regenerates docs/api_manifest.json (SQA-541).
 var supportedContexts = []apimanifest.BuildContext{
 	{ID: "linux/amd64", GOOS: "linux", GOARCH: "amd64"},
-	{ID: "windows/amd64", GOOS: "windows", GOARCH: "amd64"},
 }
 
 func compile(root string) (apimanifest.Manifest, error) {

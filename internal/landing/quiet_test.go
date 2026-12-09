@@ -111,28 +111,28 @@ func TestTimedWorkExcludesCompetingWork(t *testing.T) {
 	t.Parallel()
 	const machine, self = quietTestMachine + "-competing", 13
 	running := []Process{
-		{Name: "System Idle Process", ID: 0, Parent: 0}, {Name: "explorer.exe", ID: 1, Parent: 0},
+		{Name: "systemd", ID: 1, Parent: 0}, {Name: "hyprland", ID: 2, Parent: 1},
 		// The measurement's own run: a go command ran the loop, which ran the go command of this process.
-		{Name: "go.exe", ID: 10, Parent: 1}, {Name: "loop.exe", ID: 11, Parent: 10}, {Name: "go.exe", ID: 12, Parent: 11}, {Name: "validate.exe", ID: self, Parent: 12},
+		{Name: "go", ID: 10, Parent: 1}, {Name: "loop", ID: 11, Parent: 10}, {Name: "go", ID: 12, Parent: 11}, {Name: "validate", ID: self, Parent: 12},
 		// What this process started: a go command that waits on a test binary.
-		{Name: "go.exe", ID: 60, Parent: self}, {Name: "recipe.test.exe", ID: 61, Parent: 60},
+		{Name: "go", ID: 60, Parent: self}, {Name: "recipe.test", ID: 61, Parent: 60},
 		// A server started with go run, and an editor's language server.
-		{Name: "go.exe", ID: 50, Parent: 1}, {Name: "server.exe", ID: 51, Parent: 50}, {Name: "gopls.exe", ID: 70, Parent: 1},
+		{Name: "go", ID: 50, Parent: 1}, {Name: "server", ID: 51, Parent: 50}, {Name: "gopls", ID: 70, Parent: 1},
 	}
 	// Another session's work: a build's tools under a go command that waits on them, a test binary
 	// under another, and a go command with no child yet.
 	working := append(slices.Clone(running),
-		Process{Name: "go.exe", ID: 20, Parent: 1}, Process{Name: "compile.exe", ID: 21, Parent: 20}, Process{Name: "compile.exe", ID: 23, Parent: 20}, Process{Name: "link.exe", ID: 22, Parent: 20},
-		Process{Name: "go.exe", ID: 30, Parent: 1}, Process{Name: "scorecard.test.exe", ID: 31, Parent: 30}, Process{Name: "GO.EXE", ID: 40, Parent: 1})
+		Process{Name: "go", ID: 20, Parent: 1}, Process{Name: "compile", ID: 21, Parent: 20}, Process{Name: "compile", ID: 23, Parent: 20}, Process{Name: "link", ID: 22, Parent: 20},
+		Process{Name: "go", ID: 30, Parent: 1}, Process{Name: "scorecard.test", ID: 31, Parent: 30}, Process{Name: "go", ID: 40, Parent: 1})
 	if got := competing(running, self); len(got) != 0 {
 		t.Fatalf("with only its own run, a waiting go command and a server beside it the measurement saw %q competing, want none", got)
 	}
-	busy := []string{"GO.EXE", "compile.exe", "link.exe", "scorecard.test.exe"}
+	busy := []string{"compile", "go", "link", "scorecard.test"}
 	if got := competing(working, self); !slices.Equal(got, busy) {
 		t.Fatalf("beside another session's build and test the measurement saw %q competing, want %q", got, busy)
 	}
 	// Seen from the other session's test binary, this process's own test binary competes.
-	if got := competing(working, 31); !slices.Contains(got, "recipe.test.exe") || slices.Contains(got, "scorecard.test.exe") {
+	if got := competing(working, 31); !slices.Contains(got, "recipe.test") || slices.Contains(got, "scorecard.test") {
 		t.Fatalf("the other session's test binary saw %q competing, want this run's test binary and not itself", got)
 	}
 	read := func(listed []Process, err error) func() ([]Process, error) {
@@ -163,9 +163,9 @@ func TestTimedWorkExcludesCompetingWork(t *testing.T) {
 	}{
 		{"no work seen", nil, nil, nil, nil, false},
 		{"no work seen, and the measurement fails", nil, nil, nil, measured, false},
-		{"work seen as it starts", []string{"compile.exe"}, nil, []string{"compile.exe"}, nil, true},
-		{"work seen as it ends", nil, []string{"go.exe"}, []string{"go.exe"}, measured, true},
-		{"work seen at both ends", []string{"link.exe", "compile.exe"}, []string{"compile.exe", "a.test.exe"}, []string{"a.test.exe", "compile.exe", "link.exe"}, nil, true},
+		{"work seen as it starts", []string{"compile"}, nil, []string{"compile"}, nil, true},
+		{"work seen as it ends", nil, []string{"go"}, []string{"go"}, measured, true},
+		{"work seen at both ends", []string{"link", "compile"}, []string{"compile", "a.test"}, []string{"a.test", "compile", "link"}, nil, true},
 	} {
 		var said strings.Builder
 		reading, err := timed(ctx, machine, seen(reads.first, reads.last), &said, func() error { return reads.failure })

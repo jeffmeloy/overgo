@@ -597,6 +597,7 @@ func LatestEvidence(
 	store *overgodb.Store,
 	suiteNames map[artifact.ID]string,
 	limit int,
+	here func(environment artifact.ID) bool,
 ) EvidenceIndex {
 	index := EvidenceIndex{
 		BenchmarksByLocation: map[string]BenchmarkSummary{},
@@ -657,6 +658,11 @@ func LatestEvidence(
 					}
 					summary.Comparison = benchmarkComparison(document, record.Model, summary)
 				}
+				// A reading whose environment here leaves out is passed before the newest is kept, so another machine's
+				// newer claim cannot hide this machine's (SQA-708).
+				if here != nil && !here(summary.Environment) {
+					break
+				}
 				keep(func(location string) {
 					if _, seen := index.BenchmarksByLocation[location]; !seen {
 						index.BenchmarksByLocation[location] = summary
@@ -690,6 +696,9 @@ func LatestEvidence(
 			return nil
 		}
 		summary := recordExecution(ctx, store, record)
+		if here != nil && !here(summary.Environment) {
+			return nil
+		}
 		if seenSuite[record.Recipe] == nil {
 			seenSuite[record.Recipe] = map[artifact.ID]bool{}
 		}

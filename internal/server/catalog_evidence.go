@@ -38,5 +38,5 @@ func (h *Handler) catalogEvidence(ctx context.Context, suiteNames map[artifact.I
 			EvaluationsByRecipe:  map[artifact.ID][]evaluation.EvalSummary{},
 		}
 	}
-	return evaluation.LatestEvidence(ctx, h.config.Repository, suiteNames, h.config.MaxStoredResponses)
+	return evaluation.LatestEvidence(ctx, h.config.Repository, suiteNames, h.config.MaxStoredResponses, nil)
 }

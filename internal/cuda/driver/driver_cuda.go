@@ -155,7 +155,7 @@ type Library struct {
 	cuGraphExecDestroy   *dynlib.Proc
 }
 
-// Open: loads the CUDA driver library (nvcuda.dll on Windows, libcuda.so.1 on Linux) and resolves required entry points
+// Open: loads the CUDA driver library (libcuda.so.1) and resolves required entry points
 func Open() (*Library, error) {
 	var dll *dynlib.Library
 	var err error
@@ -320,7 +320,7 @@ func (l *Library) GraphExecDestroy(execution GraphExec) error {
 	return l.call(l.cuGraphExecDestroy, uintptr(execution))
 }
 
-// Close releases process handle for nvcuda.dll
+// Close releases the process handle of libcuda.so.1
 func (l *Library) Close() error {
 	if l == nil {
 		return nil

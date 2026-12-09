@@ -493,8 +493,8 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 
 	t.Run("a temporary build folder is held while a go command or a test binary runs", func(t *testing.T) {
 		running := h
-		running.processes = func() ([]string, error) { return []string{"loop.test.exe"}, nil }
-		if entry := entryOf(t, list(t, running), "temporary-build", "temporary/go-build1"); entry.state != stateHeld || !strings.Contains(entry.rule, "loop.test.exe") {
+		running.processes = func() ([]string, error) { return []string{"loop.test"}, nil }
+		if entry := entryOf(t, list(t, running), "temporary-build", "temporary/go-build1"); entry.state != stateHeld || !strings.Contains(entry.rule, "loop.test") {
 			t.Fatalf("with a test binary running the folder is %s by %q, want held by the binary's name", entry.state, entry.rule)
 		}
 		unread := h
@@ -507,13 +507,13 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 			t.Fatalf("the folder that holds this command's executable is %s when the process list is unreadable, want held", entry.state)
 		}
 		sample := []landing.Process{
-			{Name: "System Idle Process"}, {Name: "go.exe", ID: 4100, Parent: 1}, {Name: "GO.EXE", ID: 4200, Parent: 1},
-			{Name: "loop.test.exe", ID: 4300, Parent: 4200}, {Name: "gopls.exe", ID: 4400, Parent: 1},
+			{Name: "systemd", ID: 1}, {Name: "go", ID: 4100, Parent: 1}, {Name: "go", ID: 4200, Parent: 1},
+			{Name: "loop.test", ID: 4300, Parent: 4200}, {Name: "gopls", ID: 4400, Parent: 1},
 		}
-		if got, err := goProcesses(sample, 4100); err != nil || !slices.Equal(got, []string{"GO.EXE", "loop.test.exe"}) {
+		if got, err := goProcesses(sample, 4100); err != nil || !slices.Equal(got, []string{"go", "loop.test"}) {
 			t.Fatalf("the go commands and test binaries beside the parent 4100 are %q (%v), want the second go command and the test binary", got, err)
 		}
-		if got, err := goProcesses([]landing.Process{{Name: "go.exe", ID: 4100, Parent: 1}}, 4100); err != nil || len(got) != 0 {
+		if got, err := goProcesses([]landing.Process{{Name: "go", ID: 4100, Parent: 1}}, 4100); err != nil || len(got) != 0 {
 			t.Fatalf("with only this command's parent running the list is %q (%v), want none", got, err)
 		}
 		if got, err := goProcesses(nil, 4100); err == nil {

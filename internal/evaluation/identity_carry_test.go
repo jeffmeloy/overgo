@@ -109,7 +109,7 @@ func TestAnswersOutliveOnlyTheCommitsThatLeaveTheirCodeUnchanged(t *testing.T) {
 	if _, err := RequireEvaluationEvidence(ctx, store, second.Evidence); err != nil {
 		t.Fatalf("the second commit's evidence does not verify: %v", err)
 	}
-	summaries := LatestEvidence(ctx, store, map[artifact.ID]string{secondSuite.Descriptor().Dataset: suite.Source}, 0).EvaluationsByRecipe[identity.Recipe]
+	summaries := LatestEvidence(ctx, store, map[artifact.ID]string{secondSuite.Descriptor().Dataset: suite.Source}, 0, nil).EvaluationsByRecipe[identity.Recipe]
 	if len(summaries) != 1 || summaries[0].Record != second.Evaluation || summaries[0].CodeCommit != strings.Repeat("b", 40) || summaries[0].Carried.Valid() || summaries[0].ScoredCommit != "" {
 		t.Fatalf("the evidence index reads %+v; want the second commit's record alone, as that commit's and as nothing carried", summaries)
 	}

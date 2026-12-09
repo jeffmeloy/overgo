@@ -734,35 +734,11 @@ func workIdentity(path string) string {
 	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
-// gateProcessRunning reports whether a plan-bound gate is committing right now,
-// so the Stop gate steps aside instead of false-blocking a turn-end that is
-// merely waiting on a background gate.
-//
-// ACCEPTED RESIDUAL (loop-hardening-7): tasklist is the sole signal, so during
-// the ~2s `go run ./cmd/gate` COMPILE phase -- before the temp gate.exe exists --
-// this returns false. Ending a turn in that window false-blocks on dirty .go.
-// That block is SAFE (it errs toward "commit your work", never toward orphaning)
-// and SELF-HEALING: the very next attempt carries stop_hook_active, whose valve,
-// with nothing changed since the block, allows (stuckSinceBlock). No wedge was
-// ever observed.
-// Every candidate fix is a NET LOSS: gate_status.json records only the TERMINAL
-// outcome (the early "running" write was deliberately removed after a killed gate
-// left a stale one -- cmd/gate doc), and a launch marker armed pre-compile
-// re-introduces exactly that hazard -- a killed gate would leave the marker set,
-// making this return true while work IS orphaned, so the Stop gate would allow
-// ending with uncommitted .go. Trading a safe self-healing transient for an
-// unsafe stale-marker residual is the wrong trade; the falsifiable guard is the
-// retry valve staying intact (reopen if a compile-window block ever wedges).
-func gateProcessRunning() bool {
-	// go run ./cmd/gate builds a temp exe named gate.exe; match it.
-	if out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "tasklist"}); err == nil {
-		return strings.Contains(strings.ToLower(string(out)), "gate.exe")
-	}
-	if out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "pgrep", Args: []string{"-f", "gate.exe"}}); err == nil {
-		return strings.TrimSpace(string(out)) != ""
-	}
-	return false
-}
+// gateProcessRunning reports whether a plan-bound gate is committing right now, so the Stop gate steps aside instead
+// of false-blocking a turn-end that is merely waiting on a background gate: a run the gate records as it starts, its
+// process alive (landing.GateRunning). Before the gate's first record, as go run builds it, this is false, and ending a
+// turn then blocks on dirty Go: a block toward committing the work, which the next attempt's valve lets through.
+func gateProcessRunning() bool { return landing.GateRunning(".") }
 
 // nextDispatch resolves the dispatched row through the plan's own resolver,
 // which reuses the dispatch cached for this HEAD, plan and store head; a

@@ -36,19 +36,161 @@
       ]
     },
     {
-      "id": "store-pins",
-      "title": "What the store holds measured is the scorecard's, not a test's",
+      "id": "landing-speed",
+      "title": "A landing runs only what it must, as fast as the machine allows",
       "steps": [
         {
-          "id": "mixed",
-          "title": "The tests that run product code on the live store assert only what that code computes, on fixture inputs; liveStoreInputs empties",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
+          "id": "go-cache",
+          "title": "Go's build and test cache is Go's: the commit's cleanup no longer removes it whole",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestTheCleanupLeavesGosCache$'",
+          "files": [
+            "cmd/loop"
+          ],
+          "rationale": "SQA-703: the cleanup wiped ~/.cache/go-build whenever it passed a WeekLandingFall-derived cap, 10 times, twice in 2 h on 2026-12-08, and a8e634a7f re-ran 192 of 225 packages. Go trims its own cache."
+        },
+        {
+          "id": "gate-lanes",
+          "title": "No CycleTags lane runs before a commit: models-host's stress suites go to the re-test with the card's",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCycleLane$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-702: TestLongStoreLifecycles (~4m48s, integration) ran before 9 of the last 13 code landings through the host-only models-host lane, though its comment says no commit runs it."
+        },
+        {
+          "id": "parallel-suites",
+          "title": "The slow host suites run their independent tests in parallel, and TestRSLoRAAndLoRAPlus computes each variant's gradients once",
+          "verify": "go test ./internal/loratrain -count=1 -run '^TestRSLoRAAndLoRAPlus$'",
+          "files": [
+            "internal/loratrain",
+            "internal/trainingworkflow",
+            "internal/landing",
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-709: internal/trainingworkflow (133-186 s), internal/landing (126-142 s) and internal/loratrain (48-62 s, an O(N^2) recomputation) run serially, outside the hand-kept ParallelSuites list, and bound every test stage."
+        },
+        {
+          "id": "hermetic-host-tests",
+          "title": "An untagged test cannot read the live data root through any path: dataroot.Resolve refuses it in a test binary built without a real-data tag, and every reader in the 9+ swept packages carries the tag",
+          "verify": "go test ./internal/dataroot -count=1 -run '^TestAnUntaggedTestCannotReachTheLiveDataRoot$'",
           "files": [
             "cmd/validate",
-            "internal/repoanalysis",
-            "internal/evaluation"
+            "internal/audioparity",
+            "internal/capabilityruntime",
+            "internal/dataroot",
+            "internal/evaluation",
+            "internal/hfconvert",
+            "internal/landing",
+            "internal/mediacapability",
+            "internal/modeltest",
+            "internal/overgodbtest",
+            "internal/projector",
+            "internal/tabularicl",
+            "internal/testevidence"
           ],
-          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
+          "rationale": "SQA-707 folded in: SQA-707: real_data_readers.json records readers only through four overgodbtest helpers, never dataroot.Resolve, so untagged tests in 9+ packages load real models in every test stage (~4 min of 1168e7186's). The resolver's refusal is what finds them all."
+        },
+        {
+          "id": "reads-key-real-data",
+          "title": "A real-data test's pass is kept by the files outside the module its test log says it read, each by its bytes, and the digest of the whole data root goes",
+          "verify": "go test ./internal/landing -count=1 -run '^TestARealDataPassFollowsTheFilesItRead$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/testevidence",
+            "cmd/validate"
+          ],
+          "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
+        }
+      ]
+    },
+    {
+      "id": "measurement-records",
+      "title": "A measurement keeps on disk why any phase of it failed",
+      "steps": [
+        {
+          "id": "phase-cause",
+          "title": "A measurement phase that fails says why on disk: preflight's refused cells and an early phase's cause are recorded in the run",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestAFailedPhaseKeepsItsCause$'",
+          "files": [
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "SQA-704: the cycle at 47d9f0a8e failed its preflight, and measurement_run.json kept no cause; plan -next said only that preflight did not pass."
+        }
+      ]
+    },
+    {
+      "id": "retest-speed",
+      "title": "The re-test runs the nearest tests first, keeps its records per package, and reads reach exactly",
+      "steps": [
+        {
+          "id": "order",
+          "title": "The re-test runs a commit's nearest and fastest tests first, by the one order the gate's lanes use",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestRunsTheNearestTestsFirst$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "SQA-710: the re-test of 1168e7186 spent 4h42m on unrelated and slow tests before the 1.33 s failure in a direct caller of the edited package."
+        },
+        {
+          "id": "records",
+          "title": "The re-test keeps results and reaches per package, parses each file once and runs a package's tests in one go test",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestWritesItsRecordsOncePerPackage$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "SQA-711: 1168e7186's cuda lane spent 5m14s (26.6%) between tests, rewriting 11.4 MB of records per test and parsing files anew."
+        },
+        {
+          "id": "spawns",
+          "title": "A test that no longer spawns clears its spawns mark once its own code changed",
+          "verify": "go test ./internal/plan -count=1 -run '^TestATestThatStopsSpawningIsReadAgain$'",
+          "files": [
+            "internal/plan",
+            "cmd/validate",
+            "internal/landing"
+          ],
+          "rationale": "SQA-712: NewCoveredRun latched a prior spawns=true forever, so a test moved in-process never regained executed reach."
+        },
+        {
+          "id": "one-owed-set",
+          "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs."
+        },
+        {
+          "id": "lazy-package-state",
+          "title": "cmd/validate, cmd/loop, internal/landing and internal/plan hold no var whose initializer calls or builds a function: each becomes a function, a constant or a sync.OnceValue a test calls, so an edit beside one owes the tests that executed it, not every test of the package",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'",
+          "files": [
+            "cmd/loop",
+            "cmd/validate",
+            "internal/landing",
+            "internal/latentimage",
+            "internal/model",
+            "internal/modelrecipe",
+            "internal/overgodb",
+            "internal/plan",
+            "internal/processlock",
+            "internal/quant",
+            "internal/recipe",
+            "internal/tokenizer",
+            "internal/trainingprogram",
+            "internal/workflowrecipe"
+          ],
+          "rationale": "SQA-700 folded in: pureConstruction takes sync.OnceValues[A, B] (two type arguments) too, and the 9 shared leaf packages whose eager package vars run in 424-956 of 1,076 lane tests join the four named. A package var's initializer runs at every test binary's start, so the reach rule rightly counts it as executed by every test: ee64ab11c's edit of one owed all 353 model-lane tests of cmd/validate. Lazy state is read only by the tests that call it."
         }
       ]
     },
@@ -71,60 +213,45 @@
       ]
     },
     {
+      "id": "store-pins",
+      "title": "What the store holds measured is the scorecard's, not a test's",
+      "steps": [
+        {
+          "id": "mixed",
+          "title": "The tests that run product code on the live store assert only what that code computes, on fixture inputs; liveStoreInputs empties",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis",
+            "internal/evaluation"
+          ],
+          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
+        }
+      ]
+    },
+    {
+      "id": "one-training-machinery",
+      "title": "Every training proof runs through one machinery, for every model and modality",
+      "steps": [
+        {
+          "id": "recorded-command",
+          "title": "A training run records in its recipe the command that reproduces it, and validate re-runs any model's training proof from that record alone; the per-kind route table and MeasuredAnywhere go",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestEveryTrainingProofRunsFromItsRecipe$'",
+          "files": [
+            "cmd/train",
+            "cmd/validate",
+            "internal/trainingworkflow",
+            "internal/modelrecipe",
+            "internal/discovery"
+          ],
+          "rationale": "Owner, 2026-12-09: use the same machinery for all models and modalities. Each cmd/train route takes inputs chosen by hand (the caption-projector route: a capture file, a placeholder, a start bridge, a batch and held videos), so validate's proofs route by objective kind and missed vision-bridge-9b. register/preflight-cells' MeasuredAnywhere is the stopgap this deletes."
+        }
+      ]
+    },
+    {
       "id": "native-go-test",
       "title": "Custom test machinery narrows to what go test cannot do, card turn-taking and real-data invalidation for GPU tests: go test's cache, per-package runs, coverage and the compiler take the rest, each replacement measured first",
       "steps": [
-        {
-          "id": "hermetic-host-tests",
-          "title": "An untagged test cannot read the live data root: dataroot refuses, in a test binary (testing.Testing) built without a real-data tag, any root outside the test's own temporary directories, so every test that reads real data carries its tag and real_data_readers.json goes",
-          "verify": "go test ./internal/dataroot -count=1 -run '^TestAnUntaggedTestCannotReachTheLiveDataRoot$'",
-          "files": [
-            "internal/dataroot",
-            "internal/landing",
-            "internal/testevidence",
-            "internal/evaluation",
-            "internal/audioparity",
-            "internal/mediacapability",
-            "cmd/validate"
-          ],
-          "rationale": "Go's test cache does not recheck files outside the module. The gate already keeps it honest dynamically: tests that resolve the live data root record themselves (real_data_readers.json, 36 tests in 4 packages), are skipped at its cached test stage and re-tested after the commit. This row trades that record and its machinery for a build tag and a resolver that refuses the live root in an untagged test, so such a read cannot be written; cmd/loop's landing tests take roots from t.TempDir."
-        },
-        {
-          "id": "reads-key-real-data",
-          "title": "A real-data test's pass is kept by the files outside the module its test log says it read, each by its bytes, and the digest of the whole data root goes",
-          "verify": "go test ./internal/landing -count=1 -run '^TestARealDataPassFollowsTheFilesItRead$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "internal/testevidence",
-            "cmd/validate"
-          ],
-          "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
-        },
-        {
-          "id": "one-owed-set",
-          "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs."
-        },
-        {
-          "id": "lazy-package-state",
-          "title": "cmd/validate, cmd/loop, internal/landing and internal/plan hold no var whose initializer calls or builds a function: each becomes a function, a constant or a sync.OnceValue a test calls, so an edit beside one owes the tests that executed it, not every test of the package",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "A package var's initializer runs at every test binary's start, so the reach rule rightly counts it as executed by every test: ee64ab11c's edit of one owed all 353 model-lane tests of cmd/validate. Lazy state is read only by the tests that call it."
-        },
         {
           "id": "package-per-concern",
           "title": "cmd/validate's production code moves by concern (scorecard publication, cells and their credit, the README, the model catalog) into internal packages behind a thin main, so an edit builds and reruns its concern's tests, not one 18,151-line test binary",
@@ -135,7 +262,7 @@
           ],
           "rationale": "One main package of 12,504 production and 18,151 test lines is one test binary: go test's cache reruns all of it for any edit, and its package state has the reach rule owe all of it (the 353 model-lane tests ee64ab11c owed were cmd/validate's). By concern, an edit builds and reruns its concern's tests.",
           "depends_on": [
-            "native-go-test/lazy-package-state"
+            "retest-speed/lazy-package-state"
           ]
         },
         {

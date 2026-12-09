@@ -10,7 +10,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -273,18 +272,11 @@ func CombinedOutputIn(directory string, env []string, name string, args ...strin
 
 // POSIXShell resolves the repository command shell on supported hosts.
 func POSIXShell() (string, error) {
-	if shell, err := processcontrol.LookPath("sh"); err == nil {
-		return shell, nil
+	shell, err := processcontrol.LookPath("sh")
+	if err != nil {
+		return "", fmt.Errorf("POSIX shell unavailable: %w", err)
 	}
-	for _, path := range []string{
-		`C:\Program Files\Git\bin\bash.exe`,
-		`C:\Program Files\Git\usr\bin\bash.exe`,
-	} {
-		if info, err := os.Stat(filepath.Clean(path)); err == nil && !info.IsDir() {
-			return path, nil
-		}
-	}
-	return "", errors.New("POSIX shell unavailable")
+	return shell, nil
 }
 
 // WriteJSON: one JSON document.

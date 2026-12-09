@@ -133,7 +133,7 @@ func listTargets(ctx context.Context, options options) ([]target, error) {
 	}
 	defer store.Close()
 	return readTargets(ctx, store, options, func() map[string]evaluation.BenchmarkSummary {
-		return evaluation.LatestEvidence(ctx, store, map[artifact.ID]string{}, 0).BenchmarksByLocation
+		return evaluation.LatestEvidence(ctx, store, map[artifact.ID]string{}, 0, nil).BenchmarksByLocation
 	})
 }
 

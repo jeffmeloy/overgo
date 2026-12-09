@@ -565,7 +565,7 @@ func build(ctx context.Context, store *overgodb.Store, entries []discovery.Catal
 	if err := nameEvaluatedSets(ctx, store, suites, descriptors); err != nil {
 		return nil, err
 	}
-	index := environments.evidence(evaluation.LatestEvidence(ctx, store, suites, 0))
+	index := evaluation.LatestEvidence(ctx, store, suites, 0, environments.holds)
 	heldout, err := heldoutRecords(ctx, store, entries, environments)
 	if err != nil {
 		return nil, err
@@ -1459,7 +1459,7 @@ func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discov
 	// A report that cannot be reconstructed leaves its recipe's quality a gap that says why, and the
 	// other recipes' measured.
 	unreadable := map[artifact.ID]string{}
-	reports, err := evaluation.TranscriptionQualities(ctx, store, func(recipeID artifact.ID, reason error) {
+	reports, err := evaluation.TranscriptionQualities(ctx, store, environments.holds, func(recipeID artifact.ID, reason error) {
 		unreadable[recipeID] = reason.Error()
 	})
 	if err != nil {
@@ -1467,9 +1467,7 @@ func heldoutRecords(ctx context.Context, store *overgodb.Store, entries []discov
 	}
 	records := make(map[artifact.ID]heldoutRecord, len(reports)+len(unreadable))
 	for recipeID, report := range reports {
-		if environments[report.Environment] {
-			records[recipeID] = heldoutRecord{summary: report}
-		}
+		records[recipeID] = heldoutRecord{summary: report}
 	}
 	for recipeID, reason := range unreadable {
 		records[recipeID] = heldoutRecord{unreadable: "its transcription report cannot be reconstructed: " + reason}

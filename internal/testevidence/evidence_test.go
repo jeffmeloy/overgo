@@ -257,6 +257,26 @@ func TestFailureSummary(t *testing.T) {
 	}
 }
 
+// TestAFailuresAssertionLeadsItsDiagnostic holds a failed test's diagnostic to the start of the check that failed: the
+// file and line go test prints, with the message's head, though the line runs past the bound and more output follows
+// it. On 2026-12-09 linux-truth's web UI refusal kept only a long line's tail, the page's text, and named neither the
+// predicate nor the file that waited for it.
+func TestAFailuresAssertionLeadsItsDiagnostic(t *testing.T) {
+	t.Parallel()
+	event := func(action, output string) string {
+		return string(testcheck.Must(json.Marshal(map[string]string{"Action": action, "Package": "x", "Test": "TestPage", "Output": output}))(t)) + "\n"
+	}
+	const head = "    page_test.go:471: the tab opens: the page is idle and the predicate does not hold"
+	stream := event("run", "") + event("output", "    page_test.go:12: opened the page\n") +
+		event("output", head+", panels "+strings.Repeat("x", 400)+"\n") +
+		event("output", "--- FAIL: TestPage (0.54s)\n") + event("fail", "") +
+		`{"Action":"fail","Package":"x"}` + "\n"
+	report := testcheck.Must(ReadGoTestJSON(strings.NewReader(stream), GoTestOptions{DiagnosticBytes: 128}))(t)
+	if got := Failures(report); !strings.Contains(got, head) || strings.Contains(got, "opened the page") {
+		t.Fatalf("the failure reads %q; want it to carry the failed check's line from its start, not an earlier log", got)
+	}
+}
+
 // TestVerifyGoTestEvidencePairsSelectorsPerInvocation holds a chained
 // verifier to being judged invocation by invocation: the targeted invocation
 // answers for its packages' reports and the broad one for its own, an

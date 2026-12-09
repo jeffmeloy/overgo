@@ -90,7 +90,7 @@ func TestModelJourneyFirstRun(t *testing.T) {
 	// stays the idle shell's, whose refresh is its writer admission.
 	catalog := overgodbtest.OpenReadOnly(t, store)
 	resolver := &modelswap.CatalogResolver{Store: catalog, Limit: 256}
-	// No default: the journey opens on the cold proxy, as overgo_gui.bat
+	// No default: the journey opens on the cold proxy, as overgo_gui.sh
 	// without a model does, and chooses the first model from the picker.
 	proxy := &modelswap.Proxy{
 		Supervisor: supervisor, Resolver: resolver, Keys: resolver,

@@ -1,5 +1,5 @@
 // Generate the CPU CTC fixture with the explicitly selected Python interpreter:
-// go run ./internal/trainingprogram/ctcoracle -python <python.exe>
+// go run ./internal/trainingprogram/ctcoracle -python <python>
 // Output is JSON on stdout; this tool never edits a fixture or loads a GPU.
 package main
 

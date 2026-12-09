@@ -14,10 +14,9 @@ type Process = processcontrol.Process
 // Processes lists every process that runs on this machine.
 var Processes = processcontrol.Processes
 
-// goCommand and testBinary are how a go command and a test binary are named,
-// in lower case and without executableSuffix. A test binary's name ends with
-// testBinary.
-const goCommand, testBinary, executableSuffix = "go", ".test", ".exe"
+// goCommand and testBinary are how a go command and a test binary are named.
+// A test binary's name ends with testBinary.
+const goCommand, testBinary = "go", ".test"
 
 // buildTools are the programs of the go toolchain that a build, a vet or a
 // test run starts, named as goCommand is.
@@ -46,8 +45,7 @@ func competing(listed []Process, self int) []string {
 	own := append(above(self), self)
 	var names []string
 	for _, process := range listed {
-		name := strings.TrimSuffix(strings.ToLower(process.Name), executableSuffix)
-		works := slices.Contains(buildTools, name) || strings.HasSuffix(name, testBinary) || name == goCommand && !waits[process.ID]
+		works := slices.Contains(buildTools, process.Name) || strings.HasSuffix(process.Name, testBinary) || process.Name == goCommand && !waits[process.ID]
 		if works && !slices.Contains(own, process.ID) && !slices.Contains(above(process.ID), self) {
 			names = append(names, process.Name)
 		}

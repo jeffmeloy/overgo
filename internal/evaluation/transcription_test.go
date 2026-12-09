@@ -94,7 +94,7 @@ func TestUnreadableTranscriptionReportIsAGap(t *testing.T) {
 	store := fixture.store.(*overgodb.Store)
 	report := testcheck.Must(EvaluateTranscription(t.Context(), store, fixture.compiled, fixture.plan,
 		[]TranscriptionPrediction{fixture.successfulPrediction(t, "exact", "hello word")}))(t)
-	if read, err := TranscriptionQualities(t.Context(), store, nil); err != nil || read[fixture.recipe].Record != report.ID {
+	if read, err := TranscriptionQualities(t.Context(), store, nil, nil); err != nil || read[fixture.recipe].Record != report.ID {
 		t.Fatalf("a readable report reads as %+v (%v), want its own", read[fixture.recipe], err)
 	}
 	// A newer report whose score is altered cannot be reconstructed from the persisted runs.
@@ -107,12 +107,12 @@ func TestUnreadableTranscriptionReportIsAGap(t *testing.T) {
 	if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: id.String(), Contents: []artifact.Content{content}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := TranscriptionQualities(t.Context(), store, nil); err == nil {
+	if _, err := TranscriptionQualities(t.Context(), store, nil, nil); err == nil {
 		t.Fatal("a strict read accepted an unreadable report")
 	}
 	var recipes []artifact.ID
 	var reasons []string
-	read, err := TranscriptionQualities(t.Context(), store, func(recipe artifact.ID, reason error) {
+	read, err := TranscriptionQualities(t.Context(), store, nil, func(recipe artifact.ID, reason error) {
 		recipes, reasons = append(recipes, recipe), append(reasons, reason.Error())
 	})
 	if err != nil || len(recipes) != 1 || recipes[0] != fixture.recipe || reasons[0] == "" {

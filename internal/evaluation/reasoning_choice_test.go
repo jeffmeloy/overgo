@@ -267,7 +267,7 @@ func TestEvaluationProtocolCapturesAllPolicyInputs(t *testing.T) {
 	if err != nil || !strings.Contains(string(scorer.Data), `"method":"`+reasonedAnswerIs+`"`) {
 		t.Fatalf("the store records scorer %s (%v), want the parser %s as its method", scorer.Data, err, reasonedAnswerIs)
 	}
-	summaries := LatestEvidence(ctx, store, map[artifact.ID]string{evaluated.Descriptor().Dataset: suite.Source}, 0).EvaluationsByRecipe[identity.Recipe]
+	summaries := LatestEvidence(ctx, store, map[artifact.ID]string{evaluated.Descriptor().Dataset: suite.Source}, 0, nil).EvaluationsByRecipe[identity.Recipe]
 	if len(summaries) != 1 || summaries[0].Prompting != PromptingReasoning.Label() || summaries[0].Metrics["accuracy"] != 2.0/3 || summaries[0].Unread != 1 || len(result.Metrics) == 0 {
 		t.Fatalf("the evidence index reads %+v; want one %s reading of two right in three with one answer naming no option", summaries, PromptingReasoning.Label())
 	}

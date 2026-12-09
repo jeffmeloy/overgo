@@ -14,7 +14,7 @@ import (
 )
 
 // Library: dynamically loaded cuBLAS library and the cuBLASLt entry
-// points its FP8 products use (cublas64_12.dll imports cublasLt64_12.dll,
+// points its FP8 products use (libcublas.so imports libcublasLt.so,
 // so both are resident once cuBLAS loads).
 type Library struct {
 	dll   *dynlib.Library

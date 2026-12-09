@@ -32,21 +32,7 @@ func TestBenchmarkProducerFactsFollowEvidence(t *testing.T) {
 			path := filepath.Join(roots.Models, "model.gguf")
 			testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
 			platform := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "windows", Arch: "amd64", Device: "fixture-gpu", Backend: "cuda", Driver: "fixture"}))(t)
-			body := map[string]any{"code_commit": planTestCommit, "environment_id": platform.ID, "environment": platform,
-				"load_ms": 100, "summary": map[string]float64{"decode_tokens_per_second_p50": 12, "prompt_tokens_per_second_p50": 24, "ttft_ms_p50": 5}}
-			configuration := benchmarkrecord.BenchmarkConfiguration{Tokens: 32, Runs: 2, TopK: 40}
-			optionsDigest := testcheck.Must(configuration.Digest())(t)
-			prompts := []string{"benchmark fixture prompt"}
-			workload := testcheck.Must(artifact.JSONID(artifact.KindEvidence, prompts))(t)
-			body["model_id"], body["tokenizer_container"] = model, model
-			body["recipe_id"] = testutil.ArtifactID(t, artifact.KindRecipe, "benchmark-recipe")
-			body["module_digest"], body["options_digest"] = strings.Repeat("b", 64), optionsDigest
-			body["prompt_suite"], body["workload_digest"] = prompts, workload.DigestHex()
-			body["tokens_per_sequence"], body["requested_runs"] = configuration.Tokens, configuration.Runs
-			body["requested_warmup"], body["top_k"] = configuration.Warmup, configuration.TopK
-			body["residency"], body["realized_residency"] = recipe.ResidencyDeviceNative, recipe.RealizedDeviceNative
-			body["sampling_protocol"], body["end_of_sequence_ignored"] = "greedy/continue-after-eog/v1", true
-			body["sampler_order"] = nil
+			body, configuration := benchmarkBody(t, model, platform, 100)
 			switch mode {
 			case "legacy":
 				delete(body, "code_commit")
@@ -78,7 +64,7 @@ func TestBenchmarkProducerFactsFollowEvidence(t *testing.T) {
 			evidence := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, data))(t)
 			record := testcheck.Must(runrecord.NewModelVerification(model, "fixture", []runrecord.CapabilityClaim{{Capability: "benchmark", Tier: runrecord.TierCapabilityMeasured, Commit: planTestCommit, WallNS: 200, PeakDeviceBytes: 300, Evidence: []artifact.ID{evidence}}}))(t)
 			testcheck.NoError(t, runrecord.CommitVerificationClaim(t.Context(), store, record, data, evidence, path))
-			summary := LatestEvidence(t.Context(), store, nil, 0).BenchmarksByLocation[path]
+			summary := LatestEvidence(t.Context(), store, nil, 0, nil).BenchmarksByLocation[path]
 			encoded := testcheck.Must(json.Marshal(summary))(t)
 			var facts struct {
 				CodeCommit  string      `json:"code_commit"`
@@ -201,7 +187,7 @@ func TestEvaluationExecutionDoesNotInventMissingAuthorities(t *testing.T) {
 			if _, err := store.Commit(t.Context(), batch); err != nil {
 				t.Fatal(err)
 			}
-			summaries := LatestEvidence(t.Context(), store, map[artifact.ID]string{recordDataset: "fixture"}, 0).EvaluationsByRecipe[plan.body.RuntimeRecipe]
+			summaries := LatestEvidence(t.Context(), store, map[artifact.ID]string{recordDataset: "fixture"}, 0, nil).EvaluationsByRecipe[plan.body.RuntimeRecipe]
 			if len(summaries) != 1 {
 				t.Fatalf("summaries = %+v, want the recorded measurement", summaries)
 			}
@@ -304,7 +290,7 @@ func TestEvaluationAlternativesKeepFullContract(t *testing.T) {
 		}
 		suites[compiled.dataset] = "same-label"
 	}
-	summaries := LatestEvidence(t.Context(), store, suites, 0).EvaluationsByRecipe[authorities.RuntimeRecipe]
+	summaries := LatestEvidence(t.Context(), store, suites, 0, nil).EvaluationsByRecipe[authorities.RuntimeRecipe]
 	if len(summaries) != len(want) {
 		t.Fatalf("summaries = %+v, want %d distinct contracts", summaries, len(want))
 	}
@@ -380,7 +366,7 @@ func TestASplitModelsBenchmarkIsFoundUnderItsShards(t *testing.T) {
 	}
 	viewed := testcheck.Must(runrecord.NewModelVerification(served.ID, "fixture", []runrecord.CapabilityClaim{{Capability: "benchmark", Tier: runrecord.TierCapabilityMeasured, Commit: planTestCommit, Evidence: []artifact.ID{evidence}}}))(t)
 	testcheck.NoError(t, runrecord.CommitVerificationClaim(t.Context(), store, viewed, data, evidence, directory))
-	index := LatestEvidence(t.Context(), store, nil, 0)
+	index := LatestEvidence(t.Context(), store, nil, 0, nil)
 	for _, shard := range shards {
 		if summary := index.BenchmarksByLocation[shard]; summary.Record != record.ID || summary.DecodeTokensPerSecond != 92 || summary.PromptTokensPerSecond != 117 {
 			t.Errorf("the split model's benchmark under %s = %+v, want record %s with its rates", shard, summary, record.ID)
@@ -417,8 +403,59 @@ func TestLatestEvidenceIndexesManagedLocationsByLocalPath(t *testing.T) {
 	record := testcheck.Must(runrecord.NewModelVerification(manifest.ID, "fixture", []runrecord.CapabilityClaim{{Capability: "benchmark", Tier: runrecord.TierCapabilityMeasured, Commit: planTestCommit, Evidence: []artifact.ID{evidence}}}))(t)
 	testcheck.NoError(t, runrecord.CommitVerificationClaim(t.Context(), store, record, data, evidence, "managed:models/Qwen2.5-0.5B"))
 
-	index := LatestEvidence(t.Context(), store, nil, 0)
+	index := LatestEvidence(t.Context(), store, nil, 0, nil)
 	if summary := index.BenchmarksByLocation[modelDir]; summary.Record != record.ID || summary.DecodeTokensPerSecond != 88 || summary.PromptTokensPerSecond != 144 {
 		t.Fatalf("BenchmarksByLocation[%q] = %+v, want record %s with its rates", modelDir, summary, record.ID)
+	}
+}
+
+// benchmarkBody is the evidence a benchmark claim of model under platform carries, loading in loadMS.
+func benchmarkBody(t *testing.T, model artifact.ID, platform runrecord.Environment, loadMS int) (map[string]any, benchmarkrecord.BenchmarkConfiguration) {
+	t.Helper()
+	body := map[string]any{"code_commit": planTestCommit, "environment_id": platform.ID, "environment": platform,
+		"load_ms": loadMS, "summary": map[string]float64{"decode_tokens_per_second_p50": 12, "prompt_tokens_per_second_p50": 24, "ttft_ms_p50": 5}}
+	configuration := benchmarkrecord.BenchmarkConfiguration{Tokens: 32, Runs: 2, TopK: 40}
+	optionsDigest := testcheck.Must(configuration.Digest())(t)
+	prompts := []string{"benchmark fixture prompt"}
+	workload := testcheck.Must(artifact.JSONID(artifact.KindEvidence, prompts))(t)
+	body["model_id"], body["tokenizer_container"] = model, model
+	body["recipe_id"] = testutil.ArtifactID(t, artifact.KindRecipe, "benchmark-recipe")
+	body["module_digest"], body["options_digest"] = strings.Repeat("b", 64), optionsDigest
+	body["prompt_suite"], body["workload_digest"] = prompts, workload.DigestHex()
+	body["tokens_per_sequence"], body["requested_runs"] = configuration.Tokens, configuration.Runs
+	body["requested_warmup"], body["top_k"] = configuration.Warmup, configuration.TopK
+	body["residency"], body["realized_residency"] = recipe.ResidencyDeviceNative, recipe.RealizedDeviceNative
+	body["sampling_protocol"], body["end_of_sequence_ignored"] = "greedy/continue-after-eog/v1", true
+	body["sampler_order"] = nil
+	return body, configuration
+}
+
+// TestTheNewestRecordIsThisMachines holds the evidence index to the newest reading a machine took, where a newer one
+// another machine took stands beside it: the scorecard had kept each location's newest claim across machines and then
+// dropped it as another machine's, so this machine's reading of the model went missing (SQA-708). Read for every
+// environment, the newest stands.
+func TestTheNewestRecordIsThisMachines(t *testing.T) {
+	t.Parallel()
+	roots, store := overgodbtest.DataRoot(t)
+	weights := []byte("benchmark machines weights")
+	model := testcheck.Must(artifact.IdentifyBytes(artifact.KindModel, weights))(t)
+	path := filepath.Join(roots.Models, "model.gguf")
+	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
+	claim := func(host string, loadMS int) artifact.ID {
+		platform := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: host, OS: "linux", Arch: "amd64", Device: "fixture-gpu", Backend: "cuda", Driver: "fixture"}))(t)
+		body, _ := benchmarkBody(t, model, platform, loadMS)
+		data := testcheck.Must(json.Marshal(body))(t)
+		evidence := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, data))(t)
+		record := testcheck.Must(runrecord.NewModelVerification(model, host, []runrecord.CapabilityClaim{{Capability: "benchmark", Tier: runrecord.TierCapabilityMeasured, Commit: planTestCommit, WallNS: 200, PeakDeviceBytes: 300, Evidence: []artifact.ID{evidence}}}))(t)
+		testcheck.NoError(t, runrecord.CommitVerificationClaim(t.Context(), store, record, data, evidence, path))
+		return platform.ID
+	}
+	here := claim("here", 900)
+	there := claim("there", 300)
+	if read := LatestEvidence(t.Context(), store, nil, 0, func(environment artifact.ID) bool { return environment == here }).BenchmarksByLocation[path]; read.Environment != here || read.LoadMS != 900 {
+		t.Errorf("this machine's reading reads %+v; want its 900 ms load, though another machine's is newer", read)
+	}
+	if read := LatestEvidence(t.Context(), store, nil, 0, nil).BenchmarksByLocation[path]; read.Environment != there || read.LoadMS != 300 {
+		t.Errorf("every machine's newest reading reads %+v; want the other machine's 300 ms", read)
 	}
 }

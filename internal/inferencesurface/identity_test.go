@@ -2,6 +2,7 @@ package inferencesurface
 
 import (
 	"os"
+	"overgo/internal/cuda/dynlib"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -117,21 +118,22 @@ func TestCapabilityIdentityMovesOnlyWithItsOwnSources(t *testing.T) {
 
 	// In a process: the libraries and the settings it computes under.
 	directory := t.TempDir()
-	library := filepath.Join(directory, libraries[0])
+	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, "lib64"), 0o755))
+	library := filepath.Join(directory, "lib64", libraries[0])
 	testcheck.NoError(t, os.WriteFile(library, []byte("driver 1"), 0o644))
-	settings := map[string]string{"PATH": directory, "CUDA_PATH": `C:\toolkit\v1`}
+	settings := map[string]string{"CUDA_PATH": directory}
 	lookup := func(name string) string { return settings[name] }
 	executable, beside := filepath.Join(t.TempDir(), "server.exe"), t.TempDir()
 	first := environment(lookup, settingNames("CUDA_PATH"), executable, beside)
 	if again := environment(lookup, settingNames("CUDA_PATH"), executable, beside); again != first || !strings.Contains(first, library) {
-		t.Fatalf("the environment reads %q then %q: want the same twice, naming the library on the search path", first, again)
+		t.Fatalf("the environment reads %q then %q: want the same twice, naming the library in CUDA_PATH's lib64", first, again)
 	}
 	testcheck.NoError(t, os.WriteFile(library, []byte("driver 2 is longer"), 0o644))
 	updated := environment(lookup, settingNames("CUDA_PATH"), executable, beside)
 	if updated == first {
 		t.Error("a changed library left the environment where it was")
 	}
-	settings["CUDA_PATH"] = `C:\toolkit\v2`
+	settings["CUDA_PATH"] = t.TempDir()
 	if environment(lookup, settingNames("CUDA_PATH"), executable, beside) == updated {
 		t.Error("a changed result setting left the environment where it was")
 	}
@@ -282,4 +284,26 @@ func TestEvaluationIdentityIsItsModelsWithTheSourcesThatAskIt(t *testing.T) {
 // names holds, then each library as a change to it shows, as processEnvironment reads them.
 func environment(lookup func(string) string, names []string, executable, beside string) string {
 	return settingValues(lookup, names) + libraryFacts(lookup, executable, beside)
+}
+
+// TestTheLibraryFactsNameTheLinuxLibraries holds the execution identity's library facts to every NVIDIA library the
+// directories the CUDA libraries load from hold, so a driver, cuBLAS or cuDNN update changes the identity of every
+// reading that used it: the facts searched Windows's system directory and found none of the four on Linux (SQA-706).
+func TestTheLibraryFactsNameTheLinuxLibraries(t *testing.T) {
+	t.Parallel()
+	facts := libraryFacts(os.Getenv, filepath.Join(t.TempDir(), "overgo"), t.TempDir())
+	for _, library := range libraries {
+		held := false
+		for _, directory := range dynlib.ToolkitSearchDirs(os.Getenv("CUDA_PATH"), os.Getenv("CUDA_HOME")) {
+			if info, err := os.Stat(filepath.Join(directory, library)); err == nil && !info.IsDir() {
+				held = true
+			}
+		}
+		if named := strings.Contains(facts, "library "+library+" "); named != held {
+			t.Errorf("the facts name %s %t; the CUDA libraries' directories hold it %t:\n%s", library, named, held, facts)
+		}
+	}
+	if facts == "" {
+		t.Log("no NVIDIA library is installed here")
+	}
 }

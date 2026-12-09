@@ -197,12 +197,21 @@ func settingValues(lookup func(string) string, names []string) string {
 }
 
 // libraryFacts describes each library as a change to it shows, its place, size and time, at every place a loader may
-// take it from: beside the executable, the system directory, the search path, CUDA_PATH's bin, and beside, the
-// directory of libraries beside overgo's data.
+// take it from: beside the executable, the directories the CUDA libraries are loaded from (dynlib.ToolkitSearchDirs,
+// as internal/cuda/cublas and internal/cuda/cudnn search them), and beside, the directory of libraries beside overgo's
+// data. It had searched Windows's system directory and CUDA_PATH's bin, and found none of the four on Linux (SQA-706).
 func libraryFacts(lookup func(string) string, executable, beside string) string {
 	var facts strings.Builder
-	directories := append([]string{filepath.Dir(executable), filepath.Join(lookup("SystemRoot"), "System32")}, filepath.SplitList(lookup("PATH"))...)
-	directories = append(directories, filepath.Join(lookup("CUDA_PATH"), "bin"), beside)
+	var directories []string
+	// A directory is searched once, by the directory it is: on Arch /usr/lib64 is /usr/lib.
+	for _, directory := range append(append([]string{filepath.Dir(executable)}, dynlib.ToolkitSearchDirs(lookup("CUDA_PATH"), lookup("CUDA_HOME"))...), beside) {
+		if real, err := filepath.EvalSymlinks(directory); err == nil {
+			directory = real
+		}
+		if !slices.Contains(directories, directory) {
+			directories = append(directories, directory)
+		}
+	}
 	for _, library := range libraries {
 		for _, directory := range directories {
 			path := filepath.Join(directory, library)

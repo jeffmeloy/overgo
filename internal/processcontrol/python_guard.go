@@ -107,7 +107,7 @@ func normalizedBase(value string) string {
 	if base == "" || base == "." || base == "/" {
 		return ""
 	}
-	return strings.TrimSuffix(base, ".exe")
+	return base
 }
 
 func isPythonExecutable(value string) bool {

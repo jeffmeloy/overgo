@@ -97,18 +97,7 @@ func ffmpegCandidates(recorded ClipRuntimes, record string) ([]string, error) {
 	if path, err := processcontrol.LookPath("ffmpeg"); err == nil {
 		found = append(found, path)
 	}
-	if programFiles := envsetting.Result("ProgramFiles"); programFiles != "" {
-		if helper := filepath.Join(programFiles, "DownloadHelper CoApp", "ffmpeg.exe"); fileExists(helper) {
-			found = append(found, helper)
-		}
-	}
 	return found, nil
-}
-
-// fileExists says a file is at path.
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // chooseFFmpeg is the first of the candidates whose build lists every encoder asked for, else the first of them, whose

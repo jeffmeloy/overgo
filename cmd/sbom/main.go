@@ -11,6 +11,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"overgo/internal/cuda/dynlib"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -53,11 +55,29 @@ type requirement struct {
 }
 
 // requirements are what the binaries load from NVIDIA: the driver and its management library always, cuBLAS for the
-// device's matrix products, and cuDNN where it is installed, for the convolutions that repay it.
-var requirements = []requirement{
-	{name: "NVIDIA CUDA driver", version: "13.2-compatible", license: "NVIDIA Software License Agreement", scope: "required", files: []string{"nvcuda.dll", "nvml.dll"}},
-	{name: "NVIDIA cuBLAS", version: "12", license: "NVIDIA Software License Agreement", scope: "required", files: []string{"cublas64_12.dll", "cublasLt64_12.dll"}},
-	{name: "NVIDIA cuDNN", version: "9", license: "NVIDIA Software License Agreement", scope: "optional", files: []string{"cudnn64_9.dll"}},
+// device's matrix products, and cuDNN where it is installed, for the convolutions that repay it. Their files are the
+// names the binaries open them by (internal/cuda/dynlib), where they had named Windows's DLLs (SQA-706).
+var requirements = func() []requirement {
+	blas, blasLt := dynlib.CuBLASNames()
+	return []requirement{
+		{name: "NVIDIA CUDA driver", version: "13.2-compatible", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(dynlib.DriverCandidates(), dynlib.NVMLCandidates())},
+		{name: "NVIDIA cuBLAS", version: "12", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(blas, blasLt)},
+		{name: "NVIDIA cuDNN", version: "9", license: "NVIDIA Software License Agreement", scope: "optional", files: libraryNames(dynlib.CuDNNNames())},
+	}
+}()
+
+// libraryNames are the names among candidate lists a library is opened by, each list's names without the paths some
+// add for the loader.
+func libraryNames(candidates ...[]string) []string {
+	var names []string
+	for _, list := range candidates {
+		for _, name := range list {
+			if !filepath.IsAbs(name) && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }
 
 func main() {

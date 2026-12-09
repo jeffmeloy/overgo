@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# overgo_gui.sh: Linux/macOS launcher for Overgo's browser workbench and
-# model-swap proxy (counterpart to overgo_gui.bat).
+# overgo_gui.sh: launcher for Overgo's browser workbench and model-swap proxy.
 #
 # Usage:
 #   ./overgo_gui.sh                              # start with no default model

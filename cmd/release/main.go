@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -166,7 +167,7 @@ func buildArchive(root string) ([]byte, error) {
 	}
 	entries := make([]archiveEntry, 0, len(releaseCommands)+len(releaseDocuments)+1)
 	for _, name := range releaseCommands {
-		output := filepath.Join(binaryDirectory, name+".exe")
+		output := filepath.Join(binaryDirectory, name)
 		if built, buildErr := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
 			Path: "go",
 			Args: []string{
@@ -186,7 +187,7 @@ func buildArchive(root string) ([]byte, error) {
 		if readErr != nil {
 			return nil, readErr
 		}
-		entries = append(entries, archiveEntry{Name: path.Join("bin", name+".exe"), Data: data, Mode: 0o755})
+		entries = append(entries, archiveEntry{Name: path.Join("bin", name), Data: data, Mode: 0o755})
 	}
 	documents, err := releaseFiles(root)
 	if err != nil {
@@ -246,7 +247,7 @@ func readReleaseVersion(root string) (string, error) {
 }
 
 func releaseArchiveName(version string) string {
-	return "overgo-v" + version + "-windows-amd64.zip"
+	return "overgo-v" + version + "-linux-amd64.zip"
 }
 
 func executableOutsideBin(root string) (string, error) {
@@ -259,7 +260,18 @@ func executableOutsideBin(root string) (string, error) {
 	var candidates []string
 	for name := range strings.SplitSeq(raw, "\x00") {
 		name = filepath.ToSlash(name)
-		if name == "" || strings.HasPrefix(name, "bin/") || !strings.EqualFold(path.Ext(name), ".exe") {
+		if name == "" || strings.HasPrefix(name, "bin/") {
+			continue
+		}
+		executable, err := isExecutable(filepath.Join(root, filepath.FromSlash(name)))
+		if errors.Is(err, fs.ErrNotExist) {
+			// git lists a deleted tracked file, which holds nothing to release.
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !executable {
 			continue
 		}
 		candidates = append(candidates, name)
@@ -284,7 +296,14 @@ func foreignFileInBin(root string) (string, error) {
 		return "", err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".exe") {
+		if entry.IsDir() {
+			return path.Join("bin", entry.Name()), nil
+		}
+		executable, err := isExecutable(filepath.Join(binRoot, entry.Name()))
+		if err != nil {
+			return "", err
+		}
+		if !executable {
 			return path.Join("bin", entry.Name()), nil
 		}
 	}
@@ -330,5 +349,28 @@ func releaseEnvironment() []string {
 		}
 		result = append(result, value)
 	}
-	return append(result, "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64")
+	// The CUDA libraries are opened through cgo (internal/cuda/dynlib), so the release builds with it, for Linux, which
+	// overgo runs on (linux-only/windows-code-goes; SQA-706: it built for Windows without cgo, and could not build).
+	return append(result, "CGO_ENABLED=1", "GOOS=linux", "GOARCH=amd64")
+}
+
+// elfMagic opens every Linux executable.
+var elfMagic = []byte{0x7f, 'E', 'L', 'F'}
+
+// isExecutable says the file at path is a Linux executable: an ELF image, which a build writes and no source is. A
+// file shorter than the magic is none.
+func isExecutable(path string) (executable bool, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	head := make([]byte, len(elfMagic))
+	switch _, err = io.ReadFull(file, head); {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return bytes.Equal(head, elfMagic), nil
 }

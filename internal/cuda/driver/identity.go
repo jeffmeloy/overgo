@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"overgo/internal/cuda/dynlib"
 	"overgo/internal/envsetting"
 )
 
@@ -13,14 +14,8 @@ import (
 // outside the module, and the driver library lies in the system directory.
 const IdentityEnvironment = "OVERGO_CUDA_DRIVER"
 
-// libraryName is the CUDA driver library Open loads, which Windows finds in the systemDirectory of the root
-// systemRootEnvironment names; absentLibrary is the identity of a system that holds none.
-const (
-	libraryName           = "nvcuda.dll"
-	systemDirectory       = "System32"
-	systemRootEnvironment = "SystemRoot"
-	absentLibrary         = "absent"
-)
+// absentLibrary is the identity of a system that holds no CUDA driver library.
+const absentLibrary = "absent"
 
 // identityBase is the base LibraryIdentity writes its numbers in.
 const identityBase = 10
@@ -30,12 +25,20 @@ const identityBase = 10
 // that reaches the driver (internal/inferencesurface).
 var _ = envsetting.Result("CUDA_VISIBLE_DEVICES")
 
-// LibraryIdentity is the identity of the CUDA driver library Open loads, its size and modification time where the
-// system directory holds it, which a driver update changes; absentLibrary when it holds none.
+// LibraryIdentity is the identity of the CUDA driver library, its size and modification time where the directories the
+// CUDA libraries are loaded from (dynlib.ToolkitSearchDirs) hold it, the first by the names the driver is opened by: a
+// driver update changes it. absentLibrary where none holds it. It had looked for Windows's nvcuda.dll alone, so on
+// Linux it was always absent and a driver update kept every cached CUDA pass (SQA-706).
 func LibraryIdentity() string {
-	info, err := os.Stat(filepath.Join(envsetting.Neutral(systemRootEnvironment, "places the CUDA driver library whose identity a lane hands its tests; the library is counted with the others"), systemDirectory, libraryName))
-	if err != nil {
-		return absentLibrary
+	for _, directory := range dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")) {
+		for _, name := range dynlib.DriverCandidates() {
+			if filepath.IsAbs(name) {
+				continue
+			}
+			if info, err := os.Stat(filepath.Join(directory, name)); err == nil && !info.IsDir() {
+				return strconv.FormatInt(info.Size(), identityBase) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), identityBase)
+			}
+		}
 	}
-	return strconv.FormatInt(info.Size(), identityBase) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), identityBase)
+	return absentLibrary
 }

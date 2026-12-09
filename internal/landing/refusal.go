@@ -68,7 +68,7 @@ const (
 // Classify classes a refusal from the text the gate, or its build, reported.
 func Classify(reference, refusal string) Refusal {
 	if strings.Contains(refusal, quarantined.Error()) {
-		return Refusal{Reference: reference, Class: quarantineClass, Probe: "go build -o <scratch>/gate.exe ./cmd/gate",
+		return Refusal{Reference: reference, Class: quarantineClass, Probe: "go build -o <scratch>/gate ./cmd/gate",
 			External: "Windows Defender quarantined a binary the landing built; an exclusion or a false-positive submission is the owner's action"}
 	}
 	classified := Refusal{Reference: reference, Class: gateClass}

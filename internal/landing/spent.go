@@ -119,3 +119,13 @@ func settled(runs []spent) []spent {
 	}
 	return kept
 }
+
+// GateRunning says a gate runs now in the checkout at root: a run of its record that has not ended, whose process
+// runs. The Stop hook had asked tasklist, and pgrep -f, for a process named gate.exe, which on Linux never matched a
+// gate (SQA-706).
+func GateRunning(root string) bool {
+	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+	return err == nil && slices.ContainsFunc(runs, func(run spent) bool {
+		return run.Ended.IsZero() && processcontrol.Running(run.Process, run.Began)
+	})
+}

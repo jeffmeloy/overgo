@@ -300,9 +300,9 @@ func skipFlags(words []word) []word {
 	return words
 }
 
-// programName is a program's name in lower case, without its directory or .exe.
+// programName is a program's name in lower case, without its directory.
 func programName(text string) string {
-	return strings.TrimSuffix(strings.ToLower(path.Base(strings.ReplaceAll(text, `\`, "/"))), ".exe")
+	return strings.ToLower(path.Base(text))
 }
 
 // run is what a command runs on behalf of another: the words after xargs, or those after find's -exec up to their end.

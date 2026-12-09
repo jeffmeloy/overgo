@@ -28,7 +28,7 @@ func TestEveryLauncherBuildsWithTheModulesToolchain(t *testing.T) {
 		t.Fatalf("go.mod declares toolchain %q, want an explicit pinned go1.X.Y toolchain", toolchain)
 	}
 
-	for _, rel := range []string{"colab/bootstrap.sh", "overgo_gui.sh", "overgo_gui.bat"} {
+	for _, rel := range []string{"colab/bootstrap.sh", "overgo_gui.sh"} {
 		body := string(testcheck.Must(os.ReadFile(filepath.Join(checkoutRoot, filepath.FromSlash(rel))))(t))
 		if !strings.Contains(body, "go.mod") || !strings.Contains(body, "toolchain") || !strings.Contains(body, "GOTOOLCHAIN") {
 			t.Errorf("%s must read toolchain from go.mod and set GOTOOLCHAIN", rel)

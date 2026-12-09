@@ -96,31 +96,12 @@ func FindBrowser(explicit string) (string, error) {
 		}
 		return "", errors.New("webui lane: explicit browser executable is unavailable")
 	}
-	for _, name := range []string{"chrome", "chrome.exe", "chromium", "chromium.exe", "msedge", "msedge.exe"} {
+	for _, name := range []string{"chrome", "chromium", "msedge"} {
 		if path, err := processcontrol.LookPath(name); err == nil {
 			return path, nil
 		}
 	}
-	for _, candidate := range windowsBrowserCandidates() {
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, nil
-		}
-	}
 	return "", errors.New("webui lane: Chrome, Chromium, or Edge is required")
-}
-
-func windowsBrowserCandidates() []string {
-	var result []string
-	for _, root := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("LocalAppData")} {
-		if root == "" {
-			continue
-		}
-		result = append(result,
-			filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe"),
-			filepath.Join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
-		)
-	}
-	return result
 }
 
 // Open launches an isolated headless browser and opens one real page target.

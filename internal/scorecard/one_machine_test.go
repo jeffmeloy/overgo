@@ -2,7 +2,6 @@ package scorecard
 
 import (
 	"maps"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,19 +67,10 @@ func TestAScorecardReadsOneMachinesReadings(t *testing.T) {
 		t.Errorf("a load of 900 ms here, then 300 ms on another machine, reads %v from %s under %s; want the 900 ms from %s under %s", load.Value, load.Source, load.Environment, here, host.ID)
 	}
 
-	index := environments.evidence(evaluation.EvidenceIndex{
-		BenchmarksByLocation: map[string]evaluation.BenchmarkSummary{
-			"here.gguf": {Environment: device.ID}, "there.gguf": {Environment: other.ID}, "unnamed.gguf": {},
-		},
-		EvaluationsByRecipe: map[artifact.ID][]evaluation.EvalSummary{
-			served: {{Suite: "there", Environment: other.ID}, {Suite: "here", Environment: host.ID}, {Suite: "unnamed"}},
-		},
-	})
-	if locations := slices.Sorted(maps.Keys(index.BenchmarksByLocation)); !slices.Equal(locations, []string{"here.gguf"}) {
-		t.Errorf("benchmarks kept at %v, want here.gguf's alone", locations)
-	}
-	if evaluations := index.EvaluationsByRecipe[served]; len(evaluations) != 1 || evaluations[0].Suite != "here" {
-		t.Errorf("evaluations kept %+v, want the one taken here", evaluations)
+	// The readers keep only what this machine's environments hold, before each keeps its newest
+	// (evaluation.TestTheNewestRecordIsThisMachines).
+	if !environments.holds(host.ID) || !environments.holds(device.ID) || environments.holds(other.ID) || environments.holds(artifact.ID{}) {
+		t.Error("the environments the readers keep are not this machine's alone")
 	}
 
 	directory := t.TempDir()

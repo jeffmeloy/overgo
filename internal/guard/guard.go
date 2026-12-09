@@ -400,7 +400,7 @@ func ruleVerdict(command string) string {
 	}
 	if any(buildsCommandHere) {
 		return "go build of one command without -o writes its binary into the working directory; at the repository " +
-			"root that moves the root folder's time, and go test reruns every suite that stats it; build with -o bin/<name>.exe"
+			"root that moves the root folder's time, and go test reruns every suite that stats it; build with -o bin/<name>"
 	}
 	return ""
 }
@@ -457,37 +457,37 @@ func wordsOf(text string) []string {
 	})
 }
 
-// securityWords name what a command changing the machine's security settings touches: Defender and its services,
-// the firewall, and UAC's policy key. securityPrograms change those settings, with the verbs that write them.
+// securityServices are the services that hold the machine's security settings on Linux: its firewalls and its
+// mandatory access control. securityPrograms change those settings, by the verbs that weaken them: a firewall
+// disabled, reset or flushed, SELinux left permissive, and systemctl stopping, disabling or masking a security service
+// (the rule had named Windows's Defender, reg, netsh and sc alone, which Linux does not have: linux-truth/windows-remnants).
 var (
-	securityWords    = []string{"windefend", "wdnissvc", "securityhealthservice", "windowsdefender", "firewall", "policiessystem", "enablelua"}
-	securityPrograms = map[string][]string{"reg": {"add", "delete", "import"}, "netsh": nil, "sc": {"config", "stop", "delete"}, "mpcmdrun": nil}
-	// pathJoints are dropped before matching, so a key reads the same however the shell kept its separators.
-	pathJoints = strings.NewReplacer(`\`, "", "/", "", " ", "")
+	securityServices = []string{"firewalld", "ufw", "nftables", "iptables", "apparmor"}
+	securityPrograms = map[string][]string{
+		"ufw": {"disable", "reset", "default", "delete"}, "nft": {"flush", "delete"}, "iptables": {"-f", "--flush", "-p", "--policy", "-x"},
+		"setenforce": {"0", "permissive"}, "systemctl": {"stop", "disable", "mask"},
+	}
 )
 
-// changesSecurity says a command changes the machine's security settings: Defender's own command, or reg, netsh or sc
-// writing a key, rule or service that securityWords names.
+// changesSecurity says a command changes the machine's security settings: a security program run with a verb that
+// weakens them, systemctl's naming one of securityServices.
 func changesSecurity(run shellCommand) bool {
 	words := run.invocation()
-	if len(words) == 0 {
+	if len(words) < 2 {
 		return false
 	}
 	program := programName(words[0].text)
 	verbs, known := securityPrograms[program]
-	switch {
-	case !known:
-		return false
-	case program == "mpcmdrun":
-		return true
-	}
 	var text []string
 	for _, current := range words[1:] {
 		text = append(text, strings.ToLower(current.text))
 	}
-	joined := pathJoints.Replace(strings.Join(text, " "))
-	writes := verbs == nil || len(text) != 0 && slices.Contains(verbs, text[0])
-	return writes && slices.ContainsFunc(securityWords, func(word string) bool { return strings.Contains(joined, word) })
+	if !known || !slices.Contains(verbs, text[0]) {
+		return false
+	}
+	return program != "systemctl" || slices.ContainsFunc(text[1:], func(unit string) bool {
+		return slices.Contains(securityServices, strings.TrimSuffix(unit, ".service"))
+	})
 }
 
 // gitVerb says a command is git running the given subcommand, past git's own options.

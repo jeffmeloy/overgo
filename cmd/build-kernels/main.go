@@ -192,7 +192,6 @@ func toolchain() (nvcc, compiler string, err error) {
 	candidates = append(candidates,
 		filepath.Join("/opt/cuda/bin", nvccName),
 		filepath.Join("/usr/local/cuda/bin", nvccName),
-		filepath.Join(`C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9`, "bin", nvccName),
 	)
 	if found, lookErr := processcontrol.LookPath(nvccName); lookErr == nil {
 		candidates = append(candidates, found)
@@ -208,18 +207,6 @@ func toolchain() (nvcc, compiler string, err error) {
 	}
 	if cxx := strings.TrimSpace(os.Getenv("CXX")); cxx != "" {
 		return nvcc, cxx, nil
-	}
-	for _, candidate := range []string{
-		`C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Tools\MSVC`,
-		`C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC`,
-	} {
-		versions, globErr := filepath.Glob(filepath.Join(candidate, "*", "bin", "Hostx64", "x64", "cl.exe"))
-		if globErr == nil && len(versions) > 0 {
-			return nvcc, filepath.Dir(versions[len(versions)-1]), nil
-		}
-		if _, statErr := os.Stat(filepath.Join(candidate, "cl.exe")); statErr == nil {
-			return nvcc, candidate, nil
-		}
 	}
 	for _, hostCompiler := range []string{"g++", "c++", "clang++"} {
 		if _, lookErr := processcontrol.LookPath(hostCompiler); lookErr == nil {

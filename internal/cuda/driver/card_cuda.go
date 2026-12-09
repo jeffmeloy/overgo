@@ -39,7 +39,7 @@ var cardQueries = []cardQuery{
 }
 
 // nvml is the NVIDIA Management Library the display driver installs beside
-// nvcuda.dll, started once for the process's life; nil when it is absent or
+// libcuda.so.1, started once for the process's life; nil when it is absent or
 // does not start.
 var nvml = sync.OnceValue(func() *dynlib.Library {
 	var dll *dynlib.Library

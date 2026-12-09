@@ -45,51 +45,28 @@ func TestReleaseVersionAndArchiveLayout(t *testing.T) {
 	if output, err := git.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, output)
 	}
-	if err := os.Mkdir(filepath.Join(root, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, versionFile), []byte("0.1.1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(filepath.Join(root, "bin"), 0o755))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, versionFile), []byte("0.1.1\n"), 0o600))
 	version, err := readReleaseVersion(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if version != "0.1.1" || releaseArchiveName(version) != "overgo-v0.1.1-windows-amd64.zip" {
+	testcheck.NoError(t, err)
+	if version != "0.1.1" || releaseArchiveName(version) != "overgo-v0.1.1-linux-amd64.zip" {
 		t.Fatalf("version=%q archive=%q", version, releaseArchiveName(version))
 	}
-	if err := os.WriteFile(filepath.Join(root, "bin", "server.exe"), []byte("binary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "bin", "server"), elfImage, 0o600))
 	outside, err := executableOutsideBin(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if outside != "" {
 		t.Fatalf("bin executable reported outside bin: %s", outside)
 	}
-	if err := os.WriteFile(filepath.Join(root, "stray.exe"), []byte("stray"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	outside, err = executableOutsideBin(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if outside != "stray.exe" {
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "stray"), elfImage, 0o600))
+	outside = testcheck.Must(executableOutsideBin(root))(t)
+	if outside != "stray" {
 		t.Fatalf("outside executable = %q", outside)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".tools/\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, ".tools"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, ".tools", "compiler.exe"), []byte("toolchain"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(root, "stray.exe")); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".tools/\n"), 0o600))
+	testcheck.NoError(t, os.Mkdir(filepath.Join(root, ".tools"), 0o755))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, ".tools", "compiler"), elfImage, 0o600))
+	testcheck.NoError(t, os.Remove(filepath.Join(root, "stray")))
 	outside, err = executableOutsideBin(root)
 	if err != nil || outside != "" {
 		t.Fatalf("ignored toolchain executable = (%q, %v)", outside, err)
@@ -105,19 +82,13 @@ func TestBinHygiene(t *testing.T) {
 	if err != nil || foreign != "" {
 		t.Fatalf("absent bin = (%q, %v)", foreign, err)
 	}
-	if err := os.Mkdir(filepath.Join(root, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "bin", "server.exe"), []byte("binary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(filepath.Join(root, "bin"), 0o755))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "bin", "server"), elfImage, 0o600))
 	foreign, err = foreignFileInBin(root)
 	if err != nil || foreign != "" {
 		t.Fatalf("executable-only bin = (%q, %v)", foreign, err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "bin", "triage.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "bin", "triage.json"), []byte("{}"), 0o600))
 	foreign, err = foreignFileInBin(root)
 	if err != nil || foreign != "bin/triage.json" {
 		t.Fatalf("foreign file = (%q, %v)", foreign, err)
@@ -141,24 +112,15 @@ func TestReleaseIntegrityContract(t *testing.T) {
 
 func TestCreateArchiveIsDeterministic(t *testing.T) {
 	entries := []archiveEntry{
-		{Name: "bin/tool.exe", Data: []byte("binary"), Mode: 0o755},
+		{Name: "bin/tool", Data: []byte("binary"), Mode: 0o755},
 		{Name: "README.md", Data: []byte("readme"), Mode: 0o644},
 	}
-	first, err := createArchive(entries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := createArchive(entries)
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := testcheck.Must(createArchive(entries))(t)
+	second := testcheck.Must(createArchive(entries))(t)
 	if !bytes.Equal(first, second) {
 		t.Fatal("archives differ")
 	}
-	reader, err := zip.NewReader(bytes.NewReader(first), int64(len(first)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	reader := testcheck.Must(zip.NewReader(bytes.NewReader(first), int64(len(first))))(t)
 	if len(reader.File) != 2 || reader.File[0].Modified.Year() != 1980 {
 		t.Fatalf("archive files = %+v", reader.File)
 	}
@@ -189,3 +151,6 @@ func TestAReleaseCarriesItsNotices(t *testing.T) {
 		}
 	}
 }
+
+// elfImage is what a Linux build writes first, which marks an executable for the release's hygiene.
+var elfImage = append(slices.Clone(elfMagic), "built"...)

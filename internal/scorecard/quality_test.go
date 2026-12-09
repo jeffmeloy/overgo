@@ -149,7 +149,7 @@ func TestQualityReadsEachTasksHeldoutEvidence(t *testing.T) {
 
 	suites := map[artifact.ID]string{}
 	testcheck.NoError(t, nameEvaluatedSets(ctx, store, suites, nil))
-	index := evaluation.LatestEvidence(ctx, store, suites, 0)
+	index := evaluation.LatestEvidence(ctx, store, suites, 0, nil)
 	cell, others := qualityCell(recipe.TaskProjection, index.EvaluationsByRecipe[projection], nil)
 	want := Contract{Metric: "accuracy", Origin: originEvaluation, Suite: first.String(), Protocol: "unknown"}
 	if !cell.Measured() || cell.Value != 0.5 || cell.Source != read.ID || cell.Direction != runrecord.DirectionMaximize || cell.Contract != want {

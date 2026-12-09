@@ -121,7 +121,7 @@ const rewardNote = "Trains on the device, in the training command's own process 
 // rewardTrainerAbsent is why a server started without the training command
 // lists the reward capability and runs none, in words that fit a server the
 // launcher started and one started by hand.
-const rewardTrainerAbsent = `reward training runs on the device in the training command, which this server was started without: overgo_gui.bat builds it as bin\overgo-train.exe, and a server started by hand names it with -trainer`
+const rewardTrainerAbsent = `reward training runs on the device in the training command, which this server was started without: overgo_gui.sh builds it as bin/overgo-train, and a server started by hand names it with -trainer`
 
 // workspacePreferenceModes are the DPO loss modes the workspace trains
 // besides DPO's own. KTO trains through cmd/train: its unpaired steps have

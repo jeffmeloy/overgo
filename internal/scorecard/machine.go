@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"overgo/internal/artifact"
-	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 )
@@ -31,22 +30,6 @@ func environmentsOf(ctx context.Context, store *overgodb.Store, machine runrecor
 	return environments, err
 }
 
-// evidence is the index with only the readings taken here: each location's benchmark and each recipe's evaluations.
-func (environments onMachine) evidence(index evaluation.EvidenceIndex) evaluation.EvidenceIndex {
-	benchmarks := make(map[string]evaluation.BenchmarkSummary, len(index.BenchmarksByLocation))
-	for location, summary := range index.BenchmarksByLocation {
-		if environments[summary.Environment] {
-			benchmarks[location] = summary
-		}
-	}
-	evaluations := make(map[artifact.ID][]evaluation.EvalSummary, len(index.EvaluationsByRecipe))
-	for recipeID, summaries := range index.EvaluationsByRecipe {
-		for _, summary := range summaries {
-			if environments[summary.Environment] {
-				evaluations[recipeID] = append(evaluations[recipeID], summary)
-			}
-		}
-	}
-	index.BenchmarksByLocation, index.EvaluationsByRecipe = benchmarks, evaluations
-	return index
-}
+// holds says an environment is one of the machine's: the readers keep only the readings it holds, before each keeps
+// the newest (evaluation.LatestEvidence, evaluation.TranscriptionQualities).
+func (environments onMachine) holds(environment artifact.ID) bool { return environments[environment] }

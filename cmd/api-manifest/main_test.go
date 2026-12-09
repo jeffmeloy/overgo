@@ -62,7 +62,7 @@ func TestManifestIsInvariantToHostGOOS(t *testing.T) {
 	if linuxManifest.ID != windowsManifest.ID {
 		t.Fatalf("manifest differs by GOOS: linux=%s windows=%s", linuxManifest.ID, windowsManifest.ID)
 	}
-	if len(linuxManifest.BuildContexts) != 2 || linuxManifest.BuildContexts[0].ID != "linux/amd64" || linuxManifest.BuildContexts[1].ID != "windows/amd64" {
-		t.Fatalf("build contexts = %+v, want linux/amd64 and windows/amd64", linuxManifest.BuildContexts)
+	if len(linuxManifest.BuildContexts) != 1 || linuxManifest.BuildContexts[0].ID != "linux/amd64" {
+		t.Fatalf("build contexts = %+v, want linux/amd64 alone, the platform overgo runs on", linuxManifest.BuildContexts)
 	}
 }

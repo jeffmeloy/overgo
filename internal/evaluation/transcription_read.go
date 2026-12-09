@@ -103,7 +103,7 @@ func pooledRateError(observations []transcriptionObservation, group string) floa
 // goes on: it claims its recipe like a readable one, newest first, so an older
 // report of that recipe does not stand in for it, and costs the recipe its quality
 // and no other.
-func TranscriptionQualities(ctx context.Context, store *overgodb.Store, unreadable func(recipe artifact.ID, reason error)) (map[artifact.ID]EvalSummary, error) {
+func TranscriptionQualities(ctx context.Context, store *overgodb.Store, here func(environment artifact.ID) bool, unreadable func(recipe artifact.ID, reason error)) (map[artifact.ID]EvalSummary, error) {
 	qualities := map[artifact.ID]EvalSummary{}
 	claimed := map[artifact.ID]bool{}
 	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
@@ -116,6 +116,10 @@ func TranscriptionQualities(ctx context.Context, store *overgodb.Store, unreadab
 		plan, err := loadEvidencePlan(ctx, store, stored.Plan)
 		if err != nil {
 			return err
+		}
+		// A report whose environment here leaves out, readable or not, is passed before the newest is claimed (SQA-708).
+		if here != nil && !here(plan.body.Environment) {
+			return nil
 		}
 		if _, read := qualities[plan.body.RuntimeRecipe]; read || claimed[plan.body.RuntimeRecipe] {
 			return nil

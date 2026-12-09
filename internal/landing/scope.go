@@ -69,10 +69,7 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 // (derive-always/do).
 func (l *landing) held(changed []repoanalysis.DirtyPath) (held []repoanalysis.DirtyPath, left []string) {
 	within, left := inside(l.scope, changed)
-	var generated []string
-	for _, generator := range l.generators() {
-		generated = append(generated, generator.writes...)
-	}
+	generated := l.generated()
 	for _, entry := range within {
 		if slices.Contains(generated, entry.Path) {
 			left = append(left, entry.Path)
@@ -96,12 +93,23 @@ func inside(scope []string, entries []repoanalysis.DirtyPath) (held []repoanalys
 	return held, left
 }
 
+// generated are the files the repository's generators write, which a landing takes only as derive wrote them.
+func (l *landing) generated() (written []string) {
+	for _, generator := range l.generators() {
+		written = append(written, generator.writes...)
+	}
+	return written
+}
+
 // nameLeft says, once, which changed paths a landing leaves as they stand outside its commit, and keeps the latest for
-// a refusal to name (leftOut).
+// a refusal to name (leftOut) and the commit to file (fileLeftOut). A generator's file is none of them: derive writes it
+// from the candidate, and it had been named left out, with a plan -setfiles hint for a file the step already listed
+// (linux-truth, 2026-12-09).
 func (l *landing) nameLeft(left []string) {
-	l.left = left
-	if len(left) > 0 && !l.leftNamed {
-		fmt.Fprintf(l.Log, "land: left as it stands, outside the commit, since %s lists none of it: %s\n", l.Ref, strings.Join(left, ", "))
+	generated := l.generated()
+	l.left = slices.DeleteFunc(slices.Clone(left), func(path string) bool { return slices.Contains(generated, path) })
+	if len(l.left) > 0 && !l.leftNamed {
+		fmt.Fprintf(l.Log, "land: left as it stands, outside the commit, since %s lists none of it: %s\n", l.Ref, strings.Join(l.left, ", "))
 		l.leftNamed = true
 	}
 }
@@ -155,20 +163,7 @@ func (l *landing) fileLeftOut(ctx context.Context, landed string) {
 	if l.scope == nil || len(l.left) == 0 {
 		return
 	}
-	var generated []string
-	for _, generator := range l.generators() {
-		generated = append(generated, generator.writes...)
-	}
-	var paths []string
-	for _, left := range l.left {
-		if !slices.Contains(generated, left) {
-			paths = append(paths, left)
-		}
-	}
-	if len(paths) == 0 {
-		return
-	}
-	slices.Sort(paths)
+	paths := slices.Sorted(slices.Values(l.left))
 	store, err := l.openFindingStore()
 	if err != nil {
 		fmt.Fprintf(l.Log, "land: no OvergoDB store found for %s; could not file left-out paths: %s (%v)\n", l.Repo, strings.Join(paths, ", "), err)

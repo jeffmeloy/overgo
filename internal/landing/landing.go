@@ -1277,18 +1277,9 @@ func stableGatePath(base []string) string {
 	systemDirs := []string{
 		"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/opt/cuda/bin",
 	}
-	if systemRoot := envLookup(base, "SystemRoot"); systemRoot != "" {
-		systemDirs = append(systemDirs,
-			filepath.Join(systemRoot, "System32"),
-			systemRoot,
-			filepath.Join(systemRoot, "System32", "Wbem"),
-			filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0"),
-		)
-	}
-	gitPreferred := append([]string{`C:\Program Files\Git\cmd`, `C:\Program Files\Git\bin`}, systemDirs...)
 	candidates := append([]string{
-		findToolDir(goCandidates, "go", "go.exe"),
-		findToolDir(gitPreferred, "git", "git.exe"),
+		findToolDir(goCandidates, "go"),
+		findToolDir(systemDirs, "git"),
 	}, systemDirs...)
 	seen := make(map[string]bool, len(candidates))
 	kept := make([]string, 0, len(candidates))

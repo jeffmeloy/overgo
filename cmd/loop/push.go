@@ -54,7 +54,7 @@ func hasGitCredentialManager(ctx context.Context, root string) bool {
 		return false
 	}
 	dir := strings.TrimSpace(string(execPath))
-	for _, name := range []string{"git-credential-manager", "git-credential-manager.exe"} {
+	for _, name := range []string{"git-credential-manager"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			return true
 		}

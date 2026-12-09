@@ -41,7 +41,7 @@ func GoVerbRunsCode(verb string) bool { return slices.Contains(goVerbsRunningCod
 // module. git, ffmpeg, a browser and go's other verbs run none of it, and a test that starts only those keeps its
 // executed reach (SQA-691: each had been read as spawning, its reach discarded and the test rerun at every commit).
 func runsModuleCode(path, directory string, args []string) bool {
-	if strings.TrimSuffix(filepath.Base(path), ".exe") == "go" {
+	if filepath.Base(path) == "go" {
 		verb, named := GoVerb(args)
 		return named && GoVerbRunsCode(verb)
 	}
@@ -73,7 +73,7 @@ func moduleChild(path string, args ...string) *exec.Cmd { return exec.Command(pa
 // working directory (ownPackageOnly). A working directory that cannot be read is taken as the module's.
 func treeRead(path, directory string, args []string) (whole bool, own string) {
 	verb, named := GoVerb(args)
-	if strings.TrimSuffix(filepath.Base(path), ".exe") != "go" || !named || !slices.Contains(goVerbsLoadingPackages, verb) {
+	if filepath.Base(path) != "go" || !named || !slices.Contains(goVerbsLoadingPackages, verb) {
 		return false, ""
 	}
 	working, err := os.Getwd()

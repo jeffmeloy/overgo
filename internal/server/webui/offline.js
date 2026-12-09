@@ -17,7 +17,7 @@
     const text = el("span", { text: message });
     const retry = action("secondary", { text: "probe again" });
     const card = el("div", { class: "card" }, el("div", { class: "probe" }, dot, text),
-      el("p", { class: "note mt-s4", text: "Start the server (overgo_gui.bat, or cmd/server with a model) and this page enters on its own." }),
+      el("p", { class: "note mt-s4", text: "Start the server (overgo_gui.sh, or cmd/server with a model) and this page enters on its own." }),
       el("div", { class: "actions" }, retry));
     panels.appendChild(el("div", { class: "center tall" }, card));
     async function probe() {

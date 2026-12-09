@@ -88,10 +88,10 @@ export OVERGO_DATA_ROOT=/path/to/overgo_data
 go run ./cmd/server -listen 127.0.0.1:8080
 ```
 
-```powershell
-$env:OVERGO_DATA_ROOT = "D:\overgo_data"
-.\overgo_gui.bat                                  # build, start, open the workbench
-.\overgo_gui.bat "" -training -model-builder      # enable training & builder workspaces
+```bash
+export OVERGO_DATA_ROOT=/path/to/overgo_data
+./overgo_gui.sh                                  # build, start, open the workbench
+./overgo_gui.sh "" -training -model-builder      # enable training & builder workspaces
 ```
 
 The launcher builds the server and the model-swap proxy and opens

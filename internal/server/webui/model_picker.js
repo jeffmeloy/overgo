@@ -181,7 +181,7 @@
           // Served directly: nothing swaps children, so the original model stays usable and a relaunch is the way.
           if (before && manifest.model && before.model === manifest.model.model && before.recipe === manifest.model.recipe) setModelSwitchBlocked(false);
           window.overgo.localOperation(Object.assign(chip, { state: "failed", failure: "the requested model was not served" }));
-          const command = 'overgo_gui.bat "' + (item.location || name) + '"';
+          const command = './overgo_gui.sh "' + (item.location || name) + '"';
           const copy = action("secondary", { text: "copy launch" });
           copy.addEventListener("click", () => navigator.clipboard.writeText(command).then(() => { copy.textContent = "copied"; }, () => { copy.textContent = "copy unavailable: select the command"; }));
           if (panel !== currentPanel) return;

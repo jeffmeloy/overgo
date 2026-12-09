@@ -1194,8 +1194,7 @@ func goProcesses(listed []landing.Process, parent int) (running []string, err er
 		return nil, errors.New("the process list names no process")
 	}
 	for _, process := range listed {
-		name := strings.TrimSuffix(strings.ToLower(process.Name), ".exe")
-		if (name == "go" || strings.HasSuffix(name, ".test")) && process.ID != parent {
+		if (process.Name == "go" || strings.HasSuffix(process.Name, ".test")) && process.ID != parent {
 			running = append(running, process.Name)
 		}
 	}

@@ -1,5 +1,3 @@
-//go:build modeltest
-
 package evaluation
 
 import (
@@ -12,86 +10,69 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
+// TestIFEvalLanguageAcceptance holds the IFEval language detection to langdetect as lm-eval's IFEval runs it
+// (fixtures/evaluation/ifeval_language.json), over synthetic edge cases and loose views of retained IFEval
+// responses. The seeded random stream draws Python's words and operations in its order; each text cleans to the
+// native text and n-grams, takes the native case predicates, is detected as the native language or found without
+// features as natively, and its probability of each language lies within a roundoff budget of the native one, which
+// a count of the detector's operations bounds; and the language and case instructions give the native verdicts on the
+// edge cases. No model loads.
 func TestIFEvalLanguageAcceptance(t *testing.T) {
 	t.Parallel()
 	p := testcheck.Must(compiledIFEvalLanguage())(t)
-	parse := func(text string) artifact.ID {
-		t.Helper()
-		id := testcheck.Must(artifact.ParseID(text))(t)
-		return id
-	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
-	var selection struct {
-		Oracle   artifact.ID
-		Native   artifact.ID `json:"native_scores"`
-		Profile  string      `json:"compiled_profile_sha256"`
-		Boundary int         `json:"boundary_cases"`
-		Views    int         `json:"retained_views"`
-		Distinct int         `json:"distinct_retained"`
-	}
-	readRetainedEvidence(t, store, parse("evidence:sha256:7af0c46db65d189c70cde72baef789b7c5a894b8112bd5baa551be8e1ac0d4a4"), &selection)
-	if selection.Native.DigestHex() != "78a1241f82ce179d229248564ccffb66f291d922eba864d1a261fc94d386c839" || selection.Profile != fmt.Sprintf("%x", sha256.Sum256(ifevalLanguageProfile)) || selection.Boundary != 24 || selection.Views != 760 || selection.Distinct != 341 {
-		t.Fatal("native language selection changed")
-	}
 	type observation struct {
-		Cleaned       string `json:"cleaned_sha256"`
-		NGrams        int    `json:"ngrams"`
-		NGramHash     string `json:"ngram_sha256"`
-		Detected      string
-		Probabilities []float64
-		Exception     int `json:"exception_code"`
-		Upper, Lower  bool
+		Response      string    `json:"response"`
+		Cleaned       string    `json:"cleaned_sha256"`
+		NGrams        int       `json:"ngrams"`
+		NGramHash     string    `json:"ngram_sha256"`
+		Detected      string    `json:"detected"`
+		Probabilities []float64 `json:"probabilities"`
+		Exception     int       `json:"exception_code"`
+		Upper         bool      `json:"upper"`
+		Lower         bool      `json:"lower"`
 	}
-	var oracle struct {
-		Boundary []struct {
-			Response string
-			observation
-		}
-		Retained []struct {
-			Name string
-			View int
-			Hash string `json:"response_sha256"`
-		}
-		Observations map[string]observation
-		RNG          []struct {
-			Size           int
-			Gauss, Uniform float64
-			Choice         int
-			Bits           uint32
-		}
+	var fixture struct {
+		evaluationFixture
+		Profile   string `json:"profile_sha256"`
 		WordCount int    `json:"rng_word_count"`
 		WordHash  string `json:"rng_words_sha256"`
-		Checks    []struct {
-			Boundary      int
-			Instruction   string
-			Kwargs        map[string]json.RawMessage
-			Strict, Loose []bool
-		}
+		RNG       []struct {
+			Size    int     `json:"size"`
+			Gauss   float64 `json:"gauss"`
+			Uniform float64 `json:"uniform"`
+			Choice  int     `json:"choice"`
+			Bits    uint32  `json:"bits"`
+		} `json:"rng"`
+		Boundary []observation `json:"boundary"`
+		Checks   []struct {
+			Boundary    int                        `json:"boundary"`
+			Instruction string                     `json:"instruction"`
+			Kwargs      map[string]json.RawMessage `json:"kwargs"`
+			Strict      []bool                     `json:"strict"`
+			Loose       []bool                     `json:"loose"`
+		} `json:"checks"`
+		Retained []observation `json:"retained"`
 	}
-	readRetainedEvidence(t, store, selection.Oracle, &oracle)
-	if len(oracle.Boundary) != selection.Boundary || len(oracle.Retained) != selection.Views || len(oracle.Observations) != selection.Distinct || len(oracle.Checks) != 72 || len(oracle.RNG) != 35 || oracle.WordCount != 1024 {
-		t.Fatal("native language denominator changed")
+	readEvaluationFixture(t, "fixtures/evaluation/ifeval_language.json", "overgo/ifeval-language-native/v1", &fixture)
+	if fixture.Profile != fmt.Sprintf("%x", sha256.Sum256(ifevalLanguageProfile)) {
+		t.Fatal("the native detections were captured over another language profile than the one this code detects with")
 	}
 	r := p.random()
 	h := sha256.New()
 	var word [4]byte
-	for range oracle.WordCount {
+	for range fixture.WordCount {
 		binary.LittleEndian.PutUint32(word[:], r.next())
 		h.Write(word[:])
 	}
-	if hex.EncodeToString(h.Sum(nil)) != oracle.WordHash {
+	if hex.EncodeToString(h.Sum(nil)) != fixture.WordHash {
 		t.Fatal("native RNG words differ across state cycles")
 	}
 	r = p.random()
 	maxNormalError := 0.0
-	for index, want := range oracle.RNG {
+	for index, want := range fixture.RNG {
 		g, c, u, b := r.gauss(), r.choice(want.Size), r.uniform(), r.next()
 		if c != want.Choice || u != want.Uniform || b != want.Bits {
 			t.Fatalf("native RNG operation order differs at %d", index)
@@ -114,8 +95,9 @@ func TestIFEvalLanguageAcceptance(t *testing.T) {
 	operationBudget := float64(len(p.input.Languages) * p.input.Trials * (p.input.Iterations + 1))
 	roundoffBudget := operationBudget * epsilon / (1 - operationBudget*epsilon)
 	maximumError := 0.0
-	compare := func(name, raw string, want observation) {
+	compare := func(name string, want observation) {
 		t.Helper()
+		raw := want.Response
 		clean, grams, err := p.features(raw)
 		testcheck.NoError(t, err)
 		if fmt.Sprintf("%x", sha256.Sum256([]byte(clean))) != want.Cleaned || len(grams) != want.NGrams || ngramHash(grams) != want.NGramHash {
@@ -147,11 +129,14 @@ func TestIFEvalLanguageAcceptance(t *testing.T) {
 			}
 		}
 	}
-	for index, c := range oracle.Boundary {
-		compare(fmt.Sprintf("boundary/%d", index), c.Response, c.observation)
+	for index, c := range fixture.Boundary {
+		compare(fmt.Sprintf("boundary/%d", index), c)
 	}
-	for index, c := range oracle.Checks {
-		if c.Boundary < 0 || c.Boundary >= len(oracle.Boundary) {
+	for index, c := range fixture.Retained {
+		compare(fmt.Sprintf("retained/%d", index), c)
+	}
+	for index, c := range fixture.Checks {
+		if c.Boundary < 0 || c.Boundary >= len(fixture.Boundary) {
 			t.Fatal("invalid native check binding")
 		}
 		rules, mapped := ifevalRuleFor(c.Instruction, c.Kwargs)
@@ -159,39 +144,11 @@ func TestIFEvalLanguageAcceptance(t *testing.T) {
 			t.Fatal("native language instruction missing or duplicated")
 		}
 		rule := testcheck.Must(compileInstructionRule(rules[0]))(t)
-		strict, loose, err := evaluateInstructionViews(oracle.Boundary[c.Boundary].Response, []compiledInstructionRule{rule})
+		strict, loose, err := evaluateInstructionViews(fixture.Boundary[c.Boundary].Response, []compiledInstructionRule{rule})
 		testcheck.NoError(t, err)
 		if !slices.Equal(strict, c.Strict) || !slices.Equal(loose, c.Loose) {
 			t.Errorf("boundary check %d %s strict=%v/%v loose=%v/%v", index, c.Instruction, strict, c.Strict, loose, c.Loose)
 		}
 	}
-	var native struct{ Selection, Profile artifact.ID }
-	readRetainedEvidence(t, store, selection.Native, &native)
-	responses := retainedIFEvalResponses(t, store, native.Selection, native.Profile)
-	seen, viewKeys := map[string]bool{}, map[string]bool{}
-	for _, row := range oracle.Retained {
-		key := fmt.Sprintf("%s/%d", row.Name, row.View)
-		raw, found := responses[row.Name]
-		views := looseInstructionViews(raw)
-		if !found || row.View < 0 || row.View >= len(views) || viewKeys[key] {
-			t.Fatal("missing or duplicate native view")
-		}
-		viewKeys[key] = true
-		raw = views[row.View]
-		if fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) != row.Hash {
-			t.Fatal("native language view identity differs")
-		}
-		want, present := oracle.Observations[row.Hash]
-		if !present {
-			t.Fatal("native language observation missing")
-		}
-		if !seen[row.Hash] {
-			compare(key, raw, want)
-			seen[row.Hash] = true
-		}
-	}
-	if len(seen) != selection.Distinct {
-		t.Fatal("unconsumed native language observations")
-	}
-	t.Logf("native language parity: boundaries=%d checks=%d views=%d unique=%d max_probability_error=%g max_gaussian_error=%g", selection.Boundary, len(oracle.Checks), selection.Views, selection.Distinct, maximumError, maxNormalError)
+	t.Logf("max_probability_error=%g max_gaussian_error=%g", maximumError, maxNormalError)
 }

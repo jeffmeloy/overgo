@@ -1,56 +1,59 @@
-//go:build modeltest
-
 package evaluation
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"slices"
 	"testing"
 
-	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
-// TestTheStoresMMLUProCasesKeepTheirIdentities holds the store's MMLU-Pro cases to the identities the MMLU-Pro kind
-// bound, as TestMMLUProIsAGroupedChoiceWithItsIdentitiesUnchanged holds the fixture's: the part a measurement run
-// scores, the whole, forty taken evenly and each case alone, under every protocol, and the family derived for a
-// likelihood reading. It reads the store, so it runs under modeltest, where the store is admitted before a model
-// loads, and never in the host gate, where an import into the store refused landings that touched nothing of MMLU-Pro
-// (identity-gate/do, SQA-368).
+// TestTheStoresMMLUProCasesKeepTheirIdentities holds a sample of the store's MMLU-Pro records
+// (fixtures/evaluation/mmlu_pro_cases.json) to the identities the MMLU-Pro kind binds them to, recorded beside them,
+// as TestMMLUProIsAGroupedChoiceWithItsIdentitiesUnchanged holds records written to vary every field: the part a
+// measurement run scores, the whole, cases taken evenly through it and each case alone, under every protocol. A store
+// whose catalog holds the records as its MMLU-Pro test split, and the validation split's first five records beside
+// them, derives for a likelihood reading the part a measurement run scores, given those five as its demonstrations.
 func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 	t.Parallel()
-	protocols := mmluProProtocols()
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		t.Skipf("no store to read MMLU-Pro cases from: %v", err)
+	type record struct {
+		Question string   `json:"question"`
+		Options  []string `json:"options"`
+		Answer   int      `json:"answer_index"`
+		Category string   `json:"category"`
 	}
-	reader, err := overgodb.OpenReadOnly(roots.Store)
-	if err != nil {
-		t.Skipf("the store at %s is not readable: %v", roots.Store, err)
+	var fixture struct {
+		evaluationFixture
+		Spaced  int                          `json:"spaced"`
+		Digests map[string]map[string]string `json:"digests"`
+		Shots   []record                     `json:"shots"`
+		Records []record                     `json:"records"`
 	}
-	defer reader.Close()
-	records, err := storeFamilies(t.Context(), reader, "mmlu-pro")
-	families, datasets := records.families, records.datasets
-	if err != nil || fmt.Sprint(datasets["mmlu-pro"]) != mmluProStoreDatasets {
-		t.Skipf("the store's MMLU-Pro cases are records of %v, the digests were pinned on those of %s: %v", datasets["mmlu-pro"], mmluProStoreDatasets, err)
+	readEvaluationFixture(t, "fixtures/evaluation/mmlu_pro_cases.json", "overgo/mmlu-pro-cases/v1", &fixture)
+	asked := func(entry string, records []record) ([]storeCase, []map[string]any) {
+		cases, rows := make([]storeCase, len(records)), make([]map[string]any, len(records))
+		for index, r := range records {
+			rows[index] = map[string]any{"question": r.Question, "options": r.Options, "answer_index": r.Answer, "category": r.Category}
+			cases[index] = storeCase{entry: entry, subset: "default", ordinal: index, fields: rawFields(t, rows[index])}
+		}
+		return cases, rows
 	}
-	whole := families["mmlu-pro"]
+	whole, wholeRows := asked("mmlu-pro/default/test", fixture.Records)
+	shots, shotRows := asked("mmlu-pro/default/validation", fixture.Shots)
 	share, spaced := slices.Clone(whole), slices.Clone(whole)
 	drawShare(share, suiteShares["mmlu-pro"])
-	testcheck.NoError(t, drawSpaced(spaced, 40, true))
-	var sharePlan artifact.ID
+	testcheck.NoError(t, drawSpaced(spaced, fixture.Spaced, true))
+	protocols := mmluProProtocols()
+	if len(fixture.Digests) != len(protocols) {
+		t.Fatalf("the fixture records identities under %d protocols; MMLU-Pro is asked under %d", len(fixture.Digests), len(protocols))
+	}
 	for label, protocol := range protocols {
+		want := fixture.Digests[label]
 		for name, cases := range map[string][]storeCase{"share": share, "whole": whole, "spaced": spaced} {
-			got, ids := mmluProIdentities(t, cases, protocol.authorities)
-			if got != protocol.store[name] {
-				t.Errorf("under %s the store's %s draw binds %v, digest %s, want digest %s", label, name, ids, got, protocol.store[name])
-			}
-			if name == "share" && label == PromptingRawCompletion.Label() {
-				sharePlan = ids[4]
+			if got, ids := mmluProIdentities(t, cases, protocol.authorities); got != want[name] {
+				t.Errorf("under %s the sample's %s draw binds %v, digest %s, want digest %s", label, name, ids, got, want[name])
 			}
 		}
 		each := sha256.New()
@@ -58,19 +61,20 @@ func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 			digest, _ := mmluProIdentities(t, whole[index:index+1], protocol.authorities)
 			each.Write([]byte(digest + "\n"))
 		}
-		if got := hex.EncodeToString(each.Sum(nil)); got != protocol.store["each"] {
-			t.Errorf("under %s the store's %d cases alone digest to %s, want %s", label, len(whole), got, protocol.store["each"])
+		if got := hex.EncodeToString(each.Sum(nil)); got != want["each"] {
+			t.Errorf("under %s the sample's %d cases alone digest to %s, want %s", label, len(whole), got, want["each"])
 		}
 	}
-	// The family derived for a likelihood reading is the share given the store's validation demonstrations, the
-	// share alone where the store holds none (mmlu-pro-lm-eval/five-shot).
-	if shots := records.shots["mmlu-pro"]; len(shots) > 0 {
-		assembled, _, err := assembleMMLUProSuite(share, shots)
-		testcheck.NoError(t, err)
-		compiled := testcheck.Must(CompileGroupedChoice(assembled.(GroupedChoiceSuite)))(t)
-		sharePlan = testcheck.Must(BindMultipleChoice(compiled.Choice, protocols[PromptingRawCompletion.Label()].authorities))(t).Identity()
-	}
-	suites, _, err := DeriveStoreSuiteFamily(t.Context(), reader, protocols[PromptingRawCompletion.Label()].authorities, "mmlu-pro")
+	raw := protocols[PromptingRawCompletion.Label()].authorities
+	assembled, _, err := assembleMMLUProSuite(share, shots)
+	testcheck.NoError(t, err)
+	compiled := testcheck.Must(CompileGroupedChoice(assembled.(GroupedChoiceSuite)))(t)
+	sharePlan := testcheck.Must(BindMultipleChoice(compiled.Choice, raw))(t).Identity()
+	store := overgodbtest.Open(t, t.TempDir())
+	catalogFixtureBenchmarks(t, store, "lm-eval/mmlu-pro/v1", []string{"question", "options", "answer_index", "category"}, []fixtureBenchmark{
+		{name: "mmlu-pro/default/test", split: "test", rows: wholeRows}, {name: "mmlu-pro/default/validation", split: "validation", rows: shotRows},
+	})
+	suites, _, err := DeriveStoreSuiteFamily(t.Context(), store, raw, "mmlu-pro")
 	if err != nil || len(suites) != 1 || suites[0].Plan().Identity() != sharePlan || suites[0].Descriptor().Kind != GroupedChoiceKind {
 		t.Fatalf("the derived MMLU-Pro family is %d suites, the first binding another plan than %s or of another kind: %v", len(suites), sharePlan, err)
 	}

@@ -65,7 +65,7 @@
     {
       "model": "Qwen3.8-27B",
       "task": "projection",
-      "deferred": "no test runs the current code against a reference: the comparison on record is of an earlier commit's twenty image and video answers with native results stored then, which internal/evaluation TestRetainedProjectionResults reads back without executing a model",
+      "deferred": "no test runs the current code against a reference: the comparison on record is of an earlier commit's twenty image and video answers with native results stored then, which no test reads back since store-pins moved the retained read-backs to fixtures",
       "reopens": "a reference for the GGUF file made on this machine: a build of llama.cpp with its multimodal tool at the baseline commit, whose source is at C:/Users/jeffm/llama.cpp, or the model's original weights"
     },
     {

@@ -25,14 +25,6 @@ func JSON(t testing.TB, value any) string {
 	return string(encoded)
 }
 
-// ReadTypedJSON decodes into target the typed content reader holds under id.
-func ReadTypedJSON(t testing.TB, reader artifact.Reader, id artifact.ID, target any) {
-	t.Helper()
-	content, err := artifact.RequireTypedContent(t.Context(), reader, id)
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, json.Unmarshal(content.Data, target))
-}
-
 // Closer closes what a test opened under ctx, for the test's cleanup, reporting a close that fails.
 func Closer(t testing.TB, ctx context.Context, opened interface{ Close(context.Context) error }) func() {
 	return func() {

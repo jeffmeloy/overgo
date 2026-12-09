@@ -1,13 +1,18 @@
 package evaluation
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
@@ -20,6 +25,43 @@ func rawFields(t *testing.T, pairs map[string]any) map[string]json.RawMessage {
 		fields[name] = encoded
 	}
 	return fields
+}
+
+// fixtureBenchmark is one benchmark import a test catalogs from rows of its own: the catalog entry's name, the
+// split it is, and each record's fields.
+type fixtureBenchmark struct {
+	name, split string
+	rows        []map[string]any
+}
+
+// catalogFixtureBenchmarks imports each benchmark into repository from a JSON-lines file of its rows, under
+// conversion with fields bound to themselves, and publishes the store's active catalog of them, as
+// CatalogLocalBenchmarks catalogs a local manifest.
+func catalogFixtureBenchmarks(t *testing.T, repository artifact.Repository, conversion string, fields []string, benchmarks []fixtureBenchmark) {
+	t.Helper()
+	root := t.TempDir()
+	bindings := make([]dataset.FieldBinding, len(fields))
+	for index, field := range fields {
+		bindings[index] = dataset.FieldBinding{Source: field, Target: field}
+	}
+	var manifest benchmarkManifest
+	for index, benchmark := range benchmarks {
+		var lines bytes.Buffer
+		for _, row := range benchmark.rows {
+			lines.Write(testcheck.Must(json.Marshal(row))(t))
+			lines.WriteByte('\n')
+		}
+		path := fmt.Sprintf("%d.jsonl", index)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, path), lines.Bytes(), 0o600))
+		digest := sha256.Sum256(lines.Bytes())
+		manifest.Datasets = append(manifest.Datasets, benchmarkDeclaration{Name: benchmark.name, Path: path, Spec: dataset.BenchmarkImportSpec{
+			Source: "fixture:" + benchmark.name, Revision: "fixture", SHA256: hex.EncodeToString(digest[:]), Split: benchmark.split,
+			Format: dataset.BenchmarkFormatJSONL, Conversion: conversion, Fields: bindings,
+		}})
+	}
+	manifestPath := filepath.Join(root, "manifest.json")
+	testcheck.NoError(t, os.WriteFile(manifestPath, testcheck.Must(json.Marshal(manifest))(t), 0o600))
+	testcheck.Must(CatalogLocalBenchmarks(t.Context(), repository, manifestPath))(t)
 }
 
 // TestStoreSuiteAssemblers pins each family's derivation convention

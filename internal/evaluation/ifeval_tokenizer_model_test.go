@@ -1,5 +1,3 @@
-//go:build modeltest
-
 package evaluation
 
 import (
@@ -8,61 +6,39 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
+// TestIFEvalTokenizerAcceptance holds the IFEval sentence and word tokenizer to NLTK's as lm-eval's IFEval runs it
+// (fixtures/evaluation/ifeval_tokenizer.json), over synthetic edge cases and loose views of retained IFEval
+// responses: each text splits into the native sentences and the native words, and as many of its words are all upper
+// case as natively. No model loads.
 func TestIFEvalTokenizerAcceptance(t *testing.T) {
 	t.Parallel()
 	tokenizer := testcheck.Must(compiledIFEvalTokenizer())(t)
-	parse := func(text string) artifact.ID {
+	type tokenized struct {
+		Response  string   `json:"response"`
+		Sentences []string `json:"sentences"`
+		Words     []string `json:"words"`
+		Capitals  int      `json:"capitals"`
+	}
+	var fixture struct {
+		evaluationFixture
+		Profile  string      `json:"profile_sha256"`
+		Boundary []tokenized `json:"boundary"`
+		Retained []tokenized `json:"retained"`
+	}
+	readEvaluationFixture(t, "fixtures/evaluation/ifeval_tokenizer.json", "overgo/ifeval-tokenizer-native/v1", &fixture)
+	if fixture.Profile != fmt.Sprintf("%x", sha256.Sum256(ifevalNLTKProfile)) {
+		t.Fatal("the native tokens were captured over another NLTK profile than the one this code tokenizes with")
+	}
+	compare := func(name string, want tokenized) {
 		t.Helper()
-		id := testcheck.Must(artifact.ParseID(text))(t)
-		return id
-	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
-	var selection struct {
-		Oracle   artifact.ID
-		Native   artifact.ID `json:"native_scores"`
-		Profile  string      `json:"compiled_profile_sha256"`
-		Boundary int         `json:"boundary_cases"`
-		Views    int         `json:"retained_views"`
-		Distinct int         `json:"distinct_retained"`
-	}
-	readRetainedEvidence(t, store, parse("evidence:sha256:00c1a0e3c5c7080967bf434df2e418b6c511c9d2d3b896248d901f16da7568e9"), &selection)
-	if selection.Native.DigestHex() != "78a1241f82ce179d229248564ccffb66f291d922eba864d1a261fc94d386c839" || selection.Profile != fmt.Sprintf("%x", sha256.Sum256(ifevalNLTKProfile)) || selection.Boundary != 48 || selection.Views != 512 || selection.Distinct != 225 {
-		t.Fatal("native tokenizer selection changed")
-	}
-	type observation struct {
-		Sentences, Words []string
-		Capitals         int
-	}
-	var oracle struct {
-		Boundary []struct {
-			Response string
-			observation
-		}
-		Retained []struct {
-			Name string
-			View int
-			Hash string `json:"response_sha256"`
-		}
-		Observations map[string]observation
-	}
-	readRetainedEvidence(t, store, selection.Oracle, &oracle)
-	if len(oracle.Boundary) != selection.Boundary || len(oracle.Retained) != selection.Views || len(oracle.Observations) != selection.Distinct {
-		t.Fatal("native tokenization denominator changed")
-	}
-	compare := func(name, raw string, want observation) {
-		t.Helper()
-		sentences := testcheck.Must(tokenizer.sentences(raw))(t)
+		sentences := testcheck.Must(tokenizer.sentences(want.Response))(t)
 		if !slices.Equal(sentences, want.Sentences) {
 			t.Errorf("%s sentence tokens differ", name)
 		}
-		words := testcheck.Must(tokenizer.words(raw))(t)
+		words := testcheck.Must(tokenizer.words(want.Response))(t)
 		if !slices.Equal(words, want.Words) {
 			t.Errorf("%s word tokens differ", name)
 		}
@@ -76,37 +52,10 @@ func TestIFEvalTokenizerAcceptance(t *testing.T) {
 			t.Errorf("%s capital words=%d/%d", name, count, want.Capitals)
 		}
 	}
-	for index, c := range oracle.Boundary {
-		compare(fmt.Sprintf("boundary/%d", index), c.Response, c.observation)
+	for index, c := range fixture.Boundary {
+		compare(fmt.Sprintf("boundary/%d", index), c)
 	}
-	var native struct{ Selection, Profile artifact.ID }
-	readRetainedEvidence(t, store, selection.Native, &native)
-	responses := retainedIFEvalResponses(t, store, native.Selection, native.Profile)
-	seen := map[string]bool{}
-	viewKeys := map[string]bool{}
-	for _, row := range oracle.Retained {
-		key := fmt.Sprintf("%s/%d", row.Name, row.View)
-		raw, present := responses[row.Name]
-		views := looseInstructionViews(raw)
-		if !present || row.View < 0 || row.View >= len(views) || viewKeys[key] {
-			t.Fatal("missing or duplicate native response view")
-		}
-		viewKeys[key] = true
-		raw = views[row.View]
-		if fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) != row.Hash {
-			t.Fatal("native response view identity differs")
-		}
-		want, present := oracle.Observations[row.Hash]
-		if !present {
-			t.Fatal("native tokens missing")
-		}
-		if !seen[row.Hash] {
-			compare(key, raw, want)
-			seen[row.Hash] = true
-		}
+	for index, c := range fixture.Retained {
+		compare(fmt.Sprintf("retained/%d", index), c)
 	}
-	if len(seen) != selection.Distinct {
-		t.Fatal("unconsumed native tokenization")
-	}
-	t.Logf("native sentence and word tokens match: %d boundaries, %d view references, %d distinct retained responses", selection.Boundary, selection.Views, selection.Distinct)
 }

@@ -34,9 +34,10 @@ type CatalogEntry struct {
 	// State is the model's verification as the store records it: for inference, or where it has no inference recipe for
 	// the task it is activated for. It stays off the capability census's published wire.
 	State modelrecipe.ModelState `json:"-"`
-	// Trained says a training run produced the model, and Measured that its one measurement finished, after which a run of
-	// every model leaves it out. Both stay off the census's wire, as State does.
-	Trained, Measured bool `json:"-"`
+	// Trained says a training run produced the model, and Measured that its one measurement finished on this machine,
+	// after which a run of every model leaves it out; MeasuredAnywhere that it finished on some machine, which stands
+	// for its training proof (modelrecipe.MeasuredAnywhere). They stay off the census's wire, as State does.
+	Trained, Measured, MeasuredAnywhere bool `json:"-"`
 	// Candidates are the recipes the store holds over a present model nothing has activated, as its registration
 	// publishes them: what the model would run, unverified. They stay off the census's wire, as State does.
 	Candidates []recipe.Definition `json:"-"`
@@ -139,7 +140,7 @@ func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 			tasksByModel[descriptor.ID] = map[recipe.Task]artifact.ID{}
 		}
 	}
-	trained, measured := map[artifact.ID]bool{}, map[artifact.ID]bool{}
+	trained, measured, anywhere := map[artifact.ID]bool{}, map[artifact.ID]bool{}, map[artifact.ID]bool{}
 	measuredHere, err := modelrecipe.MeasuredHere()
 	if err != nil {
 		return nil, false, err
@@ -150,6 +151,9 @@ func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 		}
 		if model, marked := measuredHere(alias.Name); marked {
 			measured[model] = true
+		}
+		if model, marked := modelrecipe.MeasuredAnywhere(alias.Name); marked {
+			anywhere[model] = true
 		}
 		model, task, ok := modelrecipe.ParseActiveAlias(alias.Name)
 		if !ok {
@@ -182,7 +186,7 @@ func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 	for _, model := range models {
 		entry := CatalogEntry{
 			Model: model, State: modelrecipe.ModelState{Verification: modelrecipe.StateNotVerified},
-			Trained: trained[model], Measured: measured[model],
+			Trained: trained[model], Measured: measured[model], MeasuredAnywhere: anywhere[model],
 		}
 		manifest, found, err := store.Manifest(ctx, model)
 		if err != nil {

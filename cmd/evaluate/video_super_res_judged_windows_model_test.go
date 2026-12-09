@@ -182,8 +182,8 @@ func TestJudgedClipsAreDrawn(t *testing.T) {
 // prefer Lanczos over the default by the same test: it would fail were Lanczos clearly the better finish. The denoise
 // and deblur levels are read on the source clips TestVideoSuperResBeatsBicubicOnSourceClips decodes (readRepairLevels).
 func TestTheJudgeDoesNotPreferLanczosOverTheDefaultLevel(t *testing.T) {
-	if os.Getenv("OVERGO_NVVFX") == "" {
-		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
+	if _, err := nvvfx.Found(); err != nil {
+		testskip.NotApplicable(t, err.Error())
 	}
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)

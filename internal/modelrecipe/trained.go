@@ -81,3 +81,19 @@ func MeasuredHere() (func(name string) (artifact.ID, bool), error) {
 		return model, marked
 	}, nil
 }
+
+// MeasuredAnywhere names the model a measured mark is of, whichever machine took it. A training proof shows that a
+// model's training reproduces, which no machine changes, so one taken on any machine stands for every machine; the
+// model's other cells are measured on each (MeasuredHere). vision-bridge-9b's proofs, run on Windows through the
+// caption-projector route, were refused on Linux once the mark named its machine (2026-12-09).
+func MeasuredAnywhere(name string) (artifact.ID, bool) {
+	rest, marked := strings.CutPrefix(name, measuredAliasPrefix)
+	if machine, on := strings.CutPrefix(rest, "on-"); on {
+		_, rest, marked = strings.Cut(machine, ".")
+	}
+	if !marked {
+		return artifact.ID{}, false
+	}
+	model, _, parsed := parseModelAlias("", rest)
+	return model, parsed
+}

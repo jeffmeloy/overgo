@@ -93,7 +93,7 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 			t.Fatalf("UNAVAILABLE: %v", err)
 		}
 	}
-	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))
+	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
 		t.Fatal("no FFmpeg to cut the clip with")
 	}

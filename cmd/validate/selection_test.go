@@ -422,6 +422,23 @@ func TestAFullRunMeasuresTheModelsItWasGiven(t *testing.T) {
 	}
 }
 
+// TestATrainingProofTakenAnywhereStandsHere holds a trained model measured on another machine to its training proof
+// standing here, since a proof shows the training reproduces, which no machine changes, and to its other cells being
+// measured on this machine (SQA-696): vision-bridge-9b's proofs, run on Windows through the caption-projector route,
+// were refused on Linux once the measured mark named its machine, and stopped the cycle at its preflight (2026-12-09).
+func TestATrainingProofTakenAnywhereStandsHere(t *testing.T) {
+	t.Parallel()
+	model := testutil.ArtifactID(t, artifact.KindModel, "trained elsewhere")
+	cell := func(validation string) ModelValidation {
+		return ModelValidation{Model: model, ModelName: validation, Location: "/models/m.gguf", Kind: recipe.TaskInference, Modality: "text",
+			Validation: validation, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "served"), Trained: true, MeasuredAnywhere: true}
+	}
+	plan := SelectValidation(Inputs{Registered: []ModelValidation{cell(trainingProof), cell(servingValidation)}})
+	if len(plan.MeasuredOnce) != 1 || plan.MeasuredOnce[0].Validation != trainingProof || len(plan.Run) != 1 || plan.Run[0].Validation != servingValidation {
+		t.Fatalf("a model trained and measured on another machine leaves out %+v and runs %+v; want its training proof left out and its serving cell run", plan.MeasuredOnce, plan.Run)
+	}
+}
+
 // TestATrainedModelIsMeasuredOnce: a trained model not yet measured runs every cell in a run of every model, and
 // validate -trained runs those cells alone, the background ones too. Its measurement counts only when every cell of it was
 // acquired. Measured, a run of every model leaves it out and says why, and a run that names it still measures it.

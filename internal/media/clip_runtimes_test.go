@@ -89,7 +89,9 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	repository := testcheck.RepoRoot(t)
 	for _, tree := range []string{"internal", "cmd"} {
 		testcheck.NoError(t, filepath.WalkDir(filepath.Join(repository, tree), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			// Tests too: a test that reads a retired setting skips where it should run (SQA-705: three Video Effects
+			// tests skipped on Linux for an OVERGO_NVVFX no session names).
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || filepath.Base(path) == "clip_runtimes_test.go" {
 				return err
 			}
 			text := string(testcheck.Must(os.ReadFile(path))(t))

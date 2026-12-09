@@ -56,8 +56,8 @@ var superResQuality = map[latentvideo.UpscaleLevel]uint32{
 // lower by the exact paired test at 0.05, at both factors, by VMAF. The level a request gets where it names none is the
 // one of those with the highest mean VMAF over both factors.
 func TestVideoSuperResBeatsBicubicOnSourceClips(t *testing.T) {
-	if os.Getenv("OVERGO_NVVFX") == "" {
-		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
+	if _, err := nvvfx.Found(); err != nil {
+		testskip.NotApplicable(t, err.Error())
 	}
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)

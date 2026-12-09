@@ -74,7 +74,7 @@ func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
 		_, err := os.Stat(required)
 		testcheck.NoError(t, err)
 	}
-	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))
+	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
 		t.Fatal("no FFmpeg to read the reference clip with")
 	}

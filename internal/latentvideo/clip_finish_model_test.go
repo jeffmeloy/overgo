@@ -27,7 +27,6 @@ const (
 	finishBindingHigh     = "d9c0c6777af2263b8940414ff75aaac9ffa565ee66bd578ea119ae2128f585dd"
 	finishClipFrames      = 6
 	finishClipFPS         = 16
-	runtimeLibraries      = 17
 )
 
 // captureEncoder keeps the frames a clip is handed, for a test to read.
@@ -101,8 +100,8 @@ func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
 		t.Fatalf("the finished clip is %dx%d, an MP4 %t, its finish %+v", video.Width, video.Height, media.OpensAsMP4(video.Data), record)
 	}
 	if len(record.Levels) != 2 || record.Levels[0] != denoiseLevelBase+1 || record.Levels[1] != upscaleLevels[defaultUpscaleLevel] ||
-		record.Scale != 2 || len(record.Runtime) != runtimeLibraries {
+		record.Scale != 2 || len(record.Runtime) != len(nvvfx.Files()) {
 		t.Fatalf("the finish records levels %v at scale %d, %d runtime libraries; want [%d %d] at 2 and %d", record.Levels, record.Scale,
-			len(record.Runtime), denoiseLevelBase+1, upscaleLevels[defaultUpscaleLevel], runtimeLibraries)
+			len(record.Runtime), denoiseLevelBase+1, upscaleLevels[defaultUpscaleLevel], len(nvvfx.Files()))
 	}
 }

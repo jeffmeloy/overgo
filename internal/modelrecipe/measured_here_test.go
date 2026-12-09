@@ -27,6 +27,10 @@ func TestATrainedModelIsMeasuredOnceOnEachMachine(t *testing.T) {
 		if read, marked := measured(name); marked != mine || mine && read != model {
 			t.Errorf("the mark %s reads as this machine's measurement %t (of %s); want %t", name, marked, read, mine)
 		}
+		// Any machine's measured mark, and one from before marks named their machine, stands for a training proof.
+		if read, marked := MeasuredAnywhere(name); marked != (name != trainedAliasPrefix+"inference."+model.String()) || marked && read != model {
+			t.Errorf("the mark %s reads as a measurement on some machine %t (of %s)", name, marked, read)
+		}
 	}
 	if dotted := measuredOn(runrecord.Machine{Host: "build.example", OS: "linux", Arch: "amd64"}); dotted != measuredAliasPrefix+"on-build-example-linux-amd64." {
 		t.Errorf("a dotted host names its marks %q; want its dots as dashes, so the task follows the first dot after the machine", dotted)

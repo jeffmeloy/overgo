@@ -73,7 +73,7 @@ func TestTheJudgeAnswersTheSameTwice(t *testing.T) {
 		var rendered renderManifest
 		testcheck.NoError(t, jsonfile.Decode(filepath.Join(set.media, renderManifestFile), &rendered))
 		runtime := judgedRuntime{
-			projectionRuntime: projectionRuntime{runner: runner, vision: vision, mediaFiles: &mediaFiles{root: set.media}, ffmpeg: os.Getenv("OVERGO_FFMPEG")},
+			projectionRuntime: projectionRuntime{runner: runner, vision: vision, mediaFiles: &mediaFiles{root: set.media}, ffmpeg: ""},
 			model:             rendered.Model, recipe: rendered.Recipe, store: store,
 		}
 		for _, question := range suite.Cases[:judgeRepeatCases] {

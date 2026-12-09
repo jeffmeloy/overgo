@@ -269,9 +269,24 @@ func presence(
 }
 
 func holds(path string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) bool {
-	identity := identifyLocation(path, descriptor.ID.Kind(), identities, memo)
-	return identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size
+	return slices.ContainsFunc(directoryViews, func(view directoryView) bool {
+		identity := identifyLocation(path, descriptor.ID.Kind(), view, identities, memo)
+		return identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size
+	})
 }
+
+// directoryView is one image a model directory serves as a GGUF, named for the memo.
+type directoryView struct {
+	name string
+	open func(path string) (*gguf.File, error)
+}
+
+// directoryViews are the images a model directory serves: its language model (gguf.Open), and the projector its
+// checkpoint carries, as convert-gemma4 -mmproj would write it (gguf.OpenProjector). A location holds a component's
+// bytes through any of them: read as the language model alone, gemma-4-12B-it's directory held no projector, and its
+// active projection recipe was refused as having no bytes on disk (2026-12-09). A file has one image, whichever view
+// asks.
+var directoryViews = []directoryView{{"", gguf.Open}, {"projector", gguf.OpenProjector}}
 
 func withinDirectories(path string, dirs []string) bool {
 	cleanP := filepath.Clean(path)
@@ -319,7 +334,7 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 // is not hashed again. A path that does not name present bytes returns
 // an error.
 func WeightsIdentity(path string, memo *Memo) (artifact.ID, error) {
-	identity := identifyLocation(path, artifact.KindTensorSet, map[string]fileIdentity{}, memo)
+	identity := identifyLocation(path, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo)
 	if !identity.present {
 		return artifact.ID{}, fmt.Errorf("discovery: %s does not name present weights", path)
 	}
@@ -329,15 +344,18 @@ func WeightsIdentity(path string, memo *Memo) (artifact.ID, error) {
 	return artifact.ParseID(artifact.KindModel.String() + ":" + digest)
 }
 
-func identifyLocation(path string, kind artifact.Kind, identities map[string]fileIdentity, memo *Memo) fileIdentity {
+func identifyLocation(path string, kind artifact.Kind, view directoryView, identities map[string]fileIdentity, memo *Memo) fileIdentity {
 	key := path + "\x00" + kind.String()
+	before, err := os.Stat(path)
+	if err == nil && before.IsDir() && view.name != "" {
+		key += "\x00" + view.name
+	}
 	if identity, ok := identities[key]; ok {
 		return identity
 	}
 	identity := fileIdentity{}
-	before, err := os.Stat(path)
 	if err == nil && before.IsDir() {
-		identity = identifyDirectory(path, key, kind, memo)
+		identity = identifyDirectory(path, key, kind, view, memo)
 		identities[key] = identity
 		return identity
 	}
@@ -368,11 +386,11 @@ func identifyLocation(path string, kind artifact.Kind, identities map[string]fil
 	return identity
 }
 
-// identifyDirectory names a model directory as the image it serves as a GGUF
-// (gguf.Open's view of it), through the memo under the signature of the files
+// identifyDirectory names a model directory as the image it serves as a GGUF of kind (gguf.Open's view of it, or
+// gguf.OpenProjector's for a projector), through the memo under the signature of the files
 // it holds (directorySignature), hashing the image only when they changed. A
 // directory gguf.Open does not serve as a view names nothing.
-func identifyDirectory(path, key string, kind artifact.Kind, memo *Memo) fileIdentity {
+func identifyDirectory(path, key string, kind artifact.Kind, view directoryView, memo *Memo) fileIdentity {
 	before, err := directorySignature(path)
 	if err != nil {
 		return fileIdentity{}
@@ -380,7 +398,7 @@ func identifyDirectory(path, key string, kind artifact.Kind, memo *Memo) fileIde
 	if remembered, ok := memo.lookup(key, before); ok {
 		return remembered
 	}
-	file, err := gguf.Open(path)
+	file, err := view.open(path)
 	if err != nil {
 		return fileIdentity{}
 	}

@@ -3,9 +3,9 @@
 package oscillatorimage
 
 import (
-	"os"
 	"testing"
 
+	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -16,8 +16,8 @@ import (
 // written by, every frame at twice the scaled size, and its record names the finish, where the GIF that finishes
 // nothing wrote it at the scaled size and recorded none.
 func TestTheOscillatorFinishesTheGIFItIsAskedFor(t *testing.T) {
-	if os.Getenv("OVERGO_NVVFX") == "" {
-		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
+	if _, err := nvvfx.Found(); err != nil {
+		testskip.NotApplicable(t, err.Error())
 	}
 	const frames, scale = 4, 8
 	m := loadArtifactModel(t)

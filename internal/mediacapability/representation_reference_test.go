@@ -132,7 +132,7 @@ func TestRepresentationRoundTripMatchesReference(t *testing.T) {
 	}
 
 	clip := filepath.Join(roots.Datasets, "VidGen", reference.Clip)
-	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))
+	ffmpeg, err := media.ResolveFFmpeg("")
 	if _, missing := os.Stat(clip); missing != nil || err != nil {
 		t.Logf("the clip or ffmpeg is not on this machine (%v, %v): the fixture's frame is not cut again", missing, err)
 		return

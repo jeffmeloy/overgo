@@ -46,9 +46,11 @@ type ModelValidation struct {
 	Conditioning string `json:"conditioning,omitzero"`
 	Projector    string `json:"projector,omitzero"`
 	Consumed     string `json:"consumed,omitzero"` // what binding found the files its command is given to be (consumedFiles)
-	// Trained is a model a training run produced, and Measured that its one measurement finished.
-	Trained  bool `json:"trained,omitzero"`
-	Measured bool `json:"measured,omitzero"`
+	// Trained is a model a training run produced, Measured that its one measurement finished on this machine, and
+	// MeasuredAnywhere that it finished on some machine, which stands for its training proof.
+	Trained          bool `json:"trained,omitzero"`
+	Measured         bool `json:"measured,omitzero"`
+	MeasuredAnywhere bool `json:"measured_anywhere,omitzero"`
 }
 
 // Selected pairs an obligation with the reason it landed in its plan bucket
@@ -229,7 +231,7 @@ func SelectValidation(in Inputs) Plan {
 	for _, mv := range in.Registered {
 		sel := Selected{ModelValidation: mv}
 		switch {
-		case mv.Trained && mv.Measured:
+		case mv.Trained && (mv.Measured || mv.Validation == trainingProof && mv.MeasuredAnywhere):
 			sel.Reason = "skip: a trained model is measured once, after its training"
 			plan.MeasuredOnce = append(plan.MeasuredOnce, sel)
 		case mv.OperatorOnly:

@@ -30,7 +30,7 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	}
 	want := inventory.Components[0]
 	memo := NewMemo()
-	identity := identifyLocation(directory, artifact.KindTensorSet, map[string]fileIdentity{}, memo)
+	identity := identifyLocation(directory, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo)
 	if !identity.present || identity.id != want.ID || identity.size != want.Size {
 		t.Fatalf("the directory's identity = %+v, want present as %s of %d bytes", identity, want.ID, want.Size)
 	}
@@ -42,7 +42,7 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	if _, _, claimed := memo.Claim(directory); claimed {
 		t.Error("the claim outlived a change to a file the directory holds")
 	}
-	if empty := identifyLocation(t.TempDir(), artifact.KindTensorSet, map[string]fileIdentity{}, memo); empty.present {
+	if empty := identifyLocation(t.TempDir(), artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo); empty.present {
 		t.Errorf("a directory gguf does not serve = %+v, want nothing", empty)
 	}
 	// A command that names the directory selects the model it serves, as one naming a file selects that file's.

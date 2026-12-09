@@ -170,15 +170,3 @@ func TestACapacitySourceChangedIsNamedAsHistory(t *testing.T) {
 		t.Fatalf("named %q as no longer described; want the changed source and the gone one", named)
 	}
 }
-
-// evidenceReader reads the content store holds under id, failing the test on missing what when it holds none.
-func evidenceReader(t *testing.T, store artifact.Reader, what string) func(id artifact.ID) []byte {
-	return func(id artifact.ID) []byte {
-		t.Helper()
-		content, found, err := artifact.ReadContent(t.Context(), store, id)
-		if err != nil || !found {
-			t.Fatal("missing "+what, id, err)
-		}
-		return content.Data
-	}
-}

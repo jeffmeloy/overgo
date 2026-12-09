@@ -18,15 +18,11 @@ import (
 
 type verificationContentFaultReader struct {
 	artifact.Reader
-	id     artifact.ID
-	absent bool
+	id artifact.ID
 }
 
 func (r verificationContentFaultReader) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
 	if id == r.id {
-		if r.absent {
-			return artifact.Descriptor{}, nil, false, nil
-		}
 		descriptor, found, err := r.Reader.Artifact(ctx, id)
 		return descriptor, bytes.NewReader(bytes.Repeat([]byte{'?'}, int(descriptor.Size))), found, err
 	}

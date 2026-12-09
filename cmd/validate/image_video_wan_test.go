@@ -4,26 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"image/gif"
-	"overgo/internal/artifact"
 	"reflect"
 )
-
-const imageVideoWanSHA256 = "9eb2557509af96b4180b5364ba71da4103d393dbaf01d5abcef75f7cf5280183"
-
-type mediaWanBundle struct {
-	Version         uint16                 `json:"version"`
-	Source          string                 `json:"source_base"`
-	Previous        string                 `json:"previous_source"`
-	Protocol        artifact.ID            `json:"protocol"`
-	Cases           []mediaRoutedCase      `json:"cases"`
-	Numerical       []mediaSharedCheck     `json:"numerical"`
-	Instrumentation map[string]artifact.ID `json:"instrumentation"`
-	Conditioning    artifact.ID            `json:"conditioning"`
-	Inspection      artifact.ID            `json:"full_clip_inspection"`
-	Frames          []artifact.ID          `json:"representative_frames"`
-	Reuse           artifact.ID            `json:"reuse_binding"`
-	Scope           string                 `json:"scope"`
-}
 
 // Compare complete decoded GIFs so frame order, pixels, palette and disposal
 // remain checked independently of the recorded review. GIF time uses 100 ticks

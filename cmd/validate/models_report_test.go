@@ -9,34 +9,22 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-// modelsReportRender renders the model report once per test process, from
-// the checkout's specifications and the retained store, decoded strictly as
-// a reader would. The report is a function of the checkout and the store,
-// which a test process does not change, and a render parses every present
-// model file's header.
+// modelsReportRender renders the model report once per test process from the
+// checkout's specifications and the model files they name where those are
+// present, with no store to attribute a model to its prototype by its active
+// recipe, decoded strictly as a reader would. A test process changes none of
+// them.
 var modelsReportRender = sync.OnceValues(func() (modelsReport, error) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		return modelsReport{}, err
 	}
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return modelsReport{}, err
-	}
-	store, err := overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store))
-	if err != nil {
-		return modelsReport{}, err
-	}
-	defer store.Close()
-	data, err := generateModelsReport(root, store)
+	data, err := generateModelsReport(root, nil)
 	if err != nil {
 		return modelsReport{}, err
 	}

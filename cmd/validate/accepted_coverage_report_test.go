@@ -1,40 +1,35 @@
-//go:build modeltest
-
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
 	"testing"
 
-	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
-	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
+// TestAcceptedProtocolCoverageProjection holds the accepted protocol coverage check to a sample of the coverage the
+// media report projected from the store's catalog and the checkout's coverage documents, with the catalog entries it
+// was projected over (fixtures/validate/modality_coverage.json). The sample reconciles with its entries. A projection
+// that omits or duplicates a model or a cell, binds an accepted cell to another recipe, drops its scope, a proof or a
+// phase, credits a cell activated without acceptance, claims a hosted or missing model, contradicts its totals or
+// leaves a gap without an owner is refused; so is a protocol row without its input mode, source, case denominator or
+// repair owner, or one recording another count of cases than it requires.
 func TestAcceptedProtocolCoverageProjection(t *testing.T) {
 	t.Parallel()
-	acceptedProtocolCoverageProjection(t)
-}
-
-func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
-	t.Helper()
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
-	defer store.Close()
-	entries, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))
-	if err != nil || truncated {
-		t.Fatal("full denominator unavailable", err)
+	var fixture struct {
+		validateFixture
+		Projection modalityCoverageProjection `json:"projection"`
+		Entries    []discovery.CatalogEntry   `json:"entries"`
 	}
-	value := testcheck.Must(projectModalityCoverage(t.Context(), root, store, nil))(t)
+	readValidateFixture(t, "fixtures/validate/modality_coverage.json", "overgo/modality-coverage/v1", &fixture)
+	value, entries := fixture.Projection, fixture.Entries
+	testcheck.NoError(t, checkModalityCoverageProjection(&value, entries))
 	first := slices.IndexFunc(value.Models, func(row modalityModelProjection) bool { return len(row.Cells) > 0 && row.Cells[0].Accepted })
 	gap := slices.IndexFunc(value.Models, func(row modalityModelProjection) bool { return len(row.Cells) > 0 && !row.Cells[0].Accepted })
 	if first < 0 || gap < 0 {
-		t.Fatal("accepted protocols or uncovered activations disappeared")
+		t.Fatal("the sample holds no accepted activation, or none activated without acceptance")
 	}
 	for name, mutate := range map[string]func(*modalityCoverageProjection){
 		"omitted model":    func(p *modalityCoverageProjection) { p.Models = p.Models[1:] },
@@ -63,18 +58,26 @@ func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 			}
 		})
 	}
-	output := testcheck.Must(generateMediaReport(root, overgodbtest.LiveStore(roots.Store)))(t)
-	var report mediaProjection
-	testcheck.NoError(t, json.Unmarshal(output.JSON, &report))
-	if report.Coverage == nil {
-		t.Fatal("combined coverage omitted")
+	counted := slices.IndexFunc(value.Models, func(row modalityModelProjection) bool {
+		return slices.ContainsFunc(row.Protocols, func(p modalityProtocolProjection) bool { return p.Recorded != nil })
+	})
+	if counted < 0 {
+		t.Fatal("the sample holds no protocol that counts its cases")
 	}
-	testcheck.NoError(t, checkModalityCoverageProjection(report.Coverage, entries))
-	var rendered bytes.Buffer
-	writeModalityCoverage(&rendered, report.Coverage)
-	if !bytes.Contains(output.Markdown, rendered.Bytes()) {
-		t.Fatal("human and structured reports disagree")
+	protocol := value.Models[counted].Protocols[slices.IndexFunc(value.Models[counted].Protocols, func(p modalityProtocolProjection) bool { return p.Recorded != nil })]
+	for name, mutate := range map[string]func(*modalityProtocolProjection){
+		"missing-mode":        func(p *modalityProtocolProjection) { p.InputMode = "" },
+		"missing-source":      func(p *modalityProtocolProjection) { p.Source = "foreign" },
+		"missing-denominator": func(p *modalityProtocolProjection) { p.Required = nil },
+		"missing-repair":      func(p *modalityProtocolProjection) { p.RepairOwner = "" },
+		"contradictory-count": func(p *modalityProtocolProjection) { n := *p.Recorded + 1; p.Recorded = &n },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := protocol
+			mutate(&changed)
+			if checkModalityProtocols([]modalityProtocolProjection{changed}) == nil {
+				t.Fatal("invalid protocol received case credit")
+			}
+		})
 	}
-	t.Logf("%d registrations; %d activations; %d accepted in original protocol scopes; no model acquisitions", value.Registered, value.Activations, value.AcceptedActivations)
-	return output
 }

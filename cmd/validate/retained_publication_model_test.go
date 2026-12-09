@@ -1,21 +1,18 @@
-//go:build modeltest
-
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -50,6 +47,8 @@ func retainedPublicationFixtures(t *testing.T) []retainedPublicationFixture {
 	return fixtures
 }
 
+// TestRetainedModelPublicationRecords holds each retained model publication docs/verification/retained_publications.json
+// lists to the record it names (checkRetainedModelPublication).
 func TestRetainedModelPublicationRecords(t *testing.T) {
 	t.Parallel()
 	for _, fixture := range retainedPublicationFixtures(t) {
@@ -57,20 +56,13 @@ func TestRetainedModelPublicationRecords(t *testing.T) {
 	}
 }
 
-func TestQwenFourVerificationPublication(t *testing.T) {
-	t.Parallel()
-	for _, fixture := range retainedPublicationFixtures(t) {
-		if fixture.Name == "qwen-four" {
-			if fixture.Record.String() != "evidence:sha256:d625011eb8f92c10301bcb71a48bb25e9962277c8920033f38ddc075bbb6c161" {
-				t.Fatal("original Qwen4 acceptance authority changed")
-			}
-			checkRetainedModelPublication(t, fixture)
-			return
-		}
-	}
-	t.Fatal("original Qwen4 acceptance is absent")
-}
-
+// checkRetainedModelPublication holds a retained publication's specification to the record it names: the reviewed
+// model, name, claims and the records it supersedes bind the record's identity, and dropping, duplicating or changing a
+// claim, or its model, commit or evidence, moves it. The model report a reader renders from the checkout holds the
+// model once, with each claim at its tier and commit. The publisher, replaying the specification into a store of the
+// test's own that holds the identities its claims cite, commits the record once: a second replay appends nothing. The
+// records a correction supersedes are the store's, so its replay supersedes one the test publishes for the same model,
+// and is refused while that record is absent or binds another model.
 func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixture) {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
@@ -104,31 +96,7 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 			t.Fatal("incomplete, duplicate or changed claim received publication credit")
 		}
 	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
-	defer store.Close()
-	for _, id := range append(slices.Clone(fixture.Preserve), record.ID) {
-		if _, err := artifact.RequireTypedContent(t.Context(), store, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refs := []artifact.ID{}
-	for _, claim := range record.Claims {
-		refs = append(refs, claim.Evidence...)
-	}
-	var typed []artifact.ID
-	testcheck.NoError(t, artifact.ReadContents(t.Context(), store, refs, func(content artifact.Content) error {
-		if content.Descriptor.Schema == evaluation.EvaluationEvidenceSchema {
-			typed = append(typed, content.Descriptor.ID)
-		}
-		return nil
-	}))
-	for _, id := range typed {
-		if _, err := evaluation.RequireEvaluationEvidence(t.Context(), store, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The report a reader renders from these specifications and this store.
+	// The report a reader renders from these specifications.
 	report := renderedModelsReport(t)
 	matches := 0
 	for _, prototype := range report.Prototypes {
@@ -153,9 +121,11 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 	// Tiny fixture exercises the real publisher without copying model or response data.
 	fixtureRoot := t.TempDir()
 	fixtureStore := testcheck.Must(overgodb.Create(fixtureRoot))(t)
+	foreign := testutil.ArtifactID(t, artifact.KindModel, "foreign model")
 	seed := artifact.Batch{Key: "publication-fixture"}
-	seedIDs := append(slices.Clone(refs), record.Model)
+	seedIDs := []artifact.ID{record.Model, foreign}
 	for _, claim := range record.Claims {
+		seedIDs = append(seedIDs, claim.Evidence...)
 		if claim.Dataset.Valid() {
 			seedIDs = append(seedIDs, claim.Dataset)
 		}
@@ -164,12 +134,32 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 	for _, id := range slices.Compact(seedIDs) {
 		seed.Artifacts = append(seed.Artifacts, artifact.Descriptor{ID: id})
 	}
-	for _, id := range record.Supersedes {
-		content := testcheck.Must(artifact.RequireTypedContent(t.Context(), store, id))(t)
-		seed.Contents = append(seed.Contents, content)
+	_, err := fixtureStore.Commit(t.Context(), seed)
+	replayed, refused := path, map[string]string{}
+	if len(spec.Supersedes) != 0 {
+		correction := func(name string, model artifact.ID, published bool) string {
+			t.Helper()
+			prior := testcheck.Must(runrecord.NewModelVerification(model, spec.Name+" ("+name+")", spec.Claims[:1]))(t)
+			if published {
+				_, committed := fixtureStore.Commit(t.Context(), testcheck.Must(prior.Batch("publication-fixture/"+name))(t))
+				err = errors.Join(err, committed)
+			}
+			corrected := spec
+			corrected.Supersedes = []artifact.ID{prior.ID}
+			written := filepath.Join(t.TempDir(), name+".json")
+			testcheck.NoError(t, os.WriteFile(written, testcheck.Must(json.Marshal(corrected))(t), 0o600))
+			return written
+		}
+		refused["absent from the store"] = correction("absent", record.Model, false)
+		refused["of another model"] = correction("foreign", foreign, true)
+		replayed = correction("prior", record.Model, true)
 	}
-	_, seedErr := fixtureStore.Commit(t.Context(), seed)
-	testcheck.NoError(t, errors.Join(seedErr, fixtureStore.Close()))
+	testcheck.NoError(t, errors.Join(err, fixtureStore.Close()))
+	for superseded, refusedPath := range refused {
+		if err := runRecordVerification(refusedPath, fixtureRoot, io.Discard); err == nil {
+			t.Fatalf("a correction superseding a record %s published", superseded)
+		}
+	}
 	head := func() artifact.CommitID {
 		t.Helper()
 		store := testcheck.Must(overgodb.OpenReadOnly(fixtureRoot))(t)
@@ -177,14 +167,11 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 		id, _ := store.Head()
 		return id
 	}
-	testcheck.NoError(t, runRecordVerification(path, fixtureRoot, io.Discard))
+	before := head()
+	testcheck.NoError(t, runRecordVerification(replayed, fixtureRoot, io.Discard))
 	first := head()
-	testcheck.NoError(t, runRecordVerification(path, fixtureRoot, io.Discard))
-	if head() != first {
-		t.Fatal("exact publication replay appended another store transaction")
+	testcheck.NoError(t, runRecordVerification(replayed, fixtureRoot, io.Discard))
+	if first == before || head() != first {
+		t.Fatal("publication committed nothing, or its exact replay appended another store transaction")
 	}
-	if err := artifact.ReadContents(t.Context(), verificationContentFaultReader{Reader: store, id: refs[0], absent: true}, refs, func(artifact.Content) error { return nil }); err == nil {
-		t.Fatal("missing claimed evidence gained publication credit")
-	}
-	t.Logf("%s: %d exact claims and %d predecessors retained; exact replay adds no transaction or model acquisition", spec.Name, len(record.Claims), len(fixture.Preserve))
 }

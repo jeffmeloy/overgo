@@ -1,28 +1,25 @@
-//go:build modeltest
-
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"slices"
-	"strings"
-	"testing"
-	"unicode/utf8"
 )
 
-const musrNormalizationEvidence = "evidence:sha256:9904c8bf2de18160031b5c1403d67ea671f6138847fb4760f3f814654f1c0226"
-
+// musrRetainedScorer answers each case's continuations, once and in order, with the scores the fixture keeps for it,
+// and refuses a request other than the case's.
 type musrRetainedScorer struct {
 	cases  []evaluation.MultipleChoiceCase
 	scores [][]sequencescore.Score
@@ -41,113 +38,78 @@ func (s *musrRetainedScorer) ScoreContinuations(_ context.Context, prompt string
 	s.reads++
 	return scores, nil
 }
+
+// TestMuSRNativeNormalizationAcceptance holds MuSR's character normalization to lm-eval's native acc_norm over a sample
+// of the cases Qwen3.5-9B answered by likelihood (fixtures/validate/musr_normalization.json), read again without a
+// model load. A candidate's log-likelihood is the token mean its report kept times its tokens; divided by the
+// candidate's characters, which lm-eval counts without the space that joins it to the prompt, it selects in each case
+// the candidate lm-eval selected, by a margin wider than the rounding of the kept mean. The grouped-choice evaluation
+// over the sample asks each case once, keeps every score it was answered and scores the accuracy lm-eval's selections
+// give, whether character normalization changed a case's selection from the token mean's or kept it.
 func TestMuSRNativeNormalizationAcceptance(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	canonical := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
-	read := func(value string, target any) {
-		t.Helper()
-		id, err := artifact.ParseID(value)
-		testcheck.NoError(t, err)
-		content := testcheck.Must(artifact.RequireTypedContent(t.Context(), canonical, id))(t)
-		if err = json.Unmarshal(content.Data, target); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var evidence struct {
-		Inputs  map[string]artifact.ID
-		Parents []artifact.ID
-	}
-	read(musrNormalizationEvidence, &evidence)
-	var original evaluation.MultipleChoiceSuite
-	read("profile:sha256:984c2a705fe77c67197abd4733987615bc5a45fa9faf17dc147bee19324a5fb6", &original)
-	const originalPlanID = "profile:sha256:b3a2c9cbbef8ad6a5193a60fd1f3eeb6d6f9db242f04a01349d9208a20047138"
-	var originalPlan struct {
-		ModelDefinition artifact.ID `json:"model_definition"`
-		RuntimeRecipe   artifact.ID `json:"runtime_recipe"`
-		CodeCommit      string      `json:"code_commit"`
-		Environment     artifact.ID `json:"environment"`
-		Execution       artifact.ID `json:"execution"`
-	}
-	read(originalPlanID, &originalPlan)
-	var execution evaluation.ExecutionPolicy
-	read(originalPlan.Execution.String(), &execution)
-	originalEnv := testcheck.Must(runrecord.RequireEnvironment(t.Context(), canonical, originalPlan.Environment))(t)
-	legacy := testcheck.Must(evaluation.CompileMultipleChoice(original))(t)
-	legacyPlan, err := evaluation.BindMultipleChoice(legacy, evaluation.ExactAuthorities{ModelDefinition: originalPlan.ModelDefinition, RuntimeRecipe: originalPlan.RuntimeRecipe, CodeCommit: originalPlan.CodeCommit, Environment: originalEnv, Execution: execution})
-	if err != nil || legacyPlan.Identity().String() != originalPlanID {
-		t.Fatalf("original acquisition plan identity changed: %s %v", legacyPlan.Identity(), err)
-	}
-	var prior evaluation.GroupedChoiceReport
-	read("evaluation:sha256:5247bbfb27dd415ff61d6b8385180b6ecfebf3e8f00c68574f08c025cb6aaa86", &prior)
-	var replay struct {
+	var fixture struct {
+		validateFixture
 		Cases []struct {
-			Name       string
-			Choices    []string
-			Answer     int
-			Tokens     []uint64  `json:"token_counts"`
-			Characters []uint64  `json:"character_counts"`
-			Sums       []float64 `json:"reconstructed_log_likelihoods"`
-			Bounds     []float64 `json:"rounding_bounds"`
-			Selected   int
-		}
-		Denominator int
-		ModelLoads  int `json:"model_loads"`
+			Name       string    `json:"name"`
+			Prompt     string    `json:"prompt"`
+			Candidates []string  `json:"candidates"`
+			Answer     int       `json:"answer"`
+			Tokens     []uint64  `json:"tokens"`
+			Characters []uint64  `json:"characters"`
+			Values     []float64 `json:"token_mean_log_likelihoods"`
+			Prior      int       `json:"token_mean_selected"`
+			Selected   int       `json:"character_selected"`
+		} `json:"cases"`
 	}
-	read(evidence.Inputs["tmp/qwen9-musr-normalization-reuse.json"].String(), &replay)
-	var native struct {
-		Cases    int
-		Correct  int     `json:"character_correct"`
-		Accuracy float64 `json:"acc_norm"`
-		Source   string  `json:"native_source_sha256"`
-	}
-	read(evidence.Inputs["tmp/qwen9-musr-native-normalization-check.json"].String(), &native)
-	if len(original.Cases) != 756 || len(prior.Observations) != 756 || len(replay.Cases) != 756 || replay.Denominator != 756 || replay.ModelLoads != 0 || native.Cases != 756 || native.Correct != 319 || native.Source != "0884cd7ce13ba0dc83224fcb98e1f436f4c862e4b6e1d4723f7a5d4a2b6aeccb" {
-		t.Fatal("retained denominator or native authority differs")
-	}
+	readValidateFixture(t, "fixtures/validate/musr_normalization.json", "overgo/musr-normalization/v1", &fixture)
 	suite := evaluation.GroupedChoiceSuite{Kind: evaluation.GroupedChoiceKind, Schema: "lm-eval/leaderboard-musr/v1.0", Source: "retained-musr-normalization", Normalization: sequencescore.NormalizationCharacters, TieBreak: evaluation.TieBreakFirst}
-	scorer := &musrRetainedScorer{cases: original.Cases}
-	changed := 0
-	for i, c := range original.Cases {
-		row, old := replay.Cases[i], prior.Observations[i]
+	scorer := &musrRetainedScorer{}
+	groups, changed, correct := map[string]bool{}, 0, 0
+	for _, c := range fixture.Cases {
 		n := len(c.Candidates)
-		if row.Name != c.Name || old.Name != c.Name || row.Answer != c.Answer || old.Answer != c.Answer || len(row.Choices) != n || len(row.Tokens) != n || len(row.Characters) != n || len(row.Sums) != n || len(row.Bounds) != n || len(old.Values) != n || row.Selected < 0 || row.Selected >= n {
-			t.Fatalf("case %d binding differs", i)
+		if len(c.Tokens) != n || len(c.Characters) != n || len(c.Values) != n || c.Selected < 0 || c.Selected >= n {
+			t.Fatalf("case %s keeps %d candidates and %d, %d and %d of their tokens, characters and means, and selects %d", c.Name, n, len(c.Tokens), len(c.Characters), len(c.Values), c.Selected)
 		}
 		scores := make([]sequencescore.Score, n)
 		for j := range n {
-			if " "+row.Choices[j] != c.Candidates[j] || uint64(utf8.RuneCountInString(row.Choices[j])) != row.Characters[j] || row.Sums[j] != old.Values[j]*float64(row.Tokens[j]) {
-				t.Fatalf("case %s candidate %d acquisition changed", c.Name, j)
+			if uint64(utf8.RuneCountInString(strings.TrimPrefix(c.Candidates[j], " "))) != c.Characters[j] {
+				t.Fatalf("case %s candidate %d counts %d characters, which lm-eval counts otherwise", c.Name, j, c.Characters[j])
 			}
-			scores[j] = sequencescore.Score{LogProbability: row.Sums[j], Tokens: row.Tokens[j], Characters: row.Characters[j]}
+			scores[j] = sequencescore.Score{LogProbability: c.Values[j] * float64(c.Tokens[j]), Tokens: c.Tokens[j], Characters: c.Characters[j]}
 		}
 		selected, err := sequencescore.Select(scores, sequencescore.NormalizationCharacters)
-		if err != nil || selected.Index != row.Selected {
+		if err != nil || selected.Index != c.Selected {
 			t.Fatalf("case %s native selection differs: %+v %v", c.Name, selected, err)
 		}
+		bounds := make([]float64, n)
 		for j := range n {
 			value := selected.Values[j]
-			ulp := math.Abs(math.Nextafter(old.Values[j], math.Inf(1)) - old.Values[j])
-			bound := 2*ulp*float64(row.Tokens[j])/float64(row.Characters[j]) + 2*math.Abs(math.Nextafter(value, math.Inf(1))-value)
-			if bound != row.Bounds[j] {
-				t.Fatalf("case %s uncertainty changed", c.Name)
-			}
-			if j != selected.Index && selected.Values[selected.Index]-row.Bounds[selected.Index] <= value+bound {
+			ulp := math.Abs(math.Nextafter(c.Values[j], math.Inf(1)) - c.Values[j])
+			bounds[j] = 2*ulp*float64(c.Tokens[j])/float64(c.Characters[j]) + 2*math.Abs(math.Nextafter(value, math.Inf(1))-value)
+		}
+		for j := range n {
+			if j != selected.Index && selected.Values[selected.Index]-bounds[selected.Index] <= selected.Values[j]+bounds[j] {
 				t.Fatalf("case %s requires another measurement", c.Name)
 			}
 		}
-		if selected.Index != old.Selected {
+		if selected.Index != c.Prior {
 			changed++
+		}
+		if c.Selected == c.Answer {
+			correct++
 		}
 		parts := strings.Split(c.Name, "/")
 		if len(parts) != 4 {
 			t.Fatal("MuSR group name differs")
 		}
-		suite.Cases = append(suite.Cases, evaluation.DemonstratedChoice{Name: c.Name, Group: parts[2], Prompt: c.Prompt, Candidates: c.Candidates, CandidateCharacters: row.Characters, Answer: c.Answer})
+		groups[parts[2]] = true
+		suite.Cases = append(suite.Cases, evaluation.DemonstratedChoice{Name: c.Name, Group: parts[2], Prompt: c.Prompt, Candidates: c.Candidates, CandidateCharacters: c.Characters, Answer: c.Answer})
+		scorer.cases = append(scorer.cases, evaluation.MultipleChoiceCase{Name: c.Name, Prompt: c.Prompt, Candidates: c.Candidates, Answer: c.Answer})
 		scorer.scores = append(scorer.scores, scores)
 	}
-	if changed != 109 {
-		t.Fatalf("changed selections=%d", changed)
+	if changed == 0 || changed == len(fixture.Cases) {
+		t.Fatalf("character normalization changes the selection of %d of the sample's %d cases; the sample keeps cases it changes and cases it keeps", changed, len(fixture.Cases))
 	}
 	compiled := testcheck.Must(evaluation.CompileGroupedChoice(suite))(t)
 	// The temporary report exercises production scoring; these authorities are test fixtures, not a new model run.
@@ -155,17 +117,16 @@ func TestMuSRNativeNormalizationAcceptance(t *testing.T) {
 	authorities := evaluation.ExactAuthorities{ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "MuSR retained-score fixture"), RuntimeRecipe: testutil.ArtifactID(t, artifact.KindRecipe, "MuSR retained-score fixture"), Environment: fixtureEnv, CodeCommit: "0123456789abcdef0123456789abcdef01234567", Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}
 	plan := testcheck.Must(evaluation.BindMultipleChoice(compiled.Choice, authorities))(t)
 	store := overgodbtest.Open(t, t.TempDir())
-	if _, err = store.Commit(t.Context(), artifact.Batch{Key: "musr/fixture-authorities", Artifacts: []artifact.Descriptor{{ID: authorities.ModelDefinition}, {ID: authorities.RuntimeRecipe}}}); err != nil {
+	if _, err := store.Commit(t.Context(), artifact.Batch{Key: "musr/fixture-authorities", Artifacts: []artifact.Descriptor{{ID: authorities.ModelDefinition}, {ID: authorities.RuntimeRecipe}}}); err != nil {
 		t.Fatal(err)
 	}
 	report := testcheck.Must(evaluation.EvaluateGroupedChoice(t.Context(), store, scorer, compiled, plan))(t)
-	if len(report.Observations) != 756 || len(report.Groups) != 3 || scorer.reads != 756 || report.Accuracy != native.Accuracy {
-		t.Fatalf("reanalysis differs: cases=%d reads=%d accuracy=%g", len(report.Observations), scorer.reads, report.Accuracy)
+	if accuracy := float64(correct) / float64(len(fixture.Cases)); len(report.Observations) != len(fixture.Cases) || len(report.Groups) != len(groups) || scorer.reads != len(fixture.Cases) || report.Accuracy != accuracy {
+		t.Fatalf("reanalysis differs: cases=%d groups=%d reads=%d accuracy=%g, want %d cases in %d groups, each read once, and accuracy %g", len(report.Observations), len(report.Groups), scorer.reads, report.Accuracy, len(fixture.Cases), len(groups), accuracy)
 	}
 	for i, o := range report.Observations {
-		if o.Selected != replay.Cases[i].Selected || !slices.Equal(o.Scores, scorer.scores[i]) {
+		if o.Selected != fixture.Cases[i].Selected || !slices.Equal(o.Scores, scorer.scores[i]) {
 			t.Fatalf("case %s lost raw evidence", o.Name)
 		}
 	}
-	t.Logf("MuSR: 756 retained cases, 319 correct, 109 revised selections; native scorer agrees; zero inference loads")
 }

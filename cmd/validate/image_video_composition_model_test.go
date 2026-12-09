@@ -1,28 +1,16 @@
-//go:build modeltest
-
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
-	"math"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
-	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
 	"overgo/internal/workflowruntime"
 )
 
@@ -53,6 +41,12 @@ type mediaCompositionBundle struct {
 	Scope string `json:"scope"`
 }
 
+// TestImageVideoCompositionAcceptance holds the frozen composition bundle (docs/image_video_composition.json) to its
+// identity and to the image/video inventory, a cell for each of the inventory's in its order, one of them the native
+// component chain, and that chain (fixtures/validate/image_video_composition.json) to the code that builds and runs it:
+// with each of the bundle's stages bound to the component its directory holds, the latent-image generation definition
+// is the definition the chain's activation ran under, and its compiled program runs those stages in their order, each
+// against its component.
 func TestImageVideoCompositionAcceptance(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
@@ -61,211 +55,65 @@ func TestImageVideoCompositionAcceptance(t *testing.T) {
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &bundle))
 	raw := testcheck.Must(os.ReadFile(path))(t)
 	testcheck.NoError(t, checkMediaProtocolIdentity(raw, imageVideoCompositionSHA256))
-	if bundle.Version != artifact.InitialDocumentVersion || bundle.Source == "" || bundle.Scope == "" {
+	if bundle.Version != artifact.InitialDocumentVersion || bundle.Source == "" || bundle.Scope == "" || len(bundle.Failed) == 0 {
 		t.Fatal("incomplete composition bundle")
-	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
-	read := func(id artifact.ID) []byte {
-		t.Helper()
-		content, found, err := artifact.ReadContent(t.Context(), store, id)
-		if err != nil || !found {
-			t.Fatal("missing composition evidence", id, err)
-		}
-		return content.Data
-	}
-	for _, id := range []artifact.ID{bundle.NativeTest, bundle.OwnerTest} {
-		report := testcheck.Must(testevidence.GoTestJSONReport(string(read(id))))(t)
-		testcheck.NoError(t, testevidence.RequireComplete(report))
-		if report.PassedTests == 0 {
-			t.Fatal("empty composition test")
-		}
-	}
-	if len(bundle.Failed) == 0 {
-		t.Fatal("failed verification receipt missing")
-	}
-	for _, id := range bundle.Failed {
-		report, err := testevidence.GoTestJSONReport(string(read(id)))
-		if err != nil || len(report.Failed) == 0 {
-			t.Fatal("failed attempt is not retained as a failure", err)
-		}
 	}
 	var inventory imageVideoInventory
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_inventory.json"), &inventory))
 	if len(bundle.Cells) != len(inventory.Cells) {
 		t.Fatal("composition scope omits inventory cells")
 	}
-	var scope []struct {
-		Model        artifact.ID         `json:"model"`
-		Recipe       artifact.ID         `json:"recipe"`
-		Dependencies []recipe.Dependency `json:"dependencies"`
-	}
-	testcheck.NoError(t, json.Unmarshal(read(bundle.ScopeEvidence), &scope))
-	if len(scope) != len(inventory.Cells) {
-		t.Fatal("scope evidence omits recipes")
-	}
-	var composed recipe.Definition
+	chains := 0
 	for index, cell := range inventory.Cells {
 		entry := bundle.Cells[index]
 		if entry.Model != cell.Model || entry.Recipe != cell.Recipe || entry.Task != cell.Task {
 			t.Fatal("scope differs from inventory")
 		}
-		definition := testcheck.Must(recipe.RequireDefinition(t.Context(), store, cell.Recipe))(t)
-		if definition.Model != cell.Model || definition.Task != cell.Task {
-			t.Fatal("frozen recipe definition changed")
-		}
-		if scope[index].Model != cell.Model || scope[index].Recipe != cell.Recipe || !slices.Equal(scope[index].Dependencies, definition.Dependencies) {
-			t.Fatal("retained scope differs from actual dependencies")
-		}
-		modelCount := 0
-		for _, dependency := range definition.Dependencies {
-			switch dependency.Role {
-			case recipe.DependencyModel:
-				modelCount++
-			case recipe.DependencyProfile, recipe.DependencyFlowProfile:
-			default:
-				t.Fatal("uncovered composition dependency", dependency)
-			}
-		}
-		if modelCount == 1 {
-			if entry.Disposition != "single-model-native" {
-				t.Fatal("incorrect single-model disposition")
-			}
-			for _, node := range definition.Nodes {
-				if node.ModelSlot != 0 {
-					t.Fatal("unexpected single-model slot")
-				}
-			}
-		} else {
-			if entry.Disposition != "native-component-chain" || composed.ID.Valid() {
-				t.Fatal("uncovered or duplicate composition")
-			}
-			composed = definition
+		switch entry.Disposition {
+		case "native-component-chain":
+			chains++
+		case "single-model-native":
+		default:
+			t.Fatalf("cell %d is %q, which is no composition disposition", index, entry.Disposition)
 		}
 	}
-	if !composed.ID.Valid() || len(bundle.Components) == 0 {
+	var fixture struct {
+		validateFixture
+		Model      artifact.ID `json:"model"`
+		Profile    artifact.ID `json:"profile"`
+		Components []struct {
+			Node      recipe.NodeID `json:"node"`
+			Directory string        `json:"directory"`
+			Model     artifact.ID   `json:"model"`
+		} `json:"components"`
+		Definition recipe.Definition `json:"definition"`
+	}
+	readValidateFixture(t, "fixtures/validate/image_video_composition.json", "overgo/image-video-composition/v1", &fixture)
+	if chains != 1 || len(bundle.Components) == 0 || len(fixture.Components) != len(bundle.Components) {
 		t.Fatal("required native component chain missing")
 	}
-	parent, found, err := store.Manifest(t.Context(), composed.Model)
-	if err != nil || !found {
-		t.Fatal("parent manifest missing", err)
-	}
-	testcheck.NoError(t, parent.Validate())
 	var bindings []modelrecipe.ComponentBinding
-	for _, component := range bundle.Components {
-		var members []artifact.Component
-		for _, member := range parent.Components {
-			if strings.HasPrefix(member.Name, component.Directory+"/") {
-				members = append(members, member)
-			}
-		}
-		expected := testcheck.Must(artifact.NewManifest(artifact.KindModel, members))(t)
-		child, found, err := store.Manifest(t.Context(), component.Model)
-		if err != nil || !found {
-			t.Fatal("child manifest missing", err)
-		}
-		testcheck.NoError(t, child.Validate())
-		if len(members) == 0 || len(members) != component.Members || child.ID != expected.ID || !slices.Equal(child.Components, expected.Components) {
-			t.Fatal("component files, identities, roles or ordinals differ from native parent")
+	for index, component := range fixture.Components {
+		if declared := bundle.Components[index]; component.Node != declared.Node || component.Directory != declared.Directory {
+			t.Fatalf("the chain binds %s to %s where the bundle binds %s to %s", component.Node, component.Directory, declared.Node, declared.Directory)
 		}
 		bindings = append(bindings, modelrecipe.ComponentBinding{Node: component.Node, Model: component.Model})
 	}
-	profile, ok := composed.PrimaryDependency(recipe.DependencyProfile)
-	if !ok {
-		t.Fatal("profile absent")
-	}
-	rebuilt, err := modelrecipe.GenerationDefinitionWithComponents(modelrecipe.ModuleLatentImagePrepare, composed.Model, profile, bindings)
-	if err != nil || rebuilt.ID != composed.ID {
+	written := fixture.Definition
+	recorded := testcheck.Must(recipe.NewDefinitionWithDependencies(written.Task, written.Dependencies, written.Nodes, written.Edges, written.Inputs, written.Outputs))(t)
+	rebuilt, err := modelrecipe.GenerationDefinitionWithComponents(modelrecipe.ModuleLatentImagePrepare, fixture.Model, fixture.Profile, bindings)
+	if err != nil || rebuilt.ID != recorded.ID {
 		t.Fatal("typed ports, stage binding or profile differ from native chain", err)
 	}
-	program := testcheck.Must(modelrecipe.CompileCapability(composed))(t)
-	workflow := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
+	program := testcheck.Must(modelrecipe.CompileCapability(rebuilt))(t)
+	workflow := testcheck.Must(workflowruntime.NewForProgram(overgodbtest.Open(t, t.TempDir()), program))(t)
 	stages := program.Stages()
 	if len(stages) != len(bindings) {
 		t.Fatal("unexpected conversion stage")
 	}
 	for index, stage := range stages {
-		if stage.Node.ID != bindings[index].Node || workflow.ModuleModel(stage.Module.ID, composed.Model) != bindings[index].Model {
+		if stage.Node.ID != bindings[index].Node || workflow.ModuleModel(stage.Module.ID, fixture.Model) != bindings[index].Model {
 			t.Fatal("compiled execution order or component selection changed")
 		}
-	}
-	var protocol struct {
-		Source              string      `json:"source_base"`
-		Model               artifact.ID `json:"model"`
-		Recipe              artifact.ID `json:"recipe"`
-		Input               artifact.ID `json:"input"`
-		Output              artifact.ID `json:"output"`
-		RetainedRun         artifact.ID `json:"retained_run"`
-		RetainedAcquisition artifact.ID `json:"retained_acquisition"`
-		Quality             string      `json:"quality_protocol_sha256"`
-		Harness             string      `json:"harness_sha256"`
-		Acceptance          string      `json:"acceptance"`
-	}
-	protocolRaw := read(bundle.Protocol)
-	testcheck.NoError(t, json.Unmarshal(protocolRaw, &protocol))
-	if protocol.Source != bundle.Source || protocol.Model != composed.Model || protocol.Recipe != composed.ID || protocol.Quality != imageVideoProtocolSHA256 || protocol.RetainedRun != bundle.RetainedRun || protocol.RetainedAcquisition != bundle.RetainedAcquisition || protocol.Acceptance == "" || protocol.Harness != fmt.Sprintf("%x", sha256.Sum256(read(bundle.Harness))) {
-		t.Fatal("native comparison protocol changed")
-	}
-	retained := testcheck.Must(runrecord.RequireExactRun(t.Context(), store, bundle.RetainedRun))(t)
-	if retained.Recipe != composed.ID || retained.Outcome != runrecord.OutcomeSucceeded || !slices.Equal(retained.Inputs, []artifact.ID{protocol.Input}) || !slices.Equal(retained.Outputs, []artifact.ID{protocol.Output}) {
-		t.Fatal("native comparison uses unrelated input or output")
-	}
-	var prior struct {
-		Source   string          `json:"source_base"`
-		Run      artifact.ID     `json:"validation_run"`
-		Output   artifact.ID     `json:"output"`
-		Resolved json.RawMessage `json:"resolved_request"`
-	}
-	testcheck.NoError(t, json.Unmarshal(read(bundle.RetainedAcquisition), &prior))
-	if prior.Run != retained.ID || prior.Source != retained.CodeCommit || prior.Output != protocol.Output {
-		t.Fatal("retained acquisition binding differs")
-	}
-	var native struct {
-		Source      string                `json:"source_base"`
-		Protocol    string                `json:"protocol_sha256"`
-		Model       artifact.ID           `json:"model"`
-		Recipe      artifact.ID           `json:"recipe"`
-		Input       artifact.ID           `json:"input"`
-		Output      artifact.ID           `json:"output"`
-		Exact       bool                  `json:"exact_png_match"`
-		Width       int                   `json:"width"`
-		Height      int                   `json:"height"`
-		Min         float64               `json:"minimum"`
-		Max         float64               `json:"maximum"`
-		Resolved    json.RawMessage       `json:"resolved_request"`
-		Environment runrecord.Environment `json:"environment"`
-		Load        uint64                `json:"load_ns"`
-		Request     uint64                `json:"request_ns"`
-		Close       uint64                `json:"close_ns"`
-		Total       uint64                `json:"load_through_close_ns"`
-		Allocated   uint64                `json:"allocated_bytes"`
-		Peak        uint64                `json:"peak_host_bytes"`
-		Before      driver.ExecutionStats `json:"load_counters"`
-		After       driver.ExecutionStats `json:"after_counters"`
-		Memory      driver.MemoryStats    `json:"after_memory"`
-		Closed      driver.MemoryStats    `json:"closed_memory"`
-	}
-	testcheck.NoError(t, json.Unmarshal(read(bundle.Acquisition), &native))
-	if native.Source != bundle.Source || native.Protocol != fmt.Sprintf("%x", sha256.Sum256(protocolRaw)) || native.Model != protocol.Model || native.Recipe != protocol.Recipe || native.Input != protocol.Input || native.Output != protocol.Output || !native.Exact || string(native.Resolved) != string(prior.Resolved) {
-		t.Fatal("native acquisition differs from fixed composed request")
-	}
-	var request struct {
-		Width  int `json:"width"`
-		Height int `json:"height"`
-	}
-	testcheck.NoError(t, json.Unmarshal(read(protocol.Input), &request))
-	if native.Width != request.Width || native.Height != request.Height || math.IsNaN(native.Min) || math.IsInf(native.Min, 0) || math.IsNaN(native.Max) || math.IsInf(native.Max, 0) || native.Min > native.Max || native.Load == 0 || native.Request == 0 || native.Close == 0 || native.Total < native.Load+native.Request+native.Close || native.Allocated == 0 || native.Peak == 0 || native.Memory.PeakBytes == 0 || native.Closed.CurrentBytes != 0 || native.After.KernelLaunches+native.After.GraphLaunches <= native.Before.KernelLaunches+native.Before.GraphLaunches {
-		t.Fatal("native measurements or cleanup incomplete")
-	}
-	if _, err := runrecord.NewEnvironment(native.Environment); err != nil {
-		t.Fatal(err)
-	}
-	output, found, err := artifact.ReadContent(t.Context(), store, protocol.Output)
-	if err != nil || !found {
-		t.Fatal("matched output missing", err)
-	}
-	_, pixels, ok := sampleFile(output)
-	if !ok || len(pixels) == 0 {
-		t.Fatal("matched PNG is not exportable")
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/workflowruntime"
@@ -100,10 +101,10 @@ func publishVQAVerification(
 	return modelrecipe.Verification{Gate: record.Result.ID, Run: record.Run.ID}, nil
 }
 
-// verifyActivateVQA: real processor/device proof, promotion, active replay.
+// verifyActivateVQA: real processor/device proof, promotion, active replay, in the store at repo, the caller's own.
 func verifyActivateVQA(l *campaignContext, repo, imagePath, question string) error {
 	ctx := context.Background()
-	store, err := openRecipeStore(repo)
+	store, err := overgodb.Open(repo)
 	if err != nil {
 		return err
 	}

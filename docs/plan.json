@@ -90,25 +90,6 @@
       ]
     },
     {
-      "id": "native-go-test",
-      "title": "Custom test machinery narrows to what go test cannot do, card turn-taking and real-data invalidation for GPU tests: go test's cache, per-package runs, coverage and the compiler take the rest, each replacement measured first",
-      "steps": [
-        {
-          "id": "package-per-concern",
-          "title": "cmd/validate's production code moves by concern (scorecard publication, cells and their credit, the README, the model catalog) into internal packages behind a thin main, so an edit builds and reruns its concern's tests, not one 18,151-line test binary",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnEditToTheReadmeWriterOwesNoCellTest$'",
-          "files": [
-            "cmd/validate",
-            "internal"
-          ],
-          "rationale": "One main package of 12,504 production and 18,151 test lines is one test binary: go test's cache reruns all of it for any edit, and its package state has the reach rule owe all of it (the 353 model-lane tests ee64ab11c owed were cmd/validate's). By concern, an edit builds and reruns its concern's tests.",
-          "depends_on": [
-            "retest-speed/lazy-package-state"
-          ]
-        }
-      ]
-    },
-    {
       "id": "synthetic-plumbing",
       "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
       "steps": [

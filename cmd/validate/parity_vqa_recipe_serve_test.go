@@ -10,27 +10,10 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	"overgo/internal/dataroot"
-	"overgo/internal/modelartifact"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/vqaserve"
 	"overgo/internal/workflowruntime"
 )
-
-// openRecipeStore: writable workflow lineage store.
-func openRecipeStore(repo string) (*overgodb.Store, error) {
-	repository := repo
-	if repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return nil, err
-		}
-		repository = roots.Store
-	}
-	return overgodb.Open(repository)
-}
 
 type vqaExecution struct {
 	chain  []int
@@ -111,55 +94,4 @@ func validateCanonicalVQA(l *campaignContext, execution vqaExecution, tag string
 	l.Log(fmt.Sprintf("RECIPE serve %s EXACT golden-prefix (%d tokens) + phrase; full answer %d tokens, first=%d e2e=%s",
 		tag, len(dg.GeneratedTokens), len(execution.chain), execution.chain[0], execution.result.E2EWall.Round(time.Millisecond)))
 	return nil
-}
-
-// runRecipeServe: canonical case through the active recipe.
-func runRecipeServe(l *campaignContext, repo, imagePath, question string) error {
-	ctx := context.Background()
-	store, err := openRecipeStore(repo)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	modelID, program, err := resolveActiveVQA(ctx, store, l.modelDir)
-	if err != nil {
-		return err
-	}
-	recipeID := program.Definition().ID.String()
-	l.Log(fmt.Sprintf("RECIPE serve active vqa recipe resolved model=%s recipe=%s", modelID, recipeID))
-
-	first, err := executeVQAProgram(l, ctx, store, modelID, program, imagePath, question, "RUN1")
-	if err != nil {
-		return err
-	}
-	if err := validateCanonicalVQA(l, first, "RUN1"); err != nil {
-		return err
-	}
-
-	// Second pass: bit-exact determinism.
-	second, err := executeVQAProgram(l, ctx, store, modelID, program, imagePath, question, "RUN2")
-	if err != nil {
-		return err
-	}
-	if err := requireIntSliceEqual("recipe serve determinism chain", second.chain, first.chain); err != nil {
-		return err
-	}
-	if second.text != first.text {
-		return fmt.Errorf("recipe serve RUN2 answer %q != RUN1 %q", second.text, first.text)
-	}
-	l.Log(fmt.Sprintf("RECIPE serve DETERMINISTIC RUN1==RUN2 chain (%d tokens) e2e1=%s e2e2=%s",
-		len(first.chain), first.result.E2EWall.Round(time.Millisecond), second.result.E2EWall.Round(time.Millisecond)))
-	l.Log(fmt.Sprintf("RECIPE serve ANSWER %q", first.text))
-	l.Log("RECIPE serve LANE GREEN (served THROUGH activated recipe " + recipeID + ")")
-	return nil
-}
-
-// resolveActiveVQA resolves the checkpoint directory's model identity and its active VQA recipe program from the store.
-func resolveActiveVQA(ctx context.Context, store artifact.Reader, modelDir string) (artifact.ID, recipe.Program, error) {
-	inventory, err := modelartifact.FromHFPath(modelDir)
-	if err != nil {
-		return artifact.ID{}, recipe.Program{}, err
-	}
-	_, program, err := modelrecipe.ResolveActiveCapability(ctx, store, inventory.Manifest.ID, recipe.TaskVQA)
-	return inventory.Manifest.ID, program, err
 }

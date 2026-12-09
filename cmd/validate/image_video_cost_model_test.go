@@ -14,13 +14,11 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modeltest"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
@@ -142,6 +140,13 @@ func deriveWanTransferAccounting(cost mediaCostProfile, profile latentvideo.Prof
 		Readback:     latent * tensor.PairedExtent * uint64(request.Steps),
 	}, nil
 }
+
+// TestImageVideoCostAttributionAcceptance holds the image/video cost profile (docs/image_video_costs.json) to its
+// identity and to the inventory's denominator, each pipeline attributed and each candidate bound to a source it names,
+// the profile refusing a missing stage, a duplicated or omitted cell or a changed quality protocol, and each source it
+// names to the bytes Git holds for it at the baseline it names. It derives the Wan transfers the profile's boundaries
+// scope from the served Wan profile and denoiser config, which it reads from the model's directory, found where the
+// store registered it (modeltest.Directory), so it runs under modeltest.
 func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
@@ -152,19 +157,6 @@ func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	var inventory imageVideoInventory
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_inventory.json"), &inventory))
 	testcheck.NoError(t, checkMediaCostCoverage(cost, inventory))
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, overgodbtest.LiveStore(roots.Store))
-	for _, p := range cost.Pipelines {
-		definition, err := recipe.RequireDefinition(t.Context(), store, p.Recipe)
-		if err != nil {
-			t.Fatalf("recipe unavailable: %v", err)
-		}
-		actual, _ := json.Marshal(definition.Nodes)
-		retained, _ := json.Marshal(p.Nodes)
-		if definition.ID != p.Recipe || definition.Model != p.Model || definition.Task != p.Task || !bytes.Equal(actual, retained) {
-			t.Fatal("compiled stages differ from cost attribution")
-		}
-	}
 	for path, digest := range cost.Sources {
 		var output bytes.Buffer
 		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{Path: "git", Args: []string{"show", cost.Source + ":" + path}, Dir: root, Env: gitauthority.ReaderEnvironment(), Stdout: &output})

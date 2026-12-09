@@ -119,16 +119,6 @@ func readsLiveStore(source string) bool {
 // what it reads there. They still assert, beside that code, what the store holds measured, which leaves with their
 // inputs moved to committed fixtures in store-pins/mixed, and the list empties.
 var liveStoreInputs = map[string]string{
-	"cmd/validate/accepted_coverage_report_test.go":            "the coverage projection and the media report over the catalog",
-	"cmd/validate/accepted_rxbrain_vqa_model_test.go":          "the model publication's replay (checkRetainedModelPublication)",
-	"cmd/validate/image_video_composition_model_test.go":       "the recipe's rebuild and the workflow's compile",
-	"cmd/validate/image_video_conditioned_video_model_test.go": "the GIF encoder over stored frames",
-	"cmd/validate/image_video_cost_model_test.go":              "the latent video profile, config and geometry over the model directory",
-	"cmd/validate/models_report_test.go":                       "the models report's render",
-	"cmd/validate/musr_normalization_model_test.go":            "the MuSR evaluation and scoring over stored scores",
-	"cmd/validate/read_generators_model_test.go":               "the media capability's resolve over the model directory",
-	"cmd/validate/retained_publication_model_test.go":          "the record verification's replay",
-	"cmd/validate/verification_workflow_model_test.go":         "the media report's generation and the protocol projection",
 	"internal/latentvideo/frozen_generation_cuda_test.go":      "a latent video generation against its frozen reference",
 	"internal/mediacapability/frozen_krea_cuda_test.go":        "a Krea generation against its frozen reference",
 	"internal/sensenovarecipe/frozen_generation_cuda_test.go":  "a SenseNova generation against its frozen reference",
@@ -155,13 +145,12 @@ var liveStoreInputs = map[string]string{
 	"internal/server/generation_store_workspace_model_test.go": "the generation workspace serving the store's media",
 	"internal/server/webui_browser_library_validation_test.go": "the library's validation journey from a cold proxy",
 	"internal/server/webui_library_projector_test.go":          "the front page library's projector",
-	// Found by what they hand a call, which the rule had missed (SQA-719); two write the live store.
+	// Found by what they hand a call, which the rule had missed (SQA-719); one writes the live store.
 	"cmd/evaluate/answers_model_test.go":                         "each local model's answers against transformers' on the host",
 	"cmd/evaluate/judge_residency_windows_model_test.go":         "the judge's answer times beside the video student and alone",
 	"cmd/evaluate/soak_test.go":                                  "generation across a sweep of lengths on the active GGUF, in a store it opens writable",
 	"cmd/evaluate/video_super_res_judged_windows_model_test.go":  "the super-resolved clips' render and the judge's sharpness and cleanness suite",
 	"cmd/longform/shared_model_test.go":                          "the shared model's validation admission",
-	"cmd/validate/parity_vqa_recipe_serve_test.go":               "the VQA parity's recipe serving over the workflow lineage store, opened writable",
 	"cmd/validate/smoke_accepted_oracles_model_test.go":          "the accepted smoke oracles over the catalog's identities",
 	"internal/evaluation/flashnext_long_context_model_test.go":   "FlashNext's long-context serving under the device's memory",
 	"internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go": "MMLU-Pro read as lm-eval reads it",

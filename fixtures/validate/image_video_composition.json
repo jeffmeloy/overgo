@@ -1,0 +1,8 @@
+{
+ "schema": "overgo/image-video-composition/v1",
+ "source": "Krea-2-Turbo's native component chain, the recipe its image-gen activation ran under: the recipe definition the store holds, and the component each of its stages is bound to, with every identity named by a label (the composite model, its profile and each component directory) in place of the store's.",
+ "model": "@model:composite",
+ "profile": "@profile:latent-image",
+ "components": [{"directory":"text_encoder","model":"@model:text_encoder","node":"prepare"},{"directory":"transformer","model":"@model:transformer","node":"integrate"},{"directory":"vae","model":"@model:vae","node":"decode"}],
+ "definition": {"dependencies":[{"artifact":"@model:composite","role":"model"},{"artifact":"@model:text_encoder","role":"model","slot":1},{"artifact":"@model:transformer","role":"model","slot":2},{"artifact":"@model:vae","role":"model","slot":3},{"artifact":"@profile:latent-image","role":"profile"}],"edges":[{"from":{"node":"integrate","port":"features"},"to":{"node":"decode","port":"features"}},{"from":{"node":"prepare","port":"session"},"to":{"node":"integrate","port":"session"}}],"inputs":[{"data":"prompt-conditioning","name":"condition","target":{"node":"prepare","port":"condition"}}],"nodes":[{"id":"decode","model_slot":3,"module":"model.latent-image-decode","placement":"hybrid"},{"id":"integrate","model_slot":2,"module":"model.latent-image-integrate","placement":"hybrid"},{"id":"prepare","model_slot":1,"module":"model.latent-image-prepare","placement":"hybrid","session":"capacity"}],"outputs":[{"data":"image","name":"image","source":{"node":"decode","port":"image"}}],"task":"image-gen","version":2}
+}

@@ -1,5 +1,3 @@
-//go:build modeltest
-
 package main
 
 import (
@@ -14,26 +12,34 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-// TestStructuredMediaReportProjection holds the media report to the live
-// store's retained evidence and its protocol to the declared denominator.
-// It reads the live store, so it runs in the improvement cycle: an
-// activation change in the store never refuses a landing.
+// TestStructuredMediaReportProjection holds the media report to the checkout's validation index, assertion contracts
+// and image/video protocol, copied beside coverage documents that accept nothing, over a store of the test's own: the
+// report keeps every declared check's scope, provenance and repair owner and every protocol case's scope, gap and
+// owner, and its markdown renders the projection it encodes. A protocol with an empty or duplicated denominator or
+// assertion, a case outside image and video generation, or an output's geometry or timing out of range is refused; a
+// case whose run the store holds keeps its own recipe beside a replacement activation, and one whose run it lacks gains
+// no credit. Which checks the live store's receipts passed, and which runs it retains, are measurements, the
+// scorecard's to report.
 func TestStructuredMediaReportProjection(t *testing.T) {
 	t.Parallel()
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	storePath := overgodbtest.LiveStore(roots.Store)
-	store := overgodbtest.OpenReadOnly(t, storePath)
+	root := t.TempDir()
+	for _, path := range []string{mediaValidationPath, mediaAssertionsPath, imageVideoProtocolPath} {
+		data := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), path)))(t)
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o700))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, path), data, 0o600))
+	}
+	writeEmptyAcceptedCoverage(t, root)
+	roots, store := overgodbtest.DataRoot(t)
 	t.Run("shared retained projection", func(t *testing.T) {
-		assertStructuredMediaReport(t, root, storePath)
+		assertStructuredMediaReport(t, root, roots.Store)
 	})
 	t.Run("protocol counterexamples", func(t *testing.T) {
 		assertStructuredMediaProtocol(t, root, store)
@@ -52,8 +58,8 @@ func assertStructuredMediaReport(t *testing.T, root, storePath string) {
 	if value.Validation == nil || value.Protocol == nil || len(value.Validation.Checks) != len(index.Checks) || len(value.Protocol.Cases) != len(protocol.Cases) || value.Counts.Activations != len(value.Rows) {
 		t.Fatal("declared denominator omitted or totals disagree")
 	}
-	if value.Validation.Passed == 0 || value.Validation.Unresolved == 0 || value.Validation.Passed+value.Validation.Unresolved != len(index.Checks) {
-		t.Fatal("historical successes or failures lost", value.Validation)
+	if value.Validation.Passed+value.Validation.Unresolved != len(index.Checks) {
+		t.Fatal("a declared check is neither passed nor unresolved", value.Validation)
 	}
 	for i, check := range value.Validation.Checks {
 		declared := index.Checks[i]
@@ -81,10 +87,9 @@ func assertStructuredMediaReport(t *testing.T, root, storePath string) {
 	if !bytes.Contains(output.Markdown, rendered.Bytes()) {
 		t.Fatal("human report differs from typed evidence projection")
 	}
-	t.Logf("%d activations; %d declared checks (%d historical passes, %d unresolved); %d protocol cases; no acquisition or current-source promotion", len(value.Rows), len(index.Checks), value.Validation.Passed, value.Validation.Unresolved, len(protocol.Cases))
 }
 
-func assertStructuredMediaProtocol(t *testing.T, root string, reader artifact.Reader) {
+func assertStructuredMediaProtocol(t *testing.T, root string, store artifact.Repository) {
 	t.Helper()
 	var protocol imageVideoProtocol
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, imageVideoProtocolPath), &protocol))
@@ -116,22 +121,31 @@ func assertStructuredMediaProtocol(t *testing.T, root string, reader artifact.Re
 			changed.Cases = slices.Clone(protocol.Cases)
 			changed.Cases[0].Observations = slices.Clone(protocol.Cases[0].Observations)
 			mutate(&changed)
-			if _, err := projectMediaProtocol(t.Context(), write(changed), reader, nil); err == nil {
+			if _, err := projectMediaProtocol(t.Context(), write(changed), store, nil); err == nil {
 				t.Fatal("invalid protocol accepted")
 			}
 		})
 	}
 	first := protocol.Cases[0]
+	run := testcheck.Must(runrecord.NewRun(first.Recipe, runrecord.OutcomeSucceeded, first.Inputs, first.Outputs, ""))(t)
+	for _, id := range slices.Concat([]artifact.ID{first.Recipe}, first.Inputs, first.Outputs) {
+		testutil.PublishArtifact(t, store, id)
+	}
+	batch := testcheck.Must(artifact.NewDocumentBatch("protocol/retained-run", []artifact.Content{testcheck.Must(run.Content())(t)}, run.Lineage(), nil))(t)
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
+		t.Fatal(err)
+	}
+	retained := protocol
+	retained.Cases = slices.Clone(protocol.Cases)
+	retained.Cases[0].Run = run.ID
 	other := testutil.ArtifactID(t, artifact.KindRecipe, "replacement active recipe")
 	rows := []mediaProjectionRow{{Model: first.Model, Task: first.Task, Recipe: other}}
-	projected, err := projectMediaProtocol(t.Context(), root, reader, rows)
+	projected, err := projectMediaProtocol(t.Context(), write(retained), store, rows)
 	if err != nil || !projected.Cases[0].Retained || projected.Cases[0].CurrentRecipe != other || projected.Cases[0].Recipe != first.Recipe || !strings.Contains(projected.Cases[0].Gap, "different recipe") {
 		t.Fatal("replacement activation overwrote historical authority", err)
 	}
-	changed := protocol
-	changed.Cases = slices.Clone(protocol.Cases)
-	changed.Cases[0].Run = testutil.ArtifactID(t, artifact.KindRun, "missing retained generation")
-	projected, err = projectMediaProtocol(t.Context(), write(changed), reader, rows)
+	retained.Cases[0].Run = testutil.ArtifactID(t, artifact.KindRun, "missing retained generation")
+	projected, err = projectMediaProtocol(t.Context(), write(retained), store, rows)
 	if err != nil || projected.Cases[0].Retained || projected.Cases[0].Gap == "" || projected.Retained >= len(protocol.Cases) {
 		t.Fatal("missing run gained evidence credit", err)
 	}

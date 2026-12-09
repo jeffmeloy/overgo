@@ -3,12 +3,12 @@ package media
 import (
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -47,9 +47,7 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	testcheck.WriteTextFile(t, source, "go.mod", "module standin\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, source, "main.go", standInFFmpeg)
 	built := filepath.Join(source, "ffmpeg.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", built, ".")
-	build.Dir = source
-	if output, err := build.CombinedOutput(); err != nil {
+	if output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"build", "-o", built, "."}, Dir: source}); err != nil {
 		t.Fatalf("build the stand-in FFmpeg: %v: %s", err, output)
 	}
 	standIn := func(name, encoders string) string {

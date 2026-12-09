@@ -6,16 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/gitauthority"
+	"overgo/internal/landing"
 	"overgo/internal/loop"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -437,19 +442,126 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 	}
 }
 
-// TestMeasureStopsBeforePreflightWhenLanesFailed holds SQA-633: once a measurement run acquires
-// the lanes lock, it stops before running preflight if recorded lane reds remain in stateRoot.
-func TestMeasureStopsBeforePreflightWhenLanesFailed(t *testing.T) {
+// TestAMeasurementIsRefusedOnlyWhileATestFails holds SQA-633 and SQA-694: a run holding the lanes stops before its dry
+// run while a test fails on the trunk, and the plan's dispatch names that test, both by the one rule a kept result is
+// judged by (landing.FailingTests); once a fix changes what the failure ran, the run goes on and the dispatch names
+// nothing. The refusal and the dispatch had read the raw records, refusing the run and naming the test after the fix.
+func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
+	// Serial: the one rule reads the data root, none here.
+	t.Setenv("OVERGO_DATA_ROOT", "")
+	repository := t.TempDir()
+	files := map[string]string{
+		"go.mod":                 "module overgo\n\ngo 1.26\n",
+		"internal/pkg/p.go":      "package pkg\n\n// F returns a value.\nfunc F() int { return 1 }\n",
+		"internal/pkg/p_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestStaleFail(t *testing.T) { _ = F() }\n",
+		".gitignore":             "/" + processlock.StateDirectory + "/\n",
+		plan.Path:                `{"campaign": "improvement", "lane": "master-lead", "items": []}`,
+	}
+	for name, content := range files {
+		testcheck.WriteTextFile(t, repository, name, content)
+	}
+	gitFixture(t, repository, "init", "-q", "-b", "master")
+	gitFixture(t, repository, "add", "-A")
+	gitFixture(t, repository, "commit", "-q", "-m", "failed")
+	key := plan.PassedTest("overgo/internal/pkg", "TestStaleFail")
+	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: gitFixture(t, repository, "rev-parse", "HEAD"), Failed: true, Ended: time.Now()}, key))
+	dryRun := errors.New("the dry run started")
+	measure := func() error {
+		return measureScorecard(repository, filepath.Join(t.TempDir(), "store"), nil, nil, repository, func(context.Context, io.Writer, string, string, []string, ...string) error {
+			return dryRun
+		}, onTheHost)
+	}
+	dispatched := func() []string {
+		return testcheck.Must(plan.ResolveDispatch(t.Context(), repository, plan.DispatchRequest{}, landing.FailingTests))(t).FailedTests
+	}
+	if err := measure(); err == nil || errors.Is(err, dryRun) || !strings.Contains(err.Error(), "failed lane tests remain on record: "+key) {
+		t.Errorf("a run while %s fails ended with %v; want it refused before the dry run, naming the test", key, err)
+	}
+	if failed := dispatched(); !slices.Equal(failed, []string{key}) {
+		t.Errorf("the dispatch names %v failing; want %s", failed, key)
+	}
+	testcheck.WriteTextFile(t, repository, "internal/pkg/p.go", "package pkg\n\n// F returns a value.\nfunc F() int { return 2 }\n")
+	gitFixture(t, repository, "commit", "-q", "-am", "fixed")
+	if err := measure(); !errors.Is(err, dryRun) {
+		t.Errorf("a run after the fix ended with %v; want it to go on to its dry run", err)
+	}
+	if failed := dispatched(); len(failed) != 0 {
+		t.Errorf("after the fix the dispatch names %v failing; want none", failed)
+	}
+}
+
+// TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets holds SQA-693's first half: a run takes the lanes before it
+// reads HEAD (holdingTheLanes), so a commit that lands while it waits on a runner's lanes is the one it measures. It had
+// read HEAD first and waited 3 h 19 min, then measured c4456fd8b, 66701b87e having landed meanwhile.
+func TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets(t *testing.T) {
 	t.Parallel()
-	stateRoot := t.TempDir()
-	checkout := t.TempDir()
-	testcheck.NoError(t, plan.RecordTestResults(stateRoot, plan.TestResult{Commit: "deadbeef", Failed: true, Ended: time.Now()}, "overgo/internal/seq2seq TestNeedleRealGSM8KTrainingPair"))
-	called := 0
-	err := measureScorecard(checkout, filepath.Join(t.TempDir(), "store"), nil, nil, stateRoot, func(_ context.Context, _ io.Writer, _, _ string, _ []string, _ ...string) error {
-		called++
-		return nil
-	})
-	if err == nil || !strings.Contains(err.Error(), "failed lane tests remain on record") || called != 0 {
-		t.Fatalf("measureScorecard with recorded lane red = (%v, called=%d), want failed-lane-tests error and called=0", err, called)
+	repository := t.TempDir()
+	gitFixture(t, repository, "init", "-q", "-b", "master")
+	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "the trunk as the run starts")
+	runner := testcheck.Must(processlock.Acquire(testcheck.Must(processlock.LanesLock.Place(repository))(t), clioptions.PrivateFileMode))(t)
+	measured := make(chan string, 1)
+	world := improvement{root: repository, plan: emptyPlan(t), records: filepath.Join(t.TempDir(), "scorecards"), fill: func(string) error { return nil },
+		measure: func(checkout string, _ func() error) error {
+			head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
+			measured <- strings.TrimSpace(string(head))
+			return err
+		}}
+	ended := make(chan error, 1)
+	go func() {
+		_, _, err := world.Measure()
+		ended <- err
+	}()
+	// The run waits once its goroutine is parked on the busy lock, under Measure; an uncontended take never parks there.
+	for waiting := false; !waiting; runtime.Gosched() {
+		select {
+		case err := <-ended:
+			t.Fatalf("the run ended (%v) before it waited on the lanes a runner held", err)
+		default:
+		}
+		stacks := make([]byte, 1<<20)
+		for stack := range strings.SplitSeq(string(stacks[:runtime.Stack(stacks, true)]), "\n\n") {
+			waiting = waiting || strings.Contains(stack, " [select") && strings.Contains(stack, "processlock.AcquireContext(") && strings.Contains(stack, "improvement.Measure(")
+		}
+	}
+	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "landed while the run waited")
+	landed := gitFixture(t, repository, "rev-parse", "HEAD")
+	testcheck.NoError(t, runner.Close())
+	testcheck.NoError(t, <-ended)
+	if at := <-measured; at != landed {
+		t.Errorf("the run measured %s; want %s, which landed while it waited on the lanes", at, landed)
+	}
+}
+
+// TestOnlyTheTimedCellsHoldTheCard holds SQA-693's second half: of a measurement's validate runs only the timed cells
+// run in the card's whole turn (cardTurn); the dry run, the preflight, the cycle's lanes, which take the card a test at
+// a time, and the publication run in none, so a landing beside the run waits for the card only while a cell is timed.
+// The whole run had held it, a landing waiting 2 h 9 min behind 13 min of host work and the untimed lanes.
+func TestOnlyTheTimedCellsHoldTheCard(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	gitFixture(t, repository, "init", "-q", "-b", "master")
+	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
+	checkout := filepath.Join(repository, "cycle")
+	gitFixture(t, repository, "worktree", "add", "-q", "--detach", checkout, "HEAD")
+	holding := false
+	held := map[string]bool{}
+	turn := func(work func() error) error {
+		holding = true
+		defer func() { holding = false }()
+		return work()
+	}
+	start := func(_ context.Context, output io.Writer, _, _ string, _ []string, arguments ...string) error {
+		name := cmp.Or(strings.Join(arguments, " "), "the dry run")
+		held[name] = holding
+		if len(arguments) > 0 {
+			return nil
+		}
+		_, err := io.WriteString(output, `{"run":[],"background":[]}`)
+		return err
+	}
+	testcheck.NoError(t, measureScorecard(checkout, t.TempDir(), nil, nil, repository, start, turn))
+	want := map[string]bool{"the dry run": false, "-run -preflight": false, "-run -lanes -reached": false, "-run -cells -reached": true, "-scorecard -publish": false}
+	if !maps.Equal(held, want) {
+		t.Errorf("the runs held the card %v; want only the cells: %v", held, want)
 	}
 }

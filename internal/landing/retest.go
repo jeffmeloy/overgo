@@ -24,13 +24,20 @@ const deferredRetestMarker = "deferred to post-commit re-test"
 // (holdingAt), in the lane its result was kept in: nothing it executed or reads changed since, nor its own function, nor
 // the data, a lane the index lacks reading as its package's own. A failure whose inputs changed is owed a rerun, which
 // says again whether it fails; a run that recorded no failed test leaves none:
-// trunk is red only while a test fails (red-from-records, the owner's "why red if no failure").
+// trunk is red only while a test fails (red-from-records, the owner's "why red if no failure"). It is the one reader of
+// the failures kept: the measurement's refusal and the plan's dispatch read them through it, where each had read the
+// raw records and named a failure a fix had since owed a rerun (SQA-694).
 func FailingTests(ctx context.Context, root string) ([]string, error) {
-	recorded, err := plan.FailedLaneTests(root)
+	results, err := plan.ReadTestResults(root)
 	if err != nil {
 		return nil, err
 	}
-	failed := slices.DeleteFunc(recorded, func(key string) bool { return strings.HasPrefix(key, "cycle lane ") })
+	var failed []string
+	for key, result := range results {
+		if result.Failed && !result.Yielded && !strings.HasPrefix(key, plan.LaneTest("")) {
+			failed = append(failed, key)
+		}
+	}
 	if len(failed) == 0 {
 		return nil, nil
 	}
@@ -38,14 +45,11 @@ func FailingTests(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	results, err := plan.ReadTestResults(root)
-	if err != nil {
-		return nil, err
-	}
 	holds, err := holdingAt(ctx, root, strings.TrimSpace(string(head)), root, results, nil, true)
 	if err != nil {
 		return nil, err
 	}
+	slices.Sort(failed)
 	return slices.DeleteFunc(failed, func(key string) bool { return !holds(results[key].Lane, moduleRelativePackage(key), key) }), nil
 }
 

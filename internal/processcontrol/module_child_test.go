@@ -1,0 +1,77 @@
+package processcontrol
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"overgo/internal/testcheck"
+)
+
+// TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning holds SQA-691: a process the module starts is a child whose code
+// a coverage profile cannot see when it runs the module's own Go code (go run or go test, the running binary again, a
+// binary built from the module), and no other: git, a shell, go list, and a Go binary of another module run none of it,
+// and a test that starts only those keeps the functions it executed.
+func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
+	t.Parallel()
+	self := testcheck.Must(os.Executable())(t)
+	other := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(other, "go.mod"), []byte("module elsewhere\n\ngo 1.26\n"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(other, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600))
+	built := filepath.Join(t.TempDir(), "elsewhere")
+	if out, err := CombinedOutput(t.Context(), Command{Path: "go", Args: []string{"build", "-o", built, "."}, Dir: other}); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	for _, command := range []struct {
+		path string
+		args []string
+		runs bool
+	}{
+		{"go", []string{"run", "./cmd/evaluate"}, true},
+		{"go", []string{"-C", "elsewhere", "run", "."}, true},
+		{"go", []string{"-C", "elsewhere", "list", "-m"}, false},
+		{"go", []string{"test", "./internal/x"}, true},
+		{self, []string{"-test.run=^TestChild$"}, true},
+		{"git", []string{"rev-parse", "HEAD"}, false},
+		{"sh", []string{"-c", "true"}, false},
+		{"go", []string{"list", "-m"}, false},
+		{"go", []string{"build", "./cmd/server"}, false},
+		{built, nil, false},
+	} {
+		if got := runsModuleCode(command.path, "", command.args); got != command.runs {
+			t.Errorf("%s %v runs the module's code: %t; want %t", command.path, command.args, got, command.runs)
+		}
+	}
+}
+
+// TestAGoCommandOnTheModuleKeysItsStarterOnTheTree holds SQA-692's class: a go command that loads packages, run inside
+// the module this process runs in, is one whose start reads the tree's identity (readsTheTree), whatever helper starts
+// it and whatever package it names, a list among them; one in another module's directory, by its own directory or go's
+// -C, and a go command that loads no packages are not.
+func TestAGoCommandOnTheModuleKeysItsStarterOnTheTree(t *testing.T) {
+	t.Parallel()
+	fixture := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(fixture, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o600))
+	for _, command := range []struct {
+		path, directory string
+		args            []string
+		reads           bool
+	}{
+		{"go", "", []string{"list", "-deps", "../cuda/executor"}, true},
+		{"go", "", []string{"list", "-m", "all"}, true},
+		{"go", "", []string{"build", "-o", filepath.Join(fixture, "server"), "overgo/cmd/server"}, true},
+		{"go", "", []string{"test", "-tags", "crashpoints", "."}, true},
+		{"go", "../..", []string{"run", "./cmd/evaluate"}, true},
+		{"go", "", []string{"-C", "../..", "vet", "./..."}, true},
+		{"go", fixture, []string{"test", "./..."}, false},
+		{"go", "", []string{"-C", fixture, "build", "."}, false},
+		{"go", "", []string{"-C=" + fixture, "list", "./..."}, false},
+		{"go", "", []string{"version"}, false},
+		{"go", "", []string{"tool", "dist", "list"}, false},
+		{"git", "", []string{"status"}, false},
+	} {
+		if got := readsTheTree(command.path, command.directory, command.args); got != command.reads {
+			t.Errorf("%s %v in %q reads the tree: %t; want %t", command.path, command.args, command.directory, got, command.reads)
+		}
+	}
+}

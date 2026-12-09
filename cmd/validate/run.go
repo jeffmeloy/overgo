@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -819,18 +818,30 @@ func mergeEnvironment(base, extra []string) []string {
 
 // runCell executes one re-acquisition command at the repository root through the
 // process owner, with environment added to this process's; the invoked
-// producer guards its own device admission.
-func runCell(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) error {
+// producer guards its own device admission. A command that fails is answered by the
+// error it ended on (clioptions.CommandCause), which it writes to a file of its own:
+// its standard error whole had led with a producer's preamble, which the run's record
+// kept for the cause (SQA-695).
+func runCell(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (err error) {
 	args = linkedRun(name, args, inferencesurface.Linked())
-	var stderr bytes.Buffer
+	errorFile, err := os.CreateTemp("", "overgo-validate-cell-*.error")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Remove(errorFile.Name())) }()
+	if err := errorFile.Close(); err != nil {
+		return err
+	}
+	stderr := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: name, Args: args, Dir: root, Env: mergeEnvironment(os.Environ(), environment), Stdout: output, Stderr: io.MultiWriter(output, &stderr),
+		Path: name, Args: args, Dir: root, Env: mergeEnvironment(os.Environ(), append(slices.Clone(environment), clioptions.ErrorFileEnvironment+"="+errorFile.Name())),
+		Stdout: output, Stderr: io.MultiWriter(output, stderr),
 	})
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("%w: %s", err, clioptions.CommandCause(errorFile.Name(), stderr.Tail()))
 	}
 	if receipt.ExitCode != 0 {
-		return fmt.Errorf("exit=%d: %s", receipt.ExitCode, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("exit=%d: %s", receipt.ExitCode, clioptions.CommandCause(errorFile.Name(), stderr.Tail()))
 	}
 	return nil
 }

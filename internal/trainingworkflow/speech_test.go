@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechsynth"
@@ -250,11 +250,8 @@ func TestSpeechDatasetCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())
-	testutil.SpawnsTheTree(t)
-	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-host", "-steps", "2")
-	command.Dir = testcheck.RepoRoot(t)
-	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))
-	if output, err := command.CombinedOutput(); err != nil {
+	if output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-host", "-steps", "2"},
+		Dir: testcheck.RepoRoot(t), Env: dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))}); err != nil {
 		t.Fatalf("speech command: %v\n%s", err, output)
 	}
 	checkpoint, err := trainingprogram.LoadCheckpoint(request.OutputDirectory)

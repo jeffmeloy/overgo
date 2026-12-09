@@ -22,7 +22,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -82,7 +81,6 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		t.Fatal("library validation unavailable: no model with a declared projector has bytes on disk")
 	}
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
-	testutil.SpawnsTheTree(t)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "./cmd/server"}, Dir: root, Stdout: os.Stderr, Stderr: os.Stderr,
 	})

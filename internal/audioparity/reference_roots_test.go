@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"overgo/internal/gosource"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -96,10 +96,7 @@ func stageDirInRoot(t *testing.T, dstDir, srcDir string) string {
 // commandInDataRoot runs name with OVERGO_DATA_ROOT bound to dataRootBase.
 func commandInDataRoot(t *testing.T, dir, dataRootBase, name string, arguments ...string) string {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), name, arguments...)
-	command.Dir = dir
-	command.Env = dataroot.EnvWith(os.Environ(), dataRootBase)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: name, Args: arguments, Dir: dir, Env: dataroot.EnvWith(os.Environ(), dataRootBase)})
 	if err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, arguments, err, output)
 	}

@@ -21,7 +21,7 @@ func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 		{"id": "SQA-7", "actual": "an urgent defect"},
 		{"id": "SQA-12", "actual": "a second-rank defect"},
 		{"id": "SQA-10", "actual": "a third-rank defect"}]}`), 0o644))
-	line := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}))(t).Line
+	line := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}, noneFailing))(t).Line
 	if !strings.HasPrefix(line, "row / do:") || !strings.HasSuffix(line, "(findings no row names: SQA-12, SQA-10)") || strings.Contains(line, "SQA-7") {
 		t.Fatalf("the dispatch reads %q, want row/do first and SQA-12 then SQA-10 named, SQA-7 answered by its row", line)
 	}

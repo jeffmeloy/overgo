@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // suiteDependencies are the files of the module outside their own package that a test of the commit tool's or the
@@ -42,10 +42,7 @@ func TestTheLoopsSuitesReadOnlyTheirOwnPackages(t *testing.T) {
 			t.Parallel()
 			directory := filepath.Join(repo, filepath.FromSlash(suite))
 			binary := filepath.Join(t.TempDir(), "suite.test.exe")
-			testutil.SpawnsTheTree(t)
-			build := exec.CommandContext(t.Context(), "go", "test", "-c", "-o", binary, suite)
-			build.Dir = repo
-			if output, err := build.CombinedOutput(); err != nil {
+			if output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-c", "-o", binary, suite}, Dir: repo}); err != nil {
 				t.Fatalf("building %s's tests: %v\n%s", suite, err, output)
 			}
 			log := filepath.Join(t.TempDir(), "inputs.log")

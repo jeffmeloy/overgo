@@ -52,7 +52,6 @@ func prepareBrowserJourney(t *testing.T) (browserJourneyConfig, error) {
 		return browserJourneyConfig{}, errors.New("first-run journey: no servable inference model with bytes on disk")
 	}
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
-	testutil.SpawnsTheTree(t)
 	receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "./cmd/server"}, Dir: root, Stdout: os.Stderr, Stderr: os.Stderr,
 	})

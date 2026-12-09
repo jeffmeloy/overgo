@@ -8,13 +8,13 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -57,9 +57,8 @@ func TestGeneratedStoreLifecycles(t *testing.T) {
 func runCrashHarness(t *testing.T, harnesses ...string) {
 	t.Helper()
 	overlay := crashOverlay(t)
-	command := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-tags", crashpointsTag, "-overlay", overlay,
-		"-run", "^("+strings.Join(harnesses, "|")+")$", "-v", ".")
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-count=1", "-tags", crashpointsTag, "-overlay", overlay,
+		"-run", "^(" + strings.Join(harnesses, "|") + ")$", "-v", "."}})
 	if err != nil {
 		t.Fatalf("the crash harness fails: %v\n%s", err, output)
 	}

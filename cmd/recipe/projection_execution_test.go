@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"overgo/internal/evaluation"
 	"strings"
 	"testing"
 
@@ -57,9 +58,9 @@ func TestProjectionExecutionE4B(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	file := projectionFile{Kind: "image", Path: testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")}
+	file := evaluation.ProjectionFile{Kind: "image", Path: testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")}
 	file.Artifact = testcheck.Must(artifact.ParseID("file:sha256:996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e"))(t)
-	input := projectionInput{Kind: "image", Files: []projectionFile{file}, Text: []string{"", "What is in this image? One word."}}
+	input := evaluation.ProjectionInput{Kind: "image", Files: []evaluation.ProjectionFile{file}, Text: []string{"", "What is in this image? One word."}}
 	raw := testcheck.Must(json.Marshal(input))(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	var output strings.Builder

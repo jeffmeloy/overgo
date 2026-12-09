@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestGenerateIsDeterministicAndValidJSON(t *testing.T) {
@@ -84,8 +83,7 @@ func TestTheSBOMListsWhatTheBuildCompilesIn(t *testing.T) {
 	if !slices.Equal(libraries, want) {
 		t.Fatalf("the SBOM lists the modules %v, and the packages compile in %v", libraries, want)
 	}
-	testutil.SpawnsTheTree(t)
-	graph := testcheck.Must(exec.Command("go", "list", "-m", "all").Output())(t)
+	graph := testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: "go", Args: []string{"list", "-m", "all"}}))(t)
 	for _, line := range strings.Split(strings.TrimSpace(string(graph)), "\n")[1:] {
 		path, _, _ := strings.Cut(line, " ")
 		if !slices.Contains(want, path) && bytes.Contains(testcheck.Must(json.Marshal(document))(t), []byte(path)) {

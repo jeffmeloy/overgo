@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -53,7 +53,7 @@ func TestLogsPass(t *testing.T) { t.Log("--- PASS: TestLogsPass (0.00s)"); t.Ski
 		{`^TestProbe$/\`, false},
 	} {
 		t.Run(tc.pattern, func(t *testing.T) {
-			out, runErr := exec.CommandContext(t.Context(), "go", "test", "-json", fixture, "-run", tc.pattern, "-count=1").CombinedOutput()
+			out, runErr := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-json", fixture, "-run", tc.pattern, "-count=1"}})
 			command := "go test ./fixture -run '" + tc.pattern + "' -count=1"
 			if err := VerifyGoTestEvidence(command, string(out)); (err == nil) != tc.accept {
 				t.Errorf("evidence = %v, accept = %v; go test = %v\n%s", err, tc.accept, runErr, out)

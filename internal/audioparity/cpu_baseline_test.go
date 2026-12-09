@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
@@ -56,7 +56,6 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		stagedDirs[entry.Directory] = true
 		stageDirInRoot(t, filepath.Join(privateRoots.Models, entry.Directory), filepath.Join(dataRoot, "models", entry.Directory))
 	}
-	testutil.SpawnsTheTree(t)
 	commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/recipe", "register",
 		"-root", privateRoots.Models, "-spec", declarationPath)
 	store := overgodbtest.Open(t, storeRoot)
@@ -206,7 +205,6 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(path, encoded, 0600))
 	}
 	testcheck.NoError(t, store.Close())
-	testutil.SpawnsTheTree(t)
 	output := commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/evaluate", "-transcription-resource-manifest", manifestPath)
 	var reportID artifact.ID
 	for field := range strings.FieldsSeq(output) {
@@ -273,9 +271,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 
 func baselineCommand(t *testing.T, root, name string, arguments ...string) string {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), name, arguments...)
-	command.Dir = root
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: name, Args: arguments, Dir: root})
 	if err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, arguments, err, output)
 	}

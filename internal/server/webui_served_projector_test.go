@@ -51,7 +51,6 @@ func TestModelJourneyServedProjector(t *testing.T) {
 		t.Fatal("served projector unavailable: no servable model declares a projector with bytes on disk")
 	}
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
-	testutil.SpawnsTheTree(t)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Stdout: os.Stderr, Stderr: os.Stderr,
 	})

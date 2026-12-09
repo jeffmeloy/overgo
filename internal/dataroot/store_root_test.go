@@ -2,11 +2,11 @@ package dataroot
 
 import (
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -46,11 +46,9 @@ func TestResolveKeysGoTestCacheOnDataDigest(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(ForBase(base).Store, 0o700))
 	run := func(digest string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^TestResolveKeysGoTestCacheOnDataDigest$", ".")
 		env := EnvWith(os.Environ(), base)
 		env = append(env, childEnv+"=1", DataDigestEnvironment+"="+digest, "GOFLAGS=")
-		cmd.Env = env
-		out, err := cmd.CombinedOutput()
+		out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-run", "^TestResolveKeysGoTestCacheOnDataDigest$", "."}, Env: env})
 		if err != nil {
 			t.Fatalf("go test under digest %q: %v\n%s", digest, err, out)
 		}

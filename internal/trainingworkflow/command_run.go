@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
@@ -94,13 +93,7 @@ func ExecuteInCommand(ctx context.Context, command, store string, request Reques
 		return Result{}, err
 	}
 	if receipt.ExitCode != 0 {
-		// The command's own error as it wrote it, or, from one that ended
-		// outside its error path, the last of what it printed.
-		cause, readErr := os.ReadFile(refusal)
-		if readErr != nil {
-			cause = []byte(tail.Tail())
-		}
-		return Result{}, fmt.Errorf("training workflow: the training command ended with status %d: %s", receipt.ExitCode, strings.TrimSpace(string(cause)))
+		return Result{}, fmt.Errorf("training workflow: the training command ended with status %d: %s", receipt.ExitCode, clioptions.CommandCause(refusal, tail.Tail()))
 	}
 	var observed []trainingprogram.GRPOObservation
 	if err := jsonfile.DecodeStrict(steps, &observed); err != nil {

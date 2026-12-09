@@ -91,7 +91,9 @@ func isProcessPrimitive(source productionAuthoritySource, selector *ast.Selector
 }
 
 var processPrimitiveAllowances = []authorityAllowance{
-	{File: "internal/processcontrol/supervisor.go", Function: "Start", Count: twoAuthoritySites},
-	{File: "internal/processcontrol/supervisor.go", Function: "StartDetached", Count: oneAuthoritySite},
+	{File: "internal/processcontrol/supervisor.go", Function: "Start", Count: oneAuthoritySite},
+	// A process runs the module's own code or other code (SQA-691): Start and StartDetached make either through these.
+	{File: "internal/processcontrol/module_child.go", Function: "moduleChild", Count: oneAuthoritySite},
+	{File: "internal/processcontrol/module_child.go", Function: "commandFor", Count: oneAuthoritySite},
 	{File: "internal/testprocess/process.go", Count: oneAuthoritySite},
 }

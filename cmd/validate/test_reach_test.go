@@ -43,7 +43,7 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	write("go.mod", "module overgo\n\ngo 1.26\n")
 	write("lib/lib.go", lib("1", "2"))
 	write("app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestApp(t *testing.T) {\n\tif lib.Used() != 1 {\n\t\tt.Fatal(lib.Used())\n\t}\n}\n")
-	write("spawner/spawner_test.go", "package spawner\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestSpawns(t *testing.T) {\n\t_ = lib.Used()\n\t_ = exec.Command(\"true\").Run()\n}\n")
+	write("spawner/spawner_test.go", "package spawner\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestSpawns(t *testing.T) {\n\t_ = lib.Used()\n\t_ = exec.Command(os.Args[0], \"-test.run=^$\").Run()\n}\n")
 	ran := commit("the fixture's code")
 
 	kept := t.TempDir()
@@ -176,8 +176,8 @@ func TestASpawningTestRunsWithoutCoverage(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, root, "app/app_test.go", "package app\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n)\n\n"+
-		"func TestSpawns(t *testing.T) { _ = exec.Command(\"true\").Run() }\n\nfunc TestPlain(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "app/app_test.go", "package app\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\n"+
+		"func TestSpawns(t *testing.T) { _ = exec.Command(os.Args[0], \"-test.run=^$\").Run() }\n\nfunc TestPlain(t *testing.T) {}\n")
 	covered := func(run plan.CoveredRun) bool {
 		return slices.ContainsFunc(run.Arguments, func(argument string) bool { return strings.HasPrefix(argument, "-coverprofile=") })
 	}

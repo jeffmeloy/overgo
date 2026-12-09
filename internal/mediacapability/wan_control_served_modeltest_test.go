@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -26,6 +25,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -55,16 +55,14 @@ func encodeLosslessRGBMP4(t *testing.T, ffmpeg string, fps int, pngFrames [][]by
 	for _, frame := range pngFrames {
 		stdin.Write(frame)
 	}
-	cmd := exec.Command(ffmpeg,
+	out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: ffmpeg, Args: []string{
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-framerate", strconv.Itoa(fps),
 		"-f", "image2pipe", "-vcodec", "png", "-i", "-",
 		"-c:v", "libx264rgb", "-crf", "0", "-pix_fmt", "rgb24",
 		"-movflags", "+faststart",
 		outPath,
-	)
-	cmd.Stdin = &stdin
-	out, err := cmd.CombinedOutput()
+	}, Stdin: &stdin})
 	if err != nil {
 		t.Fatalf("ffmpeg lossless control mp4: %v\n%s", err, out)
 	}

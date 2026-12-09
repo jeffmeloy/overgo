@@ -26,7 +26,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // The long-context acceptance's shape: the characters of articles the first request reads, the fewest prompt tokens
@@ -73,7 +72,6 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 		t.Fatal(err.Error())
 	}
 	binary := filepath.Join(t.TempDir(), artifact.ExecutableName("overgo-server"))
-	testutil.SpawnsTheTree(t)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Stdout: os.Stderr, Stderr: os.Stderr,
 	})

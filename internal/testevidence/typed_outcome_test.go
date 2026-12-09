@@ -3,10 +3,10 @@ package testevidence
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"slices"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -31,20 +31,17 @@ func TestOutcomesClassifyFromTypedEvents(t *testing.T) {
 		return
 	}
 	t.Parallel()
-	command := exec.CommandContext(t.Context(), "go", "tool", "test2json", "-p", "example", os.Args[0],
-		"-test.v=test2json", "-test.short", "-test.run=^TestOutcomesClassifyFromTypedEvents$")
-	command.Env = append(os.Environ(), typedOutcomeChild+"=1")
-	var stream bytes.Buffer
-	command.Stdout, command.Stderr = &stream, &stream
-	if err := command.Run(); err != nil {
-		t.Fatalf("child run: %v\n%s", err, stream.String())
+	stream, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"tool", "test2json", "-p", "example", os.Args[0],
+		"-test.v=test2json", "-test.short", "-test.run=^TestOutcomesClassifyFromTypedEvents$"}, Env: append(os.Environ(), typedOutcomeChild+"=1")})
+	if err != nil {
+		t.Fatalf("child run: %v\n%s", err, stream)
 	}
 	name := func(subtest string) string { return "example: TestOutcomesClassifyFromTypedEvents/" + subtest }
 	for short, want := range map[bool][2][]string{
 		true:  {{name("Short"), name("Inapplicable"), name("Frozen")}, {name("Unowned")}},
 		false: {{name("Inapplicable"), name("Frozen")}, {name("Short"), name("Unowned")}},
 	} {
-		report := testcheck.Must(readGoTestJSON(bytes.NewReader(stream.Bytes()), short, false, 0, nil, nil))(t)
+		report := testcheck.Must(readGoTestJSON(bytes.NewReader(stream), short, false, 0, nil, nil))(t)
 		if !slices.Equal(report.ClassifiedSkipped, want[0]) || !slices.Equal(report.Skipped, want[1]) {
 			t.Fatalf("short=%t classified %v unowned %v, want %v", short, report.ClassifiedSkipped, report.Skipped, want)
 		}

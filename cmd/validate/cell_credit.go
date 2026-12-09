@@ -18,11 +18,13 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/evaluation"
 	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
+	"overgo/internal/trainingworkflow"
 )
 
 // cellCreditMode keeps a cycle's credit private to the checkout's owner.
@@ -345,18 +347,22 @@ func commandBuild(args []string) []string {
 const fixtureTree = "fixtures"
 
 // repositoryInputs names, by their bytes, the files in the checkout at root a cell's command reads: each argument that
-// names one relative to root, its grounding and what its producer reads by its own path (producerReads). A directory is
-// read whole, and a file with its siblings, as a manifest names what stands beside it (an exact suite's media, a picture
-// list's pictures); for go test, the fixture tree and each tested package's testdata, which its tests read by their own
-// paths. files keeps each file's digest for the run. A default directory, a manifest's media and the smoke oracles had
-// been left out, so an edit to them left a pass credited (SQA-687).
+// names one relative to root, a directory read whole, its grounding, and the committed files its producer reads by its
+// own path or through a manifest (producerReads); for go test, the fixture tree and each tested package's testdata,
+// which its tests read by their own paths. files keeps each file's digest for the run. A default directory, a
+// manifest's media and the smoke oracles had been left out, then every sibling of a file taken in, which missed a
+// suite's pictures in another directory and voided cells on an unrelated edit beside their grounding (SQA-687).
 func repositoryInputs(root string, cell ModelValidation, args []string, files map[string]string) (string, error) {
 	built := map[string]bool{}
 	for _, arg := range commandBuild(args) {
 		built[arg] = true
 	}
+	read, err := producerReads(root, cell)
+	if err != nil {
+		return "", err
+	}
 	var trees, paths []string
-	for _, arg := range append(append(slices.Clone(args[1:]), cell.Grounding), producerReads(cell)...) {
+	for _, arg := range append(append(slices.Clone(args[1:]), cell.Grounding), read...) {
 		if arg == "" || built[arg] || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
 			continue
 		}
@@ -371,15 +377,7 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 		case info.IsDir():
 			trees = append(trees, arg)
 		case info.Mode().IsRegular():
-			siblings, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(filepath.Dir(arg))))
-			if err != nil {
-				return "", err
-			}
-			for _, sibling := range siblings {
-				if sibling.Type().IsRegular() {
-					paths = append(paths, filepath.ToSlash(filepath.Join(filepath.Dir(arg), sibling.Name())))
-				}
-			}
+			paths = append(paths, filepath.ToSlash(arg))
 		}
 	}
 	if args[0] == "test" {
@@ -420,13 +418,45 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 	return hex.EncodeToString(named.Sum(nil)), nil
 }
 
-// producerReads are the committed files a cell's producer reads by its own path rather than by an argument: a DNA
-// guard's smoke reads its oracles, and the references they name beside them.
-func producerReads(cell ModelValidation) []string {
-	if dnaGuard(cell) {
-		return []string{smokeOraclePath}
+// producerReads are the committed files in the checkout at root a cell's producer reads by its own path or through a
+// manifest, read by the producer's own reader: a DNA guard's smoke oracles and the references they declare, the pictures
+// the moss route's list names, and the files an exact projection suite's cases name, wherever they stand.
+func producerReads(root string, cell ModelValidation) ([]string, error) {
+	switch {
+	case dnaGuard(cell):
+		var oracles []smokeOracle
+		if err := jsonfile.DecodeStrict(filepath.Join(root, smokeOraclePath), &oracles); err != nil {
+			return nil, err
+		}
+		reads := []string{smokeOraclePath}
+		for _, oracle := range oracles {
+			if oracle.ReferenceFile != "" {
+				reads = append(reads, oracle.ReferenceFile)
+			}
+		}
+		return reads, nil
+	case cell.Grounding == mossGrounding:
+		pictures, _, err := trainingworkflow.PictureManifest(filepath.Join(root, filepath.FromSlash(mossGrounding)))
+		if err != nil {
+			return nil, err
+		}
+		reads := make([]string, 0, len(pictures))
+		for _, picture := range pictures {
+			relative, err := filepath.Rel(root, picture.Path)
+			if err != nil {
+				return nil, err
+			}
+			reads = append(reads, filepath.ToSlash(relative))
+		}
+		return reads, nil
+	case slices.Contains(projectionSuites, cell.Grounding):
+		var suite evaluation.ExactSuite
+		if err := jsonfile.Decode(filepath.Join(root, filepath.FromSlash(cell.Grounding)), &suite); err != nil {
+			return nil, err
+		}
+		return suite.ProjectionFiles()
 	}
-	return nil
+	return nil, nil
 }
 
 // cycleCellCredit is the credit of this run: the file the cycle named and the store the cells go to, each cell's code

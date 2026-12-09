@@ -15,7 +15,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testutil"
 )
 
 func TestSharedModelValidationAdmission(t *testing.T) {
@@ -35,7 +34,6 @@ func TestSharedModelValidationAdmission(t *testing.T) {
 	if err != nil || generated != options.MaxNewTokens {
 		t.Fatalf("initial generation: generated=%d: %v", generated, err)
 	}
-	testutil.SpawnsTheTree(t)
 	report := testcheck.Must(testevidence.RunGoTestCommand(t.Context(), processcontrol.Command{
 		Path: "go", Dir: root,
 		Env:  append(os.Environ(), "OVERGO_CUDA_TEST=1"),

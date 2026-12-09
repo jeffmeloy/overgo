@@ -144,24 +144,10 @@ func (l *landing) runSlice(ctx context.Context, directory, binary string) (metri
 	}
 	selected.Failure = "the benchmark printed no outcome"
 	if receipt.ExitCode != 0 {
-		selected.Failure = fmt.Sprintf("exit %d: %s", receipt.ExitCode, failureCause(errorFile.Name(), diagnostics.String()))
+		selected.Failure = fmt.Sprintf("exit %d: %s", receipt.ExitCode, clioptions.CommandCause(errorFile.Name(), diagnostics.String()))
 	}
 	selected.Metrics = map[metric.Name]float64{metric.Failures: 1}
 	return selected, nil
-}
-
-// failureCause is the benchmark's own error as it wrote it, else the panic
-// line of its standard error, else that stream's last line: a panic ends
-// with a stack frame, not its cause.
-func failureCause(errorFile, diagnostics string) string {
-	if data, err := os.ReadFile(errorFile); err == nil && len(bytes.TrimSpace(data)) != 0 {
-		return strings.Join(strings.Fields(string(data)), " ")
-	}
-	lines := strings.Split(strings.TrimSpace(diagnostics), "\n")
-	if at := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "panic: ") }); at >= 0 {
-		return strings.TrimSpace(lines[at])
-	}
-	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // sliceBaseline is the newest first-parent landing that measured the

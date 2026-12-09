@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -18,11 +17,11 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
 )
 
@@ -159,7 +158,6 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	testcheck.NoError(t, err)
 	manifestPath := filepath.Join(t.TempDir(), "alignment.json")
 	testcheck.NoError(t, os.WriteFile(manifestPath, manifest, 0o600))
-	testutil.SpawnsTheTree(t)
 	output := commandInDataRoot(t, sourceDirectory, filepath.Dir(storePath), "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath)
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	var receipt struct {
@@ -202,11 +200,8 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	commandInputs[0]["request"] = badRequest
 	manifest = testcheck.Must(json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": commandInputs[:2]}))(t)
 	testcheck.NoError(t, os.WriteFile(manifestPath, manifest, 0o600))
-	testutil.SpawnsTheTree(t)
-	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath)
-	command.Dir = sourceDirectory
-	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))
-	refused, err := command.CombinedOutput()
+	refused, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", "./cmd/evaluate", "-alignment-manifest", manifestPath},
+		Dir: sourceDirectory, Env: dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))})
 	if err == nil {
 		t.Fatal("partial alignment command reported success")
 	}

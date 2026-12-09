@@ -201,34 +201,29 @@ func (w *improvement) movedSince() (last string, moved int, err error) {
 	return scorecard.LandingsThatMovedTheSurface(ctx, w.root, w.records, closure)
 }
 
-// improvementFor is the loop's improvement world over a store: this
-// checkout's plan, the store's published scorecards, the scorecard run and
-// the background validations.
 // measurementPhases is what a measurement run holds the card's turn for, which a process waiting on it reads.
-const measurementPhases = "a measurement run's phases on the card"
+const measurementPhases = "a measurement run's timed cells on the card"
 
-// improvementFor builds the loop's improvement world over store.
+// cardTurn runs work holding the card's whole turn (landing.HoldLaneTurn): the timed cells and the background
+// benchmarks alone take it. The dry run, the preflight and the publication run on the host, and the cycle's lanes take
+// the card a test at a time (landing.ShareLaneTurn), so a landing beside the run takes turns with them; the whole run
+// had held it, a landing waiting 2 h 9 min behind 13 min of host work and the untimed lanes (SQA-693).
+func cardTurn(work func() error) error { return landing.HoldLaneTurn(measurementPhases, work) }
+
+// onTheHost runs work in no turn of the card: a phase of the measurement nothing times (cardTurn).
+func onTheHost(work func() error) error { return work() }
+
+// improvementFor builds the loop's improvement world over store: this checkout's plan, the store's published
+// scorecards, the scorecard run and the background validations.
 func improvementFor(store string) improvement {
 	run := &runRecorder{root: loopWorktree}
 	return improvement{
 		watch: true, root: loopWorktree, plan: plan.Path, records: scorecard.Directory(store), store: store, run: run,
-		// The measurement and the fill use the device, so each holds the host's lane turn: a landing beside the run
-		// runs its host stages, and its lanes wait for the turn in code (landing.HoldLaneTurn).
-		// The measurement holds the lanes as a close's runner does, outside the card's turn (holdingTheLanes).
 		measure: func(checkout string, published func() error) error {
-			return holdingTheLanes(loopWorktree, os.Stdout, func() error {
-				if err := failedLanesRefusal(loopWorktree); err != nil {
-					return err
-				}
-				return landing.HoldLaneTurn(measurementPhases, func() error {
-					return measureScorecard(checkout, store, published, run, loopWorktree, validateTo)
-				})
-			}, startLanesRunner)
+			return measureScorecard(checkout, store, published, run, loopWorktree, validateTo, cardTurn)
 		},
 		fill: func(checkout string) error {
-			return landing.HoldLaneTurn(measurementPhases, func() error {
-				return fillCycle(checkout, store, run, validateTo)
-			})
+			return cardTurn(func() error { return fillCycle(checkout, store, run, validateTo) })
 		},
 	}
 }
@@ -240,18 +235,28 @@ func improvementFor(store string) improvement {
 // and its cells were credited by that commit alone. Rows land in root while it runs: the claims it records bind the
 // commit the cycle checkout holds. A failed validation returns its error beside the record; a run that published
 // nothing at the commit returns none.
+//
+// The run holds the lanes as a close's runner does (holdingTheLanes) from before it reads HEAD: it had read HEAD and then
+// waited 3 h 19 min on a runner's lanes, measuring a commit superseded while it waited (SQA-693).
 func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
-	head, err := gitauthority.Query(context.Background(), w.root, "rev-parse", "HEAD")
-	if err != nil {
-		return nil, nil, err
-	}
-	commit := strings.TrimSpace(string(head))
-	w.run.begin(commit)
-	before, _ := scorecard.Records(w.records)
+	var commit string
+	var before []scorecard.Record
 	announced := false
-	measured := w.inCycle(commit, func(checkout string) error {
-		return w.measure(checkout, func() error { announced = true; return w.file(commit) })
-	})
+	measured := holdingTheLanes(w.root, os.Stdout, func() error {
+		head, err := gitauthority.Query(context.Background(), w.root, "rev-parse", "HEAD")
+		if err != nil {
+			return err
+		}
+		commit = strings.TrimSpace(string(head))
+		w.run.begin(commit)
+		before, _ = scorecard.Records(w.records)
+		return w.inCycle(commit, func(checkout string) error {
+			return w.measure(checkout, func() error { announced = true; return w.file(commit) })
+		})
+	}, startLanesRunner)
+	if commit == "" {
+		return nil, nil, measured
+	}
 	records, err := scorecard.Records(w.records)
 	// The cycle answers with a record only it published: one it wrote, or the publication of its interrupted run it
 	// credited, which it announces (own-record, SQA-474). The newest record at the cycle's commit had answered whoever
@@ -586,7 +591,10 @@ func obligationsDigest(plan []byte) (string, error) {
 // validateStart starts cmd/validate from checkout into store under ctx, as validateTo does.
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 
-func measureScorecard(checkout, store string, published func() error, run *runRecorder, root string, start validateStart) error {
+// measureScorecard runs the cycle's phases in checkout into store (measureCyclePhases), keyed by the commit, the store
+// and the dry run's obligations, and refused while a test fails on the trunk at root (failedLanesRefusal). The timed
+// cells phase alone runs in turn, which holds the card's whole turn where the loop runs it (cardTurn).
+func measureScorecard(checkout, store string, published func() error, run *runRecorder, root string, start validateStart, turn func(work func() error) error) error {
 	if err := failedLanesRefusal(root); err != nil {
 		return err
 	}
@@ -609,7 +617,7 @@ func measureScorecard(checkout, store string, published func() error, run *runRe
 	key := strings.Join([]string{strings.TrimSpace(string(head)), absolute, obligations}, "|")
 	return measureCyclePhases(filepath.Join(filepath.Dir(checkout), processlock.CycleState.Name()), key, os.Stdout, published, run, func(ctx context.Context, environment []string, arguments ...string) error {
 		return start(ctx, os.Stdout, checkout, store, environment, arguments...)
-	})
+	}, turn)
 }
 
 // fillCycle runs the background validations of the cycle checkout into store, under the cycle's credit and the run's
@@ -629,8 +637,9 @@ func fillCycle(checkout, store string, run *runRecorder, start validateStart) er
 // and the scorecard publishes again after them, since it then holds fresher numbers.
 // When the publication is in hand, published runs, so what the scorecard
 // found is filed. The report says what a resumed cycle credited and, for each
-// phase it ran, how long it took and whether it passed.
-func measureCyclePhases(statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(ctx context.Context, environment []string, arguments ...string) error) error {
+// phase it ran, how long it took and whether it passed. The cells, which are timed, run in turn; the other phases in
+// none (cardTurn).
+func measureCyclePhases(statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(ctx context.Context, environment []string, arguments ...string) error, turn func(work func() error) error) error {
 	errorFile := filepath.Join(os.TempDir(), fmt.Sprintf("overgo-loop-measure-%d.error", os.Getpid()))
 	defer os.Remove(errorFile)
 	state, err := readCycleState(statePath, key)
@@ -638,12 +647,12 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 		return err
 	}
 	var failed []error
-	phase := func(name string, arguments ...string) bool {
+	phase := func(name string, held func(work func() error) error, arguments ...string) bool {
 		_ = os.Remove(errorFile)
 		started, ended := time.Now(), run.phase(name)
 		env := append([]string{clioptions.ErrorFileEnvironment + "=" + errorFile, cycleCreditEnvironment(filepath.Dir(statePath)),
 			plan.PublishedByTheLoopEnvironment + "=1"}, run.environment()...)
-		err := validate(context.Background(), env, arguments...)
+		err := held(func() error { return validate(context.Background(), env, arguments...) })
 		ended(err == nil)
 		verdict := "passed"
 		if err != nil {
@@ -651,8 +660,7 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 		}
 		fmt.Fprintf(report, "loop: cycle phase %s %s in %s\n", name, verdict, time.Since(started).Round(time.Millisecond))
 		if err != nil {
-			final, _ := os.ReadFile(errorFile)
-			failed = append(failed, fmt.Errorf("loop: the plan is empty, but validate %s failed: %w: %s", strings.Join(arguments, " "), err, bytes.TrimSpace(final)))
+			failed = append(failed, fmt.Errorf("loop: the plan is empty, but validate %s failed: %w: %s", strings.Join(arguments, " "), err, clioptions.CommandCause(errorFile, "")))
 		}
 		return err == nil
 	}
@@ -665,20 +673,20 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 		run.credited(name)
 		fmt.Fprintf(report, "loop: cycle phase %s credited from the interrupted run of this key: not run again\n", name)
 	}
-	if !phase("preflight", "-run", "-preflight") {
+	if !phase("preflight", onTheHost, "-run", "-preflight") {
 		return errors.Join(failed...)
 	}
 	if state.Lanes {
 		credit("lanes")
 	} else {
-		if state.Lanes = phase("lanes", "-run", "-lanes", "-reached"); !state.Lanes {
+		if state.Lanes = phase("lanes", onTheHost, "-run", "-lanes", "-reached"); !state.Lanes {
 			return errors.Join(failed...)
 		}
 		remember()
 	}
 	remeasured := !state.Cells
 	if remeasured {
-		state.Cells = phase("cells", "-run", "-cells", "-reached")
+		state.Cells = phase("cells", turn, "-run", "-cells", "-reached")
 		chosen, err := run.chosen()
 		if err != nil {
 			return errors.Join(append(failed, err)...)
@@ -690,7 +698,7 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 		run.choose(state.Chosen)
 	}
 	if remeasured || !state.Published {
-		state.Published = phase("publication", "-scorecard", "-publish")
+		state.Published = phase("publication", onTheHost, "-scorecard", "-publish")
 		remember()
 	} else {
 		credit("publication")
@@ -703,10 +711,11 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 	return errors.Join(failed...)
 }
 
-// failedLanesRefusal stops a measurement run before taking the card turn or running preflight when recorded lane
-// failures remain in root's test_passes.json after waiting on the lanes lock (SQA-633).
+// failedLanesRefusal stops a measurement run before its dry run and preflight while a test fails on the trunk at root
+// (landing.FailingTests), read once the run holds the lanes (SQA-633). It had read the raw records, refusing a run after
+// a fix to a failure the trunk no longer read as failing (SQA-694).
 func failedLanesRefusal(root string) error {
-	failed, err := plan.FailedLaneTests(root)
+	failed, err := landing.FailingTests(context.Background(), root)
 	if err != nil {
 		return err
 	}

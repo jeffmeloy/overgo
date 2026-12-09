@@ -126,7 +126,7 @@ func statusOf(read time.Time, dispatched, lastCommit string, document plan.Plan,
 // writeStatus reads the status of the checkout at root, keeps it in the process state and says it.
 func writeStatus(root string, said io.Writer) error {
 	ctx := context.Background()
-	dispatch, err := plan.ResolveDispatch(ctx, root, plan.DispatchRequest{})
+	dispatch, err := plan.ResolveDispatch(ctx, root, plan.DispatchRequest{}, landing.FailingTests)
 	dispatched := dispatch.Line
 	if err != nil {
 		dispatched = "no dispatch: " + err.Error()

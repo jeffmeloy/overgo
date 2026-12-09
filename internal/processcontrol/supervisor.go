@@ -94,7 +94,7 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if err := inheritedResources(); err != nil {
 		return nil, fmt.Errorf("processcontrol: inherited physical resources: %w", err)
 	}
-	run := exec.Command(command.Path, command.Args...)
+	run := commandFor(command.Path, command.Dir, command.Args)
 	run.Dir = command.Dir
 	run.Env = command.Env
 	run.Stdin = command.Stdin
@@ -324,7 +324,7 @@ func StartDetached(command Command) (int, error) {
 			return 0, errors.New("processcontrol: a detached process writes to files alone")
 		}
 	}
-	child := exec.Command(command.Path, command.Args...)
+	child := commandFor(command.Path, command.Dir, command.Args)
 	child.Dir, child.Env, child.Stdout, child.Stderr = command.Dir, detachedEnvironment(command.Env), command.Stdout, command.Stderr
 	if err := detach(child); err != nil {
 		return 0, err

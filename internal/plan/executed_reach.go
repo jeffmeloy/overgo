@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"overgo/internal/processcontrol"
 )
 
 // CoveredRun is one lane test's go test run with what its pass keeps of what it executed (retries-keep-passes), the one
@@ -68,9 +70,11 @@ func coverArguments(arguments []string, module, profile string) []string {
 	return slices.Concat(arguments[:pkg], []string{"-coverpkg=" + module + "/...", "-coverprofile=" + profile}, arguments[pkg:])
 }
 
-// spawnStarters are the functions every process the module starts goes through (processcontrol.Start, which Run calls,
-// and StartDetached): a pass that executed one started a process whose code its coverage cannot see.
-var spawnStarters = []string{"internal/processcontrol/supervisor.go Start", "internal/processcontrol/supervisor.go StartDetached"}
+// spawnStarters are the functions a process the module starts goes through when it runs the module's own Go code
+// (processcontrol's moduleChild): a pass that executed one started a process whose code its coverage cannot see. A
+// process that runs other code, git, ffmpeg or a browser, goes through none, and its starter's reach stands (SQA-691:
+// every process the module started had been counted, so 40 tests that started only git or ffmpeg lost their reach).
+var spawnStarters = []string{"internal/processcontrol/module_child.go moduleChild"}
 
 // ExecutedFunctions are the functions of the checkout at root, of module, a coverage profile says ran, each keyed by its
 // file and name ("internal/x/file.go Name", "internal/x/file.go Recv.Name").
@@ -167,10 +171,10 @@ func FunctionKey(file string, function *ast.FuncDecl) string {
 	return file + " " + function.Name.Name
 }
 
-// TestSpawns says the test named in the package directory pkg of the checkout at root starts a process, by its own
-// body or a function of its package's test files it reaches by name: exec.Command, exec.CommandContext,
-// os.StartProcess or processcontrol's Run, Start or StartDetached. The code such a process runs is not in the test's
-// coverage, so its passes are judged by package reach as before.
+// TestSpawns says the test named in the package directory pkg of the checkout at root starts, by its own body or a
+// function of its package's test files it reaches by name, a process running the module's own Go code that its
+// coverage cannot see (startsModuleCode). A process it starts through processcontrol is read from its run's coverage
+// instead (spawnStarters), and one that runs git, ffmpeg or a browser starts none of the module's code.
 func TestSpawns(root, pkg, test string) bool {
 	files, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./")), "*_test.go"))
 	bodies, spawning := map[string][]ast.Node{}, map[string]bool{}
@@ -189,10 +193,8 @@ func TestSpawns(root, pkg, test string) bool {
 			bodies[name] = append(bodies[name], function.Body)
 			ast.Inspect(function.Body, func(node ast.Node) bool {
 				switch value := node.(type) {
-				case *ast.SelectorExpr:
-					if base, isIdent := value.X.(*ast.Ident); isIdent && spawningCall(base.Name, value.Sel.Name) {
-						spawning[name] = true
-					}
+				case *ast.CallExpr:
+					spawning[name] = spawning[name] || startsModuleCode(value)
 				case *ast.Ident:
 					names[name] = append(names[name], value.Name)
 				}
@@ -216,17 +218,46 @@ func TestSpawns(root, pkg, test string) bool {
 	return false
 }
 
-// spawningCall says package.function starts a process.
-func spawningCall(pkg, function string) bool {
-	switch pkg {
-	case "exec":
-		return function == "Command" || function == "CommandContext"
-	case "os":
-		return function == "StartProcess"
-	case "processcontrol":
-		return function == "Run" || function == "Start" || function == "StartDetached"
+// startsModuleCode says call starts a process, by exec.Command, exec.CommandContext or os.StartProcess, that runs the
+// module's own Go code: go run, go test or go generate, the test binary again (os.Args[0]), or a program the call does
+// not name in its own words, which may be a binary built from the module. A program it names, git or ffmpeg, and go's
+// other verbs run none.
+func startsModuleCode(call *ast.CallExpr) bool {
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if !isSelector {
+		return false
 	}
-	return false
+	base, isIdent := selector.X.(*ast.Ident)
+	if !isIdent {
+		return false
+	}
+	program := map[string]int{"exec.Command": 0, "exec.CommandContext": 1, "os.StartProcess": 0}
+	at, starts := program[base.Name+"."+selector.Sel.Name]
+	if !starts || len(call.Args) <= at {
+		return false
+	}
+	literal, isLiteral := call.Args[at].(*ast.BasicLit)
+	if !isLiteral {
+		// os.Args[0], a variable, a lookup or a call: a program the call does not name, which may be the module's own.
+		return true
+	}
+	if program, _ := strconv.Unquote(literal.Value); program != "go" {
+		return false
+	}
+	// The go command's words up to the first the call does not say in its own: a verb among them decides; one it does
+	// not say may be run or test.
+	var words []string
+	for _, argument := range call.Args[at+1:] {
+		word, isWord := argument.(*ast.BasicLit)
+		if !isWord || word.Kind != token.STRING {
+			verb, named := processcontrol.GoVerb(words)
+			return !named || processcontrol.GoVerbRunsCode(verb)
+		}
+		unquoted, _ := strconv.Unquote(word.Value)
+		words = append(words, unquoted)
+	}
+	verb, named := processcontrol.GoVerb(words)
+	return named && processcontrol.GoVerbRunsCode(verb)
 }
 
 // MachineIdentity names the machine a pass ran on as its tests see it: the GPU driver's version and each GPU's model,

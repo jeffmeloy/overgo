@@ -1,12 +1,8 @@
 package plan
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -107,64 +103,6 @@ func ancestorOf(root string) func(older, newer string) bool {
 		asked[pair] = err == nil
 		return err == nil
 	}
-}
-
-// FailedLaneTests returns every sorted test in test_passes.json whose latest
-// record is a failure (not a yield) and whose test function still exists in
-// root when root holds a Go module. Whole-lane failures are returned only when
-// no individual failing test is recorded.
-func FailedLaneTests(root string) ([]string, error) {
-	results, err := ReadTestResults(root)
-	if err != nil {
-		return nil, err
-	}
-	_, hasModule := os.Stat(filepath.Join(root, "go.mod"))
-	checkTree := hasModule == nil
-	var tests, lanes []string
-	for name, result := range results {
-		if !result.Failed || result.Yielded {
-			continue
-		}
-		if strings.HasPrefix(name, "cycle lane ") {
-			lanes = append(lanes, name)
-			continue
-		}
-		if checkTree && !testFunctionExists(root, name) {
-			continue
-		}
-		tests = append(tests, name)
-	}
-	slices.Sort(tests)
-	if len(tests) > 0 {
-		return tests, nil
-	}
-	slices.Sort(lanes)
-	return lanes, nil
-}
-
-func testFunctionExists(root, key string) bool {
-	pkg, name, ok := strings.Cut(key, " ")
-	if !ok || name == "" {
-		return false
-	}
-	rel := strings.TrimPrefix(pkg, "overgo/")
-	dir := filepath.Join(root, filepath.FromSlash(rel))
-	// A directory gone holds no test; one that cannot be read is taken as holding it, so its failure is not dropped.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return !errors.Is(err, fs.ErrNotExist)
-	}
-	needle := []byte("func " + name + "(")
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		data, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if readErr == nil && bytes.Contains(data, needle) {
-			return true
-		}
-	}
-	return false
 }
 
 // ReportResults are the top-level tests a run of go test passed, failed and declared inapplicable, by the key their

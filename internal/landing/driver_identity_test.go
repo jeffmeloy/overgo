@@ -2,13 +2,13 @@ package landing
 
 import (
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -39,9 +39,7 @@ func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 	})
 	run := func(value string) string {
 		t.Helper()
-		command := exec.CommandContext(t.Context(), "go", "test", "./p")
-		command.Dir, command.Env = repo, append(os.Environ(), "FIXTURE_DRIVER="+value, "GOFLAGS=")
-		output, err := command.CombinedOutput()
+		output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "./p"}, Dir: repo, Env: append(os.Environ(), "FIXTURE_DRIVER="+value, "GOFLAGS=")})
 		if err != nil {
 			t.Fatalf("go test under %s: %v\n%s", value, err, output)
 		}

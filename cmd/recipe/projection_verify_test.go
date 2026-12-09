@@ -274,16 +274,16 @@ func TestProjectionVerificationRequiresExecution(t *testing.T) {
 		t.Fatalf("compile-only projection reached verification: %v", err)
 	}
 	capabilities := projector.SessionCapabilities{Image: true, MultiImage: true, Audio: true, Video: true, MediaHistory: true}
-	file := projectionFile{Kind: "image", Path: "fixture.png", Artifact: testutil.ArtifactID(t, artifact.KindFile, "image")}
-	audio := projectionFile{Kind: "audio-f32le", Path: "fixture.f32", Artifact: testutil.ArtifactID(t, artifact.KindFile, "audio")}
-	inputs := []projectionInput{
-		{Kind: "image", Files: []projectionFile{file}, Text: []string{"", "describe"}},
-		{Kind: "images", Files: []projectionFile{file, file}, Text: []string{"", "", "count"}},
-		{Kind: "audio", Files: []projectionFile{audio}, Text: []string{"", "transcribe"}},
-		{Kind: "video", Files: []projectionFile{file, file}, Text: []string{"", "describe"}, FPS: 1},
-		{Kind: "mixed", Files: []projectionFile{file, audio}, Text: []string{"", "", "transcribe"}},
+	file := evaluation.ProjectionFile{Kind: "image", Path: "fixture.png", Artifact: testutil.ArtifactID(t, artifact.KindFile, "image")}
+	audio := evaluation.ProjectionFile{Kind: "audio-f32le", Path: "fixture.f32", Artifact: testutil.ArtifactID(t, artifact.KindFile, "audio")}
+	inputs := []evaluation.ProjectionInput{
+		{Kind: "image", Files: []evaluation.ProjectionFile{file}, Text: []string{"", "describe"}},
+		{Kind: "images", Files: []evaluation.ProjectionFile{file, file}, Text: []string{"", "", "count"}},
+		{Kind: "audio", Files: []evaluation.ProjectionFile{audio}, Text: []string{"", "transcribe"}},
+		{Kind: "video", Files: []evaluation.ProjectionFile{file, file}, Text: []string{"", "describe"}, FPS: 1},
+		{Kind: "mixed", Files: []evaluation.ProjectionFile{file, audio}, Text: []string{"", "", "transcribe"}},
 	}
-	encode := func(input projectionInput) string {
+	encode := func(input evaluation.ProjectionInput) string {
 		data := testcheck.Must(json.Marshal(input))(t)
 		return string(data)
 	}
@@ -305,13 +305,13 @@ func TestProjectionVerificationRequiresExecution(t *testing.T) {
 			}
 		})
 	}
-	for _, invalid := range []projectionInput{
-		{Kind: "unknown", Files: []projectionFile{file}, Text: []string{"", "describe"}},
-		{Kind: "image", Files: []projectionFile{audio}, Text: []string{"", "describe"}},
-		{Kind: "images", Files: []projectionFile{file}, Text: []string{"", "describe"}},
-		{Kind: "video", Files: []projectionFile{file, file}, Text: []string{"", "describe"}},
-		{Kind: "mixed", Files: []projectionFile{file, audio}, Text: []string{"", "describe"}},
-		{Kind: "image", Files: []projectionFile{{Kind: "image", Path: "unbound", Artifact: testutil.ArtifactID(t, artifact.KindOutput, "wrong-kind")}}, Text: []string{"", "describe"}},
+	for _, invalid := range []evaluation.ProjectionInput{
+		{Kind: "unknown", Files: []evaluation.ProjectionFile{file}, Text: []string{"", "describe"}},
+		{Kind: "image", Files: []evaluation.ProjectionFile{audio}, Text: []string{"", "describe"}},
+		{Kind: "images", Files: []evaluation.ProjectionFile{file}, Text: []string{"", "describe"}},
+		{Kind: "video", Files: []evaluation.ProjectionFile{file, file}, Text: []string{"", "describe"}},
+		{Kind: "mixed", Files: []evaluation.ProjectionFile{file, audio}, Text: []string{"", "describe"}},
+		{Kind: "image", Files: []evaluation.ProjectionFile{{Kind: "image", Path: "unbound", Artifact: testutil.ArtifactID(t, artifact.KindOutput, "wrong-kind")}}, Text: []string{"", "describe"}},
 	} {
 		if _, err := decodeProjectionInput(encode(invalid), capabilities); err == nil {
 			t.Fatalf("invalid input accepted: %+v", invalid)
@@ -321,7 +321,7 @@ func TestProjectionVerificationRequiresExecution(t *testing.T) {
 	// session makes accidental execution panic instead of manufacturing a pass.
 	runtime := &projectedExactRuntime{projection: projectionCapabilitiesOnly{capabilities: capabilities}}
 	file.Path = filepath.Join(t.TempDir(), "fixture.png")
-	input := projectionInput{Kind: "image", Files: []projectionFile{file}, Text: []string{"", "describe"}}
+	input := evaluation.ProjectionInput{Kind: "image", Files: []evaluation.ProjectionFile{file}, Text: []string{"", "describe"}}
 	if _, _, err := runtime.Generate(t.Context(), encode(input), inference.GenerateOptions{}); err == nil {
 		t.Fatal("missing fixture accepted")
 	}

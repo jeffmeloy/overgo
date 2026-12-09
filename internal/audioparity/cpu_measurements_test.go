@@ -90,7 +90,6 @@ func newAudioMeasurementFixture(t *testing.T) *audioMeasurementFixture {
 	f.manifest = filepath.Join(f.directory, "resources.json")
 	writeAudioMeasurementJSON(t, f.manifest, map[string]any{"suite": suitePath, "model": l.base.Model, "runtime_recipe": l.base.ID, "code_commit": f.binding.CodeCommit, "environment": f.binding.Environment, "memory_bytes": adapterAcceptanceMemory, "options": evaluation.TranscriptionResourceOptions{WarmupRuns: 1, TimedRuns: 1}, "inputs": inputs})
 	f.executable = filepath.Join(f.directory, "evaluate.exe")
-	testutil.SpawnsTheTree(t)
 	baselineCommand(t, l.fixture.root, "go", "build", "-o", f.executable, "./cmd/evaluate")
 	return f
 }

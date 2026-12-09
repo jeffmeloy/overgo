@@ -297,5 +297,5 @@ func phaseRecorder(ran *[]string, failing *string, message string) func([]string
 func measurePhases(statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(environment []string, arguments ...string) error) error {
 	return measureCyclePhases(statePath, key, report, published, run, func(_ context.Context, environment []string, arguments ...string) error {
 		return validate(environment, arguments...)
-	})
+	}, onTheHost)
 }

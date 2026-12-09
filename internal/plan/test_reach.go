@@ -15,10 +15,13 @@ import (
 // code its coverage cannot see (so it is judged by package reach as before), and the functions it executed, each an
 // index into the record's table of function keys ("internal/x/file.go Name", "internal/x/file.go Recv.Name").
 type TestReach struct {
-	Commit   string `json:"commit"`
-	Machine  string `json:"machine"`
-	Spawns   bool   `json:"spawns,omitzero"`
-	Executed []int  `json:"executed,omitempty"`
+	Commit  string `json:"commit"`
+	Machine string `json:"machine"`
+	Spawns  bool   `json:"spawns,omitzero"`
+	// SpawnsRead is how Spawns was read: spawnsByModuleCode where it says a child ran the module's own code, none for a
+	// record made when any process the test started counted, whose spawning is not known now.
+	SpawnsRead int   `json:"spawns_read,omitzero"`
+	Executed   []int `json:"executed,omitempty"`
 }
 
 // testReaches is the record: the function keys once each, and each test's reach by PassedTest.
@@ -38,6 +41,11 @@ func ReadTestReach(root string) (map[string]ExecutedReach, error) {
 	}
 	read := make(map[string]ExecutedReach, len(kept.Tests))
 	for test, reach := range kept.Tests {
+		// A spawning read under the rule that counted any process is not known now: its test runs again and its coverage
+		// is read (SQA-691: such records had kept 40 tests' reach discarded at every commit).
+		if reach.Spawns && reach.SpawnsRead != spawnsByModuleCode {
+			continue
+		}
 		functions := make([]string, 0, len(reach.Executed))
 		for _, index := range reach.Executed {
 			if index >= 0 && index < len(kept.Functions) {
@@ -48,6 +56,9 @@ func ReadTestReach(root string) (map[string]ExecutedReach, error) {
 	}
 	return read, nil
 }
+
+// spawnsByModuleCode marks a reach whose Spawns says a child ran the module's own Go code (spawnStarters, TestSpawns).
+const spawnsByModuleCode = 1
 
 // ExecutedReach is a test's reach as read: TestReach with its functions named.
 type ExecutedReach struct {
@@ -89,7 +100,7 @@ func RecordTestReaches(root string, reaches map[string]ExecutedReach) (err error
 	ancestor, changed := ancestorOf(root), false
 	for _, test := range slices.Sorted(maps.Keys(reaches)) {
 		reach := reaches[test]
-		if recorded, known := kept.Tests[test]; known && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
+		if recorded, known := kept.Tests[test]; known && recorded.SpawnsRead == spawnsByModuleCode && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
 			continue
 		}
 		executed := make([]int, 0, len(reach.Functions))
@@ -103,7 +114,7 @@ func RecordTestReaches(root string, reaches map[string]ExecutedReach) (err error
 			executed = append(executed, at)
 		}
 		slices.Sort(executed)
-		kept.Tests[test], changed = TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, Executed: slices.Compact(executed)}, true
+		kept.Tests[test], changed = TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsByModuleCode, Executed: slices.Compact(executed)}, true
 	}
 	if !changed {
 		return nil

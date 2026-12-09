@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
@@ -111,7 +112,7 @@ func TestStopStatusProjection(t *testing.T) {
 	t.Setenv(plan.AutomationModeEnvironment, plan.ExecutionInteractive)
 	root := initializePlanTestRepository(t, mutationPlan(t, "stop projection"))
 	t.Chdir(root)
-	if _, err := plan.ResolveDispatch(t.Context(), root, plan.DispatchRequest{}); err != nil {
+	if _, err := plan.ResolveDispatch(t.Context(), root, plan.DispatchRequest{}, landing.FailingTests); err != nil {
 		t.Fatal(err)
 	}
 	stopCLI := cli{stop: true, worker: "stop-command-worker"}
@@ -149,7 +150,7 @@ func TestStopStatusProjection(t *testing.T) {
 	resume := cli{resumeStop: status.Stop.ID.String(), worker: stopCLI.worker}
 	testcheck.NoError(t, recordStopControlCommand(root, resume, []string{"operator explicitly continued"}, &output))
 	testcheck.NoError(t, os.WriteFile(plan.Path, raw, 0600))
-	resumed, err := plan.ResolveDispatch(t.Context(), root, plan.DispatchRequest{})
+	resumed, err := plan.ResolveDispatch(t.Context(), root, plan.DispatchRequest{}, landing.FailingTests)
 	if err != nil || resumed.Stop == nil || resumed.Stop.State != "resumed" || resumed.Waiting != "" {
 		t.Fatalf("resumed dispatch=%+v %v", resumed, err)
 	}

@@ -82,6 +82,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		{"failed before starting a process, the plan changed since", plan.Path, "{\"later\": true}\n", failedAt(spawning), true},
 		{"failed before, an unrelated package's declarations changed", "unrelated/unrelated.go", unrelatedSource + "\n// K is an unrelated constant.\nconst K = 1\n", failedAt(&ran), true},
 		{"failed before, its own function changed", "consumer/consumer_model_test.go", strings.Replace(consumerTest, "_ = Read()", "_ = Read() + 1", 1), failedAt(&ran), false},
+		{"failed before, its own function deleted", "consumer/consumer_model_test.go", "//go:build modeltest\n\npackage consumer\n", failedAt(&ran), false},
 		{"failed before, the data changed", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
 			failedAt(&ran)(t, root, at)
 			t.Setenv("OVERGO_DATA_ROOT", t.TempDir())

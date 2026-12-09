@@ -105,20 +105,8 @@ func openExactCandidate(ctx context.Context, store artifact.Reader, path string,
 	return runner, nil
 }
 
-// Projection cases carry exact source identities inside the existing exact suite.
+// Projection cases carry exact source identities inside the existing exact suite (evaluation.ProjectionInput).
 // Audio fixtures are headerless little-endian float32 at the projector's rate.
-type projectionFile struct {
-	Kind     string      `json:"kind"`
-	Path     string      `json:"path"`
-	Artifact artifact.ID `json:"artifact"`
-}
-
-type projectionInput struct {
-	Kind  string           `json:"kind"`
-	Files []projectionFile `json:"files"`
-	Text  []string         `json:"text"`
-	FPS   float64          `json:"fps,omitzero"`
-}
 
 type projectedExactRuntime struct {
 	runner     *inference.Runner
@@ -135,8 +123,8 @@ func projectionModes(capabilities projector.SessionCapabilities) map[string]bool
 		"audio": capabilities.Audio, "video": capabilities.Video, "mixed": capabilities.MediaHistory}
 }
 
-func decodeProjectionInput(raw string, capabilities projector.SessionCapabilities) (projectionInput, error) {
-	var input projectionInput
+func decodeProjectionInput(raw string, capabilities projector.SessionCapabilities) (evaluation.ProjectionInput, error) {
+	var input evaluation.ProjectionInput
 	if err := json.Unmarshal([]byte(raw), &input); err != nil {
 		return input, err
 	}

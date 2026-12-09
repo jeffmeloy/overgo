@@ -3,6 +3,7 @@ package evaluation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -35,6 +36,41 @@ type ExactSuite struct {
 	ModelDir string      `json:"model_dir,omitzero"`
 	Date     string      `json:"date,omitzero"`
 	Cases    []ExactCase `json:"cases"`
+}
+
+// ProjectionFile is a repository file a projection case reads, by its path and exact identity.
+type ProjectionFile struct {
+	Kind     string      `json:"kind"`
+	Path     string      `json:"path"`
+	Artifact artifact.ID `json:"artifact"`
+}
+
+// ProjectionInput is a projection case's prompt: the JSON of its mode, the files it reads and its text.
+type ProjectionInput struct {
+	Kind  string           `json:"kind"`
+	Files []ProjectionFile `json:"files"`
+	Text  []string         `json:"text"`
+	FPS   float64          `json:"fps,omitzero"`
+}
+
+// ProjectionFiles are the repository files the suite's projection cases read, by the paths their prompts name: what a
+// run of the suite reads beside it, wherever they stand (a suite reads another's pictures). A case whose prompt is text
+// and no JSON reads none.
+func (suite ExactSuite) ProjectionFiles() ([]string, error) {
+	var files []string
+	for _, exact := range suite.Cases {
+		if !json.Valid([]byte(exact.Prompt)) {
+			continue
+		}
+		var input ProjectionInput
+		if err := json.Unmarshal([]byte(exact.Prompt), &input); err != nil {
+			return nil, fmt.Errorf("evaluation: exact case %s: %w", exact.Name, err)
+		}
+		for _, file := range input.Files {
+			files = append(files, file.Path)
+		}
+	}
+	return files, nil
 }
 
 type ExactPlan struct {

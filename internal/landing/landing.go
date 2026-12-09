@@ -27,6 +27,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,7 +52,6 @@ import (
 	"overgo/internal/envsetting"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
-	"overgo/internal/gosource"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
@@ -128,8 +129,8 @@ type landing struct {
 	// reaches are what each lane test the stages passed executed (laneTestRuns), recorded once the change lands.
 	reaches map[string]plan.ExecutedReach
 	reachMu sync.Mutex
-	// commands is the build identity of the tree's commands at the stage root, read once a landing (commandsIdentity).
-	commands func() (string, error)
+	// identity is the identity of the files the stage root tracks, read once a landing (treeIdentity).
+	identity func() (string, error)
 	// sliceMeasured is the key of the scorecard slice the landing measured (sliceKey), kept once the change lands.
 	sliceMeasured string
 	// changedTerms are the trailers that state each row's check and count this change alters.
@@ -1019,11 +1020,7 @@ func (l *landing) test(ctx context.Context) error {
 	if err := os.Remove(noted); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	commands, err := l.commandsIdentity(ctx)
-	if err != nil {
-		return err
-	}
-	output, err := l.goTestsWith(ctx, "test", []string{dataroot.ReadersEnvironment + "=" + noted, envsetting.CommandsIdentity + "=" + commands}, runs...)
+	output, err := l.goTestsWith(ctx, "test", []string{dataroot.ReadersEnvironment + "=" + noted}, runs...)
 	if err != nil {
 		return err
 	}
@@ -1127,6 +1124,13 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 	if err != nil {
 		return "", err
 	}
+	// Every stage that runs tests gives them the tree's identity, which a test that runs the tree's code in a child
+	// process reads (SQA-692: the invariants' whole-tree runs had gone without it).
+	tree, err := l.treeIdentity(ctx)
+	if err != nil {
+		return "", err
+	}
+	environment = append(environment, envsetting.TreeIdentity+"="+tree)
 	environment = append(environment, settings...)
 	var outputs strings.Builder
 	for _, arguments := range runs {
@@ -1144,24 +1148,55 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 	return outputs.String(), nil
 }
 
-// commandsIdentity is the build identity of the tree's commands at the stage root (gosource.BuildIdentity over
-// ./cmd/...), read once a landing: the setting a test that builds or runs one in a child process reads
-// (testutil.SpawnsTheTree), so go test's cache keys its pass on their code, which it does not otherwise see
-// (native-go-test/in-process-commands).
-func (l *landing) commandsIdentity(ctx context.Context) (string, error) {
-	if l.commands == nil {
+// treeIdentity is the identity of what a go command loads from the stage root, by its bytes, read once a landing: the
+// module's go.mod and go.sum and every file git does not ignore under a directory holding a Go file, a package's own
+// with its test data and embedded files. It is the setting a test that starts go on the module's packages reads
+// (envsetting.TreeIdentity), so go test's cache keys its pass on the code that child builds, tests or lists, which it
+// does not otherwise see (native-go-test/in-process-commands, SQA-692: the commands' build identity missed the test
+// files a child go test compiles; every tracked file after it, 451 MB of assets, fixtures and docs, ran every such
+// test again on an edit to the plan).
+func (l *landing) treeIdentity(ctx context.Context) (string, error) {
+	if l.identity == nil {
 		root := l.stageRoot()
-		l.commands = sync.OnceValues(func() (string, error) {
-			// A tree that holds no commands has none for a test to build.
-			if _, err := os.Stat(filepath.Join(root, "cmd")); errors.Is(err, fs.ErrNotExist) {
-				return "", nil
-			} else if err != nil {
+		l.identity = sync.OnceValues(func() (string, error) {
+			listed, err := gitauthority.Query(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+			if err != nil {
 				return "", err
 			}
-			return gosource.BuildIdentity(ctx, root, "./cmd/...")
+			files := slices.DeleteFunc(strings.Split(string(listed), "\x00"), func(file string) bool { return file == "" })
+			packages := map[string]bool{}
+			for _, file := range files {
+				if strings.HasSuffix(file, ".go") {
+					packages[path.Dir(file)] = true
+				}
+			}
+			loaded := func(file string) bool {
+				for directory := path.Dir(file); ; directory = path.Dir(directory) {
+					if packages[directory] {
+						return true
+					}
+					if directory == "." {
+						return file == "go.mod" || file == "go.sum"
+					}
+				}
+			}
+			named := sha256.New()
+			for _, file := range slices.DeleteFunc(files, func(file string) bool { return !loaded(file) }) {
+				data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+				// A tracked file the change removed is absent from the tree it tests.
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return "", err
+				}
+				fmt.Fprintf(named, "%s %d\n", file, len(data))
+				named.Write(data)
+			}
+			return hex.EncodeToString(named.Sum(nil)), nil
 		})
 	}
-	return l.commands()
+	return l.identity()
 }
 
 // stableTestEnvironment builds an environment for gate go test runs whose PATH

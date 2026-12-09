@@ -104,6 +104,22 @@ func Main(run func() error) {
 	}
 }
 
+// CommandCause is what a command started with ErrorFileEnvironment naming errorFile ended on, on one line: the error it
+// wrote there (Main), else, from one that ended outside Main's error path, the panic line of its output, else that
+// output's last line, since a panic ends with a stack frame and not its cause. It is the one reader of a child's error:
+// a cell's command had been read by its standard error whole, whose first line, a producer's preamble, named the
+// failure (SQA-695: hostmath's calibration line stood for an Unlimited-OCR projection proof's).
+func CommandCause(errorFile, output string) string {
+	if data, err := os.ReadFile(errorFile); err == nil && len(bytes.TrimSpace(data)) != 0 {
+		return strings.Join(strings.Fields(string(data)), " ")
+	}
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if at := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "panic: ") }); at >= 0 {
+		return strings.TrimSpace(lines[at])
+	}
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
 // Command declares the help identity a FlagSet cannot infer: a command's
 // purpose, its intended audience, and the operation constraints that shape valid
 // invocations. The owner declares them once so explicit help and the executed

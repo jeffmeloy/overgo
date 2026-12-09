@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/guard"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
 
@@ -19,7 +20,7 @@ import (
 func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	t.Parallel()
 	built := filepath.Join(t.TempDir(), artifact.ExecutableName("loophook"))
-	if output, err := exec.Command("go", "build", "-o", built, ".").CombinedOutput(); err != nil {
+	if output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"build", "-o", built, "."}}); err != nil {
 		t.Fatalf("building the hook: %v: %s", err, output)
 	}
 	checkout := t.TempDir()

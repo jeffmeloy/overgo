@@ -964,11 +964,11 @@ func (l *landing) lanes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	commands, err := l.commandsIdentity(ctx)
+	tree, err := l.treeIdentity(ctx)
 	if err != nil {
 		return err
 	}
-	keys := []string{dataroot.DataDigestEnvironment + "=" + digest, envsetting.CommandsIdentity + "=" + commands}
+	keys := []string{dataroot.DataDigestEnvironment + "=" + digest, envsetting.TreeIdentity + "=" + tree}
 	var reached []lane
 	byName := map[string]resolvedLane{}
 	for _, item := range resolved {

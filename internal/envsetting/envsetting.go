@@ -30,7 +30,9 @@ func UncachedNeutral(name, because string) string {
 	return value
 }
 
-// CommandsIdentity names the build identity of the tree's commands the gate gives its tests (gosource.BuildIdentity
-// over ./cmd/...): a test that builds or runs one in a child process reads it (testutil.SpawnsTheTree), so go test's
-// cache, which sees the settings a test read and not what its child built, keeps its pass only while that code stands.
-const CommandsIdentity = "OVERGO_COMMANDS_IDENTITY"
+// TreeIdentity names the identity of what a go command loads from the checkout, its packages' directories and the
+// module's files, by their bytes, which the gate gives its tests: a test that starts go on the module's packages reads
+// it, processcontrol reading it at the start (readsTheTree), so go test's cache, which sees the settings a test read and
+// not what its child built or listed, keeps its pass only while that tree stands. The tree's commands' build identity
+// had missed the test files a child go test compiles (SQA-692).
+const TreeIdentity = "OVERGO_TREE_IDENTITY"

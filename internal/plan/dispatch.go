@@ -30,8 +30,7 @@ type Dispatch struct {
 	Decided []string `json:"decided,omitempty"`
 	// Findings are the open findings in register order that no row names and no answer covers (FindingsToFile).
 	Findings []string `json:"findings,omitempty"`
-	// FailedTests names every recorded lane test whose latest result failed and
-	// is not named by an open row (FailedLaneTests, SQA-618).
+	// FailedTests names every test failing on the trunk (Failing) that no open row names (SQA-618).
 	FailedTests []string `json:"failed_tests,omitempty"`
 	// Answer names each unanswered decision that changes a standing rule and holds a waiting row: the lead answers it
 	// now, and a session's turn does not end on it (doctrine-answer).
@@ -136,10 +135,16 @@ func decidedNote(dispatch Dispatch) string {
 	return " (unanswered, taken at the recommended option: " + strings.Join(dispatch.Decided, "; ") + ")"
 }
 
+// Failing reads the tests failing on the trunk checkout at root by the one rule a kept result is judged by
+// (landing.FailingTests), which a dispatch names beside its row. ResolveDispatch takes it from every caller: it had read
+// the raw records, so -next and the loop's status named a failure a fix had since owed a rerun while the gate read the
+// trunk green (SQA-694).
+type Failing func(ctx context.Context, root string) ([]string, error)
+
 // ResolveDispatch resolves the current row for the repository at root and
 // role: the first ready row in prerequisite order, unless a scoped stop
 // holds the loop. It reads the plan and the stop file and writes neither.
-func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) (Dispatch, error) {
+func ResolveDispatch(ctx context.Context, root string, request DispatchRequest, failing Failing) (Dispatch, error) {
 	role, err := AutomationRole(request.Role)
 	if err != nil {
 		return Dispatch{}, err
@@ -187,9 +192,11 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 			return Dispatch{}, err
 		}
 	}
-	if dispatch.FailedTests, err = failedLaneTestsFor(document, repository); err != nil {
+	failed, err := failing(ctx, repository)
+	if err != nil {
 		return Dispatch{}, err
 	}
+	dispatch.FailedTests = unnamedFailures(document, failed)
 	dispatch.Line = dispatchLine(dispatch)
 	if stop.State != stopAbsent {
 		dispatch.Stop = &stop
@@ -453,13 +460,8 @@ func (decision Decision) holds() string {
 	return "answered " + strconv.Quote(decision.Answer) + ", and the row was written for another answer; rewrite or retire it"
 }
 
-// failedLaneTestsFor returns every recorded failed lane test in root that no
-// open plan row already names (by full key or test name).
-func failedLaneTestsFor(document Plan, root string) ([]string, error) {
-	failed, err := FailedLaneTests(root)
-	if err != nil || len(failed) == 0 || len(document.Items) == 0 {
-		return failed, err
-	}
+// unnamedFailures are the failing tests no open plan row already names (by full key or test name).
+func unnamedFailures(document Plan, failed []string) []string {
 	var out []string
 	for _, entry := range failed {
 		_, testName, _ := strings.Cut(entry, " ")
@@ -488,5 +490,5 @@ func failedLaneTestsFor(document Plan, root string) ([]string, error) {
 			out = append(out, entry)
 		}
 	}
-	return out, nil
+	return out
 }

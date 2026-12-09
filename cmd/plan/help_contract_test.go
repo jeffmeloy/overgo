@@ -1,9 +1,10 @@
 package main
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
+
+	"overgo/internal/processcontrol"
 )
 
 // TestPlanHelpContract exercises the real plan binary through the same parser
@@ -15,7 +16,7 @@ import (
 func TestPlanHelpContract(t *testing.T) {
 	t.Parallel()
 	for _, arg := range []string{"-h", "-help"} {
-		out, err := exec.Command("go", "run", ".", arg).CombinedOutput()
+		out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", ".", arg}})
 		if err != nil {
 			t.Fatalf("plan %s exited non-zero: %v\n%s", arg, err, out)
 		}
@@ -36,7 +37,7 @@ func TestPlanHelpContract(t *testing.T) {
 			t.Fatalf("plan help does not correct the -add/-vcmd versus -verify usage:\n%s", text)
 		}
 	}
-	if out, err := exec.Command("go", "run", ".", "-nonexistent").CombinedOutput(); err == nil {
+	if out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", ".", "-nonexistent"}}); err == nil {
 		t.Fatalf("plan accepted an unknown flag:\n%s", out)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -17,15 +18,17 @@ import (
 // command builds and reads is as it was, and only that. The E4B projection proof runs go test -tags modeltest over
 // internal/server, so its test file, a file only its tag builds and the fixture tree it reads stand it again; the guard
 // runs cmd/longform over a committed corpus; the dit proof trains on fixtures/wan, which it names; an exact projection
-// suite and the moss picture list are read with the media beside them; a DNA guard's smoke reads the committed oracles
-// and the reference they name; and an edit to a package nothing links stands nothing again. The code identity had
-// dropped the test verb and the tags, skipped relative inputs, and missed a default directory, a manifest's media and
-// the smoke oracles, so those edits left a pass credited.
+// suite is read with the pictures its cases name, in another suite's directory, and the moss list with the pictures it
+// names; a DNA guard's smoke reads the committed oracles and the reference they declare; and an edit to a package
+// nothing links, or to a file beside a grounding no producer reads, stands nothing again. The code identity had dropped
+// the test verb and the tags, skipped relative inputs, and missed a default directory, a manifest's media and the
+// smoke oracles, then took every sibling of a file in, which missed the suite's pictures and voided the dit and DNA
+// cells on an unrelated edit beside them (SQA-687).
 func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root, storeRoot := t.TempDir(), filepath.Join(t.TempDir(), "overgodb-store")
-	exactSuite := "docs/verification/fixtures/qwen27/suite.json"
+	exactSuite := "docs/verification/fixtures/gemma-4-12b/suite.json"
 	files := map[string]string{
 		"go.mod":                                        "module overgo\n\ngo 1.26\n",
 		"internal/server/server.go":                     "package server\n\n// Serve serves.\nfunc Serve() int { return 1 }\n",
@@ -40,7 +43,8 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 		guardCorpus:                                     "a guard's text\n",
 		ditGrounding:                                    "a stimulus\n",
 		"fixtures/wan/g3_denoise.json":                  "{\"seed\": 1}\n",
-		exactSuite:                                      "{\"cases\": [\"image-0.png\"]}\n",
+		exactSuite:                                      `{"cases": [{"name": "image-0", "prompt": "{\"kind\": \"image\", \"files\": [{\"kind\": \"image\", \"path\": \"docs/verification/fixtures/qwen27/image-0.png\"}], \"text\": [\"\", \"a\"]}"}]}`,
+		"docs/verification/measured_models.json":        "{}\n",
 		"docs/verification/fixtures/qwen27/image-0.png": "a picture\n",
 		mossGrounding:                                   "pic.png\ta caption\n",
 		"fixtures/moss/training-pictures/pic.png":       "a picture\n",
@@ -67,25 +71,26 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	for _, edit := range []struct {
-		file  string
-		stood []string
+		file, content string
+		stood         []string
 	}{
-		{"internal/server/e4b_modalities_test.go", []string{"proof"}},
-		{"internal/server/tagged.go", []string{"proof"}},
-		{protocolOracle, []string{"proof"}},
-		{guardCorpus, []string{"guard"}},
-		{"internal/latentvideo/bounds.go", nil},
-		{"fixtures/wan/g3_denoise.json", []string{"dit", "proof"}},
-		{"docs/verification/fixtures/qwen27/image-0.png", []string{"exact"}},
-		{"fixtures/moss/training-pictures/pic.png", []string{"moss", "proof"}},
-		{smokeOraclePath, []string{"dit", "dna"}},
-		{"docs/verification/smoke-carbon-reference.json", []string{"dit", "dna"}},
+		{"internal/server/e4b_modalities_test.go", "", []string{"proof"}},
+		{"internal/server/tagged.go", "", []string{"proof"}},
+		{protocolOracle, "{\"cases\": [1]}\n", []string{"proof"}},
+		{guardCorpus, "", []string{"guard"}},
+		{"internal/latentvideo/bounds.go", "", nil},
+		{"fixtures/wan/g3_denoise.json", "{\"seed\": 2}\n", []string{"dit", "proof"}},
+		{"docs/verification/fixtures/qwen27/image-0.png", "", []string{"exact"}},
+		{"fixtures/moss/training-pictures/pic.png", "", []string{"moss", "proof"}},
+		{"docs/verification/measured_models.json", "{\"edited\": true}\n", nil},
+		{smokeOraclePath, "[{\"reference_file\": \"docs/verification/smoke-carbon-reference.json\", \"claim\": \"edited\"}]\n", []string{"dna"}},
+		{"docs/verification/smoke-carbon-reference.json", "[{}]\n", []string{"dna"}},
 	} {
 		kept := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot)))(t)
 		for _, cell := range cells {
 			testcheck.NoError(t, kept.record(cell, false))
 		}
-		files[edit.file] += "\n// edited\n"
+		files[edit.file] = cmp.Or(edit.content, files[edit.file]+"\n// edited\n")
 		testcheck.WriteTextFile(t, root, edit.file, files[edit.file])
 		after := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot)))(t)
 		for name, cell := range cells {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
@@ -234,10 +234,8 @@ func testTranscriptionResourcesModelMismatch(t *testing.T) {
 
 func testTranscriptionResourcesProfileRefusal(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "profile.pprof")
-	testutil.SpawnsTheTree(t)
-	command := exec.CommandContext(t.Context(), "go", "run", "../../cmd/evaluate",
-		"-transcription-resource-manifest", filepath.Join(t.TempDir(), "absent.json"), "-cpuprofile", profile)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"run", "../../cmd/evaluate",
+		"-transcription-resource-manifest", filepath.Join(t.TempDir(), "absent.json"), "-cpuprofile", profile}})
 	if err == nil || !strings.Contains(string(output), "CPU profiling is not allowed during timed transcription evaluation") {
 		t.Fatalf("profile refusal: %v\n%s", err, output)
 	}

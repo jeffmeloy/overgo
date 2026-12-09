@@ -768,7 +768,7 @@ func gateProcessRunning() bool {
 // which reuses the dispatch cached for this HEAD, plan and store head; a
 // resolver failure is reported in the line and never ends the loop.
 func nextDispatch() plan.Dispatch {
-	dispatch, err := plan.ResolveDispatch(context.Background(), ".", plan.DispatchRequest{Mode: plan.ExecutionInteractive})
+	dispatch, err := plan.ResolveDispatch(context.Background(), ".", plan.DispatchRequest{Mode: plan.ExecutionInteractive}, landing.FailingTests)
 	if err != nil {
 		revision, sourcesChanged := buildRevision()
 		return plan.Dispatch{Line: cmp.Or(staleBuildNotice(revision, sourcesChanged, err), "plan: "+err.Error())}

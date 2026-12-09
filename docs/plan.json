@@ -49,32 +49,6 @@
       ]
     },
     {
-      "id": "register",
-      "title": "The webui lane runs its browser tests by go test as every lane does, one by one where the one rule finds them not current, each pass and reach kept; the leg calls, the whole-lane branch and the static per-test narrowing go",
-      "steps": [
-        {
-          "id": "wrapper-goes",
-          "title": "cmd/webui-lane and the leg records go, the webui lane running natively from the trunk",
-          "verify": "test ! -e cmd/webui-lane",
-          "files": [
-            "cmd/webui-lane",
-            "internal/webuilane",
-            "internal/clioptions",
-            "cmd/plan",
-            "internal/server",
-            "internal/audioparity",
-            "internal/processcontrol",
-            "internal/modelswap",
-            "internal/landing",
-            "internal/repoanalysis",
-            "README.md",
-            "skill.md"
-          ],
-          "rationale": "The gate runs the trunk's code, so its webui lane ran go run ./cmd/webui-lane against a candidate that had deleted it, and register/sqa-689 was refused. Once the lane runs natively from the trunk, cmd/webui-lane and the leg records go: the browser driver becomes test support, its lane switches in clioptions, the design document derived again by its test's -update."
-        }
-      ]
-    },
-    {
       "id": "native-go-test",
       "title": "Custom test machinery narrows to what go test cannot do, card turn-taking and real-data invalidation for GPU tests: go test's cache, per-package runs, coverage and the compiler take the rest, each replacement measured first",
       "steps": [

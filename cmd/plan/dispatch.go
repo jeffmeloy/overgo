@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 )
 
@@ -123,7 +124,7 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 		err = nil
 	} else {
 		request := plan.DispatchRequest{Role: c.role, Worker: c.worker, Mode: c.mode, Reference: reference}
-		dispatch, err = plan.ResolveDispatch(context.Background(), commandWorktree, request)
+		dispatch, err = plan.ResolveDispatch(context.Background(), commandWorktree, request, landing.FailingTests)
 	}
 	if err != nil {
 		return err

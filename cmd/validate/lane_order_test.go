@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"overgo/internal/plan"
+	"overgo/internal/testcheck"
 )
 
 // TestTheReTestRunsAPackagesFastestTestFirst holds the re-test's order within a package to failed tests first, then
@@ -29,7 +30,7 @@ func TestTheReTestRunsAPackagesFastestTestFirst(t *testing.T) {
 		testKey("./internal/older", "TestOld"):            {Ended: now.Add(-4 * time.Hour), Wall: time.Second},
 	}
 	var order []string
-	for _, step := range orderStepsOldestPackageFirst(steps, results) {
+	for _, step := range orderStepsNearestFirst("", steps, results) {
 		order = append(order, step.test)
 	}
 	// The latentvideo package leads by its failed test, then its never-run test, then its fastest; the older package's
@@ -37,5 +38,39 @@ func TestTheReTestRunsAPackagesFastestTestFirst(t *testing.T) {
 	want := []string{"TestBroke", "TestNew", "TestClipFast", "TestWanSlow", "TestOld"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("the re-test orders %v; want %v", order, want)
+	}
+}
+
+// TestTheReTestRunsTheNearestTestsFirst holds the re-test's order of packages to a commit's change (SQA-710: the re-test
+// of 1168e7186 spent 4 h 42 min in unrelated packages before a 1.33 s failure beside the edited one): after the packages
+// with a failed test and those never run, a package something in whose folder changed since its tests last ran goes
+// before older packages the change did not touch.
+func TestTheReTestRunsTheNearestTestsFirst(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/far/far.go", "package far\n")
+	testcheck.WriteTextFile(t, root, "internal/near/near.go", "package near\n")
+	base := commitFixture(t, root, "the packages")
+	testcheck.WriteTextFile(t, root, "internal/near/near.go", "package near\n\n// Changed is the commit's change.\nconst Changed = 1\n")
+	commitFixture(t, root, "the change")
+	now := time.Now()
+	steps := []laneStep{
+		{path: "./internal/far", pkg: 0, test: "TestFar"},
+		{path: "./internal/near", pkg: 1, test: "TestNear"},
+		{path: "./internal/fresh", pkg: 2, test: "TestFresh"},
+		{path: "./internal/broke", pkg: 3, test: "TestBroke"},
+	}
+	results := map[string]plan.TestResult{
+		testKey("./internal/far", "TestFar"):     {Commit: base, Ended: now.Add(-3 * time.Hour)},
+		testKey("./internal/near", "TestNear"):   {Commit: base, Ended: now.Add(-time.Hour)},
+		testKey("./internal/broke", "TestBroke"): {Commit: base, Ended: now.Add(-time.Minute), Failed: true},
+	}
+	var order []string
+	for _, step := range orderStepsNearestFirst(root, steps, results) {
+		order = append(order, step.test)
+	}
+	if want := []string{"TestBroke", "TestFresh", "TestNear", "TestFar"}; !slices.Equal(order, want) {
+		t.Fatalf("the re-test orders %v; want the failed, the never run, the changed package and then the older one: %v", order, want)
 	}
 }

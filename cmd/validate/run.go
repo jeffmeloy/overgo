@@ -299,7 +299,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			standing = func(pkg, test string) (bool, bool) { return selected.Standing(suite.Name, pkg, test) }
 		}
 		steps, left, failing := testSteps(root, suite, standing)
-		steps, orderErr := orderKept(steps, selected.LanesKept, orderStepsOldestPackageFirst)
+		steps, orderErr := orderKept(steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
+			return orderStepsNearestFirst(root, steps, results)
+		})
 		if orderErr != nil {
 			return orderErr
 		}

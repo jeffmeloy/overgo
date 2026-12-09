@@ -77,17 +77,6 @@
       "title": "The re-test runs the nearest tests first, keeps its records per package, and reads reach exactly",
       "steps": [
         {
-          "id": "order",
-          "title": "The re-test runs a commit's nearest and fastest tests first, by the one order the gate's lanes use",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestRunsTheNearestTestsFirst$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "SQA-710: the re-test of 1168e7186 spent 4h42m on unrelated and slow tests before the 1.33 s failure in a direct caller of the edited package."
-        },
-        {
           "id": "records",
           "title": "The re-test keeps results and reaches per package, parses each file once and runs a package's tests in one go test",
           "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestWritesItsRecordsOncePerPackage$'",

@@ -3,10 +3,12 @@ package main
 import (
 	"cmp"
 	"context"
+	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/testevidence"
@@ -81,16 +83,16 @@ func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 	return 0
 }
 
-// orderStepsOldestPackageFirst orders a lane's due package steps so failed
-// packages run first (oldest failure first) and remaining packages run
-// oldest-recorded first (never-run packages first, preserving declaration order
-// on ties), using results from test_passes.json (SQA-627).
-func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.TestResult) []laneStep {
+// orderStepsNearestFirst orders a lane's due package steps, by package: packages with a failed test first (oldest
+// failure first), then those never run, then those something in whose folder changed since the commit their tests
+// last ran at, in the checkout at root, then the rest oldest-recorded first, declaration order on ties (SQA-627); a
+// package's own tests run failed first, then never run, then fastest (compareTestsInPackage). The re-test of 1168e7186
+// spent 4 h 42 min in unrelated packages before a 1.33 s failure beside the edited one (SQA-710).
+func orderStepsNearestFirst(root string, steps []laneStep, results map[string]plan.TestResult) []laneStep {
 	type pkgGroup struct {
-		pkg    int
-		steps  []laneStep
-		failed bool
-		oldest time.Time
+		steps        []laneStep
+		failed, near bool
+		oldest       time.Time
 	}
 	stepResult := func(step laneStep) plan.TestResult {
 		if step.test == "" {
@@ -98,6 +100,7 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 		}
 		return results[testKey(step.path, step.test)]
 	}
+	edited := editedSince(root)
 	var groups []pkgGroup
 	indexByPkg := map[int]int{}
 	for _, step := range steps {
@@ -105,24 +108,55 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 		if !ok {
 			idx = len(groups)
 			indexByPkg[step.pkg] = idx
-			groups = append(groups, pkgGroup{pkg: step.pkg})
+			groups = append(groups, pkgGroup{})
 		}
 		groups[idx].steps = append(groups[idx].steps, step)
 	}
 	for i := range groups {
 		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int { return compareTestsInPackage(stepResult(a), stepResult(b)) })
 		head := stepResult(groups[i].steps[0])
-		groups[i].failed = head.Failed
-		groups[i].oldest = head.Ended
+		groups[i].failed, groups[i].oldest = head.Failed, head.Ended
+		groups[i].near = !head.Ended.IsZero() && edited(groups[i].steps[0].path, head.Commit)
+	}
+	tier := func(group pkgGroup) int {
+		switch {
+		case group.failed:
+			return 0
+		case group.oldest.IsZero():
+			return 1
+		case group.near:
+			return 2
+		}
+		return 3
 	}
 	slices.SortStableFunc(groups, func(a, b pkgGroup) int {
-		return compareStepPriority(a.failed, a.oldest, b.failed, b.oldest)
+		return cmp.Or(cmp.Compare(tier(a), tier(b)), compareStepPriority(a.failed, a.oldest, b.failed, b.oldest))
 	})
 	ordered := make([]laneStep, 0, len(steps))
 	for _, group := range groups {
 		ordered = append(ordered, group.steps...)
 	}
 	return ordered
+}
+
+// editedSince says whether something in a package's folder (./dir) changed between a commit and the checkout at
+// root's HEAD, reading each commit's changes once; a commit that cannot be compared to reads as no change.
+func editedSince(root string) func(pkg, commit string) bool {
+	changed := map[string][]string{}
+	return func(pkg, commit string) bool {
+		if root == "" || commit == "" {
+			return false
+		}
+		files, read := changed[commit]
+		if !read {
+			if listed, err := gitauthority.Query(context.Background(), root, "diff", "--name-only", commit, "HEAD"); err == nil {
+				files = strings.Fields(string(listed))
+			}
+			changed[commit] = files
+		}
+		dir := strings.TrimPrefix(pkg, "./")
+		return slices.ContainsFunc(files, func(file string) bool { return path.Dir(file) == dir })
+	}
 }
 
 // reachedStanding is how a re-test leaves out what it would only repeat (lanes-record): a lane's test whose last result

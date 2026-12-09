@@ -134,11 +134,6 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			}
 			fix := &landing{Options: Options{Repo: root, Ref: "fix/do", Log: &bytes.Buffer{}}, paths: []string{"shared/shared.go"}, details: map[string]string{}}
 			testcheck.NoError(t, fix.checkRedRetest(t.Context()))
-			resolved, _, err := fix.resolveLanes(t.Context())
-			testcheck.NoError(t, err)
-			if len(resolved) != 0 || len(fix.deferredLanes) == 0 {
-				t.Fatalf("a fix reaching the failing test resolves %+v, leaving %v; want ./consumer left to the re-test after its commit", resolved, fix.deferredLanes)
-			}
 		})
 	}
 }

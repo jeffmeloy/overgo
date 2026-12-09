@@ -91,6 +91,7 @@ func periodic(count int) []dataset.Conversation {
 // held-out verdict. Running the same conversations again registers the same
 // dataset and objective rather than another.
 func TestConversationSFTTrainsOnRenderedConversations(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(12))
 	ctx := t.Context()
 	var steps []int
@@ -157,6 +158,7 @@ func TestConversationSFTTrainsOnRenderedConversations(t *testing.T) {
 // run's progress, the run trains and is judged on the six that remain; a dataset none
 // of whose conversations can be learned from is refused, with the first reason.
 func TestConversationRunSkipsAnUnusableConversationAndSaysSo(t *testing.T) {
+	t.Parallel()
 	userOnly := dataset.Conversation{Messages: []dataset.ChatMessage{{Role: "user", Content: "ab"}}}
 	overlong := dataset.Conversation{Messages: []dataset.ChatMessage{
 		{Role: "user", Content: strings.Repeat("ab", conversationWindow)},
@@ -198,6 +200,7 @@ func TestConversationRunSkipsAnUnusableConversationAndSaysSo(t *testing.T) {
 // no variant of a conversation the model trains on is one it is judged on, which the verdict would
 // read as memorization; a dataset that opens one way has no held-out side to give and is refused.
 func TestConversationsSharingAnOpeningNeverSplitAcrossTheVerdict(t *testing.T) {
+	t.Parallel()
 	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, []byte("chats")))(t)
 	record := func(opening, reply string) []byte {
 		data := testcheck.Must(json.Marshal(conversationRecord{Segments: []conversationSegment{
@@ -247,6 +250,7 @@ func TestConversationsSharingAnOpeningNeverSplitAcrossTheVerdict(t *testing.T) {
 // that looks like a masked run's, so the text run refuses it where a conversation run
 // of the same objective, which published it, goes on.
 func TestObjectiveSFTAliasNeedsItsConversations(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(4))
 	ctx := t.Context()
 	if _, err := RunConversationSFT(ctx, run.store, ConversationSFT{
@@ -279,6 +283,7 @@ func TestObjectiveSFTAliasNeedsItsConversations(t *testing.T) {
 // the same register one record, so a dataset of six conversations, three of
 // them one repeated, trains on four records with one held out.
 func TestConversationSFTDropsRepeatedConversations(t *testing.T) {
+	t.Parallel()
 	conversations := periodic(4)
 	run := registerConversations(t, append(conversations, conversations[0], conversations[0]))
 	result, err := RunConversationSFT(t.Context(), run.store, ConversationSFT{
@@ -297,6 +302,7 @@ func TestConversationSFTDropsRepeatedConversations(t *testing.T) {
 // has none to hold out, a renderer that fails or renders nothing names the
 // conversation, and a run without a renderer does not start.
 func TestConversationSFTRefusesWhatItCannotJudge(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name          string
 		conversations int
@@ -326,6 +332,7 @@ func TestConversationSFTRefusesWhatItCannotJudge(t *testing.T) {
 // a token is marked trained when the run learns it: the reply's alone, or
 // every token when the run trains on prompts.
 func TestPreviewConversationsShowsWhatARunTrains(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(12))
 	preview, err := PreviewConversations(t.Context(), run.store, run.source, letters, run.model, false, 1, 2)
 	if err != nil || preview.Records != 12 || preview.Position != 1 || len(preview.Page) != 2 || preview.Page[0].ID != "02.json" || preview.Page[1].ID != "03.json" {

@@ -17,6 +17,7 @@ import (
 )
 
 func TestInputProjectionResumeRefusals(t *testing.T) {
+	t.Parallel()
 	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
 	profile := func(name string) artifact.ID { return id(artifact.KindProfile, name) }
 	config := testcheck.Must(trainingprogram.BuiltinOptimizerPolicy().Config(4))(t)

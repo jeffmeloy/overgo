@@ -71,6 +71,7 @@ func rewardGGUFFixture(t *testing.T) Request {
 // sampling by that runtime from the weights as they stand
 // (TestDeviceSamplerDrawsWhatTheHostSamplerDraws).
 func TestRewardSamplerDrawsARealModelsCurrentWeights(t *testing.T) {
+	t.Parallel()
 	heldToHostSampler(t, rewardGGUFFixture(t), true, servedAgreement)
 }
 
@@ -245,6 +246,7 @@ func heldToARewardSession(t *testing.T, request Request) {
 // trainer, and is the device's test
 // (TestBootstrappedRewardRecipeRunsARewardSessionOnTheDevice).
 func TestBootstrappedRewardRecipeRunsARewardSession(t *testing.T) {
+	t.Parallel()
 	bootstrappedRewardSession(t, writeTrainingGGUF(t))
 	_, fixture := rewardFixture(t)
 	// A directory's recipe is published for its weights file, as a training command names it.

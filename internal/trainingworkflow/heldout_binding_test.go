@@ -31,6 +31,7 @@ import (
 // objective resolves its own split's held-out membership; a checkpoint that
 // trained on the other split's membership is refused as the trained result.
 func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	base := writeTrainingGGUFTo(t, roots.Models)

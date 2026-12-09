@@ -27,9 +27,6 @@ func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 		if !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, dataroot.DataDigestEnvironment+"=") }) {
 			t.Errorf("the %s lane runs without %s", candidate.name, dataroot.DataDigestEnvironment)
 		}
-		if (candidate.name == "models" || candidate.name == "models-host") && slices.Contains(candidate.command, "-count=1") {
-			t.Errorf("the %s lane passes -count=1, defeating cached pass reuse across retries (SQA-640)", candidate.name)
-		}
 	}
 	repo := t.TempDir()
 	writeModule(t, repo, map[string]string{

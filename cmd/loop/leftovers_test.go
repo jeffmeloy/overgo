@@ -261,7 +261,6 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	write("temporary/go-build2/b001/exe/loop.exe", "this command")
 	folder("temporary/overgo-gate-1")
 	folder("temporary/other")
-	folder("cache")
 	write("outside/large.bin", "bytes behind a link")
 	linked := fixtureLink(at("outside"), filepath.Join(folder("temporary/go-build4"), "b001")) &&
 		fixtureLink(at("outside"), filepath.Join(folder("data/experiments/done/linked"), "out")) &&
@@ -279,7 +278,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	]`, filepath.ToSlash(at("backups/sealed")), filepath.ToSlash(at("data/overgodb-store.superseded-1")))
 	var storesReturned, processesReadEarly bool
 	h := hygiene{
-		checkout: repo, data: at("data"), sessions: at("temporary/sessions"), temporary: at("temporary"), cache: at("cache"),
+		checkout: repo, data: at("data"), sessions: at("temporary/sessions"), temporary: at("temporary"),
 		executable: executable,
 		kept:       []string{storePath, at("data/models"), ""},
 		stores: func() ([]leftover, error) {
@@ -366,7 +365,6 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 			"session-scratch|temporary/sessions/s2|delete|held",
 			"temporary-build|temporary/go-build1|delete|finished",
 			"temporary-build|temporary/go-build2|delete|held",
-			"build-cache|cache|delete|held",
 			"bin|repo/bin/named.exe|report|held",
 			"bin|repo/bin/slashed.exe|report|held",
 			"bin|repo/bin/loose.exe|report|finished",
@@ -564,7 +562,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 
 	t.Run("with the main worktree on no branch nothing is on the trunk, and a checkout that is its data root is read once", func(t *testing.T) {
 		detached := hygiene{
-			checkout: second, data: second, sessions: at("second-sessions"), temporary: at("second-temporary"), cache: at("second-cache"),
+			checkout: second, data: second, sessions: at("second-sessions"), temporary: at("second-temporary"),
 			stores:     func() ([]leftover, error) { return nil, nil },
 			registered: func() ([]string, error) { return nil, nil },
 			processes:  func() ([]string, error) { return nil, nil },
@@ -729,7 +727,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	// that was never a row's, a file of the scratch folder itself, and one that is no scratch entry's.
 	locations := []string{at("repo/tmp/registered-row/model.bin"), at("repo/tmp/outputs/run.bin"), at("repo/tmp/weights.bin"), at("data/elsewhere.bin")}
 	h := hygiene{
-		checkout: repo, data: folder("data"), sessions: folder("sessions"), temporary: folder("temporary"), cache: folder("cache"),
+		checkout: repo, data: folder("data"), sessions: folder("sessions"), temporary: folder("temporary"),
 		executable: at("temporary/loop.exe"),
 		stores:     func() ([]leftover, error) { return nil, nil },
 		registered: func() ([]string, error) { return locations, nil },
@@ -1175,14 +1173,11 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 	s.write("data/overgodb-store.superseded-1/blob", "a superseded store")
 	s.write("temporary/go-build1/x", "object")
 	s.write("temporary/go-build2/b001/exe/loop.exe", "this command")
-	// The build cache: an entry in the part its size is read from, and one in another part.
-	s.write("cache/00/entry-a", "an entry of the build cache")
-	s.write("cache/7f/entry-d", "another entry")
 
 	running := []string(nil)
 	var listing error
 	h := hygiene{
-		checkout: repo, running: repo, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"), cache: s.at("cache"),
+		checkout: repo, running: repo, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
 		executable: s.at("temporary/go-build2/b001/exe/loop.exe"),
 		kept:       []string{storePath, s.at("data/models")},
 		stores: func() ([]leftover, error) {
@@ -1290,10 +1285,10 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 			name, place, token, want string
 		}{
 			{"a token that is not the listing's", "experiment", "0123456789abcdef", "list it again"},
-			{"a place that only reports", "checkpoint", "", "helper-copy, branch, experiment, session-scratch, temporary-build, build-cache, tmp"},
-			{"a place that never deletes", "store-backup", "", "helper-copy, branch, experiment, session-scratch, temporary-build, build-cache, tmp"},
-			{"the stashes", "stash", "", "helper-copy, branch, experiment, session-scratch, temporary-build, build-cache, tmp"},
-			{"the worktrees that are no helper copies", "worktree", "", "helper-copy, branch, experiment, session-scratch, temporary-build, build-cache, tmp"},
+			{"a place that only reports", "checkpoint", "", "helper-copy, branch, experiment, session-scratch, temporary-build, tmp"},
+			{"a place that never deletes", "store-backup", "", "helper-copy, branch, experiment, session-scratch, temporary-build, tmp"},
+			{"the stashes", "stash", "", "helper-copy, branch, experiment, session-scratch, temporary-build, tmp"},
+			{"the worktrees that are no helper copies", "worktree", "", "helper-copy, branch, experiment, session-scratch, temporary-build, tmp"},
 			{"a place the table does not have", "nowhere", "", `"nowhere"`},
 		} {
 			lines, _, err := run(h, refused.place, refused.token)
@@ -1448,47 +1443,6 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		}
 		ruled(lines, "temporary/go-build2", "kept", "this command's own executable")
 		removed = append(removed, "temporary/go-build1")
-		untouched(t, first, "", removed...)
-	})
-
-	t.Run("the build cache goes only once it holds more than the checkouts' own builds, and while no go command runs", func(t *testing.T) {
-		if size, err := entrySize(missingMetadata{}); size != 0 || !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("missing entry size = %d, %v, want zero and missing metadata", size, err)
-		}
-		// Its size is read from one part in 256: the 27 bytes of that part's one entry stand for 6,912.
-		roomy := h
-		roomy.checkoutCache = 1 << 20
-		lines, _, err := run(roomy, "build-cache", "")
-		if err != nil || !slices.Equal(verbs(lines), []string{"kept cache"}) {
-			t.Fatalf("with room for every checkout's build the listing is (%v) %q, want the cache kept", err, verbs(lines))
-		}
-		ruled(lines, "cache", "kept", "it holds about 6912 bytes, no more than")
-		// With no room at all it is over, and a go command that runs still holds it.
-		running = []string{"go.exe"}
-		if lines, _, err = run(h, "build-cache", ""); err != nil || !slices.Equal(verbs(lines), []string{"kept cache"}) {
-			t.Fatalf("with a go command running the listing is (%v) %q, want the cache kept", err, verbs(lines))
-		}
-		ruled(lines, "cache", "kept", "a go command or a test binary runs: go.exe")
-		running, listing = nil, errors.New("the process list is unreadable")
-		if lines, _, err = run(h, "build-cache", ""); err != nil || !slices.Equal(verbs(lines), []string{"kept cache"}) {
-			t.Fatalf("with the process list unreadable the listing is (%v) %q, want the cache kept", err, verbs(lines))
-		}
-		ruled(lines, "cache", "kept", "the process list is unreadable")
-		listing = nil
-		untouched(t, first, "", removed...)
-		lines, shown, err := run(h, "build-cache", "")
-		if err != nil || !slices.Equal(verbs(lines), []string{"would-remove cache"}) {
-			t.Fatalf("over what the checkouts' builds come to, with nothing running, the listing is (%v) %q, want the cache listed to go", err, verbs(lines))
-		}
-		lines, _, err = run(h, "build-cache", shown)
-		receipts(lines)
-		if err != nil || !slices.Equal(verbs(lines), []string{"removed cache"}) {
-			t.Fatalf("the removal said (%v) %q, want the cache removed", err, verbs(lines))
-		}
-		if _, err := os.Lstat(s.at("cache")); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("the build cache is still there after its removal (%v)", err)
-		}
-		removed = append(removed, "cache")
 		untouched(t, first, "", removed...)
 	})
 
@@ -1654,7 +1608,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 
 	running := []string(nil)
 	h := hygiene{
-		checkout: repo, running: committing, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"), cache: s.folder("cache"),
+		checkout: repo, running: committing, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
 		executable: s.at("temporary/go-build2/b001/exe/loop.exe"),
 		kept:       []string{s.at("data/overgodb-store"), s.at("data/models")},
 		stores:     func() ([]leftover, error) { return nil, nil },
@@ -1736,7 +1690,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	}
 
 	t.Run("a commit clears every place whose finished entries are deleted", func(t *testing.T) {
-		if got, want := deletingPlaces(), []string{"helper-copy", "branch", "experiment", "session-scratch", "temporary-build", "build-cache", "tmp", "process-state"}; !slices.Equal(got, want) {
+		if got, want := deletingPlaces(), []string{"helper-copy", "branch", "experiment", "session-scratch", "temporary-build", "tmp", "process-state"}; !slices.Equal(got, want) {
 			t.Fatalf("the table deletes the finished entries of the places %q, want exactly %q", got, want)
 		}
 	})
@@ -2887,5 +2841,18 @@ func TestLeftoversKeepRemoteTrackingBranches(t *testing.T) {
 	}
 	if got := byName["refs/heads/ephemeral"]; got.state != stateFinished {
 		t.Fatalf("untracked merged branch refs/heads/ephemeral = %+v; want stateFinished", got)
+	}
+}
+
+// TestTheCleanupLeavesGosCache holds the commit's cleanup to leaving Go's build and test cache to Go, which trims it
+// itself: the cleanup had removed it whole once it passed a cap derived from the week's landings, ten times, twice in
+// two hours on 2026-12-08, and the next landing rebuilt and re-ran 192 of 225 packages (SQA-703). No place the cleanup
+// lists is the cache, whatever directory Go keeps it in.
+func TestTheCleanupLeavesGosCache(t *testing.T) {
+	t.Parallel()
+	for _, line := range leftoverPlaces {
+		if strings.Contains(line.name, "cache") || strings.HasPrefix(line.at, "cache:") {
+			t.Errorf("the cleanup lists the place %s at %s, Go's cache", line.name, line.at)
+		}
 	}
 }

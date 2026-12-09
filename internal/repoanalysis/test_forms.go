@@ -140,6 +140,9 @@ var ParallelSuites = []ParallelSuite{
 	{Directory: "internal/repoanalysis"},
 	{Directory: "internal/server"},
 	{Directory: "cmd/validate", Bound: []string{"verification_workflow_test.go"}},
+	// The slowest host suites of the gate's test stage, serial until SQA-709: trainingworkflow 133-187 s.
+	{Directory: "internal/trainingworkflow"},
+	{Directory: "internal/loratrain"},
 }
 
 // processGlobal marks a test body that changes state the whole test process shares, which Go allows only in a serial
@@ -165,8 +168,11 @@ func SerialTests(source string, markers ...string) []string {
 		first := strings.TrimSpace(body)
 		absent := func(marker string) bool { return !strings.Contains(body, marker) }
 		present := func(marker string) bool { return strings.Contains(body, marker) }
+		// A test that calls t.Parallel() at its own level runs in parallel, though not on its first line: one that first
+		// serves a child process it starts itself (TestAReplayKeyNamesTheCodeThatComputesIt) was given a second call,
+		// which panics.
 		if slices.ContainsFunc(markers, absent) || slices.ContainsFunc(processGlobal, present) ||
-			strings.HasPrefix(first, "t.Parallel()") || strings.HasPrefix(first, SerialMark) {
+			strings.HasPrefix(first, "t.Parallel()") || strings.Contains("\n"+body, "\n\tt.Parallel()\n") || strings.HasPrefix(first, SerialMark) {
 			continue
 		}
 		name, _, _ := strings.Cut(header, "(")

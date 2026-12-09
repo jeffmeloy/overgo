@@ -49,17 +49,20 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	}
 }
 
-// TestALandingRunsNoCardLane holds a landing to running no lane on the card (landings-leave-the-card, the owner's
-// answer of 2026-12-08: the card lanes held 325 of the day's 479 gate minutes): a change that edits a package of a lane
-// on the card lands while another holds the card's turn, without waiting for it, and its message names the lane's
-// packages as left to the re-test after the commit. A step's check on the card still runs, after the host's tests and
-// before the lanes (verify-first/do).
-func TestALandingRunsNoCardLane(t *testing.T) {
+// TestALandingRunsNoCycleLane holds a landing to running no lane the re-test after the commit runs: none on the card
+// (landings-leave-the-card, the owner's answer of 2026-12-08: the card lanes held 325 of the day's 479 gate minutes),
+// and not models-host, the cycle's lane on the host (SQA-702: its stress suites ran before 9 of 13 landings). A change
+// that edits a package of each lands while another holds the card's turn, without waiting for it, and runs neither. A
+// step's check on the card still runs, after the host's tests and before the lanes (verify-first/do).
+func TestALandingRunsNoCycleLane(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	const name = "overgo-test-landing-no-card-lane"
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return name, nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
+	// The host's lane is the table's own, its packages the fixture's.
+	host := lanes[slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == "models-host" })]
+	host.packages, host.find, host.tags, host.command = []string{"./internal/p"}, nil, "", []string{"test", "-json"}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}, host}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
@@ -75,11 +78,8 @@ func TestALandingRunsNoCardLane(t *testing.T) {
 	if err != nil || commit == "" {
 		t.Fatalf("a landing whose change reaches a lane on the card = %q, %v, with the card's turn held by another; want it landed without the turn:\n%s", commit, err, said.String())
 	}
-	if strings.Contains(said.String(), "land: lane fixture runs") {
-		t.Errorf("the landing ran the lane on the card:\n%s", said.String())
-	}
-	if message := fixture.git("log", "-1", "--format=%B", commit); !strings.Contains(message, deferredRetestMarker+": fixture 1 reached packages") {
-		t.Errorf("the landed message does not leave the lane's package to the re-test:\n%s", message)
+	if strings.Contains(said.String(), "land: lane fixture runs") || strings.Contains(said.String(), "land: lane models-host runs") {
+		t.Errorf("the landing ran a lane the re-test runs:\n%s", said.String())
 	}
 	var order []string
 	for _, stage := range (&landing{verifiers: []string{"go test -tags modeltest ./internal/p -run '^TestP$'"}}).checks() {

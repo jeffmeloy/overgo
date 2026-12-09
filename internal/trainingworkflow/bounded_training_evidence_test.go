@@ -10,6 +10,7 @@ import (
 )
 
 func TestBoundedTrainingEvidencePreservesFacts(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	stubExecutableCodeCommit(t, strings.Repeat("ef", 20))
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
 	result := testcheck.Must(Execute(t.Context(), Request{
@@ -38,6 +39,7 @@ func TestBoundedTrainingEvidencePreservesFacts(t *testing.T) {
 }
 
 func TestTrainingEvidenceJournalAmplificationBound(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	stubExecutableCodeCommit(t, strings.Repeat("fa", 20))
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
 	request := Request{

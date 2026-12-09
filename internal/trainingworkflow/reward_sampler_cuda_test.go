@@ -34,6 +34,7 @@ import (
 // process, group after group, and the session stopped and resumed ends at the
 // bytes the uninterrupted one ends at (rewardSessionOverGGUF).
 func TestDeviceSamplerDrawsWhatTheHostSamplerDraws(t *testing.T) {
+	// Serial: it holds the card, which the package's device tests take one at a time.
 	request := rewardGGUFFixture(t)
 	heldToHostSampler(t, request, false, servedAgreement)
 	request.Device = residentTrainer
@@ -147,6 +148,7 @@ func rewardSessionOverGGUF(t *testing.T, request Request) {
 // under an authority a test assembles does. What the recipe is, published
 // once and again, is held with it (bootstrappedRewardSession).
 func TestBootstrappedRewardRecipeRunsARewardSessionOnTheDevice(t *testing.T) {
+	// Serial: it holds the card, which the package's device tests take one at a time.
 	request := bootstrappedRewardSession(t, writeTrainingGGUF(t))
 	request.Device = residentTrainer
 	heldToARewardSession(t, request)

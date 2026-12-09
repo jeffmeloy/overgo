@@ -18,6 +18,7 @@ import (
 // A change to the device path's guards that the landing's tests could not reach once refused every
 // device-trained run.
 func TestTextRunOnTheDeviceReachesTheDeviceTrainer(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	reached := 0
 	device := func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, observe densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {

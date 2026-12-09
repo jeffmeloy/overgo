@@ -28,6 +28,7 @@ import (
 )
 
 func TestTrainingWorkflowRequiresStoredAuthority(t *testing.T) {
+	t.Parallel()
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 6,
 	})
@@ -49,12 +50,14 @@ func TestTrainingWorkflowRequiresStoredAuthority(t *testing.T) {
 }
 
 func TestTrainingWorkflowExactResumeMatrix(t *testing.T) {
+	t.Parallel()
 	t.Run("token", testTokenResume)
 	t.Run("dpo", testDPOResume)
 	t.Run("grpo", testGRPOResume)
 }
 
 func TestMoETrainingPublishesRouterObservationsWithoutChangingNumerics(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	executableCommit := strings.Repeat("ab", 20)
 	stubExecutableCodeCommit(t, executableCommit)
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
@@ -103,6 +106,7 @@ func TestMoETrainingPublishesRouterObservationsWithoutChangingNumerics(t *testin
 }
 
 func TestRouterObservationCoverageAndRetentionFailClosed(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	stubExecutableCodeCommit(t, strings.Repeat("cd", 20))
 	incomplete := testcheck.Must(newRouterObservationCollector(0, 1, []int{1, 3}))(t)
 	observation := densecausal.MoERouterObservation{
@@ -162,6 +166,7 @@ func TestRouterObservationCoverageAndRetentionFailClosed(t *testing.T) {
 }
 
 func TestTrainingRequestCannotOverrideExecutableCodeRevision(t *testing.T) {
+	t.Parallel()
 	if _, present := reflect.TypeFor[Request]().FieldByName("CodeCommit"); present {
 		t.Fatal("training request exposes a caller-controlled code revision")
 	}
@@ -193,6 +198,7 @@ func moeWorkflowFixture(t *testing.T) (string, string, string, *overgodb.Store, 
 }
 
 func TestTrainingObjectiveAdmissionMatrix(t *testing.T) {
+	t.Parallel()
 	policy := testutil.ArtifactID(t, artifact.KindModel, "objective admission policy")
 	reference := testutil.ArtifactID(t, artifact.KindModel, "objective admission reference")
 	policyDependency := []recipe.Dependency{{Role: recipe.DependencyModel, Artifact: policy}}
@@ -228,6 +234,7 @@ func TestTrainingObjectiveAdmissionMatrix(t *testing.T) {
 }
 
 func TestGRPOUsesSharedRecipeTrainingRuntime(t *testing.T) {
+	t.Parallel()
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 9,
 	})
@@ -330,6 +337,7 @@ func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) 
 }
 
 func TestTrainingObservationSharesDirectedLifecycle(t *testing.T) {
+	t.Parallel()
 	store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "repodb"))
 	observer := testcheck.Must(NewObserver(store, true))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "observed model")
@@ -383,6 +391,7 @@ func testGRPOResume(t *testing.T) {
 // stepped group observed and the other counted; and with no device trainer
 // it is refused.
 func TestRewardSessionPassesATiedGroupAcrossACheckpoint(t *testing.T) {
+	t.Parallel()
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 13,
 	})

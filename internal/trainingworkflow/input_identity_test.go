@@ -31,6 +31,7 @@ func identityFixtureFile(t *testing.T, directory, name, content string) artifact
 // safetensors files are ambiguous and refuse, and an activation whose
 // recorded bytes exist never fails at identification.
 func TestTrainingIdentifiesRecordedInputs(t *testing.T) {
+	t.Parallel()
 	canonical := t.TempDir()
 	expected := identityFixtureFile(t, canonical, "model.safetensors", "canonical-weights")
 	id, err := identifyModel(canonical)

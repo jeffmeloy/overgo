@@ -23,6 +23,7 @@ const quantizedLayers = 6
 // until the end would need the layers' sum; and the factors it leaves are, to the last
 // bit, what projecting every layer's gradients at the end gives.
 func TestQuantizedBaseHoldsNoFullSizeWeightGradients(t *testing.T) {
+	t.Parallel()
 	path := testutil.QuantizedDenseGGUF(t, quantizedLayers)
 	frozen := testcheck.Must(densecausal.LoadGGUFFrozen(path, Adapts(nil)))(t)
 	trainer := testcheck.Must(New(frozen, Config{Rank: 4, Alpha: 8, Seed: 1}))(t)
@@ -65,6 +66,7 @@ func TestQuantizedBaseHoldsNoFullSizeWeightGradients(t *testing.T) {
 // the update returns it to the base; and a model with frozen weights is refused
 // anything but an adapter over them.
 func TestAdapterOnQuantizedBase(t *testing.T) {
+	t.Parallel()
 	path := testutil.QuantizedDenseGGUF(t, quantizedLayers)
 	batches := make([][]int, 6)
 	for index := range batches {

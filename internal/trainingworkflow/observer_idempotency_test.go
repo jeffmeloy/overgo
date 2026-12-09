@@ -14,6 +14,7 @@ import (
 // and the second session's observation must publish against the stored
 // environment instead of refusing on a no-op batch.
 func TestObserverRepeatsEnvironmentCommit(t *testing.T) {
+	t.Parallel()
 	store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "repodb"))
 	model := testcheck.Must(artifact.IdentifyBytes(artifact.KindModel, []byte("model")))(t)
 	recipeID := testcheck.Must(artifact.IdentifyBytes(artifact.KindRecipe, []byte("recipe")))(t)

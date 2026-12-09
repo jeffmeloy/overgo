@@ -53,6 +53,7 @@ func TestBootstrapKeepsRecordedFileFacts(t *testing.T) {
 }
 
 func TestBootstrapRecordsModelLocation(t *testing.T) {
+	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	modelPath := filepath.Join(roots.Models, "model.safetensors")
 	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
@@ -87,6 +88,7 @@ func TestBootstrapRecordsModelLocation(t *testing.T) {
 // production file of the package imports the test fixture that once
 // supplied a fabricated verification.
 func TestBootstrapVerifiesWithARealRun(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	sources := testcheck.Must(build.ImportDir(".", 0))(t)
 	if slices.Contains(sources.Imports, "overgo/internal/modelrecipetest") {
 		t.Fatal("production training workflow imports the modelrecipetest fixture")
@@ -204,6 +206,7 @@ func TestBootstrapGroundsAStoredObjectivesReferences(t *testing.T) {
 }
 
 func TestBootstrapTokenRecipeBindsStoredOptimizerPolicy(t *testing.T) {
+	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	modelPath := filepath.Join(roots.Models, "model.safetensors")
 	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")

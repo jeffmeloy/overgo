@@ -31,6 +31,7 @@ func pieces(segments []conversationSegment, learned bool) string {
 // models, and each publishes its own verdict, the held-out accuracy with the
 // mask on and off.
 func TestAssistantOnlyLoss(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(12))
 	ctx := t.Context()
 	var trained [2]string
@@ -110,6 +111,7 @@ func learnedText(t *testing.T, record textRecord, tokens trainableTokenizer) str
 // reply, the user's turns and the template's markers are read, the reply's
 // own text is learned, and learning the prompts makes the whole one segment.
 func TestSegmentConversationCutsAtTheReply(t *testing.T) {
+	t.Parallel()
 	messages := []dataset.ChatMessage{
 		{Role: "system", Content: "ab"}, {Role: "user", Content: "ba"}, {Role: "assistant", Content: "cd"},
 		{Role: "user", Content: "a"}, {Role: "assistant", Content: "dc"},
@@ -143,6 +145,7 @@ func TestSegmentConversationCutsAtTheReply(t *testing.T) {
 // reply, and a template whose renderings do not extend one another, are
 // refused with the way out, rather than cut at the wrong place.
 func TestSegmentConversationRefusesWhatItCannotCut(t *testing.T) {
+	t.Parallel()
 	if _, err := segmentConversation([]dataset.ChatMessage{{Role: "user", Content: "ab"}}, letters, false); err == nil || !strings.Contains(err.Error(), "no assistant reply") {
 		t.Errorf("a conversation with no reply: err = %v", err)
 	}
@@ -181,6 +184,7 @@ func bytesOf(text string) []int {
 // its segment's flag, the start token opens the conversation once, and a
 // tokenizer that disagrees with itself about where a reply starts is refused.
 func TestEncodeConversationMarksTheTokensOfLearnedSegments(t *testing.T) {
+	t.Parallel()
 	const start = 99
 	tokens := trainableTokenizer{
 		encode: func(text string) ([]int, error) { return append([]int{start}, bytesOf(text)...), nil },
@@ -218,6 +222,7 @@ func TestEncodeConversationMarksTheTokensOfLearnedSegments(t *testing.T) {
 // boundary, so every conversation was refused); and a reply's learned tokens end at the
 // template's end-of-turn marker, not at the newline the template writes after it.
 func TestConversationBoundaryHoldsForAPrefixingTokenizer(t *testing.T) {
+	t.Parallel()
 	const start, space, end = 99, 32, 98
 	segments := []conversationSegment{{Text: "ab"}, {Text: "cd", Trained: true}, {Text: "e"}}
 	prefixing := trainableTokenizer{encode: func(text string) ([]int, error) { return append([]int{start, space}, bytesOf(text)...), nil }}
@@ -272,6 +277,7 @@ func TestConversationBoundaryHoldsForAPrefixingTokenizer(t *testing.T) {
 // after a document learned throughout, and a window with nothing to learn is
 // refused.
 func TestPackWindowsCarriesTheMask(t *testing.T) {
+	t.Parallel()
 	const end = 0
 	documents := [][]int{{1, 2, 3}, {4, 5}}
 	flags := [][]bool{{false, true, true}, {false, true}}
@@ -300,6 +306,7 @@ func TestPackWindowsCarriesTheMask(t *testing.T) {
 // answered at the positions whose next token it learns and nowhere else, as
 // many answers as the targets the example is judged on.
 func TestHeldoutAnswersOnlyTheTokensItLearns(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(2))
 	model := testcheck.Must(loadTrainableModel(run.model))(t)
 	tokens := []int{1, 2, 3, 2, 1, 3}
@@ -320,6 +327,7 @@ func TestHeldoutAnswersOnlyTheTokensItLearns(t *testing.T) {
 // every held-out token as the base does, the two reports are one document, and
 // the run says so rather than failing as an invalid verdict.
 func TestIdenticalAnswersAreRefusedPlainly(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(12))
 	_, err := RunConversationSFT(t.Context(), run.store, ConversationSFT{
 		Dataset: run.source, Render: letters, ModelDirectory: run.model, WorkDirectory: run.work,

@@ -33,6 +33,7 @@ const (
 // one after the update it was taken at, each the strips so far, and the last
 // what the document holds.
 func TestTrainingSamplesRunInStepOrder(t *testing.T) {
+	t.Parallel()
 	run := registerConversations(t, periodic(12))
 	ctx := t.Context()
 	// One order for both callbacks: each report is kept with how many updates
@@ -105,6 +106,7 @@ func TestTrainingSamplesRunInStepOrder(t *testing.T) {
 // TestTrainingSamplesRefuseWhatTheyCannotAnswer checks a negative interval and a
 // text run, which has no prompt to generate after, are refused before training.
 func TestTrainingSamplesRefuseWhatTheyCannotAnswer(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	for name, request := range map[string]TextHeldoutRequest{
 		"negative interval": {Host: true, Conversations: true, SampleEvery: -1},
@@ -124,6 +126,7 @@ func TestTrainingSamplesRefuseWhatTheyCannotAnswer(t *testing.T) {
 // tokens it generates, not after its last, and a round it ended is neither filed
 // nor handed to the run's caller, where a whole round is handed out once.
 func TestSampleStripCostIsBounded(t *testing.T) {
+	t.Parallel()
 	if got := sampleRounds(samplingSteps, samplingEvery); got != 5 {
 		t.Fatalf("sampleRounds(%d, %d) = %d, want the steps 0, 10, 20, 30 and 40", samplingSteps, samplingEvery, got)
 	}
@@ -197,6 +200,7 @@ func TestSampleStripCostIsBounded(t *testing.T) {
 // TestTrainingSamplesDocumentIsCanonical checks a samples document must name a
 // trained checkpoint, hold a strip, and keep each strip's steps rising.
 func TestTrainingSamplesDocumentIsCanonical(t *testing.T) {
+	t.Parallel()
 	checkpoint := artifact.ID{}
 	if _, err := trainingSamplesCodec.NewInitial(trainingSamples{Trained: checkpoint, Strips: []sampleStrip{{Samples: []sampleAt{{Step: 0}}}}}); err == nil {
 		t.Error("samples about no checkpoint were accepted")

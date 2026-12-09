@@ -131,6 +131,7 @@ func hostWeightedStep(model *densecausal.Model, groups [][]densecausal.WeightedS
 // over answers already scored and over answers the session draws and scores
 // itself, where it steps on each of its groups.
 func TestRewardDeviceRouteTakesARealStepOnTheHost(t *testing.T) {
+	t.Parallel()
 	answers := []string{"cc", "d", "cab"}
 	root, request := orderedRewardFixture(t, answers...)
 	tokens := testcheck.Must(loadTrainableTokenizer(request.ModelDirectory))(t)
@@ -194,6 +195,7 @@ func TestRewardDeviceRouteTakesARealStepOnTheHost(t *testing.T) {
 // it returns is the one published, after the one step, and the model
 // published has moved from the one the session began at.
 func TestRewardSessionsTrainThroughTheWeightedStepAlone(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	scoredRoot, scored := orderedRewardFixture(t, "c", "d")
 	drawnRoot, drawn := rewardFixture(t)

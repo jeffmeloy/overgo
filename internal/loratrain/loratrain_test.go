@@ -79,6 +79,7 @@ func loss(t *testing.T, model *densecausal.Model, tokens []int) float64 {
 // central differences of the loss, with the up factors made nonzero so both
 // factors' gradients are nonzero.
 func TestFactorGradientsMatchFiniteDifferences(t *testing.T) {
+	t.Parallel()
 	checkFactorGradients(t, Config{Rank: 2, Alpha: 6, Seed: 1}, 1e-2)
 }
 
@@ -132,6 +133,7 @@ func checkFactorGradients(t *testing.T, config Config, step float64) {
 // plus the adapter's update at every point, every other tensor never moves, and
 // the base comes back exactly.
 func TestTrainingLowersTheLossAndFreezesTheBase(t *testing.T) {
+	t.Parallel()
 	model, _, original := tinyModel(t)
 	trainer := testcheck.Must(New(model, Config{Rank: 4, Alpha: 8, Seed: 1}))(t)
 	if len(trainer.adapter.Modules) != 14 {
@@ -193,6 +195,7 @@ func TestTrainingLowersTheLossAndFreezesTheBase(t *testing.T) {
 // weights; and merging it into the base checkpoint gives the same weights, so
 // the file means exactly what the trainer trained.
 func TestAdapterCarriesTheTrainingThroughPEFT(t *testing.T) {
+	t.Parallel()
 	model, directory, _ := tinyModel(t)
 	trainer := testcheck.Must(New(model, Config{Rank: 2, Alpha: 4, Seed: 3, BaseModel: "tiny"}))(t)
 	batches := [][]int{periodic, periodic, periodic, periodic, periodic, periodic}
@@ -231,6 +234,7 @@ func TestAdapterCarriesTheTrainingThroughPEFT(t *testing.T) {
 // no target projection, a rate that changes after the first update, an adapter
 // whose shapes are not the model's, and no batches.
 func TestRefusesWhatItCannotTrain(t *testing.T) {
+	t.Parallel()
 	model, _, _ := tinyModel(t)
 	for name, scenario := range map[string]struct {
 		config Config
@@ -289,6 +293,7 @@ func sameAdapter(left, right peft.Adapter) bool {
 // not depend on a token the batch does not train and nothing later reads, and
 // do depend on it once it is trained.
 func TestMaskedBatchesLearnOnlyTheirTrainedTokens(t *testing.T) {
+	t.Parallel()
 	swapped := slices.Clone(periodic)
 	swapped[len(swapped)-1] = 7
 	batches := [][]int{periodic, periodic, periodic}
@@ -326,6 +331,7 @@ func TestMaskedBatchesLearnOnlyTheirTrainedTokens(t *testing.T) {
 // gives them, written out here, and the model it is applied to holds the base plus
 // that averaged adapter's update.
 func TestAveragedTrainingEqualsTheAverageOfItsSteps(t *testing.T) {
+	t.Parallel()
 	const (
 		decay = 0.99
 		steps = 6
@@ -395,6 +401,7 @@ func TestAveragedTrainingEqualsTheAverageOfItsSteps(t *testing.T) {
 // last four and ends holding exactly the factors, and so the model, the
 // uninterrupted run did.
 func TestAveragedTrainingResumesFromACheckpoint(t *testing.T) {
+	t.Parallel()
 	const (
 		decay = 0.9
 		stop  = 4

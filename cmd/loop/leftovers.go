@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
@@ -84,8 +83,8 @@ var commitFiles = []processlock.StateEntry{processlock.StateIgnore, processlock.
 // removes one finished entry. Its at is one literal, a root word and a colon
 // before a slash path, and never a bare path: a directory written bare would
 // make this package a reader of every document beneath it (internal/repoanalysis
-// TrackedDocumentCensus). The roots checkout, data, sessions, temporary and
-// cache are directories of the fact source; git, store and elsewhere are not.
+// TrackedDocumentCensus). The roots checkout, data, sessions and temporary are
+// directories of the fact source; git, store and elsewhere are not.
 type place struct {
 	name, at, holds, finished, action string
 	list                              func(f *facts, line place) []leftover
@@ -103,21 +102,19 @@ type leftover struct {
 // hygiene is where a listing reads the machine, so a test supplies each fact:
 // the trunk's checkout, the checkout this command runs in, the directory that
 // holds the store, the store itself, which only a withdrawal opens, the
-// harness's folder of this checkout's sessions, the temporary directory, the
-// go build cache, this command's own executable, and the directories the
+// harness's folder of this checkout's sessions, the temporary directory, this
+// command's own executable, and the directories the
 // data-root contract and the scorecards name. stores is
 // what overgodb precheck -leftovers lists; registered, the file and directory
 // locations the store registers; processes, the go commands and test binaries
 // that run, but for this command's parent. removeTree is how a removal takes
 // a directory away, which a test replaces with one that fails.
 type hygiene struct {
-	checkout, running, data, store, sessions, temporary, cache, executable string
-	kept                                                                   []string
-	stores                                                                 func() ([]leftover, error)
-	registered, processes                                                  func() ([]string, error)
-	// checkoutCache is how many bytes of the go build cache each registered checkout may hold.
-	checkoutCache int64
-	removeTree    func(path string) error
+	checkout, running, data, store, sessions, temporary, executable string
+	kept                                                            []string
+	stores                                                          func() ([]leftover, error)
+	registered, processes                                           func() ([]string, error)
+	removeTree                                                      func(path string) error
 }
 
 // facts is the fact source with what one listing reads once: git's registered
@@ -152,7 +149,6 @@ var leftoverPlaces = []place{
 	{"data-build", "data:build/", "build outputs kept outside the module", "none: the data root is where build outputs belong", actionReport, wholeDirectory, nil},
 	{"session-scratch", "sessions:", "the harness's scratch folder of each session of this checkout", "its session's end is recorded, and it holds no worktree, no location the store registers, no folder named for an open row and no name a committed line carries", actionDelete, sessionFolders, removeEntry},
 	{"temporary-build", "temporary:go-build", "the folders a go command builds in", "no go command and no test binary runs, and it does not hold this command's own executable", actionDelete, temporaryBuilds, removeEntry},
-	{"build-cache", "cache:", "the go build cache, which every go command rebuilds what it lacks of", "it holds more than every registered checkout's own build comes to, and no go command and no test binary runs", actionDelete, buildCache, removeEntry},
 	{"bin", "checkout:bin/", "built executables", "no tracked file names it", actionReport, executables, nil},
 	{scratchPlace, "checkout:tmp/", "short-lived probes, each in the folder named for the plan row that made it", "no row of its name is in the working plan or in the plan of the trunk's commit, and no committed line and no store registration names it; the scratch module's own two files are kept", actionDelete, scratchEntries, removeEntry},
 	{"build", "checkout:build/", "generated build inputs", "none here: go run ./cmd/buildscrub decides", actionReport, wholeDirectory, nil},
@@ -261,7 +257,7 @@ func holdsStore(directory string) bool {
 // slash path after it. A root that is no directory gives none.
 func (f *facts) directory(line place) string {
 	word, rest, _ := strings.Cut(line.at, ":")
-	base := map[string]string{"checkout": f.checkout, "data": f.data, "sessions": f.sessions, "temporary": f.temporary, "cache": f.cache}[word]
+	base := map[string]string{"checkout": f.checkout, "data": f.data, "sessions": f.sessions, "temporary": f.temporary}[word]
 	if base == "" {
 		return ""
 	}
@@ -903,56 +899,6 @@ func temporaryBuilds(f *facts, line place) []leftover {
 		}
 		return stateFinished, line.finished
 	})
-}
-
-// The go build cache keeps its entries in cacheParts directories, each named
-// by the first byte of an entry's hash, so cachePart, one of them, holds one
-// part in cacheParts of the cache whatever the cache holds. The cache is keyed
-// by a checkout's path, so each registered checkout may hold of its own the
-// greatest fall of free space a landing that landed recorded in the week
-// (landing.WeekLandingFall, space-week/do), none where none recorded one.
-const (
-	cacheParts = 256
-	cachePart  = "00"
-)
-
-// buildCache lists the go build cache as one entry. Its size is read from one
-// of its parts and not from a walk of it all, which every commit would pay
-// for. A cache that holds no more than every registered checkout's own build
-// comes to is held, and so is a larger one while a go command or a test
-// binary runs, since that command reads and writes it. Removed, it is rebuilt
-// by the next go command, entry by entry.
-func buildCache(f *facts, line place) []leftover {
-	directory := f.directory(line)
-	if _, err := os.Lstat(directory); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	var part int64
-	sample := filepath.Join(directory, cachePart)
-	walkErr := filepath.WalkDir(sample, func(path string, item fs.DirEntry, err error) error {
-		if path == sample && errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil || !item.Type().IsRegular() {
-			return err
-		}
-		size, err := entrySize(item)
-		part += size
-		return err
-	})
-	entry := leftover{path: directory, state: stateFinished, rule: line.finished}
-	holds, allowed := part*cacheParts, int64(len(f.trees))*f.checkoutCache
-	switch running, err := f.processes(); {
-	case walkErr != nil:
-		entry.state, entry.rule = stateUnknown, walkErr.Error()
-	case holds <= allowed:
-		entry.state, entry.rule = stateHeld, fmt.Sprintf("it holds about %d bytes, no more than the %d that the builds of %d registered checkouts come to", holds, allowed, len(f.trees))
-	case err != nil:
-		entry.state, entry.rule = stateUnknown, err.Error()
-	case len(running) != 0:
-		entry.state, entry.rule = stateHeld, "a go command or a test binary runs: "+running[0]
-	}
-	return []leftover{entry}
 }
 
 // untrackedUnder lists the checkout's untracked paths under a line's
@@ -1684,11 +1630,6 @@ func realMachine() (h hygiene, err error) {
 		return h, err
 	}
 	h = hygiene{checkout: trees[0].Root, running: running, temporary: os.TempDir(), removeTree: fsatomic.RemoveTree}
-	fall, err := landing.WeekLandingFall(h.checkout, time.Now())
-	if err != nil {
-		return h, err
-	}
-	h.checkoutCache = int64(fall)
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return h, err
@@ -1699,11 +1640,7 @@ func realMachine() (h hygiene, err error) {
 	if h.executable, err = os.Executable(); err != nil {
 		return h, err
 	}
-	cache, err := readTool(os.Environ(), "go", "env", "GOCACHE")
-	if err != nil {
-		return h, err
-	}
-	h.store, h.data, h.cache = roots.Store, filepath.Dir(roots.Store), strings.TrimSpace(cache)
+	h.store, h.data = roots.Store, filepath.Dir(roots.Store)
 	h.sessions = filepath.Join(os.TempDir(), "claude", sessionFolderName.Replace(h.checkout))
 	h.kept = []string{roots.Store, roots.Models, roots.Models, roots.Datasets, roots.Checkpoints, roots.Store, roots.References(), roots.Libraries(), scorecard.Directory(roots.Store)}
 	h.stores = func() ([]leftover, error) {

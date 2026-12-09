@@ -19,6 +19,7 @@ import (
 // its label, or whose prompt's tokens are no prefix of the whole, is
 // refused.
 func TestUnpairedDatasetReadsLabelledCompletions(t *testing.T) {
+	t.Parallel()
 	// Each letter is its token, except that "pq" merges into one.
 	encode := func(text string) ([]int, error) {
 		var tokens []int

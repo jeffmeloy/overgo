@@ -191,9 +191,6 @@ type landing struct {
 	unevidenced []string
 	// produced are the change's paths that are production, nil until the undo run reads them (production).
 	produced map[string]bool
-	// deferredLanes names reached non-edited GPU/model suites deferred from
-	// the pre-commit gate to the post-commit re-test runner (slow-tests-after-commit/do).
-	deferredLanes []string
 	// resolveOnce and resolution are the lanes the change reaches, resolved once for every stage that asks (resolveLanes),
 	// and censusOnce and documents the candidate's document census, taken once for every discovery of it (SQA-674).
 	resolveOnce sync.Once

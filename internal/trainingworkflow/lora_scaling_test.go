@@ -19,6 +19,7 @@ import (
 // own scaling, is refused the options. The accuracies are logged: on this tiny
 // fixture they are one run each of one seed, evidence of nothing about a model.
 func TestLoRAScalingVariantsTrainEndToEnd(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	ctx := t.Context()
 	for _, variant := range []struct {

@@ -20,7 +20,7 @@ func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 	// Serial: it names the lanes the landings take, not the host's own.
 	gated := lanes
 	lanes = []lane{{name: "webui", packages: []string{"./internal/p"}, command: []string{"test", "-json"},
-		environment: []string{"OVERGO_WEBUI_LANE=1"}, testPrefix: "TestWebUIBrowser", hostOnly: true}}
+		environment: []string{"OVERGO_WEBUI_LANE=1"}, testPrefix: "TestWebUIBrowser", gateOnly: true}}
 	t.Cleanup(func() { lanes = gated })
 	browserTest := "package p\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\nfunc TestWebUIBrowserPage(t *testing.T) {\n\tif os.Getenv(\"OVERGO_WEBUI_LANE\") != \"1\" {\n\t\tt.Skip(\"a browser test runs in its lane\")\n\t}\n\tif err := exec.Command(\"git\", \"--version\").Run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_ = b()\n}\n"
 	source := func(answer string) string {

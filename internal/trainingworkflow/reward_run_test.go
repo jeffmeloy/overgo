@@ -108,6 +108,7 @@ func (neverSampled) Generate(context.Context, string, inference.GenerateOptions)
 // above train by the stand-in that takes the weighted step for real on the
 // host (hostWeightedStep), and the last by one that counts what it is handed.
 func TestRewardRunSamplesAndScoresItsOwnGroups(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root, request := rewardFixture(t)
 	run := func(request Request, name string, steps int) Result {
@@ -240,6 +241,7 @@ func TestRewardRunSamplesAndScoresItsOwnGroups(t *testing.T) {
 // update. And a control session held to the host is refused, as every reward
 // session is: it trains through the weighted step, which is the device's.
 func TestControlSessionStepsOnPassedAnswersAlone(t *testing.T) {
+	t.Parallel()
 	sequence := func(prompt, answer int) trainingdata.PreferenceSequence {
 		made := trainingdata.PreferenceSequence{Tokens: make([]int, prompt+answer), Completion: make([]bool, prompt+answer)}
 		for index := prompt; index < prompt+answer; index++ {

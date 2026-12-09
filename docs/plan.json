@@ -40,36 +40,6 @@
       "title": "A landing runs only what it must, as fast as the machine allows",
       "steps": [
         {
-          "id": "go-cache",
-          "title": "Go's build and test cache is Go's: the commit's cleanup no longer removes it whole",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestTheCleanupLeavesGosCache$'",
-          "files": [
-            "cmd/loop"
-          ],
-          "rationale": "SQA-703: the cleanup wiped ~/.cache/go-build whenever it passed a WeekLandingFall-derived cap, 10 times, twice in 2 h on 2026-12-08, and a8e634a7f re-ran 192 of 225 packages. Go trims its own cache."
-        },
-        {
-          "id": "gate-lanes",
-          "title": "No CycleTags lane runs before a commit: models-host's stress suites go to the re-test with the card's",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCycleLane$'",
-          "files": [
-            "internal/landing",
-            "skill.md"
-          ],
-          "rationale": "SQA-702: TestLongStoreLifecycles (~4m48s, integration) ran before 9 of the last 13 code landings through the host-only models-host lane, though its comment says no commit runs it."
-        },
-        {
-          "id": "parallel-suites",
-          "title": "The slow host suites run their independent tests in parallel, and TestRSLoRAAndLoRAPlus computes each variant's gradients once",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestATestThatGoesParallelAtItsOwnLevelIsNotSerial$'",
-          "files": [
-            "internal/loratrain",
-            "internal/trainingworkflow",
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-709: internal/trainingworkflow (133-186 s), internal/landing (126-142 s) and internal/loratrain (48-62 s, an O(N^2) recomputation) run serially, outside the hand-kept ParallelSuites list, and bound every test stage."
-        },
-        {
           "id": "hermetic-host-tests",
           "title": "An untagged test cannot read the live data root through any path: dataroot.Resolve refuses it in a test binary built without a real-data tag, and every reader in the 9+ swept packages carries the tag",
           "verify": "go test ./internal/dataroot -count=1 -run '^TestAnUntaggedTestCannotReachTheLiveDataRoot$'",

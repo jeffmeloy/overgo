@@ -48,11 +48,8 @@ func (l *landing) reportPreflightHolders() {
 	}
 	waits = append(waits, "test turn", "quiet machine")
 	cardNote := "no"
-	switch {
-	case needsCard:
+	if needsCard {
 		cardNote = "the step's check"
-	case len(l.deferredLanes) > 0:
-		cardNote = "after the commit: " + strings.Join(l.deferredLanes, ", ")
 	}
 	fmt.Fprintf(l.Log, "land: landing lanes: %s (card: %s; full landing takes: %s)\n", lanesSummary, cardNote, strings.Join(waits, ", "))
 	var contending []string

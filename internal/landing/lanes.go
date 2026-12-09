@@ -42,23 +42,22 @@ type lane struct {
 	packages []string
 	prefixes []string
 	// tags are the lane's build context: go lists its closure and runs its
-	// command, after the command's verb, with them.
-	tags    string
+	// tests with them.
+	tags string
+	// command is how the gate runs a gate lane's packages (gateOnly); the re-test runs every other lane by retestRun.
 	command []string
 	// environment is added to the gate's own for the lane's command.
 	environment []string
-	// hostOnly says the lane needs no device, a browser against a server on the
-	// host: it runs beside the lanes that share the device, not after them.
-	hostOnly bool
 	// testPrefix is what the names of the lane's tests begin with, in packages that hold others.
 	testPrefix string
 	// find finds the lane's packages in the checkout, where packages does not name them, and the lane runs only those
 	// of them whose test closure the change enters, named after its command (reach.packages).
 	find func(repo string) ([]string, error)
-	// A lane runs at a commit's gate when the change reaches it, and in the re-test after the commit, test by test, each
-	// test the one rule finds current left (RetestLanes): gateOnly says the re-test does not run it, and retestOnly that
-	// the gate does not.
-	gateOnly, retestOnly bool
+	// gateOnly says the lane runs at a commit's gate, when the change reaches it; every other lane runs in the re-test
+	// after the commit alone, test by test, each test the one rule finds current left (RetestLanes). No lane runs in
+	// both: the card lanes held 325 of a day's 479 gate minutes (landings-leave-the-card, 2026-12-08), and models-host's
+	// stress suites ran before 9 of 13 landings though no commit was to run them (SQA-702).
+	gateOnly bool
 }
 
 // reach is what a change reaches a lane by: the first changed path that
@@ -84,7 +83,7 @@ var lanes = []lane{
 			"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
 		command:     []string{"test", "-json", "-p=1", "-parallel=1", "-timeout=0"},
 		environment: []string{clioptions.WebUILaneEnvironment + "=1"},
-		hostOnly:    true, gateOnly: true,
+		gateOnly:    true,
 		// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.
 		testPrefix: clioptions.BrowserTestPrefix,
 	},
@@ -92,33 +91,22 @@ var lanes = []lane{
 		// The CUDA suites that build their own inputs: the device packages,
 		// programs on synthetic weights, the trainers and the kernels only
 		// they call, found in the checkout (cudaLanePackages).
-		// One package at a time shares the device, and only those the change
-		// enters run: a failing test of one it does not enter refused it,
-		// since go test's cache replays a pass and never a failure (the
-		// owner's review, 2026-11-14: image-readings refused by
-		// trainingworkflow's sampler test).
 		name: "cuda", tags: cudaTag, find: cudaLanePackages,
-		command:     []string{"test", "-json", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment},
 	},
 	{
 		// Host-only model and integration suites whose test closures import no
-		// CUDA package: they run beside the card lanes whenever a change
-		// reaches them, keyed on OVERGO_DATA_DIGEST in Go's test cache (SQA-631, SQA-640).
-		name: "models-host", tags: CycleTags, hostOnly: true, find: modelsHostLanePackages,
-		command: []string{"test", "-json", "-p=1", "-timeout=0"},
+		// CUDA package.
+		name: "models-host", tags: CycleTags, find: modelsHostLanePackages,
 	},
 	{
 		// Card-using model and integration suites whose test closures import
-		// internal/cuda/...: they run on the card whenever a change reaches
-		// them, keyed on OVERGO_DATA_DIGEST in Go's test cache so already-passed
-		// packages replay across refused attempts (SQA-631, SQA-640).
+		// internal/cuda/....
 		name: "models", tags: CycleTags, find: modelsCardLanePackages,
-		command:     []string{"test", "-json", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment},
 	},
 	{
-		// Served-model browser journeys, which the re-test alone runs: packages declaring TestModelJourney* plus
+		// Served-model browser journeys: packages declaring TestModelJourney* plus
 		// cmd/server, which they build and serve, are discovered from the tree (journeyLanePackages). Each journey runs
 		// as its own go test process through the re-test's per-test runner, its -run naming the lane's tests
 		// (LaneTests), so a yield keeps every finished journey and each keeps its pass and reach (SQA-665: one
@@ -126,23 +114,15 @@ var lanes = []lane{
 		// themselves on by clioptions.ModelJourneyEnvironment and find the browser themselves.
 		name: "model-journey", tags: CycleTags, find: journeyLanePackages,
 		testPrefix:  "TestModelJourney",
-		command:     []string{"test", "-count=1", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment, clioptions.ModelJourneyEnvironment + "=1"},
-		retestOnly:  true,
 	},
 }
 
-// retestRun is the command the re-test runs a gate lane's packages with, each alone and test by test, as a run of the
-// lanes after a commit runs them; a lane the re-test alone runs keeps its own (retestCommand).
+// retestRun is the command the re-test runs every lane's packages by, each alone and test by test: -count=1, since go
+// test keys its cache on inputs inside the module and a lane's tests read models and fixtures outside it (SQA-315), and
+// -timeout=0, since a test waits its card turn behind a render and go test's ten minutes ended one mid-run (no-clocks).
+// One command for every lane: each lane had carried its own, and two tests held each to these flags.
 var retestRun = []string{"test", "-count=1", "-p=1", "-timeout=0"}
-
-// retestCommand is the command the re-test runs the lane by (retestRun).
-func (candidate lane) retestCommand() []string {
-	if candidate.retestOnly {
-		return candidate.command
-	}
-	return retestRun
-}
 
 // cudaTag is the build tag of synthetic real-device tests run by the cuda
 // lane so host `go test ./...` never compiles or runs them (SQA-564).
@@ -667,7 +647,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	if err != nil {
 		return nil, nil, err
 	}
-	candidates := slices.DeleteFunc(all, func(candidate lane) bool { return candidate.retestOnly })
+	candidates := slices.DeleteFunc(all, func(candidate lane) bool { return !candidate.gateOnly })
 	reaches, err := discover(l.stageRoot(), l.census(), candidates...)
 	if err != nil {
 		return nil, nil, err
@@ -680,7 +660,6 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 		}
 		return holdingAt(ctx, l.stageRoot(), "", kept, results, l.census(), false)
 	})
-	l.deferredLanes = nil
 	paths, err := l.reachingPaths(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -700,15 +679,6 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 			return nil, nil, narrowErr
 		}
 		if len(pkgTests) == 0 {
-			skipped = append(skipped, candidate.name)
-			continue
-		}
-		// A landing runs no lane on the card: every package of one it reaches is re-tested after the commit, which every
-		// landing of code names due (cmd/loop lanesOnClose), and a red there files a row that blocks the next landing
-		// (landings-leave-the-card, 2026-12-08). Until then the packages the change edited, and those red, ran here,
-		// and a landing that reached one waited for the card behind a measurement or a re-test.
-		if !candidate.hostOnly {
-			l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d reached packages", candidate.name, len(pkgTests)))
 			skipped = append(skipped, candidate.name)
 			continue
 		}
@@ -813,9 +783,8 @@ func orderFailFastPackages(packages []string, pkgTests map[string][]string, chan
 	return ordered
 }
 
-// lanes runs every lane the change reaches that needs no device, side by side; the lanes on the card it reaches are
-// left to the re-test after the commit (resolveLanes). The measurement says how long finding the reached lanes took,
-// how each lane ended (runLanes) and which it left to the re-test.
+// lanes runs the gate's lanes the change reaches (gateOnly); the re-test after the commit runs the others
+// (resolveLanes). The measurement says how long finding the reached lanes took and how each lane ended (runLanes).
 func (l *landing) lanes(ctx context.Context) error {
 	started := time.Now()
 	resolved, skipped, err := l.resolveLanes(ctx)
@@ -845,11 +814,7 @@ func (l *landing) lanes(ctx context.Context) error {
 	}
 	discovery := time.Since(started).Round(time.Millisecond)
 	if len(reached) == 0 {
-		detail := describeLanes(discovery, nil, skipped)
-		if len(l.deferredLanes) > 0 {
-			detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
-		}
-		l.details["lanes"] = detail
+		l.details["lanes"] = describeLanes(discovery, nil, skipped)
 		return nil
 	}
 	refusedPkgs, err := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
@@ -881,51 +846,31 @@ func (l *landing) lanes(ctx context.Context) error {
 	for _, candidate := range reached {
 		passed = append(passed, entries[candidate.name]+" for "+byName[candidate.name].pulled)
 	}
-	detail := describeLanes(discovery, passed, skipped)
-	if len(l.deferredLanes) > 0 {
-		detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
-	}
-	l.details["lanes"] = detail
+	l.details["lanes"] = describeLanes(discovery, passed, skipped)
 	return nil
 }
 
-// runLanes runs the reached lanes, which need no device, at once, and says how each passed lane ended. The first lane
-// to fail refuses the landing, by the tests it failed, and cancels the others, which are not its cause: the web UI
-// lane's failed test once cancelled the device lane, and the refusal named the device lane's cancellation
-// (lane-cause/do).
+// runLanes runs the reached lanes one after another and says how each passed lane ended; the first to fail refuses the
+// landing, by the tests it failed, and the lanes after it do not run. The gate's lanes had run side by side beside the
+// card's, and a failure cancelled the others, whose cancellation the refusal once named in place of the failure
+// (lane-cause/do); with the card's lanes left to the re-test, no lane shares the gate with another to cancel.
 func (l *landing) runLanes(ctx context.Context, reached []lane, run func(context.Context, lane) (laneRun, error)) (map[string]string, error) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
 	entries := map[string]string{}
-	var mu sync.Mutex
-	each := func(candidate lane) {
+	l.spent.LaneWalls = map[string]time.Duration{}
+	for _, candidate := range reached {
 		fmt.Fprintf(l.Log, "land: lane %s runs\n", candidate.name)
 		began := time.Now()
 		ran, err := run(ctx, candidate)
 		wall := time.Since(began).Round(time.Millisecond)
-		mu.Lock()
-		defer mu.Unlock()
-		if l.spent.LaneWalls == nil {
-			l.spent.LaneWalls = map[string]time.Duration{}
-		}
 		l.spent.LaneWalls[candidate.name] = wall
-		switch {
-		case err == nil:
-			entries[candidate.name] = describeLane(candidate.name, wall, ran)
-			l.passed = append(l.passed, ran.passed...)
-		case ctx.Err() != nil:
-			fmt.Fprintf(l.Log, "land: lane %s cancelled after %s\n", candidate.name, wall)
-		default:
+		if err != nil {
 			fmt.Fprintf(l.Log, "land: lane %s refused after %s\n", candidate.name, wall)
-			cancel(fmt.Errorf("lane %s: %w", candidate.name, err))
+			return entries, fmt.Errorf("lane %s: %w", candidate.name, err)
 		}
+		entries[candidate.name] = describeLane(candidate.name, wall, ran)
+		l.passed = append(l.passed, ran.passed...)
 	}
-	var group sync.WaitGroup
-	for _, candidate := range reached {
-		group.Go(func() { each(candidate) })
-	}
-	group.Wait()
-	return entries, context.Cause(ctx)
+	return entries, nil
 }
 
 // describeLane is a passed lane's entry in the measurement: its wall time and how many tests it passed, where it read

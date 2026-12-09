@@ -10,17 +10,17 @@ import (
 )
 
 // TestALanesRefusalNamesTheLaneThatFailedFirst lands a change that reaches two lanes, a card lane whose test waits
-// and a web UI lane beside it whose test fails (lane-cause/do). The refusal names the web UI lane and its failed test,
-// not the card lane its failure cancelled, and the record's worklist counts the test. On 2026-11-13 the record held
-// no-clocks/own-budgets' refusal as "lane device: ... context canceled", the lanes' failures joined in their own order,
-// and guidance-ops/image-readings' as the CUDA lane's command line, cut before the package that failed.
+// and a web UI lane, the gate's, whose test fails (lane-cause/do). The refusal names the web UI lane and its failed
+// test, the card lane is left to the re-test and does not run, and the record's worklist counts the test. On 2026-11-13
+// the record held no-clocks/own-budgets' refusal as "lane device: ... context canceled", the lanes' failures joined in
+// their own order, and guidance-ops/image-readings' as the CUDA lane's command line, cut before the package that failed.
 func TestALanesRefusalNamesTheLaneThatFailedFirst(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return "overgo-test-lane-cause-turn", nil }
 	lanes = []lane{
 		{name: "cuda", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestWaits"},
-		{name: "webui", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestFails", hostOnly: true},
+		{name: "webui", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestFails", gateOnly: true},
 	}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)

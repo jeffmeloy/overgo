@@ -17,6 +17,7 @@ import (
 const synthesisComponentTensor = "model.layers.0.mlp.gate_proj.weight"
 
 func TestCompositeSynthesisUsesComponentSessionLifetimes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	targetDir, donorDir := filepath.Join(root, "target"), filepath.Join(root, "donor")
 	writeSynthesisModel(t, targetDir, 3)
@@ -76,6 +77,7 @@ func TestCompositeSynthesisUsesComponentSessionLifetimes(t *testing.T) {
 }
 
 func TestComponentSynthesisLoadsOnlySelectedDonor(t *testing.T) {
+	t.Parallel()
 	directory := filepath.Join(t.TempDir(), "donor")
 	writeSynthesisModel(t, directory, 11)
 	component := testcheck.Must(loadDonorComponent(directory, -1, synthesisComponentTensor))(t)

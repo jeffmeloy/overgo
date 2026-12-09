@@ -15,6 +15,7 @@ import (
 // resume, naming the file, and so does the average's state gone, where a resume once went on with no average and no
 // error. The checkpoint as it was saved still resumes.
 func TestAResumeRefusesAnAverageItsCheckpointDoesNotName(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	run := func(output string, request TextHeldoutRequest) error {
 		request.Alias, request.ModelDirectory, request.OutputDirectory, request.Steps, request.Host, request.Average = text.alias, text.model, filepath.Join(text.root, output), 12, true, 0.9

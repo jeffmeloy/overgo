@@ -27,6 +27,7 @@ import (
 // membership, and the published verdict climbs the objective to approved.
 // A held-out record with no example is refused rather than skipped.
 func TestHeldoutRunTrainsOnlyOnTrainingRecords(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	derived := derivedIdentity(t, "overgo/heldout-run-test/")
@@ -133,6 +134,7 @@ func recordedCheckpoint(t *testing.T, store *overgodb.Store, model, source, spli
 // TestAnObjectiveRunChargesExposureBeforeItReads: a trained candidate's read of the held-out records is on record before the
 // first record is handed over, each candidate is charged once, and a second candidate on the same set reads as the second.
 func TestAnObjectiveRunChargesExposureBeforeItReads(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	derived := derivedIdentity(t, "overgo/heldout-charge-test/")

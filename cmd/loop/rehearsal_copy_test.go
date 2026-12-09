@@ -48,7 +48,7 @@ func TestARehearsalCopyOfTheStoreEndsWithItsRow(t *testing.T) {
 	testcheck.Must(overgodb.CloneStore(at("data/overgodb-store"), at("repo/tmp/rehearsed-row/store")))(t)
 
 	h := hygiene{
-		checkout: repo, data: at("data"), sessions: madeFolder(t, at("sessions")), temporary: madeFolder(t, at("temporary")), cache: madeFolder(t, at("cache")),
+		checkout: repo, data: at("data"), sessions: madeFolder(t, at("sessions")), temporary: madeFolder(t, at("temporary")),
 		executable: at("temporary/loop.exe"),
 		stores:     func() ([]leftover, error) { return nil, nil },
 		registered: func() ([]string, error) { return nil, nil },

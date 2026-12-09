@@ -22,6 +22,7 @@ import (
 // PEFT directory, and merging that adapter into the base checkpoint gives
 // exactly the weights the checkpoint holds, so the file means what was judged.
 func TestTextObjectiveTrainsALoRAAdapter(t *testing.T) {
+	t.Parallel()
 	var documents []string
 	for index := range 12 {
 		documents = append(documents, strings.Repeat("abcd", 5)[:6+index])
@@ -82,6 +83,7 @@ func TestTextObjectiveTrainsALoRAAdapter(t *testing.T) {
 // TestLoRARunRefusesWhatItCannotRun: a LoRA run trains on the host and has no
 // lexical table to freeze or device to train on.
 func TestLoRARunRefusesWhatItCannotRun(t *testing.T) {
+	t.Parallel()
 	var documents []string
 	for index := range 12 {
 		documents = append(documents, strings.Repeat("abcd", 5)[:6+index])
@@ -108,6 +110,7 @@ func TestLoRARunRefusesWhatItCannotRun(t *testing.T) {
 // same objective measured, and not the model with the prior adapter applied, which would read the
 // continuation as base to trained and the prior adapter's gain as nothing the run did.
 func TestContinuedAdapterIsJudgedAgainstTheTrueBase(t *testing.T) {
+	t.Parallel()
 	var documents []string
 	for index := range 12 {
 		documents = append(documents, strings.Repeat("abcd", 5)[:6+index])
@@ -148,6 +151,7 @@ func TestContinuedAdapterIsJudgedAgainstTheTrueBase(t *testing.T) {
 // leaves its own adapter in its own checkpoint; naming a rank beside the adapter
 // is refused, since the adapter has its own.
 func TestLoRARunContinuesAnAdapterFromPEFT(t *testing.T) {
+	t.Parallel()
 	var documents []string
 	for index := range 12 {
 		documents = append(documents, strings.Repeat("abcd", 5)[:6+index])

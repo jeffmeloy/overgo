@@ -28,6 +28,7 @@ func averageDocuments() []string {
 // first publishes is not the one the second does, each judged on the held-out
 // records, and the second is what the run published before the average existed.
 func TestAveragedTrainingPublishesTheAverage(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	ctx := t.Context()
 	var weights [2][]byte
@@ -54,6 +55,7 @@ func TestAveragedTrainingPublishesTheAverage(t *testing.T) {
 // in, the adapter in its PEFT directory being the average too: the file means
 // what was judged.
 func TestAveragedAdapterMergesToThePublishedModel(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	output := filepath.Join(text.root, "averaged-adapter")
 	if _, err := RunTextHeldout(t.Context(), text.store, TextHeldoutRequest{
@@ -86,6 +88,7 @@ func TestAveragedAdapterMergesToThePublishedModel(t *testing.T) {
 // and an average on the device trainer, which has none, are refused before
 // anything trains.
 func TestAveragedTrainingRefusesWhatItCannotAverage(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	for name, request := range map[string]TextHeldoutRequest{
 		"decay of one":  {Host: true, Average: 1},
@@ -103,6 +106,7 @@ func TestAveragedTrainingRefusesWhatItCannotAverage(t *testing.T) {
 // is the average of its factors, not the factors the last update left: a run
 // under the same seed and steps without the average leaves different ones.
 func TestAveragedAdapterIsNotTheRawAdapter(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	var adapters [2]peft.Adapter
 	for index, decay := range []float64{0, 0.9} {

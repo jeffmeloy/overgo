@@ -14,6 +14,7 @@ import (
 )
 
 func TestTrainingEvidenceDeltaIsSummaryOnly(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	stubExecutableCodeCommit(t, strings.Repeat("bc", 20))
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
 	anchorHead, anchorSequence := store.Head()

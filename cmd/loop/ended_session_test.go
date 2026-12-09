@@ -54,7 +54,7 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(state, processlock.WorktreeHolder.Name()), []byte("ended-hold\n"+strconv.Itoa(exited)+"\n"+strconv.FormatInt(start, 10)+"\n"), 0o600))
 
 	h := hygiene{
-		checkout: repo, data: madeFolder(t, at("data")), sessions: sessions, temporary: at("temporary"), cache: madeFolder(t, at("cache")),
+		checkout: repo, data: madeFolder(t, at("data")), sessions: sessions, temporary: at("temporary"),
 		executable: at("temporary/loop.exe"),
 		stores:     func() ([]leftover, error) { return nil, nil },
 		registered: func() ([]string, error) {

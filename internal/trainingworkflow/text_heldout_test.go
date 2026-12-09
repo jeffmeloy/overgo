@@ -33,6 +33,7 @@ import (
 // held-out verdict compares next-token accuracy before and after on the
 // held-out files, and the verdict climbs the objective to approved.
 func TestTextObjectiveApprovesOnHeldOutGain(t *testing.T) {
+	t.Parallel()
 	var documents []string
 	for index := range 12 {
 		// Distinct lengths keep every file its own record; the pattern
@@ -50,6 +51,7 @@ func TestTextObjectiveApprovesOnHeldOutGain(t *testing.T) {
 // how many held-out prompts the base and trained models answer, generating
 // greedily, and the verdict climbs the objective to approved.
 func TestGenerationObjectiveApprovesOnHeldOutAnswers(t *testing.T) {
+	t.Parallel()
 	// Every prompt of two to five letters: a verdict needs held-out cases enough to support its gain.
 	prompts := []string{"a", "b"}
 	for start := 0; len(prompts[len(prompts)-1]) < 5; start++ {
@@ -72,6 +74,7 @@ func TestGenerationObjectiveApprovesOnHeldOutAnswers(t *testing.T) {
 // model is exactly the base trained on those windows; the held-out records
 // stay whole, unpacked; and the held-out verdict publishes.
 func TestTextObjectivePacksTrainingRecordsIntoWindows(t *testing.T) {
+	t.Parallel()
 	const (
 		window = 12
 		steps  = 9
@@ -356,6 +359,7 @@ func TestTextObjectiveProofReverifiesWithoutAVerdict(t *testing.T) {
 // stream's start past the last document's end token, and the position
 // counts each document a window began.
 func TestPackWindowsCyclesAShortStream(t *testing.T) {
+	t.Parallel()
 	const end = 9
 	windows, _, position, err := packWindows([][]int{{1, 2}, {3}}, nil, end, 8, 3)
 	testcheck.NoError(t, err)

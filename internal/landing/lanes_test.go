@@ -363,18 +363,20 @@ func TestAServedBinaryChangeReachesEveryJourney(t *testing.T) {
 	}
 }
 
-// TestALandingResolvesItsLanesOnce holds a landing to one resolution of the lanes its change reaches, which the card's
-// turn before the lanes, the lanes and the scorecard's turn all read (SQA-674: each landing had resolved them three
-// times, 141 to 172 s, two thirds outside the recorded stage walls). After the first resolution the fixture landing's
-// paths are cleared, which a fresh resolution would find reaching no lane; the lanes, and the card they use, read as
-// first resolved.
+// TestALandingResolvesItsLanesOnce holds a landing to one resolution of the lanes its change reaches, which the
+// preflight's account and the lanes stage both read (SQA-674: each landing had resolved them three times, 141 to 172 s,
+// two thirds outside the recorded stage walls). After the first resolution the fixture landing's paths are cleared,
+// which a fresh resolution would find reaching no lane; the lanes read as first resolved.
 func TestALandingResolvesItsLanesOnce(t *testing.T) {
-	t.Parallel()
+	// Serial: it names the lanes the landing takes, not the host's own.
+	gated := lanes
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/a"}, command: []string{"test", "-json"}, gateOnly: true}}
+	t.Cleanup(func() { lanes = gated })
 	repo := t.TempDir()
 	writeModule(t, repo, map[string]string{
 		"go.mod":               "module fixture\n\ngo 1.26\n",
 		"internal/a/a.go":      "package a\n\n// A is one.\nfunc A() int { return 1 }\n",
-		"internal/a/a_test.go": "//go:build " + cudaTag + "\n\npackage a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n",
+		"internal/a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n",
 	})
 	// The change is read against the commit it is made on, as every landing's is.
 	git := fixtureGit(t, repo)
@@ -384,14 +386,11 @@ func TestALandingResolvesItsLanesOnce(t *testing.T) {
 	testcheck.WriteTextFile(t, repo, "internal/a/a.go", "package a\n\n// A is two.\nfunc A() int { return 2 }\n")
 	l := &landing{Options: Options{Repo: repo}, paths: []string{"internal/a/a.go"}}
 	first := testcheck.Must(l.reachedLanes())(t)
-	leftCuda := func() bool {
-		return slices.ContainsFunc(l.deferredLanes, func(left string) bool { return strings.HasPrefix(left, "cuda ") })
-	}
-	if len(first) != 0 || !leftCuda() {
-		t.Fatalf("a change to the cuda package reached lanes %v and left %v to the re-test; want the cuda lane left", first, l.deferredLanes)
+	if len(first) != 1 {
+		t.Fatalf("a change to the lane's package reached lanes %v; want the fixture lane", first)
 	}
 	l.paths = nil
-	if again, _, err := l.resolveLanes(t.Context()); err != nil || len(again) != len(first) || !leftCuda() {
-		t.Fatalf("the lanes stage resolved %d lanes (%v), leaving %v; want the first resolution", len(again), err, l.deferredLanes)
+	if again, _, err := l.resolveLanes(t.Context()); err != nil || len(again) != len(first) {
+		t.Fatalf("the lanes stage resolved %d lanes (%v); want the first resolution", len(again), err)
 	}
 }

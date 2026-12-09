@@ -44,6 +44,7 @@ func publishedWeights(t *testing.T, output string) []byte {
 // continues once the later steps it would write over are gone, leaving the step
 // it resumed from.
 func TestStepCheckpointsIgnoreAnotherRunsDirectories(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	const steps = 10
 	run := func(output string, request TextHeldoutRequest) error {
@@ -134,6 +135,7 @@ func TestStepCheckpointsIgnoreAnotherRunsDirectories(t *testing.T) {
 // and a proof keeps the checkpoints it saves along the way, which a stopped
 // run resumes from, though it keeps no file of its own checkpoint.
 func TestCheckpointRetention(t *testing.T) {
+	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	ctx := t.Context()
 	const steps = 10

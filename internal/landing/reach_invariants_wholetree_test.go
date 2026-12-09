@@ -59,7 +59,7 @@ func TestReachInvariants(t *testing.T) {
 	// alone holds none of them and no row would hold an edit off it. The gate's are those it runs, the cycle's those the
 	// re-test runs.
 	everyLane := testcheck.Must(lanesOf(repo))(t)
-	gates := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return candidate.retestOnly })
+	gates := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return !candidate.gateOnly })
 	cycles := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return candidate.gateOnly })
 	for _, name := range slices.Concat(servingLanes, kernelLanes, hostOnlyLanes) {
 		if !slices.ContainsFunc(everyLane, func(candidate lane) bool { return candidate.name == name }) {

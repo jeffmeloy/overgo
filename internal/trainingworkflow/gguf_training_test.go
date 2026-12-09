@@ -108,6 +108,7 @@ func stageDir(t *testing.T, source, destDir string) string {
 // produces a finite loss, and the checkpoint records the GGUF model as
 // its lineage parent.
 func TestTrainingLoadsGGUFWeights(t *testing.T) {
+	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	modelPath := writeTrainingGGUFTo(t, roots.Models)
 	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")

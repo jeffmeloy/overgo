@@ -57,6 +57,7 @@ func applyLinearMap(source [][]float64, adapter [][]float64, noise func(row, col
 // an identity-rung candidate assembles with no adapter and no training,
 // and activations that no longer admit the enumerated rung refuse.
 func TestCandidateRealizationFreezesDonorsTrainsAdapter(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
 	donorID := testutil.ArtifactID(t, artifact.KindModel, "realization-donor")

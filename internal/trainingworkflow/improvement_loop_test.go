@@ -125,6 +125,7 @@ func driverAttemptRecords(t *testing.T, store *overgodb.Store) int {
 // history — the ceiling of attempts per historical promotion — naming the
 // stop. A promotion the store never received is refused, not cited.
 func TestCompositionImprovementLoopClosesUnderBudget(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
 	testutil.PublishArtifact(t, store, testutil.ArtifactID(t, artifact.KindModel, "driver-donor"))
@@ -189,6 +190,7 @@ func TestCompositionImprovementLoopClosesUnderBudget(t *testing.T) {
 // while operator authority stops the loop before any further attempt and
 // is never overridden.
 func TestCompositionLoopSaturationStops(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
 	testutil.PublishArtifact(t, store, testutil.ArtifactID(t, artifact.KindModel, "driver-donor"))

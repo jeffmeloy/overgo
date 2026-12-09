@@ -662,6 +662,7 @@ func lifecycleSequences() []lifecycleSequence {
 // reinstatement, a rollback and a release use, and after every step the store
 // is held to a reference that keeps eligibility and selection apart.
 func TestSelectionNeverRestoresEligibility(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	stubExecutableCodeCommit(t, strings.Repeat("e1", 20))
 	for _, sequence := range lifecycleSequences() {
 		t.Run(sequence.name, func(t *testing.T) {
@@ -681,6 +682,7 @@ func TestSelectionNeverRestoresEligibility(t *testing.T) {
 // failure no sequence tells apart is one the retirement lost. The first
 // failure is the one this rule was written against, which no test caught.
 func TestEveryRetiredLifecycleFailureIsStillCaught(t *testing.T) {
+	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
 	stubExecutableCodeCommit(t, strings.Repeat("e1", 20))
 	sequences := lifecycleSequences()
 	for _, failure := range []struct{ fault, caughtBy string }{

@@ -13,19 +13,15 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
 )
 
 func TestAudioTrainingContract(t *testing.T) {
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	defer store.Close()
-	id, err := artifact.IdentifyBytes(artifact.KindRecipe, []byte("audio admission"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindRecipe, []byte("audio admission")))(t)
 	for _, tc := range []struct {
 		name   string
 		change func(*Request)
@@ -81,23 +77,16 @@ func TestAudioTrainingContract(t *testing.T) {
 		}
 	})
 	t.Run("observation units and cancellation", func(t *testing.T) {
-		model, err := artifact.IdentifyBytes(artifact.KindModel, []byte("audio observation"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		model := testcheck.Must(artifact.IdentifyBytes(artifact.KindModel, []byte("audio observation")))(t)
 		if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "audio/observation", Artifacts: []artifact.Descriptor{{ID: model}, {ID: id}}}); err != nil {
 			t.Fatal(err)
 		}
 		for _, objective := range []trainingprogram.ObjectiveKind{trainingprogram.ObjectiveCTC, trainingprogram.ObjectiveLatentSequence, trainingprogram.ObjectiveTokenPrediction} {
 			observer, err := NewObserver(store, true)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			result := Result{Objective: objective, StreamPosition: 3}
 			observationID, _, _, err := observer.finishTraining(t.Context(), model, id, fmt.Errorf("step: %w", context.Canceled), result)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			observation, err := runrecord.RequireServingObservation(t.Context(), store, observationID)
 			wantTokens := result.StreamPosition
 			if objective == trainingprogram.ObjectiveCTC || objective == trainingprogram.ObjectiveLatentSequence {

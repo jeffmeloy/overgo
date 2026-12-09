@@ -44,6 +44,7 @@ func factorGradients(t *testing.T, config Config) map[string][]float32 {
 // gradients that match central differences, both survive a PEFT round trip, and
 // a rate below one is refused.
 func TestRSLoRAAndLoRAPlus(t *testing.T) {
+	t.Parallel()
 	t.Run("rank-stabilized scale", func(t *testing.T) {
 		model, _, _ := tinyModel(t)
 		for _, test := range []struct {
@@ -68,8 +69,9 @@ func TestRSLoRAAndLoRAPlus(t *testing.T) {
 			"rank-stabilized": {Rank: 2, Alpha: 3 * math.Sqrt2, Seed: 1, RSLoRA: true},
 			"LoRA+":           {Rank: 2, Alpha: 6.0 / 4, Seed: 1, UpRate: 4},
 		} {
+			gradients := factorGradients(t, config)
 			for factor, want := range plain {
-				got := factorGradients(t, config)[factor]
+				got := gradients[factor]
 				for index, value := range want {
 					if math.Abs(float64(got[index]-value)) > 1e-5+1e-4*math.Abs(float64(value)) {
 						t.Fatalf("%s: %s[%d] gradient %v, the plain adapter's %v", name, factor, index, got[index], value)

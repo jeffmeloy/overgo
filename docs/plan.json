@@ -40,16 +40,6 @@
       "title": "The register's open findings, fixed at their class",
       "steps": [
         {
-          "id": "sqa-700",
-          "title": "One declaration's change notifies only the tests that use it: reach keys each spec of a grouped block, and a pure constructor is no package-level effect",
-          "verify": "go test ./internal/landing -count=1 -run '^TestOneDeclarationNotifiesOnlyItsUsers$'",
-          "files": [
-            "internal/landing",
-            "internal/processlock"
-          ],
-          "rationale": "SQA-700: executed reach hashes a grouped const/var block whole and calls errors.New, sync.OnceValue and stateEntry package-level effects. Adding LandingRecordsLock invalidated 941 of 1,076 recorded lane tests (bf9c8253f). Each spec is keyed alone, pure constructors are not effects, and processlock's entries are literals."
-        },
-        {
           "id": "sqa-699-commands",
           "title": "The tests that ran cmd/train and cmd/evaluate by go run run them in their own package, in process",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestStartsGoOutsideProcesscontrol$'",

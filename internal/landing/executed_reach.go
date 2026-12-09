@@ -442,8 +442,22 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 				read.others = append(read.others, cgoPreambles(general)...)
 				continue
 			}
-			if isGeneral && !effectful(general) {
-				read.named[strings.Join(declaredNames(general), " ")] = tokens
+			if isGeneral {
+				// Each spec of a grouped declaration is keyed alone, so one added or changed reaches what names it and
+				// not what names its neighbours; a constant group whose values follow their order (iota, or a spec
+				// that repeats the one above it) is one key (SQA-700: one lock name added to processlock's group made
+				// 941 of 1,076 recorded lane tests owed).
+				for _, single := range specsKeyedAlone(general) {
+					specTokens := tokens
+					if single != general {
+						specTokens = general.Tok.String() + " " + declarationTokens(fset, source, single)
+					}
+					if effectful(single) {
+						read.others = append(read.others, specTokens)
+						continue
+					}
+					read.named[strings.Join(declaredNames(single), " ")] = specTokens
+				}
 				continue
 			}
 			read.others = append(read.others, tokens)
@@ -499,9 +513,55 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 	return differ(old.functions, now.functions), names, imports, !slices.Equal(old.others, now.others), nil
 }
 
+// specsKeyedAlone are the declarations a general declaration's specs are keyed by: one for each spec, or the whole
+// declaration where it is a constant group whose values follow their order (a spec that names iota or repeats the
+// expression above it).
+func specsKeyedAlone(general *ast.GenDecl) []*ast.GenDecl {
+	ordered := general.Tok == token.CONST && slices.ContainsFunc(general.Specs, func(spec ast.Spec) bool {
+		value := spec.(*ast.ValueSpec)
+		follows := len(value.Values) == 0
+		for _, expression := range value.Values {
+			ast.Inspect(expression, func(node ast.Node) bool {
+				if identifier, isIdentifier := node.(*ast.Ident); isIdentifier && identifier.Name == "iota" {
+					follows = true
+				}
+				return !follows
+			})
+		}
+		return follows
+	})
+	if ordered {
+		return []*ast.GenDecl{general}
+	}
+	alone := make([]*ast.GenDecl, len(general.Specs))
+	for index, spec := range general.Specs {
+		alone[index] = &ast.GenDecl{Tok: general.Tok, TokPos: spec.Pos(), Specs: []ast.Spec{spec}}
+	}
+	return alone
+}
+
+// pureConstructors are the calls a variable's initializer makes that act on nothing as its package initializes: a
+// sentinel error, and a value made once, at its first use, whose users read it by name.
+var pureConstructors = map[string][]string{"errors": {"New"}, "sync": {"OnceValue", "OnceValues", "OnceFunc"}}
+
+// pureConstruction says call is one of pureConstructors.
+func pureConstruction(call *ast.CallExpr) bool {
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if !isSelector {
+		if indexed, isIndexed := call.Fun.(*ast.IndexExpr); isIndexed {
+			selector, isSelector = indexed.X.(*ast.SelectorExpr)
+		}
+	}
+	if !isSelector {
+		return false
+	}
+	owner, isIdentifier := selector.X.(*ast.Ident)
+	return isIdentifier && slices.Contains(pureConstructors[owner.Name], selector.Sel.Name)
+}
+
 // effectful says a general declaration acts as its package initializes, or for every function of it, so its change
 // reaches every test of an importing package: an import, or a variable that is blank or whose initializer calls or
-// builds a function.
+// builds a function, a pure construction apart (pureConstructors).
 func effectful(general *ast.GenDecl) bool {
 	if general.Tok == token.IMPORT {
 		return true
@@ -514,8 +574,13 @@ func effectful(general *ast.GenDecl) bool {
 		computes := false
 		for _, expression := range value.Values {
 			ast.Inspect(expression, func(node ast.Node) bool {
-				switch node.(type) {
-				case *ast.CallExpr, *ast.FuncLit:
+				switch typed := node.(type) {
+				case *ast.CallExpr:
+					if pureConstruction(typed) {
+						return false
+					}
+					computes = true
+				case *ast.FuncLit:
 					computes = true
 				}
 				return !computes
@@ -903,7 +968,7 @@ func testFunction(name string) bool {
 }
 
 // declarationTokens is a declaration of source as its tokens, a space between each, without its comments or layout.
-func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Decl) string {
+func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Node) string {
 	from, to := fset.Position(declaration.Pos()).Offset, fset.Position(declaration.End()).Offset
 	text := source[from:to]
 	var scan scanner.Scanner

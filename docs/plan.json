@@ -59,18 +59,6 @@
       "title": "A landing runs only what it must, as fast as the machine allows",
       "steps": [
         {
-          "id": "webui-parallel",
-          "title": "The web UI lane builds each package's covered test binary once and runs its parallel browser tests side by side, each keeping its own executed reach",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheWebUILaneRunsItsParallelTestsTogether$'",
-          "files": [
-            "internal/landing/lane_reach.go",
-            "internal/landing/lanes.go",
-            "internal/landing/side_by_side_test.go",
-            "internal/repoanalysis/test_forms.go"
-          ],
-          "rationale": "SQA-714: the web UI lane, the gate's last, ran 168 browser tests one go test process at a time under -parallel=1, 6m49s-8m04s on 8 of the last 11 code landings, 6 of them with no web UI edit; 155 of the 160 browser tests already call t.Parallel() on their own servers and profiles."
-        },
-        {
           "id": "reads-key-real-data",
           "title": "A real-data test's pass is kept by the files outside the module its test log says it read, each by its bytes, and the digest of the whole data root goes",
           "verify": "go test ./internal/landing -count=1 -run '^TestARealDataPassFollowsTheFilesItRead$'",

@@ -20,7 +20,8 @@ import (
 // Voice turns is not offered. The sound is a synthetic source and the transcription's answer is given here; the
 // recorder, the message sent and the reading asked for are the page's own.
 func TestWebUIBrowserVoiceTurnsSendAndReadAloud(t *testing.T) {
-	t.Parallel()
+	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
+	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
 	requireWebUILane(t, "the voice-turns leg uses Chromium through cmd/webui-lane")
 	media, workspace, _, _ := nativeMediaProtocolFixture(t)
 	workspace.capabilities[1].Controls = []workflowControl{{Name: "text", Type: workflowControlText, Required: true}}

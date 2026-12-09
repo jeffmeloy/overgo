@@ -18,7 +18,8 @@ import (
 // supports stop, preview, retake and discard, releases every track, and
 // the attachment intake decides the format the way the server decodes it.
 func TestWebUIBrowserVideoCapture(t *testing.T) {
-	t.Parallel()
+	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
+	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
 	requireWebUILane(t, "video capture runs through cmd/webui-lane")
 	_, store := overgodbtest.DataRoot(t)
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Clip fixture"}}))

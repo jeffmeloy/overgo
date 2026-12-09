@@ -159,24 +159,52 @@ const SerialMark = "// Serial:"
 // a Go parser to be checked.
 func SerialTests(source string, markers ...string) []string {
 	var serial []string
+	for _, test := range topLevelTests(source) {
+		absent := func(marker string) bool { return !strings.Contains(test.body, marker) }
+		present := func(marker string) bool { return strings.Contains(test.body, marker) }
+		if slices.ContainsFunc(markers, absent) || slices.ContainsFunc(processGlobal, present) || test.parallel() ||
+			strings.HasPrefix(strings.TrimSpace(test.body), SerialMark) {
+			continue
+		}
+		serial = append(serial, test.name)
+	}
+	return serial
+}
+
+// ParallelTests are the top-level tests of a test file's source that run in parallel: each calls t.Parallel() at its
+// own level. The web UI lane runs them side by side, each in a process of its own (internal/landing laneTestRuns).
+func ParallelTests(source string) []string {
+	var parallel []string
+	for _, test := range topLevelTests(source) {
+		if test.parallel() {
+			parallel = append(parallel, test.name)
+		}
+	}
+	return parallel
+}
+
+// topLevelTest is a top-level test of a test file's source, by its name and the body's text.
+type topLevelTest struct{ name, body string }
+
+// parallel says the test calls t.Parallel() at its own level, though not on its first line: one that first serves a
+// child process it starts itself (TestAReplayKeyNamesTheCodeThatComputesIt) goes parallel only after, and the rewrite
+// that read it as serial gave it a second call, which panics.
+func (test topLevelTest) parallel() bool {
+	return strings.HasPrefix(strings.TrimSpace(test.body), "t.Parallel()") || strings.Contains("\n"+test.body+"\n", "\n\tt.Parallel()\n")
+}
+
+// topLevelTests are the top-level tests a test file's source declares. The source is read as text, so no suite takes on
+// a Go parser to be checked.
+func topLevelTests(source string) []topLevelTest {
+	var tests []topLevelTest
 	for _, function := range strings.Split(source, "\nfunc ")[1:] {
 		header, body, found := strings.Cut(function, "\n")
 		if !found || !strings.HasPrefix(header, "Test") || !strings.HasSuffix(header, "(t *testing.T) {") {
 			continue
 		}
 		body, _, _ = strings.Cut(body, "\n}\n")
-		first := strings.TrimSpace(body)
-		absent := func(marker string) bool { return !strings.Contains(body, marker) }
-		present := func(marker string) bool { return strings.Contains(body, marker) }
-		// A test that calls t.Parallel() at its own level runs in parallel, though not on its first line: one that first
-		// serves a child process it starts itself (TestAReplayKeyNamesTheCodeThatComputesIt) was given a second call,
-		// which panics.
-		if slices.ContainsFunc(markers, absent) || slices.ContainsFunc(processGlobal, present) ||
-			strings.HasPrefix(first, "t.Parallel()") || strings.Contains("\n"+body, "\n\tt.Parallel()\n") || strings.HasPrefix(first, SerialMark) {
-			continue
-		}
 		name, _, _ := strings.Cut(header, "(")
-		serial = append(serial, name)
+		tests = append(tests, topLevelTest{name: name, body: body})
 	}
-	return serial
+	return tests
 }

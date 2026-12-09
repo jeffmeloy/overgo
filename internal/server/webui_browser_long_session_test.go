@@ -14,7 +14,8 @@ import (
 // renders each once, and a tool's streamed output costs in proportion to what
 // arrives, keeping a bounded tail on the page: 4 MiB of it took 32.9 seconds before each piece became its own text node.
 func TestWebUIBrowserLongSessionStaysBounded(t *testing.T) {
-	t.Parallel()
+	// Serial: it times the page's work on a stream of output, which browsers run beside it slow (SQA-714: run with the
+	// web UI lane's parallel tests, 16 MiB took 6.5 s against its 5 s).
 	const (
 		assistants         = 500
 		keptOutput         = 1<<20 + 4096

@@ -5,12 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/testevidence"
 )
 
@@ -76,28 +81,49 @@ type laneRun struct {
 	passed []string
 }
 
-// laneTestRuns runs the tests of the package directory pkg a card lane named, each alone as the re-test runs it
-// (RunLaneTest), and keeps the reach of each that passed, which the landing records under the commit it lands as
-// (recordReaches), as the re-test keeps its own: every lane test leaves a record of what it executed, which one rule
-// over records reads (one-rule-decides-what-runs/lane-tests-recorded). A test that declared itself inapplicable here
-// neither passes nor fails the lane, and any other failure refuses it, by the tests that failed.
+// laneTestRuns runs the tests of the package directory pkg a lane named, each alone in a process of its own as the
+// re-test runs it (RunLaneTest), and keeps the reach of each that passed, which the landing records under the commit it
+// lands as (recordReaches), as the re-test keeps its own: every lane test leaves a record of what it executed, which one
+// rule over records reads (one-rule-decides-what-runs/lane-tests-recorded). The tests that run in parallel
+// (repoanalysis.ParallelTests) run side by side, as many at once as go test runs a package's parallel tests
+// (GOMAXPROCS), and the rest one at a time after them: the web UI lane had run its 168 browser tests one after another,
+// 6 min 49 s to 8 min 4 s on 8 of 11 code landings (SQA-714). A test that declared itself inapplicable here neither
+// passes nor fails the lane; the first other failure refuses it, by the tests that failed, and ends the tests beside it,
+// whose ending is no failure of theirs.
 func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (laneRun, error) {
 	module := ModulePath(l.stageRoot())
 	known, err := plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
 	if err != nil {
 		return laneRun{}, err
 	}
-	var ran laneRun
-	for _, test := range tests {
+	parallel, err := parallelTests(l.stageRoot(), pkg)
+	if err != nil {
+		return laneRun{}, err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var (
+		mu      sync.Mutex
+		ran     laneRun
+		failure error
+	)
+	one := func(test string) {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)
 		tested, err := RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test,
 			Environment: l.commandEnvironment(l.stageRoot(), environment), Spawns: known[key].Spawns,
 			Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, run.Name)}})
-		if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case failure != nil:
+			return
+		case err != nil && !errors.Is(err, testevidence.ErrInapplicable):
+			failure = err
 			if summary := testevidence.Failures(tested.Report); summary != "" {
-				return ran, errors.New(testevidence.FailedTests + summary)
+				failure = errors.New(testevidence.FailedTests + summary)
 			}
-			return ran, err
+			cancel(failure)
+			return
 		}
 		passed, _, _ := plan.ReportResults(tested.Report)
 		ran.passed = append(ran.passed, passed...)
@@ -109,7 +135,45 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 			l.keepReach(key, tested.Reach)
 		}
 	}
-	return ran, nil
+	sideBySide(ctx, tests, parallel, runtime.GOMAXPROCS(0), one)
+	return ran, failure
+}
+
+// sideBySide runs each of tests by run: those parallel names width at a time, in their order, and then the rest one at a
+// time, starting none once ctx ends.
+func sideBySide(ctx context.Context, tests, parallel []string, width int, run func(test string)) {
+	slots := make(chan struct{}, width)
+	var group sync.WaitGroup
+	for _, test := range tests {
+		if slices.Contains(parallel, test) && ctx.Err() == nil {
+			slots <- struct{}{}
+			group.Go(func() { defer func() { <-slots }(); run(test) })
+		}
+	}
+	group.Wait()
+	for _, test := range tests {
+		if !slices.Contains(parallel, test) && ctx.Err() == nil {
+			run(test)
+		}
+	}
+}
+
+// parallelTests are the tests of the package directory pkg, in the checkout at root, that run in parallel
+// (repoanalysis.ParallelTests), read from every test file of the package.
+func parallelTests(root, pkg string) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./")), "*_test.go"))
+	if err != nil {
+		return nil, err
+	}
+	var parallel []string
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		parallel = append(parallel, repoanalysis.ParallelTests(string(source))...)
+	}
+	return parallel, nil
 }
 
 // keepReach keeps what the pass of the test named key executed until the landing lands; lanes beside each other keep

@@ -75,13 +75,14 @@ var webuiLanePackages = []string{"./internal/server", "./internal/webuilane"}
 var lanes = []lane{
 	{
 		// The page's assets, browser tests and page declarations. Its tests run by go test as every lane's do
-		// (RunLaneTest), the ones the one rule finds not current, each kept with its reach, under the switch that runs
-		// them (clioptions.WebUILaneEnvironment) and serially, since browsers share the host's transport buffers (SQA-689:
-		// a runner of its own, cmd/webui-lane, ran all 168 by -count=1 at every landing that reached them, keeping none).
+		// (RunLaneTest), the ones the one rule finds not current, each in a process of its own kept with its reach, under
+		// the switch that runs them (clioptions.WebUILaneEnvironment), the parallel ones side by side (laneTestRuns,
+		// SQA-714) and each test's own subtests one at a time (SQA-689: a runner of its own, cmd/webui-lane, ran all 168
+		// by -count=1 at every landing that reached them, keeping none).
 		name: "webui", packages: webuiLanePackages, find: func(string) ([]string, error) { return webuiLanePackages, nil },
 		prefixes: []string{"internal/server/webui/", "internal/server/webui_", "internal/webuilane/",
 			"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
-		command:     []string{"test", "-json", "-p=1", "-parallel=1", "-timeout=0"},
+		command:     []string{"test", "-json", "-parallel=1", "-timeout=0"},
 		environment: []string{clioptions.WebUILaneEnvironment + "=1"},
 		gateOnly:    true,
 		// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.

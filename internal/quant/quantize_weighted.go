@@ -7,15 +7,23 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/tensor/dtype"
 )
 
+// The weighted IQ2 and IQ1 quantizers' codebooks, each built from its grid at its first use.
 var (
-	iq2XXSQuantCodebook = buildIQQuantCodebook(iq2XXSGrid[:], iqCodebookLaneWidth, iq2CodebookLevelBits)
-	iq2XSQuantCodebook  = buildIQQuantCodebook(iq2XSGrid[:], iqCodebookLaneWidth, iq2CodebookLevelBits)
-	iq1Codebook         = buildIQ1QuantCodebook(iq1SGrid[:])
+	iq2XXSQuantCodebook = sync.OnceValue(func() iqQuantCodebook {
+		return buildIQQuantCodebook(iq2XXSGrid[:], iqCodebookLaneWidth, iq2CodebookLevelBits)
+	})
+	iq2XSQuantCodebook = sync.OnceValue(func() iqQuantCodebook {
+		return buildIQQuantCodebook(iq2XSGrid[:], iqCodebookLaneWidth, iq2CodebookLevelBits)
+	})
+	iq1Codebook = sync.OnceValue(func() iq1QuantCodebook {
+		return buildIQ1QuantCodebook(iq1SGrid[:])
+	})
 )
 
 const (
@@ -56,14 +64,14 @@ func buildIQ1QuantCodebook(grid []uint64) iq1QuantCodebook {
 }
 
 func quantizeIQ2Weighted(dataType dtype.Type, values, importance []float32, output []byte) error {
-	codebook := iq2XXSQuantCodebook
+	codebook := iq2XXSQuantCodebook()
 	groupWidth := iqWideGroupWidth
-	layout := iq2XXSBlockLayout
+	layout := iq2XXSBlockLayout()
 	attempts := iq2XXSWeightedAttempts
 	if dataType == dtype.IQ2XS {
-		codebook = iq2XSQuantCodebook
+		codebook = iq2XSQuantCodebook()
 		groupWidth = iqNarrowGroupWidth
-		layout = iq2XSBlockLayout
+		layout = iq2XSBlockLayout()
 		attempts = iq2XSWeightedAttempts
 	}
 	for block := 0; block < len(values)/layout.elements; block++ {
@@ -359,13 +367,14 @@ func quantizeIQ1Weighted(dataType dtype.Type, values, importance []float32, outp
 }
 
 func iq1FindBest(encoded uint16, values, weights []float32, scale float32, allowed [3]float32, levels []int8) int {
+	codebook := iq1Codebook()
 	target := [8]int8{}
 	for lane := range target {
 		target[lane] = int8((encoded >> uint(iq2CodebookLevelBits*lane)) & iq2CodebookLevelMask)
 	}
-	distances := make([]int, len(iq1Codebook.lanes))
+	distances := make([]int, len(codebook.lanes))
 	var unique []int
-	for index, grid := range iq1Codebook.lanes {
+	for index, grid := range codebook.lanes {
 		distance := 0
 		for lane, value := range grid {
 			difference := int(value+1) - int(target[lane])
@@ -384,7 +393,7 @@ func iq1FindBest(encoded uint16, values, weights []float32, scale float32, allow
 	threshold := unique[min(iq1NeighborTierCount, len(unique))-1]
 	bestIndex := -1
 	bestError := float32(math.MaxFloat32)
-	for index, grid := range iq1Codebook.lanes {
+	for index, grid := range codebook.lanes {
 		if distances[index] > threshold {
 			continue
 		}
@@ -397,15 +406,16 @@ func iq1FindBest(encoded uint16, values, weights []float32, scale float32, allow
 			bestError, bestIndex = current, index
 		}
 	}
-	for lane, value := range iq1Codebook.lanes[bestIndex] {
+	for lane, value := range codebook.lanes[bestIndex] {
 		levels[lane] = value + 1
 	}
 	return bestIndex
 }
 
 func quantizeIQ1SWeighted(values, importance []float32, output []byte) error {
+	codebook := iq1Codebook()
 	const groupWidth = 32
-	layout := iq1SBlockLayout
+	layout := iq1SBlockLayout()
 	delta := iq1DeltaMagnitude
 	positive := [3]float32{-1 + delta, delta, 1 + delta}
 	negative := [3]float32{-1 - delta, -delta, 1 - delta}
@@ -503,7 +513,7 @@ func quantizeIQ1SWeighted(values, importance []float32, output []byte) error {
 			allOnGrid := true
 			for subGroup := range 4 {
 				encoded := encodeIQ2Levels(levels[subGroup*8 : (subGroup+1)*8])
-				gridIndex, ok := iq1Codebook.index[encoded]
+				gridIndex, ok := codebook.index[encoded]
 				if !ok {
 					allOnGrid = false
 					gridIndex = iq1FindBest(encoded,
@@ -515,7 +525,7 @@ func quantizeIQ1SWeighted(values, importance []float32, output []byte) error {
 			if !allOnGrid {
 				var qx, q2 float32
 				for subGroup, gridIndex := range indices {
-					for lane, value := range iq1Codebook.lanes[gridIndex] {
+					for lane, value := range codebook.lanes[gridIndex] {
 						index := subGroup*iqCodebookLaneWidth + lane
 						quantized := allowed[value+1]
 						qx += weight[index] * quantized * groupInput[index]
@@ -556,8 +566,9 @@ func quantizeIQ1SWeighted(values, importance []float32, output []byte) error {
 }
 
 func quantizeIQ1MWeighted(values, importance []float32, output []byte) error {
+	codebook := iq1Codebook()
 	const groupWidth = 16
-	layout := iq1MBlockLayout
+	layout := iq1MBlockLayout()
 	delta := iq1DeltaMagnitude
 	positive := [3]float32{-1 + delta, delta, 1 + delta}
 	negative := [3]float32{-1 - delta, -delta, 1 - delta}
@@ -660,7 +671,7 @@ func quantizeIQ1MWeighted(values, importance []float32, output []byte) error {
 					allowed = positive
 				}
 				encoded := encodeIQ2Levels(levels[subGroup*8 : (subGroup+1)*8])
-				gridIndex, ok := iq1Codebook.index[encoded]
+				gridIndex, ok := codebook.index[encoded]
 				if !ok {
 					allOnGrid = false
 					gridIndex = iq1FindBest(encoded,
@@ -677,7 +688,7 @@ func quantizeIQ1MWeighted(values, importance []float32, output []byte) error {
 						(subGroup == 1 && bestPattern%iq1ShiftPatternCount == 0) {
 						allowed = positive
 					}
-					for lane, value := range iq1Codebook.lanes[gridIndex] {
+					for lane, value := range codebook.lanes[gridIndex] {
 						index := subGroup*iqCodebookLaneWidth + lane
 						quantized := allowed[value+1]
 						qx += weight[index] * quantized * groupInput[index]
@@ -714,7 +725,7 @@ func quantizeIQ1MWeighted(values, importance []float32, output []byte) error {
 					(subGroup == 1 && shifts[group]%iq1ShiftPatternCount == 0) {
 					allowed = positive
 				}
-				for lane, value := range iq1Codebook.lanes[gridIndex] {
+				for lane, value := range codebook.lanes[gridIndex] {
 					index := subGroup*iqCodebookLaneWidth + lane
 					weight := importanceBlock[start+index] * float32(math.Sqrt(float64(variance+input[start+index]*input[start+index])))
 					quantized := allowed[value+1] * float32(2*level+1)

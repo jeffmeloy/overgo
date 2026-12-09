@@ -10,23 +10,38 @@ import (
 )
 
 // TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes holds the reach rule's reading of a package
-// variable to what its initializer does: a value sync makes at its first use, by one type argument or two
-// (sync.OnceValues[A, B], SQA-700), or a sentinel error, acts on nothing as the package initializes, and an edit to it
-// owes only its readers; an initializer that calls anything else, or builds a function, acts at every test binary's
+// variable to what its initializer runs: a value sync makes at its first use, by one type argument or two
+// (sync.OnceValues[A, B], SQA-700), a sentinel error, a standard library function that computes from its arguments, a
+// conversion, a pure builtin and a function built but not called run none of the module's code as the package
+// initializes, and an edit to it owes only its readers; an initializer that calls the module's code, a package
+// imported under a standard library's name among it, or calls a function it builds, runs it at every test binary's
 // start.
 func TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes(t *testing.T) {
 	t.Parallel()
+	const imports = "import (\n\t\"errors\"\n\t\"regexp\"\n\t\"strings\"\n\t\"sync\"\n\n\t\"overgo/internal/artifact\"\n\tlocal \"overgo/internal/strings\"\n)\n\n"
 	for source, want := range map[string]bool{
-		"var x = sync.OnceValue(load)":              false,
-		"var x = sync.OnceValue[int](load)":         false,
-		"var x = sync.OnceValues[int, error](load)": false,
-		"var errX = errors.New(\"x\")":              false,
-		"var x = regexp.MustCompile(\"a\")":         true,
-		"var x = func() int { return 1 }()":         true,
-		"var _ = register()":                        true,
+		"var x = sync.OnceValue(load)":                         false,
+		"var x = sync.OnceValue[int](load)":                    false,
+		"var x = sync.OnceValues[int, error](load)":            false,
+		"var x = sync.OnceValue(func() int { return load() })": false,
+		"var errX = errors.New(\"x\")":                         false,
+		"var x = regexp.MustCompile(\"a\")":                    false,
+		"var x = strings.Split(\"a,b\", \",\")":                false,
+		"var x = uint32(1)":                                    false,
+		"var x = []byte(\"a\")":                                false,
+		"var x = append(make([]int, 0, 2), len(y))":            false,
+		"var _ artifact.Repository = (*Store)(nil)":            false,
+		"var x = func() int { return load() }":                 false,
+		"var x = table{run: func() { load() }}":                false,
+		"var x = func() int { return 1 }()":                    true,
+		"var x = artifact.JSONContract(kind, schema)":          true,
+		"var x = strings.Split(load(), \",\")":                 true,
+		"var x = local.Split(\"a,b\", \",\")":                  true,
+		"var x = op.at(\"key\")":                               true,
+		"var _ = register()":                                   true,
 	} {
-		parsed := testcheck.Must(parser.ParseFile(token.NewFileSet(), "x.go", "package p\n\n"+source+"\n", parser.SkipObjectResolution))(t)
-		if got := effectful(parsed.Decls[0].(*ast.GenDecl)); got != want {
+		parsed := testcheck.Must(parser.ParseFile(token.NewFileSet(), "x.go", "package p\n\n"+imports+source+"\n", parser.SkipObjectResolution))(t)
+		if got := effectful(parsed.Decls[len(parsed.Decls)-1].(*ast.GenDecl), parsed); got != want {
 			t.Errorf("%q acts as its package initializes: %t; want %t", source, got, want)
 		}
 	}

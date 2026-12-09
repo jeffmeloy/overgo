@@ -61,7 +61,7 @@ func CompileDefinitionSessionPlan(
 	reader artifact.Reader,
 	definition recipe.Definition,
 ) (ComponentSessionPlan, error) {
-	program, err := recipe.CompileProgram(definition, catalog)
+	program, err := recipe.CompileProgram(definition, catalog())
 	if err != nil {
 		return ComponentSessionPlan{}, err
 	}

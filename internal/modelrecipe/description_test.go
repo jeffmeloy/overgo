@@ -26,7 +26,7 @@ func TestRuntimeDescriptionPreservesCompiledOrderAndEvidence(t *testing.T) {
 		testutil.ArtifactID(t, artifact.KindRun, "description-run"),
 	}
 	description := testcheck.Must(Describe(plan))(t)
-	compiled := testcheck.Must(recipe.CompileProgram(definition, catalog))(t)
+	compiled := testcheck.Must(recipe.CompileProgram(definition, catalog()))(t)
 	want := compiled.Stages()
 	if len(description.Stages) != len(want) {
 		t.Fatalf("stage count = %d, want %d", len(description.Stages), len(want))

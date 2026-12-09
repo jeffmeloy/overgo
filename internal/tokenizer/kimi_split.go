@@ -1,6 +1,9 @@
 package tokenizer
 
-import "unicode"
+import (
+	"sync"
+	"unicode"
+)
 
 // A zero-length regex result leaves input in the Isolated Split remainder.
 const kimiNoMatch = 0
@@ -15,16 +18,18 @@ func preTokenizeKimi(text string) []string {
 // Script=Han ranges are pinned to the Colibri K3 tokenizer implementation.
 const kimiHanClass = "\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u3005\u3007\u3021-\u3029\u3038-\u303B\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFA6D\uFA70-\uFAD9\U00016FE2-\U00016FE3\U00016FF0-\U00016FF1\U00020000-\U0002A6DF\U0002A700-\U0002B739\U0002B740-\U0002B81D\U0002B820-\U0002CEA1\U0002CEB0-\U0002EBE0\U0002EBF0-\U0002EE5D\U0002F800-\U0002FA1D\U00030000-\U0003134A\U00031350-\U000323AF"
 
-var kimiHanRanges = parseRuneRanges(kimiHanClass)
+// kimiHanRanges are kimiHanClass's ranges, parsed at their first use.
+var kimiHanRanges = sync.OnceValue(func() [][2]rune { return parseRuneRanges(kimiHanClass) })
 
 func kimiHan(r rune) bool {
-	if r < kimiHanRanges[0][0] {
+	ranges := kimiHanRanges()
+	if r < ranges[0][0] {
 		return false
 	}
-	low, high := 0, len(kimiHanRanges)-1
+	low, high := 0, len(ranges)-1
 	for low <= high {
 		middle := (low + high) / 2
-		span := kimiHanRanges[middle]
+		span := ranges[middle]
 		if r < span[0] {
 			high = middle - 1
 		} else if r > span[1] {

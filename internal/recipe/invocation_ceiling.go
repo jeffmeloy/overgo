@@ -21,13 +21,13 @@ func RequireInvocationCeiling(
 		manual.Kind() != artifact.KindRecipe || effect == "" || scope == "" {
 		return errors.New("recipe: invocation ceiling authority is absent")
 	}
-	task, taskErr := agentTaskContractCodec.RequireExactLineage(
+	task, taskErr := agentTaskContractCodec().RequireExactLineage(
 		ctx, reader, ceiling, AgentTaskContract.Lineage,
 	)
 	if taskErr == nil {
 		return requireTaskInvocation(task, effect, scope)
 	}
-	delegated, delegatedErr := delegatedAgentInvocationCodec.RequireExactLineage(
+	delegated, delegatedErr := delegatedAgentInvocationCodec().RequireExactLineage(
 		ctx, reader, ceiling, DelegatedAgentInvocation.Lineage,
 	)
 	if delegatedErr != nil {
@@ -37,7 +37,7 @@ func RequireInvocationCeiling(
 		!slices.Contains(delegated.Grant.AllowedEffects, effect) {
 		return errors.New("recipe: delegation does not grant the invocation")
 	}
-	parent, err := agentTaskContractCodec.RequireExactLineage(
+	parent, err := agentTaskContractCodec().RequireExactLineage(
 		ctx, reader, delegated.Task, AgentTaskContract.Lineage,
 	)
 	if err != nil {

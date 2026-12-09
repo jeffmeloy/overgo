@@ -39,7 +39,7 @@ func TestComponentSessionPlanRepresentationBridge(t *testing.T) {
 			t.Fatalf("dependency %s/%d = %s, %t; want %s", binding.role, binding.slot, got, ok, binding.want)
 		}
 	}
-	program := testcheck.Must(recipe.CompileProgram(definition, catalog))(t)
+	program := testcheck.Must(recipe.CompileProgram(definition, catalog()))(t)
 	extents := map[artifact.ID]uint64{sourceModel: 13, targetModel: 17}
 	resources := testcheck.Must(CompileComponentSessionPlanWithExtents(
 		t.Context(), program,

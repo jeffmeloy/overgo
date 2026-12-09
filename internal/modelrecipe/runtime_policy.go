@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -85,19 +86,21 @@ type RuntimePolicy struct {
 	Serving     servingRuntimePolicy     `json:"serving"`
 }
 
-var runtimePolicyCodec = artifact.DocumentCodec[RuntimePolicy]{
-	Name: "runtime policy",
-	Contract: artifact.DocumentContract{
-		Kind:      artifact.KindProfile,
-		MediaType: "application/vnd.overgo.runtime-policy+json", Schema: "overgo/runtime-policy/v2",
-	},
-	Decode:       func(data []byte, value *RuntimePolicy) error { return strictjson.DecodeBytes(data, value) },
-	Encode:       func(value RuntimePolicy) ([]byte, error) { return json.Marshal(value) },
-	Canonicalize: canonicalizeRuntimePolicy,
-	Clone:        artifact.DeepCopy[RuntimePolicy](),
-	Identity:     func(value RuntimePolicy) artifact.ID { return value.ID },
-	SetIdentity:  func(value *RuntimePolicy, id artifact.ID) { value.ID = id },
-}
+var runtimePolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[RuntimePolicy] {
+	return artifact.DocumentCodec[RuntimePolicy]{
+		Name: "runtime policy",
+		Contract: artifact.DocumentContract{
+			Kind:      artifact.KindProfile,
+			MediaType: "application/vnd.overgo.runtime-policy+json", Schema: "overgo/runtime-policy/v2",
+		},
+		Decode:       func(data []byte, value *RuntimePolicy) error { return strictjson.DecodeBytes(data, value) },
+		Encode:       func(value RuntimePolicy) ([]byte, error) { return json.Marshal(value) },
+		Canonicalize: canonicalizeRuntimePolicy,
+		Clone:        artifact.DeepCopy[RuntimePolicy](),
+		Identity:     func(value RuntimePolicy) artifact.ID { return value.ID },
+		SetIdentity:  func(value *RuntimePolicy, id artifact.ID) { value.ID = id },
+	}
+})
 
 // CatalogRuntimePolicy returns the shared policy for a recipe task.
 func CatalogRuntimePolicy(task recipe.Task) (RuntimePolicy, bool, error) {
@@ -106,7 +109,7 @@ func CatalogRuntimePolicy(task recipe.Task) (RuntimePolicy, bool, error) {
 		return RuntimePolicy{}, false, fmt.Errorf("model recipe: decode runtime policy catalog: %w", err)
 	}
 	for _, declared := range catalog {
-		policy, err := runtimePolicyCodec.New(declared)
+		policy, err := runtimePolicyCodec().New(declared)
 		if err != nil {
 			return RuntimePolicy{}, false, err
 		}
@@ -126,7 +129,7 @@ func runtimePolicyBinding(definition recipe.Definition) (artifact.Content, artif
 	if err != nil || !found {
 		return artifact.Content{}, artifact.AliasBinding{}, false, err
 	}
-	content, err := runtimePolicyCodec.Content(policy)
+	content, err := runtimePolicyCodec().Content(policy)
 	if err != nil {
 		return artifact.Content{}, artifact.AliasBinding{}, false, err
 	}
@@ -143,18 +146,20 @@ type runtimePolicyMove struct {
 	Reason  string      `json:"reason"`
 }
 
-var runtimePolicyMoveCodec = artifact.JSONDocumentCodec(
-	"runtime policy move", artifact.KindEvidence,
-	"application/vnd.overgo.runtime-policy-move+json", "overgo/runtime-policy-move/v1",
-	func(move *runtimePolicyMove) error {
-		if move == nil || !move.Recipe.Valid() || !move.From.Valid() || !move.To.Valid() || strings.TrimSpace(move.Reason) == "" {
-			return errors.New("model recipe: invalid runtime policy move")
-		}
-		return nil
-	},
-	func(move runtimePolicyMove) artifact.ID { return move.ID },
-	func(move *runtimePolicyMove, id artifact.ID) { move.ID = id },
-)
+var runtimePolicyMoveCodec = sync.OnceValue(func() artifact.DocumentCodec[runtimePolicyMove] {
+	return artifact.JSONDocumentCodec(
+		"runtime policy move", artifact.KindEvidence,
+		"application/vnd.overgo.runtime-policy-move+json", "overgo/runtime-policy-move/v1",
+		func(move *runtimePolicyMove) error {
+			if move == nil || !move.Recipe.Valid() || !move.From.Valid() || !move.To.Valid() || strings.TrimSpace(move.Reason) == "" {
+				return errors.New("model recipe: invalid runtime policy move")
+			}
+			return nil
+		},
+		func(move runtimePolicyMove) artifact.ID { return move.ID },
+		func(move *runtimePolicyMove, id artifact.ID) { move.ID = id },
+	)
+})
 
 // MoveRuntimePolicy takes a recipe to the policy the catalog selects for its task and records why, which is how a catalog
 // edit reaches a recipe already published. It needs a reason only when it moves one: a recipe that holds that policy, or
@@ -171,11 +176,11 @@ func MoveRuntimePolicy(ctx context.Context, store artifact.Repository, definitio
 	if !bound {
 		return EnsureRuntimePolicy(ctx, store, definition)
 	}
-	move, err := runtimePolicyMoveCodec.NewInitial(runtimePolicyMove{Recipe: definition.ID, From: current, To: binding.Target, Reason: reason})
+	move, err := runtimePolicyMoveCodec().NewInitial(runtimePolicyMove{Recipe: definition.ID, From: current, To: binding.Target, Reason: reason})
 	if err != nil {
 		return err
 	}
-	record, err := runtimePolicyMoveCodec.Content(move)
+	record, err := runtimePolicyMoveCodec().Content(move)
 	if err != nil {
 		return err
 	}
@@ -230,7 +235,7 @@ func ResolveRuntimePolicy(ctx context.Context, store artifact.Reader, definition
 
 // BoundRuntimePolicy loads the exact policy bound to a recipe, which a measurement of it holds to.
 func BoundRuntimePolicy(ctx context.Context, store artifact.Reader, definition recipe.Definition) (RuntimePolicy, error) {
-	policy, found, err := runtimePolicyCodec.Resolve(ctx, store, runtimePolicyAlias(definition.ID))
+	policy, found, err := runtimePolicyCodec().Resolve(ctx, store, runtimePolicyAlias(definition.ID))
 	if err != nil || !found {
 		return RuntimePolicy{}, errors.Join(errors.New("model recipe: active recipe has no runtime policy"), err)
 	}
@@ -242,13 +247,13 @@ func BoundRuntimePolicy(ctx context.Context, store artifact.Reader, definition r
 
 // ValidateIdentity checks policy content and identity.
 func (policy RuntimePolicy) ValidateIdentity() error {
-	return runtimePolicyCodec.ValidateIdentity(policy)
+	return runtimePolicyCodec().ValidateIdentity(policy)
 }
 
 // Content returns the exact effective policy, including declared overrides,
 // for atomic publication with a run that references it.
 func (policy RuntimePolicy) Content() (artifact.Content, error) {
-	return runtimePolicyCodec.Content(policy)
+	return runtimePolicyCodec().Content(policy)
 }
 
 func canonicalizeRuntimePolicy(policy *RuntimePolicy) error {

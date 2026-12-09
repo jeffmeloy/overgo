@@ -1,6 +1,9 @@
 package model
 
-import "slices"
+import (
+	"slices"
+	"sync"
+)
 
 type DraftKind uint8
 
@@ -419,15 +422,16 @@ func (p ArchitectureProfile) OutputNormTensor() string {
 
 // LookupArchitecture: registered profile lookup.
 func LookupArchitecture(name string) (ArchitectureProfile, bool) {
-	profile, ok := architectureRegistry[name]
+	profile, ok := architectureRegistry()[name]
 	return profile.clone(), ok
 }
 
 // SupportedArchitectures: sorted registered names.
 func SupportedArchitectures() []string {
-	names := make([]string, len(architectureRegistry))
+	registry := architectureRegistry()
+	names := make([]string, len(registry))
 	var index int
-	for name := range architectureRegistry {
+	for name := range registry {
 		names[index] = name
 		index++
 	}
@@ -458,4 +462,5 @@ func (s Spec) withProfile(profile ArchitectureProfile) Spec {
 	return s
 }
 
-var architectureRegistry = mustLoadArchitectureRegistry()
+// architectureRegistry is the registered architecture profiles by name, loaded at their first use.
+var architectureRegistry = sync.OnceValue(mustLoadArchitectureRegistry)

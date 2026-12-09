@@ -3,6 +3,7 @@ package modelrecipe
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelartifact"
@@ -18,18 +19,20 @@ type taskModelDefinition struct {
 	ID      artifact.ID `json:"-"`
 }
 
-var taskModelDefinitionCodec = artifact.JSONDocumentCodec(
-	"task model definition", artifact.KindModelDefinition,
-	"application/vnd.overgo.task-model-definition+json", "overgo/task-model-definition/v1",
-	func(value *taskModelDefinition) error {
-		if value.Version != artifact.InitialDocumentVersion || value.Model.Kind() != artifact.KindModel || value.Recipe.Kind() != artifact.KindRecipe {
-			return errors.New("model recipe: invalid task model definition")
-		}
-		return nil
-	},
-	func(value taskModelDefinition) artifact.ID { return value.ID },
-	func(value *taskModelDefinition, id artifact.ID) { value.ID = id },
-)
+var taskModelDefinitionCodec = sync.OnceValue(func() artifact.DocumentCodec[taskModelDefinition] {
+	return artifact.JSONDocumentCodec(
+		"task model definition", artifact.KindModelDefinition,
+		"application/vnd.overgo.task-model-definition+json", "overgo/task-model-definition/v1",
+		func(value *taskModelDefinition) error {
+			if value.Version != artifact.InitialDocumentVersion || value.Model.Kind() != artifact.KindModel || value.Recipe.Kind() != artifact.KindRecipe {
+				return errors.New("model recipe: invalid task model definition")
+			}
+			return nil
+		},
+		func(value taskModelDefinition) artifact.ID { return value.ID },
+		func(value *taskModelDefinition, id artifact.ID) { value.ID = id },
+	)
+})
 
 func taskModelDefinitionLineage(value taskModelDefinition) []artifact.Lineage {
 	return artifact.DependencyLineage(value.ID, value.Model, value.Recipe)
@@ -46,14 +49,14 @@ func PublishTaskModelDefinition(ctx context.Context, repository artifact.Reposit
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	value, err := taskModelDefinitionCodec.NewInitial(taskModelDefinition{Model: definition.Model, Recipe: definition.ID})
+	value, err := taskModelDefinitionCodec().NewInitial(taskModelDefinition{Model: definition.Model, Recipe: definition.ID})
 	if err != nil {
 		return artifact.ID{}, err
 	}
 	if err := requireTaskModelDefinition(ctx, repository, value); err != nil {
 		return artifact.ID{}, err
 	}
-	batch, err := taskModelDefinitionCodec.Batch("recipe/task-definition/"+value.ID.String(), value, taskModelDefinitionLineage(value), nil)
+	batch, err := taskModelDefinitionCodec().Batch("recipe/task-definition/"+value.ID.String(), value, taskModelDefinitionLineage(value), nil)
 	if err != nil {
 		return artifact.ID{}, err
 	}
@@ -64,7 +67,7 @@ func PublishTaskModelDefinition(ctx context.Context, repository artifact.Reposit
 // TaskModelDefinitionID is the identity of the definition PublishTaskModelDefinition publishes for definition, known
 // before anything is published: what a document citing the model's definition names before the store holds it.
 func TaskModelDefinitionID(definition recipe.Definition) (artifact.ID, error) {
-	value, err := taskModelDefinitionCodec.NewInitial(taskModelDefinition{Model: definition.Model, Recipe: definition.ID})
+	value, err := taskModelDefinitionCodec().NewInitial(taskModelDefinition{Model: definition.Model, Recipe: definition.ID})
 	return value.ID, err
 }
 
@@ -89,7 +92,7 @@ func RequireModelDefinitionBinding(ctx context.Context, reader artifact.Reader, 
 	case RemoteModelDefinitionSchema:
 		return requireRemoteModelDefinition(ctx, reader, definitionID, modelID, runtimeRecipeID)
 	}
-	value, err := taskModelDefinitionCodec.RequireExactLineage(ctx, reader, definitionID, taskModelDefinitionLineage)
+	value, err := taskModelDefinitionCodec().RequireExactLineage(ctx, reader, definitionID, taskModelDefinitionLineage)
 	if err != nil || value.Model != modelID || value.Recipe != runtimeRecipeID {
 		return errors.Join(err, errors.New("model recipe: task definition differs from execution"))
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/model"
@@ -81,7 +82,8 @@ const (
 	ModuleRAEImageDecode recipe.ModuleID = "model.rae-image-decode"
 )
 
-var catalog = mustCatalog()
+// catalog is this package's module catalog, built at its first use.
+var catalog = sync.OnceValue(mustCatalog)
 
 type Plan struct {
 	Identity  ProgramIdentity
@@ -430,23 +432,23 @@ var linearCapabilities = map[recipe.Task]linearCapability{
 	}},
 }
 
-func imageCapability(
-	placement recipe.Placement,
-	condition recipe.DataKind,
-	prepare, integrate, decode recipe.ModuleID,
-) linearCapability {
-	return linearCapability{placement: placement, stages: []scalarStage{
-		{node: "prepare", module: prepare, input: "condition", output: "session", inputData: condition, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
-		{node: "integrate", module: integrate, input: "session", output: "features", inputData: recipe.DataSessionPlan, outData: recipe.DataTensor},
-		{node: "decode", module: decode, input: "features", output: "image", inputData: recipe.DataTensor, outData: recipe.DataImage},
-	}}
-}
+var latentImageCapability = linearCapability{placement: recipe.PlacementHybrid, stages: []scalarStage{
+	{node: "prepare", module: ModuleLatentImagePrepare, input: "condition", output: "session", inputData: recipe.DataPromptConditioning, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
+	{node: "integrate", module: ModuleLatentImageIntegrate, input: "session", output: "features", inputData: recipe.DataSessionPlan, outData: recipe.DataTensor},
+	{node: "decode", module: ModuleLatentImageDecode, input: "features", output: "image", inputData: recipe.DataTensor, outData: recipe.DataImage},
+}}
 
-var latentImageCapability = imageCapability(recipe.PlacementHybrid, recipe.DataPromptConditioning, ModuleLatentImagePrepare, ModuleLatentImageIntegrate, ModuleLatentImageDecode)
+var oscillatorImageCapability = linearCapability{placement: recipe.PlacementHost, stages: []scalarStage{
+	{node: "prepare", module: ModuleOscillatorImagePrepare, input: "condition", output: "session", inputData: recipe.DataClassConditioning, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
+	{node: "integrate", module: ModuleOscillatorImageIntegrate, input: "session", output: "features", inputData: recipe.DataSessionPlan, outData: recipe.DataTensor},
+	{node: "decode", module: ModuleOscillatorImageDecode, input: "features", output: "image", inputData: recipe.DataTensor, outData: recipe.DataImage},
+}}
 
-var oscillatorImageCapability = imageCapability(recipe.PlacementHost, recipe.DataClassConditioning, ModuleOscillatorImagePrepare, ModuleOscillatorImageIntegrate, ModuleOscillatorImageDecode)
-
-var diffusionImageCapability = imageCapability(recipe.PlacementHost, recipe.DataImageTensor, ModuleDiffusionImagePrepare, ModuleDiffusionImageIntegrate, ModuleDiffusionImageDecode)
+var diffusionImageCapability = linearCapability{placement: recipe.PlacementHost, stages: []scalarStage{
+	{node: "prepare", module: ModuleDiffusionImagePrepare, input: "condition", output: "session", inputData: recipe.DataImageTensor, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
+	{node: "integrate", module: ModuleDiffusionImageIntegrate, input: "session", output: "features", inputData: recipe.DataSessionPlan, outData: recipe.DataTensor},
+	{node: "decode", module: ModuleDiffusionImageDecode, input: "features", output: "image", inputData: recipe.DataTensor, outData: recipe.DataImage},
+}}
 
 var oscillatorVideoCapability = linearCapability{placement: recipe.PlacementHost, stages: []scalarStage{
 	// The oscillator model is the resident component; without a declared
@@ -457,9 +459,17 @@ var oscillatorVideoCapability = linearCapability{placement: recipe.PlacementHost
 	{node: "decode", module: ModuleOscillatorVideoDecode, input: "features", output: "video", inputData: recipe.DataVideoTensor, outData: recipe.DataVideo},
 }}
 
-var routedImageCapability = imageCapability(recipe.PlacementHybrid, recipe.DataPromptConditioning, ModuleRoutedImagePrepare, ModuleRoutedImageIntegrate, ModuleRoutedImageDecode)
+var routedImageCapability = linearCapability{placement: recipe.PlacementHybrid, stages: []scalarStage{
+	{node: "prepare", module: ModuleRoutedImagePrepare, input: "condition", output: "session", inputData: recipe.DataPromptConditioning, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
+	{node: "integrate", module: ModuleRoutedImageIntegrate, input: "session", output: "features", inputData: recipe.DataSessionPlan, outData: recipe.DataTensor},
+	{node: "decode", module: ModuleRoutedImageDecode, input: "features", output: "image", inputData: recipe.DataTensor, outData: recipe.DataImage},
+}}
 
-var raeImageCapability = imageCapability(recipe.PlacementHost, recipe.DataClassConditioning, ModuleRAEImagePrepare, ModuleRAEImageIntegrate, ModuleRAEImageDecode)
+var raeImageCapability = linearCapability{placement: recipe.PlacementHost, stages: []scalarStage{
+	{node: "prepare", module: ModuleRAEImagePrepare, input: "condition", output: "session", inputData: recipe.DataClassConditioning, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
+	{node: "integrate", module: ModuleRAEImageIntegrate, input: "session", output: "features", inputData: recipe.DataSessionPlan, outData: recipe.DataTensor},
+	{node: "decode", module: ModuleRAEImageDecode, input: "features", output: "image", inputData: recipe.DataTensor, outData: recipe.DataImage},
+}}
 
 var latentVideoCapability = linearCapability{placement: recipe.PlacementHybrid, stages: []scalarStage{
 	{node: "prepare", module: ModuleLatentVideoPrepare, input: "condition", output: "session", inputData: recipe.DataPromptConditioning, outData: recipe.DataSessionPlan, session: recipe.SessionCapacity},
@@ -622,7 +632,7 @@ func definitionCatalog(definition recipe.Definition) *recipe.Catalog {
 	if !bridge && (definition.Task == recipe.TaskProjection || definition.Task == recipe.TaskTraining) {
 		return workflowrecipe.Catalog()
 	}
-	return catalog
+	return catalog()
 }
 
 // inferencePathComplete says a recipe holds the stages an inference program runs, which needs no model file to tell.
@@ -643,7 +653,7 @@ func compileDefinition(
 	definition recipe.Definition,
 	compileModel func() (model.ModelPlan, error),
 ) (Plan, error) {
-	if err := definition.Validate(catalog); err != nil {
+	if err := definition.Validate(catalog()); err != nil {
 		return Plan{}, err
 	}
 	if definition.Task != recipe.TaskInference {
@@ -747,7 +757,7 @@ func programIdentity(definition recipe.Definition) ProgramIdentity {
 }
 
 func validateProgramIdentity(definition recipe.Definition, identity ProgramIdentity) error {
-	if err := definition.Validate(catalog); err != nil {
+	if err := definition.Validate(catalog()); err != nil {
 		return err
 	}
 	want := programIdentity(definition)

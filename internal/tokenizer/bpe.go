@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -298,18 +299,20 @@ func parseByteToken(text string) (byte, error) {
 }
 
 func encodeBytes(data []byte) string {
+	encoder, _ := byteCodec()
 	var output strings.Builder
 	output.Grow(len(data) * 2)
 	for _, value := range data {
-		output.WriteRune(byteEncoder[value])
+		output.WriteRune(encoder[value])
 	}
 	return output.String()
 }
 
 func decodeBytes(text string) ([]byte, error) {
+	_, decoder := byteCodec()
 	output := make([]byte, 0, len(text))
 	for _, value := range text {
-		decoded, ok := byteDecoder[value]
+		decoded, ok := decoder[value]
 		if !ok {
 			return nil, fmt.Errorf("BPE token contains unmapped rune U+%04X", value)
 		}
@@ -318,9 +321,11 @@ func decodeBytes(text string) ([]byte, error) {
 	return output, nil
 }
 
-var byteEncoder, byteDecoder = makeByteCodec()
+// byteCodec is the byte-level alphabet, made at its first use: the rune each byte is written as, and the byte each of
+// those runes reads as.
+var byteCodec = sync.OnceValues(makeByteCodec)
 
-func makeByteCodec() ([binaryschema.ByteValueCount]rune, map[rune]byte) {
+func makeByteCodec() (*[binaryschema.ByteValueCount]rune, map[rune]byte) {
 	var encoder [binaryschema.ByteValueCount]rune
 	used := make(map[int]bool, binaryschema.ByteValueCount)
 	for value := 0x21; value <= 0x7e; value++ {
@@ -346,7 +351,7 @@ func makeByteCodec() ([binaryschema.ByteValueCount]rune, map[rune]byte) {
 	for value, encoded := range encoder {
 		decoder[encoded] = byte(value)
 	}
-	return encoder, decoder
+	return &encoder, decoder
 }
 
 func preTokenizeGPT2(text string) []string {
@@ -359,7 +364,8 @@ func preTokenizeQwen2(text string) []string {
 
 const deepSeekLLMLetterClass = "A-Za-zµÀ-ÖØ-öø-ƺƼ-ƿǄ-ʓʕ-ʯͰ-ͳͶͷͻ-ͽͿΆΈ-ΊΌΎ-ΡΣ-ϵϷ-ҁҊ-ԯԱ-ՖႠ-ჅᎠ-Ᏽᏸ-ᏽᲐ-ᲺᲽ-Ჿᴀ-ᴫᵫ-ᵷᵹ-ᶚḀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ᾼιῂ-ῄῆ-ῌῐ-ΐῖ-Ίῠ-Ῥῲ-ῴῶ-ῼℂℇℊ-ℓℕℙ-ℝℤΩℨK-ℭℯ-ℴℹℼ-ℿⅅ-ⅉⅎↃↄⰀ-ⱻⱾ-ⳤⳫ-ⳮⳲⳳꙀ-ꙭꚀ-ꚛꜢ-ꝯꝱ-ꞇꞋ-ꞎꭰ-ꮿﬀ-ﬆﬓ-ﬗＡ-Ｚａ-ｚ𐐀-𐑏𐒰-𐓓𐓘-𐓻𐲀-𐲲𐳀-𐳲𑢠-𑣟𞤀-𞥃"
 
-var deepSeekLLMLetterRanges = parseRuneRanges(deepSeekLLMLetterClass)
+// deepSeekLLMLetterRanges are deepSeekLLMLetterClass's ranges, parsed at their first use.
+var deepSeekLLMLetterRanges = sync.OnceValue(func() [][2]rune { return parseRuneRanges(deepSeekLLMLetterClass) })
 
 func preTokenizeDeepSeekLLM(text string) []string {
 	parts := []string{text}
@@ -481,7 +487,7 @@ func runeInRanges(value rune, ranges [][2]rune) bool {
 }
 
 func isDeepSeekLLMLetter(value rune) bool {
-	return runeInRanges(value, deepSeekLLMLetterRanges)
+	return runeInRanges(value, deepSeekLLMLetterRanges())
 }
 
 func isDeepSeekLLMPunctuation(value rune) bool {

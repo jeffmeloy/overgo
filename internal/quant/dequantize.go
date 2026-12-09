@@ -78,7 +78,7 @@ func DequantizeInto(dataType dtype.Type, source []byte, output []float32) error 
 	case dtype.Q8_0, dtype.Q8_1, dtype.Q8K:
 		dequantizeQ8(dataType, source, output, blocks, traits)
 	case dtype.Q1_0:
-		layout := scalarCodecs[dataType]
+		layout := scalarCodecs()[dataType]
 		for block := range blocks {
 			outputOffset := block * traits.BlockSize
 			storage := layout.block.storage64(source, block)
@@ -94,7 +94,7 @@ func DequantizeInto(dataType dtype.Type, source []byte, output []float32) error 
 			}
 		}
 	case dtype.Q2_0:
-		layout := scalarCodecs[dataType]
+		layout := scalarCodecs()[dataType]
 		for block := range blocks {
 			outputOffset := block * traits.BlockSize
 			storage := layout.block.storage64(source, block)
@@ -117,9 +117,9 @@ func DequantizeInto(dataType dtype.Type, source []byte, output []float32) error 
 	case dtype.Q3K:
 		dequantizeQ3K(source, output, blocks, traits)
 	case dtype.Q4K, dtype.Q5K:
-		layout := q4KCodec
+		layout := q4KCodec()
 		if dataType == dtype.Q5K {
-			layout = q5KCodec
+			layout = q5KCodec()
 		}
 		dequantizeAffineK(layout, source, output, blocks, traits)
 	case dtype.IQ2XXS:
@@ -208,12 +208,13 @@ func dequantizeIQ2XXS(source []byte, output []float32, blocks uint64, traits dty
 }
 
 func dequantizeIQ2XS(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	layout := iq2XSBlockLayout()
 	for block := range blocks {
 		sourceOffset := block * traits.TypeSize
 		outputOffset := block * traits.BlockSize
 		scale := Float16ToFloat32(binary.LittleEndian.Uint16(source[sourceOffset:]))
 		quantized := source[sourceOffset+iqPackedGridStart : sourceOffset+iqAuxiliaryStart]
-		scales := source[sourceOffset+iq2XSScaleStart : sourceOffset+uint64(iq2XSBlockLayout.size)]
+		scales := source[sourceOffset+iq2XSScaleStart : sourceOffset+uint64(layout.size)]
 		for group := 0; group < int(traits.BlockSize)/iqWideGroupWidth; group++ {
 			packedScale := scales[group]
 			groupScales := [2]float32{
@@ -240,13 +241,14 @@ func dequantizeIQ2XS(source []byte, output []float32, blocks uint64, traits dtyp
 }
 
 func dequantizeIQ2S(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	layout := iq2SBlockLayout()
 	for block := range blocks {
 		sourceOffset := block * traits.TypeSize
 		outputOffset := block * traits.BlockSize
 		scale := Float16ToFloat32(binary.LittleEndian.Uint16(source[sourceOffset:]))
 		quantized := source[sourceOffset+iqPackedGridStart : sourceOffset+iqAuxiliaryStart]
 		high := source[sourceOffset+iq2SHighStart : sourceOffset+iq2SScaleStart]
-		scales := source[sourceOffset+iq2SScaleStart : sourceOffset+uint64(iq2SBlockLayout.size)]
+		scales := source[sourceOffset+iq2SScaleStart : sourceOffset+uint64(layout.size)]
 		for group := range 8 {
 			packedScale := scales[group]
 			groupScales := [2]float32{
@@ -272,12 +274,13 @@ func dequantizeIQ2S(source []byte, output []float32, blocks uint64, traits dtype
 }
 
 func dequantizeIQ3XXS(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	layout := iq3XXSBlockLayout()
 	for block := range blocks {
 		sourceOffset := block * traits.TypeSize
 		outputOffset := block * traits.BlockSize
 		scale := Float16ToFloat32(binary.LittleEndian.Uint16(source[sourceOffset:]))
 		quantized := source[sourceOffset+iqPackedGridStart : sourceOffset+iqAuxiliaryStart]
-		scalesAndSigns := source[sourceOffset+iq3XXSScaleSignStart : sourceOffset+uint64(iq3XXSBlockLayout.size)]
+		scalesAndSigns := source[sourceOffset+iq3XXSScaleSignStart : sourceOffset+uint64(layout.size)]
 		for group := range 8 {
 			packed := binary.LittleEndian.Uint32(scalesAndSigns[group*4:])
 			groupScale := scale * (0.5 + float32(packed>>28)) * 0.5
@@ -304,6 +307,7 @@ func dequantizeIQ3XXS(source []byte, output []float32, blocks uint64, traits dty
 }
 
 func dequantizeIQ3S(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	layout := iq3SBlockLayout()
 	for block := range blocks {
 		sourceOffset := block * traits.TypeSize
 		outputOffset := block * traits.BlockSize
@@ -311,7 +315,7 @@ func dequantizeIQ3S(source []byte, output []float32, blocks uint64, traits dtype
 		quantized := source[sourceOffset+iqPackedGridStart : sourceOffset+iqAuxiliaryStart]
 		high := source[sourceOffset+iq3SHighStart : sourceOffset+iq3SSignStart]
 		signs := source[sourceOffset+iq3SSignStart : sourceOffset+iq3SScaleStart]
-		scales := source[sourceOffset+iq3SScaleStart : sourceOffset+uint64(iq3SBlockLayout.size)]
+		scales := source[sourceOffset+iq3SScaleStart : sourceOffset+uint64(layout.size)]
 		for pair := range 4 {
 			packedScale := scales[pair]
 			groupScales := [2]float32{
@@ -556,13 +560,14 @@ func ue4m3ToFloat32(value byte) float32 {
 }
 
 func dequantizeNVFP4(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	layout := nvfp4BlockLayout()
 	for block := range blocks {
 		sourceOffset := block * traits.TypeSize
 		outputOffset := block * traits.BlockSize
-		subBlockWidth := nvfp4BlockLayout.elements / nvfp4ScaleCount
+		subBlockWidth := layout.elements / nvfp4ScaleCount
 		packedSubBlockBytes := subBlockWidth / 2
 		scales := source[sourceOffset : sourceOffset+nvfp4ScaleCount]
-		quantized := source[sourceOffset+nvfp4PackedStart : sourceOffset+uint64(nvfp4BlockLayout.size)]
+		quantized := source[sourceOffset+nvfp4PackedStart : sourceOffset+uint64(layout.size)]
 		for subBlock := range nvfp4ScaleCount {
 			scale := ue4m3ToFloat32(scales[subBlock])
 			sourceBase := subBlock * packedSubBlockBytes
@@ -604,25 +609,26 @@ func dequantizeIQ4XS(source []byte, output []float32, blocks uint64, traits dtyp
 }
 
 func dequantizeQ2K(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	codec := q2KCodec()
 	for block := range blocks {
-		storage := q2KCodec.block.storage64(source, block)
+		storage := codec.block.storage64(source, block)
 		outputOffset := block * traits.BlockSize
-		scales := q2KCodec.scales.bytes(storage)
-		quantized := q2KCodec.packed.bytes(storage)
-		scale := Float16ToFloat32(binary.LittleEndian.Uint16(q2KCodec.delta.bytes(storage)))
-		minimum := Float16ToFloat32(binary.LittleEndian.Uint16(q2KCodec.minimum.bytes(storage)))
-		for group := 0; group < q2KCodec.groupCount(); group++ {
+		scales := codec.scales.bytes(storage)
+		quantized := codec.packed.bytes(storage)
+		scale := Float16ToFloat32(binary.LittleEndian.Uint16(codec.delta.bytes(storage)))
+		minimum := Float16ToFloat32(binary.LittleEndian.Uint16(codec.minimum.bytes(storage)))
+		for group := 0; group < codec.groupCount(); group++ {
 			scaleAndMin := scales[group]
-			delta := scale * float32(scaleAndMin&q2KCodec.group.scaleMask())
-			minimumValue := minimum * float32(scaleAndMin>>q2KCodec.group.scaleBits)
-			groupsPerHalf := q2KCodec.groupCount() / 2
+			delta := scale * float32(scaleAndMin&codec.group.scaleMask())
+			minimumValue := minimum * float32(scaleAndMin>>codec.group.scaleBits)
+			groupsPerHalf := codec.groupCount() / 2
 			half := group / groupsPerHalf
 			groupInHalf := group % groupsPerHalf
-			shift := uint(groupInHalf/2) * q2KCodec.group.packedBits
-			quantBase := half*kLaneWidth + (groupInHalf%2)*q2KCodec.group.width
-			destination := outputOffset + uint64(group*q2KCodec.group.width)
-			for lane := 0; lane < q2KCodec.group.width; lane++ {
-				value := (quantized[quantBase+lane] >> shift) & byte(q2KCodec.group.packedLevelMax())
+			shift := uint(groupInHalf/2) * codec.group.packedBits
+			quantBase := half*kLaneWidth + (groupInHalf%2)*codec.group.width
+			destination := outputOffset + uint64(group*codec.group.width)
+			for lane := 0; lane < codec.group.width; lane++ {
+				value := (quantized[quantBase+lane] >> shift) & byte(codec.group.packedLevelMax())
 				output[destination+uint64(lane)] =
 					delta*float32(value) - minimumValue
 			}
@@ -631,27 +637,28 @@ func dequantizeQ2K(source []byte, output []float32, blocks uint64, traits dtype.
 }
 
 func dequantizeQ3K(source []byte, output []float32, blocks uint64, traits dtype.Traits) {
+	codec := q3KCodec()
 	for block := range blocks {
-		storage := q3KCodec.block.storage64(source, block)
+		storage := codec.block.storage64(source, block)
 		outputOffset := block * traits.BlockSize
-		highMasks := q3KCodec.high.bytes(storage)
-		quantized := q3KCodec.packed.bytes(storage)
-		scales := q3KCodec.scales.bytes(storage)
-		scale := Float16ToFloat32(binary.LittleEndian.Uint16(q3KCodec.delta.bytes(storage)))
-		for group := 0; group < q3KCodec.groupCount(); group++ {
-			groupScale := q3KCodec.scaleLevel(scales, group)
-			groupsPerHalf := q3KCodec.groupCount() / 2
+		highMasks := codec.high.bytes(storage)
+		quantized := codec.packed.bytes(storage)
+		scales := codec.scales.bytes(storage)
+		scale := Float16ToFloat32(binary.LittleEndian.Uint16(codec.delta.bytes(storage)))
+		for group := 0; group < codec.groupCount(); group++ {
+			groupScale := codec.scaleLevel(scales, group)
+			groupsPerHalf := codec.groupCount() / 2
 			half := group / groupsPerHalf
 			groupInHalf := group % groupsPerHalf
 			shift := uint((groupInHalf / 2) * 2)
 			mask := byte(1 << uint(group/2))
-			quantBase := half*kLaneWidth + (groupInHalf%2)*q3KCodec.group.width
-			maskBase := (groupInHalf % 2) * q3KCodec.group.width
-			destination := outputOffset + uint64(group*q3KCodec.group.width)
-			for lane := 0; lane < q3KCodec.group.width; lane++ {
+			quantBase := half*kLaneWidth + (groupInHalf%2)*codec.group.width
+			maskBase := (groupInHalf % 2) * codec.group.width
+			destination := outputOffset + uint64(group*codec.group.width)
+			for lane := 0; lane < codec.group.width; lane++ {
 				value := int((quantized[quantBase+lane] >> shift) & 0x03)
 				if highMasks[maskBase+lane]&mask == 0 {
-					value -= q3KCodec.group.levelZero
+					value -= codec.group.levelZero
 				}
 				output[destination+uint64(lane)] =
 					scale * float32(groupScale) * float32(value)
@@ -705,20 +712,21 @@ func dequantizeQ6K(
 	blocks uint64,
 	traits dtype.Traits,
 ) {
+	codec := q6KCodec()
 	for block := range blocks {
-		storage := q6KCodec.block.storage64(source, block)
+		storage := codec.block.storage64(source, block)
 		outputOffset := block * traits.BlockSize
-		lower := q6KCodec.packed.bytes(storage)
-		high := q6KCodec.high.bytes(storage)
-		scales := q6KCodec.scales.bytes(storage)
+		lower := codec.packed.bytes(storage)
+		high := codec.high.bytes(storage)
+		scales := codec.scales.bytes(storage)
 		scale := Float16ToFloat32(binary.LittleEndian.Uint16(
-			q6KCodec.delta.bytes(storage),
+			codec.delta.bytes(storage),
 		))
 		for group := range 2 {
 			lowerBase := group * 64
 			highBase := group * 32
 			scaleBase := group * 8
-			destination := outputOffset + uint64(group*(q6KCodec.block.elements/2))
+			destination := outputOffset + uint64(group*(codec.block.elements/2))
 			for column := range kLaneWidth {
 				scaleIndex := column / 16
 				q1 := int(lower[lowerBase+column]&0x0f) |
@@ -730,13 +738,13 @@ func dequantizeQ6K(
 				q4 := int(lower[lowerBase+column+kLaneWidth]>>4) |
 					int((high[highBase+column]>>6)&0x03)<<4
 				output[destination+uint64(column)] =
-					scale * float32(int8(scales[scaleBase+scaleIndex])) * float32(q1-q6KCodec.group.levelZero)
+					scale * float32(int8(scales[scaleBase+scaleIndex])) * float32(q1-codec.group.levelZero)
 				output[destination+uint64(column+kLaneWidth)] =
-					scale * float32(int8(scales[scaleBase+scaleIndex+2])) * float32(q2-q6KCodec.group.levelZero)
+					scale * float32(int8(scales[scaleBase+scaleIndex+2])) * float32(q2-codec.group.levelZero)
 				output[destination+uint64(column+2*kLaneWidth)] =
-					scale * float32(int8(scales[scaleBase+scaleIndex+4])) * float32(q3-q6KCodec.group.levelZero)
+					scale * float32(int8(scales[scaleBase+scaleIndex+4])) * float32(q3-codec.group.levelZero)
 				output[destination+uint64(column+3*kLaneWidth)] =
-					scale * float32(int8(scales[scaleBase+scaleIndex+6])) * float32(q4-q6KCodec.group.levelZero)
+					scale * float32(int8(scales[scaleBase+scaleIndex+6])) * float32(q4-codec.group.levelZero)
 			}
 		}
 	}
@@ -749,7 +757,7 @@ func dequantizeQ4Or5(
 	blocks uint64,
 	traits dtype.Traits,
 ) {
-	layout := scalarCodecs[dataType]
+	layout := scalarCodecs()[dataType]
 	for block := range blocks {
 		outputOffset := block * traits.BlockSize
 		storage := layout.block.storage64(source, block)
@@ -782,7 +790,7 @@ func dequantizeQ4Or5(
 }
 
 func dequantizeQ8(dataType dtype.Type, source []byte, output []float32, blocks uint64, traits dtype.Traits) {
-	layout := scalarCodecs[dataType]
+	layout := scalarCodecs()[dataType]
 	for block := range blocks {
 		outputOffset := block * traits.BlockSize
 		storage := layout.block.storage64(source, block)

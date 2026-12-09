@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -22,28 +23,30 @@ type definitionBody struct {
 	Outputs      []Output     `json:"outputs"`
 }
 
-var definitionCodec = artifact.DocumentCodec[Definition]{
-	Name: "recipe definition", Contract: DefinitionDocumentContract(),
-	Decode: decodeDefinition,
-	Encode: definitionContent, Canonicalize: canonicalize,
-	Clone:       artifact.DeepCopy[Definition](),
-	Identity:    func(value Definition) artifact.ID { return value.ID },
-	SetIdentity: func(value *Definition, id artifact.ID) { value.ID = id },
-}
+var definitionCodec = sync.OnceValue(func() artifact.DocumentCodec[Definition] {
+	return artifact.DocumentCodec[Definition]{
+		Name: "recipe definition", Contract: DefinitionDocumentContract(),
+		Decode: decodeDefinition,
+		Encode: definitionContent, Canonicalize: canonicalize,
+		Clone:       artifact.DeepCopy[Definition](),
+		Identity:    func(value Definition) artifact.ID { return value.ID },
+		SetIdentity: func(value *Definition, id artifact.ID) { value.ID = id },
+	}
+})
 
 func ParseDefinition(content []byte) (Definition, error) {
-	return definitionCodec.Parse(content)
+	return definitionCodec().Parse(content)
 }
 
 // RequireDefinition loads one exact recipe definition and verifies its
 // document contract and content-derived identity.
 func RequireDefinition(ctx context.Context, reader artifact.Reader, id artifact.ID) (Definition, error) {
-	return definitionCodec.Require(ctx, reader, id)
+	return definitionCodec().Require(ctx, reader, id)
 }
 
 // ReadDefinition reads the definition id names, and whether the store holds it: an absent one is no error.
 func ReadDefinition(ctx context.Context, reader artifact.Reader, id artifact.ID) (Definition, bool, error) {
-	return definitionCodec.Read(ctx, reader, id)
+	return definitionCodec().Read(ctx, reader, id)
 }
 
 func decodeDefinition(content []byte, definition *Definition) error {
@@ -69,7 +72,7 @@ func NewDefinitionWithDependencies(
 	inputs []Input,
 	outputs []Output,
 ) (Definition, error) {
-	return definitionCodec.New(Definition{
+	return definitionCodec().New(Definition{
 		Version: Version, Task: task, Dependencies: slices.Clone(dependencies),
 		Nodes: slices.Clone(nodes), Edges: slices.Clone(edges),
 		Inputs: slices.Clone(inputs), Outputs: slices.Clone(outputs),
@@ -77,7 +80,7 @@ func NewDefinitionWithDependencies(
 }
 
 func (d Definition) ValidateIdentity() error {
-	return definitionCodec.ValidateIdentity(d)
+	return definitionCodec().ValidateIdentity(d)
 }
 
 // SameComputation reports whether d and other describe one computation: the
@@ -107,7 +110,7 @@ func (d Definition) withoutSessions() (Definition, error) {
 }
 
 func (d Definition) ArtifactContent() (artifact.Content, error) {
-	return definitionCodec.Content(d)
+	return definitionCodec().Content(d)
 }
 
 func DefinitionDocumentContract() artifact.DocumentContract {

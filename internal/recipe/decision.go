@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -24,14 +25,16 @@ var decisionContract = artifact.DocumentContract{
 	Kind: artifact.KindEvidence, MediaType: DecisionMediaType, Schema: DecisionSchema,
 }
 
-var decisionCodec = artifact.DocumentCodec[Decision]{
-	Name: "recipe decision", Contract: decisionContract,
-	Decode: func(data []byte, value *Decision) error { return strictjson.DecodeBytes(data, value) },
-	Encode: decisionBytes, Canonicalize: canonicalizeDecision,
-	Clone:       artifact.DeepCopy[Decision](),
-	Identity:    func(value Decision) artifact.ID { return value.ID },
-	SetIdentity: func(value *Decision, id artifact.ID) { value.ID = id },
-}
+var decisionCodec = sync.OnceValue(func() artifact.DocumentCodec[Decision] {
+	return artifact.DocumentCodec[Decision]{
+		Name: "recipe decision", Contract: decisionContract,
+		Decode: func(data []byte, value *Decision) error { return strictjson.DecodeBytes(data, value) },
+		Encode: decisionBytes, Canonicalize: canonicalizeDecision,
+		Clone:       artifact.DeepCopy[Decision](),
+		Identity:    func(value Decision) artifact.ID { return value.ID },
+		SetIdentity: func(value *Decision, id artifact.ID) { value.ID = id },
+	}
+})
 
 type DecisionOutcome string
 
@@ -110,23 +113,23 @@ func NewDecision(
 	decider Decider,
 	evidence []artifact.ID,
 ) (Decision, error) {
-	return decisionCodec.NewInitial(Decision{
+	return decisionCodec().NewInitial(Decision{
 		Subject: subject, Outcome: outcome, Tier: tier,
 		Reason: reason, Decider: decider, Evidence: slices.Clone(evidence),
 	})
 }
 
 func ParseDecision(content []byte) (Decision, error) {
-	return decisionCodec.Parse(content)
+	return decisionCodec().Parse(content)
 }
 
 // RequireDecision loads one exact typed decision from its owning contract.
 func RequireDecision(ctx context.Context, reader artifact.Reader, id artifact.ID) (Decision, error) {
-	return decisionCodec.Require(ctx, reader, id)
+	return decisionCodec().Require(ctx, reader, id)
 }
 
 func (d Decision) Content() (artifact.Content, error) {
-	return decisionCodec.Content(d)
+	return decisionCodec().Content(d)
 }
 
 func (d Decision) Lineage() []artifact.Lineage {
@@ -146,7 +149,7 @@ func (d Decision) Lineage() []artifact.Lineage {
 }
 
 func (d Decision) Batch(key string) (artifact.Batch, error) {
-	return decisionCodec.Batch(key, d, d.Lineage(), nil)
+	return decisionCodec().Batch(key, d, d.Lineage(), nil)
 }
 
 func canonicalizeDecision(decision *Decision) error {

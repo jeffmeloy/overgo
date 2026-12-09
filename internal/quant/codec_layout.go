@@ -1,6 +1,8 @@
 package quant
 
 import (
+	"sync"
+
 	"overgo/internal/binaryschema"
 	"overgo/internal/tensor/dtype"
 )
@@ -262,62 +264,75 @@ const (
 	q6KDeltaStart = q6KScaleStart + q6KScaleBytes
 )
 
+// The static codecs' layouts, each made from its type's traits at its first use.
 var (
-	iq2XXSBlockLayout = blockLayout(dtype.IQ2XXS)
-	iq2XSBlockLayout  = blockLayout(dtype.IQ2XS)
-	iq2SBlockLayout   = blockLayout(dtype.IQ2S)
-	iq3XXSBlockLayout = blockLayout(dtype.IQ3XXS)
-	iq3SBlockLayout   = blockLayout(dtype.IQ3S)
-	iq1SBlockLayout   = blockLayout(dtype.IQ1S)
-	iq1MBlockLayout   = blockLayout(dtype.IQ1M)
-	iq4NLBlockLayout  = blockLayout(dtype.IQ4NL)
-	iq4XSBlockLayout  = blockLayout(dtype.IQ4XS)
-	tq1BlockLayout    = blockLayout(dtype.TQ1_0)
-	tq2BlockLayout    = blockLayout(dtype.TQ2_0)
-	mxfp4BlockLayout  = blockLayout(dtype.MXFP4)
-	nvfp4BlockLayout  = blockLayout(dtype.NVFP4)
-	scalarCodecs      = [dtype.Count]scalarCodecLayout{
-		dtype.Q1_0: scalarCodec(dtype.Q1_0, 1, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
-		dtype.Q2_0: scalarCodec(dtype.Q2_0, 2, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
-		dtype.Q4_0: scalarCodec(dtype.Q4_0, 4, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
-		dtype.Q4_1: scalarCodec(dtype.Q4_1, 4, scalarCodecFields{scale: binaryschema.Uint16Bytes, minimum: binaryschema.Uint16Bytes}),
-		dtype.Q5_0: scalarCodec(dtype.Q5_0, 5, scalarCodecFields{scale: binaryschema.Uint16Bytes, high: binaryschema.Uint32Bytes}),
-		dtype.Q5_1: scalarCodec(dtype.Q5_1, 5, scalarCodecFields{scale: binaryschema.Uint16Bytes, minimum: binaryschema.Uint16Bytes, high: binaryschema.Uint32Bytes}),
-		dtype.Q8_0: scalarCodec(dtype.Q8_0, 8, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
-		dtype.Q8_1: scalarCodec(dtype.Q8_1, 8, scalarCodecFields{scale: binaryschema.Uint16Bytes, minimum: binaryschema.Uint16Bytes}),
-		dtype.Q8K:  q8KScalarCodec(),
-	}
-	q2KCodec = affineKCodecLayout{
-		block: blockLayout(dtype.Q2K),
-		group: affineGroupLayout{width: 16, levelMax: 3, packedBits: 2, scaleMax: 15, scaleBits: 4, scalePackedBits: 4},
-		delta: field(q2KScaleStart, iqScaleBytes), minimum: field(q2KMinimumStart, iqScaleBytes),
-		scales: field(q2KScaleMinStart, q2KScaleMinBytes), packed: field(q2KPackedStart, q2KPackedBytes),
-	}
-	q3KCodec = affineKCodecLayout{
-		block: blockLayout(dtype.Q3K),
-		group: affineGroupLayout{width: 16, levelMax: 7, levelZero: 4, packedBits: 2, scaleMax: 63, scaleBits: 6, scalePackedBits: 4, scaleZero: 32},
-		delta: field(q3KDeltaStart, iqScaleBytes), scales: field(q3KScaleStart, q3KScaleBytes),
-		high: field(q3KHighMaskStart, q3KHighMaskBytes), packed: field(q3KPackedStart, q3KPackedBytes),
-	}
-	q4KCodec = affineKCodecLayout{
-		block: blockLayout(dtype.Q4K),
-		group: affineGroupLayout{width: kLaneWidth, levelMax: 15, packedBits: 4, scaleMax: 63, scaleBits: 6, scalePackedBits: 4},
-		delta: field(q45KDeltaStart, iqScaleBytes), minimum: field(q45KMinimumStart, iqScaleBytes),
-		scales: field(q45KScaleMinStart, q45KScaleMinBytes), packed: field(q45KPayloadStart, q45KPackedBytes),
-	}
-	q5KCodec = affineKCodecLayout{
-		block: blockLayout(dtype.Q5K),
-		group: affineGroupLayout{width: kLaneWidth, levelMax: 31, packedBits: 4, scaleMax: 63, scaleBits: 6, scalePackedBits: 4},
-		delta: field(q45KDeltaStart, iqScaleBytes), minimum: field(q45KMinimumStart, iqScaleBytes),
-		scales: field(q45KScaleMinStart, q45KScaleMinBytes), high: field(q45KPayloadStart, q5KHighMaskBytes),
-		packed: field(q5KPackedStart, q45KPackedBytes),
-	}
-	q6KCodec = affineKCodecLayout{
-		block: blockLayout(dtype.Q6K),
-		group: affineGroupLayout{width: 16, levelMax: 63, levelZero: 32, packedBits: 4, scaleMax: 127, scaleBits: 8, scalePackedBits: 8, scaleZero: 128},
-		delta: field(q6KDeltaStart, iqScaleBytes), scales: field(q6KScaleStart, q6KScaleBytes),
-		high: field(q6KHighStart, q6KHighBytes), packed: field(q6KLowerStart, q6KLowerBytes),
-	}
+	iq2XXSBlockLayout = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ2XXS) })
+	iq2XSBlockLayout  = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ2XS) })
+	iq2SBlockLayout   = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ2S) })
+	iq3XXSBlockLayout = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ3XXS) })
+	iq3SBlockLayout   = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ3S) })
+	iq1SBlockLayout   = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ1S) })
+	iq1MBlockLayout   = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ1M) })
+	iq4NLBlockLayout  = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ4NL) })
+	iq4XSBlockLayout  = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.IQ4XS) })
+	tq1BlockLayout    = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.TQ1_0) })
+	tq2BlockLayout    = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.TQ2_0) })
+	mxfp4BlockLayout  = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.MXFP4) })
+	nvfp4BlockLayout  = sync.OnceValue(func() blockCodecLayout { return blockLayout(dtype.NVFP4) })
+	scalarCodecs      = sync.OnceValue(func() *[dtype.Count]scalarCodecLayout {
+		return &[dtype.Count]scalarCodecLayout{
+			dtype.Q1_0: scalarCodec(dtype.Q1_0, 1, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
+			dtype.Q2_0: scalarCodec(dtype.Q2_0, 2, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
+			dtype.Q4_0: scalarCodec(dtype.Q4_0, 4, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
+			dtype.Q4_1: scalarCodec(dtype.Q4_1, 4, scalarCodecFields{scale: binaryschema.Uint16Bytes, minimum: binaryschema.Uint16Bytes}),
+			dtype.Q5_0: scalarCodec(dtype.Q5_0, 5, scalarCodecFields{scale: binaryschema.Uint16Bytes, high: binaryschema.Uint32Bytes}),
+			dtype.Q5_1: scalarCodec(dtype.Q5_1, 5, scalarCodecFields{scale: binaryschema.Uint16Bytes, minimum: binaryschema.Uint16Bytes, high: binaryschema.Uint32Bytes}),
+			dtype.Q8_0: scalarCodec(dtype.Q8_0, 8, scalarCodecFields{scale: binaryschema.Uint16Bytes}),
+			dtype.Q8_1: scalarCodec(dtype.Q8_1, 8, scalarCodecFields{scale: binaryschema.Uint16Bytes, minimum: binaryschema.Uint16Bytes}),
+			dtype.Q8K:  q8KScalarCodec(),
+		}
+	})
+	q2KCodec = sync.OnceValue(func() affineKCodecLayout {
+		return affineKCodecLayout{
+			block: blockLayout(dtype.Q2K),
+			group: affineGroupLayout{width: 16, levelMax: 3, packedBits: 2, scaleMax: 15, scaleBits: 4, scalePackedBits: 4},
+			delta: field(q2KScaleStart, iqScaleBytes), minimum: field(q2KMinimumStart, iqScaleBytes),
+			scales: field(q2KScaleMinStart, q2KScaleMinBytes), packed: field(q2KPackedStart, q2KPackedBytes),
+		}
+	})
+	q3KCodec = sync.OnceValue(func() affineKCodecLayout {
+		return affineKCodecLayout{
+			block: blockLayout(dtype.Q3K),
+			group: affineGroupLayout{width: 16, levelMax: 7, levelZero: 4, packedBits: 2, scaleMax: 63, scaleBits: 6, scalePackedBits: 4, scaleZero: 32},
+			delta: field(q3KDeltaStart, iqScaleBytes), scales: field(q3KScaleStart, q3KScaleBytes),
+			high: field(q3KHighMaskStart, q3KHighMaskBytes), packed: field(q3KPackedStart, q3KPackedBytes),
+		}
+	})
+	q4KCodec = sync.OnceValue(func() affineKCodecLayout {
+		return affineKCodecLayout{
+			block: blockLayout(dtype.Q4K),
+			group: affineGroupLayout{width: kLaneWidth, levelMax: 15, packedBits: 4, scaleMax: 63, scaleBits: 6, scalePackedBits: 4},
+			delta: field(q45KDeltaStart, iqScaleBytes), minimum: field(q45KMinimumStart, iqScaleBytes),
+			scales: field(q45KScaleMinStart, q45KScaleMinBytes), packed: field(q45KPayloadStart, q45KPackedBytes),
+		}
+	})
+	q5KCodec = sync.OnceValue(func() affineKCodecLayout {
+		return affineKCodecLayout{
+			block: blockLayout(dtype.Q5K),
+			group: affineGroupLayout{width: kLaneWidth, levelMax: 31, packedBits: 4, scaleMax: 63, scaleBits: 6, scalePackedBits: 4},
+			delta: field(q45KDeltaStart, iqScaleBytes), minimum: field(q45KMinimumStart, iqScaleBytes),
+			scales: field(q45KScaleMinStart, q45KScaleMinBytes), high: field(q45KPayloadStart, q5KHighMaskBytes),
+			packed: field(q5KPackedStart, q45KPackedBytes),
+		}
+	})
+	q6KCodec = sync.OnceValue(func() affineKCodecLayout {
+		return affineKCodecLayout{
+			block: blockLayout(dtype.Q6K),
+			group: affineGroupLayout{width: 16, levelMax: 63, levelZero: 32, packedBits: 4, scaleMax: 127, scaleBits: 8, scalePackedBits: 8, scaleZero: 128},
+			delta: field(q6KDeltaStart, iqScaleBytes), scales: field(q6KScaleStart, q6KScaleBytes),
+			high: field(q6KHighStart, q6KHighBytes), packed: field(q6KLowerStart, q6KLowerBytes),
+		}
+	})
 )
 
 const (

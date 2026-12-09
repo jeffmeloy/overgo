@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -46,21 +47,23 @@ type DelegatedAgentInvocation struct {
 	Model           artifact.ID          `json:"model"`
 }
 
-var delegatedAgentInvocationCodec = artifact.JSONDocumentCodec(
-	"delegated agent invocation", artifact.KindRecipe, DelegatedAgentInvocationMediaType, DelegatedAgentInvocationSchema,
-	canonicalizeDelegatedAgentInvocation,
-	func(v DelegatedAgentInvocation) artifact.ID { return v.ID }, func(v *DelegatedAgentInvocation, id artifact.ID) { v.ID = id },
-)
+var delegatedAgentInvocationCodec = sync.OnceValue(func() artifact.DocumentCodec[DelegatedAgentInvocation] {
+	return artifact.JSONDocumentCodec(
+		"delegated agent invocation", artifact.KindRecipe, DelegatedAgentInvocationMediaType, DelegatedAgentInvocationSchema,
+		canonicalizeDelegatedAgentInvocation,
+		func(v DelegatedAgentInvocation) artifact.ID { return v.ID }, func(v *DelegatedAgentInvocation, id artifact.ID) { v.ID = id },
+	)
+})
 
 // NewDelegatedAgentInvocation canonicalizes and identifies one immutable
 // delegated invocation.
 func NewDelegatedAgentInvocation(v DelegatedAgentInvocation) (DelegatedAgentInvocation, error) {
-	return delegatedAgentInvocationCodec.NewInitial(v)
+	return delegatedAgentInvocationCodec().NewInitial(v)
 }
 
 // Content returns the canonical committed bytes of the invocation.
 func (v DelegatedAgentInvocation) Content() (artifact.Content, error) {
-	return delegatedAgentInvocationCodec.Content(v)
+	return delegatedAgentInvocationCodec().Content(v)
 }
 
 // Lineage links the invocation to its task, worker, catalog, model, granted

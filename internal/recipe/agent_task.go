@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -39,21 +40,23 @@ type AgentTaskContract struct {
 	PauseConditions []string              `json:"pause_conditions"`
 }
 
-var agentTaskContractCodec = artifact.JSONDocumentCodec(
-	"agent task contract", artifact.KindRecipe, AgentTaskContractMediaType, AgentTaskContractSchema,
-	canonicalizeAgentTaskContract,
-	func(value AgentTaskContract) artifact.ID { return value.ID },
-	func(value *AgentTaskContract, id artifact.ID) { value.ID = id },
-)
+var agentTaskContractCodec = sync.OnceValue(func() artifact.DocumentCodec[AgentTaskContract] {
+	return artifact.JSONDocumentCodec(
+		"agent task contract", artifact.KindRecipe, AgentTaskContractMediaType, AgentTaskContractSchema,
+		canonicalizeAgentTaskContract,
+		func(value AgentTaskContract) artifact.ID { return value.ID },
+		func(value *AgentTaskContract, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewAgentTaskContract canonicalizes and identifies one immutable task contract.
 func NewAgentTaskContract(value AgentTaskContract) (AgentTaskContract, error) {
-	return agentTaskContractCodec.NewInitial(value)
+	return agentTaskContractCodec().NewInitial(value)
 }
 
 // Content returns the canonical committed bytes of the contract.
 func (value AgentTaskContract) Content() (artifact.Content, error) {
-	return agentTaskContractCodec.Content(value)
+	return agentTaskContractCodec().Content(value)
 }
 
 // Lineage links the contract to its agent, budget, verification authorities,

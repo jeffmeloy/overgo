@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/tensor/dtype"
@@ -184,9 +185,14 @@ type iqPackedGrid interface {
 	~uint32 | ~uint64
 }
 
+// The IQ3 quantizers' codebooks, each built from its grid at its first use.
 var (
-	iq3XXSQuantCodebook = buildIQQuantCodebook(iq3XXSGrid[:], iq3CodebookWidth, 3)
-	iq3SQuantCodebook   = buildIQQuantCodebook(iq3SGrid[:], iq3CodebookWidth, 3)
+	iq3XXSQuantCodebook = sync.OnceValue(func() iqQuantCodebook {
+		return buildIQQuantCodebook(iq3XXSGrid[:], iq3CodebookWidth, 3)
+	})
+	iq3SQuantCodebook = sync.OnceValue(func() iqQuantCodebook {
+		return buildIQQuantCodebook(iq3SGrid[:], iq3CodebookWidth, 3)
+	})
 )
 
 func buildIQQuantCodebook[T iqPackedGrid](grid []T, width int, levelBits uint) iqQuantCodebook {
@@ -222,8 +228,8 @@ func quantizeIQ3(
 	values []float32,
 	output []byte,
 ) error {
-	layout := iq3XXSBlockLayout
-	codebook := iq3XXSQuantCodebook
+	layout := iq3XXSBlockLayout()
+	codebook := iq3XXSQuantCodebook()
 	distanceTiers := 2
 	attempts := 15
 	attemptStep := float32(0.2)
@@ -231,8 +237,8 @@ func quantizeIQ3(
 	refineAll := false
 	scaleFudge := float32(1.0125)
 	if dataType == dtype.IQ3S {
-		layout = iq3SBlockLayout
-		codebook = iq3SQuantCodebook
+		layout = iq3SBlockLayout()
+		codebook = iq3SQuantCodebook()
 		distanceTiers = 3
 		attempts = 9
 		paritySigns = false
@@ -549,10 +555,14 @@ func iqFindBest(
 	return bestIndex
 }
 
-var iq2SQuantCodebook = buildIQQuantCodebook(iq2SGrid[:], iqCodebookLaneWidth, iq2CodebookLevelBits)
+// iq2SQuantCodebook is the IQ2_S quantizer's codebook, built from its grid at its first use.
+var iq2SQuantCodebook = sync.OnceValue(func() iqQuantCodebook {
+	return buildIQQuantCodebook(iq2SGrid[:], iqCodebookLaneWidth, iq2CodebookLevelBits)
+})
 
 func quantizeIQ2S(values []float32, output []byte) error {
-	layout := iq2SBlockLayout
+	codebook := iq2SQuantCodebook()
+	layout := iq2SBlockLayout()
 	scales := make([]float32, layout.elements/iqNarrowGroupWidth)
 	weight := make([]float32, iqNarrowGroupWidth)
 	neighborWeight := make([]float32, iqNarrowGroupWidth)
@@ -609,11 +619,11 @@ func quantizeIQ2S(values []float32, output []byte) error {
 						auxiliary[subGroup*iqCodebookLaneWidth+lane] = int8(level)
 						encoded |= uint16(level) << uint(iq2CodebookLevelBits*lane)
 					}
-					_, direct := iq2SQuantCodebook.index[encoded]
+					_, direct := codebook.index[encoded]
 					auxiliaryOnGrid[subGroup] = direct
 					if !direct {
 						iqFindBest(
-							iq2SQuantCodebook,
+							codebook,
 							encoded,
 							absoluteValues[subGroup*iqCodebookLaneWidth:(subGroup+1)*iqCodebookLaneWidth],
 							neighborWeight[subGroup*iqCodebookLaneWidth:(subGroup+1)*iqCodebookLaneWidth],
@@ -653,9 +663,9 @@ func quantizeIQ2S(values []float32, output []byte) error {
 						levels[subGroup*iqCodebookLaneWidth+lane] = int8(level)
 						encoded |= uint16(level) << uint(iq2CodebookLevelBits*lane)
 					}
-					if _, direct := iq2SQuantCodebook.index[encoded]; !direct {
+					if _, direct := codebook.index[encoded]; !direct {
 						iqFindBest(
-							iq2SQuantCodebook,
+							codebook,
 							encoded,
 							absoluteValues[subGroup*iqCodebookLaneWidth:(subGroup+1)*iqCodebookLaneWidth],
 							neighborWeight[subGroup*iqCodebookLaneWidth:(subGroup+1)*iqCodebookLaneWidth],
@@ -684,7 +694,7 @@ func quantizeIQ2S(values []float32, output []byte) error {
 			}
 			for subGroup := range signs {
 				encoded := encodeIQ2Levels(levels[subGroup*iqCodebookLaneWidth : (subGroup+1)*iqCodebookLaneWidth])
-				gridIndex, ok := iq2SQuantCodebook.index[encoded]
+				gridIndex, ok := codebook.index[encoded]
 				if !ok {
 					return errors.New("IQ2_S quantized point is not on the grid")
 				}
@@ -732,12 +742,12 @@ func quantizeIQ4(
 	values []float32,
 	output []byte,
 ) error {
-	groupWidth := iq4NLBlockLayout.elements
-	layout := iq4NLBlockLayout
+	groupWidth := iq4NLBlockLayout().elements
+	layout := iq4NLBlockLayout()
 	quantizedOffset := 2
 	attempts := -1
 	if dataType == dtype.IQ4XS {
-		layout = iq4XSBlockLayout
+		layout = iq4XSBlockLayout()
 		quantizedOffset = 8
 		attempts = 7
 	}
@@ -899,7 +909,7 @@ func bestIQ4Index(value float32) int {
 }
 
 func quantizeNVFP4(values []float32, output []byte) error {
-	layout := nvfp4BlockLayout
+	layout := nvfp4BlockLayout()
 	subBlockWidth := layout.elements / nvfp4ScaleCount
 	packedSubBlockBytes := subBlockWidth / 2
 	for block := 0; block < len(values)/layout.elements; block++ {
@@ -962,9 +972,9 @@ func quantizeTernary(
 	values []float32,
 	output []byte,
 ) error {
-	layout := tq1BlockLayout
+	layout := tq1BlockLayout()
 	if dataType == dtype.TQ2_0 {
-		layout = tq2BlockLayout
+		layout = tq2BlockLayout()
 	}
 	for block := 0; block < len(values)/layout.elements; block++ {
 		input := layout.input(values, block)
@@ -1046,9 +1056,9 @@ func quantizeQ4Or5K(
 	values []float32,
 	output []byte,
 ) error {
-	layout := q4KCodec
+	layout := q4KCodec()
 	if dataType == dtype.Q5K {
-		layout = q5KCodec
+		layout = q5KCodec()
 	}
 	levels := make([]byte, layout.block.elements)
 	auxiliary := make([]byte, layout.group.width)
@@ -1188,7 +1198,7 @@ func quantizeQ4Or5K(
 }
 
 func quantizeQ2K(values []float32, output []byte) error {
-	layout := q2KCodec
+	layout := q2KCodec()
 	levels := make([]byte, layout.block.elements)
 	auxiliary := make([]byte, layout.group.width)
 	weights := make([]float32, layout.group.width)
@@ -1378,7 +1388,7 @@ func makeQKX2Quants(
 }
 
 func quantizeQ3K(values []float32, output []byte) error {
-	layout := q3KCodec
+	layout := q3KCodec()
 	levels := make([]int8, layout.block.elements)
 	scales := make([]float32, layout.groupCount())
 	for block := 0; block < len(values)/layout.block.elements; block++ {
@@ -1532,7 +1542,7 @@ func makeQ3Quants(input []float32, levels []int8) (float32, error) {
 }
 
 func quantizeQ6K(values []float32, output []byte) error {
-	layout := q6KCodec
+	layout := q6KCodec()
 	levels := make([]int8, layout.block.elements)
 	scales := make([]float32, layout.groupCount())
 	for block := 0; block < len(values)/layout.block.elements; block++ {
@@ -1680,7 +1690,7 @@ func nearestIntGGML(value float32) int {
 }
 
 func quantizeQ8K(values []float32, output []byte) error {
-	codec := scalarCodecs[dtype.Q8K]
+	codec := scalarCodecs()[dtype.Q8K]
 	for block := 0; block < len(values)/codec.block.elements; block++ {
 		input := codec.block.input(values, block)
 		destination := codec.block.storage(output, block)
@@ -1715,7 +1725,7 @@ func quantizeQ8K(values []float32, output []byte) error {
 }
 
 func quantizeQ1_0(values []float32, output []byte) error {
-	codec := scalarCodecs[dtype.Q1_0]
+	codec := scalarCodecs()[dtype.Q1_0]
 	for block := 0; block < len(values)/codec.block.elements; block++ {
 		input := codec.block.input(values, block)
 		destination := codec.block.storage(output, block)
@@ -1739,7 +1749,7 @@ func quantizeQ1_0(values []float32, output []byte) error {
 }
 
 func quantizeQ2_0(values []float32, output []byte) error {
-	codec := scalarCodecs[dtype.Q2_0]
+	codec := scalarCodecs()[dtype.Q2_0]
 	for block := 0; block < len(values)/codec.block.elements; block++ {
 		input := codec.block.input(values, block)
 		destination := codec.block.storage(output, block)
@@ -1763,7 +1773,7 @@ func quantizeQ2_0(values []float32, output []byte) error {
 }
 
 func quantizeQ4Or5(dataType dtype.Type, values []float32, output []byte) error {
-	codec := scalarCodecs[dataType]
+	codec := scalarCodecs()[dataType]
 	for block := 0; block < len(values)/codec.block.elements; block++ {
 		input := codec.block.input(values, block)
 		destination := codec.block.storage(output, block)
@@ -1823,7 +1833,7 @@ func quantizeQ4Or5(dataType dtype.Type, values []float32, output []byte) error {
 }
 
 func quantizeQ8(dataType dtype.Type, values []float32, output []byte) error {
-	codec := scalarCodecs[dataType]
+	codec := scalarCodecs()[dataType]
 	for block := 0; block < len(values)/codec.block.elements; block++ {
 		input := codec.block.input(values, block)
 		destination := codec.block.storage(output, block)
@@ -1852,7 +1862,7 @@ func quantizeQ8(dataType dtype.Type, values []float32, output []byte) error {
 }
 
 func quantizeMXFP4(values []float32, output []byte) error {
-	layout := mxfp4BlockLayout
+	layout := mxfp4BlockLayout()
 	for block := 0; block < len(values)/layout.elements; block++ {
 		input := layout.input(values, block)
 		destination := layout.storage(output, block)

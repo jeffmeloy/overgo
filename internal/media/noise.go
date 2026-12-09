@@ -9,11 +9,6 @@ type NoiseMix struct {
 	NoiseScale   float32
 }
 
-// FreshNoiseMix returns the pure-noise initialization contract.
-func FreshNoiseMix() NoiseMix {
-	return NoiseMix{NoiseWeight: 1, NoiseScale: 1}
-}
-
 // MixNoiseBF16Into applies an elementwise signal/noise mix with bfloat16
 // rounding at both the scaled-noise and output storage boundaries, as
 // planar_mix_noise_bf16 does element for element. destination and noise may

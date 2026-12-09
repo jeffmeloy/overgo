@@ -4,8 +4,8 @@ import "testing"
 
 func TestCampaignEvidenceCoversTypedContracts(t *testing.T) {
 	t.Parallel()
-	if len(campaignEvidence.Acceptance) != len(acceptanceClasses) || len(campaignEvidence.Measurement) != len(measurementStages) {
-		t.Fatalf("evidence coverage = %d acceptance, %d measurement", len(campaignEvidence.Acceptance), len(campaignEvidence.Measurement))
+	if len(campaignEvidence().Acceptance) != len(acceptanceClasses) || len(campaignEvidence().Measurement) != len(measurementStages) {
+		t.Fatalf("evidence coverage = %d acceptance, %d measurement", len(campaignEvidence().Acceptance), len(campaignEvidence().Measurement))
 	}
 	for _, class := range acceptanceClasses {
 		_ = acceptance(class)

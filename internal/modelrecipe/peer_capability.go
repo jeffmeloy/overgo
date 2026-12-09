@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -11,13 +12,15 @@ import (
 
 const remotePeerCapabilityVersion uint16 = 1
 
-var remotePeerCapabilityCodec = artifact.JSONDocumentCodec(
-	"remote peer capability", artifact.KindEvidence,
-	"application/vnd.overgo.remote-peer-capability+json", "overgo/remote-peer-capability/v1",
-	canonicalizeRemotePeerCapability,
-	func(value RemotePeerCapability) artifact.ID { return value.ID },
-	func(value *RemotePeerCapability, id artifact.ID) { value.ID = id },
-)
+var remotePeerCapabilityCodec = sync.OnceValue(func() artifact.DocumentCodec[RemotePeerCapability] {
+	return artifact.JSONDocumentCodec(
+		"remote peer capability", artifact.KindEvidence,
+		"application/vnd.overgo.remote-peer-capability+json", "overgo/remote-peer-capability/v1",
+		canonicalizeRemotePeerCapability,
+		func(value RemotePeerCapability) artifact.ID { return value.ID },
+		func(value *RemotePeerCapability, id artifact.ID) { value.ID = id },
+	)
+})
 
 // RemotePeerCapability defines one peer's declared task transport.
 type RemotePeerCapability struct {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/model"
@@ -34,23 +35,27 @@ type ProfileFactProvenance struct {
 	DerivationID artifact.ID       `json:"derivation_id"`
 }
 
-var architectureProfileFactSpecs = discoverProfileFacts()
-
-var architectureProfileFacts = func() []ProfileFactID {
-	facts := make([]ProfileFactID, len(architectureProfileFactSpecs))
-	for index, spec := range architectureProfileFactSpecs {
-		facts[index] = spec.Fact
-	}
-	return facts
-}()
+// architectureProfileFactSpecs are the architecture profile's facts, discovered at their first use, and
+// architectureProfileFacts their identities.
+var (
+	architectureProfileFactSpecs = sync.OnceValue(discoverProfileFacts)
+	architectureProfileFacts     = sync.OnceValue(func() []ProfileFactID {
+		specs := architectureProfileFactSpecs()
+		facts := make([]ProfileFactID, len(specs))
+		for index, spec := range specs {
+			facts[index] = spec.Fact
+		}
+		return facts
+	})
+)
 
 func CatalogProfileProvenance(profile model.ArchitectureProfile) ([]ProfileFactProvenance, error) {
 	derivation, err := NewCatalogProfileDerivation(profile)
 	if err != nil {
 		return nil, err
 	}
-	provenance := make([]ProfileFactProvenance, len(architectureProfileFacts))
-	for index, fact := range architectureProfileFacts {
+	provenance := make([]ProfileFactProvenance, len(architectureProfileFacts()))
+	for index, fact := range architectureProfileFacts() {
 		provenance[index] = ProfileFactProvenance{
 			Fact: fact, Origin: ProfileFactConfig,
 			SourceField: "architecture_catalog." + string(fact), DerivationID: derivation.ID,
@@ -71,7 +76,7 @@ func documentProfileFacts(policy model.ArchitectureProfile, provenance []Profile
 	for _, item := range provenance {
 		recorded[item.Fact] = true
 	}
-	return slices.DeleteFunc(slices.Clone(architectureProfileFactSpecs), func(spec ProfileFactSpec) bool {
+	return slices.DeleteFunc(slices.Clone(architectureProfileFactSpecs()), func(spec ProfileFactSpec) bool {
 		return slices.Contains(laterProfileFacts, spec.Fact) && !recorded[spec.Fact] && profileFactZero(policy, spec.Fact)
 	})
 }

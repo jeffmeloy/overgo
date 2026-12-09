@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/gguf"
 	"overgo/internal/hostmath"
@@ -494,10 +495,6 @@ func setU32(destination func(*Spec) *uint32, value uint32) metadataOp {
 	return metadataOp{kind: metadataOpSetUint32, u32: destination, value: value}
 }
 
-func setF32(destination func(*Spec) *float32, value float32) metadataOp {
-	return metadataOp{kind: metadataOpSetFloat32, f32: destination, floatValue: value}
-}
-
 type u32MetadataOp metadataOp
 type f32MetadataOp metadataOp
 type boolMetadataOp metadataOp
@@ -534,46 +531,46 @@ var (
 )
 
 var (
-	ropeDimensionRequired     = opReqU32.at("rope.dimension_count", func(spec *Spec) *uint32 { return &spec.RopeDimensionCount })
-	ropeDimensionAssigned     = opZeroU32.at("rope.dimension_count", func(spec *Spec) *uint32 { return &spec.RopeDimensionCount })
-	expertFeedForwardRequired = opReqU32.at("expert_feed_forward_length", func(spec *Spec) *uint32 { return &spec.ExpertFeedForward })
-	expertGatingRequired      = opReqU32.at("expert_gating_func", func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc })
-	sharedWidthOptional       = opKeepU32.at("expert_shared_feed_forward_length", func(spec *Spec) *uint32 { return &spec.SharedExpertFF })
-	leadingDenseOptional      = opZeroU32.at("leading_dense_block_count", func(spec *Spec) *uint32 { return &spec.LeadingDenseBlocks })
+	ropeDimensionRequired     = metadataOp{kind: metadataOpUint32, key: "rope.dimension_count", u32: func(spec *Spec) *uint32 { return &spec.RopeDimensionCount }}
+	ropeDimensionAssigned     = metadataOp{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "rope.dimension_count", u32: func(spec *Spec) *uint32 { return &spec.RopeDimensionCount }}
+	expertFeedForwardRequired = metadataOp{kind: metadataOpUint32, key: "expert_feed_forward_length", u32: func(spec *Spec) *uint32 { return &spec.ExpertFeedForward }}
+	expertGatingRequired      = metadataOp{kind: metadataOpUint32, key: "expert_gating_func", u32: func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }}
+	sharedWidthOptional       = metadataOp{kind: metadataOpUint32, mode: metadataReadKeepCurrent, key: "expert_shared_feed_forward_length", u32: func(spec *Spec) *uint32 { return &spec.SharedExpertFF }}
+	leadingDenseOptional      = metadataOp{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "leading_dense_block_count", u32: func(spec *Spec) *uint32 { return &spec.LeadingDenseBlocks }}
 	expertNormAlways          = metadataOp{kind: metadataOpSetBool, boolean: func(spec *Spec) *bool { return &spec.ExpertWeightsNorm }, flag: true}
-	expertNormOptional        = opZeroBool.at("expert_weights_norm", func(spec *Spec) *bool { return &spec.ExpertWeightsNorm })
+	expertNormOptional        = metadataOp{kind: metadataOpBool, mode: metadataReadAssignZero, key: "expert_weights_norm", boolean: func(spec *Spec) *bool { return &spec.ExpertWeightsNorm }}
 	sectionsRequired          = metadataOp{kind: metadataOpRopeSections, key: "rope.dimension_sections"}
 	sectionsOptional          = metadataOp{kind: metadataOpRopeSections, key: "rope.dimension_sections", mode: metadataReadKeepCurrent}
 )
 
 // cohere2CoreProgram: shared Cohere2 and Cohere2-MoE core reads.
 var cohere2CoreProgram = []metadataOp{
-	opReqF32.at("logit_scale", func(spec *Spec) *float32 { return &spec.LogitScale }),
+	{kind: metadataOpFloat32, key: "logit_scale", f32: func(spec *Spec) *float32 { return &spec.LogitScale }},
 	ropeDimensionRequired,
 	{kind: metadataOpSlidingPatternType, key: "attention.sliding_window_pattern"},
 }
 
 // coreAttentionPrograms: architecture-core reads keyed by attention contract.
 var coreAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
-	attentionValidationFullRotary:                   {opReqF32.at("logit_scale", func(spec *Spec) *float32 { return &spec.LogitScale })},
+	attentionValidationFullRotary:                   {{kind: metadataOpFloat32, key: "logit_scale", f32: func(spec *Spec) *float32 { return &spec.LogitScale }}},
 	attentionValidationRequiredSlidingRotary:        cohere2CoreProgram,
 	attentionValidationRequiredSlidingRotaryExperts: cohere2CoreProgram,
 	attentionValidationPartialRotaryRequired:        {ropeDimensionRequired},
 	attentionValidationPartialRotaryFixed:           {ropeDimensionRequired},
 	attentionValidationScaledPartialRotary: {
 		ropeDimensionRequired,
-		opReqU32.at("rope.scaling.original_context_length", func(spec *Spec) *uint32 { return &spec.OriginalContextLength }),
+		{kind: metadataOpUint32, key: "rope.scaling.original_context_length", u32: func(spec *Spec) *uint32 { return &spec.OriginalContextLength }},
 	},
 	attentionValidationSlidingRotaryEmbeddingProjection: {
-		opReqU32.at("attention.sliding_window", func(spec *Spec) *uint32 { return &spec.SlidingWindow }),
-		opZeroU32.at("dense_2_feat_in", func(spec *Spec) *uint32 { return &spec.Dense2FeatureIn }),
-		opZeroU32.at("dense_2_feat_out", func(spec *Spec) *uint32 { return &spec.Dense2FeatureOut }),
-		opZeroU32.at("dense_3_feat_in", func(spec *Spec) *uint32 { return &spec.Dense3FeatureIn }),
-		opZeroU32.at("dense_3_feat_out", func(spec *Spec) *uint32 { return &spec.Dense3FeatureOut }),
+		{kind: metadataOpUint32, key: "attention.sliding_window", u32: func(spec *Spec) *uint32 { return &spec.SlidingWindow }},
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "dense_2_feat_in", u32: func(spec *Spec) *uint32 { return &spec.Dense2FeatureIn }},
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "dense_2_feat_out", u32: func(spec *Spec) *uint32 { return &spec.Dense2FeatureOut }},
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "dense_3_feat_in", u32: func(spec *Spec) *uint32 { return &spec.Dense3FeatureIn }},
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "dense_3_feat_out", u32: func(spec *Spec) *uint32 { return &spec.Dense3FeatureOut }},
 	},
 	attentionValidationOptionalRotaryBase: {
 		ropeDimensionAssigned,
-		opReqBool.at("use_parallel_residual", func(spec *Spec) *bool { return &spec.ParallelResidual }),
+		{kind: metadataOpBool, key: "use_parallel_residual", boolean: func(spec *Spec) *bool { return &spec.ParallelResidual }},
 	},
 	attentionValidationHalvedFeedForward:           {{kind: metadataOpHalveFeedForward}},
 	attentionValidationOptionalRopeSections:        {sectionsOptional},
@@ -581,7 +578,7 @@ var coreAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
 	attentionValidationOptionalRotaryBaseGQA:       {ropeDimensionAssigned},
 	attentionValidationSharedKVAttention:           {{kind: metadataOpSlidingSchedule, slide: slidingSharedKV}},
 	attentionValidationFullHeadSlidingRotary: {
-		opKeepU32.at("attention.sliding_window", func(spec *Spec) *uint32 { return &spec.SlidingWindow }),
+		{kind: metadataOpUint32, mode: metadataReadKeepCurrent, key: "attention.sliding_window", u32: func(spec *Spec) *uint32 { return &spec.SlidingWindow }},
 		{kind: metadataOpHiddenActivation},
 	},
 	attentionValidationFullScaledRotaryXIELU: {
@@ -602,10 +599,10 @@ var coreFlagPrograms = []struct {
 	program []metadataOp
 }{
 	{metadataReadGPTJRotary, []metadataOp{ropeDimensionRequired}},
-	{metadataReadCommandRLogits, []metadataOp{opZeroF32.at("logit_scale", func(spec *Spec) *float32 { return &spec.LogitScale })}},
+	{metadataReadCommandRLogits, []metadataOp{{kind: metadataOpFloat32, mode: metadataReadAssignZero, key: "logit_scale", f32: func(spec *Spec) *float32 { return &spec.LogitScale }}}},
 	{metadataReadVisualSections, []metadataOp{sectionsRequired}},
-	{metadataReadQwen3VLDeepstack, []metadataOp{opKeepU32.at("n_deepstack_layers", func(spec *Spec) *uint32 { return &spec.DeepstackLayerCount })}},
-	{metadataReadOLMoClamp, []metadataOp{opKeepF32.at("attention.clamp_kqv", func(spec *Spec) *float32 { return &spec.AttentionClamp })}},
+	{metadataReadQwen3VLDeepstack, []metadataOp{{kind: metadataOpUint32, mode: metadataReadKeepCurrent, key: "n_deepstack_layers", u32: func(spec *Spec) *uint32 { return &spec.DeepstackLayerCount }}}},
+	{metadataReadOLMoClamp, []metadataOp{{kind: metadataOpFloat32, mode: metadataReadKeepCurrent, key: "attention.clamp_kqv", f32: func(spec *Spec) *float32 { return &spec.AttentionClamp }}}},
 }
 
 // expertProductProgram: shared-product MoE width reads with optional gating
@@ -622,85 +619,87 @@ func expertProductProgram(gating, norm bool) []metadataOp {
 	return append(program, leadingDenseOptional)
 }
 
-// expertHybridPrograms: expert-stage reads keyed by hybrid contract.
-var expertHybridPrograms = map[HybridValidationPolicy][]metadataOp{
-	hybridValidationSigmoidExperts:            {setU32(func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }, expertGatingSigmoid), expertNormAlways},
-	hybridValidationRequiredExpertFeedForward: {expertFeedForwardRequired, expertNormAlways},
-	hybridValidationSharedExpertProduct: {
-		expertFeedForwardRequired,
-		{kind: metadataOpSharedFeedForwardPolicy},
-		expertNormAlways,
-	},
-	hybridValidationModelFeedForwardExperts: {{kind: metadataOpExpertFeedForwardFromModel}, expertNormAlways},
-	hybridValidationDualExpertProduct: {
-		{kind: metadataOpExpertFeedForwardFromModel},
-		expertNormAlways,
-		expertGatingRequired,
-	},
-	hybridValidationWeightedExpertProduct:              expertProductProgram(true, true),
-	hybridValidationProductSharedExperts:               expertProductProgram(false, true),
-	hybridValidationProductExperts:                     expertProductProgram(false, false),
-	hybridValidationAlternatingShortConvolutionExperts: {expertFeedForwardRequired, expertGatingRequired, leadingDenseOptional},
-	hybridValidationScaledSharedExperts: {
-		expertFeedForwardRequired,
-		opReqU32.at("expert_shared_count", func(spec *Spec) *uint32 { return &spec.SharedExpertCount }),
-		{kind: metadataOpSharedFeedForwardFromExpert},
-		sharedWidthOptional,
-		{kind: metadataOpSharedFeedForwardScale},
-		expertGatingRequired,
-		expertNormOptional,
-		leadingDenseOptional,
-	},
-	hybridValidationNormalizedSharedExperts: {
-		{kind: metadataOpExpertFeedForwardFromModel, flag: true},
-		setU32(func(spec *Spec) *uint32 { return &spec.SharedExpertCount }, tensor.SingletonExtent),
-		{kind: metadataOpSharedFeedForwardFromModel},
-		sharedWidthOptional,
-	},
-	hybridValidationSharedExpertNorm: {
-		{kind: metadataOpExpertFeedForwardOptionalModel},
-		expertNormAlways,
-	},
-	hybridValidationMultiHeadDraft: {
-		expertFeedForwardRequired,
-		{kind: metadataOpSharedFeedForwardPolicy},
-		setU32(func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }, expertGatingSigmoid),
-		opNonzeroU32.at("expert_gating_func", func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }),
-		expertNormOptional,
-	},
-	hybridValidationSlidingSharedExperts: {
-		expertFeedForwardRequired,
-		{kind: metadataOpSharedFeedForwardFromExpert},
-		sharedWidthOptional,
-		opZeroU32.at("expert_shared_count", func(spec *Spec) *uint32 { return &spec.SharedExpertCount }),
-		leadingDenseOptional,
-		expertGatingRequired,
-		expertNormOptional,
-	},
-}
+// expertHybridPrograms: expert-stage reads keyed by hybrid contract, compiled at their first use.
+var expertHybridPrograms = sync.OnceValue(func() map[HybridValidationPolicy][]metadataOp {
+	return map[HybridValidationPolicy][]metadataOp{
+		hybridValidationSigmoidExperts:            {{kind: metadataOpSetUint32, u32: func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }, value: expertGatingSigmoid}, expertNormAlways},
+		hybridValidationRequiredExpertFeedForward: {expertFeedForwardRequired, expertNormAlways},
+		hybridValidationSharedExpertProduct: {
+			expertFeedForwardRequired,
+			{kind: metadataOpSharedFeedForwardPolicy},
+			expertNormAlways,
+		},
+		hybridValidationModelFeedForwardExperts: {{kind: metadataOpExpertFeedForwardFromModel}, expertNormAlways},
+		hybridValidationDualExpertProduct: {
+			{kind: metadataOpExpertFeedForwardFromModel},
+			expertNormAlways,
+			expertGatingRequired,
+		},
+		hybridValidationWeightedExpertProduct:              expertProductProgram(true, true),
+		hybridValidationProductSharedExperts:               expertProductProgram(false, true),
+		hybridValidationProductExperts:                     expertProductProgram(false, false),
+		hybridValidationAlternatingShortConvolutionExperts: {expertFeedForwardRequired, expertGatingRequired, leadingDenseOptional},
+		hybridValidationScaledSharedExperts: {
+			expertFeedForwardRequired,
+			{kind: metadataOpUint32, key: "expert_shared_count", u32: func(spec *Spec) *uint32 { return &spec.SharedExpertCount }},
+			{kind: metadataOpSharedFeedForwardFromExpert},
+			sharedWidthOptional,
+			{kind: metadataOpSharedFeedForwardScale},
+			expertGatingRequired,
+			expertNormOptional,
+			leadingDenseOptional,
+		},
+		hybridValidationNormalizedSharedExperts: {
+			{kind: metadataOpExpertFeedForwardFromModel, flag: true},
+			{kind: metadataOpSetUint32, u32: func(spec *Spec) *uint32 { return &spec.SharedExpertCount }, value: tensor.SingletonExtent},
+			{kind: metadataOpSharedFeedForwardFromModel},
+			sharedWidthOptional,
+		},
+		hybridValidationSharedExpertNorm: {
+			{kind: metadataOpExpertFeedForwardOptionalModel},
+			expertNormAlways,
+		},
+		hybridValidationMultiHeadDraft: {
+			expertFeedForwardRequired,
+			{kind: metadataOpSharedFeedForwardPolicy},
+			{kind: metadataOpSetUint32, u32: func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }, value: expertGatingSigmoid},
+			{kind: metadataOpUint32, mode: metadataReadKeepNonZero, key: "expert_gating_func", u32: func(spec *Spec) *uint32 { return &spec.ExpertGatingFunc }},
+			expertNormOptional,
+		},
+		hybridValidationSlidingSharedExperts: {
+			expertFeedForwardRequired,
+			{kind: metadataOpSharedFeedForwardFromExpert},
+			sharedWidthOptional,
+			{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "expert_shared_count", u32: func(spec *Spec) *uint32 { return &spec.SharedExpertCount }},
+			leadingDenseOptional,
+			expertGatingRequired,
+			expertNormOptional,
+		},
+	}
+})
 
 // expertAttentionPrograms: expert-stage reads keyed by attention contract.
 var expertAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
 	attentionValidationPeriodicExperts: {
 		expertFeedForwardRequired,
-		opReqU32.at("interleave_moe_layer_step", func(spec *Spec) *uint32 { return &spec.MoELayerStep }),
+		{kind: metadataOpUint32, key: "interleave_moe_layer_step", u32: func(spec *Spec) *uint32 { return &spec.MoELayerStep }},
 		leadingDenseOptional,
-		opZeroU32.at("expert_shared_feed_forward_length", func(spec *Spec) *uint32 { return &spec.SharedExpertFF }),
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "expert_shared_feed_forward_length", u32: func(spec *Spec) *uint32 { return &spec.SharedExpertFF }},
 		expertNormAlways,
 	},
 }
 
 var rwkv6Reads = []metadataOp{
-	opReqU32.at("time_mix_extra_dim", func(spec *Spec) *uint32 { return &spec.TimeMixExtraDim }),
-	opReqU32.at("time_decay_extra_dim", func(spec *Spec) *uint32 { return &spec.TimeDecayExtraDim }),
-	opZeroU32.at("rescale_every_n_layers", func(spec *Spec) *uint32 { return &spec.RescaleEvery }),
+	{kind: metadataOpUint32, key: "time_mix_extra_dim", u32: func(spec *Spec) *uint32 { return &spec.TimeMixExtraDim }},
+	{kind: metadataOpUint32, key: "time_decay_extra_dim", u32: func(spec *Spec) *uint32 { return &spec.TimeDecayExtraDim }},
+	{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "rescale_every_n_layers", u32: func(spec *Spec) *uint32 { return &spec.RescaleEvery }},
 }
 
 var rwkv7Reads = []metadataOp{
-	opReqU32.at("attention.decay_lora_rank", func(spec *Spec) *uint32 { return &spec.DecayLoRARank }),
-	opReqU32.at("attention.iclr_lora_rank", func(spec *Spec) *uint32 { return &spec.ICLRLoRARank }),
-	opReqU32.at("attention.value_residual_mix_lora_rank", func(spec *Spec) *uint32 { return &spec.ValueMixLoRARank }),
-	opZeroU32.at("attention.gate_lora_rank", func(spec *Spec) *uint32 { return &spec.GateLoRARank }),
+	{kind: metadataOpUint32, key: "attention.decay_lora_rank", u32: func(spec *Spec) *uint32 { return &spec.DecayLoRARank }},
+	{kind: metadataOpUint32, key: "attention.iclr_lora_rank", u32: func(spec *Spec) *uint32 { return &spec.ICLRLoRARank }},
+	{kind: metadataOpUint32, key: "attention.value_residual_mix_lora_rank", u32: func(spec *Spec) *uint32 { return &spec.ValueMixLoRARank }},
+	{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "attention.gate_lora_rank", u32: func(spec *Spec) *uint32 { return &spec.GateLoRARank }},
 }
 
 // tokenShiftProgram: WKV reads plus token-shift default.
@@ -723,55 +722,60 @@ func ssmProgram(grouped bool) []metadataOp {
 	return append(program, setU32(func(spec *Spec) *uint32 { return &spec.SSMGroupCount }, tensor.SingletonExtent), opZeroBool.at("ssm.dt_b_c_rms", func(spec *Spec) *bool { return &spec.SSMDtBCNorm }))
 }
 
-// coreRecurrentPrograms: architecture-core reads keyed by recurrent contract.
-var coreRecurrentPrograms = map[RecurrentValidationPolicy][]metadataOp{
-	recurrentValidationTargetLayerBlock:                 {{kind: metadataOpSlidingSchedule, slide: slidingTargetLayer}},
-	recurrentValidationTimeMixV6:                        tokenShiftProgram(rwkv6Reads, tensor.PairedExtent),
-	recurrentValidationTimeMixV6SharedKV:                tokenShiftProgram(rwkv6Reads, tensor.SingletonExtent),
-	recurrentValidationTimeMixV7Gated:                   tokenShiftProgram(rwkv7Reads, tensor.PairedExtent),
-	recurrentValidationTimeMixV7:                        tokenShiftProgram(rwkv7Reads, tensor.SingletonExtent),
-	recurrentValidationUngroupedStateSpace:              ssmProgram(false),
-	recurrentValidationStateSpaceAttentionExperts:       ssmProgram(false),
-	recurrentValidationGroupedStateSpace:                ssmProgram(true),
-	recurrentValidationGroupedStateSpaceOptionalExperts: ssmProgram(true),
-	recurrentValidationUngroupedScheduledStateSpace: append(
-		ssmProgram(true), metadataOp{kind: metadataOpAttentionScaleFromValueWidth},
-	),
-	recurrentValidationScheduledStateSpaceDense:   ssmProgram(true),
-	recurrentValidationScheduledStateSpaceExperts: ssmProgram(true),
-	recurrentValidationGroupedStateSpaceAttention: ssmProgram(true),
-}
+// coreRecurrentPrograms: architecture-core reads keyed by recurrent contract, compiled at their first use.
+var coreRecurrentPrograms = sync.OnceValue(func() map[RecurrentValidationPolicy][]metadataOp {
+	return map[RecurrentValidationPolicy][]metadataOp{
+		recurrentValidationTargetLayerBlock:                 {{kind: metadataOpSlidingSchedule, slide: slidingTargetLayer}},
+		recurrentValidationTimeMixV6:                        tokenShiftProgram(rwkv6Reads, tensor.PairedExtent),
+		recurrentValidationTimeMixV6SharedKV:                tokenShiftProgram(rwkv6Reads, tensor.SingletonExtent),
+		recurrentValidationTimeMixV7Gated:                   tokenShiftProgram(rwkv7Reads, tensor.PairedExtent),
+		recurrentValidationTimeMixV7:                        tokenShiftProgram(rwkv7Reads, tensor.SingletonExtent),
+		recurrentValidationUngroupedStateSpace:              ssmProgram(false),
+		recurrentValidationStateSpaceAttentionExperts:       ssmProgram(false),
+		recurrentValidationGroupedStateSpace:                ssmProgram(true),
+		recurrentValidationGroupedStateSpaceOptionalExperts: ssmProgram(true),
+		recurrentValidationUngroupedScheduledStateSpace: append(
+			ssmProgram(true), metadataOp{kind: metadataOpAttentionScaleFromValueWidth},
+		),
+		recurrentValidationScheduledStateSpaceDense:   ssmProgram(true),
+		recurrentValidationScheduledStateSpaceExperts: ssmProgram(true),
+		recurrentValidationGroupedStateSpaceAttention: ssmProgram(true),
+	}
+})
 
-var gatedDeltaCoreProgram = ssmProgram(true)
-var gatedDeltaRotaryCoreProgram = append(
-	[]metadataOp{ropeDimensionRequired, sectionsRequired}, gatedDeltaCoreProgram...,
-)
-
-var coreHybridPrograms = map[HybridValidationPolicy][]metadataOp{
-	hybridValidationAlternatingGatedDelta:        gatedDeltaCoreProgram,
-	hybridValidationAlternatingGatedDeltaHybrid:  gatedDeltaRotaryCoreProgram,
-	hybridValidationAlternatingGatedDeltaExperts: gatedDeltaRotaryCoreProgram,
-	hybridValidationSigmoidExperts:               {{kind: metadataOpSlidingSchedule, slide: slidingRequiredMixed}},
-	hybridValidationCompressedHyperDraft:         {{kind: metadataOpSlidingSchedule, slide: slidingRequiredCompatible}},
-	hybridValidationSlidingSharedExperts:         {{kind: metadataOpSlidingSchedule, slide: slidingDefaultMixed}},
-	hybridValidationDualExpertProduct:            {{kind: metadataOpSlidingSchedule, slide: slidingDualExpert}},
-}
+// coreHybridPrograms: architecture-core reads keyed by hybrid contract, compiled at their first use; the gated-delta
+// layouts read the grouped state-space program, the rotary ones after the rope dimension and sections.
+var coreHybridPrograms = sync.OnceValue(func() map[HybridValidationPolicy][]metadataOp {
+	gatedDeltaCoreProgram := ssmProgram(true)
+	gatedDeltaRotaryCoreProgram := append(
+		[]metadataOp{ropeDimensionRequired, sectionsRequired}, gatedDeltaCoreProgram...,
+	)
+	return map[HybridValidationPolicy][]metadataOp{
+		hybridValidationAlternatingGatedDelta:        gatedDeltaCoreProgram,
+		hybridValidationAlternatingGatedDeltaHybrid:  gatedDeltaRotaryCoreProgram,
+		hybridValidationAlternatingGatedDeltaExperts: gatedDeltaRotaryCoreProgram,
+		hybridValidationSigmoidExperts:               {{kind: metadataOpSlidingSchedule, slide: slidingRequiredMixed}},
+		hybridValidationCompressedHyperDraft:         {{kind: metadataOpSlidingSchedule, slide: slidingRequiredCompatible}},
+		hybridValidationSlidingSharedExperts:         {{kind: metadataOpSlidingSchedule, slide: slidingDefaultMixed}},
+		hybridValidationDualExpertProduct:            {{kind: metadataOpSlidingSchedule, slide: slidingDualExpert}},
+	}
+})
 
 var coreMLAPrograms = map[MLAValidationPolicy][]metadataOp{
 	mlaValidationHybridLinearAttention: {
-		opZeroU32.at("attention.q_lora_rank", func(spec *Spec) *uint32 { return &spec.QLoRARank }),
-		opReqU32.at("attention.kv_lora_rank", func(spec *Spec) *uint32 { return &spec.KVLoRARank }),
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "attention.q_lora_rank", u32: func(spec *Spec) *uint32 { return &spec.QLoRARank }},
+		{kind: metadataOpUint32, key: "attention.kv_lora_rank", u32: func(spec *Spec) *uint32 { return &spec.KVLoRARank }},
 		ropeDimensionRequired,
-		opReqU32.at("ssm.conv_kernel", func(spec *Spec) *uint32 { return &spec.SSMConvKernel }),
-		opReqU32.at("kda.head_dim", func(spec *Spec) *uint32 { return &spec.KDAHeadDim }),
+		{kind: metadataOpUint32, key: "ssm.conv_kernel", u32: func(spec *Spec) *uint32 { return &spec.SSMConvKernel }},
+		{kind: metadataOpUint32, key: "kda.head_dim", u32: func(spec *Spec) *uint32 { return &spec.KDAHeadDim }},
 		{kind: metadataOpKeyedDeltaDimensions},
 	},
 }
 
 // lfm2RuntimeProgram: short-convolution cache and sliding-window reads.
 var lfm2RuntimeProgram = []metadataOp{
-	opReqU32.at("shortconv.l_cache", func(spec *Spec) *uint32 { return &spec.ShortConvCacheLength }),
-	opKeepU32.at("attention.sliding_window", func(spec *Spec) *uint32 { return &spec.SlidingWindow }),
+	{kind: metadataOpUint32, key: "shortconv.l_cache", u32: func(spec *Spec) *uint32 { return &spec.ShortConvCacheLength }},
+	{kind: metadataOpUint32, mode: metadataReadKeepCurrent, key: "attention.sliding_window", u32: func(spec *Spec) *uint32 { return &spec.SlidingWindow }},
 }
 
 var runtimeAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
@@ -783,16 +787,16 @@ var runtimeAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
 	attentionValidationRequiredSlidingRotaryExperts: {{kind: metadataOpSlidingSchedule, slide: slidingRuntimeRotaryExperts}},
 	attentionValidationPerLayerDualRotaryAttention: {
 		{kind: metadataOpSlidingSchedule, slide: slidingRuntimeDual},
-		opReqU32.at("rope.dimension_count", func(spec *Spec) *uint32 { return &spec.RopeDimensionCount }),
-		opReqU32.at("rope.dimension_count_swa", func(spec *Spec) *uint32 { return &spec.RopeDimensionSWA }),
-		opReqU32.at("embedding_length_per_layer_input", func(spec *Spec) *uint32 { return &spec.EmbeddingPerLayer }),
-		opZeroU32.at("attention.shared_kv_layers", func(spec *Spec) *uint32 { return &spec.SharedKVLayers }),
-		setF32(func(spec *Spec) *float32 { return &spec.AttentionScale }, tensor.UnitScale),
+		{kind: metadataOpUint32, key: "rope.dimension_count", u32: func(spec *Spec) *uint32 { return &spec.RopeDimensionCount }},
+		{kind: metadataOpUint32, key: "rope.dimension_count_swa", u32: func(spec *Spec) *uint32 { return &spec.RopeDimensionSWA }},
+		{kind: metadataOpUint32, key: "embedding_length_per_layer_input", u32: func(spec *Spec) *uint32 { return &spec.EmbeddingPerLayer }},
+		{kind: metadataOpUint32, mode: metadataReadAssignZero, key: "attention.shared_kv_layers", u32: func(spec *Spec) *uint32 { return &spec.SharedKVLayers }},
+		{kind: metadataOpSetFloat32, f32: func(spec *Spec) *float32 { return &spec.AttentionScale }, floatValue: tensor.UnitScale},
 	},
 	attentionValidationTargetHiddenDualRotaryAttention: {
 		{kind: metadataOpSlidingSchedule, slide: slidingRuntimeDual},
 		{kind: metadataOpCopyUint32, sourceU32: func(spec *Spec) *uint32 { return &spec.KeyLengthSWA }, u32: func(spec *Spec) *uint32 { return &spec.RopeDimensionSWA }},
-		setF32(func(spec *Spec) *float32 { return &spec.AttentionScale }, tensor.UnitScale),
+		{kind: metadataOpSetFloat32, f32: func(spec *Spec) *float32 { return &spec.AttentionScale }, floatValue: tensor.UnitScale},
 	},
 }
 
@@ -937,8 +941,8 @@ func compileArchitectureCoreProgram(profile ArchitectureProfile) []metadataOp {
 	if profile.MetadataDefaults.NoRopeLayerStep > tensor.FirstOffset {
 		program = append(program, setU32(func(spec *Spec) *uint32 { return &spec.NoRopeLayerStep }, profile.MetadataDefaults.NoRopeLayerStep))
 	}
-	program = append(program, coreRecurrentPrograms[validation.Recurrent]...)
-	program = append(program, coreHybridPrograms[validation.Hybrid]...)
+	program = append(program, coreRecurrentPrograms()[validation.Recurrent]...)
+	program = append(program, coreHybridPrograms()[validation.Hybrid]...)
 	if validation.hybridOneOf(
 		hybridValidationAlternatingGatedDelta,
 		hybridValidationAlternatingGatedDeltaHybrid,
@@ -956,7 +960,7 @@ func compileArchitectureCoreProgram(profile ArchitectureProfile) []metadataOp {
 // compileExpertProgram: ordered expert metadata operations from a profile.
 func compileExpertProgram(profile ArchitectureProfile) []metadataOp {
 	validation := profile.Validation
-	program := append([]metadataOp(nil), expertHybridPrograms[validation.Hybrid]...)
+	program := append([]metadataOp(nil), expertHybridPrograms()[validation.Hybrid]...)
 	program = append(program, expertAttentionPrograms[validation.Attention]...)
 	if validation.Encoder == encoderValidationRotaryPeriodicExperts {
 		program = append(program, opReqU32.at("moe_every_n_layers", func(spec *Spec) *uint32 { return &spec.MoELayerStep }))

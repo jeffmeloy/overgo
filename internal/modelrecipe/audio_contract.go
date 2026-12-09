@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelartifact"
@@ -46,28 +47,30 @@ type AudioContractDocument struct {
 	ID      artifact.ID                       `json:"-"`
 }
 
-var audioContractCodec = artifact.JSONDocumentCodec(
-	"audio contract", artifact.KindProfile, AudioContractMediaType, AudioContractSchema,
-	canonicalizeAudioContract,
-	func(value AudioContractDocument) artifact.ID { return value.ID },
-	func(value *AudioContractDocument, id artifact.ID) { value.ID = id },
-)
+var audioContractCodec = sync.OnceValue(func() artifact.DocumentCodec[AudioContractDocument] {
+	return artifact.JSONDocumentCodec(
+		"audio contract", artifact.KindProfile, AudioContractMediaType, AudioContractSchema,
+		canonicalizeAudioContract,
+		func(value AudioContractDocument) artifact.ID { return value.ID },
+		func(value *AudioContractDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewAudioContract identifies one immutable decoded-audio execution contract.
 func NewAudioContract(format recipecontract.AudioFormat, frame recipecontract.AudioFrameGeometry, contextID, stateID artifact.ID) (AudioContractDocument, error) {
-	return audioContractCodec.NewInitial(AudioContractDocument{
+	return audioContractCodec().NewInitial(AudioContractDocument{
 		Format: format, Frame: frame, Context: contextID, State: stateID,
 	})
 }
 
 // RequireAudioContract loads one exact decoded-audio execution contract.
 func RequireAudioContract(ctx context.Context, reader artifact.Reader, id artifact.ID) (AudioContractDocument, error) {
-	return audioContractCodec.RequireExactLineage(ctx, reader, id, AudioContractDocument.Lineage)
+	return audioContractCodec().RequireExactLineage(ctx, reader, id, AudioContractDocument.Lineage)
 }
 
 // Content returns the canonical contract artifact.
 func (document AudioContractDocument) Content() (artifact.Content, error) {
-	return audioContractCodec.Content(document)
+	return audioContractCodec().Content(document)
 }
 
 // Lineage derives the exact context and state authorities used by the contract.

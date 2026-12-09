@@ -162,9 +162,9 @@ func TestCapabilityCensusContract(t *testing.T) {
 		{"wrong verification type", func(value *capabilityCensus) { value.Verifications = []artifact.ID{value.ID} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			changed := capabilityCensusCodec.Clone(value)
+			changed := capabilityCensusCodec().Clone(value)
 			test.change(&changed)
-			changed, err := capabilityCensusCodec.New(changed)
+			changed, err := capabilityCensusCodec().New(changed)
 			if err != nil {
 				return
 			}

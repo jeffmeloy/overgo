@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/model"
@@ -27,17 +28,19 @@ var catalogProfileDerivationContract = artifact.DocumentContract{
 	Schema:    CatalogProfileDerivationSchema,
 }
 
-var catalogProfileDerivationCodec = artifact.DocumentCodec[CatalogProfileDerivation]{
-	Name: "catalog profile derivation", Contract: catalogProfileDerivationContract,
-	Decode: func(data []byte, value *CatalogProfileDerivation) error {
-		return strictjson.DecodeBytes(data, &value.catalogProfileDerivationBody)
-	},
-	Encode:       catalogProfileDerivationContent,
-	Canonicalize: func(value *CatalogProfileDerivation) error { return value.validate() },
-	Clone:        artifact.DeepCopy[CatalogProfileDerivation](),
-	Identity:     func(value CatalogProfileDerivation) artifact.ID { return value.ID },
-	SetIdentity:  func(value *CatalogProfileDerivation, id artifact.ID) { value.ID = id },
-}
+var catalogProfileDerivationCodec = sync.OnceValue(func() artifact.DocumentCodec[CatalogProfileDerivation] {
+	return artifact.DocumentCodec[CatalogProfileDerivation]{
+		Name: "catalog profile derivation", Contract: catalogProfileDerivationContract,
+		Decode: func(data []byte, value *CatalogProfileDerivation) error {
+			return strictjson.DecodeBytes(data, &value.catalogProfileDerivationBody)
+		},
+		Encode:       catalogProfileDerivationContent,
+		Canonicalize: func(value *CatalogProfileDerivation) error { return value.validate() },
+		Clone:        artifact.DeepCopy[CatalogProfileDerivation](),
+		Identity:     func(value CatalogProfileDerivation) artifact.ID { return value.ID },
+		SetIdentity:  func(value *CatalogProfileDerivation, id artifact.ID) { value.ID = id },
+	}
+})
 
 type catalogProfileDerivationBody struct {
 	Version          uint16 `json:"version"`
@@ -55,7 +58,7 @@ type CatalogProfileDerivation struct {
 }
 
 func NewCatalogProfileDerivation(profile model.ArchitectureProfile) (CatalogProfileDerivation, error) {
-	return catalogProfileDerivation(profile, architectureProfileFactSpecs)
+	return catalogProfileDerivation(profile, architectureProfileFactSpecs())
 }
 
 // catalogProfileDerivation is the catalog derivation of a profile under a fact schema: the current one, or the one a
@@ -74,11 +77,11 @@ func catalogProfileDerivation(profile model.ArchitectureProfile, facts []Profile
 		Architecture: profile.Name, Source: catalogProfileSource,
 		FactSchemaSHA256: sha256Hex(schema), PolicySHA256: sha256Hex(policy),
 	}}
-	return catalogProfileDerivationCodec.New(document)
+	return catalogProfileDerivationCodec().New(document)
 }
 
 func (d CatalogProfileDerivation) Content() (artifact.Content, error) {
-	return catalogProfileDerivationCodec.Content(d)
+	return catalogProfileDerivationCodec().Content(d)
 }
 
 func (d CatalogProfileDerivation) validate() error {

@@ -24,16 +24,16 @@ func TestCapabilityCensusWireCompatibility(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			wire := []byte(strings.Replace(base, `}],"verifications"`, test.field+`}],"verifications"`, 1))
-			value := testcheck.Must(capabilityCensusCodec.Parse(wire))(t)
-			encoded, err := capabilityCensusCodec.Encode(value)
+			value := testcheck.Must(capabilityCensusCodec().Parse(wire))(t)
+			encoded, err := capabilityCensusCodec().Encode(value)
 			if err != nil || !bytes.Equal(wire, encoded) {
 				t.Fatalf("stored representation changed: %s: %v", encoded, err)
 			}
-			identified, err := capabilityCensusCodec.Contract.Identify(wire)
+			identified, err := capabilityCensusCodec().Contract.Identify(wire)
 			if err != nil || value.ID != identified {
 				t.Fatalf("stored identity changed: %v", err)
 			}
-			cloned := capabilityCensusCodec.Clone(value)
+			cloned := capabilityCensusCodec().Clone(value)
 			cloned.Models[0].Capabilities[0].Stale = "changed"
 			if value.Models[0].Capabilities[0].Stale != "" {
 				t.Fatal("clone shares mutable capability state")
@@ -48,7 +48,7 @@ func TestCapabilityCensusWireCompatibility(t *testing.T) {
 	}
 	for _, field := range []string{`,"Unknown":true`, `,"KeyEnvironment":null`} {
 		wire := []byte(strings.Replace(base, `}],"verifications"`, field+`}],"verifications"`, 1))
-		if _, err := capabilityCensusCodec.Parse(wire); err == nil {
+		if _, err := capabilityCensusCodec().Parse(wire); err == nil {
 			t.Fatalf("noncanonical or unknown field accepted: %s", field)
 		}
 	}

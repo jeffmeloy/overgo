@@ -29,10 +29,10 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	testcheck.NoError(t, err)
 	earlier := catalog
 	earlier.Interactive.OutputTokens++
-	if earlier, err = runtimePolicyCodec.New(earlier); err != nil {
+	if earlier, err = runtimePolicyCodec().New(earlier); err != nil {
 		t.Fatal(err)
 	}
-	content := testcheck.Must(runtimePolicyCodec.Content(earlier))(t)
+	content := testcheck.Must(runtimePolicyCodec().Content(earlier))(t)
 	batch := testcheck.Must(artifact.NewDocumentBatch("fixture/policy-edit/earlier", []artifact.Content{content}, nil, []artifact.AliasBinding{{
 		Name: runtimePolicyAlias(definition.ID), Target: earlier.ID, Previous: &catalog.ID,
 	}}))(t)
@@ -46,12 +46,10 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 			t.Fatalf("the recipe holds %v (%v), want %v", policy.ID, err, want)
 		}
 	}
-	if err := ActivateCapability(
+	testcheck.NoError(t, ActivateCapability(
 		ctx, store, definition, publishVerification(t, store, definition.ID, "fixture/policy-edit/verification"),
 		recipe.EvidenceVerified, "a recipe published before the edit",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	held(earlier.ID)
 	if err := MoveRuntimePolicy(ctx, store, definition, " "); err == nil {
 		t.Fatal("a policy moved with no reason")
@@ -60,8 +58,8 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	const reason = "the catalog's default rose"
 	testcheck.NoError(t, MoveRuntimePolicy(ctx, store, definition, reason))
 	held(catalog.ID)
-	move := testcheck.Must(runtimePolicyMoveCodec.NewInitial(runtimePolicyMove{Recipe: definition.ID, From: earlier.ID, To: catalog.ID, Reason: reason}))(t)
-	if _, err := runtimePolicyMoveCodec.Require(ctx, store, move.ID); err != nil {
+	move := testcheck.Must(runtimePolicyMoveCodec().NewInitial(runtimePolicyMove{Recipe: definition.ID, From: earlier.ID, To: catalog.ID, Reason: reason}))(t)
+	if _, err := runtimePolicyMoveCodec().Require(ctx, store, move.ID); err != nil {
 		t.Fatalf("the store records no reason for the move: %v", err)
 	}
 	if err := MoveRuntimePolicy(ctx, store, definition, ""); err != nil {

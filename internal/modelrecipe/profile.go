@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/model"
@@ -29,25 +30,27 @@ var profileContract = artifact.DocumentContract{
 	Kind: artifact.KindProfile, MediaType: ProfileMediaType, Schema: ProfileSchema,
 }
 
-var profileCodec = artifact.DocumentCodec[ProfileDocument]{
-	Name: "model profile", ContractFor: func(ProfileDocument) artifact.DocumentContract { return profileContract },
-	Decode: func(data []byte, value *ProfileDocument) error {
-		var body profileBody
-		if err := strictjson.DecodeBytes(data, &body); err != nil {
-			return err
-		}
-		*value = ProfileDocument{
-			Version: body.Version, Architecture: body.Architecture,
-			Policy: body.Policy, Provenance: slices.Clone(body.Provenance),
-		}
-		return nil
-	},
-	Encode:       profileDocumentContent,
-	Canonicalize: func(value *ProfileDocument) error { return value.validate() },
-	Clone:        artifact.DeepCopy[ProfileDocument](),
-	Identity:     func(value ProfileDocument) artifact.ID { return value.ID },
-	SetIdentity:  func(value *ProfileDocument, id artifact.ID) { value.ID = id },
-}
+var profileCodec = sync.OnceValue(func() artifact.DocumentCodec[ProfileDocument] {
+	return artifact.DocumentCodec[ProfileDocument]{
+		Name: "model profile", ContractFor: func(ProfileDocument) artifact.DocumentContract { return profileContract },
+		Decode: func(data []byte, value *ProfileDocument) error {
+			var body profileBody
+			if err := strictjson.DecodeBytes(data, &body); err != nil {
+				return err
+			}
+			*value = ProfileDocument{
+				Version: body.Version, Architecture: body.Architecture,
+				Policy: body.Policy, Provenance: slices.Clone(body.Provenance),
+			}
+			return nil
+		},
+		Encode:       profileDocumentContent,
+		Canonicalize: func(value *ProfileDocument) error { return value.validate() },
+		Clone:        artifact.DeepCopy[ProfileDocument](),
+		Identity:     func(value ProfileDocument) artifact.ID { return value.ID },
+		SetIdentity:  func(value *ProfileDocument, id artifact.ID) { value.ID = id },
+	}
+})
 
 type profileBody struct {
 	Version      uint16                    `json:"version"`
@@ -81,19 +84,19 @@ func NewProfileDocumentWithProvenance(
 		Version: ProfileVersion, Architecture: profile.Name, Policy: profile,
 		Provenance: slices.Clone(provenance),
 	}
-	return profileCodec.New(document)
+	return profileCodec().New(document)
 }
 
 func ParseProfileDocument(content []byte) (ProfileDocument, error) {
-	return profileCodec.Parse(content)
+	return profileCodec().Parse(content)
 }
 
 func (d ProfileDocument) ValidateIdentity() error {
-	return profileCodec.ValidateIdentity(d)
+	return profileCodec().ValidateIdentity(d)
 }
 
 func (d ProfileDocument) Content() ([]byte, error) {
-	return profileCodec.ContentBytes(d)
+	return profileCodec().ContentBytes(d)
 }
 
 func (d ProfileDocument) validate() error {
@@ -126,9 +129,9 @@ func profileDocumentContent(d ProfileDocument) ([]byte, error) {
 }
 
 func profileContent(document ProfileDocument) (artifact.Content, error) {
-	return profileCodec.Content(document)
+	return profileCodec().Content(document)
 }
 
 func loadProfile(ctx context.Context, store artifact.Reader, id artifact.ID) (ProfileDocument, error) {
-	return profileCodec.RequireVerified(ctx, store, id, validateStoredProfileProvenance)
+	return profileCodec().RequireVerified(ctx, store, id, validateStoredProfileProvenance)
 }

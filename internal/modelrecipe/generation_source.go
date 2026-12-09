@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/hfrepo"
@@ -15,7 +16,8 @@ import (
 //go:embed generation_source_profiles.json
 var generationSourceProfilesJSON []byte
 
-var generationSources = mustGenerationSources()
+// generationSources are the generation-source profiles, decoded and checked at their first use.
+var generationSources = sync.OnceValue(mustGenerationSources)
 
 // SourceInventory names one generation-source inventory layout.
 type SourceInventory string
@@ -56,8 +58,8 @@ var ErrGenerationSourceAbsent = errors.New("model recipe: no registered generati
 // An empty task selects across tasks and refuses ambiguous source identities.
 func ResolveGenerationSource(task recipe.Task, identity hfrepo.Identity) (GenerationSourceProfile, error) {
 	var found *GenerationSourceProfile
-	for index := range generationSources {
-		profile := &generationSources[index]
+	for index := range generationSources() {
+		profile := &generationSources()[index]
 		if task != "" && profile.Task != task || !profile.Selector.matches(identity) {
 			continue
 		}

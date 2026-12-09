@@ -34,7 +34,7 @@ func TestOneCatalogForEachTask(t *testing.T) {
 		{recipe.TaskTraining, nil, true},
 		{recipe.TaskProjection, bridge, false},
 	} {
-		want := catalog
+		want := catalog()
 		if choice.workflow {
 			want = workflowrecipe.Catalog()
 		}

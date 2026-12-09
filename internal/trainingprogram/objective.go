@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -161,47 +162,49 @@ type objectiveBody struct {
 	Authority      ObjectiveAuthority `json:"authority"`
 }
 
-var objectiveCodec = artifact.DocumentCodec[ObjectiveDocument]{
-	Name: "training objective",
-	Contract: artifact.DocumentContract{
-		Kind: artifact.KindProfile, MediaType: ObjectiveMediaType, Schema: ObjectiveSchema,
-	},
-	Decode: func(data []byte, value *ObjectiveDocument) error {
-		var body objectiveBody
-		if err := strictjson.DecodeBytes(data, &body); err != nil {
-			return err
-		}
-		*value = ObjectiveDocument{Version: body.Version, ObjectiveSpec: ObjectiveSpec{
-			Name: body.Name, Kind: body.Kind, Signature: body.Signature, Dataset: body.Dataset, Split: body.Split,
-			Processors: body.Processors, Projectors: body.Projectors, Codecs: body.Codecs,
-			Loss: body.Loss, Evaluation: body.Evaluation, Metric: body.Metric, HeldoutRecords: body.HeldoutRecords,
-			Evidence: body.Evidence, Authority: body.Authority,
-		}}
-		return nil
-	},
-	Encode: func(value ObjectiveDocument) ([]byte, error) {
-		return json.Marshal(objectiveBody{
-			Version: value.Version, Name: value.Name, Kind: value.Kind, Signature: value.Signature,
-			Dataset: value.Dataset, Split: value.Split, Processors: value.Processors,
-			Projectors: value.Projectors, Codecs: value.Codecs, Loss: value.Loss,
-			Evaluation: value.Evaluation, Metric: value.Metric, HeldoutRecords: value.HeldoutRecords,
-			Evidence: value.Evidence, Authority: value.Authority,
-		})
-	},
-	Canonicalize: canonicalizeObjective,
-	Clone:        artifact.DeepCopy[ObjectiveDocument](),
-	Identity:     func(value ObjectiveDocument) artifact.ID { return value.ID },
-	SetIdentity:  func(value *ObjectiveDocument, id artifact.ID) { value.ID = id },
-}
+var objectiveCodec = sync.OnceValue(func() artifact.DocumentCodec[ObjectiveDocument] {
+	return artifact.DocumentCodec[ObjectiveDocument]{
+		Name: "training objective",
+		Contract: artifact.DocumentContract{
+			Kind: artifact.KindProfile, MediaType: ObjectiveMediaType, Schema: ObjectiveSchema,
+		},
+		Decode: func(data []byte, value *ObjectiveDocument) error {
+			var body objectiveBody
+			if err := strictjson.DecodeBytes(data, &body); err != nil {
+				return err
+			}
+			*value = ObjectiveDocument{Version: body.Version, ObjectiveSpec: ObjectiveSpec{
+				Name: body.Name, Kind: body.Kind, Signature: body.Signature, Dataset: body.Dataset, Split: body.Split,
+				Processors: body.Processors, Projectors: body.Projectors, Codecs: body.Codecs,
+				Loss: body.Loss, Evaluation: body.Evaluation, Metric: body.Metric, HeldoutRecords: body.HeldoutRecords,
+				Evidence: body.Evidence, Authority: body.Authority,
+			}}
+			return nil
+		},
+		Encode: func(value ObjectiveDocument) ([]byte, error) {
+			return json.Marshal(objectiveBody{
+				Version: value.Version, Name: value.Name, Kind: value.Kind, Signature: value.Signature,
+				Dataset: value.Dataset, Split: value.Split, Processors: value.Processors,
+				Projectors: value.Projectors, Codecs: value.Codecs, Loss: value.Loss,
+				Evaluation: value.Evaluation, Metric: value.Metric, HeldoutRecords: value.HeldoutRecords,
+				Evidence: value.Evidence, Authority: value.Authority,
+			})
+		},
+		Canonicalize: canonicalizeObjective,
+		Clone:        artifact.DeepCopy[ObjectiveDocument](),
+		Identity:     func(value ObjectiveDocument) artifact.ID { return value.ID },
+		SetIdentity:  func(value *ObjectiveDocument, id artifact.ID) { value.ID = id },
+	}
+})
 
 func NewObjective(spec ObjectiveSpec) (ObjectiveDocument, error) {
-	return objectiveCodec.New(ObjectiveDocument{Version: artifact.SecondDocumentVersion, ObjectiveSpec: spec})
+	return objectiveCodec().New(ObjectiveDocument{Version: artifact.SecondDocumentVersion, ObjectiveSpec: spec})
 }
 
-func (d ObjectiveDocument) Content() (artifact.Content, error) { return objectiveCodec.Content(d) }
+func (d ObjectiveDocument) Content() (artifact.Content, error) { return objectiveCodec().Content(d) }
 
 func LoadObjective(ctx context.Context, reader artifact.Reader, id artifact.ID) (ObjectiveDocument, error) {
-	document, ok, err := objectiveCodec.Read(ctx, reader, id)
+	document, ok, err := objectiveCodec().Read(ctx, reader, id)
 	if err != nil {
 		return ObjectiveDocument{}, err
 	}

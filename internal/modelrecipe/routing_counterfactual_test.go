@@ -71,7 +71,7 @@ func TestRoutingCounterfactualReplay(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("counterfactual was not published: (%v, %v)", found, err)
 	}
-	published, err := routingCounterfactualCodec.Parse(content.Data)
+	published, err := routingCounterfactualCodec().Parse(content.Data)
 	if err != nil || published.ID != report.ID || published.Changed != 1 {
 		t.Fatalf("published counterfactual = (%+v, %v)", published, err)
 	}

@@ -25,7 +25,7 @@ func TestProfileDocumentsBeforeALaterFact(t *testing.T) {
 	}
 	// The provenance a document written before the later facts carries: theirs absent, its catalog derivation made under
 	// the schema without them.
-	earlier := slices.DeleteFunc(slices.Clone(architectureProfileFactSpecs), func(spec ProfileFactSpec) bool {
+	earlier := slices.DeleteFunc(slices.Clone(architectureProfileFactSpecs()), func(spec ProfileFactSpec) bool {
 		return slices.Contains(laterProfileFacts, spec.Fact)
 	})
 	derivation := testcheck.Must(catalogProfileDerivation(profile, earlier))(t)

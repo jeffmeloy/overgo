@@ -31,7 +31,7 @@ func Describe(plan Plan) (RuntimeDescription, error) {
 // under identity; interaction scope = the first output's node. Shared by
 // serving plans (Describe) and the remote relay (no model plan to validate).
 func DescribeDefinition(identity ProgramIdentity, definition recipe.Definition, evidence []artifact.ID) (RuntimeDescription, error) {
-	program, err := recipe.CompileProgram(definition, catalog)
+	program, err := recipe.CompileProgram(definition, catalog())
 	if err != nil {
 		return RuntimeDescription{}, err
 	}

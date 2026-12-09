@@ -150,7 +150,7 @@ func TestDeclaredSamplingIsBoundToTheRun(t *testing.T) {
 		if observation, err = runrecord.NewServingObservation(observation); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := runtimePolicyCodec.Require(ctx, store, observation.Policy); err != nil {
+		if _, err := runtimePolicyCodec().Require(ctx, store, observation.Policy); err != nil {
 			t.Fatalf("the attempt names a policy the store does not hold: %v", err)
 		}
 		return observation

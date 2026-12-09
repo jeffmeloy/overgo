@@ -45,7 +45,7 @@ func TestArchitectureRegistryProfiles(t *testing.T) {
 		t.Fatal("unknown architecture registered")
 	}
 	names := SupportedArchitectures()
-	if len(names) != len(architectureRegistry) || len(names) < 100 {
+	if len(names) != len(architectureRegistry()) || len(names) < 100 {
 		t.Fatalf("registered names = %d", len(names))
 	}
 	for index := 1; index < len(names); index++ {

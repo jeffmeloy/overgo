@@ -15,7 +15,7 @@ import (
 // named graph input whose feed aliases the host tensor, unset slots stay
 // unbound, and runtime-only fields never enter the weight catalog.
 func TestHostLayerGraphInputsAliasLoadedTensors(t *testing.T) {
-	for _, slot := range layerBindingSchema {
+	for _, slot := range layerBindingSchema() {
 		if layerRuntimeOnlySlots[slot.name] {
 			t.Errorf("runtime-only field %q entered weight catalog", slot.name)
 		}

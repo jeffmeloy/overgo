@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -12,13 +13,15 @@ import (
 
 const remotePeerCompatibilityVersion uint16 = 1
 
-var remotePeerCompatibilityCodec = artifact.JSONDocumentCodec(
-	"remote peer compatibility", artifact.KindEvidence,
-	"application/vnd.overgo.remote-peer-compatibility+json", "overgo/remote-peer-compatibility/v1",
-	canonicalizeRemotePeerCompatibility,
-	func(value RemotePeerCompatibility) artifact.ID { return value.ID },
-	func(value *RemotePeerCompatibility, id artifact.ID) { value.ID = id },
-)
+var remotePeerCompatibilityCodec = sync.OnceValue(func() artifact.DocumentCodec[RemotePeerCompatibility] {
+	return artifact.JSONDocumentCodec(
+		"remote peer compatibility", artifact.KindEvidence,
+		"application/vnd.overgo.remote-peer-compatibility+json", "overgo/remote-peer-compatibility/v1",
+		canonicalizeRemotePeerCompatibility,
+		func(value RemotePeerCompatibility) artifact.ID { return value.ID },
+		func(value *RemotePeerCompatibility, id artifact.ID) { value.ID = id },
+	)
+})
 
 // RemotePeerCompatibility defines observed parity for one recipe resource plan.
 type RemotePeerCompatibility struct {
@@ -48,7 +51,7 @@ func PublishRemotePeerAuthority(
 		return RemotePeerCompatibility{}, errors.New("model recipe: remote peer repository is absent")
 	}
 	capability.Version, capability.ID = remotePeerCapabilityVersion, artifact.ID{}
-	identifiedCapability, err := remotePeerCapabilityCodec.New(capability)
+	identifiedCapability, err := remotePeerCapabilityCodec().New(capability)
 	if err != nil {
 		return RemotePeerCompatibility{}, err
 	}
@@ -57,7 +60,7 @@ func PublishRemotePeerAuthority(
 	}
 	compatibility.Version, compatibility.ID = remotePeerCompatibilityVersion, artifact.ID{}
 	compatibility.PeerCapability = identifiedCapability.ID
-	identifiedCompatibility, err := remotePeerCompatibilityCodec.New(compatibility)
+	identifiedCompatibility, err := remotePeerCompatibilityCodec().New(compatibility)
 	if err != nil || identifiedCapability.Environment != identifiedCompatibility.PeerEnvironment ||
 		!slices.Contains(identifiedCapability.Tasks, identifiedCompatibility.Task) {
 		return RemotePeerCompatibility{}, errors.Join(errors.New("model recipe: remote peer authority differs"), err)
@@ -65,11 +68,11 @@ func PublishRemotePeerAuthority(
 	if err := validatePeerCompatibilityReferences(ctx, repository, identifiedCompatibility); err != nil {
 		return RemotePeerCompatibility{}, err
 	}
-	capabilityContent, err := remotePeerCapabilityCodec.Content(identifiedCapability)
+	capabilityContent, err := remotePeerCapabilityCodec().Content(identifiedCapability)
 	if err != nil {
 		return RemotePeerCompatibility{}, err
 	}
-	compatibilityContent, err := remotePeerCompatibilityCodec.Content(identifiedCompatibility)
+	compatibilityContent, err := remotePeerCompatibilityCodec().Content(identifiedCompatibility)
 	if err != nil {
 		return RemotePeerCompatibility{}, err
 	}
@@ -114,12 +117,12 @@ func resolveRemotePeerCompatibility(
 	model, recipeID, resources artifact.ID,
 	task recipe.Task,
 ) (RemotePeerCompatibility, error) {
-	compatibility, err := remotePeerCompatibilityCodec.Require(ctx, store, id)
+	compatibility, err := remotePeerCompatibilityCodec().Require(ctx, store, id)
 	if err != nil || compatibility.ID != id || compatibility.Model != model ||
 		compatibility.Recipe != recipeID || compatibility.Resources != resources || compatibility.Task != task {
 		return RemotePeerCompatibility{}, errors.Join(errors.New("model recipe: remote peer compatibility differs"), err)
 	}
-	capability, err := remotePeerCapabilityCodec.Require(ctx, store, compatibility.PeerCapability)
+	capability, err := remotePeerCapabilityCodec().Require(ctx, store, compatibility.PeerCapability)
 	if err != nil || capability.Environment != compatibility.PeerEnvironment || !slices.Contains(capability.Tasks, task) {
 		return RemotePeerCompatibility{}, errors.Join(errors.New("model recipe: remote peer capability differs"), err)
 	}

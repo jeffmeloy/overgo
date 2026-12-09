@@ -46,7 +46,7 @@ type NoiseMix = media.NoiseMix
 // with the destination ALIASED to the noise buffer (joint_transformer_cuda_
 // windows.go). SignalWeight is the zero value, so with the alias the mix reduces
 // to bf16(randn): the raw torch.randn draw rounded once to bf16 storage.
-var InitNoiseMix = media.FreshNoiseMix()
+var InitNoiseMix = NoiseMix{NoiseWeight: 1, NoiseScale: 1}
 
 // SeededLatentFromNoise applies the NoiseMix contract to a pre-drawn noise buffer
 // IN PLACE (dst aliased to noise, exactly as the adaptive init call site) and

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -300,14 +301,9 @@ func run(keep func(byte) bool, least int) term {
 // joiner is one of space, underscore and hyphen, as [ _-] reads.
 func joiner(b byte) bool { return b == ' ' || b == '_' || b == '-' }
 
-var (
-	oneJoiner = run(joiner, 1)
-	spaces    = run(asciiSpace, 0)
-)
-
 // joined is the parts with [ _-] between them: one or more joiners, or where optional says so at most one ([ _-]?).
 func joined(optional bool, parts ...term) term {
-	between := oneJoiner
+	between := run(joiner, 1)
 	if optional {
 		between = func(text string, at int) []int {
 			ends := []int{at}
@@ -324,38 +320,52 @@ func joined(optional bool, parts ...term) term {
 	return then(sequence...)
 }
 
-var (
+// sourceTerms are the terms 474 reads a source idea by.
+type sourceTerms struct {
 	// photoReal is photo[ _-]?real(?:istic|ism), and hyperReal hyper[ _-]?real(?:istic|ism).
-	photoReal = joined(true, word("photo"), then(word("real"), words("istic", "ism")))
-	hyperReal = joined(true, word("hyper"), then(word("real"), words("istic", "ism")))
+	photoReal, hyperReal term
 	// photoNamed is 474's photographic words: photos?, photographs?, photography, photographic, photoReal, selfies?,
 	// snapshots?.
-	photoNamed = either(words("photos", "photo", "photographs", "photograph", "photography", "photographic"), photoReal,
-		words("selfies", "selfie", "snapshots", "snapshot"))
+	photoNamed term
 	// realisticPortrait is 474's (?:realistic|hyper[ _-]?realistic)\s+(?:(?:studio|editorial)\s+)?portraits?.
-	realisticPortrait = then(either(word("realistic"), joined(true, word("hyper"), word("realistic"))), run(asciiSpace, 1),
-		maybe(then(words("studio", "editorial"), run(asciiSpace, 1))), words("portraits", "portrait"))
+	realisticPortrait term
 	// otherMedium is 474's media that make a picture no photograph, each between no letters or digits.
-	otherMedium = either(words("anime", "manga", "manhwa", "cartoons", "cartoon", "cartoonish", "illustrations", "illustration", "illustrated",
-		"illustrator", "paintings", "painting", "painted", "painterly", "gouache", "drawings", "drawing", "drawn", "sketches", "sketching", "sketch",
-		"comics", "comic"),
-		joined(false, words("digital", "official", "concept", "fan", "pixel", "vector"), word("art")),
-		joined(true, word("cel"), then(word("shad"), words("ed", "ing"))),
-		joined(true, words("2", "3"), word("d")),
-		words("cgi", "renders", "rendered", "rendering", "render", "animation", "animated", "watercolour", "watercolor", "sculptures", "sculpture",
-			"statues", "statue", "figurines", "figurine"),
-		joined(false, word("action"), words("figures", "figure")),
-		words("toys", "toy", "posters", "poster", "screens", "screen"),
-		joined(false, word("mixed"), word("media")),
-		words("hybrid", "collage"))
+	otherMedium term
 	// styleReference is 474's style[ _-]+of and inspired[ _-]+by.
-	styleReference = either(joined(false, word("style"), word("of")), joined(false, word("inspired"), word("by")))
+	styleReference term
 	// photoDenied is 474's (?:not|no|without|avoid|exclude|excluding|non)[ _-]*(?:an?[ _-]+)?(?:photo(?:graphs?|graphy|graphic)?
 	// |photoReal|hyperReal|realistic).
-	photoDenied = then(words("not", "no", "without", "avoid", "exclude", "excluding", "non"), run(joiner, 0),
-		maybe(then(words("an", "a"), oneJoiner)),
-		either(words("photo", "photographs", "photograph", "photography", "photographic"), photoReal, hyperReal, word("realistic")))
-)
+	photoDenied term
+}
+
+// sourceGrammar is 474's terms, made at their first use.
+var sourceGrammar = sync.OnceValue(func() sourceTerms {
+	photoReal := joined(true, word("photo"), then(word("real"), words("istic", "ism")))
+	hyperReal := joined(true, word("hyper"), then(word("real"), words("istic", "ism")))
+	return sourceTerms{
+		photoReal: photoReal, hyperReal: hyperReal,
+		photoNamed: either(words("photos", "photo", "photographs", "photograph", "photography", "photographic"), photoReal,
+			words("selfies", "selfie", "snapshots", "snapshot")),
+		realisticPortrait: then(either(word("realistic"), joined(true, word("hyper"), word("realistic"))), run(asciiSpace, 1),
+			maybe(then(words("studio", "editorial"), run(asciiSpace, 1))), words("portraits", "portrait")),
+		otherMedium: either(words("anime", "manga", "manhwa", "cartoons", "cartoon", "cartoonish", "illustrations", "illustration", "illustrated",
+			"illustrator", "paintings", "painting", "painted", "painterly", "gouache", "drawings", "drawing", "drawn", "sketches", "sketching", "sketch",
+			"comics", "comic"),
+			joined(false, words("digital", "official", "concept", "fan", "pixel", "vector"), word("art")),
+			joined(true, word("cel"), then(word("shad"), words("ed", "ing"))),
+			joined(true, words("2", "3"), word("d")),
+			words("cgi", "renders", "rendered", "rendering", "render", "animation", "animated", "watercolour", "watercolor", "sculptures", "sculpture",
+				"statues", "statue", "figurines", "figurine"),
+			joined(false, word("action"), words("figures", "figure")),
+			words("toys", "toy", "posters", "poster", "screens", "screen"),
+			joined(false, word("mixed"), word("media")),
+			words("hybrid", "collage")),
+		styleReference: either(joined(false, word("style"), word("of")), joined(false, word("inspired"), word("by"))),
+		photoDenied: then(words("not", "no", "without", "avoid", "exclude", "excluding", "non"), run(joiner, 0),
+			maybe(then(words("an", "a"), run(joiner, 1))),
+			either(words("photo", "photographs", "photograph", "photography", "photographic"), photoReal, hyperReal, word("realistic"))),
+	}
+})
 
 // anyAt is whether t reaches an end that after accepts, starting at a position before accepts.
 func anyAt(text string, before func(int) bool, t term, after func(int) bool) bool {
@@ -388,23 +398,38 @@ func photoSource(text string) bool {
 		return nil
 	}
 	always := func(int) bool { return true }
-	names := anyAt(text, boundary, photoNamed, boundary) || anyAt(text, boundary, realisticPortrait, boundary)
-	other := anyAt(text, notAfterAlnum, otherMedium, notBeforeAlnum) || anyAt(text, always, handle, always) ||
-		anyAt(text, boundary, styleReference, boundary)
-	return names && !other && !anyAt(text, notAfterAlnum, photoDenied, boundary)
+	grammar := sourceGrammar()
+	names := anyAt(text, boundary, grammar.photoNamed, boundary) || anyAt(text, boundary, grammar.realisticPortrait, boundary)
+	other := anyAt(text, notAfterAlnum, grammar.otherMedium, notBeforeAlnum) || anyAt(text, always, handle, always) ||
+		anyAt(text, boundary, grammar.styleReference, boundary)
+	return names && !other && !anyAt(text, notAfterAlnum, grammar.photoDenied, boundary)
 }
 
-var (
+// guardTerms are the terms 477 and 478 read a negative's items by.
+type guardTerms struct {
+	// photoGuardTerm is 477's medium, and protectedGuardTerm 478's.
+	photoGuardTerm, protectedGuardTerm term
+	// guardWeight is a guarded item's weight, :[+-]?(?:\d+(?:\.\d*)?|\.\d+), whitespace after the colon.
+	guardWeight term
+	// spaces, openers and closers are the whitespace and the brackets about an item.
+	spaces, openers, closers term
+}
+
+// guardGrammar is 477's and 478's terms, made at their first use.
+var guardGrammar = sync.OnceValue(func() guardTerms {
+	source := sourceGrammar()
+	oneJoiner := run(joiner, 1)
+	spaces := run(asciiSpace, 0)
 	// photoGuardKind and guardKind are the kinds a guarded medium may name after it, [ _-]+ before each, at most twice:
 	// 477's, and 478's more.
-	photoGuardKind = words("style", "like", "aesthetics", "aesthetic", "look", "rendereds", "rendered", "renderings", "rendering", "renders", "render")
-	guardKind      = either(photoGuardKind, words("artwork", "art", "illustrations", "illustration", "paintings", "painting"))
+	photoGuardKind := words("style", "like", "aesthetics", "aesthetic", "look", "rendereds", "rendered", "renderings", "rendering", "renders", "render")
+	guardKind := either(photoGuardKind, words("artwork", "art", "illustrations", "illustration", "paintings", "painting"))
 	// photoTerm is the guards' photographic medium: photo(?:s|graphs?|graphy|graphic)?, photoReal, hyperReal, realism,
 	// realistic and live[ _-]?action.
-	photoTerm = either(words("photos", "photographs", "photograph", "photography", "photographic", "photo"), photoReal, hyperReal,
+	photoTerm := either(words("photos", "photographs", "photograph", "photography", "photographic", "photo"), source.photoReal, source.hyperReal,
 		words("realism", "realistic"), joined(true, word("live"), word("action")))
 	// artTerm is the protected guard's other media.
-	artTerm = either(words("anime", "manga", "cartoons", "cartoon", "cartoonish", "illustrations", "illustration", "illustrated", "paintings",
+	artTerm := either(words("anime", "manga", "cartoons", "cartoon", "cartoonish", "illustrations", "illustration", "illustrated", "paintings",
 		"painting", "painterly"),
 		joined(false, words("digital", "traditional"), words("art", "paintings", "painting", "illustrations", "illustration")),
 		joined(true, word("2"), word("d")), joined(true, word("3"), word("d")), word("cgi"),
@@ -413,25 +438,28 @@ var (
 		words("drawings", "drawing"), joined(false, word("hand"), word("drawn")), words("sketches", "sketch"),
 		words("watercolour", "watercolor"), joined(false, word("oil"), words("paintings", "painting")), joined(false, word("pixel"), word("art")))
 	// skinTerm is the protected guard's skin artefacts.
-	skinTerm = either(joined(false, words("plastic", "waxy", "airbrushed", "poreless"), word("skin")),
+	skinTerm := either(joined(false, words("plastic", "waxy", "airbrushed", "poreless"), word("skin")),
 		joined(false, word("excessive"), word("skin"), words("smoothing", "retouching")),
 		joined(false, word("artificial"), word("skin"), word("texture")),
 		joined(false, joined(true, word("over"), word("smoothed")), word("skin")))
-	// photoGuardTerm is 477's medium, and protectedGuardTerm 478's.
-	photoGuardTerm     = then(photoTerm, times(then(oneJoiner, photoGuardKind), 0, 2))
-	protectedGuardTerm = either(then(photoTerm, times(then(oneJoiner, guardKind), 0, 2)), then(artTerm, times(then(oneJoiner, guardKind), 0, 2)), skinTerm)
-	// guardWeight is a guarded item's weight, :[+-]?(?:\d+(?:\.\d*)?|\.\d+), whitespace after the colon.
-	digits      = run(func(b byte) bool { return b >= '0' && b <= '9' }, 1)
-	guardWeight = then(word(":"), spaces, maybe(either(word("+"), word("-"))),
-		either(then(digits, maybe(then(word("."), run(func(b byte) bool { return b >= '0' && b <= '9' }, 0)))), then(word("."), digits)))
-	openers = run(func(b byte) bool { return b == '[' || b == '(' }, 0)
-	closers = run(func(b byte) bool { return b == ']' || b == ')' }, 0)
-)
+	digits := run(func(b byte) bool { return b >= '0' && b <= '9' }, 1)
+	return guardTerms{
+		photoGuardTerm:     then(photoTerm, times(then(oneJoiner, photoGuardKind), 0, 2)),
+		protectedGuardTerm: either(then(photoTerm, times(then(oneJoiner, guardKind), 0, 2)), then(artTerm, times(then(oneJoiner, guardKind), 0, 2)), skinTerm),
+		guardWeight: then(word(":"), spaces, maybe(either(word("+"), word("-"))),
+			either(then(digits, maybe(then(word("."), run(func(b byte) bool { return b >= '0' && b <= '9' }, 0)))), then(word("."), digits))),
+		spaces:  spaces,
+		openers: run(func(b byte) bool { return b == '[' || b == '(' }, 0),
+		closers: run(func(b byte) bool { return b == ']' || b == ')' }, 0),
+	}
+})
 
 // guarded is 477 and 478: each comma-separated item that is, whitespace and brackets about it, a medium the guard
 // names, optionally weighted, removed with the comma before it (or, the first, from the text's start).
 func guarded(text string, medium term) string {
-	item := then(spaces, openers, spaces, medium, spaces, maybe(guardWeight), spaces, closers, spaces)
+	grammar := guardGrammar()
+	item := then(grammar.spaces, grammar.openers, grammar.spaces, medium, grammar.spaces, maybe(grammar.guardWeight), grammar.spaces,
+		grammar.closers, grammar.spaces)
 	var kept strings.Builder
 	copied, at := 0, 0
 	for at <= len(text) {
@@ -464,10 +492,10 @@ func guarded(text string, medium term) string {
 }
 
 // guardPhoto is 477, which keeps every medium but a photograph's out of a photograph's negative.
-func guardPhoto(text string) string { return guarded(text, photoGuardTerm) }
+func guardPhoto(text string) string { return guarded(text, guardGrammar().photoGuardTerm) }
 
 // guardProtected is 478, which keeps every medium and skin artefact out of any other picture's negative.
-func guardProtected(text string) string { return guarded(text, protectedGuardTerm) }
+func guardProtected(text string) string { return guarded(text, guardGrammar().protectedGuardTerm) }
 
 // enhancedPositive is the positive mode 2 gives: the first answer where it holds enough words, else the retry; and the
 // source idea where that is empty (451, 456, 452, 471).

@@ -4,11 +4,11 @@ package modelrecipe
 // bytes; each codec owns its canonical-form fact (see artifact.DocumentCodec).
 
 func NormalizeProfileDocument(data []byte) (ProfileDocument, []byte, error) {
-	return profileCodec.Normalize(data)
+	return profileCodec().Normalize(data)
 }
 
 func NormalizeCatalogProfileDerivation(data []byte) (CatalogProfileDerivation, []byte, error) {
-	return catalogProfileDerivationCodec.Normalize(data)
+	return catalogProfileDerivationCodec().Normalize(data)
 }
 
 func NormalizeModelDefinitionDocument(data []byte) (ModelDefinitionDocument, []byte, error) {

@@ -163,11 +163,11 @@ func (c Checkpoint) ID() artifact.ID { return c.id }
 
 var (
 	// checkpointContract is the canonical checkpoint document's contract.
-	checkpointContract = artifact.JSONContract(artifact.KindCheckpoint, "overgo/training-checkpoint/v2")
+	checkpointContract = artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/training-checkpoint/v2"}
 	// Version 3 binds a complete TensorSet manifest, rather than one raw file.
-	completeCheckpointContract = artifact.JSONContract(artifact.KindCheckpoint, "overgo/training-checkpoint/v3")
+	completeCheckpointContract = artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/training-checkpoint/v3"}
 	// resumeContract is the resume sidecar document's contract.
-	resumeContract = artifact.JSONContract(artifact.KindCheckpoint, "overgo/training-resume/v1")
+	resumeContract = artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/training-resume/v1"}
 )
 
 // Content returns the canonical checkpoint document with its existing identity.

@@ -23,18 +23,18 @@ func TestAudioTaskDefinitionsDeriveContractsFromArtifacts(t *testing.T) {
 	if _, err := artifact.CommitBatch(t.Context(), store, parents); err != nil {
 		t.Fatal(err)
 	}
-	contract := testcheck.Must(audioContractCodec.NewInitial(AudioContractDocument{
+	contract := testcheck.Must(audioContractCodec().NewInitial(AudioContractDocument{
 		Format:  recipecontract.AudioFormat{SampleRate: 16_000, Channels: 1, Encoding: "pcm-f32le"},
 		Frame:   recipecontract.AudioFrameGeometry{WindowSamples: 400, HopSamples: 160, FeatureBins: 80},
 		Context: contextContent.Descriptor.ID,
 		State:   stateContent.Descriptor.ID,
 	}))(t)
-	batch := testcheck.Must(audioContractCodec.Batch("fixture/audio-contract", contract, contract.Lineage(), nil))(t)
+	batch := testcheck.Must(audioContractCodec().Batch("fixture/audio-contract", contract, contract.Lineage(), nil))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := audioContractCodec.RequireExactLineage(
+	loaded, err := audioContractCodec().RequireExactLineage(
 		t.Context(), store, contract.ID, AudioContractDocument.Lineage,
 	)
 	if err != nil || loaded.ID != contract.ID || loaded.Context != contextContent.Descriptor.ID ||
@@ -53,7 +53,7 @@ func TestAudioTaskDefinitionsDeriveContractsFromArtifacts(t *testing.T) {
 	for task, output := range tasks {
 		t.Run(string(task), func(t *testing.T) {
 			spec := audioTaskSpecs[task]
-			module, found := catalog.Module(spec.module)
+			module, found := catalog().Module(spec.module)
 			if !found || !slices.Contains(module.Tasks, task) ||
 				len(module.Outputs) != 1 || module.Outputs[0].Data != output {
 				t.Fatalf("audio module = %+v, %t", module, found)
@@ -138,7 +138,7 @@ func TestTranscriptionRecipeBindsArtifactLineage(t *testing.T) {
 func TestAudioTaskDefinitionRejectsUnprovedContractLineage(t *testing.T) {
 	store := overgodbtest.Open(t, t.TempDir())
 	contextID := testutil.ArtifactID(t, artifact.KindProfile, "missing-context")
-	contract := testcheck.Must(audioContractCodec.NewInitial(AudioContractDocument{
+	contract := testcheck.Must(audioContractCodec().NewInitial(AudioContractDocument{
 		Format:  recipecontract.AudioFormat{SampleRate: 16_000, Channels: 1, Encoding: "pcm-f32le"},
 		Frame:   recipecontract.AudioFrameGeometry{WindowSamples: 400, HopSamples: 160},
 		Context: contextID,
@@ -148,7 +148,7 @@ func TestAudioTaskDefinitionRejectsUnprovedContractLineage(t *testing.T) {
 	if _, err := artifact.CommitBatch(t.Context(), store, unbound); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := audioContractCodec.RequireExactLineage(
+	if _, err := audioContractCodec().RequireExactLineage(
 		t.Context(), store, contract.ID, AudioContractDocument.Lineage,
 	); err == nil {
 		t.Fatal("audio contract accepted without stored artifact lineage")

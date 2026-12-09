@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"strings"
+	"sync"
 	"unicode"
 
 	"overgo/internal/gguf"
@@ -256,8 +257,8 @@ var layerRuntimeOnlySlots = map[string]bool{
 	"VisualFeedForwardDown":     true,
 }
 
-// layerBindingSchema is compiled once from the unified layer schema.
-var layerBindingSchema = compileLayerBindingSchema()
+// layerBindingSchema is compiled once, at its first use, from the unified layer schema.
+var layerBindingSchema = sync.OnceValue(compileLayerBindingSchema)
 
 func compileLayerBindingSchema() []LayerBindingSlot {
 	schema := reflect.TypeFor[layerTensorSchema[gguf.TensorInfo]]()
@@ -308,7 +309,7 @@ func loadHostLayerGraphFieldsWith(
 ) error {
 	infoValue := reflect.ValueOf(info).Elem()
 	hostValue := reflect.ValueOf(result).Elem()
-	for _, slot := range layerBindingSchema {
+	for _, slot := range layerBindingSchema() {
 		tensorInfo := infoValue.Field(slot.index).Interface().(*gguf.TensorInfo)
 		if tensorInfo == nil {
 			continue
@@ -329,7 +330,7 @@ func bindLayerGraphFields[T any](
 ) error {
 	sourceValue := reflect.ValueOf(source).Elem()
 	graphValue := reflect.ValueOf(result).Elem()
-	for _, slot := range layerBindingSchema {
+	for _, slot := range layerBindingSchema() {
 		value := sourceValue.Field(slot.index).Interface().(*T)
 		if value == nil {
 			continue

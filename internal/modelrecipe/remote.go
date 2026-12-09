@@ -3,6 +3,7 @@ package modelrecipe
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -49,19 +50,21 @@ type remoteModelDefinition struct {
 	ID       artifact.ID `json:"-"`
 }
 
-var remoteModelDefinitionCodec = artifact.JSONDocumentCodec(
-	"remote model definition", artifact.KindModelDefinition,
-	"application/vnd.overgo.remote-model-definition+json", RemoteModelDefinitionSchema,
-	func(value *remoteModelDefinition) error {
-		if value.Version != artifact.InitialDocumentVersion || value.Model.Kind() != artifact.KindModel ||
-			value.Provider.Kind() != artifact.KindProfile || value.Recipe.Kind() != artifact.KindRecipe {
-			return errors.New("model recipe: invalid remote model definition")
-		}
-		return nil
-	},
-	func(value remoteModelDefinition) artifact.ID { return value.ID },
-	func(value *remoteModelDefinition, id artifact.ID) { value.ID = id },
-)
+var remoteModelDefinitionCodec = sync.OnceValue(func() artifact.DocumentCodec[remoteModelDefinition] {
+	return artifact.JSONDocumentCodec(
+		"remote model definition", artifact.KindModelDefinition,
+		"application/vnd.overgo.remote-model-definition+json", RemoteModelDefinitionSchema,
+		func(value *remoteModelDefinition) error {
+			if value.Version != artifact.InitialDocumentVersion || value.Model.Kind() != artifact.KindModel ||
+				value.Provider.Kind() != artifact.KindProfile || value.Recipe.Kind() != artifact.KindRecipe {
+				return errors.New("model recipe: invalid remote model definition")
+			}
+			return nil
+		},
+		func(value remoteModelDefinition) artifact.ID { return value.ID },
+		func(value *remoteModelDefinition, id artifact.ID) { value.ID = id },
+	)
+})
 
 func remoteModelDefinitionLineage(value remoteModelDefinition) []artifact.Lineage {
 	return artifact.DependencyLineage(value.ID, value.Model, value.Provider, value.Recipe)
@@ -91,11 +94,11 @@ func PublishRemoteModelDefinition(ctx context.Context, repository artifact.Repos
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	value, err := remoteModelDefinitionCodec.NewInitial(remoteModelDefinition{Model: definition.Model, Provider: provider, Recipe: definition.ID})
+	value, err := remoteModelDefinitionCodec().NewInitial(remoteModelDefinition{Model: definition.Model, Provider: provider, Recipe: definition.ID})
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	batch, err := remoteModelDefinitionCodec.Batch("recipe/remote-definition/"+value.ID.String(), value, remoteModelDefinitionLineage(value), nil)
+	batch, err := remoteModelDefinitionCodec().Batch("recipe/remote-definition/"+value.ID.String(), value, remoteModelDefinitionLineage(value), nil)
 	if err != nil {
 		return artifact.ID{}, err
 	}
@@ -106,7 +109,7 @@ func PublishRemoteModelDefinition(ctx context.Context, repository artifact.Repos
 // requireRemoteModelDefinition: the binding check for a remote definition;
 // model and recipe must be the stored relay's.
 func requireRemoteModelDefinition(ctx context.Context, reader artifact.Reader, definitionID, modelID, runtimeRecipeID artifact.ID) error {
-	value, err := remoteModelDefinitionCodec.RequireExactLineage(ctx, reader, definitionID, remoteModelDefinitionLineage)
+	value, err := remoteModelDefinitionCodec().RequireExactLineage(ctx, reader, definitionID, remoteModelDefinitionLineage)
 	if err != nil || value.Model != modelID || value.Recipe != runtimeRecipeID {
 		return errors.Join(err, errors.New("model recipe: remote definition differs from execution"))
 	}

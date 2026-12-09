@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
@@ -68,13 +69,15 @@ func censusModels(entries []discovery.CatalogEntry) []censusModel {
 	return result
 }
 
-var capabilityCensusCodec = artifact.JSONDocumentCodec(
-	"capability census", artifact.KindEvidence,
-	"application/vnd.overgo.capability-census+json", "overgo/capability-census/v1",
-	validateCapabilityCensus,
-	func(value capabilityCensus) artifact.ID { return value.ID },
-	func(value *capabilityCensus, id artifact.ID) { value.ID = id },
-)
+var capabilityCensusCodec = sync.OnceValue(func() artifact.DocumentCodec[capabilityCensus] {
+	return artifact.JSONDocumentCodec(
+		"capability census", artifact.KindEvidence,
+		"application/vnd.overgo.capability-census+json", "overgo/capability-census/v1",
+		validateCapabilityCensus,
+		func(value capabilityCensus) artifact.ID { return value.ID },
+		func(value *capabilityCensus, id artifact.ID) { value.ID = id },
+	)
+})
 
 func validateCapabilityCensus(value *capabilityCensus) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion ||
@@ -128,11 +131,11 @@ func buildCapabilityCensus(ctx context.Context, store *overgodb.Store, commit st
 	}
 	value.StoreCommit, value.StoreSequence = page.Head, page.Sequence
 	slices.SortFunc(value.Verifications, artifact.CompareID)
-	return capabilityCensusCodec.NewInitial(value)
+	return capabilityCensusCodec().NewInitial(value)
 }
 
 func checkCapabilityCensus(ctx context.Context, store *overgodb.Store, value capabilityCensus, limit int) error {
-	if err := capabilityCensusCodec.ValidateIdentity(value); err != nil {
+	if err := capabilityCensusCodec().ValidateIdentity(value); err != nil {
 		return err
 	}
 	current, truncated, err := discovery.RegisteredCatalog(ctx, store, limit, discovery.LoadMemo(ctx, store))
@@ -246,7 +249,7 @@ func capabilityCensusBatch(value capabilityCensus) (artifact.Batch, error) {
 	for _, parent := range slices.Compact(parents) {
 		lineage = append(lineage, artifact.Lineage{Child: value.ID, Parent: parent, Relation: artifact.RelationDerivedFrom})
 	}
-	return capabilityCensusCodec.Batch("capability-census/"+value.ID.String(), value, lineage, nil)
+	return capabilityCensusCodec().Batch("capability-census/"+value.ID.String(), value, lineage, nil)
 }
 
 // censusPublication returns the batch that publishes a census just built,
@@ -301,7 +304,7 @@ func runCapabilityCensus(repository string, publish bool, checkID string, output
 		if err := id.UnmarshalText([]byte(checkID)); err != nil {
 			return err
 		}
-		value, err = capabilityCensusCodec.Require(ctx, store, id)
+		value, err = capabilityCensusCodec().Require(ctx, store, id)
 		if err != nil {
 			return err
 		}
@@ -353,7 +356,7 @@ func checkCensusBinding(ctx context.Context, store *overgodb.Store, path string)
 	if err := jsonfile.DecodeStrict(path, &binding); err != nil {
 		return err
 	}
-	value, err := capabilityCensusCodec.Require(ctx, store, binding.Base)
+	value, err := capabilityCensusCodec().Require(ctx, store, binding.Base)
 	if err != nil {
 		return err
 	}
@@ -361,7 +364,7 @@ func checkCensusBinding(ctx context.Context, store *overgodb.Store, path string)
 		if err := checkCensusDisposition(ctx, store, binding); err != nil {
 			return err
 		}
-		value, err = capabilityCensusCodec.Require(ctx, store, binding.Current)
+		value, err = capabilityCensusCodec().Require(ctx, store, binding.Current)
 		if err != nil {
 			return err
 		}
@@ -440,7 +443,7 @@ func acceptCensus(repository, commit, path, reason string, output io.Writer) err
 	}
 	defer store.Close()
 	// A binding nothing was accepted into yet answers for its base.
-	previous, err := capabilityCensusCodec.Require(ctx, store, cmp.Or(binding.Current, binding.Base))
+	previous, err := capabilityCensusCodec().Require(ctx, store, cmp.Or(binding.Current, binding.Base))
 	if err != nil {
 		return err
 	}

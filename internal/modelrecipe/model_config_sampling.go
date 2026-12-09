@@ -118,7 +118,7 @@ func withDeclaredSampling(policy RuntimePolicy, declared, thinkingOff *modelarti
 		policy.Serving.ThinkingOff = &off
 	}
 	policy.Tasks = slices.Clone(policy.Tasks)
-	return runtimePolicyCodec.New(policy)
+	return runtimePolicyCodec().New(policy)
 }
 
 // overlaySampling sets on target each field declared declares, leaving the rest standing.

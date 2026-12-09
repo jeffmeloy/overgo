@@ -92,7 +92,7 @@ func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
 	if err := checkCensusDisposition(ctx, rebuilt, binding); err != nil {
 		t.Fatalf("the binding written on the rebuilt store fails the acceptance tests' check: %v", err)
 	}
-	current := testcheck.Must(capabilityCensusCodec.Require(ctx, rebuilt, binding.Current))(t)
+	current := testcheck.Must(capabilityCensusCodec().Require(ctx, rebuilt, binding.Current))(t)
 	if binding.Base != base.ID || current.ID == base.ID || !sameCensusModels(base.Models, current.Models) {
 		t.Fatalf("the census taken again = %+v over base %s, want another census of the same models", binding, base.ID)
 	}

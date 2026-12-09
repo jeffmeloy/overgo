@@ -32,17 +32,19 @@ var profileContract = artifact.DocumentContract{
 	Kind: artifact.KindProfile, MediaType: profileMediaType, Schema: profileSchema,
 }
 
-var profileCodec = artifact.DocumentCodec[Profile]{
-	Name: "image profile", Contract: profileContract,
-	Decode: func(data []byte, value *Profile) error { return strictjson.DecodeBytes(data, value) },
-	Encode: func(value Profile) ([]byte, error) {
-		return json.Marshal(value)
-	},
-	Canonicalize: func(value *Profile) error { return value.validate() },
-	Clone:        artifact.DeepCopy[Profile](),
-	Identity:     func(value Profile) artifact.ID { return value.ID },
-	SetIdentity:  func(value *Profile, id artifact.ID) { value.ID = id },
-}
+var profileCodec = sync.OnceValue(func() artifact.DocumentCodec[Profile] {
+	return artifact.DocumentCodec[Profile]{
+		Name: "image profile", Contract: profileContract,
+		Decode: func(data []byte, value *Profile) error { return strictjson.DecodeBytes(data, value) },
+		Encode: func(value Profile) ([]byte, error) {
+			return json.Marshal(value)
+		},
+		Canonicalize: func(value *Profile) error { return value.validate() },
+		Clone:        artifact.DeepCopy[Profile](),
+		Identity:     func(value Profile) artifact.ID { return value.ID },
+		SetIdentity:  func(value *Profile, id artifact.ID) { value.ID = id },
+	}
+})
 
 type classPolicy struct {
 	Pipeline          string `json:"pipeline"`
@@ -184,7 +186,7 @@ func ResolveProfile(modelDir string) (Profile, error) {
 		prompt.ChatTemplate = string(text)
 		rotary.Shift, rotary.TrainingShift = scheduler.Shift, scheduler.TrainingShift
 	}
-	return profileCodec.New(Profile{
+	return profileCodec().New(Profile{
 		Version: profileVersion, Classes: classes, Prompt: prompt, Rotary: rotary,
 		Sampling: samplingPolicy{
 			DefaultSteps: catalog.DefaultSteps, TrainTimesteps: scheduler.TrainTimesteps,
@@ -373,12 +375,12 @@ var profileCatalog = sync.OnceValues(func() ([]catalogProfile, error) {
 })
 
 func ReadProfile(ctx context.Context, store artifact.Reader, id artifact.ID) (Profile, error) {
-	return profileCodec.Require(ctx, store, id)
+	return profileCodec().Require(ctx, store, id)
 }
 
-func (p Profile) Content() (artifact.Content, error) { return profileCodec.Content(p) }
+func (p Profile) Content() (artifact.Content, error) { return profileCodec().Content(p) }
 
-func (p Profile) validateIdentity() error { return profileCodec.ValidateIdentity(p) }
+func (p Profile) validateIdentity() error { return profileCodec().ValidateIdentity(p) }
 
 func (p Profile) validate() error {
 	if !checked.Equal(p.Version, profileVersion) || !checked.NonzeroAll(

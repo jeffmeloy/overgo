@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -67,12 +68,14 @@ type RecipeRoutingDecision struct {
 	ID         artifact.ID        `json:"-"`
 }
 
-var recipeRoutingDecisionCodec = artifact.JSONDocumentCodec(
-	"recipe routing decision", artifact.KindEvidence, RecipeRoutingDecisionMediaType, RecipeRoutingDecisionSchema,
-	canonicalizeRecipeRoutingDecision,
-	func(value RecipeRoutingDecision) artifact.ID { return value.ID },
-	func(value *RecipeRoutingDecision, id artifact.ID) { value.ID = id },
-)
+var recipeRoutingDecisionCodec = sync.OnceValue(func() artifact.DocumentCodec[RecipeRoutingDecision] {
+	return artifact.JSONDocumentCodec(
+		"recipe routing decision", artifact.KindEvidence, RecipeRoutingDecisionMediaType, RecipeRoutingDecisionSchema,
+		canonicalizeRecipeRoutingDecision,
+		func(value RecipeRoutingDecision) artifact.ID { return value.ID },
+		func(value *RecipeRoutingDecision, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeRecipeRoutingDecision(value *RecipeRoutingDecision) error {
 	if value.Version != artifact.InitialDocumentVersion {
@@ -189,13 +192,13 @@ func DeriveRecipeRoutingDecision(
 // NewRecipeRoutingDecision canonicalizes and identifies one immutable recipe-routing
 // decision record.
 func NewRecipeRoutingDecision(value RecipeRoutingDecision) (RecipeRoutingDecision, error) {
-	return recipeRoutingDecisionCodec.NewInitial(value)
+	return recipeRoutingDecisionCodec().NewInitial(value)
 }
 
 // ParseRecipeRoutingDecision decodes one canonical recipe-routing decision document and
 // proves its content identity.
 func ParseRecipeRoutingDecision(content []byte) (RecipeRoutingDecision, error) {
-	return recipeRoutingDecisionCodec.Parse(content)
+	return recipeRoutingDecisionCodec().Parse(content)
 }
 
 // Lineage binds the decision to its threshold evidence, every candidate's
@@ -211,5 +214,5 @@ func (value RecipeRoutingDecision) Lineage() []artifact.Lineage {
 
 // Batch wraps the decision as one committable store batch.
 func (value RecipeRoutingDecision) Batch(key string) (artifact.Batch, error) {
-	return recipeRoutingDecisionCodec.Batch(key, value, value.Lineage(), nil)
+	return recipeRoutingDecisionCodec().Batch(key, value, value.Lineage(), nil)
 }

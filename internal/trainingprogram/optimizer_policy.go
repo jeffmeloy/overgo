@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"math"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/hostoptimizer"
@@ -38,31 +39,34 @@ type OptimizerPolicy struct {
 	Schedule                        OptimizerSchedule `json:"schedule"`
 }
 
-var optimizerPolicyCodec = artifact.JSONDocumentCodec(
-	"optimizer policy", artifact.KindProfile, optimizerPolicyMedia, optimizerPolicySchema,
-	validateOptimizerPolicy, func(value OptimizerPolicy) artifact.ID { return value.ID },
-	func(value *OptimizerPolicy, id artifact.ID) { value.ID = id },
-)
+var optimizerPolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[OptimizerPolicy] {
+	return artifact.JSONDocumentCodec(
+		"optimizer policy", artifact.KindProfile, optimizerPolicyMedia, optimizerPolicySchema,
+		validateOptimizerPolicy, func(value OptimizerPolicy) artifact.ID { return value.ID },
+		func(value *OptimizerPolicy, id artifact.ID) { value.ID = id },
+	)
+})
 
 //go:embed optimizer_policy.json
 var builtinOptimizerPolicyJSON []byte
 
-var builtinOptimizerPolicy = func() OptimizerPolicy {
-	policy, _, err := optimizerPolicyCodec.Normalize(builtinOptimizerPolicyJSON)
+// builtinOptimizerPolicy is the embedded optimizer policy, normalized at its first use.
+var builtinOptimizerPolicy = sync.OnceValue(func() OptimizerPolicy {
+	policy, _, err := optimizerPolicyCodec().Normalize(builtinOptimizerPolicyJSON)
 	if err != nil {
 		panic(err)
 	}
 	return policy
-}()
+})
 
-func BuiltinOptimizerPolicy() OptimizerPolicy { return builtinOptimizerPolicy }
+func BuiltinOptimizerPolicy() OptimizerPolicy { return builtinOptimizerPolicy() }
 
 func (policy OptimizerPolicy) Content() (artifact.Content, error) {
-	return optimizerPolicyCodec.Content(policy)
+	return optimizerPolicyCodec().Content(policy)
 }
 
 func RequireOptimizerPolicy(ctx context.Context, reader artifact.Reader, id artifact.ID) (OptimizerPolicy, error) {
-	return optimizerPolicyCodec.Require(ctx, reader, id)
+	return optimizerPolicyCodec().Require(ctx, reader, id)
 }
 
 func OptimizerPolicyFromRecipe(ctx context.Context, reader artifact.Reader, definition recipe.Definition) (OptimizerPolicy, error) {
@@ -111,7 +115,7 @@ func (policy OptimizerPolicy) InitializationConfig(parameters int) (hostoptimize
 }
 
 func (policy OptimizerPolicy) config(parameters int, rate float64) (hostoptimizer.Config, error) {
-	if err := optimizerPolicyCodec.ValidateIdentity(policy); err != nil {
+	if err := optimizerPolicyCodec().ValidateIdentity(policy); err != nil {
 		return hostoptimizer.Config{}, err
 	}
 	if parameters <= 0 {

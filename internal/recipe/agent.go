@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -31,31 +32,33 @@ type AgentDefinition struct {
 	ID                artifact.ID   `json:"-"`
 }
 
-var agentDefinitionCodec = artifact.JSONDocumentCodec(
-	"agent definition", artifact.KindRecipe, AgentDefinitionMediaType, AgentDefinitionSchema,
-	canonicalizeAgentDefinition,
-	func(value AgentDefinition) artifact.ID { return value.ID },
-	func(value *AgentDefinition, id artifact.ID) { value.ID = id },
-)
+var agentDefinitionCodec = sync.OnceValue(func() artifact.DocumentCodec[AgentDefinition] {
+	return artifact.JSONDocumentCodec(
+		"agent definition", artifact.KindRecipe, AgentDefinitionMediaType, AgentDefinitionSchema,
+		canonicalizeAgentDefinition,
+		func(value AgentDefinition) artifact.ID { return value.ID },
+		func(value *AgentDefinition, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewAgentDefinition validates and identifies one immutable agent definition.
 func NewAgentDefinition(value AgentDefinition) (AgentDefinition, error) {
-	return agentDefinitionCodec.NewInitial(value)
+	return agentDefinitionCodec().NewInitial(value)
 }
 
 // RequireAgentDefinition loads one exact agent definition.
 func RequireAgentDefinition(ctx context.Context, reader artifact.Reader, id artifact.ID) (AgentDefinition, error) {
-	return agentDefinitionCodec.Require(ctx, reader, id)
+	return agentDefinitionCodec().Require(ctx, reader, id)
 }
 
 // ValidateIdentity proves the definition still matches its immutable identity.
 func (value AgentDefinition) ValidateIdentity() error {
-	return agentDefinitionCodec.ValidateIdentity(value)
+	return agentDefinitionCodec().ValidateIdentity(value)
 }
 
 // ArtifactContent returns canonical repository bytes.
 func (value AgentDefinition) ArtifactContent() (artifact.Content, error) {
-	return agentDefinitionCodec.Content(value)
+	return agentDefinitionCodec().Content(value)
 }
 
 // Lineage binds every authority consumed by the agent definition.

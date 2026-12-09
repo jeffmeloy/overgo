@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -34,13 +35,15 @@ type RoutingCounterfactual struct {
 	ID            artifact.ID   `json:"-"`
 }
 
-var routingCounterfactualCodec = artifact.JSONDocumentCodec(
-	"routing counterfactual", artifact.KindEvidence,
-	RoutingCounterfactualMediaType, RoutingCounterfactualSchema,
-	canonicalizeRoutingCounterfactual,
-	func(value RoutingCounterfactual) artifact.ID { return value.ID },
-	func(value *RoutingCounterfactual, id artifact.ID) { value.ID = id },
-)
+var routingCounterfactualCodec = sync.OnceValue(func() artifact.DocumentCodec[RoutingCounterfactual] {
+	return artifact.JSONDocumentCodec(
+		"routing counterfactual", artifact.KindEvidence,
+		RoutingCounterfactualMediaType, RoutingCounterfactualSchema,
+		canonicalizeRoutingCounterfactual,
+		func(value RoutingCounterfactual) artifact.ID { return value.ID },
+		func(value *RoutingCounterfactual, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeRoutingCounterfactual(value *RoutingCounterfactual) error {
 	if value.Version != artifact.InitialDocumentVersion {
@@ -129,11 +132,11 @@ func ReplayRoutingDecisions(
 	}
 	report.Coverage = uint64(len(decisions))
 	report.Version = artifact.InitialDocumentVersion
-	report, err := routingCounterfactualCodec.New(report)
+	report, err := routingCounterfactualCodec().New(report)
 	if err != nil {
 		return RoutingCounterfactual{}, err
 	}
-	batch, err := routingCounterfactualCodec.Batch(
+	batch, err := routingCounterfactualCodec().Batch(
 		"routing/counterfactual/"+report.ID.String(), report, report.Lineage(), nil,
 	)
 	if err != nil {

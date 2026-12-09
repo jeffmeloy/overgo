@@ -56,7 +56,7 @@ func TestDerivedRateFineTunesMeasuredModels(t *testing.T) {
 // exponent derives both rates, so recipes that bind it still resolve.
 func TestOptimizerPolicyRecordedBeforeInitializationServesBoth(t *testing.T) {
 	t.Parallel()
-	policy, _, err := optimizerPolicyCodec.Normalize([]byte(`{"parameter_exponent": -0.5, "momentum_effective_samples": 30, "schedule": "constant"}`))
+	policy, _, err := optimizerPolicyCodec().Normalize([]byte(`{"parameter_exponent": -0.5, "momentum_effective_samples": 30, "schedule": "constant"}`))
 	testcheck.NoError(t, err)
 	const parameters = 494032768
 	if base, initialization := policy.BaseLearningRate(parameters), policy.InitializationLearningRate(parameters); base != initialization || base != math.Pow(parameters, -0.5) {

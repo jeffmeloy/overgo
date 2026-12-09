@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -65,47 +66,43 @@ type evidencePolicy struct {
 //go:embed parity_vqa_evidence_policy.json
 var evidencePolicyJSON []byte
 
-var campaignEvidence = func() evidencePolicy {
+var campaignEvidence = sync.OnceValue(func() evidencePolicy {
 	var policy evidencePolicy
 	if err := json.Unmarshal(evidencePolicyJSON, &policy); err != nil || policy.Version != artifact.InitialDocumentVersion ||
 		len(policy.Acceptance) != len(acceptanceClasses) || len(policy.Measurement) != len(measurementStages) {
 		panic("validate -parity vqa: invalid evidence policy")
 	}
 	for _, class := range acceptanceClasses {
-		acceptance, ok := policy.Acceptance[class]
-		if !ok {
-			panic("validate -parity vqa: acceptance policy absent: " + class)
-		}
+		acceptance := policyEntry(policy.Acceptance, "acceptance", class)
 		if !checked.PositiveFinite64(acceptance.Absolute) || !checked.NonNegativeFinite64(acceptance.Relative) {
 			panic("validate -parity vqa: invalid acceptance policy")
 		}
 	}
 	for _, stage := range measurementStages {
-		budget, ok := policy.Measurement[stage]
-		if !ok {
-			panic("validate -parity vqa: measurement policy absent: " + stage)
-		}
+		budget := policyEntry(policy.Measurement, "measurement", stage)
 		if !checked.PositiveInts(budget.Warmup, budget.Samples) {
 			panic("validate -parity vqa: invalid measurement policy")
 		}
 	}
 	return policy
-}()
+})
 
-func acceptance(name acceptanceClass) numericAcceptance {
-	value, ok := campaignEvidence.Acceptance[name]
+// policyEntry is the entry of the evidence policy's entries of the kind said that name names; one absent is a policy
+// the campaign cannot run under.
+func policyEntry[K ~string, V any](entries map[K]V, kind string, name K) V {
+	value, ok := entries[name]
 	if !ok {
-		panic("validate -parity vqa: acceptance policy absent: " + name)
+		panic("validate -parity vqa: " + kind + " policy absent: " + string(name))
 	}
 	return value
 }
 
+func acceptance(name acceptanceClass) numericAcceptance {
+	return policyEntry(campaignEvidence().Acceptance, "acceptance", name)
+}
+
 func measurement(name measurementStage) measurementBudget {
-	value, ok := campaignEvidence.Measurement[name]
-	if !ok {
-		panic("validate -parity vqa: measurement policy absent: " + name)
-	}
-	return value
+	return policyEntry(campaignEvidence().Measurement, "measurement", name)
 }
 
 func measure(budget measurementBudget, run func() error) (time.Duration, error) {

@@ -17,7 +17,7 @@ import (
 func TestInferenceRecipeCompilesExistingModelPlan(t *testing.T) {
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "model")
 	definition := testcheck.Must(inferenceFixture(modelID, recipe.PlacementHost, DecodeSessionRequest))(t)
-	testcheck.NoError(t, definition.Validate(catalog))
+	testcheck.NoError(t, definition.Validate(catalog()))
 	plan := testcheck.Must(compileInferenceFixture(definition, model.Spec{CommonSpec: model.CommonSpec{Architecture: "llama"}}, model.Weights{}))(t)
 	if plan.Recipe.ID != definition.ID || plan.Model.Forward().Operation != model.ForwardOperationCached {
 		t.Fatalf("compiled plan = %+v", plan)
@@ -325,11 +325,11 @@ func TestImagePolicyComesFromRecipeProfile(t *testing.T) {
 // speechsynth's Speak. The stage's name is spelled out here because its
 // constant went with it.
 func TestSpeechDocumentGraphRetired(t *testing.T) {
-	if module, found := catalog.Module("model.speech-assemble"); found {
+	if module, found := catalog().Module("model.speech-assemble"); found {
 		t.Fatalf("the catalog still holds the stage that joins a document's spoken segments: %+v", module)
 	}
 	for _, id := range []recipe.ModuleID{ModuleSpeechTokenize, ModuleSpeechGenerate, ModuleSpeechDecode} {
-		module, found := catalog.Module(id)
+		module, found := catalog().Module(id)
 		if !found || !slices.Contains(module.Tasks, recipe.TaskSpeech) {
 			t.Errorf("the catalog lacks served speech stage %q", id)
 		}

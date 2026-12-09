@@ -11,6 +11,7 @@ import (
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"go/types"
 	"io"
 	"io/fs"
 	"maps"
@@ -406,8 +407,8 @@ func goPackageDirectory(root, directory string) bool {
 // or a variable whose initializer computes nothing, whose change reaches what names them (nameUsers); the import paths
 // one side holds and the other not, which change its package only where its binary did not link them anyway
 // (linkedChanged), an alias or a layout of them changing nothing; and whether the
-// file changed at its package's level, as init, a variable whose initializer calls or builds a function
-// (blank ones among them, which run for their effect), or a comment the toolchain reads as code (a //go: directive
+// file changed at its package's level, as init, a variable whose initializer runs the module's code (effectful),
+// or a comment the toolchain reads as code (a //go: directive
 // such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above import "C") does,
 // any of which changes what every function of the package does (SQA-659: a cgo preamble every recorded test executes,
 // and 50 //go:embed directives, kept passes current).
@@ -453,7 +454,7 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 					if single != general {
 						specTokens = general.Tok.String() + " " + declarationTokens(fset, source, single)
 					}
-					if effectful(single) {
+					if effectful(single, parsed) {
 						read.others = append(read.others, specTokens)
 						continue
 					}
@@ -541,12 +542,23 @@ func specsKeyedAlone(general *ast.GenDecl) []*ast.GenDecl {
 	return alone
 }
 
-// pureConstructors are the calls a variable's initializer makes that act on nothing as its package initializes: a
-// sentinel error, and a value made once, at its first use, whose users read it by name.
-var pureConstructors = map[string][]string{"errors": {"New"}, "sync": {"OnceValue", "OnceValues", "OnceFunc"}}
+// pureConstructors are the calls, by import path and name, that a variable's initializer makes acting on nothing as its
+// package initializes: a sentinel error, a value made once, at its first use, whose users read it by name, and the
+// standard library's functions that compute a value from their arguments alone. Code of the module's own runs at every
+// test binary's start, so every test is recorded executing it and an edit to it owes them all (lazy-package-state).
+var pureConstructors = map[string][]string{
+	"errors": {"New"}, "fmt": {"Errorf"}, "hash/crc32": {"MakeTable"}, "math": {"Erfc", "Sqrt"},
+	"net/netip": {"MustParsePrefix"}, "path/filepath": {"FromSlash"}, "reflect": {"TypeFor", "TypeOf"},
+	"regexp": {"MustCompile"}, "slices": {"Index"}, "strings": {"Fields", "NewReplacer", "Split"},
+	"sync": {"OnceFunc", "OnceValue", "OnceValues"},
+}
 
-// pureConstruction says call is one of pureConstructors.
-func pureConstruction(call *ast.CallExpr) bool {
+// pureBuiltins are the builtins that compute a value from their arguments alone.
+var pureBuiltins = []string{"append", "cap", "complex", "imag", "len", "make", "max", "min", "new", "real"}
+
+// pureConstruction says call, in a file importing each package as imports names it, runs none of the module's code: one
+// of pureConstructors, a pure builtin, or a conversion.
+func pureConstruction(call *ast.CallExpr, imports map[string]string) bool {
 	function := call.Fun
 	// A generic call names its type arguments, one (sync.OnceValue[T]) or more (sync.OnceValues[A, B], SQA-700).
 	switch generic := function.(type) {
@@ -555,42 +567,66 @@ func pureConstruction(call *ast.CallExpr) bool {
 	case *ast.IndexListExpr:
 		function = generic.X
 	}
-	selector, isSelector := function.(*ast.SelectorExpr)
-	if !isSelector {
-		return false
+	for paren, isParen := function.(*ast.ParenExpr); isParen; paren, isParen = function.(*ast.ParenExpr) {
+		function = paren.X
 	}
-	owner, isIdentifier := selector.X.(*ast.Ident)
-	return isIdentifier && slices.Contains(pureConstructors[owner.Name], selector.Sel.Name)
+	switch typed := function.(type) {
+	case *ast.ArrayType, *ast.ChanType, *ast.FuncType, *ast.InterfaceType, *ast.MapType, *ast.StarExpr:
+		return true
+	case *ast.Ident:
+		switch types.Universe.Lookup(typed.Name).(type) {
+		case *types.TypeName:
+			return true
+		case *types.Builtin:
+			return slices.Contains(pureBuiltins, typed.Name)
+		}
+	case *ast.SelectorExpr:
+		owner, isIdentifier := typed.X.(*ast.Ident)
+		return isIdentifier && slices.Contains(pureConstructors[imports[owner.Name]], typed.Sel.Name)
+	}
+	return false
 }
 
-// effectful says a general declaration acts as its package initializes, or for every function of it, so its change
-// reaches every test of an importing package: an import, or a variable that is blank or whose initializer calls or
-// builds a function, a pure construction apart (pureConstructors).
-func effectful(general *ast.GenDecl) bool {
+// importNames maps each name file refers to an imported package by to the package's import path.
+func importNames(file *ast.File) map[string]string {
+	names := map[string]string{}
+	for _, spec := range file.Imports {
+		if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
+			name := path.Base(quoted)
+			if spec.Name != nil {
+				name = spec.Name.Name
+			}
+			names[name] = quoted
+		}
+	}
+	return names
+}
+
+// effectful says a general declaration of file acts as its package initializes, or for every function of it, so its
+// change reaches every test of an importing package: an import, or a variable whose initializer calls the module's
+// code (pureConstruction). A function it builds runs when it is called, by what reads the variable, which names it.
+func effectful(general *ast.GenDecl, file *ast.File) bool {
 	if general.Tok == token.IMPORT {
 		return true
 	}
 	if general.Tok != token.VAR {
 		return false
 	}
+	imports := importNames(file)
 	return slices.ContainsFunc(general.Specs, func(spec ast.Spec) bool {
-		value := spec.(*ast.ValueSpec)
 		computes := false
-		for _, expression := range value.Values {
+		for _, expression := range spec.(*ast.ValueSpec).Values {
 			ast.Inspect(expression, func(node ast.Node) bool {
 				switch typed := node.(type) {
-				case *ast.CallExpr:
-					if pureConstruction(typed) {
-						return false
-					}
-					computes = true
 				case *ast.FuncLit:
-					computes = true
+					return false
+				case *ast.CallExpr:
+					computes = computes || !pureConstruction(typed, imports)
 				}
 				return !computes
 			})
 		}
-		return computes || slices.ContainsFunc(value.Names, func(name *ast.Ident) bool { return name.Name == "_" })
+		return computes
 	})
 }
 
@@ -752,11 +788,11 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					}
 					switch {
 					case typed.Tok == token.IMPORT || !names(parts...):
-					case test && effectful(typed):
+					case test && effectful(typed, parsed):
 						c.testPackages[directory] = true
 					case test:
 						helper(directory, declaredNames(typed)...)
-					case effectful(typed):
+					case effectful(typed, parsed):
 						// One that acts as its package initializes changes what every function of the package reads,
 						// named or not, as a change to it there would (changedDeclarations): the package changes at its
 						// level (SQA-681: a registration that read a changed constant left the tests of its package's
@@ -949,7 +985,7 @@ func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, err
 				if typed.Tok == token.IMPORT {
 					continue
 				}
-				read.names, read.whole = declaredNames(typed), effectful(typed)
+				read.names, read.whole = declaredNames(typed), effectful(typed, parsed)
 				ast.Inspect(typed, use)
 			}
 			read.uses = slices.Sorted(maps.Keys(used))

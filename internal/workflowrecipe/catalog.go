@@ -1,6 +1,8 @@
 package workflowrecipe
 
 import (
+	"sync"
+
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
 )
@@ -67,11 +69,12 @@ const (
 	BuildDecisionFact recipe.PortName = "decision"
 )
 
-var catalog = mustCatalog()
+// catalog is the workflow modules' catalog, built at its first use.
+var catalog = sync.OnceValue(mustCatalog)
 
-func Catalog() *recipe.Catalog { return catalog }
+func Catalog() *recipe.Catalog { return catalog() }
 
-func Module(id recipe.ModuleID) (recipe.Module, bool) { return catalog.Module(id) }
+func Module(id recipe.ModuleID) (recipe.Module, bool) { return catalog().Module(id) }
 
 var placements = []recipe.Placement{
 	recipe.PlacementHost, recipe.PlacementDevice, recipe.PlacementHybrid,

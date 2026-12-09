@@ -1,6 +1,9 @@
 package tokenizer
 
-import "unicode"
+import (
+	"sync"
+	"unicode"
+)
 
 // This single Unicode 17 exclusion delta pins the regex classes against
 // Hugging Face tokenizers 0.22.2 (Unicode 16) under the module's pinned Go 1.27 toolchain.
@@ -24,9 +27,10 @@ func rxPunct(r rune) bool  { return rxClass(r, unicode.P, hfUnicodeExcludeP[:]) 
 func rxSymbol(r rune) bool { return rxClass(r, unicode.S, hfUnicodeExcludeS[:]) }
 func rxWhite(r rune) bool  { return unicode.IsSpace(r) }
 
-var rxCJKRanges = parseRuneRanges(rxCJKClass)
+// rxCJKRanges are rxCJKClass's ranges, parsed at their first use.
+var rxCJKRanges = sync.OnceValue(func() [][2]rune { return parseRuneRanges(rxCJKClass) })
 
-func rxJapanese(r rune) bool { return runeInRanges(r, rxCJKRanges) }
+func rxJapanese(r rune) bool { return runeInRanges(r, rxCJKRanges()) }
 func rxASCIIPunct(r rune) bool {
 	return r >= 33 && r <= 47 || r >= 58 && r <= 64 || r >= 91 && r <= 96 || r >= 123 && r <= 126
 }

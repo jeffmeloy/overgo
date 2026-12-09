@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -22,25 +23,27 @@ var lifecycleContract = artifact.DocumentContract{
 	Kind: artifact.KindEvidence, MediaType: LifecycleMediaType, Schema: LifecycleSchema,
 }
 
-var lifecycleCodec = artifact.DocumentCodec[LifecycleEvent]{
-	Name: "recipe lifecycle", Contract: lifecycleContract,
-	Decode: func(data []byte, value *LifecycleEvent) error {
-		var body lifecycleBody
-		if err := strictjson.DecodeBytes(data, &body); err != nil {
-			return err
-		}
-		*value = LifecycleEvent{
-			Version: body.Version, Recipe: body.Recipe, Model: body.Model, Task: body.Task,
-			From: body.From, To: body.To, PreviousEvent: body.PreviousEvent,
-			Supersedes: body.Supersedes, Evidence: body.Evidence,
-		}
-		return nil
-	},
-	Encode: lifecycleContent, Canonicalize: canonicalizeEvent,
-	Clone:       artifact.DeepCopy[LifecycleEvent](),
-	Identity:    func(value LifecycleEvent) artifact.ID { return value.ID },
-	SetIdentity: func(value *LifecycleEvent, id artifact.ID) { value.ID = id },
-}
+var lifecycleCodec = sync.OnceValue(func() artifact.DocumentCodec[LifecycleEvent] {
+	return artifact.DocumentCodec[LifecycleEvent]{
+		Name: "recipe lifecycle", Contract: lifecycleContract,
+		Decode: func(data []byte, value *LifecycleEvent) error {
+			var body lifecycleBody
+			if err := strictjson.DecodeBytes(data, &body); err != nil {
+				return err
+			}
+			*value = LifecycleEvent{
+				Version: body.Version, Recipe: body.Recipe, Model: body.Model, Task: body.Task,
+				From: body.From, To: body.To, PreviousEvent: body.PreviousEvent,
+				Supersedes: body.Supersedes, Evidence: body.Evidence,
+			}
+			return nil
+		},
+		Encode: lifecycleContent, Canonicalize: canonicalizeEvent,
+		Clone:       artifact.DeepCopy[LifecycleEvent](),
+		Identity:    func(value LifecycleEvent) artifact.ID { return value.ID },
+		SetIdentity: func(value *LifecycleEvent, id artifact.ID) { value.ID = id },
+	}
+})
 
 type Status string
 
@@ -83,7 +86,7 @@ func NewLifecycleEvent(definition Definition, from, to Status, previousEvent, su
 	if err := definition.ValidateIdentity(); err != nil {
 		return LifecycleEvent{}, err
 	}
-	return lifecycleCodec.New(LifecycleEvent{
+	return lifecycleCodec().New(LifecycleEvent{
 		Version: LifecycleVersion, Recipe: definition.ID, Model: definition.Model, Task: definition.Task,
 		From: from, To: to, PreviousEvent: artifact.CloneID(previousEvent), Supersedes: artifact.CloneID(supersedes),
 		Evidence: slices.Clone(evidence),
@@ -91,7 +94,7 @@ func NewLifecycleEvent(definition Definition, from, to Status, previousEvent, su
 }
 
 func ReadLifecycleEvent(ctx context.Context, reader artifact.Reader, id artifact.ID) (LifecycleEvent, bool, error) {
-	return lifecycleCodec.Read(ctx, reader, id)
+	return lifecycleCodec().Read(ctx, reader, id)
 }
 
 // LifecycleDocumentContract exposes the exact lifecycle document contract
@@ -102,11 +105,11 @@ func LifecycleDocumentContract() artifact.DocumentContract {
 
 // ParseLifecycleEvent decodes one exact typed lifecycle document.
 func ParseLifecycleEvent(content []byte) (LifecycleEvent, error) {
-	return lifecycleCodec.Parse(content)
+	return lifecycleCodec().Parse(content)
 }
 
 func (e LifecycleEvent) Content() (artifact.Content, error) {
-	return lifecycleCodec.Content(e)
+	return lifecycleCodec().Content(e)
 }
 
 // Lineage returns lifecycle dependencies.

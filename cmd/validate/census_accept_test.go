@@ -94,7 +94,7 @@ func TestCensusAcceptanceIsOneCommand(t *testing.T) {
 		if err := checkCensusDisposition(ctx, store, binding); err != nil {
 			t.Fatalf("the written binding fails the acceptance tests' check: %v", err)
 		}
-		current := testcheck.Must(capabilityCensusCodec.Require(ctx, store, binding.Current))(t)
+		current := testcheck.Must(capabilityCensusCodec().Require(ctx, store, binding.Current))(t)
 		if current.ProducerCommit != commit {
 			t.Fatalf("the census names producer %q, want the commit given", current.ProducerCommit)
 		}

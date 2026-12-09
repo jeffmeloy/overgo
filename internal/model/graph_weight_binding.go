@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"reflect"
+	"sync"
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
@@ -16,16 +17,23 @@ type graphWeightField struct {
 	optional      bool
 }
 
+// The sequence-output graph's weight fields, each compiled at its first use.
 var (
-	sequenceOutputGraphFields = compileGraphWeightFields(
-		reflect.TypeFor[audioDecoderWeights](), reflect.TypeFor[SequenceOutputGraphWeights](),
-	)
-	sequenceResidualGraphFields = compileGraphWeightFields(
-		reflect.TypeFor[wavPosNetWeights](), reflect.TypeFor[SequenceResidualGraphWeights](),
-	)
-	sequenceConvGraphFields = compileGraphWeightFields(
-		reflect.TypeFor[wavConvNextWeights](), reflect.TypeFor[SequenceConvGraphWeights](),
-	)
+	sequenceOutputGraphFields = sync.OnceValue(func() []graphWeightField {
+		return compileGraphWeightFields(
+			reflect.TypeFor[audioDecoderWeights](), reflect.TypeFor[SequenceOutputGraphWeights](),
+		)
+	})
+	sequenceResidualGraphFields = sync.OnceValue(func() []graphWeightField {
+		return compileGraphWeightFields(
+			reflect.TypeFor[wavPosNetWeights](), reflect.TypeFor[SequenceResidualGraphWeights](),
+		)
+	})
+	sequenceConvGraphFields = sync.OnceValue(func() []graphWeightField {
+		return compileGraphWeightFields(
+			reflect.TypeFor[wavConvNextWeights](), reflect.TypeFor[SequenceConvGraphWeights](),
+		)
+	})
 )
 
 // BindSequenceOutputGraphWeights binds the compiled sequence-output catalog.
@@ -41,7 +49,7 @@ func BindSequenceOutputGraphWeights(
 	}
 	var result SequenceOutputGraphWeights
 	if err := bindGraphWeights(
-		reflect.ValueOf(*info), reflect.ValueOf(&result).Elem(), sequenceOutputGraphFields, bind,
+		reflect.ValueOf(*info), reflect.ValueOf(&result).Elem(), sequenceOutputGraphFields(), bind,
 	); err != nil {
 		return SequenceOutputGraphWeights{}, err
 	}
@@ -49,7 +57,7 @@ func BindSequenceOutputGraphWeights(
 	for index := range info.PosNet {
 		if err := bindGraphWeights(
 			reflect.ValueOf(info.PosNet[index]), reflect.ValueOf(&result.Residual[index]).Elem(),
-			sequenceResidualGraphFields, bind,
+			sequenceResidualGraphFields(), bind,
 		); err != nil {
 			return SequenceOutputGraphWeights{}, err
 		}
@@ -58,7 +66,7 @@ func BindSequenceOutputGraphWeights(
 	for index := range info.ConvNext {
 		if err := bindGraphWeights(
 			reflect.ValueOf(info.ConvNext[index]), reflect.ValueOf(&result.Convolution[index]).Elem(),
-			sequenceConvGraphFields, bind,
+			sequenceConvGraphFields(), bind,
 		); err != nil {
 			return SequenceOutputGraphWeights{}, err
 		}

@@ -2,6 +2,7 @@ package quant
 
 import (
 	"strings"
+	"sync"
 
 	"overgo/internal/tensor/dtype"
 )
@@ -12,14 +13,15 @@ type codecPolicy struct {
 	supported  bool
 }
 
-var codecsByType = func() [dtype.Count]codecPolicy {
+// codecsByType is codecCatalog's policies indexed by data type, each marked supported, made at their first use.
+var codecsByType = sync.OnceValue(func() [dtype.Count]codecPolicy {
 	var result [dtype.Count]codecPolicy
 	for _, value := range codecCatalog {
 		value.supported = true
 		result[value.dataType] = value
 	}
 	return result
-}()
+})
 
 var codecCatalog = []codecPolicy{
 	{dataType: dtype.F32},
@@ -77,10 +79,10 @@ func ParseType(value string) (dtype.Type, bool) {
 
 // CanQuantize: supported destination check.
 func CanQuantize(dataType dtype.Type) bool {
-	return dataType < dtype.Count && codecsByType[dataType].supported
+	return dataType < dtype.Count && codecsByType()[dataType].supported
 }
 
 // RequiresImportance: destination requires explicit element weights.
 func RequiresImportance(dataType dtype.Type) bool {
-	return dataType < dtype.Count && codecsByType[dataType].importance
+	return dataType < dtype.Count && codecsByType()[dataType].importance
 }

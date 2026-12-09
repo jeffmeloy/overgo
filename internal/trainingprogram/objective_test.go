@@ -33,7 +33,7 @@ func objectivePairKey(signature recipecontract.ModalitySignature) string {
 func SameContract(left, right ObjectiveDocument) bool {
 	encode := func(value ObjectiveDocument) ([]byte, error) {
 		value.Authority, value.Evidence = "", nil
-		return objectiveCodec.Encode(value)
+		return objectiveCodec().Encode(value)
 	}
 	leftBody, leftErr := encode(left)
 	rightBody, rightErr := encode(right)

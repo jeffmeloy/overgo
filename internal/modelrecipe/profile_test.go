@@ -52,7 +52,7 @@ func TestRegisteredProfileDocumentsRoundTrip(t *testing.T) {
 func TestProfileProvenanceHasExactTypedCoverage(t *testing.T) {
 	profile, _ := model.LookupArchitecture("llama")
 	base := testcheck.Must(CatalogProfileProvenance(profile))(t)
-	facts := slices.Clone(architectureProfileFacts)
+	facts := slices.Clone(architectureProfileFacts())
 	if len(base) != len(facts) {
 		t.Fatalf("profile facts = %d", len(base))
 	}
@@ -63,7 +63,7 @@ func TestProfileProvenanceHasExactTypedCoverage(t *testing.T) {
 	if got := fmt.Sprintf("%x", digest.Sum(nil)); got != architectureProfileFactDigest {
 		t.Fatalf("profile fact digest = %s", got)
 	}
-	schema := testcheck.Must(json.Marshal(architectureProfileFactSpecs))(t)
+	schema := testcheck.Must(json.Marshal(architectureProfileFactSpecs()))(t)
 	if got := fmt.Sprintf("%x", sha256.Sum256(schema)); got != architectureProfileFactSchemaDigest {
 		t.Fatalf("profile fact schema digest = %s", got)
 	}

@@ -69,28 +69,6 @@
             "internal/plan"
           ],
           "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs."
-        },
-        {
-          "id": "lazy-package-state",
-          "title": "cmd/validate, cmd/loop, internal/landing and internal/plan hold no var whose initializer calls or builds a function: each becomes a function, a constant or a sync.OnceValue a test calls, so an edit beside one owes the tests that executed it, not every test of the package",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/landing",
-            "internal/latentimage",
-            "internal/model",
-            "internal/modelrecipe",
-            "internal/overgodb",
-            "internal/plan",
-            "internal/processlock",
-            "internal/quant",
-            "internal/recipe",
-            "internal/tokenizer",
-            "internal/trainingprogram",
-            "internal/workflowrecipe"
-          ],
-          "rationale": "SQA-700 folded in: pureConstruction takes sync.OnceValues[A, B] (two type arguments) too, and the 9 shared leaf packages whose eager package vars run in 424-956 of 1,076 lane tests join the four named. A package var's initializer runs at every test binary's start, so the reach rule rightly counts it as executed by every test: ee64ab11c's edit of one owed all 353 model-lane tests of cmd/validate. Lazy state is read only by the tests that call it."
         }
       ]
     },

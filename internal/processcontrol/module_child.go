@@ -66,14 +66,15 @@ func runsModuleCode(path, directory string, args []string) bool {
 // other command, so a coverage profile names it when, and only when, its process started one (plan's spawnStarters).
 func moduleChild(path string, args ...string) *exec.Cmd { return exec.Command(path, args...) }
 
-// readsTheTree says a go command started with args in directory loads packages of the module this process runs in: a
-// verb that loads them (goVerbsLoadingPackages), run in a directory under the module's root (the nearest go.mod above
-// this process's working directory, where a test binary runs), its -C directory read as go reads it. A working
-// directory that cannot be read is taken as the module's.
-func readsTheTree(path, directory string, args []string) bool {
+// treeRead says what of the module a go command started with args in directory loads: whole where it loads packages of
+// the module this process runs in (a verb that loads them, goVerbsLoadingPackages, run in a directory under the
+// module's root, the nearest go.mod above this process's working directory, where a test binary runs, its -C directory
+// read as go reads it), and own, the directory, where the one package it loads is the starting test's own, in its
+// working directory (ownPackageOnly). A working directory that cannot be read is taken as the module's.
+func treeRead(path, directory string, args []string) (whole bool, own string) {
 	verb, named := GoVerb(args)
 	if strings.TrimSuffix(filepath.Base(path), ".exe") != "go" || !named || !slices.Contains(goVerbsLoadingPackages, verb) {
-		return false
+		return false, ""
 	}
 	working, err := os.Getwd()
 	root := working
@@ -93,9 +94,48 @@ func readsTheTree(path, directory string, args []string) bool {
 	if !filepath.IsAbs(directory) {
 		directory = filepath.Join(working, directory)
 	}
+	if err == nil && filepath.Clean(directory) == working && ownPackageOnly(verb, args) {
+		return false, working
+	}
 	relative, relErr := filepath.Rel(root, directory)
 	_, rooted := os.Stat(filepath.Join(root, "go.mod"))
-	return err != nil || rooted == nil && relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	return err != nil || rooted == nil && relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)), ""
+}
+
+// goFlagsWithValue are the go flags, the build's and go test's, whose value is the next argument where no "=" joins it.
+var goFlagsWithValue = []string{"-C", "-o", "-overlay", "-tags", "-run", "-skip", "-bench", "-benchtime", "-count", "-cpu",
+	"-parallel", "-timeout", "-coverprofile", "-covermode", "-coverpkg", "-cpuprofile", "-memprofile", "-blockprofile",
+	"-mutexprofile", "-outputdir", "-exec", "-p", "-ldflags", "-gcflags", "-asmflags", "-modfile", "-mod", "-pkgdir",
+	"-toolexec", "-list", "-shuffle", "-fuzz", "-fuzztime", "-test.run", "-test.count"}
+
+// ownPackageOnly says a go command names no package but the one in its directory: "." or none. Run in the starting
+// test's own directory, it loads that test's package, which go test's cache keys the test's pass on already, so the
+// tree's identity is not read, and the package's own files are, where a build tag can bring in one the test's build
+// leaves out (ownPackageFiles; SQA-699: each such command keyed its test on the whole tree, and any Go edit anywhere
+// emptied the cache of about 26 packages). An argument it cannot tell from a package is taken for another package.
+func ownPackageOnly(verb string, args []string) bool {
+	after := slices.Index(args, verb) + 1
+	for index := after; index < len(args); index++ {
+		argument := args[index]
+		switch {
+		case strings.HasPrefix(argument, "-"):
+			if !strings.Contains(argument, "=") && slices.Contains(goFlagsWithValue, argument) {
+				index++
+			}
+		case argument != ".":
+			return false
+		}
+	}
+	return true
+}
+
+// ownPackageFiles reads each Go file of the package in directory, so go test's cache keys the starting test's pass
+// on them: a file a build tag leaves out of the test's own build, which the command's tags can bring in, among them.
+func ownPackageFiles(directory string) {
+	names, _ := filepath.Glob(filepath.Join(directory, "*.go"))
+	for _, name := range names {
+		_, _ = os.ReadFile(name)
+	}
 }
 
 // within is the directory go -C names, read from directory: itself where it is absolute.
@@ -112,8 +152,11 @@ func within(directory, named string) string {
 // tree the child read: it keys a pass on the test binary and the files the test opens, not on what a child built or
 // listed (SQA-692: go list guards and a command a test reached through a helper replayed passes over broken code).
 func commandFor(path, directory string, args []string) *exec.Cmd {
-	if readsTheTree(path, directory, args) {
+	switch whole, own := treeRead(path, directory, args); {
+	case whole:
 		_ = envsetting.Neutral(envsetting.TreeIdentity, "keys a test that starts go on the module's packages on the tree, which go test's cache does not see")
+	case own != "":
+		ownPackageFiles(own)
 	}
 	if runsModuleCode(path, directory, args) {
 		return moduleChild(path, args...)

@@ -9,22 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "store-pins",
-      "title": "What the store holds measured is the scorecard's, not a test's",
-      "steps": [
-        {
-          "id": "mixed",
-          "title": "The tests that run product code on the live store assert only what that code computes, on fixture inputs; liveStoreInputs empties",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
-          "files": [
-            "cmd/validate",
-            "internal/repoanalysis"
-          ],
-          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties."
-        }
-      ]
-    },
-    {
       "id": "linux-baseline",
       "title": "A Linux baseline that holds only Linux numbers",
       "steps": [
@@ -48,6 +32,52 @@
           "depends_on": [
             "linux-baseline/one-environment"
           ]
+        }
+      ]
+    },
+    {
+      "id": "register",
+      "title": "The register's open findings, fixed at their class",
+      "steps": [
+        {
+          "id": "sqa-700",
+          "title": "One declaration's change notifies only the tests that use it: reach keys each spec of a grouped block, and a pure constructor is no package-level effect",
+          "verify": "go test ./internal/landing -count=1 -run '^TestOneDeclarationNotifiesOnlyItsUsers$'",
+          "files": [
+            "internal/landing",
+            "internal/processlock"
+          ],
+          "rationale": "SQA-700: executed reach hashes a grouped const/var block whole and calls errors.New, sync.OnceValue and stateEntry package-level effects. Adding LandingRecordsLock invalidated 941 of 1,076 recorded lane tests (bf9c8253f). Each spec is keyed alone, pure constructors are not effects, and processlock's entries are literals."
+        },
+        {
+          "id": "sqa-699-commands",
+          "title": "The tests that ran cmd/train and cmd/evaluate by go run run them in their own package, in process",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestStartsGoOutsideProcesscontrol$'",
+          "files": [
+            "internal/trainingworkflow",
+            "internal/evaluation",
+            "internal/audioparity",
+            "cmd/train",
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-699, its other half. Three tests still run another package's command through go run, so each keys its whole package on the tree: internal/trainingworkflow TestSpeechDatasetCommand (./cmd/train, 168 s package), internal/evaluation testTranscriptionResourcesProfileRefusal (../../cmd/evaluate) and internal/audioparity verifySpeakerCommand (./cmd/evaluate). Each moves into its command's package and runs the command in-process."
+        }
+      ]
+    },
+    {
+      "id": "store-pins",
+      "title": "What the store holds measured is the scorecard's, not a test's",
+      "steps": [
+        {
+          "id": "mixed",
+          "title": "The tests that run product code on the live store assert only what that code computes, on fixture inputs; liveStoreInputs empties",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis",
+            "internal/evaluation"
+          ],
+          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
         }
       ]
     },

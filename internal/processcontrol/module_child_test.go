@@ -46,8 +46,8 @@ func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
 
 // TestAGoCommandOnTheModuleKeysItsStarterOnTheTree holds SQA-692's class: a go command that loads packages, run inside
 // the module this process runs in, is one whose start reads the tree's identity (readsTheTree), whatever helper starts
-// it and whatever package it names, a list among them; one in another module's directory, by its own directory or go's
-// -C, and a go command that loads no packages are not.
+// it and whatever package it names beyond the test's own, a list among them; one in another module's directory, by its
+// own directory or go's -C, and a go command that loads no packages are not.
 func TestAGoCommandOnTheModuleKeysItsStarterOnTheTree(t *testing.T) {
 	t.Parallel()
 	fixture := t.TempDir()
@@ -60,7 +60,7 @@ func TestAGoCommandOnTheModuleKeysItsStarterOnTheTree(t *testing.T) {
 		{"go", "", []string{"list", "-deps", "../cuda/executor"}, true},
 		{"go", "", []string{"list", "-m", "all"}, true},
 		{"go", "", []string{"build", "-o", filepath.Join(fixture, "server"), "overgo/cmd/server"}, true},
-		{"go", "", []string{"test", "-tags", "crashpoints", "."}, true},
+		{"go", "", []string{"test", "-tags", "crashpoints", "./..."}, true},
 		{"go", "../..", []string{"run", "./cmd/evaluate"}, true},
 		{"go", "", []string{"-C", "../..", "vet", "./..."}, true},
 		{"go", fixture, []string{"test", "./..."}, false},
@@ -70,8 +70,35 @@ func TestAGoCommandOnTheModuleKeysItsStarterOnTheTree(t *testing.T) {
 		{"go", "", []string{"tool", "dist", "list"}, false},
 		{"git", "", []string{"status"}, false},
 	} {
-		if got := readsTheTree(command.path, command.directory, command.args); got != command.reads {
+		if got, _ := treeRead(command.path, command.directory, command.args); got != command.reads {
 			t.Errorf("%s %v in %q reads the tree: %t; want %t", command.path, command.args, command.directory, got, command.reads)
+		}
+	}
+}
+
+// TestAGoCommandOnItsOwnPackageKeysNoTree holds a go command a test starts on its own package, in its own directory, to
+// keying the test on that package's files and not on the tree (SQA-699): go test's cache keys the test's pass on the
+// package already, and each such command had read the tree's identity, so any Go edit anywhere emptied the cache of
+// about 26 packages, 4 to 5 minutes of every landing. A flag's value is no package; a package named beside "." is.
+func TestAGoCommandOnItsOwnPackageKeysNoTree(t *testing.T) {
+	t.Parallel()
+	working := testcheck.Must(os.Getwd())(t)
+	for _, command := range []struct {
+		directory string
+		args      []string
+		own       bool
+	}{
+		{"", []string{"test", "-count=1", "-tags", "crashpoints", "-overlay", filepath.Join(t.TempDir(), "overlay.json"), "-run", "^(TestA|TestB)$", "-v", "."}, true},
+		{"", []string{"test", "-run", "^TestResolveKeysGoTestCacheOnDataDigest$", "."}, true},
+		{"", []string{"build", "-o", filepath.Join(t.TempDir(), "loophook"), "."}, true},
+		{working, []string{"vet"}, true},
+		{"", []string{"test", ".", "./..."}, false},
+		{"", []string{"run", "../../cmd/plan", "-help"}, false},
+		{"..", []string{"build", "."}, false},
+	} {
+		whole, own := treeRead("go", command.directory, command.args)
+		if (own == working) != command.own || whole == command.own {
+			t.Errorf("go %v in %q reads the tree %t and keys on the package in %q; want the test's own package alone %t", command.args, command.directory, whole, own, command.own)
 		}
 	}
 }

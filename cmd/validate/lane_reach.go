@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/testevidence"
 )
 
 // testKey is how a test of a lane's package, as its arguments name the package, is kept (plan.PassedTest), and, with no
@@ -56,6 +58,29 @@ func compareStepPriority(aFailed bool, aEnded time.Time, bFailed bool, bEnded ti
 	return aEnded.Compare(bEnded)
 }
 
+// compareTestsInPackage orders a package's tests: failed first (oldest failure first), then those never run, then the
+// fastest its last run measured, ties oldest-ended first. The re-test of 1168e7186 ran 71 min of Wan tests in
+// internal/latentvideo before a 1.33 s failure in the same package, which had ended last in its run before (SQA-710).
+func compareTestsInPackage(a, b plan.TestResult) int {
+	if a.Failed != b.Failed || a.Failed {
+		return compareStepPriority(a.Failed, a.Ended, b.Failed, b.Ended)
+	}
+	if aRun, bRun := !a.Ended.IsZero(), !b.Ended.IsZero(); aRun != bRun {
+		return compareStepPriority(false, a.Ended, false, b.Ended)
+	}
+	return cmp.Or(cmp.Compare(a.Wall, b.Wall), a.Ended.Compare(b.Ended))
+}
+
+// stepWall is how long go test measured the step's own test to run, none where it measured none.
+func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
+	for _, execution := range report.TestCosts() {
+		if execution.Name == step.test && execution.Elapsed != nil {
+			return time.Duration(*execution.Elapsed * float64(time.Second))
+		}
+	}
+	return 0
+}
+
 // orderStepsOldestPackageFirst orders a lane's due package steps so failed
 // packages run first (oldest failure first) and remaining packages run
 // oldest-recorded first (never-run packages first, preserving declaration order
@@ -85,10 +110,7 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 		groups[idx].steps = append(groups[idx].steps, step)
 	}
 	for i := range groups {
-		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int {
-			ra, rb := stepResult(a), stepResult(b)
-			return compareStepPriority(ra.Failed, ra.Ended, rb.Failed, rb.Ended)
-		})
+		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int { return compareTestsInPackage(stepResult(a), stepResult(b)) })
 		head := stepResult(groups[i].steps[0])
 		groups[i].failed = head.Failed
 		groups[i].oldest = head.Ended

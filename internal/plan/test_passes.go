@@ -29,6 +29,9 @@ type TestResult struct {
 	Yielded      bool      `json:"yielded,omitzero"`
 	Inapplicable bool      `json:"inapplicable,omitzero"`
 	Ended        time.Time `json:"ended"`
+	// Wall is how long the test ran as go test measured it, where it measured it, which orders the re-test's next run of
+	// the test's package fastest first (SQA-710).
+	Wall time.Duration `json:"wall_ns,omitzero"`
 }
 
 // Passed says the result is a pass: it neither failed, yielded nor declared itself inapplicable.

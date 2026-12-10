@@ -16,7 +16,7 @@
       function show(id) {
         const view = views.find((item) => item.id === id) || views.find((item) => item.enabled) || views[0];
         for (const button of chooser.children) button.setAttribute("aria-selected", String(button.dataset.view === view.id));
-        history.replaceState(null, "", "#" + view.id);
+        overgo.showView("inspect", view.id);
         overgo.embed(view.id, host);
       }
       overgo.listen(window, "overgo-view", (event) => { if (event.detail.owner === "inspect") show(event.detail.view); });

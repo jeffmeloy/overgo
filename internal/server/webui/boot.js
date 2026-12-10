@@ -320,6 +320,13 @@
   // viewsOf: the views a tab shows, each with whether it serves; embed shows a refused one's reason.
   function viewsOf(owner) { return views.filter((v) => v.view_of === owner).map((v) => ({ id: v.id, label: v.label, enabled: tabSupported(v) })); }
   function requestedView(owner) { return requestedViews.get(owner) || ""; }
+  // showView: the hash names the view a tab shows while the hash names that tab. A tab whose mount ends after the page
+  // was sent elsewhere (a hash set since, its tab's activation still reading the manifest) leaves the hash it was sent
+  // to: the API tab's chooser, drawn once its route table answered, had written #api over #chat, with Chat open or with
+  // Chat's activation dropped as superseded by a navigation (hardened-states-flake).
+  function showView(owner, id) {
+    if (routeOf(location.hash.slice(1)).tab === owner) history.replaceState(null, "", "#" + id);
+  }
 
   // contentURL: a stored artifact's bytes; el() fetches them through the authenticated client.
   function contentURL(id) { return "/artifacts/content?id=" + encodeURIComponent(id); }
@@ -467,7 +474,7 @@
           const view = views.find((item) => item.id === id);
           for (const node of own) hide(node, !!view);
           for (const button of chooser.children) button.setAttribute("aria-selected", String(button.dataset.view === (view ? view.id : owner)));
-          history.replaceState(null, "", "#" + (view ? view.id : owner));
+          showView(owner, view ? view.id : owner);
           if (view) life.embed(view.id, viewHost);
           else {
             if (viewHost.workspace) viewHost.workspace.release();
@@ -554,7 +561,7 @@
     api, el, clear, errorBanner, friendlyError, failure, quiet, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
     sseEvents, errors,
     getKey, setKey, modelInfo,
-    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, workspace, viewsOf, requestedView,
+    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, workspace, viewsOf, requestedView, showView,
     fmt: { grouped, bytes, compact, duration, elapsed, shortID },
     // shell is what the shell's own files ask of it (rail.js, model_picker.js, status_line.js, offline.js). Each of
     // them adds what it defines to this object as it runs, after this file and before the shell starts.

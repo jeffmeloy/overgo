@@ -1,6 +1,7 @@
 package processcontrol
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -377,13 +378,21 @@ func ProcessAlive(pid int) bool {
 	if pid <= 0 || syscall.Kill(pid, 0) != nil {
 		return false
 	}
-	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
-		if idx := strings.LastIndexByte(string(data), ')'); idx >= 0 && idx+2 < len(data) {
-			state := data[idx+2]
-			if state == 'Z' || state == 'X' || state == 'x' {
-				return false
-			}
-		}
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	return runningStat(data, err)
+}
+
+// runningStat says whether a process that answered signal 0 runs, by its /proc stat read: not a zombie or dead, and
+// not gone by the time it is read. A zombie reaped between its signal check and the read had read as running, and
+// a terminated tool's descendant, reaped by the subreaper after its group's termination, as surviving it
+// (output-limit-flake). Another failure to read leaves the signal's answer standing.
+func runningStat(data []byte, err error) bool {
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ESRCH)
+	}
+	if idx := bytes.LastIndexByte(data, ')'); idx >= 0 && idx+2 < len(data) {
+		state := data[idx+2]
+		return state != 'Z' && state != 'X' && state != 'x'
 	}
 	return true
 }

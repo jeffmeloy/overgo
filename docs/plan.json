@@ -56,39 +56,6 @@
       ]
     },
     {
-      "id": "output-limit-flake",
-      "title": "A terminated argv tool's descendant is gone when the tree's end is reported, whatever the machine's load",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find how TestArgvOutputLimit/continuing-tree's descendant, started in the fixture's process group, is alive after processcontrol's terminate returned under the gate's parallel load, and make terminate's wait or the check hold it, proven under a loaded machine",
-          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAProcessReapedBetweenItsChecksIsGone$'",
-          "files": [
-            "internal/processcontrol/supervisor_unix.go",
-            "internal/processcontrol/process_alive_test.go"
-          ],
-          "rationale": "It refused the batch of SQA-724 to SQA-727 on 2026-12-09 (descendant 4059902 survived overflow, 0.05 s) while the gate ran beside the Linux baseline; it passed at term-flushes' gate, 10 of 10 on the trunk and 40 of 40 under load here. terminate waits until no member of the group is alive (zombies dead to both checks), so a member outside it or a reused pid is the suspect."
-        }
-      ]
-    },
-    {
-      "id": "hardened-states-flake",
-      "title": "The hardened-states browser test opens each tab whatever the machine's load",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find why TestWebUIBrowserHardenedStates's visit of the chat tab, after the failure-mode remount, finds the page idle with no panel active under load, and make the wait or the page's routing hold it, proven by a run under a loaded machine",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserATabMountingBehindANavigationLeavesTheHash$'",
-          "files": [
-            "internal/server/webui_browser_hardened_states_test.go",
-            "internal/webuilane",
-            "internal/server/webui"
-          ],
-          "rationale": "It refused four landings, memo-default/do on 2026-12-09 at load average 45 (an agent's go test ./...) and three before, each unrelated: 'the page is idle and the predicate does not hold' for #panel-chat.active after remount(failure). It passes alone, three runs of three. A hash set to the one the page already holds fires no hashchange; that is the first suspect."
-        }
-      ]
-    },
-    {
       "id": "agent-switch-flake",
       "title": "A picked agent's thread stands in Chat after a reload, whatever the machine's load",
       "steps": [

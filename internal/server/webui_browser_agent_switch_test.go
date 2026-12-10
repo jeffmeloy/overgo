@@ -7,11 +7,26 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/testcheck"
 )
 
 // TestWebUIBrowserAgentSwitchMidTurn keeps each agent's history under that agent. A person who switches agents before a
 // reply lands used to save the first agent's transcript as the second's, which went out with the second's next turn, and
 // lost Stop while the turn ran. After a reload a picked agent answers with the turns the store holds of it.
+// holdThreads holds each read of an agent's stored turns from the page's start until releaseThread names its agent.
+const holdThreads = `(() => {
+  const real = window.fetch;
+  window.heldThreads = [];
+  window.releaseThread = (agent) => {
+    for (const held of window.heldThreads.filter((held) => held.url.includes("agent=" + agent))) held.release();
+  };
+  window.fetch = function (url, init) {
+    if (!String(url).includes("/agents/thread")) return real.apply(this, arguments);
+    const args = arguments;
+    return new Promise((done, fail) => window.heldThreads.push({ url: String(url), release: () => real.apply(this, args).then(done, fail) }));
+  };
+})()`
+
 func TestWebUIBrowserAgentSwitchMidTurn(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the agent switch leg uses Chromium through cmd/webui-lane")
@@ -33,7 +48,7 @@ func TestWebUIBrowserAgentSwitchMidTurn(t *testing.T) {
 	}
 	server := httptest.NewServer(fixture.handler)
 	defer server.Close()
-	_, browser, check, settle := openBrowserLeg(t, server.URL)
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL)
 	defer browser.Close()
 	settle(`!!document.querySelector('.composer textarea')`)
 
@@ -42,7 +57,6 @@ func TestWebUIBrowserAgentSwitchMidTurn(t *testing.T) {
   const real = window.fetch;
   window.chatBodies = [];
   window.fetch = (url, init) => {
-    if (String(url).includes('/agents/thread')) return real(url, init).then((response) => { window.threadReads = (window.threadReads || 0) + 1; return response; });
     if (!String(url).endsWith('/agents/chat')) return real(url, init);
     window.chatBodies.push(JSON.parse(init.body));
     if (!window.holdChat) return real(url, init);
@@ -111,18 +125,24 @@ func TestWebUIBrowserAgentSwitchMidTurn(t *testing.T) {
 	check(`(() => { sayInFront('front second'); return true; })()`)
 	settle(`chatBodies.length === 5 && chatBodies[4].agent === 'second-agent' && chatBodies[4].messages.length === 1`)
 	settle(`!document.querySelector('#panel-chat .send-button').hidden`)
+	// From the reload on, each agent's read of its stored turns is held until the test releases it: the page reads the
+	// picked agent's as it restores its mode, before a check could hold it.
+	testcheck.NoError(t, browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": holdThreads}, nil))
 	check(`(() => { window.reloading = true; location.reload(); return true; })()`)
 	settle(`!window.reloading && ` + modeOffered)
 	check(watchChat)
 	check(frontThread)
 	check(agentMode)
-	settle(`!document.querySelector('.agent-session').hidden`)
-	check(`(() => { window.threadReads = 0; pickAgent('second-agent'); return true; })()`)
-	settle(`window.threadReads === 1`)
-	// The read is counted as its response arrives, before the page has taken the turns from it: a message sent in
-	// between carried none of them, which failed this test once in a run of every browser test (2026-11-25). The
-	// page shows the thread once it holds it.
+	settle(`!document.querySelector('.agent-session').hidden && heldThreads.length === 1`)
+	// The agents' stored turns are read in the order that had lost them: the first agent's, which entering the mode
+	// replays into the thread, answers after the second agent is picked, and the turn to the second is sent while its
+	// own read is held. The turn waits for that read and carries the second agent's turns alone; it had carried the
+	// first agent's, filed under the agent picked when they answered, or none, sent before the read answered
+	// (agent-switch-flake, a run of every browser test under load, 2026-12-09).
+	check(`(() => { pickAgent('second-agent'); return true; })()`)
+	settle(`heldThreads.length === 2`)
+	check(`(() => { releaseThread('first-agent'); return true; })()`)
 	settle(`document.querySelectorAll('#panel-chat .chat-log .msg.assistant').length === 1 && !document.querySelector('#panel-chat .send-button').disabled`)
-	check(`(() => { sayInFront('front second again'); return true; })()`)
-	settle(`chatBodies.length === 1 && chatBodies[0].agent === 'second-agent' && chatBodies[0].messages.length === 3`)
+	check(`(() => { sayInFront('front second again'); releaseThread('second-agent'); return true; })()`)
+	settle(`chatBodies.length === 1 && chatBodies[0].agent === 'second-agent' && chatBodies[0].messages.length === 3 && chatBodies[0].messages[0].content === 'front second'`)
 }

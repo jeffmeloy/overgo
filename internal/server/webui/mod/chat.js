@@ -139,24 +139,34 @@
         try { sessionStorage.setItem(AGENT_SESSION_STORAGE, agentSession); } catch (_) { /* storage unavailable */ }
       }
       const histories = new Map();
+      // reads holds each agent's read of its stored turns, and a turn sent to the agent waits for it, so the turn carries
+      // the agent's memory whichever answers first: a turn sent while the picked agent's read was in flight had gone
+      // without it (agent-switch-flake).
+      const reads = new Map();
       let agentRestored = false;
+      // readAgent reads an agent's stored turns, replayed into target where one is given, into its history.
+      function readAgent(agent, target) {
+        const read = overgo.restoreAgentThread(target, agent, agentSession).then((restored) => {
+          if (restored.history.length && !histories.has(agent) && !overgo.signal.aborted) histories.set(agent, restored.history);
+          return restored;
+        }, () => null);
+        reads.set(agent, read);
+        return read;
+      }
       // restorePickedAgent reads a picked agent's stored turns, so it answers with its memory; a thread already in use keeps
       // what it shows.
-      async function restorePickedAgent() {
+      function restorePickedAgent() {
         const agent = agentPicker.value;
-        if (histories.has(agent)) return;
-        let restored = null;
-        try { restored = await overgo.restoreAgentThread(null, agent, agentSession); } catch (_) { /* the session starts empty */ }
-        if (restored && restored.history.length && !histories.has(agent)) histories.set(agent, restored.history);
+        if (!histories.has(agent) && !reads.has(agent)) readAgent(agent, null);
       }
-      // restoreAgentSession replays the session's turns and steps into an empty thread, once per mount.
+      // restoreAgentSession replays the session's turns and steps into an empty thread, once per mount, as the turns of the
+      // agent picked when it began: an agent picked while it read had been given that one's turns (agent-switch-flake).
       async function restoreAgentSession() {
         if (agentRestored || !agents.length || thread.messages.length) return;
         agentRestored = true;
-        let restored = null;
-        try { restored = await overgo.restoreAgentThread(thread, agentPicker.value, agentSession); } catch (_) { /* the session starts fresh */ }
+        const restored = await readAgent(agentPicker.value, thread);
         if (!restored || overgo.signal.aborted) return;
-        if (restored.history.length) { welcome.remove(); histories.set(agentPicker.value, restored.history); }
+        if (restored.history.length) welcome.remove();
         if (restored.steps && toolSurface) toolSurface.guard.textContent = "steps " + restored.steps + " / " + restored.bound + " · " + (restored.bound - restored.steps) + " remaining";
         // A thread longer than the bound restores its first entries only, and says so.
         if (restored.truncated) composer.extras.appendChild(el("div", { class: "note", role: "status", text: "Only the first " + restored.bound + " turns and steps of this session were restored; replies continue from them." }));
@@ -1045,6 +1055,7 @@
           if (mode === "agent") {
             // The turn belongs to the agent it was sent to, whichever is picked when the reply lands.
             const turnAgent = agentPicker.value;
+            await reads.get(turnAgent);
             const history = (histories.get(turnAgent) || []).concat([{ role: "user", content: parts.length ? [...parts, { type: "text", text }] : text }]);
             const result = await overgo.api.post("/agents/chat", { agent: turnAgent, session: agentSession, messages: history }, { signal: controller.signal });
             assistant = thread.add("assistant", "");

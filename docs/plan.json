@@ -56,22 +56,6 @@
       ]
     },
     {
-      "id": "agent-switch-flake",
-      "title": "A picked agent's thread stands in Chat after a reload, whatever the machine's load",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find why, after a reload and a pick of the second agent, Chat shows the first agent's turns and the next turn's request carries other than the second agent's three messages, and make the page apply the picked agent's thread alone, proven by a check that fails without the change",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserAgentSwitchMidTurn$'",
-          "files": [
-            "internal/server/webui",
-            "internal/server/webui_browser_agent_switch_test.go"
-          ],
-          "rationale": "Found by the lead, 2026-12-09, in a run of every browser test under the Linux baseline's load: TestWebUIBrowserAgentSwitchMidTurn:127, page idle, chatBodies not one second-agent body of three messages, Chat showing 'front first' and 'front second again'. It passes 5 of 5 alone on the trunk and with hardened-states' fix. A restore of the last thread finishing after the picked agent's read is the first suspect."
-        }
-      ]
-    },
-    {
       "id": "one-training-machinery",
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [

@@ -25,6 +25,7 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      # The host suite, and over ./... the whole-tree tests, which ./... alone builds none of (SQA-729).
       - name: Test
         run: go run ./cmd/validate -tests ./...
       - name: Vet

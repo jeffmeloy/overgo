@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # The host suite, and over ./... the whole-tree tests, which ./... alone builds none of (SQA-729).
       - name: Test
         run: go run ./cmd/validate -tests ./...
       - name: Verify compatibility claims

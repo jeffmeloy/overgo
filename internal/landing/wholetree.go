@@ -15,11 +15,12 @@ import (
 // changes (test-reuse).
 const wholeTreeTag = "wholetree"
 
-// wholeTreeRun is the go test arguments that run the whole-tree tests of root: those of every test file under cmd/ and
+// WholeTreeRun is the go test arguments that run the whole-tree tests of root: those of every test file under cmd/ and
 // internal/ that builds only under wholeTreeTag, found by that constraint as the lanes find their tagged packages
-// (walkTestPackages); none when it has none (a fixture's tree). A hand-kept list of packages and a file suffix had left
-// a whole-tree test elsewhere run by no stage (SQA-724).
-func wholeTreeRun(root string) ([]string, error) {
+// (walkTestPackages); none when it has none (a fixture's tree). The invariants stage and validate -tests, which CI
+// runs, take them from here. A hand-kept list of packages and a file suffix had left a whole-tree test elsewhere run by
+// no stage (SQA-724).
+func WholeTreeRun(root string) ([]string, error) {
 	withTag, withoutTag := build.Default, build.Default
 	withTag.BuildTags, withoutTag.BuildTags = []string{wholeTreeTag}, nil
 	var names []string

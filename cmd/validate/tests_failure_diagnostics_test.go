@@ -58,7 +58,7 @@ func TestFailureDiagnostics(t *testing.T) {
 		t.Helper()
 		var output strings.Builder
 		report, parseErr := testevidence.ReadGoTestJSON(strings.NewReader(input), testevidence.GoTestOptions{Short: true, DiagnosticBytes: clioptions.DiagnosticTailBytes})
-		err := runTests(nil, &output, func([]string) (testevidence.GoTestReport, error) {
+		err := runTests(t.TempDir(), nil, &output, func([]string) (testevidence.GoTestReport, error) {
 			return report, errors.Join(parseErr, processErr)
 		})
 		if err == nil {
@@ -171,7 +171,7 @@ func TestFailureDiagnostics(t *testing.T) {
 			diagnosticEvent("output", "okpkg", "TestWorks", "diagnostic from passing test\n") +
 			diagnosticEvent("pass", "okpkg", "TestWorks", "") + diagnosticEvent("pass", "okpkg", "", "")
 		var output strings.Builder
-		err := runTests(nil, &output, func([]string) (testevidence.GoTestReport, error) {
+		err := runTests(t.TempDir(), nil, &output, func([]string) (testevidence.GoTestReport, error) {
 			return testevidence.ReadGoTestJSON(strings.NewReader(input), testevidence.GoTestOptions{Short: true, DiagnosticBytes: clioptions.DiagnosticTailBytes})
 		})
 		if err != nil || strings.Contains(output.String(), "diagnostic from passing test") || !strings.Contains(output.String(), "PASS packages=1 tests=1") {

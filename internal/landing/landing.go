@@ -975,7 +975,7 @@ func (l *landing) test(ctx context.Context) error {
 // hold over the page's scripts and stylesheet.
 var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/testutil", "./internal/webuilane"}
 
-// invariants runs the whole-tree tests (wholeTreeRun), which the test stage's ./... does not build, in a tree that has
+// invariants runs the whole-tree tests (WholeTreeRun), which the test stage's ./... does not build, in a tree that has
 // the invariant packages: a tree without them, a fixture's, has no invariant to hold. A preflight, which has no test
 // stage, runs the invariant packages' suites with them, and a ceiling they say a count fell under is lowered
 // (lowerCeilings). A landing runs those suites in its test stage alone: run here too, the test stage ran them again,
@@ -989,7 +989,7 @@ func (l *landing) invariants(ctx context.Context) error {
 	if len(held) == 0 {
 		return nil
 	}
-	whole, err := wholeTreeRun(l.stageRoot())
+	whole, err := WholeTreeRun(l.stageRoot())
 	if err != nil {
 		return err
 	}

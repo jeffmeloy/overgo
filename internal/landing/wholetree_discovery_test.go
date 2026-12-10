@@ -27,7 +27,7 @@ func TestWholeTreeRunDiscoversEveryTaggedPackage(t *testing.T) {
 		"internal/plain/plain_test.go":       test("", "TestPlain"),
 		"internal/model/model_test.go":       test("modeltest", "TestModel"),
 	})
-	args := testcheck.Must(wholeTreeRun(root))(t)
+	args := testcheck.Must(WholeTreeRun(root))(t)
 	want := []string{"-tags", "wholetree", "-run", "^(TestFar|TestNamedOtherwise)$", "./cmd/named", "./internal/far"}
 	if !slices.Equal(args, want) {
 		t.Fatalf("the whole-tree run is %q; want %q", args, want)

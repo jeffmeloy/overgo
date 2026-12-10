@@ -36,23 +36,6 @@
       ]
     },
     {
-      "id": "ci-wholetree",
-      "title": "CI runs the whole-tree tests, not only vets them",
-      "steps": [
-        {
-          "id": "do",
-          "title": "validate -tests runs the whole-tree tests it finds by their constraint beside the host suite, so test.yml and release.yml run them, and the workflow rule holds CI to running them",
-          "verify": "go test ./cmd/validate ./internal/repoanalysis -count=1 -run '^(TestValidateTestsRunsWholeTreeSuite|TestWorkflowsMatchLinuxCGOBuild)$'",
-          "files": [
-            "cmd/validate/tests.go",
-            "internal/landing/wholetree.go",
-            "internal/repoanalysis/workflow_builds_test.go"
-          ],
-          "rationale": "SQA-729: ci-linux-cgo vets -tags wholetree and runs the host suite untagged, so the 24 whole-tree test files of 12 packages run in no CI job."
-        }
-      ]
-    },
-    {
       "id": "safetensors-decoders",
       "title": "One home for reading safetensors rows and tensors",
       "steps": [

@@ -32,6 +32,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
@@ -430,7 +431,7 @@ func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidat
 		return nil, fmt.Errorf("validate: registered catalog exceeds listing bound %d; raise the bound", catalogLimit)
 	}
 	entries = currentIdentities(entries, trainingworkflow.WeightsIdentity)
-	judges, err := calibratedJudges(store.DataRoots().Datasets)
+	judges, err := evaluation.CalibratedJudges(store.DataRoots().Datasets)
 	if err != nil {
 		return nil, err
 	}

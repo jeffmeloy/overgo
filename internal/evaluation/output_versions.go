@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"overgo/internal/jsonfile"
 	"overgo/internal/runrecord"
 	"overgo/internal/textcheck"
 )
@@ -35,12 +37,34 @@ type JudgeCalibration struct {
 
 // JudgeCalibrations are the suites the judge is calibrated on: the first 12 pictures Krea-2-Turbo drew for the TIFA
 // suite and the first 10 clips Wan2.1-T2V-1.3B drew at 81 frames and 832 x 480, and MOSS-Image-SFT's pictures of the
-// held-out suite drawn at a person's size, read pairwise. The judge each suite names (GeneratedAnswerSuite.Judge) is
-// calibrated on it each cycle; a second judge answers the same suites when asked, its readings on its own row.
+// held-out suite drawn at a person's size, read pairwise. The judge each suite names (GeneratedAnswerSuite.Judge,
+// CalibratedJudges) is calibrated on it each cycle; a second judge answers the same suites when asked, its readings on
+// its own row beside its agreement with the named judge, rank by rank (the scorecard's judge agreement).
 var JudgeCalibrations = []JudgeCalibration{
 	{Suite: "tifa_v1.0/krea-2-turbo-suite.json", Media: "tifa_v1.0/krea-2-turbo", Outputs: 12},
 	{Suite: "VidGen/wan2.1-generated-832-suite.json", Media: "VidGen/wan2.1-generated-832", Outputs: 10},
 	{Suite: "tifa_v1.0/moss-image-sft-person-suite.json", Media: "tifa_v1.0/moss-image-sft-person", Pairwise: true},
+}
+
+// CalibratedJudges are the judges the suites of the datasets root a judge is calibrated on (JudgeCalibrations) name, by
+// the file name each names its judge by; a suite the root does not hold names none.
+func CalibratedJudges(datasets string) (map[string]bool, error) {
+	judges := map[string]bool{}
+	for _, calibration := range JudgeCalibrations {
+		var suite struct {
+			Judge string `json:"judge"`
+		}
+		if kept, err := jsonfile.DecodeKept(filepath.Join(datasets, calibration.Suite), &suite); err != nil || !kept {
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if suite.Judge != "" {
+			judges[suite.Judge] = true
+		}
+	}
+	return judges, nil
 }
 
 // The metrics a suite of versions records of each compared version, each named by its prefix and the version: how many

@@ -314,13 +314,56 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 	return media, true
 }
 
-// CaseOutcomes reads whether each case an evaluation record's share rests on was answered right, by case name, from the report of the run that scored the cases.
+// CaseOutcomes reads whether each case an evaluation record's share rests on was answered right, by case name, from the report of the run that scored the cases (scoredAnswers).
+func CaseOutcomes(ctx context.Context, store *overgodb.Store, record artifact.ID) (outcomes map[string]bool, read bool) {
+	answers, read := scoredAnswers(ctx, store, record)
+	if !read {
+		return nil, false
+	}
+	outcomes = make(map[string]bool, len(answers))
+	for name, answer := range answers {
+		outcomes[name] = answer.right
+	}
+	return outcomes, true
+}
+
+// CaseScores reads how well each case an evaluation record's share rests on was answered, by case name, from the report
+// of the run that scored the cases (scoredAnswers): the probability the answer gave the right choice where the report
+// keeps one, as a judge's answer to a question of choices does, else 1 for a case answered right and 0 for one answered
+// wrong. Two answerers' scores of the same cases rank them as each sees them, a probability more finely than a right.
+func CaseScores(ctx context.Context, store *overgodb.Store, record artifact.ID) (scores map[string]float64, read bool) {
+	answers, read := scoredAnswers(ctx, store, record)
+	if !read {
+		return nil, false
+	}
+	scores = make(map[string]float64, len(answers))
+	for name, answer := range answers {
+		switch {
+		case answer.probability != nil:
+			scores[name] = *answer.probability
+		case answer.right:
+			scores[name] = 1
+		default:
+			scores[name] = 0
+		}
+	}
+	return scores, true
+}
+
+// scoredAnswer is one case's answer as the report that scored it keeps it: whether it was right, and the probability it
+// gave the right choice where the report keeps one.
+type scoredAnswer struct {
+	right       bool
+	probability *float64
+}
+
+// scoredAnswers reads each case an evaluation record's share rests on, by case name, from the report of the run that scored the cases.
 //   - run that carried an earlier result forward => followed to the run that scored it (scoredReport)
 //   - choice report => right <=> the selected candidate is the answer, a tie counted by the tie break of the scoring plan's scorer (choiceCorrect)
-//   - report that accepts or refuses each answer => right <=> accepted
+//   - report that accepts or refuses each answer => right <=> accepted, with the probability of the right choice a generated answer of choices keeps
 //   - instruction-rules report => right <=> every instruction of the prompt held strictly, the case prompt-strict counts
 //   - read = false <=> the record, a run, the report or a tie's scorer cannot be read, or the report is of another kind or names no case.
-func CaseOutcomes(ctx context.Context, store *overgodb.Store, record artifact.ID) (outcomes map[string]bool, read bool) {
+func scoredAnswers(ctx context.Context, store *overgodb.Store, record artifact.ID) (scored map[string]scoredAnswer, read bool) {
 	evaluated, err := runrecord.RequireEvaluation(ctx, store, record)
 	if err != nil {
 		return nil, false
@@ -337,8 +380,9 @@ func CaseOutcomes(ctx context.Context, store *overgodb.Store, record artifact.ID
 	}
 	type answered struct {
 		choiceObservation
-		Accepted bool   `json:"accepted"`
-		Strict   []bool `json:"strict"`
+		Accepted    bool     `json:"accepted"`
+		Strict      []bool   `json:"strict"`
+		Probability *float64 `json:"probability"`
 	}
 	var answers struct {
 		Observations []answered `json:"observations"`
@@ -352,18 +396,18 @@ func CaseOutcomes(ctx context.Context, store *overgodb.Store, record artifact.ID
 			return nil, false
 		}
 	}
-	outcomes = make(map[string]bool, len(answers.Observations))
+	scored = make(map[string]scoredAnswer, len(answers.Observations))
 	for _, answer := range answers.Observations {
 		switch {
 		case choice:
-			outcomes[answer.Name] = choiceCorrect(answer.choiceObservation, tieBreak)
+			scored[answer.Name] = scoredAnswer{right: choiceCorrect(answer.choiceObservation, tieBreak)}
 		case instructions:
-			outcomes[answer.Name] = allTrue(answer.Strict)
+			scored[answer.Name] = scoredAnswer{right: allTrue(answer.Strict)}
 		default:
-			outcomes[answer.Name] = answer.Accepted
+			scored[answer.Name] = scoredAnswer{right: answer.Accepted, probability: answer.Probability}
 		}
 	}
-	return outcomes, true
+	return scored, true
 }
 
 // scoredTieBreak reads the tie break the scorer of a run's plan names, which says whether a tie that selected the answer is right.

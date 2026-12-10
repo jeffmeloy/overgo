@@ -55,18 +55,6 @@
       ]
     },
     {
-      "id": "measurements-leave-tests",
-      "title": "Every measurement left in the pass/fail suite becomes a cell or a reading, and an unchanged calibration costs its replay alone",
-      "steps": [
-        {
-          "id": "judge-agreement",
-          "title": "Two judges' agreement on the same cases, rank by rank, is a cell of the second judge's row, read from both judges' kept answers",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestTwoJudgesAgreementIsACell$'",
-          "rationale": "measurements-leave-tests/rest deleted the second judge's agreement test (a Kendall's tau floor and a paired tail) and calibrates any judge on the suites, but the two judges' agreement, rank by rank, is no cell: the readings machinery reads one model's answers, and tau needs both judges' kept answers, whose references carry each judge's identity."
-        }
-      ]
-    },
-    {
       "id": "ocr-determinism",
       "title": "Unlimited-OCR's exact projection proof reads the same on every machine, or names what varies",
       "steps": [

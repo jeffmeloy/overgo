@@ -104,6 +104,9 @@ type Cell struct {
 	// judge's calibration reads a degradation of its outputs: how many outputs the version scored lower than the
 	// suite's reference, higher and the same. Nil for every other cell.
 	Version *evaluation.VersionReading `json:"version,omitempty"`
+	// Agreement is what a cell of a judge's agreement with the judge the calibration suites name stands on, rank by
+	// rank on the same outputs (agreementCell). Nil for every other cell.
+	Agreement *JudgeAgreement `json:"agreement,omitempty"`
 	// Compared names the test that compares the path a request takes with a
 	// reference output, for a held-out quality that path produced, and
 	// Uncompared says why no such comparison is made where one was decided
@@ -226,6 +229,9 @@ func (c Cell) QualityText() string {
 	}
 	if c.Version != nil {
 		text += fmt.Sprintf(", %s scored lower at %d outputs, higher at %d and the same at %d", c.Version.Version, c.Version.Lower, c.Version.Higher, c.Version.Same)
+	}
+	if c.Agreement != nil {
+		text += fmt.Sprintf(", Kendall's tau-b of its scores of the outputs against %s's", c.Agreement.Judge)
 	}
 	if c.Cases > 0 {
 		text += fmt.Sprintf(" on %d cases", c.Cases)
@@ -662,6 +668,9 @@ func build(ctx context.Context, store *overgodb.Store, entries []discovery.Catal
 	}
 	markUses(rows, uses)
 	againstBase(rows, locations)
+	if err := judgeAgreements(ctx, store, rows, locations); err != nil {
+		return nil, err
+	}
 	return rows, comparePaths(rows)
 }
 

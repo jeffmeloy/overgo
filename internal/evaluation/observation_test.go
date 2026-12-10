@@ -273,3 +273,49 @@ func TestCaseOutcomesAreReadFromTheReportThatScoredThem(t *testing.T) {
 		t.Fatalf("a record the store does not hold reads %v", outcomes)
 	}
 }
+
+// choiceRuntime is choiceJudge as a campaign's runtime: it scores no candidates.
+type choiceRuntime struct{ choiceJudge }
+
+func (choiceRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
+	return nil, errors.New("the fixture answers choices and scores no candidates")
+}
+
+// TestCaseScoresReadHowSureEachAnswerWas reads how well each case of a stored reading was answered, by the case's name:
+// the probability a judge's answer to a question of choices gave the right one, kept beside it in the report, where
+// whether it was right says less. A judge sure of the right letter scores 1, one even between the two letters 0.5
+// though its answer is right, and one sure of the wrong letter 0; a generated answer with no choices scores 1 accepted
+// and 0 refused. A record the store does not hold names no score.
+func TestCaseScoresReadHowSureEachAnswerWas(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	identity := modelrecipe.ProgramIdentity{
+		Model: planID(t, artifact.KindModel, "scores model"), Definition: planID(t, artifact.KindModelDefinition, "scores definition"), Recipe: planID(t, artifact.KindRecipe, "scores recipe"),
+	}
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "fixture/scores", Artifacts: []artifact.Descriptor{{ID: identity.Model}, {ID: identity.Definition}, {ID: identity.Recipe}}}))(t)
+	environment := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "fixture", Arch: "fixture", Device: "fixture", Backend: "fixture", Driver: "fixture"}))(t)
+	read := func(runtime Runtime, suite GeneratedAnswerSuite) (map[string]float64, bool) {
+		t.Helper()
+		campaign := testcheck.Must(newCampaign(store, runtime, identity, environment, planTestCommit, LifecycleIsolated))(t)
+		result := testcheck.Must(campaign.Evaluate(ctx, testcheck.Must(CompileSuite(testcheck.Must(json.Marshal(suite))(t), campaign.Authorities()))(t)))(t)
+		return CaseScores(ctx, store, result.Evaluation)
+	}
+	choices := GeneratedAnswerSuite{Kind: GeneratedAnswerKind, Schema: "fixture/scores/v1", Source: "fixture/scores", Judge: "judge-a", Transforms: []string{TransformTrimSpace}}
+	for _, name := range []string{"certain", "even", "mistaken"} {
+		choices.Cases = append(choices.Cases, GeneratedAnswerCase{Name: name, Prompt: "is it " + name + "?", MaxTokens: 1, Answers: []string{"A"}, Choices: []string{"A", "B"}})
+	}
+	judge := choiceRuntime{choiceJudge{"judge-a", map[string]float64{"is it certain?": 1, "is it even?": 0.5, "is it mistaken?": 0}}}
+	if scores, read := read(judge, choices); !read || !maps.Equal(scores, map[string]float64{"certain": 1, "even": 0.5, "mistaken": 0}) {
+		t.Fatalf("a judge's answers to questions of choices score %v (%t), want its probability of each right letter", scores, read)
+	}
+	generated := GeneratedAnswerSuite{Kind: GeneratedAnswerKind, Schema: "fixture/v1", Source: "fixture/scores", Transforms: []string{TransformTrimSpace}, Cases: []GeneratedAnswerCase{
+		{Name: "said", Prompt: "say ok", MaxTokens: 2, Answers: []string{"ok"}}, {Name: "unsaid", Prompt: "say no", MaxTokens: 2, Answers: []string{"no"}},
+	}}
+	if scores, read := read(&observedRuntime{}, generated); !read || !maps.Equal(scores, map[string]float64{"said": 1, "unsaid": 0}) {
+		t.Fatalf("generated answers with no choices score %v (%t), want the accepted one 1 and the other 0", scores, read)
+	}
+	if scores, read := CaseScores(ctx, store, planID(t, artifact.KindEvaluation, "absent")); read {
+		t.Fatalf("a record the store does not hold scores %v", scores)
+	}
+}

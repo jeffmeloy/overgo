@@ -21,7 +21,7 @@ func TestTheJudgeACalibrationSuiteNamesIsCalibrated(t *testing.T) {
 	held := filepath.Join(datasets, evaluation.JudgeCalibrations[0].Suite)
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(held), 0o755))
 	testcheck.NoError(t, os.WriteFile(held, []byte(`{"kind":"generated-answer","judge":"judge.gguf","cases":[]}`), 0o600))
-	judges := testcheck.Must(calibratedJudges(datasets))(t)
+	judges := testcheck.Must(evaluation.CalibratedJudges(datasets))(t)
 	if len(judges) != 1 || !judges["judge.gguf"] {
 		t.Fatalf("the calibration suites name the judges %v, want judge.gguf alone", judges)
 	}

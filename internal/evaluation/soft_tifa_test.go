@@ -87,7 +87,7 @@ func TestSoftTIFAScoresTheProbabilityOfTheRightAnswer(t *testing.T) {
 	if report.Accuracy != 0.75 || math.Abs(report.Soft-want) > 1e-5 || report.Soft >= report.Accuracy {
 		t.Fatalf("the report reads accuracy %v and soft %v, want 0.75 and %.4f, the confident wrong answer below the binary share", report.Accuracy, report.Soft, want)
 	}
-	metrics := generatedAnswerMetrics(compiled.suite, report.Accuracy, report.Soft)
+	metrics := generatedAnswerMetrics(compiled.suite, report)
 	if len(metrics) != 2 || metrics[1].Name != SoftMetric || metrics[1].Value != report.Soft {
 		t.Fatalf("the suite's metrics are %+v, want the accuracy and the soft share", metrics)
 	}

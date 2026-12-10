@@ -232,10 +232,10 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 		if err := strictjson.DecodeBytes(data, &source); err != nil {
 			return CompiledSuite{}, err
 		}
-		return compileKind(data, envelope, authorities, CompileGeneratedAnswer, bindGeneratedAnswer, generatedAnswerMetrics(source, 0, 0),
+		return compileKind(data, envelope, authorities, CompileGeneratedAnswer, bindGeneratedAnswer, generatedAnswerMetrics(source, generatedAnswerReport{}),
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled generatedAnswerPlan, plan Plan) (suiteResult, error) {
 				report, err := evaluateGeneratedAnswer(ctx, repository, runtime, compiled, plan)
-				return suiteResult{Report: report.ID, Metrics: generatedAnswerMetrics(compiled.suite, report.Accuracy, report.Soft)}, err
+				return suiteResult{Report: report.ID, Metrics: generatedAnswerMetrics(compiled.suite, report)}, err
 			})
 	case GroupedChoiceKind:
 		var source GroupedChoiceSuite

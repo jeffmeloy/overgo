@@ -32,11 +32,8 @@ type judgedRuntime struct {
 	store  artifact.Reader
 }
 
-// Judge names the model that answers.
-func (r judgedRuntime) Judge() string {
-	id, _ := artifact.JSONID(artifact.KindProfile, r.identity)
-	return id.String()
-}
+// Judge names the model that answers (projectionRuntime.Answerer).
+func (r judgedRuntime) Judge() string { return r.Answerer() }
 
 // Generate answers the prompt's question about its picture once the picture is
 // shown to be one the evaluated recipe drew.
@@ -124,10 +121,10 @@ func openJudgedSession(ctx context.Context, store *overgodb.Store, value manifes
 	return opened, nil
 }
 
-// keepJudgedAnswers frames a judged session's questions in the judge's conversation and keeps the judge's answers
-// under the identity of its code where the build counted one (evaluation.AnsweredBy), else under the commit: a judged
-// question costs 6 to 27 s of the card, and a later commit that leaves the judge's code where it was asks it nothing it
-// answered before about the same media.
+// keepJudgedAnswers frames a judge's questions in its conversation, as a generator's judge or as itself about fixed
+// media (openProjectionInto), and keeps its answers under the identity of its code where the build counted one
+// (evaluation.AnsweredBy), else under the commit: a judged question costs 6 to 27 s of the card, and a later commit that
+// leaves the judge's code where it was asks it nothing it answered before about the same media.
 func keepJudgedAnswers(campaign *evaluation.Campaign) *evaluation.Campaign {
 	return evaluation.AnsweredBy[inference.Runner](campaign.WithPrompting(evaluation.PromptingChatTemplate))
 }

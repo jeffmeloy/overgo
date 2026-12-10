@@ -60,7 +60,7 @@ func TestDrawnTextScoresTheCharactersReadBack(t *testing.T) {
 	suite.Readings = &PictureReadings{Reader: reader, Read: map[string]PictureReading{clean: {Text: cleanRead}, flawed: {Text: flawedRead}}}
 	testcheck.Must(CompileGeneratedAnswer(suite))(t)
 	recorded := map[string]float64{}
-	for _, metric := range generatedAnswerMetrics(suite, 1, 1) {
+	for _, metric := range generatedAnswerMetrics(suite, generatedAnswerReport{Accuracy: 1, Soft: 1}) {
 		recorded[metric.Name] = metric.Value
 	}
 	if math.Abs(recorded[CharacterMetric]-(whole+short)/2) > 1e-12 {

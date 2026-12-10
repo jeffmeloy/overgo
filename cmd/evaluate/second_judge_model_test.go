@@ -58,10 +58,11 @@ func TestTwoJudgesAreRightAndRankTheCasesAlike(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
-	pictureSuite, clipSuite := calibrationSuites(roots)
-	suites := []evaluation.GeneratedAnswerSuite{
-		withLetteredChoices(degradedSuite(t, ctx, ffmpeg, pictureSuite, root, secondJudgeOutputs, nil, nil)),
-		withLetteredChoices(degradedSuite(t, ctx, ffmpeg, clipSuite, root, secondJudgeOutputs, nil, nil)),
+	var suites []evaluation.GeneratedAnswerSuite
+	for _, calibration := range evaluation.JudgeCalibrations {
+		if !calibration.Pairwise {
+			suites = append(suites, withLetteredChoices(unchangedCalibration(t, ctx, ffmpeg, roots, calibration, root, secondJudgeOutputs)))
+		}
 	}
 	qwen := filepath.Join(roots.ResolveModelPath("Qwen3.8-27B-UD-Q6_K"), "Qwen3.8-27B-UD-Q6_K.gguf")
 	gemma := roots.ResolveModelPath("gemma-4-12B-it")

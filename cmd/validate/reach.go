@@ -39,8 +39,8 @@ const (
 var commandDirectories = []string{"cmd/validate", "cmd/recipe", "cmd/evaluate", "cmd/train", "cmd/longform"}
 
 // reachedCells says which cells, of those registered, a change since the commit the scorecard record compared
-// measured can move (loop.ReachedCells): each reads its task's package and that package's imports, and the commands
-// cells run. Without a record every cell is reached.
+// measured can move (loop.ReachedCells): each reads its task's package, a judge's calibration the packages it runs
+// (judgeCalibrationPackages), with their imports, and the commands cells run. Without a record every cell is reached.
 func reachedCells(ctx context.Context, root string, compared *scorecard.Record, registered []ModelValidation) (func(ModelValidation) bool, error) {
 	if compared == nil || compared.Commit == "" {
 		return func(ModelValidation) bool { return true }, nil
@@ -49,18 +49,23 @@ func reachedCells(ctx context.Context, root string, compared *scorecard.Record, 
 	if err != nil {
 		return nil, err
 	}
-	packages := append(slices.Collect(maps.Values(cellPackages)), wholeCatalog)
+	packages := append(slices.Concat(slices.Collect(maps.Values(cellPackages)), judgeCalibrationPackages), wholeCatalog)
 	selection, err := gosource.HostBuildClosure(root, packages...)
 	if err != nil {
 		return nil, err
 	}
 	cells := map[string][]string{}
 	for _, cell := range registered {
-		measured := cmp.Or(cellPackages[cell.Kind], wholeCatalog)
+		measured := []string{cmp.Or(cellPackages[cell.Kind], wholeCatalog)}
+		if cell.Validation == judgeCalibration {
+			measured = judgeCalibrationPackages
+		}
 		directories := slices.Clone(commandDirectories)
-		for _, imported := range append(selection.Dependencies[measured], measured) {
-			if directory, own := strings.CutPrefix(imported, modulePrefix); own {
-				directories = append(directories, directory)
+		for _, read := range measured {
+			for _, imported := range append(selection.Dependencies[read], read) {
+				if directory, own := strings.CutPrefix(imported, modulePrefix); own && !slices.Contains(directories, directory) {
+					directories = append(directories, directory)
+				}
 			}
 		}
 		cells[cellKey(cell)] = directories

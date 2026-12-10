@@ -48,7 +48,7 @@ func TestAFrozenClipReadsAsTooStill(t *testing.T) {
 			for index := range frozen {
 				frozen[index] = frames[0]
 			}
-			writeCalibrationClip(t, ctx, filepath.Join(drawn, name), frozen)
+			testcheck.NoError(t, writeClipFrames(ctx, filepath.Join(drawn, name), frozen))
 		} else {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(drawn, name), testcheck.Must(os.ReadFile(filepath.Join(sources, name)))(t), frameFileMode))
 		}

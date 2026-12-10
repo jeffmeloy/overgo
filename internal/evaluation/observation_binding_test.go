@@ -44,7 +44,7 @@ func TestOCRAndMotionObservationsBindTheirConsumedMedia(t *testing.T) {
 			}
 		}
 		var metrics []string
-		for _, metric := range generatedAnswerMetrics(bound, 1, 1) {
+		for _, metric := range generatedAnswerMetrics(bound, generatedAnswerReport{Accuracy: 1, Soft: 1}) {
 			metrics = append(metrics, metric.Name)
 		}
 		return bound, compiled.plan.body.Media.Method, metrics

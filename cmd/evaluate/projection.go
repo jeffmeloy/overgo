@@ -38,6 +38,13 @@ type projectionRuntime struct {
 	identity evaluation.MediaRuntime
 }
 
+// Answerer names the model that answers, by its model, recipe and projection: what the judge's answers are kept by,
+// whether it answers as a generator's judge (judgedRuntime) or about fixed media as itself (evaluation.Answerer).
+func (r projectionRuntime) Answerer() string {
+	id, _ := artifact.JSONID(artifact.KindProfile, r.identity)
+	return id.String()
+}
+
 // ShapeChatPrompt returns the prompt itself: the projector shapes it.
 func (projectionRuntime) ShapeChatPrompt(prompt string) (string, error) { return prompt, nil }
 
@@ -194,8 +201,11 @@ type projectionSession struct {
 }
 
 // openProjectionInto opens the vision-language model at request.Path with the models and recipes store holds, its
-// answers kept and its runs published in answers. The evaluator keeps both in one store; a calibration of the judge
-// (TestTheJudgeScoresDegradedOutputsLower) keeps its answers apart, so its readings join no quality cell of the store.
+// answers kept and its runs published in answers. The evaluator keeps both in one store, so a judge's calibration
+// (-build-judge-calibration) lands on the judge's own row; a test that opens the judge over media of its own keeps its
+// answers apart, so its readings join no quality cell of the store. The model answers as itself, its answers kept by
+// what it is and the code that answers (keepJudgedAnswers), so a model, code and media unchanged are asked nothing
+// again.
 func openProjectionInto(ctx context.Context, store, answers *overgodb.Store, value manifest, request modelRequest) (*projectionSession, error) {
 	model, _, err := modelcli.ResolveModel(ctx, store, request.Path)
 	if err != nil {
@@ -237,7 +247,7 @@ func openProjectionInto(ctx context.Context, store, answers *overgodb.Store, val
 	if err != nil {
 		return fail(err)
 	}
-	campaign.WithPrompting(evaluation.PromptingChatTemplate)
+	keepJudgedAnswers(campaign)
 	return &projectionSession{
 		nativeSession: nativeSession{store: store, runner: runner, campaign: campaign, model: identity.Model, commit: value.CodeCommit},
 		vision:        vision,

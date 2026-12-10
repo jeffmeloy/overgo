@@ -105,7 +105,8 @@ func markUses(rows []Row, uses []ModelUse) {
 		for other := range row.Heldout {
 			row.Heldout[other] = mark(row.Heldout[other])
 		}
-		ofUse := slices.IndexFunc(row.Heldout, func(cell Cell) bool { return cell.Measured() && cell.OutsideUse == "" })
+		// A reading of one version of a suite of versions is no quality of the model's use, and heads nothing.
+		ofUse := slices.IndexFunc(row.Heldout, func(cell Cell) bool { return cell.Measured() && cell.OutsideUse == "" && cell.Version == nil })
 		if headline.OutsideUse != "" && ofUse >= 0 {
 			headline, row.Heldout[ofUse] = row.Heldout[ofUse], headline
 		}

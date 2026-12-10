@@ -70,6 +70,9 @@ func reacquireCommand(cell ModelValidation, store string) (string, []string, err
 			return "", nil, err
 		}
 		return "go", args, nil
+	case judgeCalibration:
+		args, err := judgeCalibrationRun(cell)
+		return "go", args, err
 	case "guard":
 		switch {
 		case dnaGuard(cell):

@@ -16,6 +16,13 @@ type keptAnswer struct {
 	Probability     *float64 `json:"probability,omitempty"`
 }
 
+// Answerer is a runtime that answers about fixed media as the model it names, a vision-language model and its projector
+// looking at pictures or clips no model of the evaluation drew: its answers are kept by what it is, as a judge's are
+// (replayJudged), so the same model, code and media are asked nothing twice.
+type Answerer interface {
+	Answerer() string
+}
+
 // judgedAsked names what a judged case's answer depends on: the judge, the code that answers and where it ran, and the
 // case as the judge is asked it, whose prompt names its picture or clip by a reference that holds the media's digest
 // and the judge's own identity (MediaInput.Reference). The model that drew the media is no part of it, so pictures a

@@ -63,6 +63,9 @@ type GeneratedAnswerSuite struct {
 	// Readings are what an OCR reader read off a suite of drawn text's pictures (PictureReadings), recorded beside
 	// the judged share; nil for a suite no reader read.
 	Readings *PictureReadings `json:"readings,omitempty"`
+	// Versions declares a suite that asks about each output in several versions (OutputVersions), each compared
+	// version's reading recorded beside the judged share; nil for a suite of one version.
+	Versions *OutputVersions `json:"versions,omitempty"`
 }
 
 type generatedAnswerPlan struct {
@@ -141,6 +144,11 @@ func CompileGeneratedAnswer(suite GeneratedAnswerSuite) (generatedAnswerPlan, er
 			return generatedAnswerPlan{}, err
 		}
 	}
+	if suite.Versions != nil {
+		if err := suite.Versions.validate(suite.Cases); err != nil {
+			return generatedAnswerPlan{}, err
+		}
+	}
 	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
 	if err != nil {
 		return generatedAnswerPlan{}, err
@@ -170,6 +178,14 @@ func evaluateGeneratedAnswer(
 	judge, judged := generator.(interface{ Judge() string })
 	if judged != (compiled.suite.Judge != "") || judged && judge.Judge() != compiled.suite.Judge {
 		return generatedAnswerReport{}, fmt.Errorf("evaluation: the suite is judged by %q, and this session's runtime does not answer as that judge", compiled.suite.Judge)
+	}
+	// A judge's answers are kept by what it is, and so are those of a model that answers about fixed media as itself
+	// (Answerer), as the judge answers its own calibration (JudgeCalibrations).
+	var answerer string
+	if judged {
+		answerer = judge.Judge()
+	} else if itself, named := generator.(Answerer); named {
+		answerer = itself.Answerer()
 	}
 	contents, err := datasetContents(
 		compiled.dataset, compiled.split, compiled.suite.Cases,
@@ -203,8 +219,8 @@ func evaluateGeneratedAnswer(
 		var kept keptAnswer
 		var answeredBefore bool
 		var err error
-		if judged {
-			kept, answeredBefore, err = replayJudged(ctx, repository, plan, judge.Judge(), testCase, right, ask)
+		if answerer != "" {
+			kept, answeredBefore, err = replayJudged(ctx, repository, plan, answerer, testCase, right, ask)
 		} else {
 			kept, err = ask()
 		}

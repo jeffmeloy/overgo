@@ -56,8 +56,9 @@ var protocolProducer = []string{"test", "-tags", "modeltest", "./internal/server
 // groundProjection gives each projection cell, in place, the committed suite
 // or oracle that grounds a succeeded verification of its recipe, an exact
 // suite before the oracle since any projection recipe runs one, and for an
-// exact suite the projector its active recipe binds. A projector whose bytes
-// are absent stays unnamed, and the cell's command says so.
+// exact suite and a judge's calibration the projector its active recipe binds.
+// A projector whose bytes are absent stays unnamed, and the cell's command
+// says so.
 func groundProjection(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation) error {
 	grounds := append(slices.Clone(projectionSuites), protocolOracle)
 	names := make([]string, len(grounds))
@@ -83,18 +84,22 @@ func groundProjection(ctx context.Context, root string, store *overgodb.Store, c
 	}
 	return discovery.Remembered(ctx, store, func(memo *discovery.Memo) error {
 		for index, cell := range cells {
-			if cell.Validation != projectionProof || !cell.Recipe.Valid() {
+			switch {
+			case cell.Validation == judgeCalibration:
+				// A judge's calibration runs on the projector its active recipe binds, as an exact suite does.
+			case cell.Validation != projectionProof || !cell.Recipe.Valid():
 				continue
-			}
-			passed, err := passedVerifications(ctx, store, cell.Recipe)
-			if err != nil {
-				return err
-			}
-			if at := slices.IndexFunc(names, func(name string) bool { return passed[name] }); at >= 0 {
-				cells[index].Grounding = grounds[at]
-			}
-			if cells[index].Grounding == "" || cells[index].Grounding == protocolOracle {
-				continue
+			default:
+				passed, err := passedVerifications(ctx, store, cell.Recipe)
+				if err != nil {
+					return err
+				}
+				if at := slices.IndexFunc(names, func(name string) bool { return passed[name] }); at >= 0 {
+					cells[index].Grounding = grounds[at]
+				}
+				if cells[index].Grounding == "" || cells[index].Grounding == protocolOracle {
+					continue
+				}
 			}
 			if projector, found, err := discovery.ActiveProjector(ctx, store, cell.Model, memo); err == nil && found {
 				cells[index].Projector = projector

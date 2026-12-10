@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
@@ -51,8 +52,7 @@ func TestGemmaTwelveJudgesNoSlowerThanTheLargerJudge(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
-	pictures, _ := calibrationSuites(roots)
-	suite := withLetteredChoices(degradedSuite(t, ctx, ffmpeg, pictures, root, judgeSpeedQuestions, nil, nil))
+	suite := withLetteredChoices(unchangedCalibration(t, ctx, ffmpeg, roots, evaluation.JudgeCalibrations[0], root, judgeSpeedQuestions))
 	suite.Cases = suite.Cases[:min(len(suite.Cases), judgeSpeedQuestions)]
 	qwen := filepath.Join(roots.ResolveModelPath("Qwen3.8-27B-UD-Q6_K"), "Qwen3.8-27B-UD-Q6_K.gguf")
 	gemma := roots.ResolveModelPath("gemma-4-12B-it")

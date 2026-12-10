@@ -122,7 +122,6 @@ var liveStoreInputs = map[string]string{
 	"internal/latentvideo/frozen_generation_cuda_test.go":      "a latent video generation against its frozen reference",
 	"internal/mediacapability/frozen_krea_cuda_test.go":        "a Krea generation against its frozen reference",
 	"internal/sensenovarecipe/frozen_generation_cuda_test.go":  "a SenseNova generation against its frozen reference",
-	"cmd/evaluate/judge_calibration_model_test.go":             "the served judge answering the calibration suites' degraded outputs",
 	"cmd/evaluate/judge_repeat_model_test.go":                  "the served judge answering the same questions twice",
 	"cmd/evaluate/negative_prompt_model_test.go":               "Krea's drawing with and without a negative prompt and the judge's answer",
 	"cmd/evaluate/reader_model_test.go":                        "the command's OCR reader over a reference page and a drawn-text picture",

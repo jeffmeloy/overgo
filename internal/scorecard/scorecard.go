@@ -100,6 +100,10 @@ type Cell struct {
 	// Characters is the share of the characters a suite of drawn text's pictures were asked to hold that its reader
 	// read back (evaluation.CharacterMetric), beside the judge's choice. Nil where no reader read the suite.
 	Characters *float64 `json:"characters,omitempty"`
+	// Version is the reading a cell of one compared version of a suite of versions stands on (versionCell), as a
+	// judge's calibration reads a degradation of its outputs: how many outputs the version scored lower than the
+	// suite's reference, higher and the same. Nil for every other cell.
+	Version *evaluation.VersionReading `json:"version,omitempty"`
 	// Compared names the test that compares the path a request takes with a
 	// reference output, for a held-out quality that path produced, and
 	// Uncompared says why no such comparison is made where one was decided
@@ -219,6 +223,9 @@ func (c Cell) QualityText() string {
 	}
 	if c.Characters != nil {
 		text += fmt.Sprintf(", %.4g of the asked characters read back", *c.Characters)
+	}
+	if c.Version != nil {
+		text += fmt.Sprintf(", %s scored lower at %d outputs, higher at %d and the same at %d", c.Version.Version, c.Version.Lower, c.Version.Higher, c.Version.Same)
 	}
 	if c.Cases > 0 {
 		text += fmt.Sprintf(" on %d cases", c.Cases)
@@ -1578,7 +1585,8 @@ var heldoutProposals = map[recipe.Task]string{
 // protocol it was, as a set counted again another way is. One set's
 // execution alternatives keep the order of their contracts, whichever ran
 // last. It also returns the recipe's other held-out qualities, one per suite
-// and protocol, an earlier build's among them. A recipe no suite measures
+// and protocol, an earlier build's among them, and one per compared version
+// of a suite of versions, which heads nothing (versionCell). A recipe no suite measures
 // reads not applicable when its task has a held-out evaluation proposed, else
 // a gap.
 // earned is the readings a row may hold of a model in the state given. A reading taken while nothing verified the model, a
@@ -1620,16 +1628,22 @@ func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descripto
 		}
 	}
 	var measured []heldout
+	// A suite of versions is a reading of the model that answered it, each compared version a cell of its own beside
+	// the row's other readings, and its share of every version's cases together heads nothing (versionCell).
+	var versions []Cell
+	read := 0
 	for _, summary := range summaries {
+		if readings := evaluation.VersionReadings(summary.Metrics); len(readings) > 0 {
+			for _, reading := range readings {
+				versions = append(versions, versionCell(summary, reading, measure(summary.Suite)))
+			}
+			continue
+		}
+		read++
 		// LatestEvidence owns deduplication by the bound contract; display
 		// labels cannot discard independently sufficient alternatives here.
 		if name, value, ok := evaluation.HeadlineMetric(summary.Metrics); ok {
-			label, commit := fmt.Sprintf("%s, %s (%s)", name, summary.Suite, summary.Prompting), summary.CodeCommit
-			if summary.Carried.Valid() {
-				// A carried result stands on the run that scored it, which
-				// the carrying run only replayed a sample of.
-				label, commit = label+", carried", summary.ScoredCommit
-			}
+			label, commit := readingLabel(name, summary)
 			// A reading rests on the cases its record's reader counted, else on
 			// its set's. Only a suite with a kind is ranked by them: one the
 			// derived catalog compiled, or an evaluated set whose cases count
@@ -1662,16 +1676,16 @@ func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descripto
 	}
 	switch {
 	case len(measured) != 0:
-	case len(summaries) != 0:
-		return gap("the latest evaluation reports no metric"), nil
+	case read != 0:
+		return gap("the latest evaluation reports no metric"), versions
 	case task == recipe.TaskTraining:
-		return inapplicable(trainingProvesRoute), nil
+		return inapplicable(trainingProvesRoute), versions
 	case heldoutProposals[task] != "":
 		proposal := inapplicable(fmt.Sprintf("no held-out evaluation for %s yet; proposed: %s", task, heldoutProposals[task]))
 		proposal.Proposed = true
-		return proposal, nil
+		return proposal, versions
 	default:
-		return gap("no held-out evaluation of this recipe"), nil
+		return gap("no held-out evaluation of this recipe"), versions
 	}
 	// A measure read under several protocols is headed by its headline protocol's reading, the others beside it; a
 	// reading that is not its benchmark's figure heads nothing (evaluation.HeadsItsMeasure).
@@ -1695,17 +1709,47 @@ func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descripto
 	// A model with no reading that may head shows the missing cell, each reading beside it under its own label: a lone
 	// MMLU-Pro reading asked without the demonstrations had headed the cell as the benchmark's figure (SQA-370).
 	if headed(measured[0]) == 2 {
-		beside := make([]Cell, 0, len(measured))
+		beside := make([]Cell, 0, len(measured)+len(versions))
 		for _, reading := range measured {
 			beside = append(beside, reading.cell)
 		}
-		return gap(fmt.Sprintf("no reading of %s under its benchmark's protocol; the readings beside it are not its figure", measured[0].cell.Measure)), beside
+		return gap(fmt.Sprintf("no reading of %s under its benchmark's protocol; the readings beside it are not its figure", measured[0].cell.Measure)), append(beside, versions...)
 	}
-	others := make([]Cell, 0, len(measured)-1)
+	others := make([]Cell, 0, len(measured)-1+len(versions))
 	for _, other := range measured[1:] {
 		others = append(others, other.cell)
 	}
-	return measured[0].cell, others
+	return measured[0].cell, append(others, versions...)
+}
+
+// readingLabel names a held-out reading of the metric name from summary, and the commit it stands on: a carried
+// result stands on the run that scored it, which the carrying run only replayed a sample of.
+func readingLabel(name string, summary evaluation.EvalSummary) (label, commit string) {
+	label, commit = fmt.Sprintf("%s, %s (%s)", name, summary.Suite, summary.Prompting), summary.CodeCommit
+	if summary.Carried.Valid() {
+		label, commit = label+", carried", summary.ScoredCommit
+	}
+	return label, commit
+}
+
+// versionCell is a held-out cell of the model that answered a suite of versions (evaluation.OutputVersions): one
+// compared version's reading against the suite's reference, as a judge's calibration reads a degradation of its outputs.
+// Its value is the share of the outputs the version scored lower, which a judge that sees more of the degradation reads
+// higher, its cases those outputs, its noise the share's standard error, and the reading itself beside it. A later
+// reading lower than the cell's own earlier ones is a decline (Reference, Supported), and a degradation the judge comes
+// to see reads as a gain, which fails nothing.
+func versionCell(summary evaluation.EvalSummary, reading evaluation.VersionReading, measure string) Cell {
+	outputs := reading.Lower + reading.Higher + reading.Same
+	var value float64
+	if outputs > 0 {
+		value = float64(reading.Lower) / float64(outputs)
+	}
+	label, commit := readingLabel(reading.Metric, summary)
+	return Cell{
+		Value: value, Label: label, Source: summary.Record, Direction: runrecord.DirectionMaximize, CodeCommit: commit, Environment: summary.Environment,
+		Cases: outputs, Noise: shareError(value, outputs), Measure: measure, Version: &reading,
+		Contract: Contract{Metric: reading.Metric, Origin: originEvaluation, Suite: summary.Suite, Protocol: summary.Prompting, Comparison: summary.Comparison},
+	}
 }
 
 func failureCell(observed *servingSummary) Cell {

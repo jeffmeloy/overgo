@@ -31,17 +31,26 @@ func (suite GeneratedAnswerSuite) choices() bool {
 	return len(suite.Cases) > 0 && len(suite.Cases[0].Choices) > 0
 }
 
-// generatedAnswerMetrics are a generated-answer suite's metrics: its accuracy, and a suite of choices' soft share.
-func generatedAnswerMetrics(suite GeneratedAnswerSuite, accuracy, soft float64) []runrecord.Metric {
-	metrics := accuracyMetrics(accuracy, nil)
+// generatedAnswerMetrics are a generated-answer suite's metrics, read from its report (none before it is answered): its
+// accuracy, a suite of choices' soft share, its clips' motion, its pictures' readings and each compared version's
+// reading.
+func generatedAnswerMetrics(suite GeneratedAnswerSuite, report generatedAnswerReport) []runrecord.Metric {
+	metrics := accuracyMetrics(report.Accuracy, nil)
 	if suite.choices() {
-		metrics = append(metrics, runrecord.Metric{Name: SoftMetric, Value: soft, Direction: runrecord.DirectionMaximize})
+		metrics = append(metrics, runrecord.Metric{Name: SoftMetric, Value: report.Soft, Direction: runrecord.DirectionMaximize})
 	}
 	if suite.Motion != nil {
 		metrics = append(metrics, suite.Motion.Metrics()...)
 	}
 	if suite.Readings != nil {
 		metrics = append(metrics, suite.Readings.Metrics(suite.Cases)...)
+	}
+	if suite.Versions != nil {
+		accepted := make([]bool, len(report.Observations))
+		for at, observation := range report.Observations {
+			accepted[at] = observation.Accepted
+		}
+		metrics = append(metrics, suite.Versions.Metrics(suite.Cases, accepted)...)
 	}
 	return metrics
 }

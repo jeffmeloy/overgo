@@ -415,8 +415,9 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 // registeredCells enumerates every registered model and derives its validation
 // obligations from its declared functions, generically: a model with no
 // activation, or absent bytes, is one registered-inactive cell; each activated
-// function maps to the appropriate validation for its kind. No per-model
-// knowledge participates.
+// function maps to the appropriate validation for its kind, and the projection
+// of the judge the data root's calibration suites name is calibrated
+// (judgeCalibration). No per-model knowledge participates.
 func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidation, error) {
 	entries, truncated, err := discovery.RegisteredCatalog(ctx, store, catalogLimit, nil)
 	if err != nil {
@@ -426,6 +427,10 @@ func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidat
 		return nil, fmt.Errorf("validate: registered catalog exceeds listing bound %d; raise the bound", catalogLimit)
 	}
 	entries = currentIdentities(entries, trainingworkflow.WeightsIdentity)
+	judges, err := calibratedJudges(store.DataRoots().Datasets)
+	if err != nil {
+		return nil, err
+	}
 	var cells []ModelValidation
 	for _, entry := range entries {
 		name := ""
@@ -443,6 +448,10 @@ func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidat
 		directory, _ := discovery.ExecutionDirectory(ctx, store, entry.Model)
 		for _, capability := range entry.Capabilities {
 			validations := kindValidation(capability.Task)
+			// The judge a calibration suite names is calibrated through its projection, by the file it is named by.
+			if capability.Task == recipe.TaskProjection && judges[name] {
+				validations = append(slices.Clone(validations), judgeCalibration)
+			}
 			if len(validations) == 0 {
 				cells = append(cells, ModelValidation{Model: entry.Model, ModelName: name, Location: entry.Location, Kind: capability.Task, Modality: modality})
 				continue

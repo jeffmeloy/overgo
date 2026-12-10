@@ -17,6 +17,54 @@
       "recorded_by": "TestTheUltraEncoderDecodesItsWeightsOnTheCard"
     },
     {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "42c49b6d3a6425616b724dfd1df355726ea64eeee63bef066d7fb92248cd69bd",
+      "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
+      "gap": "5 frames, the least at 21.33 dB and the first at 21.90 dB over 8-pixel squares (21.13 dB from its float32 run), the floor 12.67 dB from Wan's own second pass (+Inf dB), its float32 run (17.87 dB) and its plan's next seed (7.46 dB)",
+      "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "eefaf9e35effd30530f99110b4d69bc9c05b52e73fcdf8a77cc2e9959f2854b9",
+      "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
+      "gap": "5 frames, the least at 13.46 dB and the first at 13.46 dB over 8-pixel squares (19.43 dB from its float32 run), the floor 10.62 dB from Wan's own second pass (+Inf dB), its float32 run (15.44 dB) and its plan's next seed (5.79 dB)",
+      "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "09fd8549de1cb3f1058532d914a38a6ffd3435850e214c15c7e81b9f5e95629f",
+      "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
+      "gap": "81 frames, the least at 32.55 dB and the first at 36.72 dB over 8-pixel squares (37.92 dB from its float32 run), the floor 20.94 dB from Wan's own second pass (+Inf dB), its float32 run (32.84 dB) and its plan's next seed (9.04 dB)",
+      "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-1",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea",
+      "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.999910401, the largest difference 3.223e-02",
+      "recorded_by": "TestFrozenSenseNovaGeneration/case-1"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-2",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "bf1dca1b639b9d7d366c2d813a0f049e6b63d18afbdf3fdceb4093ae062d8ac8",
+      "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.998717896, the largest difference 1.523e-01",
+      "recorded_by": "TestFrozenSenseNovaGeneration/case-2"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-3",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "51aaa958f81782ebac805420b7c52d65bda85feb7ddebfc692d1539668fe0e82",
+      "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.999223352, the largest difference 1.016e-01",
+      "recorded_by": "TestFrozenSenseNovaGeneration/case-3"
+    },
+    {
       "case": "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "bf007e0f7561e6610a2be6a401b8eb5c53b958c1d977c0a73eb1e4666e524410",

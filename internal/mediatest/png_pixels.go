@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
@@ -41,22 +40,4 @@ func PixelDigest(t testing.TB, encoded []byte) string {
 	t.Helper()
 	sum := sha256.Sum256(CanonicalPixels(t, encoded))
 	return hex.EncodeToString(sum[:])
-}
-
-// PixelGap says how a PNG's canonical pixels part from another's: their sizes, or how many of their RGBA values
-// differ and by how many levels at most. It measures the gap a failure names, and bounds nothing.
-func PixelGap(t testing.TB, encoded, other []byte) string {
-	t.Helper()
-	got, want := CanonicalPixels(t, encoded), CanonicalPixels(t, other)
-	if !bytes.Equal(got[:8], want[:8]) {
-		return fmt.Sprintf("its size, %dx%d, is not %dx%d", binary.BigEndian.Uint32(got[0:4]), binary.BigEndian.Uint32(got[4:8]),
-			binary.BigEndian.Uint32(want[0:4]), binary.BigEndian.Uint32(want[4:8]))
-	}
-	differing, largest := 0, 0
-	for at := 8; at < len(want); at++ {
-		if moved := max(int(got[at])-int(want[at]), int(want[at])-int(got[at])); moved != 0 {
-			differing, largest = differing+1, max(largest, moved)
-		}
-	}
-	return fmt.Sprintf("%d of its %d RGBA values differ, by at most %d levels", differing, len(want)-8, largest)
 }

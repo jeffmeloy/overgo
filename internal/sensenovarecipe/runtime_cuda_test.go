@@ -50,17 +50,25 @@ func TestSenseNovaProductionImageGeneration(t *testing.T) {
 }
 
 // holdProductionPicture holds the production request's picture, whose pixels hash to hash, to its pin
-// (senseNovaProductionPin). Its parity is that of the latent it decodes against upstream's native trajectory
-// (senseNovaGenerationGold): the last step's next latent at its probes, within the floor TestSenseNovaGenerationLeadership
-// holds each step's next latent to (nativeNextLatentFloor).
+// (senseNovaProductionPin), its latent to upstream's native trajectory (senseNovaGenerationGold) through
+// holdNativePicture.
 func holdProductionPicture(t testing.TB, latent []float32, hash string) {
 	t.Helper()
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
-	gap := checkGenerationSample(t, "production next z native", latent, oracle.Steps[len(oracle.Steps)-1].NextZ, nativeNextLatentFloor)
-	mediatest.HoldExactPin(t, senseNovaProductionPin, hash, func() mediatest.Parity {
-		return mediatest.Parity{Reference: "upstream SenseNova's native trajectory (fixtures/sensenova/generation_native_256.json), its last step's next latent",
-			Gap: "the latent the picture decodes, " + gap, Holds: !t.Failed()}
+	holdNativePicture(t, senseNovaProductionPin, "upstream SenseNova's native trajectory (fixtures/sensenova/generation_native_256.json), its last step's next latent",
+		latent, oracle.Steps[len(oracle.Steps)-1].NextZ, hash)
+}
+
+// holdNativePicture holds the picture whose pixels hash to hash to its pin (name). Its parity is that of the latent it
+// decodes (latent) against upstream's own trajectory for its request (reference): the last step's next latent at its
+// probes (last), within the floor TestSenseNovaGenerationLeadership holds each step's next latent to
+// (nativeNextLatentFloor).
+func holdNativePicture(t testing.TB, name, reference string, latent []float32, last generationSample, hash string) {
+	t.Helper()
+	gap := checkGenerationSample(t, name+" next z native", latent, last, nativeNextLatentFloor)
+	mediatest.HoldExactPin(t, name, hash, func() mediatest.Parity {
+		return mediatest.Parity{Reference: reference, Gap: "the latent the picture decodes, " + gap, Holds: !t.Failed()}
 	})
 }
 

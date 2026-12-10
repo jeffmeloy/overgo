@@ -51,7 +51,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	if oracle.Schema != "overgo.sensenova-generation-native/v1" || len(oracle.Steps) != oracle.Request.Steps {
 		t.Fatalf("generation oracle schema=%q steps=%d", oracle.Schema, len(oracle.Steps))
 	}
-	checkGenerationSource(t, oracle)
+	checkGenerationSource(t, oracle.Source)
 	var adaptive generationAdaptiveOracle
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/sensenova/generation_body_adaptive.json")), &adaptive))
 	if adaptive.Schema != "overgo.sensenova-generation-adaptive/v1" {
@@ -243,13 +243,15 @@ func checkGenerationSample(t testing.TB, name string, got []float32, want genera
 	return fmt.Sprintf("%d probes at cosine %.9f, the largest difference %.3e", len(want.Indices), cosine, worst)
 }
 
-func checkGenerationSource(t *testing.T, oracle generationLeadershipOracle) {
+// checkGenerationSource holds the model's files and the upstream code beside it to those a native trajectory was
+// captured from (source).
+func checkGenerationSource(t testing.TB, source generationSource) {
 	t.Helper()
 	checks := map[string]string{
-		filepath.Join(senseNovaModelDir(t), "config.json"):                               oracle.Source.ConfigSHA,
-		filepath.Join(senseNovaModelDir(t), "model.safetensors.index.json"):              oracle.Source.TensorIndexSHA,
-		filepath.Join(senseNovaModelDir(t), "SenseNova-U1", oracle.Source.InferencePath): oracle.Source.InferenceSHA,
-		filepath.Join(senseNovaModelDir(t), "SenseNova-U1", oracle.Source.ModelingPath):  oracle.Source.ModelingSHA,
+		filepath.Join(senseNovaModelDir(t), "config.json"):                        source.ConfigSHA,
+		filepath.Join(senseNovaModelDir(t), "model.safetensors.index.json"):       source.TensorIndexSHA,
+		filepath.Join(senseNovaModelDir(t), "SenseNova-U1", source.InferencePath): source.InferenceSHA,
+		filepath.Join(senseNovaModelDir(t), "SenseNova-U1", source.ModelingPath):  source.ModelingSHA,
 	}
 	for path, want := range checks {
 		file := testcheck.Must(os.Open(path))(t)

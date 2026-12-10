@@ -43,35 +43,6 @@
       ]
     },
     {
-      "id": "frozen-references-here",
-      "title": "The frozen generation tests are held to a reference of this card's, so the lanes are green again",
-      "steps": [
-        {
-          "id": "sensenova",
-          "title": "SenseNova's frozen cases 1-3 are held to the upstream native trajectory for their requests on this card, as its production picture is, and their pins are written by the runs where that parity holds",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinIsKeptByHand$'",
-          "files": [
-            "internal/sensenovarecipe",
-            "internal/mediatest",
-            "docs/verification"
-          ],
-          "rationale": "hand-pins (1638af6ee) left them failing honestly: their accepted pictures were made on sm_86 and differ here in 33/57/38% of values, while every upstream trajectory probe holds on this card. The lanes' red keeps the Linux baseline's cycle from starting."
-        },
-        {
-          "id": "wan",
-          "title": "Wan's frozen cases 1-3 are held to ComfyUI 0.46.0's output for their requests run on this card, within the spread ComfyUI's own seeds give, and their pins are written by the runs where that parity holds",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinIsKeptByHand$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediatest",
-            "docs/verification",
-            "internal/comfyreference"
-          ],
-          "rationale": "hand-pins left them failing honestly: their accepted clips predate 835d439d4's deliberate BF16 attention and GELU changes and, for case 3, come from sm_86's FP16 cuDNN decode (25.41/23.84/31.32 dB). ComfyUI on this machine is the reference the attention plan's wan-baseline needs too."
-        }
-      ]
-    },
-    {
       "id": "one-training-machinery",
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [

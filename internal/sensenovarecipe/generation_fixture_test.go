@@ -63,16 +63,20 @@ func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Progr
 
 var senseNovaGenerationGold = filepath.FromSlash("../../fixtures/sensenova/generation_native_256.json")
 
+// generationSource names the upstream files a native trajectory was captured from, by their SHA-256
+// (checkGenerationSource).
+type generationSource struct {
+	InferencePath  string `json:"inference_path"`
+	InferenceSHA   string `json:"inference_sha256"`
+	ModelingPath   string `json:"modeling_path"`
+	ModelingSHA    string `json:"modeling_sha256"`
+	ConfigSHA      string `json:"config_sha256"`
+	TensorIndexSHA string `json:"tensor_index_sha256"`
+}
+
 type generationLeadershipOracle struct {
-	Schema string `json:"schema"`
-	Source struct {
-		InferencePath  string `json:"inference_path"`
-		InferenceSHA   string `json:"inference_sha256"`
-		ModelingPath   string `json:"modeling_path"`
-		ModelingSHA    string `json:"modeling_sha256"`
-		ConfigSHA      string `json:"config_sha256"`
-		TensorIndexSHA string `json:"tensor_index_sha256"`
-	} `json:"source"`
+	Schema  string           `json:"schema"`
+	Source  generationSource `json:"source"`
 	Request struct {
 		Prompt        string
 		Width, Height int

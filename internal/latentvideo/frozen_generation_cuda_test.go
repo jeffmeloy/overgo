@@ -5,11 +5,13 @@ package latentvideo
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image/color"
 	"image/gif"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -22,6 +24,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
 	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -29,17 +32,60 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/sampling"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
 
-// Inputs are frozen by image_video_protocol; accepted bundles correct GIF
-// cadence and LiveEdit's signed pixel range without changing model arithmetic.
+// wanFrozenOwnGeneration is the receipt of Wan2.1's own generation of each frozen Wan request on this card
+// (scripts/python_golden_references/wan_frozen_own_generation.py): the frames of each run, kept under the data root's
+// references and named by their SHA-256, two passes of the request and one of its noise plan at the next seed.
+const wanFrozenOwnGeneration = "fixtures/wan/frozen_own_generation.json"
+
+// frozenOwnGeneration is wanFrozenOwnGeneration: the folder under the data root's references its runs' frames are kept
+// in, and each frozen case's request and runs.
+type frozenOwnGeneration struct {
+	Schema     string          `json:"schema"`
+	References string          `json:"references"`
+	Cases      []frozenOwnClip `json:"cases"`
+}
+
+// frozenOwnClip is one frozen case as Wan's own code ran it: the input and the request it carries, and for each run
+// (pass-1 and pass-2 in the repository's bfloat16, float32 with the model held in float32, seed-2 at the plan's next
+// seed) the noise seed, the folder of its frames and each frame's SHA-256.
+type frozenOwnClip struct {
+	Case       string                    `json:"case"`
+	Input      string                    `json:"input"`
+	Frames     int                       `json:"frames"`
+	Width      int                       `json:"width"`
+	Height     int                       `json:"height"`
+	Steps      int                       `json:"steps"`
+	Shift      float64                   `json:"shift"`
+	GuideScale float64                   `json:"guide_scale"`
+	NoisePlan  sampling.CounterNoisePlan `json:"noise_plan"`
+	Runs       []struct {
+		Run       string   `json:"run"`
+		NoiseSeed uint64   `json:"noise_seed"`
+		Folder    string   `json:"folder"`
+		Frames    []string `json:"frames"`
+	} `json:"runs"`
+}
+
+// TestFrozenLatentVideoGeneration runs each frozen request (image_video_protocol) through its recipe. Wan's cases are
+// held to Wan2.1's own generation of the request on this card (holdOwnGeneration): the clips the coverage accepted
+// predate 835d439d4's BF16 attention and GELU and, for the third, were decoded by sm_86's FP16 cuDNN. LiveEdit's are
+// held to the clips the coverage accepted, whose bundles correct GIF cadence and LiveEdit's signed pixel range without
+// changing model arithmetic.
 func TestFrozenLatentVideoGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
+	var own frozenOwnGeneration
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(root, filepath.FromSlash(wanFrozenOwnGeneration)), &own))
+	if own.Schema != "overgo.wan-frozen-own-generation/v1" {
+		t.Fatalf("%s schema=%q", wanFrozenOwnGeneration, own.Schema)
+	}
 	reference := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := reference.Close(); err != nil {
@@ -53,11 +99,9 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			fixture := newFrozenVideoFixture(t, edit)
-			// Each case is held to the clip the coverage accepted for its request (mediatest.AcceptedOutput), bit for
-			// bit, and a clip that parts from it fails with the gap.
 			cases := []struct {
-				inputs   []string
-				accepted string
+				inputs []string
+				name   string
 			}{
 				{[]string{"548efce9b4a867734a22f75d4fdb1c00faa9582945fd355f853fdeb71de5ecc9"}, "Wan2.1-T2V-1.3B/video-gen/1"},
 				{[]string{"ddb180564d8a0a1fdacff9ce2f3276a3282a00b96af71957eda687646d7b8680"}, "Wan2.1-T2V-1.3B/video-gen/2"},
@@ -66,8 +110,8 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 			if edit {
 				// The editor's request decodes to values below zero, which are written as black.
 				cases = []struct {
-					inputs   []string
-					accepted string
+					inputs []string
+					name   string
 				}{
 					{[]string{"13d22d58fe9d17432757def7ec1cdcb170f07358c6ccaf0a5d4dcfdeec1e95ca", "e14e51433c7ccd5111ee3e176a4da64342f7d24412979eb1faa406836ff39e91"}, "LiveEdit/video-gen/1"},
 					{[]string{"35121e6f6d23f5d51b5438029d637dd3fb43d9efa3d59adc5f12bd7c0059bf78", "e14e51433c7ccd5111ee3e176a4da64342f7d24412979eb1faa406836ff39e91"}, "LiveEdit/video-gen/2"},
@@ -93,11 +137,15 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						testcheck.NoError(t, content.Validate())
 						inputs[index] = content
 					}
-					accepted := mediatest.AcceptedOutput(t, tc.accepted)
-					want, err := os.ReadFile(filepath.Join(root, "assets", accepted+".gif"))
-					testcheck.NoError(t, err)
-					if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != accepted {
-						t.Fatal("frozen asset file changed")
+					// LiveEdit's case is held to the clip the coverage accepted for its request (mediatest.AcceptedOutput), bit
+					// for bit, and a clip that parts from it fails with the gap.
+					var want []byte
+					if edit {
+						accepted := mediatest.AcceptedOutput(t, tc.name)
+						want = testcheck.Must(os.ReadFile(filepath.Join(root, "assets", accepted+".gif")))(t)
+						if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != accepted {
+							t.Fatal("frozen asset file changed")
+						}
 					}
 					executor, err := workflowruntime.NewForProgram(fixture.store, fixture.program)
 					testcheck.NoError(t, err)
@@ -105,6 +153,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					var workers []*device.Worker
 					var libraries []*driver.Library
 					var frames, height, width int
+					var wanRequest WanRequest
 					loaded := time.Now()
 					if edit {
 						var request ReferenceEditRequest
@@ -120,8 +169,8 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						}
 						frames, height, width = request.Source.Frames, request.Source.Height, request.Source.Width
 					} else {
-						var request WanRequest
-						testcheck.NoError(t, strictjson.DecodeBytes(inputs[0].Data, &request))
+						testcheck.NoError(t, strictjson.DecodeBytes(inputs[0].Data, &wanRequest))
+						request := wanRequest
 						if wan != nil && wan.Reset(t.Context(), request) != nil {
 							closeFrozenVideo(t, wan.Close, wanLibraries)
 							wan = nil
@@ -172,8 +221,8 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					if result.Run.Outcome != runrecord.OutcomeSucceeded || result.Run.Recipe != fixture.definition.ID || !slices.Equal(result.Run.Inputs, wantInputs) || len(result.Run.Outputs) != 1 || result.Run.Outputs[0].String() != "output:sha256:"+gotID {
 						t.Fatalf("frozen lineage changed: %+v", result.Run)
 					}
-					if !bytes.Equal(video.Data, want) {
-						t.Errorf("the clip hashes %s and parts from the accepted clip %s: %s", gotID, tc.accepted, frozenClipGap(video.Data, want))
+					if edit && !bytes.Equal(video.Data, want) {
+						t.Errorf("the clip hashes %s and parts from the accepted clip %s: %s", gotID, tc.name, frozenClipGap(video.Data, want))
 					}
 					// GIF encoding rejects non-finite floats before quantization.
 					after := make([]driver.ExecutionStats, len(libraries))
@@ -187,10 +236,75 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					row, err := json.Marshal(map[string]any{"case": t.Name(), "recipe": fixture.definition.ID, "inputs": wantInputs, "output": result.Run.Outputs[0], "run": result.Run.ID, "frames": frames, "height": height, "width": width, "load_ns": loadWall.Nanoseconds(), "request_ns": wall.Nanoseconds(), "allocated_bytes": hostAfter.TotalAlloc - hostBefore.TotalAlloc, "before": before, "after": after, "owned_memory": memory, "phases": result.NodeWalls, "scope": "Shared GPU correctness. Request includes temporary-store publication, excludes load/close. Owned counters and process allocation deltas are not whole-device measurements. Exact corrected samples preserve original visual limitations."})
 					testcheck.NoError(t, err)
 					t.Logf("CURRENT_MEDIA %s", row)
+					if !edit {
+						holdOwnGeneration(t, roots, own, tc.name, wantInputs[0], wanRequest, video.Data, gotID)
+					}
 				})
 			}
 		})
 	}
+}
+
+// holdOwnGeneration holds the clip a frozen Wan request (name, its input and request) drew, whose output digest is
+// digest, to its pin: its parity is its frames' agreement with Wan2.1's own pass-1 clip of the request
+// (wanFrozenOwnGeneration), the least frame's over testutil.DefaultFloorSquare-pixel squares, at least the floor the
+// reference's own spread gives (testutil.FloorFromSpread): halfway between how far the reference moves at one seed (the
+// lesser of its second pass's and its float32 run's agreement with pass-1: its run-to-run spread and its own rounding's)
+// and how far another seed stands (seed-2). Wan2.1 runs bit for bit again, so its rounding is the spread at one seed
+// that is read; FloorFromSpread's margin for a spread of none is never reached.
+func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGeneration, name string, input artifact.ID, request WanRequest, clip []byte, digest string) {
+	t.Helper()
+	at := slices.IndexFunc(own.Cases, func(held frozenOwnClip) bool { return held.Case == name })
+	if at < 0 {
+		t.Fatalf("%s holds no clip of %s", wanFrozenOwnGeneration, name)
+	}
+	held := own.Cases[at]
+	if held.Input != input.String() || held.Frames != request.Frames || held.Width != request.Width || held.Height != request.Height ||
+		held.Steps != request.Steps || held.Shift != request.Shift || held.GuideScale != request.GuideScale || held.NoisePlan != request.Noise ||
+		request.Sampler != "" || request.Schedule != "" {
+		t.Fatalf("%s holds Wan's own clip of %s, %d frames of %dx%d, %d steps, shift %g, guidance %g, noise %+v; the case runs %s, %d frames of %dx%d, %d steps, shift %g, guidance %g, noise %+v, sampler %q on %q",
+			wanFrozenOwnGeneration, held.Input, held.Frames, held.Width, held.Height, held.Steps, held.Shift, held.GuideScale, held.NoisePlan,
+			input, request.Frames, request.Width, request.Height, request.Steps, request.Shift, request.GuideScale, request.Noise, request.Sampler, request.Schedule)
+	}
+	runs := make(map[string][][]byte, len(held.Runs))
+	for _, run := range held.Runs {
+		frames := make([][]byte, len(run.Frames))
+		for index, sum := range run.Frames {
+			path := filepath.Join(roots.References(), filepath.FromSlash(own.References), filepath.FromSlash(run.Folder), fmt.Sprintf("%03d.png", index))
+			frames[index] = testcheck.Must(os.ReadFile(path))(t)
+			if got := fmt.Sprintf("%x", sha256.Sum256(frames[index])); got != sum {
+				t.Fatalf("%s hashes %s; %s names %s", path, got, wanFrozenOwnGeneration, sum)
+			}
+		}
+		runs[run.Run] = frames
+	}
+	decoded := testcheck.Must(gif.DecodeAll(bytes.NewReader(clip)))(t)
+	served := make([][]byte, len(decoded.Image))
+	for index, frame := range decoded.Image {
+		var encoded bytes.Buffer
+		testcheck.NoError(t, png.Encode(&encoded, frame))
+		served[index] = encoded.Bytes()
+	}
+	samePass, _, err := testutil.ClipFramesDecibels(runs["pass-2"], runs["pass-1"], testutil.DefaultFloorSquare)
+	testcheck.NoError(t, err)
+	rounding, _, err := testutil.ClipFramesDecibels(runs["float32"], runs["pass-1"], testutil.DefaultFloorSquare)
+	testcheck.NoError(t, err)
+	otherSeed, _, err := testutil.ClipFramesDecibels(runs["seed-2"], runs["pass-1"], testutil.DefaultFloorSquare)
+	testcheck.NoError(t, err)
+	floor := testcheck.Must(testutil.FloorFromSpread(min(samePass, rounding), otherSeed))(t)
+	got, perFrame, err := testutil.ClipFramesDecibels(served, runs["pass-1"], testutil.DefaultFloorSquare)
+	testcheck.NoError(t, err)
+	againstFloat32, _, err := testutil.ClipFramesDecibels(served, runs["float32"], testutil.DefaultFloorSquare)
+	testcheck.NoError(t, err)
+	gap := fmt.Sprintf("%d frames, the least at %.2f dB and the first at %.2f dB over %d-pixel squares (%.2f dB from its float32 run), the floor %.2f dB from Wan's own second pass (%.2f dB), its float32 run (%.2f dB) and its plan's next seed (%.2f dB)",
+		len(served), got, perFrame[0], testutil.DefaultFloorSquare, againstFloat32, floor, samePass, rounding, otherSeed)
+	t.Logf("%s against Wan2.1's own clip of its request: %s", name, gap)
+	if got < floor {
+		t.Errorf("%s parts from Wan2.1's own clip of its request: %s", name, gap)
+	}
+	mediatest.HoldExactPin(t, "latentvideo/"+t.Name(), digest, func() mediatest.Parity {
+		return mediatest.Parity{Reference: "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames", Gap: gap, Holds: !t.Failed()}
+	})
 }
 
 type frozenVideoFixture struct {

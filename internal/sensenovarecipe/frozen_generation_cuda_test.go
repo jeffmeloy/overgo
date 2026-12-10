@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,9 +16,9 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
-	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -32,10 +32,38 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// Denominator and immutable artifacts: docs/image_video_protocol.json.
-// Exact output equality retains the original reviews, including smoke defects.
+// senseNovaFrozenNative is upstream SenseNova's own trajectory for each frozen request, run on this card
+// (scripts/python_golden_references/sensenova_frozen_native.py): every step's next latent at its probes.
+var senseNovaFrozenNative = filepath.FromSlash("../../fixtures/sensenova/frozen_native.json")
+
+// frozenNativeOracle is senseNovaFrozenNative: the upstream code it ran and the trajectory of each frozen case.
+type frozenNativeOracle struct {
+	Schema string             `json:"schema"`
+	Source generationSource   `json:"source"`
+	Cases  []frozenNativeCase `json:"cases"`
+}
+
+// frozenNativeCase is one frozen case's input, the request that input carries and the trajectory upstream's own
+// sampling loop drew for it, each step's next latent at its probes.
+type frozenNativeCase struct {
+	Case    string            `json:"case"`
+	Input   string            `json:"input"`
+	Request GenerationRequest `json:"request"`
+	Steps   []generationStep  `json:"steps"`
+}
+
+// TestFrozenSenseNovaGeneration runs each frozen request (denominator and immutable artifacts:
+// docs/image_video_protocol.json) through the recipe and holds its picture to upstream SenseNova's own trajectory for
+// that request on this card (senseNovaFrozenNative), as the production picture is held (holdNativePicture): the
+// pictures the coverage accepted were drawn on sm_86 and part from this card's in a third to a half of their values
+// while every upstream probe holds here.
 func TestFrozenSenseNovaGeneration(t *testing.T) {
-	root := testcheck.RepoRoot(t)
+	var native frozenNativeOracle
+	testcheck.NoError(t, jsonfile.Decode(senseNovaFrozenNative, &native))
+	if native.Schema != "overgo.sensenova-frozen-native/v1" {
+		t.Fatalf("%s schema=%q", senseNovaFrozenNative, native.Schema)
+	}
+	checkGenerationSource(t, native.Source)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	referenceStore := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
 	t.Cleanup(func() {
@@ -70,10 +98,19 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	var library *driver.Library
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
 	executor := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
-	testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, generator))
-	// Each case is held to the picture the coverage accepted for its request (mediatest.AcceptedOutput), its pixels bit
-	// for bit, and a picture that parts from it fails with the gap.
-	for index, tc := range []struct{ input, accepted string }{
+	// The recipe runs the generator's own stages (RegisterRuntime's), its decode keeping the latent the picture is
+	// drawn from, which each case holds to upstream's trajectory.
+	var latent []float32
+	testcheck.NoError(t, workflowruntime.RegisterContextPipeline(executor, inventory.Manifest.ID,
+		modelrecipe.ModuleRoutedImagePrepare, generator.prepare,
+		modelrecipe.ModuleRoutedImageIntegrate, generator.integrate,
+		modelrecipe.ModuleRoutedImageDecode, func(ctx context.Context, features generationFeatures) (latentimage.EncodedImage, error) {
+			latent = features.patches
+			return generator.decode(ctx, features)
+		},
+		latentimage.PNGContent,
+	))
+	for index, tc := range []struct{ input, name string }{
 		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1"},
 		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2"},
 		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/3"},
@@ -88,12 +125,15 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			testcheck.NoError(t, input.Validate())
 			var request GenerationRequest
 			testcheck.NoError(t, strictjson.DecodeBytes(input.Data, &request))
-			accepted := mediatest.AcceptedOutput(t, tc.accepted)
-			want, err := os.ReadFile(filepath.Join(root, "assets", accepted+".png"))
-			testcheck.NoError(t, err)
-			if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != accepted {
-				t.Fatal("frozen asset file changed")
+			at := slices.IndexFunc(native.Cases, func(held frozenNativeCase) bool { return held.Case == tc.name })
+			if at < 0 {
+				t.Fatalf("%s holds no trajectory for %s", senseNovaFrozenNative, tc.name)
 			}
+			held := native.Cases[at]
+			if held.Input != inputID.String() || held.Request != request || len(held.Steps) != request.Steps {
+				t.Fatalf("%s holds %d steps of upstream's trajectory for %s %+v; the case runs %s %+v", senseNovaFrozenNative, len(held.Steps), held.Input, held.Request, inputID, request)
+			}
+			latent = nil
 			operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
 			testcheck.NoError(t, err)
 			before := library.ExecutionStats()
@@ -111,14 +151,14 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			if !ok {
 				t.Fatal("missing scalar image")
 			}
-			// The picture is held by its decoded RGBA pixels and dimensions through mediatest.PixelDigest
-			// so PNG deflate bitstream changes across Go toolchains or compression levels never reject bit-identical pixels.
+			// The picture is held by its decoded RGBA pixels and dimensions (senseNovaPicture), so a PNG deflate bitstream
+			// that changes across Go toolchains or compression levels never moves its pin.
 			image, ok := value.Value.(latentimage.EncodedImage)
 			if !ok || image.Width != request.Width || image.Height != request.Height {
 				t.Fatal("frozen dimensions changed")
 			}
-			if gotDigest := mediatest.PixelDigest(t, image.Data); gotDigest != mediatest.PixelDigest(t, want) {
-				t.Errorf("the picture's pixels hash %s and part from the accepted picture %s's: %s", gotDigest, tc.accepted, mediatest.PixelGap(t, image.Data, want))
+			if latent == nil {
+				t.Fatal("the recipe's decode kept no latent")
 			}
 			// The served picture records the preset it ran, which the scorecard reads its time with (image-presets).
 			if preset := media.PresetOf(image); !preset.Ran() || preset.Width != request.Width || preset.Height != request.Height || preset.Steps != request.Steps {
@@ -129,6 +169,8 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			if after.KernelLaunches <= before.KernelLaunches || after.DeviceToHostBytes <= before.DeviceToHostBytes {
 				t.Fatal("request performed no GPU work")
 			}
+			holdNativePicture(t, "sensenovarecipe/"+t.Name(), "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+				latent, held.Steps[len(held.Steps)-1].NextZ, senseNovaPicture(t, image.Data))
 			row, err := json.Marshal(map[string]any{"case": t.Name(), "model": inventory.Manifest.ID, "recipe": definition.ID, "input": inputID, "output": result.Run.Outputs[0], "run": result.Run.ID, "request": request, "request_ns": wall.Nanoseconds(), "allocated_bytes": hostAfter.TotalAlloc - hostBefore.TotalAlloc, "before": before, "after": after, "owned_memory": library.MemoryStats(), "phases": result.NodeWalls, "minimum": image.Minimum, "maximum": image.Maximum, "scope": "Shared GPU correctness, one loaded generator. Request includes temporary-store publication, excludes inventory/load/close. Owned GPU counters and process allocation deltas are not whole-device metrics. No matched speedup claim."})
 			testcheck.NoError(t, err)
 			t.Logf("CURRENT_MEDIA %s", row)

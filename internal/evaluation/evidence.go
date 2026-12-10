@@ -11,7 +11,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/runrecord"
-	"overgo/internal/strictjson"
 )
 
 const (
@@ -263,12 +262,8 @@ func validateIsolatedResources(
 	run runrecord.Run,
 	resources runrecord.ResourceFitness,
 ) error {
-	execution, found, err := artifact.ReadContent(ctx, reader, plan.body.Execution)
-	if err != nil || !found {
-		return errors.Join(err, errors.New("evaluation: isolated execution authority is absent"))
-	}
-	var policy ExecutionPolicy
-	if err := strictjson.DecodeBytes(execution.Data, &policy); err != nil || policy.Lifecycle != LifecycleIsolated {
+	policy, err := ReadExecutionPolicy(ctx, reader, plan.body.Execution)
+	if err != nil || policy.Lifecycle != LifecycleIsolated {
 		return errors.Join(err, errors.New("evaluation: resource evidence is not process isolated"))
 	}
 	wall, wallObserved := resources.Measure(runrecord.ResourceWallNS)
@@ -312,15 +307,12 @@ func evaluationReportShards(
 }
 
 func loadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.ID) (Plan, error) {
-	content, found, err := artifact.ReadContent(ctx, reader, id)
-	if err != nil || !found {
-		return Plan{}, errors.Join(err, errors.New("evaluation: stored plan is absent"))
-	}
-	if err := evaluationPlanContract.ValidateContent(content, id); err != nil {
+	body, err := artifact.RequireJSON[planBody](ctx, reader, evaluationPlanContract, id)
+	if err != nil {
 		return Plan{}, err
 	}
-	plan, err := ParsePlan(content.Data)
-	if err != nil || plan.identity != id {
+	plan := Plan{identity: id, body: body}
+	if err := plan.ValidateIdentity(); err != nil {
 		return Plan{}, errors.Join(err, errors.New("evaluation: stored plan identity differs"))
 	}
 	if err := validateStoredPlanAuthorities(ctx, reader, plan); err != nil {
@@ -341,7 +333,6 @@ func validateStoredPlanAuthorities(ctx context.Context, reader artifact.Reader, 
 	for id, contract := range map[artifact.ID]artifact.DocumentContract{
 		plan.body.CaseProfile: caseProfileContract,
 		plan.body.Scorer:      scorerProfileContract,
-		plan.body.Execution:   executionContract,
 	} {
 		content, found, err := artifact.ReadContent(ctx, reader, id)
 		if err != nil || !found {
@@ -351,13 +342,7 @@ func validateStoredPlanAuthorities(ctx context.Context, reader artifact.Reader, 
 			return err
 		}
 	}
-	execution, found, err := artifact.ReadContent(ctx, reader, plan.body.Execution)
-	if err != nil || !found {
-		return errors.Join(err, errors.New("evaluation: execution authority is absent"))
-	}
-	var policy ExecutionPolicy
-	if err := strictjson.DecodeBytes(execution.Data, &policy); err != nil ||
-		policy.Lifecycle != LifecycleIsolated && policy.Lifecycle != LifecycleResident {
+	if _, err := ReadExecutionPolicy(ctx, reader, plan.body.Execution); err != nil {
 		return errors.Join(err, errors.New("evaluation: execution authority is invalid"))
 	}
 	parents, err := reader.Parents(ctx, plan.identity)

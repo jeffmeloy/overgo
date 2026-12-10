@@ -15,7 +15,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
-	"overgo/internal/strictjson"
 )
 
 var alignmentContract = artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1")
@@ -265,26 +264,5 @@ func alignedWords(path CTCAlignment, emissions []float32, targets, owners []int,
 
 // RequireAlignment loads a canonical persisted source-bound alignment output.
 func RequireAlignment(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.TimestampedAlignment, error) {
-	var result recipecontract.TimestampedAlignment
-	content, found, err := artifact.ReadContent(ctx, reader, id)
-	if err != nil {
-		return result, err
-	}
-	if !found {
-		return result, errors.New("alignment: output is absent")
-	}
-	if err := alignmentContract.ValidateContent(content, id); err != nil {
-		return result, err
-	}
-	if err := strictjson.DecodeBytes(content.Data, &result); err != nil {
-		return result, err
-	}
-	if err := result.Validate(); err != nil {
-		return result, err
-	}
-	canonical, err := artifact.JSONContent(alignmentContract, result)
-	if err != nil || canonical.Descriptor.ID != id {
-		return recipecontract.TimestampedAlignment{}, errors.New("alignment: output is not canonical")
-	}
-	return result, nil
+	return artifact.RequireCanonicalJSON[recipecontract.TimestampedAlignment](ctx, reader, alignmentContract, id)
 }

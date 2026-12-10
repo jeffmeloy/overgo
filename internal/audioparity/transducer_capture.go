@@ -190,15 +190,8 @@ func RemakeTransducerCapture(ctx context.Context, remake SpeechCaptureRemake, li
 
 // readTransducerCapture is the valid transducer capture the store records as id.
 func readTransducerCapture(ctx context.Context, store artifact.Reader, id artifact.ID) (transducerCapture, error) {
-	content, err := artifact.RequireTypedContent(ctx, store, id)
+	capture, err := artifact.RequireJSON[transducerCapture](ctx, store, transducerCaptureContract, id)
 	if err != nil {
-		return transducerCapture{}, err
-	}
-	if content.Descriptor.Schema != transducerCaptureContract.Schema {
-		return transducerCapture{}, fmt.Errorf("transducer capture: %s is no transducer capture", id)
-	}
-	var capture transducerCapture
-	if err := strictjson.DecodeBytes(content.Data, &capture); err != nil {
 		return transducerCapture{}, err
 	}
 	return capture, capture.validate()

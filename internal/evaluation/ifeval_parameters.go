@@ -95,15 +95,8 @@ func publishIFEvalParameterFile(ctx context.Context, repository artifact.Reposit
 }
 
 func readIFEvalParameters(ctx context.Context, reader artifact.Reader, imported dataset.BenchmarkImport, id artifact.ID) (map[artifact.ID]map[string]ifevalParameterBinding, error) {
-	content, err := artifact.RequireTypedContent(ctx, reader, id)
+	profile, err := artifact.RequireJSON[ifevalParameters](ctx, reader, ifevalParameterContract, id)
 	if err != nil {
-		return nil, err
-	}
-	if err := ifevalParameterContract.ValidateContent(content, id); err != nil {
-		return nil, err
-	}
-	var profile ifevalParameters
-	if err := strictjson.DecodeBytes(content.Data, &profile); err != nil {
 		return nil, err
 	}
 	family, recognized := familyForConversion(imported.Spec.Conversion)

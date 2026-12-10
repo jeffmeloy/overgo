@@ -325,18 +325,8 @@ func (p Plan) comparisonIdentity() (artifact.ID, error) {
 
 // ReadExecutionPolicy decodes a bound execution-policy authority.
 func ReadExecutionPolicy(ctx context.Context, reader artifact.Reader, id artifact.ID) (ExecutionPolicy, error) {
-	content, found, err := artifact.ReadContent(ctx, reader, id)
+	policy, err := artifact.RequireJSON[ExecutionPolicy](ctx, reader, executionContract, id)
 	if err != nil {
-		return ExecutionPolicy{}, err
-	}
-	if !found {
-		return ExecutionPolicy{}, errors.New("evaluation: execution policy is absent")
-	}
-	if err := executionContract.ValidateContent(content, id); err != nil {
-		return ExecutionPolicy{}, err
-	}
-	var policy ExecutionPolicy
-	if err := strictjson.DecodeBytes(content.Data, &policy); err != nil {
 		return ExecutionPolicy{}, err
 	}
 	if !policy.valid() {

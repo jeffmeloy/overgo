@@ -22,7 +22,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechactivity"
-	"overgo/internal/strictjson"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 )
@@ -374,28 +373,7 @@ func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []by
 
 // RequireTranscription loads one canonical persisted transcription output.
 func RequireTranscription(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.Transcription, error) {
-	var transcription recipecontract.Transcription
-	content, found, err := artifact.ReadContent(ctx, reader, id)
-	if err != nil {
-		return transcription, err
-	}
-	if !found {
-		return transcription, errors.New("speech recognition: transcription output is absent")
-	}
-	if err = transcriptionContract.ValidateContent(content, id); err != nil {
-		return transcription, err
-	}
-	if err = strictjson.DecodeBytes(content.Data, &transcription); err != nil {
-		return recipecontract.Transcription{}, err
-	}
-	if err = transcription.Validate(); err != nil {
-		return recipecontract.Transcription{}, err
-	}
-	canonical, err := artifact.JSONContent(transcriptionContract, transcription)
-	if err != nil || canonical.Descriptor.ID != id {
-		return recipecontract.Transcription{}, errors.Join(errors.New("speech recognition: transcription output is not canonical"), err)
-	}
-	return transcription, nil
+	return artifact.RequireCanonicalJSON[recipecontract.Transcription](ctx, reader, transcriptionContract, id)
 }
 
 func persistSpeechRun(ctx context.Context, repository artifact.Repository, definition artifact.ID, binding RunBinding, outcome runrecord.Outcome, inputs, outputs []artifact.ID, failure string, measured uint64, phases []runrecord.PhaseMetric) (runrecord.Run, error) {

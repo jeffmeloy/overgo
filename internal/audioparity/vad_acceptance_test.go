@@ -97,7 +97,7 @@ func TestVADOfflineAcceptance(t *testing.T) {
 			var workspace speechactivity.DetectionWorkspace
 			result, id, err := l.detector.DetectDecoded(t.Context(), source, decoded, &workspace)
 			testcheck.NoError(t, err)
-			stored, err := requireActivity(t.Context(), l.store, id)
+			stored, err := speechactivity.RequireSegments(t.Context(), l.store, id)
 			if err != nil || stored.Source != source || !slices.Equal(stored.Segments, result.Segments) {
 				t.Fatal("offline publication differs")
 			}

@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -180,7 +179,7 @@ func resolveDurableSubmission(
 	if err != nil || !exists {
 		return artifact.ID{}, false, false, operation.Completion{}, err
 	}
-	record, err := readSubmissionRecord(ctx, store, boundID)
+	record, err := artifact.RequireJSON[submissionRecord](ctx, store, submissionRecordContract, boundID)
 	if err != nil {
 		return artifact.ID{}, false, false, operation.Completion{}, err
 	}
@@ -192,7 +191,7 @@ func resolveDurableSubmission(
 		return artifact.ID{}, false, false, operation.Completion{}, err
 	}
 	if done {
-		doneRecord, readErr := readSubmissionRecord(ctx, store, doneID)
+		doneRecord, readErr := artifact.RequireJSON[submissionRecord](ctx, store, submissionRecordContract, doneID)
 		if readErr != nil {
 			return artifact.ID{}, false, false, operation.Completion{}, readErr
 		}
@@ -202,24 +201,6 @@ func resolveDurableSubmission(
 		completion.Outputs = doneRecord.Outputs
 	}
 	return boundID, true, done, completion, nil
-}
-
-func readSubmissionRecord(ctx context.Context, store *overgodb.Store, id artifact.ID) (submissionRecord, error) {
-	content, ok, err := artifact.ReadContent(ctx, store, id)
-	if err != nil {
-		return submissionRecord{}, err
-	}
-	if !ok {
-		return submissionRecord{}, fmt.Errorf("server: bound submission %s is missing from store", id)
-	}
-	if content.Descriptor.Schema != submissionRecordContract.Schema {
-		return submissionRecord{}, fmt.Errorf("server: bound submission %s has schema %q", id, content.Descriptor.Schema)
-	}
-	var record submissionRecord
-	if err := json.Unmarshal(content.Data, &record); err != nil {
-		return submissionRecord{}, fmt.Errorf("server: decode bound submission %s: %w", id, err)
-	}
-	return record, nil
 }
 
 // claimDurableSubmission atomically binds key and fingerprint to a content-

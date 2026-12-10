@@ -14,7 +14,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
-	"overgo/internal/strictjson"
 	"overgo/internal/tensor"
 )
 
@@ -133,14 +132,8 @@ func (s *Synthesizer) BindVoice(ctx context.Context, store artifact.Repository, 
 	}
 	var prepared preparedVoice
 	if id.Valid() {
-		content, err := artifact.RequireTypedContent(ctx, store, id)
+		prepared, err = artifact.RequireJSON[preparedVoice](ctx, store, preparedVoiceContract, id)
 		if err != nil {
-			return artifact.ID{}, err
-		}
-		if err := preparedVoiceContract.ValidateContent(content, id); err != nil {
-			return artifact.ID{}, err
-		}
-		if err := strictjson.DecodeBytes(content.Data, &prepared); err != nil {
 			return artifact.ID{}, err
 		}
 		if prepared.Input.Code != input.Code || prepared.Input.Recipe != definition.ID || prepared.Input.Model != definition.Model || request.ReferenceAudio.Valid() && prepared.Input != input {

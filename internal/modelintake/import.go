@@ -16,7 +16,6 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/strictjson"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 )
@@ -311,11 +310,8 @@ func importLanguageOperations(spec model.Spec, weights model.Weights, output hfg
 
 // RegisterImport publishes inspected source facts without a recipe or activation.
 func RegisterImport(ctx context.Context, store artifact.Repository, inspection ImportInspection) error {
-	if err := importContract.ValidateContent(inspection.Content, inspection.Content.Descriptor.ID); err != nil {
-		return err
-	}
-	var description importDescription
-	if err := strictjson.DecodeBytes(inspection.Content.Data, &description); err != nil {
+	description, err := artifact.DecodeJSON[importDescription](importContract, inspection.Content, inspection.Content.Descriptor.ID)
+	if err != nil {
 		return err
 	}
 	if description.Version != artifact.InitialDocumentVersion || description.Qualification != "structural-only" ||

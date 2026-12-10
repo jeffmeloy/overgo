@@ -13,7 +13,6 @@ import (
 	"overgo/internal/hfbpe"
 	"overgo/internal/media"
 	"overgo/internal/recipecontract"
-	"overgo/internal/strictjson"
 	"overgo/internal/workflowruntime"
 )
 
@@ -37,15 +36,8 @@ type TranscriptionChunk struct {
 
 // RequireTranscriptionChunk reads one content-verified native streaming output.
 func RequireTranscriptionChunk(ctx context.Context, reader artifact.Reader, id artifact.ID) (TranscriptionChunk, error) {
-	var result TranscriptionChunk
-	content, err := artifact.RequireTypedContent(ctx, reader, id)
+	result, err := artifact.RequireJSON[TranscriptionChunk](ctx, reader, transcriptionChunkContract, id)
 	if err != nil {
-		return result, err
-	}
-	if err := transcriptionChunkContract.ValidateContent(content, id); err != nil {
-		return result, err
-	}
-	if err := strictjson.DecodeBytes(content.Data, &result); err != nil {
 		return TranscriptionChunk{}, err
 	}
 	if err := result.Source.Validate(); err != nil {
@@ -92,14 +84,8 @@ func (transcriber *transcriptionModel) restoreStream(ctx context.Context, work w
 	if err != nil || !found || descriptor.Size > transcriber.memory {
 		return state, errors.Join(errors.New("transcription stream: restart absent or exceeds budget"), err)
 	}
-	content, err := artifact.RequireTypedContent(ctx, transcriber.repository, work.PreviousState)
+	state, err = artifact.RequireJSON[transcriptionStreamState](ctx, transcriber.repository, transcriptionStateContract, work.PreviousState)
 	if err != nil {
-		return state, err
-	}
-	if err := transcriptionStateContract.ValidateContent(content, work.PreviousState); err != nil {
-		return state, err
-	}
-	if err := strictjson.DecodeBytes(content.Data, &state); err != nil {
 		return state, err
 	}
 	if state.Recipe != transcriber.recipe.ID || state.Source != work.Source || state.Origin > work.NewSpan.Start ||

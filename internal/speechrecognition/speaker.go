@@ -16,7 +16,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
-	"overgo/internal/strictjson"
 )
 
 var speechTurnsContract = artifact.JSONContract(artifact.KindOutput, "overgo/speech-turns/v1")
@@ -209,23 +208,5 @@ func (p *speakerModel) diarize(ctx context.Context, data []byte, origin dataset.
 
 // RequireSpeechTurns loads canonical source-bound speaker output.
 func RequireSpeechTurns(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.SpeechTurns, error) {
-	var result recipecontract.SpeechTurns
-	content, found, err := artifact.ReadContent(ctx, reader, id)
-	if err != nil || !found {
-		return result, errors.Join(errors.New("speaker activity: output absent"), err)
-	}
-	if err := speechTurnsContract.ValidateContent(content, id); err != nil {
-		return result, err
-	}
-	if err := strictjson.DecodeBytes(content.Data, &result); err != nil {
-		return result, err
-	}
-	if err := result.Validate(); err != nil {
-		return result, err
-	}
-	canonical, err := artifact.JSONContent(speechTurnsContract, result)
-	if err != nil || canonical.Descriptor.ID != id {
-		return recipecontract.SpeechTurns{}, errors.New("speaker activity: output is not canonical")
-	}
-	return result, nil
+	return artifact.RequireCanonicalJSON[recipecontract.SpeechTurns](ctx, reader, speechTurnsContract, id)
 }

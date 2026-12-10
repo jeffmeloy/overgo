@@ -96,13 +96,7 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 
 func (f *transducerFixture) capture(t *testing.T, id artifact.ID) transducerCapture {
 	t.Helper()
-	content := testcheck.Must(artifact.RequireTypedContent(t.Context(), f.store, id))(t)
-	if content.Descriptor.Schema != transducerCaptureContract.Schema {
-		t.Fatal("wrong capture schema")
-	}
-	var capture transducerCapture
-	testcheck.NoError(t, strictjson.DecodeBytes(content.Data, &capture))
-	testcheck.NoError(t, capture.validate())
+	capture := testcheck.Must(readTransducerCapture(t.Context(), f.store, id))(t)
 	if f.modelID.Valid() && capture.Model != f.modelID {
 		t.Fatal("capture changed model within the fixture group")
 	}

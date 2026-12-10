@@ -9,7 +9,6 @@ import (
 	"reflect"
 
 	"overgo/internal/artifact"
-	"overgo/internal/strictjson"
 )
 
 // authorityKeyDigits is how many hex digits of the digest of a plan's published contents end the
@@ -122,12 +121,9 @@ func loadShardReports(
 		index := ordinals[position]
 		target := stored[index]
 		position++
-		if err := shardReportContract.ValidateContent(content, target); err != nil {
+		report, err := artifact.DecodeJSON[shardReport](shardReportContract, content, target)
+		if err != nil {
 			return fmt.Errorf("evaluation: completed shard report: %w", err)
-		}
-		var report shardReport
-		if err := strictjson.DecodeBytes(content.Data, &report); err != nil {
-			return fmt.Errorf("evaluation: decode shard report: %w", err)
 		}
 		report.ID = target
 		canonical, err := newShardReport(shards[index], report.Observations, report.Metrics)
@@ -150,12 +146,9 @@ func loadShardReports(
 	if err := artifact.ReadContents(ctx, repository, outputIDs, func(outputContent artifact.Content) error {
 		pending := outputs[cursor]
 		cursor++
-		if err := textOutputContract.ValidateContent(outputContent, pending.output); err != nil {
+		output, err := artifact.DecodeJSON[textOutput](textOutputContract, outputContent, pending.output)
+		if err != nil {
 			return fmt.Errorf("evaluation: completed shard output: %w", err)
-		}
-		var output textOutput
-		if err := strictjson.DecodeBytes(outputContent.Data, &output); err != nil {
-			return fmt.Errorf("evaluation: decode shard output: %w", err)
 		}
 		output.ID = pending.output
 		canonicalOutput, err := newTextOutput(plan.identity, pending.caseID, output.Text)

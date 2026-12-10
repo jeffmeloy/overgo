@@ -180,7 +180,7 @@ func reverifyJudge(repository string) func(context.Context, string) error {
 			Path:   "go",
 			Args:   []string{"run", "./cmd/recipe", "verify", "-task", string(recipe.TaskInference), "-recorded", path},
 			Env:    dataroot.EnvWith(os.Environ(), filepath.Dir(repository)),
-			Stdout: os.Stderr, Stderr: os.Stderr,
+			Stdout: os.Stderr, Stderr: os.Stderr, Gentle: true,
 		})
 		if err == nil && receipt.ExitCode != 0 {
 			err = fmt.Errorf("recipe verify -recorded exited with status %d", receipt.ExitCode)

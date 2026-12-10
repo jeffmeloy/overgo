@@ -59,6 +59,11 @@ func main() {
 }
 
 func run(args []string) error {
+	// One signal context ends every mode's work as SIGTERM or an interrupt asks, each supervised child that keeps what
+	// it ran asked to end and waited for (processcontrol.Command.Gentle), where the loop had died and its children been
+	// killed with it, unflushed (SQA-723, SQA-728).
+	signalled, stop := clioptions.SignalContext(context.Background())
+	defer stop()
 	flags := flag.NewFlagSet("loop", flag.ContinueOnError)
 	configPath := flags.String("config", "", "machine-local loop configuration (default .overgo-runtime/loop.json)")
 	resourceLanesSpec := flags.String("compare-resource-fitness", "", "replay one resource no-regression proof from this lanes spec")
@@ -97,11 +102,11 @@ func run(args []string) error {
 		return err
 	}
 	if *runTests {
-		return runTestsCommand(loopWorktree, *runTestsCard, *runTestsTags, *runTestsPackages, os.Stdout, os.Stderr)
+		return runTestsCommand(signalled, loopWorktree, *runTestsCard, *runTestsTags, *runTestsPackages, os.Stdout, os.Stderr)
 	}
 	if *landReference != "" {
 		sweepGateTemp(os.Stdout)
-		return landCommand(*landReference, *landMessage, os.Stdin, os.Stdout)
+		return landCommand(signalled, *landReference, *landMessage, os.Stdin, os.Stdout)
 	}
 	if *endSession != "" {
 		if !*leftovers {
@@ -128,10 +133,8 @@ func run(args []string) error {
 			return err
 		}
 		sweepGateTemp(os.Stdout)
-		// A signal asks validate to end and waits while it keeps what it ran (processcontrol.Command.Gentle), and the run
-		// records that the signal ended it (SQA-723).
-		signalled, stop := clioptions.SignalContext(context.Background())
-		defer stop()
+		// A signal asks validate to end and waits while it keeps what it ran, and the run records that the signal ended
+		// it (SQA-723).
 		return runLanesDue(loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
 			due, err := filepath.Abs(processlock.LanesDue.Path(loopWorktree))
@@ -161,9 +164,9 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		world := improvementFor(roots.Store)
+		world := improvementFor(signalled, roots.Store)
 		return publishThenFile(strings.TrimSpace(string(head)), func(environment []string) error {
-			return validateTo(context.Background(), os.Stdout, loopWorktree, roots.Store, environment, "-scorecard", "-publish")
+			return validateTo(signalled, os.Stdout, loopWorktree, roots.Store, environment, "-scorecard", "-publish")
 		}, world.file)
 	}
 	if *improveOnce {
@@ -173,9 +176,9 @@ func run(args []string) error {
 		}
 		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue),
 		// and lands the dispatched measurement row once the cycle publishes (SQA-632).
-		world := improvementFor(roots.Store)
+		world := improvementFor(signalled, roots.Store)
 		return runImproveOnce(&world, dispatched, func(reference string) error {
-			return landCommand(reference, "", strings.NewReader(""), os.Stdout)
+			return landCommand(signalled, reference, "", strings.NewReader(""), os.Stdout)
 		}, os.Stdout)
 	}
 	for _, door := range []struct {
@@ -288,14 +291,14 @@ const loopWorktree = "."
 
 // runTestsCommand runs named packages or tests in the landing's own environment
 // without stopping at the first failure and writes the JSON report to output.
-func runTestsCommand(root string, card bool, tags, packagesArg string, output, progress io.Writer) error {
+func runTestsCommand(ctx context.Context, root string, card bool, tags, packagesArg string, output, progress io.Writer) error {
 	var packages []string
 	for part := range strings.SplitSeq(packagesArg, ",") {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
 			packages = append(packages, trimmed)
 		}
 	}
-	report, runErr := landing.RunLikeLanding(context.Background(), landing.RunLikeOptions{
+	report, runErr := landing.RunLikeLanding(ctx, landing.RunLikeOptions{
 		Repo:     root,
 		Packages: packages,
 		Tags:     tags,
@@ -307,7 +310,9 @@ func runTestsCommand(root string, card bool, tags, packagesArg string, output, p
 }
 
 // runToolEnvContext supervises one tool under ctx, the caller's environment,
-// and streams.
+// and streams. A tool whose context ends is asked to end and waited for
+// (processcontrol.Command.Gentle), so the gate and validate keep what they ran
+// and leave no state behind them (SQA-728).
 func runToolEnvContext(ctx context.Context, environment []string, input io.Reader, stdout, stderr io.Writer, arguments ...string) error {
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path:   arguments[0],
@@ -316,6 +321,7 @@ func runToolEnvContext(ctx context.Context, environment []string, input io.Reade
 		Stdin:  input,
 		Stdout: stdout,
 		Stderr: stderr,
+		Gentle: true,
 	})
 	if err == nil && receipt.ExitCode != 0 {
 		err = toolExit(receipt.ExitCode)

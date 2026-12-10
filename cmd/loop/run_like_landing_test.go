@@ -34,7 +34,7 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 	gitFixture(t, repo, "add", "-A")
 	gitFixture(t, repo, "commit", "-q", "-m", "the fixture")
 	var stdout, stderr bytes.Buffer
-	err := runTestsCommand(repo, false, "", "./pkg", &stdout, &stderr)
+	err := runTestsCommand(t.Context(), repo, false, "", "./pkg", &stdout, &stderr)
 	if err == nil {
 		t.Fatal("runTestsCommand succeeded despite failing test")
 	}

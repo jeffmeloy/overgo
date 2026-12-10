@@ -467,7 +467,7 @@ func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: gitFixture(t, repository, "rev-parse", "HEAD"), Failed: true, Ended: time.Now()}, key))
 	dryRun := errors.New("the dry run started")
 	measure := func() error {
-		return measureScorecard(repository, filepath.Join(t.TempDir(), "store"), nil, nil, repository, func(context.Context, io.Writer, string, string, []string, ...string) error {
+		return measureScorecard(t.Context(), repository, filepath.Join(t.TempDir(), "store"), nil, nil, repository, func(context.Context, io.Writer, string, string, []string, ...string) error {
 			return dryRun
 		}, onTheHost)
 	}
@@ -559,7 +559,7 @@ func TestOnlyTheTimedCellsHoldTheCard(t *testing.T) {
 		_, err := io.WriteString(output, `{"run":[],"background":[]}`)
 		return err
 	}
-	testcheck.NoError(t, measureScorecard(checkout, t.TempDir(), nil, nil, repository, start, turn))
+	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, nil, repository, start, turn))
 	want := map[string]bool{"the dry run": false, "-run -preflight": false, "-run -lanes -reached": false, "-run -cells -reached": true, "-scorecard -publish": false}
 	if !maps.Equal(held, want) {
 		t.Errorf("the runs held the card %v; want only the cells: %v", held, want)

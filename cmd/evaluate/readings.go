@@ -435,7 +435,7 @@ func (r *readings) verdict(name string, said []byte) error {
 // processReadings runs executable, this build of evaluate, as a supervised process of its own for each step.
 func processReadings(executable string) readingsRunner {
 	return func(ctx context.Context, args, env []string, stdout, stderr io.Writer) error {
-		receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: executable, Args: args, Env: env, Stdout: stdout, Stderr: stderr})
+		receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: executable, Args: args, Env: env, Stdout: stdout, Stderr: stderr, Gentle: true})
 		if err != nil {
 			return err
 		}

@@ -102,6 +102,8 @@ func landRow(world rowWorld, reference, messageFile string) (landOutcome, error)
 // subprocesses keep the caller's execution mode. The message is the gate's
 // standard input when the worker gave it on the landing's.
 type execRowWorld struct {
+	// ctx is the run's: its end asks each tool to end (runToolEnvContext); none is the background's.
+	ctx     context.Context
 	message []byte
 	// configured is what the loop's configuration sets, read once, by the landing's first tool (tool).
 	configured map[string]string
@@ -139,7 +141,11 @@ func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, 
 	if err != nil {
 		return err.Error(), err
 	}
-	err = runToolEnv(append(environment, clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
+	ctx := w.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	err = runToolEnvContext(ctx, append(environment, clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
 	if err == nil {
 		return "", nil
 	}
@@ -283,7 +289,7 @@ const standardInput = "-"
 // recorded in the checkout's process state, so the outcome says whether the
 // change or a cause outside it refused the landing, and how often that
 // class of refusal recurred.
-func landCommand(reference, messageFile string, input io.Reader, output io.Writer) error {
+func landCommand(ctx context.Context, reference, messageFile string, input io.Reader, output io.Writer) error {
 	if !landing.IsPlanOnlyRef(reference) && strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
 		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...]|%s [-message-file <file, or - for standard input>]", landing.PlanOnlyRef)
 	}
@@ -298,7 +304,7 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 		}
 	}
 	started := time.Now()
-	outcome, err := landNamingDue(loopWorktree, &execRowWorld{message: message}, reference, messageFile, startLanesRunner)
+	outcome, err := landNamingDue(loopWorktree, &execRowWorld{ctx: ctx, message: message}, reference, messageFile, startLanesRunner)
 	if outcome.Detail != "" {
 		refusal, recordErr := recordLoopRefusal(loopWorktree, reference, outcome.Detail, false, started)
 		outcome.Refusal, err = &refusal, errors.Join(err, recordErr)

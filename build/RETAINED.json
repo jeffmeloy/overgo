@@ -16,7 +16,7 @@
    "prefix": "datasets",
    "reason": "Prepared training corpora (wikitext) the dense-token training tests read.",
    "referenced_by": [
-    "internal/thoughtbank/bank_train_windows_model_test.go"
+    "internal/thoughtbank/bank_train_model_test.go"
    ]
   }
  ]

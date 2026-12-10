@@ -63,6 +63,12 @@ func TestOperatingSystemCodeLivesInItsHomes(t *testing.T) {
 	if _, reason := osHomeViolation("internal/foo/bar_windows_test.go", []byte("package p\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n")); reason == "" {
 		t.Fatal("test fixture with _windows_test.go suffix was not refused")
 	}
+	if _, reason := osHomeViolation("cmd/foo/judge_windows_model_test.go", []byte("package p\n")); reason == "" {
+		t.Fatal("a file naming windows where Go reads no constraint was not refused")
+	}
+	if _, reason := osHomeViolation("internal/cuda/dynlib/load_linux_amd64.go", []byte("package dynlib\n")); reason != "" {
+		t.Fatalf("a GOOS_GOARCH file name, which Go reads, was refused: %s", reason)
+	}
 	if _, reason := osHomeViolation("internal/foo/bar.go", []byte(badGOOS)); reason == "" {
 		t.Fatal("production fixture branching on runtime.GOOS was not refused")
 	}
@@ -112,6 +118,12 @@ func TestOperatingSystemCodeLivesInItsHomes(t *testing.T) {
 }
 
 func osHomeViolation(rel string, source []byte) (home, reason string) {
+	// An operating system named where Go reads no constraint builds the file everywhere while its name says otherwise,
+	// in its home or out of it: judge_calibration_windows_model_test.go and 121 more built and ran on Linux, and were
+	// read as Windows-only (os-names-in-filenames).
+	if hasOSNameAsNoConstraint(rel) {
+		return "", "names an operating system in its file name where Go reads no constraint, so it builds everywhere"
+	}
 	osTag := hasOSBuildConstraint(source)
 	osSuffix := hasOSFilenameSuffix(rel)
 	// Production and test files outside osHomes may only record OS: runtime.GOOS facts.
@@ -186,6 +198,28 @@ func hasOSFilenameSuffix(rel string) bool {
 		return false
 	}
 	return osBuildTags[stem[cut+1:]]
+}
+
+// archBuildTags are the architectures Go reads after an operating system at a file name's end (name_GOOS_GOARCH).
+var archBuildTags = map[string]bool{
+	"386": true, "amd64": true, "arm": true, "arm64": true, "loong64": true, "mips": true, "mips64": true, "mips64le": true,
+	"mipsle": true, "ppc64": true, "ppc64le": true, "riscv64": true, "s390x": true, "wasm": true,
+}
+
+// hasOSNameAsNoConstraint says a Go file's name holds an operating system's name as an element before its last, where Go
+// reads no build constraint (a name_GOOS_GOARCH pair apart, which Go does read).
+func hasOSNameAsNoConstraint(rel string) bool {
+	stem, ok := strings.CutSuffix(filepath.Base(rel), ".go")
+	if !ok {
+		return false
+	}
+	elements := strings.Split(strings.TrimSuffix(stem, "_test"), "_")
+	for index, element := range elements[1:max(1, len(elements)-1)] {
+		if osBuildTags[element] && !(index+2 == len(elements)-1 && archBuildTags[elements[len(elements)-1]]) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasNonFactRuntimeGOOS(rel string, source []byte) bool {

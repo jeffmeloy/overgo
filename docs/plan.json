@@ -36,6 +36,26 @@
       ]
     },
     {
+      "id": "tests-prove-once",
+      "title": "Every test proves something once, in the cheapest place that can prove it",
+      "steps": [
+        {
+          "id": "measurements-are-not-tests",
+          "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
+          "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.\n\nNote: Also cmd/evaluate's judge-residency speed test (1.5x bound beside a resident Wan student).",
+          "depends_on": [
+            "linux-baseline/one-environment"
+          ]
+        }
+      ]
+    },
+    {
       "id": "output-limit-flake",
       "title": "A terminated argv tool's descendant is gone when the tree's end is reported, whatever the machine's load",
       "steps": [
@@ -140,26 +160,6 @@
             "internal/overgodbtest"
           ],
           "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
-        }
-      ]
-    },
-    {
-      "id": "tests-prove-once",
-      "title": "Every test proves something once, in the cheapest place that can prove it",
-      "steps": [
-        {
-          "id": "measurements-are-not-tests",
-          "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
-          "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.\n\nNote: Also cmd/evaluate's judge-residency speed test (1.5x bound beside a resident Wan student).",
-          "depends_on": [
-            "linux-baseline/one-environment"
-          ]
         }
       ]
     },

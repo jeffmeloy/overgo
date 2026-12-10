@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 
 	"overgo/internal/artifact"
@@ -68,7 +67,7 @@ func measureTrained(store string, output, errors io.Writer) {
 func run() error {
 	// An interrupt ends every run cooperatively: a route's, the dense
 	// workflow's and an objective run's training stops between updates.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := clioptions.SignalContext(context.Background())
 	defer stop()
 	if len(os.Args) > 1 && os.Args[1] == routeFlag {
 		return runRoute(ctx, os.Args[2:])

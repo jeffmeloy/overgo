@@ -14,7 +14,6 @@ import (
 	"maps"
 	"math"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -217,7 +216,7 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := clioptions.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := clioptions.Limited(ctx, options.Budget, fmt.Errorf("longform: aggregate budget %s exhausted: %w", options.Budget, context.DeadlineExceeded))
 	defer cancel()

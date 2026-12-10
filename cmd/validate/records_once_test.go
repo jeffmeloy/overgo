@@ -41,3 +41,26 @@ func TestTheReTestWritesItsRecordsOncePerPackage(t *testing.T) {
 		t.Fatalf("the package's reach stands as %v; want the test's function", known)
 	}
 }
+
+// TestAClearedFailureIsKeptAtOnce holds a run that passes a test whose kept result is a failure to keeping that pass
+// at once, where other passes wait for their package's end: a run ended before then, by a signal or a kill, had left
+// the failure kept, and the next run ordered the lanes by it (SQA-723).
+func TestAClearedFailureIsKeptAtOnce(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	commitFixture(t, root, "the module")
+	kept := t.TempDir()
+	failing, passing := testKey("./internal/card", "TestOne"), testKey("./internal/card", "TestTwo")
+	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{failing: {Lane: "cuda", Failed: true, Ended: time.Now()}}))
+	keep, _, err := resultKeeper(t.Context(), io.Discard, root, kept, true)
+	testcheck.NoError(t, err)
+	keep(plan.TestResult{Lane: "cuda"}, passing)
+	if results := testcheck.Must(plan.ReadTestResults(kept))(t); results[passing].Lane != "" {
+		t.Fatalf("a pass that cleared nothing was written before its package ended: %v", results)
+	}
+	keep(plan.TestResult{Lane: "cuda"}, failing)
+	if results := testcheck.Must(plan.ReadTestResults(kept))(t); results[failing].Failed {
+		t.Fatalf("the pass that cleared a kept failure waits for its package's end: %v", results[failing])
+	}
+}

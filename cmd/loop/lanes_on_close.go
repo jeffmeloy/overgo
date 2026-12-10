@@ -175,6 +175,21 @@ func runLanesDue(root string, output io.Writer, run func(checkout string) error,
 	return laterDue(root, output, next)
 }
 
+// lanesHow is how a run of the lanes that returned runErr ended (lanesRun.How): passed, yielded, ended by a signal
+// before its verdict (clioptions.SignalError), or not passed with what failed.
+func lanesHow(runErr error) string {
+	var signalled clioptions.SignalError
+	switch {
+	case runErr == nil:
+		return lanesPassed
+	case errors.As(runErr, &signalled):
+		return endedWithoutVerdict + ": " + signalled.Signal.String()
+	case errors.Is(runErr, processcontrol.ErrIncompleteRun):
+		return lanesYielded + runErr.Error()
+	}
+	return lanesFailed + runErr.Error()
+}
+
 // laterDue starts the runner (next) for a commit named due that no run began: a close that named its commit while the
 // lanes were held left its run to it. Nothing is due where no close named one.
 func laterDue(root string, output io.Writer, next func() error) error {
@@ -281,19 +296,12 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 	}
 	began := time.Now()
 	sayLastLanesRun(root, output)
-	end, stop, err := beginLanesRun(root, due.Commit, runner, began)
+	end, err := beginLanesRun(root, due.Commit, runner, began)
 	if err != nil {
 		return err
 	}
-	defer stop()
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s under the runner built at %s\n", began.Format(time.DateTime), due.Commit, runner)
-	how := lanesPassed
-	runErr := run(checkout)
-	if errors.Is(runErr, processcontrol.ErrIncompleteRun) {
-		how = lanesYielded + runErr.Error()
-	} else if runErr != nil {
-		how = lanesFailed + runErr.Error()
-	}
+	how := lanesHow(run(checkout))
 	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, how, time.Since(began).Round(time.Second))
 	return end(how)
 }

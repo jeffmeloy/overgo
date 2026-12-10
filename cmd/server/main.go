@@ -9,11 +9,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"overgo/internal/artifact"
@@ -200,7 +198,7 @@ func run() error {
 	if _, set := explicit["prompt-cache-entries"]; set {
 		openOptions.PromptCacheEntries = *promptCacheEntries
 	}
-	shutdownContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	shutdownContext, stop := clioptions.SignalContext(context.Background())
 	defer stop()
 	modelReference, _ := checked.First(flag.Args())
 	// A reference the store declares as a remote model serves through the
@@ -563,7 +561,7 @@ func serve(ctx context.Context, address string, handler http.Handler, requestTim
 	case <-ctx.Done():
 	}
 	log.Print("shutting down; a second interrupt abandons the drain")
-	drain, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	drain, stop := clioptions.SignalContext(context.Background())
 	defer stop()
 	if requestTimeout > 0 {
 		var cancel context.CancelFunc

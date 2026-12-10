@@ -6,9 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"overgo/internal/clioptions"
@@ -42,36 +40,24 @@ type lanesRun struct {
 
 // beginLanesRun records a run at commit as begun by this process, in the record of the run going or last ended
 // (processlock.LanesRun), which status and the next runner read so a run that dies shows instead of hiding behind an
-// older verdict (SQA-646: four runners in a row ended without a line, three of them paused by hand); until stop is
-// called it records a signal that ends the run before it ends itself, then lets the signal end it as it would have.
-func beginLanesRun(root, commit, runner string, began time.Time) (end func(how string) error, stop func(), err error) {
+// older verdict (SQA-646: four runners in a row ended without a line, three of them paused by hand). A signal ends the
+// run through its context (clioptions.SignalContext), once validate has kept what it ran, and end records it
+// (lanesHow).
+func beginLanesRun(root, commit, runner string, began time.Time) (end func(how string) error, err error) {
 	path, err := processlock.LanesRun.Place(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began}
 	run.Start, _ = processcontrol.ProcessStart(run.Process)
 	if err := jsonfile.Write(path, run, clioptions.PrivateFileMode); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	end = func(how string) error {
 		run.Ended, run.How = time.Now(), how
 		return jsonfile.Write(path, run, clioptions.PrivateFileMode)
 	}
-	signals, done := make(chan os.Signal, 1), make(chan struct{})
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		select {
-		case received := <-signals:
-			_ = end(fmt.Sprintf("%s: %s", endedWithoutVerdict, received))
-			signal.Reset(received)
-			if self, err := os.FindProcess(os.Getpid()); err != nil || self.Signal(received) != nil {
-				os.Exit(1)
-			}
-		case <-done:
-		}
-	}()
-	return end, func() { signal.Stop(signals); close(done) }, nil
+	return end, nil
 }
 
 // lastLanesRun reads the run of the lanes last begun at root, saying how a run whose process is gone without its end

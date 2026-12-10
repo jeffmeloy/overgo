@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/guard"
@@ -127,6 +128,10 @@ func run(args []string) error {
 			return err
 		}
 		sweepGateTemp(os.Stdout)
+		// A signal asks validate to end and waits while it keeps what it ran (processcontrol.Command.Gentle), and the run
+		// records that the signal ended it (SQA-723).
+		signalled, stop := clioptions.SignalContext(context.Background())
+		defer stop()
 		return runLanesDue(loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
 			due, err := filepath.Abs(processlock.LanesDue.Path(loopWorktree))
@@ -135,8 +140,9 @@ func run(args []string) error {
 			}
 			// The run is work no one waits on: it and each process it starts take no new turn while a commit attempt
 			// exists (turn-priority).
-			return validateTo(context.Background(), os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
+			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
 				processcontrol.BackgroundEnvironment + "=" + landing.AttemptTurnsOf(loopWorktree)}, "-run", "-lanes", "-reached")
+			return errors.Join(ran, context.Cause(signalled))
 		}, startLanesRunner)
 	}
 	if *pushCommit != "" {

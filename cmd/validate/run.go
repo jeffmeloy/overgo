@@ -992,19 +992,35 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	if err != nil {
 		return nil, nil, err
 	}
+	// failed are the tests whose kept result is a failure: a run that clears one keeps it at once, so no end of the run,
+	// a kill among them, leaves a cleared failure kept, which the next run would order first (SQA-723).
+	before, err := plan.ReadTestResults(kept)
+	if err != nil {
+		return nil, nil, err
+	}
+	failed := map[string]bool{}
+	for test, result := range before {
+		failed[test] = result.Failed
+	}
 	// Results wait here until flush writes them, as a package, the lane or the run ends.
 	pending := map[string]plan.TestResult{}
-	keep = func(outcome plan.TestResult, tests ...string) {
-		outcome.Commit, outcome.DataDigest, outcome.Ended = commit, dataDigest, time.Now()
-		for _, test := range tests {
-			pending[test] = outcome
-		}
-	}
 	flush = func() {
 		if err := plan.RecordEachTestResult(kept, pending); err != nil {
 			fmt.Fprintf(output, "validate -run: the results of %d tests are not kept: %v\n", len(pending), err)
 		}
 		clear(pending)
+	}
+	keep = func(outcome plan.TestResult, tests ...string) {
+		outcome.Commit, outcome.DataDigest, outcome.Ended = commit, dataDigest, time.Now()
+		cleared := false
+		for _, test := range tests {
+			pending[test] = outcome
+			cleared = cleared || failed[test] && !outcome.Failed
+			failed[test] = outcome.Failed
+		}
+		if cleared {
+			flush()
+		}
 	}
 	return keep, flush, nil
 }

@@ -1462,7 +1462,7 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 // records where its time went to its end.
 func stopOnSignals(ctx context.Context) (context.Context, context.CancelFunc) {
 	signal.Ignore(syscall.SIGPIPE)
-	return signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	return clioptions.SignalContext(ctx)
 }
 
 // trailerSeparator joins a commit's trailers of one key on one log line (%x1f); no trailer holds it.

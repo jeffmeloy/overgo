@@ -325,6 +325,17 @@ func newProcessTree(command *exec.Cmd, bound jobBound) (processTree, error) {
 	return processTree{pgid: pgid, bound: bound}, nil
 }
 
+// interrupt asks every process of the group to end (SIGTERM), as a terminal's interrupt and systemd's stop do.
+func (t processTree) interrupt() error {
+	if t.pgid == 0 {
+		return errors.New("processcontrol: no process group")
+	}
+	if err := syscall.Kill(-t.pgid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
+}
+
 func (t processTree) terminate() error {
 	if t.pgid == 0 {
 		return errors.New("processcontrol: no process group")

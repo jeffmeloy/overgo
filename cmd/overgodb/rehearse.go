@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
@@ -53,7 +53,7 @@ func rehearse(flags *flag.FlagSet, args []string, output io.Writer) error {
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := clioptions.SignalContext(context.Background())
 	defer stop()
 	report, err := overgodb.CloneLiveStore(ctx, root, destination)
 	if err != nil {

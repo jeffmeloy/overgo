@@ -32,6 +32,10 @@ type Command struct {
 	// Stdout and Stderr receive drained output; nil discards.
 	Stdout io.Writer
 	Stderr io.Writer
+	// Gentle asks the tree to end where the run's context ends (SIGTERM to its group) and waits for it, where the tree
+	// would be killed: a command that keeps what it did as it ends, as validate flushes the results its run has
+	// buffered (SQA-723). Nothing ends the wait on a clock; a tree that will not end is killed by hand.
+	Gentle bool
 	// bounded reads the tree's bound in boundOf's place, so a test bounds one tree without bounding another.
 	bounded func(*exec.Cmd) (jobBound, error)
 	// allowOfflineReferencePython is set only by RunOfflineReferencePython for
@@ -58,7 +62,9 @@ type Receipt struct {
 type Supervised struct {
 	command *exec.Cmd
 	tree    processTree
-	clock   processmeasure.Stopwatch
+	// gentle asks the tree to end, where a context ends, instead of killing it (Command.Gentle).
+	gentle bool
+	clock  processmeasure.Stopwatch
 
 	drain       sync.WaitGroup
 	stdoutBytes int64
@@ -73,9 +79,11 @@ type Supervised struct {
 
 	mu         sync.Mutex
 	terminated bool
-	finished   bool
-	receipt    Receipt
-	receiptErr error
+	// interrupted says the tree was asked to end (interrupt).
+	interrupted bool
+	finished    bool
+	receipt     Receipt
+	receiptErr  error
 }
 
 // Start launches the command under tree containment and begins
@@ -149,7 +157,7 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if sharedWrite != nil {
 		_ = sharedWrite.Close()
 	}
-	supervised := &Supervised{command: run, clock: processmeasure.NewStopwatch()}
+	supervised := &Supervised{command: run, gentle: command.Gentle, clock: processmeasure.NewStopwatch()}
 	tree, err := newProcessTree(run, bound)
 	if err != nil {
 		if sharedStream {
@@ -212,14 +220,20 @@ func (s *Supervised) drainPipe(pipe io.Reader, sink io.Writer, counter *int64) {
 }
 
 // Terminate kills the entire process tree, descendants included.
-func (s *Supervised) Terminate() error {
+func (s *Supervised) Terminate() error { return s.end(&s.terminated, s.tree.terminate) }
+
+// interrupt asks the process tree to end (Command.Gentle), its receipt saying so.
+func (s *Supervised) interrupt() error { return s.end(&s.interrupted, s.tree.interrupt) }
+
+// end ends the tree as how does, marking it so (ended), unless it has finished.
+func (s *Supervised) end(ended *bool, how func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.finished {
 		return nil
 	}
-	s.terminated = true
-	return s.tree.terminate()
+	*ended = true
+	return how()
 }
 
 // Wait blocks until the whole tree and both pipes reach a terminal
@@ -242,7 +256,11 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 	select {
 	case <-s.exited:
 	case <-ctx.Done():
-		_ = s.Terminate()
+		if s.gentle {
+			_ = s.interrupt()
+		} else {
+			_ = s.Terminate()
+		}
 		<-s.exited
 	}
 	waitErr := s.waitErr
@@ -257,6 +275,7 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 	wall, wallErr := s.clock.Elapsed()
 	s.receipt = Receipt{
 		ExitCode:       s.command.ProcessState.ExitCode(),
+		Interrupted:    s.interrupted,
 		TreeTerminated: s.terminated,
 		StdoutBytes:    s.stdoutBytes,
 		StderrBytes:    s.stderrBytes,

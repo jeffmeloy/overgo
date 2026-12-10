@@ -786,7 +786,8 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	if err := runToolEnvContext(ctx, env, nil, output, os.Stderr, "go", "-C", checkout, "build", "-ldflags="+identities, "-o", binary, "./cmd/validate"); err != nil {
 		return err
 	}
-	return runValidate(ctx, processcontrol.Command{Path: binary, Dir: checkout, Env: env, Args: arguments, Stdout: output, Stderr: os.Stderr})
+	// A context that ends asks validate to end and waits while it keeps the results its run has buffered (SQA-723).
+	return runValidate(ctx, processcontrol.Command{Path: binary, Dir: checkout, Env: env, Args: arguments, Stdout: output, Stderr: os.Stderr, Gentle: true})
 }
 
 // runValidate runs a built validate as command says and, where it exits nonzero, says why: its exit status, which a

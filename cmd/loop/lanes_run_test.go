@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -29,11 +30,12 @@ func TestLanesRunFixture(t *testing.T) {
 	if root == "" {
 		return
 	}
-	_, stop, err := beginLanesRun(root, "signalled", "fixture", time.Now())
-	testcheck.NoError(t, err)
+	signalled, stop := clioptions.SignalContext(t.Context())
 	defer stop()
+	end := testcheck.Must(beginLanesRun(root, "signalled", "fixture", time.Now()))(t)
 	os.Stdout.WriteString("begun\n")
-	<-t.Context().Done()
+	<-signalled.Done()
+	testcheck.NoError(t, end(lanesHow(context.Cause(signalled))))
 }
 
 // TestAStoppedRetestNamesWhatStoppedIt verifies that every run of the lanes ends with a record of how it ended, which

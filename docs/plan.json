@@ -6,6 +6,13 @@
     "test": 2559419,
     "doctrine": 89
   },
+  "campaign_gaps": [
+    "regressed",
+    "reference",
+    "uncompared",
+    "failing",
+    "unmeasured"
+  ],
   "lane": "master-lead",
   "items": [
     {
@@ -82,6 +89,21 @@
             "cmd/loop"
           ],
           "rationale": "SQA-743: one package blowup made status.json 330.8 KB and loop -status 298 KB, burying the live lines."
+        }
+      ]
+    },
+    {
+      "id": "publish-keeps-run-record",
+      "title": "Publishing a scorecard by hand never blanks the measurement run's record",
+      "steps": [
+        {
+          "id": "do",
+          "title": "loop -publish-scorecard, which builds its run recorder without starting a run, records the rows it files into the kept measurement run's record instead of writing a record of its own with no start, so .overgo-runtime/measurement_run.json keeps the cycle it describes",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestPublishingByHandKeepsTheRunRecord$'",
+          "files": [
+            "cmd/loop"
+          ],
+          "rationale": "Found by the campaign-gap-kinds delegate (2026-12-10): when Propose files a row under -publish-scorecard, filed() writes a record whose start is empty, which matches no kept record and overwrites measurement_run.json with a blank one holding only the filed count. The cycle's own publication is unaffected; its run was started."
         }
       ]
     },
@@ -230,10 +252,10 @@
       "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
       "steps": [
         {
-          "id": "child-coverage",
+          "id": "real-children",
           "title": "A spawning test's reach holds what its children of the same covered binary executed, read from its run's coverage folder, where lane walls show its covered run costs less than its package-reach reruns",
           "verify": "go test ./internal/landing -count=1 -run '^TestAChildsExecutedCodeOwesItsTest$'",
-          "rationale": "54 of 1183 kept reaches spawn (audioparity 16, adaptiveparity 7, server 7) and are rerun by package reach. Run covered, a test's children of the same binary write counters to its run's GOCOVERDIR that could join its reach, so it reruns only for what it and they executed, at coverage's cost on every block (SQA-677). Weigh with linux5's lane walls for those tests before taking it."
+          "rationale": "After no-measurement-process (95b43ee8c), 38 of the kept reaches spawn, each a real child: audioparity 16 (among them two fresh-process resume proofs), server 7, cmd/validate 3, cmd/evaluate 2, cmd/train 2, and one each in cmd/longform, cmd/generate, cmd/plan, capabilityruntime, cuda/device, diffusionimage, evaluation and overgodb. Weigh their lane walls against covered runs before taking it."
         },
         {
           "id": "do",

@@ -115,8 +115,8 @@ func styleKinds(said string) []string {
 
 // madeBy names what made a refusal, from every line of its text that a stage opens: of the rules stage each rule it
 // names, a style finding by its kind (style export-doc); of a stage whose run failed tests each of them, as "package:
-// test"; and a stage that names neither by its own name. A dry run that went on past a failure has a line for each
-// stage that failed, and each is read.
+// test", or the package where more than one of its tests failed (rolledUp); and a stage that names neither by its own
+// name. A dry run that went on past a failure has a line for each stage that failed, and each is read.
 func madeBy(refusal string) []string {
 	var by []string
 	add := func(name string) {
@@ -147,7 +147,7 @@ func madeBy(refusal string) []string {
 		}
 		if _, failed, tests := strings.Cut(said, testevidence.FailedTests); tests {
 			for name := range strings.SplitSeq(strings.TrimSpace(failed), ", ") {
-				if strings.Contains(name, ": Test") {
+				if strings.Contains(name, testNamed) {
 					add(name)
 				}
 			}
@@ -156,8 +156,40 @@ func madeBy(refusal string) []string {
 			add(stages[at].name)
 		}
 	}
-	return by
+	return rolledUp(by)
 }
+
+// rolledUp is what made one refusal, names, with the failing tests of each package that failed more than one test
+// rolled up to the package, each name once: a package whose one test failed, or its subtests, keeps the test's exact
+// "package: test" name. One refusal's 556 failing tests of internal/cuda/executor had been 556 entries of the
+// worklist, each with the refusal's cause, 89% of status.json, and status printed each of them (SQA-743).
+func rolledUp(names []string) []string {
+	tests := map[string]map[string]bool{}
+	for _, name := range names {
+		if pkg, test, isTest := strings.Cut(name, testNamed); isTest {
+			top, _, _ := strings.Cut(test, "/")
+			if tests[pkg] == nil {
+				tests[pkg] = map[string]bool{}
+			}
+			tests[pkg][top] = true
+		}
+	}
+	var rolled []string
+	listed := map[string]bool{}
+	for _, name := range names {
+		if pkg, _, isTest := strings.Cut(name, testNamed); isTest && len(tests[pkg]) > 1 {
+			name = pkg
+		}
+		if !listed[name] {
+			listed[name] = true
+			rolled = append(rolled, name)
+		}
+	}
+	return rolled
+}
+
+// testNamed parts a failed test's package from its name, "package: Test...", in the failed tests a stage lists.
+const testNamed = ": Test"
 
 // editSaid opens the edit a refusal says, which leads its cause.
 const editSaid = "edit: "
@@ -316,23 +348,26 @@ type WorkItem struct {
 }
 
 // Worklist lists the refusals the record at root keeps a cause for by what made each, most first: a refusal of the
-// rules stage by its rules, one of failed tests by each test, and any other by its stage. Of each the question is what
-// its refusals prevented: if nothing, it goes; otherwise its fix moves into the fix stage (the owner's review,
-// 2026-11-12). The record kept no cause before session-leftovers/ended-session, so those refusals are not listed.
+// rules stage by its rules, one of failed tests by each test, or by the package where more than one of its tests
+// failed (rolledUp), and any other by its stage. Of each the question is what its refusals prevented: if nothing, it
+// goes; otherwise its fix moves into the fix stage (the owner's review, 2026-11-12). The record kept no cause before
+// session-leftovers/ended-session, so those refusals are not listed.
 func Worklist(root string) ([]WorkItem, error) {
 	refusals, err := ReadRefusals(root)
 	if err != nil {
 		return nil, err
 	}
 	var list []WorkItem
+	listed := map[string]int{}
 	for _, refusal := range refusals {
 		if refusal.Cause == "" {
 			continue
 		}
 		for _, by := range refusedBy(refusal) {
-			at := slices.IndexFunc(list, func(item WorkItem) bool { return item.By == by })
-			if at < 0 {
-				list, at = append(list, WorkItem{By: by}), len(list)
+			at, found := listed[by]
+			if !found {
+				at, listed[by] = len(list), len(list)
+				list = append(list, WorkItem{By: by})
 			}
 			list[at].Refusals++
 			if refusal.DryRun {
@@ -348,10 +383,12 @@ func Worklist(root string) ([]WorkItem, error) {
 	return list, nil
 }
 
-// refusedBy names what made a refusal: its rules, else each test it names failed, else its stage.
+// refusedBy names what made a refusal: what its record says made it, else its rules, else each test it names failed,
+// else its stage; the failing tests of a package that failed more than one rolled up to the package (rolledUp), as a
+// record written before they were names them each.
 func refusedBy(refusal Refusal) []string {
 	if len(refusal.By) > 0 {
-		return refusal.By
+		return rolledUp(refusal.By)
 	}
 	if len(refusal.Rules) > 0 {
 		return refusal.Rules
@@ -360,14 +397,14 @@ func refusedBy(refusal Refusal) []string {
 	names := strings.Split(failed, ", ")
 	var tests []string
 	for _, name := range names {
-		if strings.Contains(name, ": Test") {
+		if strings.Contains(name, testNamed) {
 			tests = append(tests, name)
 		}
 	}
 	if len(tests) == 0 {
 		return []string{refusal.Class}
 	}
-	return tests
+	return rolledUp(tests)
 }
 
 // lastRefusedPackages returns the module-relative package paths (such as

@@ -521,9 +521,8 @@ func unclassifiedSkip(call *ast.CallExpr) bool {
 	return !classified
 }
 
-// excludedTestFiles names each test file the trunk built where a lane runs tests, the host's gate without tags or a
-// lane with its tags (checkedTags), that builds in none of them after the change: a build constraint or a file name
-// that holds its tests out of every run.
+// excludedTestFiles names each test file the trunk built where a run of tests builds it (laneBuildContexts) that builds
+// in none of them after the change: a build constraint or a file name that holds its tests out of every run.
 func excludedTestFiles(base, candidate gosyntax.Snapshot, origin map[string]string) ([]string, error) {
 	held := map[string]gosyntax.File{}
 	for _, file := range base.Files {
@@ -551,9 +550,10 @@ func excludedTestFiles(base, candidate gosyntax.Snapshot, origin map[string]stri
 	return excluded, nil
 }
 
-// runsInALane says the test file at name, holding data, builds on this host without tags or with every lane's tags.
+// runsInALane says the test file at name, holding data, builds on this host with the tags of one run of tests
+// (laneBuildContexts), each run's alone.
 func runsInALane(name string, data []byte) (bool, error) {
-	for _, tags := range [][]string{nil, strings.Split(checkedTags, ",")} {
+	for _, tags := range laneBuildContexts() {
 		context := build.Default
 		context.BuildTags = tags
 		context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }

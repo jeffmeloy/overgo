@@ -69,12 +69,13 @@ func TestDrain(t *testing.T) {
 // TestAChangeCannotWeakenACheckWithoutTheToolsEvidence holds the rules stage to refusing a change that weakens a
 // check of a test the trunk holds, naming the check and the evidence it lacks (checks-the-agent-cannot-weaken): a
 // tolerance its constant or a helper's argument loosens, an expected value or an integer floor typed anew, a skip
-// the evidence cannot classify, and a build constraint that holds the test out of every lane. On 2026-12-05 two
-// failing outputs were passed by raising their bounds by hand (relative L2 5e-4, MAE 3.5). A count the change's
-// behaviour states, a counter's start, a reflowed or commented line, a number read from a record instead of typed, a
-// classified or reworded skip, a test moved to a lane's tags and a test the change adds with numbers of its own weaken
-// none; the census of deciding
-// numbers and the error-branch rule hold those (repoanalysis's half of this check, with the pin record).
+// the evidence cannot classify, and a build constraint that holds the test out of every lane, two lanes' tags at once
+// among them (cudatest && modeltest). On 2026-12-05 two failing outputs were passed by raising their bounds by hand
+// (relative L2 5e-4, MAE 3.5). A count the change's behaviour states, a counter's start, a reflowed or commented line, a
+// number read from a record instead of typed, a classified or reworded skip, a test moved to a lane's tags or to one
+// lane's alone (cudatest && !modeltest, which every tag at once does not build), and a test the change adds with
+// numbers of its own weaken none; the census of deciding numbers and the error-branch rule hold those (repoanalysis's
+// half of this check, with the pin record).
 func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{
@@ -112,8 +113,11 @@ func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 			t.Errorf("the refusal of %s classed under the rules %v; want weakened-checks among them", weakening.name, classed.Rules)
 		}
 	}
-	if said := refused("//go:build ignore\n\n" + heldTest); !strings.Contains(said, "internal/p/p_test.go weakens a check: its tests, which the trunk ran, build where no lane runs them") {
-		t.Errorf("a build constraint that holds the test out of every lane: the rules stage said %q; want it refused naming the file", said)
+	// Each run builds with its own tags, not every lane's at once: a constraint two lanes' tags meet in builds in none.
+	for _, constraint := range []string{"ignore", cudaTag + " && modeltest"} {
+		if said := refused("//go:build " + constraint + "\n\n" + heldTest); !strings.Contains(said, "internal/p/p_test.go weakens a check: its tests, which the trunk ran, build where no lane runs them") {
+			t.Errorf("//go:build %s, which holds the test out of every lane: the rules stage said %q; want it refused naming the file", constraint, said)
+		}
 	}
 	fixture.git("mv", "internal/p/p_test.go", "internal/p/p_windows_test.go")
 	if err := fixture.candidate().rules(t.Context()); err == nil || !strings.Contains(err.Error(), "internal/p/p_windows_test.go weakens a check") {
@@ -128,6 +132,7 @@ func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 		{"a loop's own bound", "step < 10", "step < 20"},
 		{"a classified skip", "\tgot := a()\n", "\tif !cardPresent() {\n\t\ttestskip.NotApplicable(t, \"the card lane runs it\")\n\t}\n\tgot := a()\n"},
 		{"a test moved to a lane's tags", "package p\n", "//go:build modeltest\n\npackage p\n"},
+		{"a test moved to the cuda lane alone", "package p\n", "//go:build " + cudaTag + " && !modeltest\n\npackage p\n"},
 		{"a test it adds", "func TestOutput", "func TestAdded(t *testing.T) {\n\tif math.Abs(a()-0.5) > 1e-3 {\n\t\tt.Skip(\"new\")\n\t}\n}\n\nfunc TestOutput"},
 		{"a check it removes", "\twithin(t, got, 0.25, 1e-6)\n", ""},
 		{"a golden case it adds", `{"quarter", 0.25},`, `{"quarter", 0.25},

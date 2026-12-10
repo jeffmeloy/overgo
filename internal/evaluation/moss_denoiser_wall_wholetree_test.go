@@ -1,4 +1,4 @@
-//go:build models
+//go:build wholetree
 
 package evaluation
 
@@ -13,8 +13,13 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// mossDenoiserWallRecordPath holds where native MOSS's denoising wall goes, before and after the change it records.
-const mossDenoiserWallRecordPath = "docs/verification/moss-denoiser-wall.json"
+const (
+	// mossDenoiserWallRecordPath holds where native MOSS's denoising wall goes, before and after the change it records.
+	mossDenoiserWallRecordPath = "docs/verification/moss-denoiser-wall.json"
+	// mossParityRecordPath and mossResourceRecordPath hold the retained comparisons with the pinned upstream source.
+	mossParityRecordPath   = "docs/verification/moss-image-parity.json"
+	mossResourceRecordPath = "docs/verification/moss-image-resources.json"
+)
 
 // mossDenoiserStepCounts are the two step counts whose integrate difference, over the steps between them, is the
 // wall a step.
@@ -24,6 +29,64 @@ var mossDenoiserStepCounts = [2]int{4, 8}
 // step launches its kernels back to back, so what they leave is the device's own gaps, and the two are read in
 // separate runs, either above the other by their spread.
 const mossAccountedShare = 0.98
+
+// mossParityCase pins one oracle and the native run compared with it.
+type mossParityCase struct {
+	Name       string      `json:"name"`
+	Report     string      `json:"report"`
+	Prompt     string      `json:"prompt"`
+	Negative   string      `json:"negative_prompt"`
+	Width      int         `json:"width"`
+	Height     int         `json:"height"`
+	Seed       int64       `json:"seed"`
+	Oracle     artifact.ID `json:"oracle"`
+	Boundaries int         `json:"boundaries"`
+	WorstAbs   float64     `json:"worst_abs"`
+	Image      artifact.ID `json:"image"`
+}
+
+// mossParityRecord is every full generation compared with the pinned upstream source.
+type mossParityRecord struct {
+	Model      artifact.ID      `json:"model"`
+	Commit     string           `json:"commit"`
+	Contract   string           `json:"oracle_contract_sha256"`
+	ReportRoot string           `json:"report_root"`
+	Oracles    string           `json:"oracle_root"`
+	Cases      []mossParityCase `json:"cases"`
+	Scope      string           `json:"scope"`
+}
+
+// mossResourceRun is one request measured natively and upstream.
+type mossResourceRun struct {
+	Label           string             `json:"label"`
+	Prompt          string             `json:"prompt"`
+	Height          int                `json:"height"`
+	Width           int                `json:"width"`
+	Seed            int64              `json:"seed"`
+	WallSeconds     float64            `json:"wall_seconds"`
+	Phases          map[string]float64 `json:"phases_seconds"`
+	PeakDeviceBytes uint64             `json:"peak_device_bytes"`
+	PeakHostBytes   uint64             `json:"peak_host_bytes"`
+}
+
+// mossResourceRecord compares native and upstream on one protocol and one device.
+type mossResourceRecord struct {
+	Commit   string `json:"commit"`
+	Device   string `json:"device"`
+	Protocol string `json:"protocol"`
+	Upstream struct {
+		Settings    string            `json:"settings"`
+		Packages    map[string]string `json:"packages"`
+		LoadSeconds float64           `json:"load_seconds"`
+		Requests    []mossResourceRun `json:"requests"`
+	} `json:"upstream"`
+	Native struct {
+		LoadSeconds float64           `json:"load_seconds"`
+		Requests    []mossResourceRun `json:"requests"`
+		Largest     mossResourceRun   `json:"largest"`
+	} `json:"native"`
+	Scope string `json:"scope"`
+}
 
 // mossDenoiserReading is one side of the change: its 50-step integrate and its integrate at the two step counts.
 type mossDenoiserReading struct {

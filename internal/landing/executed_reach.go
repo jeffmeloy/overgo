@@ -189,10 +189,6 @@ func (tree treeAt) testFiles(directory string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !strings.HasSuffix(file, "_test.go") }), err
 }
 
-// buildContexts are the build tags the binaries of a change are built with, by the gate's checks and each lane: none,
-// the cuda lane's, the cycle's lanes', and all the checks build at once (checkedTags).
-var buildContexts = [][]string{nil, {cudaTag}, strings.Split(CycleTags, ","), strings.Split(checkedTags, ",")}
-
 // testingLinks holds, for each tree's root, the packages every test binary of the tree links (testingLinksIn), each
 // listed once a process.
 var testingLinks sync.Map

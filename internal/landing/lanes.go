@@ -134,8 +134,29 @@ const cudaTag = "cudatest"
 // and cycle lanes share one constant (SQA-620, SQA-631).
 const CycleTags = runrecord.CycleTags
 
-// checkedTags are the tags vet and fix read the tree with, so every tagged file is still checked.
+// checkedTags are the tags vet and fix read the tree with, so every tagged file is still checked. No run of tests builds
+// with them all at once: what runs is laneBuildContexts'.
 const checkedTags = CycleTags + "," + wholeTreeTag + "," + cudaTag
+
+// laneBuildContexts are the build tags of each run of the tree's tests, one set a run: none, the gate's host tests' and
+// the browser lane's; wholeTreeTag, the invariants stage's (WholeTreeRun); and each other lane's own. A test file runs
+// where one of them builds it (runsInALane), and a change's test binaries are built with each (startupChanged). Two
+// tables had stood, and the rules stage's read every tag at once (checkedTags), admitting a constraint no run builds,
+// cudatest && modeltest, and refusing one a run builds, cudatest && !modeltest (SQA-737). They are read from the lanes
+// as they stand at each call, which a test may set to a fixture's.
+func laneBuildContexts() [][]string {
+	contexts := [][]string{nil, {wholeTreeTag}}
+	for _, candidate := range lanes {
+		var tags []string
+		if candidate.tags != "" {
+			tags = strings.Split(candidate.tags, ",")
+		}
+		if !slices.ContainsFunc(contexts, func(held []string) bool { return slices.Equal(held, tags) }) {
+			contexts = append(contexts, tags)
+		}
+	}
+	return contexts
+}
 
 // OnCard says a lane's environment opts its tests into the card (cudaTestEnvironment).
 func OnCard(environment []string) bool { return slices.Contains(environment, cudaTestEnvironment) }

@@ -224,10 +224,27 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 			return err
 		}
 	}
-	for _, item := range status.Worklist {
+	return sayWorklist(said, status.Worklist, path)
+}
+
+// sayWorklist says the worklist, list, on said, after the lines that say what runs now: each entry more than one
+// refusal made, most first, then how many entries one refusal made, which status.json, kept, lists in full. Every
+// entry in a line each had printed 784 lines, 720 of them entries one refusal made, and buried the re-test's lines in
+// a reader's cut output (SQA-743).
+func sayWorklist(said io.Writer, list []landing.WorkItem, kept string) error {
+	once := 0
+	for _, item := range list {
+		if item.Refusals == 1 {
+			once++
+			continue
+		}
 		if _, err := fmt.Fprintf(said, "refused by %s: %d (%d in dry runs, %d said its edit); latest: %s\n", item.By, item.Refusals, item.DryRuns, item.Edits, item.Latest); err != nil {
 			return err
 		}
 	}
-	return nil
+	if once == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(said, "refused once: %d more, listed in %s\n", once, kept)
+	return err
 }

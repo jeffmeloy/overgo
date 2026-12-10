@@ -1,4 +1,4 @@
-//go:build models || modeltest
+//go:build modeltest
 
 package inference
 

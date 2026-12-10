@@ -94,14 +94,14 @@ func recordedSections(t *testing.T) map[string]workbenchSection {
 	return recorded
 }
 
-// TestTheWorkbenchOffersTheUltraPresets holds MOSS's workbench (moss-ultra-compare/workbench), the generation page with
-// MOSS chosen, to the MOSS Ultra workflow: each of its six section presets, chosen, shows the section's recorded steps,
-// guidance, sampler and scheduler, denoise, adapters, canvas size and sharpening, and the backup negative, every one a
-// control the person can change; the page offers the three prompt modes (the prompt, the enhancer, the layout); a drag
-// across the layout's canvas, shaped as the picture, adds a region of its shares; the depth control's picture is
-// previewed as its run reads it; and an image to image run's picture is shown and compared, B over A, with the picture
-// it started from.
-func TestTheWorkbenchOffersTheUltraPresets(t *testing.T) {
+// TestWebUIBrowserTheWorkbenchOffersTheUltraPresets holds MOSS's workbench (moss-ultra-compare/workbench), the
+// generation page with MOSS chosen, to the MOSS Ultra workflow: each of its six section presets, chosen, shows the
+// section's recorded steps, guidance, sampler and scheduler, denoise, adapters, canvas size and sharpening, and the
+// backup negative, every one a control the person can change; the page offers the three prompt modes (the prompt, the
+// enhancer, the layout); a drag across the layout's canvas, shaped as the picture, adds a region of its shares; the
+// depth control's picture is previewed as its run reads it; and an image to image run's picture is shown and compared,
+// B over A, with the picture it started from.
+func TestWebUIBrowserTheWorkbenchOffersTheUltraPresets(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the workbench leg uses Chromium through cmd/webui-lane")
 	fixture := newMOSSGenerationFixture(t, nil)

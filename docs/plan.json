@@ -43,56 +43,6 @@
       ]
     },
     {
-      "id": "lane-build-contexts",
-      "title": "Every test file builds in a lane, judged by the lanes' real tag sets",
-      "steps": [
-        {
-          "id": "do",
-          "title": "one laneBuildContexts table serves weakenedChecks and executed reach; the two models-tagged evaluation tests move to a lane or go; a rule refuses a test file no lane builds",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAChangeCannotWeakenACheckWithoutTheToolsEvidence$'",
-          "files": [
-            "internal/landing",
-            "internal/evaluation",
-            "internal/inference"
-          ],
-          "rationale": "SQA-737: two files behind the obsolete models tag never compiled or ran, and the weaken rule checked the union of tags rather than each lane's."
-        }
-      ]
-    },
-    {
-      "id": "lane-env-names",
-      "title": "A test gated on a lane's environment is named as that lane selects",
-      "steps": [
-        {
-          "id": "do",
-          "title": "TestTheWorkbenchOffersTheUltraPresets runs in the browser lane under its prefix, and a rule ties every lane-environment gate to its lane's prefix and packages",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserTheWorkbenchOffersTheUltraPresets$'",
-          "files": [
-            "internal/server",
-            "internal/landing",
-            "internal/clioptions"
-          ],
-          "rationale": "SQA-741: the test skipped everywhere since 2026-11-17, 0 recorded runs."
-        }
-      ]
-    },
-    {
-      "id": "status-worklist",
-      "title": "Status shows what recurs, not every failing test of one blowup",
-      "steps": [
-        {
-          "id": "do",
-          "title": "a refusal's failing tests of one package roll up to one worklist entry, the worklist is indexed by map, and status prints recurring entries and a count of the rest after the live lines",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^(TestRefusalsAreListedByTheRuleThatRefusedThem|TestEveryFailingCheckSaysItsEdit|TestChecksAreRankedByWhatTheyRefused)$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-743: one package blowup made status.json 330.8 KB and loop -status 298 KB, burying the live lines."
-        }
-      ]
-    },
-    {
       "id": "publish-keeps-run-record",
       "title": "Publishing a scorecard by hand never blanks the measurement run's record",
       "steps": [

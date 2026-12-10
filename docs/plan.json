@@ -44,9 +44,29 @@
           "title": "The loop's Propose files a scorecard gap as a row only where the campaign the plan serves takes its kind: a cell the next cycle measures anyway (unmeasured) is no row while a measurement step is open, and an evaluation to build or a training target (unscored, train) is reported to the campaign that builds them instead of filed into this one, by a declaration the plan holds, not a list in code",
           "verify": "go test ./cmd/loop -count=1 -run '^TestAPublicationFilesOnlyItsCampaignsGaps$'",
           "files": [
-            "cmd/loop",
-            "internal/plan",
-            "internal/scorecard"
+            "cmd/loop/campaign_gaps_test.go",
+            "cmd/loop/improve.go",
+            "cmd/plan/main.go",
+            "cmd/plan/stdin_rows_test.go",
+            "internal/plan/plan.go",
+            "internal/scorecard/against_base_test.go",
+            "internal/scorecard/declared_trades_test.go",
+            "internal/scorecard/length_peak_test.go",
+            "internal/scorecard/length_test.go",
+            "internal/scorecard/metric/metric.go",
+            "internal/scorecard/path_comparisons_test.go",
+            "internal/scorecard/projection_uses_test.go",
+            "internal/scorecard/recipe_change_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/record_test.go",
+            "internal/scorecard/reference_test.go",
+            "internal/scorecard/spread_test.go",
+            "internal/scorecard/stale_cells_test.go",
+            "internal/scorecard/succession_test.go",
+            "internal/scorecard/training_targets.go",
+            "internal/scorecard/unchosen_test.go",
+            "internal/scorecard/workflow_references.go",
+            "skill.md"
           ],
           "rationale": "The 01:29 publication on 2026-12-10 filed 16 rows into the cleanup campaign: three unmeasured-cell rows the baseline's own cycle covers, twelve held-out evaluations to build and a Qwen2.5-0.5B training target, which are dataset_upgrade_plan.json's (carried there as heldout-intake). Retired, each would be filed again by the next publication under a new dated id."
         }
@@ -61,7 +81,12 @@
           "title": "non-Go files of a package and pure import edits stay the package's change, judged by the functions a test executed; packageLevel holds only init, effectful vars, cgo and newly linked packages with startup effects",
           "verify": "go test ./internal/landing -count=1 -run '^TestANonGoFileOrPureImportReachesOnlyItsPackagesTests$'",
           "files": [
-            "internal/landing"
+            "internal/landing/executed_reach.go",
+            "internal/landing/lanes.go",
+            "internal/landing/package_level_reach_test.go",
+            "internal/landing/reach_directives_test.go",
+            "internal/landing/startup.go",
+            "internal/landing/what_reruns_test.go"
           ],
           "rationale": "SQA-740: seven non-web landings each reran 163-171 browser tests (2.4-2.7 min, 17.5 min in all) because any package-level change fell back to package reach."
         }
@@ -74,19 +99,30 @@
         {
           "id": "do",
           "title": "cudatest.MeasurementProcess and its 20 callers go: RunLaneTest already runs each lane test in its own process with coverage and a test log, so 18 card tests regain their executed reach and reads",
-          "verify": "go test ./internal/landing -count=1 -run '^TestNoCardTestStartsItself$'",
+          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestNoCardTestStartsItself$'",
           "files": [
-            "internal/cuda/testutil",
-            "cmd/loop",
-            "internal/adaptiveparity",
-            "internal/cuda",
-            "internal/densecausaltrain",
-            "internal/diffusionimage",
-            "internal/latentvideo",
-            "internal/sensenovarecipe",
-            "internal/server",
-            "cmd/longform",
-            "internal/landing"
+            "cmd/longform/e4b_recovery_test.go",
+            "cmd/loop/land.go",
+            "internal/adaptiveparity/dense_training_leadership_cuda_test.go",
+            "internal/adaptiveparity/gemma4_fp8_leadership_test.go",
+            "internal/adaptiveparity/image_own_code_cuda_test.go",
+            "internal/adaptiveparity/image_own_pipeline_cuda_test.go",
+            "internal/adaptiveparity/scratch_training_leadership_cuda_test.go",
+            "internal/adaptiveparity/video_edit_own_code_cuda_test.go",
+            "internal/adaptiveparity/video_edit_served_cuda_test.go",
+            "internal/adaptiveparity/video_generation_own_code_cuda_test.go",
+            "internal/cuda/device/unavailable_test.go",
+            "internal/cuda/executor/device_buffer_pressure_test.go",
+            "internal/cuda/testutil/require.go",
+            "internal/densecausaltrain/train_leadership_cuda_test.go",
+            "internal/diffusionimage/resident_sampling_cuda_test.go",
+            "internal/landing/no_self_start_wholetree_test.go",
+            "internal/latentvideo/denoiser_stream_test.go",
+            "internal/latentvideo/vae_library_cuda_test.go",
+            "internal/repoanalysis/regex_owners_test.go",
+            "internal/sensenovarecipe/runtime_cuda_test.go",
+            "internal/sensenovarecipe/runtime_resources_cuda_test.go",
+            "internal/server/e4b_resource_test.go"
           ],
           "rationale": "SQA-742: the wrapper made 18 of the 54 spawning tests record spawns with no reach; selection-cleanup/child-coverage was weighed against them."
         }

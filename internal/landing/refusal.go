@@ -52,6 +52,7 @@ type Refusal struct {
 var stageRules = []struct{ name, phrase string }{
 	{"style", "new Go style findings"},
 	{"legacy-forms", "new sort.Slice"},
+	{"weakened-checks", weakensACheck},
 }
 
 const (

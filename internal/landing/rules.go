@@ -21,8 +21,9 @@ import (
 	"overgo/internal/repoanalysis"
 )
 
-// rules compares the changed files with HEAD: no new style finding and no new
-// legacy form go fix leaves. A CUDA-gated test is no refusal: the cuda lane
+// rules compares the changed files with HEAD: no new style finding, no new
+// legacy form go fix leaves, and no check of a test HEAD holds weakened
+// (weakenedChecks). A CUDA-gated test is no refusal: the cuda lane
 // finds every package that holds one (cudaLanePackages). Each refusal prints
 // the edit that clears it. It reads the candidate (checkOut), and names an
 // ignored document the checkout holds outside its homes (strayDocuments)
@@ -36,7 +37,17 @@ func (l *landing) rules(ctx context.Context) error {
 	if err := repoanalysis.ValidateGoStyleDelta(candidate, base); err != nil {
 		return err
 	}
-	findings := newLegacyForms(base, candidate)
+	origin := map[string]string{}
+	for _, entry := range l.entries {
+		if entry.OriginalPath != "" {
+			origin[entry.Path] = entry.OriginalPath
+		}
+	}
+	weakened, err := weakenedChecks(base, candidate, origin)
+	if err != nil {
+		return err
+	}
+	findings := append(newLegacyForms(base, candidate), weakened...)
 	strays, err := strayDocuments(ctx, l.Repo)
 	if err != nil {
 		return err

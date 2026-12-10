@@ -31,6 +31,19 @@ func sha256Hexes(text []byte) []string {
 	return found
 }
 
+// exactPinsRecord is the record of every exact output pin (mediatest.ExactPinsPath), from the checkout's root.
+const exactPinsRecord = "docs/verification/exact-pins.json"
+
+// recordedPin is one pin of the record as mediatest.HoldExactPin writes it.
+type recordedPin struct {
+	Case        string `json:"case"`
+	Environment string `json:"environment"`
+	SHA256      string `json:"sha256"`
+	Reference   string `json:"reference"`
+	Gap         string `json:"gap"`
+	RecordedBy  string `json:"recorded_by"`
+}
+
 // TestNoPinOrAcceptedOutputIsCopied holds each exact output pin and each accepted output to the one record that keeps
 // it (exact-pins-by-environment/do): no Go source under cmd or internal, and no document under docs/verification but
 // the pin record itself (docs/verification/exact-pins.json), names a pin's SHA-256, which a run alone writes where its
@@ -42,12 +55,8 @@ func TestNoPinOrAcceptedOutputIsCopied(t *testing.T) {
 	if got := sha256Hexes([]byte(`"` + strings.Repeat("a", 64) + `" output:sha256:` + strings.Repeat("b", 64) + ".png " + strings.Repeat("c", 65))); !slices.Equal(got, []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}) {
 		t.Fatalf("the digests named are %q; want the two runs of 64 hex digits and not the run of 65", got)
 	}
-	const record = "docs/verification/exact-pins.json"
-	var pins struct {
-		Pins []struct {
-			Case, Environment, SHA256 string
-		}
-	}
+	const record = exactPinsRecord
+	var pins struct{ Pins []recordedPin }
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(checkoutRoot, record)))(t), &pins))
 	kept := map[string]string{}
 	for _, pin := range pins.Pins {

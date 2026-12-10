@@ -195,16 +195,6 @@
           "title": "The executor's exact output pins (q1PinnedOutputs, moePinnedOutputs) live in the pin record keyed by the numeric environment, recorded where their parity with the host reference holds",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$'",
           "rationale": "Found by the delegate that built the record (2026-12-09): internal/cuda/executor keeps two more tables of exact GPU output pins, q1PinnedOutputs and moePinnedOutputs, keyed only by a comment saying compute capability 8.9, outside the record and its environment key."
-        },
-        {
-          "id": "checks-the-agent-cannot-weaken",
-          "title": "A change cannot weaken a check: one that alters a test's expected value, pin, tolerance or floor without the tool's parity record, or adds a skip or a fallback, is refused, naming the check it weakens",
-          "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^TestAChangeCannotWeakenACheckWithoutTheToolsEvidence$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis"
-          ],
-          "rationale": "On 2026-12-05 two failing outputs were first passed by raising their bounds by hand (relative L2 5e-4, MAE 3.5), reversed only because the owner noticed. Moved from small-model-loop (retired 2026-12-06): this one rests on a failure that happened, so the gate refuses a weakened check for any author."
         }
       ]
     },

@@ -61,7 +61,7 @@
         {
           "id": "rest",
           "title": "The other measurements leave the pass/fail suite: the second judge's agreement, the super-resolution default level and Lanczos readings and the negative prompt's removal become cells or readings, and the judge residency and gemma speed tests keep their functional checks without a time bound",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsACalibratedNumber$'",
+          "verify": "go test ./internal/repoanalysis ./internal/latentvideo ./cmd/evaluate -count=1 -run '^(TestNoTestAssertsACalibratedNumber|TestTheDefaultUpscaleLevelIsTheReadingsBest|TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames)$'",
           "files": [
             "cmd/evaluate/gemma_judge_model_test.go",
             "cmd/evaluate/gemma_judge_speed_model_test.go",

@@ -67,8 +67,7 @@ func canonicalizeAdvisory(advisory *Advisory) error {
 		advisory.LatestRun.Kind() != artifact.KindRun || !validLabel(advisory.Metric) || !validUnit(advisory.Unit) ||
 		advisory.WindowStart == 0 ||
 		advisory.WindowEnd < advisory.WindowStart || advisory.LatestSequence <= advisory.WindowEnd ||
-		advisory.Direction != DirectionNeutral && advisory.Direction != DirectionMinimize &&
-			advisory.Direction != DirectionMaximize ||
+		!advisory.Direction.Valid() ||
 		!checked.Finite64(advisory.LatestValue) || !checked.Finite64(advisory.BaselineMedian) ||
 		!checked.NonNegativeFinite64(advisory.MAD) || !checked.PositiveFinite64(advisory.SurpriseNumerator) ||
 		!checked.PositiveFinite64(advisory.Threshold) ||

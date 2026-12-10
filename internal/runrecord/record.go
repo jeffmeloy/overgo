@@ -129,6 +129,13 @@ const (
 	DirectionMaximize Direction = "maximize"
 )
 
+// Valid says the direction is one a metric is recorded with: better lower or higher, or neutral for a diagnostic that
+// judges nothing. One check for every record that keeps a metric (evaluation envelopes, advisories, evaluation's
+// acceptance contracts and evidence); a verdict between two readings asks a direction that is not neutral.
+func (d Direction) Valid() bool {
+	return d == DirectionNeutral || d == DirectionMinimize || d == DirectionMaximize
+}
+
 // Advantage returns signed candidate improvement.
 func (d Direction) Advantage(candidate, baseline float64) (float64, bool) {
 	switch d {
@@ -533,8 +540,7 @@ func canonicalizeEvaluation(evaluation *Evaluation) error {
 	for _, metric := range evaluation.Metrics {
 		if !validLabel(metric.Name) || !validUnit(metric.Unit) ||
 			!checked.Finite64(metric.Value) ||
-			metric.Direction != DirectionNeutral && metric.Direction != DirectionMinimize &&
-				metric.Direction != DirectionMaximize {
+			!metric.Direction.Valid() {
 			return errors.New("run record: invalid metric")
 		}
 	}

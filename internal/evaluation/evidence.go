@@ -407,7 +407,7 @@ func canonicalizeEvaluationEvidence(value *EvaluationEvidence) error {
 		}
 	}
 	for _, metric := range value.Metrics {
-		if metric.Name == "" || !checked.Finite64(metric.Value) || !validMetricDirection(metric.Direction) {
+		if metric.Name == "" || !checked.Finite64(metric.Value) || !metric.Direction.Valid() {
 			return errors.New("evaluation: invalid evidence metric")
 		}
 	}
@@ -419,6 +419,8 @@ func canonicalizeEvaluationEvidence(value *EvaluationEvidence) error {
 	return nil
 }
 
+// validMetricDirection says the direction judges: a verdict, a scorer or a gap compares two readings by it, which a
+// neutral diagnostic does not (runrecord.Direction.Valid admits that too, for what a record keeps).
 func validMetricDirection(value runrecord.Direction) bool {
 	return value == runrecord.DirectionMinimize || value == runrecord.DirectionMaximize
 }

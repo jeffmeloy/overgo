@@ -61,7 +61,7 @@ func canonicalizeAcceptancePolicy(policy *AcceptancePolicy) error {
 func canonicalizeMetricContracts(metrics []MetricContract) bool {
 	sort.Slice(metrics, func(i, j int) bool { return metrics[i].Name < metrics[j].Name })
 	for index, metric := range metrics {
-		if metric.Name == "" || !validMetricDirection(metric.Direction) || index > 0 && metrics[index-1].Name == metric.Name {
+		if metric.Name == "" || !metric.Direction.Valid() || index > 0 && metrics[index-1].Name == metric.Name {
 			return false
 		}
 	}

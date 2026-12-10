@@ -55,6 +55,34 @@
       ]
     },
     {
+      "id": "measurements-leave-tests",
+      "title": "Every measurement left in the pass/fail suite becomes a cell or a reading, and an unchanged calibration costs its replay alone",
+      "steps": [
+        {
+          "id": "rest",
+          "title": "The other measurements leave the pass/fail suite: the second judge's agreement, the super-resolution default level and Lanczos readings and the negative prompt's removal become cells or readings, and the judge residency and gemma speed tests keep their functional checks without a time bound",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsACalibratedNumber$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/scorecard",
+            "internal/repoanalysis"
+          ],
+          "rationale": "The first step moved the three calibrations. Left in the pass/fail suite are measurements of the same kind: second_judge_model_test (a Kendall's tau floor and a paired tail), the super-resolution default level and Lanczos tests (VMAF tails), negative_prompt's how-much-it-removes (the readings campaign measures it), and two speed bounds (judge residency 1.5x, gemma no slower), whose functional checks stay as 288778cdc kept them. calibrationLevel goes with the last."
+        },
+        {
+          "id": "lazy-judge",
+          "title": "The judge's calibration opens the judge only for a question no kept answer covers",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestAnUnchangedCalibrationLoadsNoJudge$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "Found by the delegate that moved the calibrations (2026-12-09): -build-judge-calibration loads the judge's weights and projector even when every answer replays, so a cycle a cmd/evaluate change reaches pays the 27B judge's load to ask nothing. Opening the judge on the first question no kept answer covers makes the unchanged calibration cost its replay alone."
+        }
+      ]
+    },
+    {
       "id": "ocr-determinism",
       "title": "Unlimited-OCR's exact projection proof reads the same on every machine, or names what varies",
       "steps": [

@@ -130,7 +130,7 @@ func runAllParent(ctx context.Context, repository string, device int, family str
 		workerCtx, cancel := clioptions.Limited(ctx, slice, errEvaluationSliceElapsed)
 		receipt, runErr := processcontrol.Run(workerCtx, processcontrol.Command{
 			Path: executable, Args: arguments, Env: dataroot.EnvWith(os.Environ(), filepath.Dir(repository)),
-			Stdout: os.Stdout, Stderr: os.Stderr, Gentle: true,
+			Stdout: os.Stdout, Stderr: os.Stderr,
 		})
 		cancel()
 		switch {

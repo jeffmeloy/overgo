@@ -32,10 +32,6 @@ type Command struct {
 	// Stdout and Stderr receive drained output; nil discards.
 	Stdout io.Writer
 	Stderr io.Writer
-	// Gentle asks the tree to end where the run's context ends (SIGTERM to its group) and waits for it, where the tree
-	// would be killed: a command that keeps what it did as it ends, as validate flushes the results its run has
-	// buffered (SQA-723). Nothing ends the wait on a clock; a tree that will not end is killed by hand.
-	Gentle bool
 	// bounded reads the tree's bound in boundOf's place, so a test bounds one tree without bounding another.
 	bounded func(*exec.Cmd) (jobBound, error)
 	// allowOfflineReferencePython is set only by RunOfflineReferencePython for
@@ -62,9 +58,7 @@ type Receipt struct {
 type Supervised struct {
 	command *exec.Cmd
 	tree    processTree
-	// gentle asks the tree to end, where a context ends, instead of killing it (Command.Gentle).
-	gentle bool
-	clock  processmeasure.Stopwatch
+	clock   processmeasure.Stopwatch
 
 	drain       sync.WaitGroup
 	stdoutBytes int64
@@ -157,7 +151,7 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if sharedWrite != nil {
 		_ = sharedWrite.Close()
 	}
-	supervised := &Supervised{command: run, gentle: command.Gentle, clock: processmeasure.NewStopwatch()}
+	supervised := &Supervised{command: run, clock: processmeasure.NewStopwatch()}
 	tree, err := newProcessTree(run, bound)
 	if err != nil {
 		if sharedStream {
@@ -222,7 +216,7 @@ func (s *Supervised) drainPipe(pipe io.Reader, sink io.Writer, counter *int64) {
 // Terminate kills the entire process tree, descendants included.
 func (s *Supervised) Terminate() error { return s.end(&s.terminated, s.tree.terminate) }
 
-// interrupt asks the process tree to end (Command.Gentle), its receipt saying so.
+// interrupt asks the process tree to end (a run ended by a signal, Wait), its receipt saying so.
 func (s *Supervised) interrupt() error { return s.end(&s.interrupted, s.tree.interrupt) }
 
 // end ends the tree as how does, marking it so (ended), unless it has finished.
@@ -256,7 +250,12 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 	select {
 	case <-s.exited:
 	case <-ctx.Done():
-		if s.gentle {
+		// A run a signal ended (SignalContext) asks its tree to end and waits for it, so a child keeps what it did as
+		// it ends, as validate flushes the results its run has buffered; any other end of the context kills the tree.
+		// Read from the context's cause, no caller can start a child that a signal kills: validate's cells, the
+		// training command and train's measurement had, each started without the flag that asked (SQA-723, SQA-731).
+		// Nothing ends the wait on a clock; a tree that will not end is killed by hand.
+		if errors.As(context.Cause(ctx), new(SignalError)) {
 			_ = s.interrupt()
 		} else {
 			_ = s.Terminate()

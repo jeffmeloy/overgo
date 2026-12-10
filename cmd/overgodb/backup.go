@@ -5,9 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"overgo/internal/processcontrol"
 	"strings"
 
-	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 )
@@ -36,7 +36,7 @@ func backup(flags *flag.FlagSet, args []string, output io.Writer) error {
 		return err
 	}
 	defer func() { _ = store.Close() }()
-	ctx, stop := clioptions.SignalContext(context.Background())
+	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	report, err := store.Backup(ctx, *destination)
 	if err != nil {

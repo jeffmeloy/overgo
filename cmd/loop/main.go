@@ -30,7 +30,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/guard"
@@ -60,9 +59,9 @@ func main() {
 
 func run(args []string) error {
 	// One signal context ends every mode's work as SIGTERM or an interrupt asks, each supervised child that keeps what
-	// it ran asked to end and waited for (processcontrol.Command.Gentle), where the loop had died and its children been
+	// it ran asked to end and waited for (a run a signal ended asks its children to end, processcontrol.SignalContext), where the loop had died and its children been
 	// killed with it, unflushed (SQA-723, SQA-728).
-	signalled, stop := clioptions.SignalContext(context.Background())
+	signalled, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	flags := flag.NewFlagSet("loop", flag.ContinueOnError)
 	configPath := flags.String("config", "", "machine-local loop configuration (default .overgo-runtime/loop.json)")
@@ -311,7 +310,7 @@ func runTestsCommand(ctx context.Context, root string, card bool, tags, packages
 
 // runToolEnvContext supervises one tool under ctx, the caller's environment,
 // and streams. A tool whose context ends is asked to end and waited for
-// (processcontrol.Command.Gentle), so the gate and validate keep what they ran
+// (a run a signal ended asks its children to end, processcontrol.SignalContext), so the gate and validate keep what they ran
 // and leave no state behind them (SQA-728).
 func runToolEnvContext(ctx context.Context, environment []string, input io.Reader, stdout, stderr io.Writer, arguments ...string) error {
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
@@ -321,7 +320,6 @@ func runToolEnvContext(ctx context.Context, environment []string, input io.Reade
 		Stdin:  input,
 		Stdout: stdout,
 		Stderr: stderr,
-		Gentle: true,
 	})
 	if err == nil && receipt.ExitCode != 0 {
 		err = toolExit(receipt.ExitCode)

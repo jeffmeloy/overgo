@@ -38,7 +38,7 @@ func TestAudioTrainingContract(t *testing.T) {
 			flag.CommandLine.SetOutput(io.Discard)
 			output := filepath.Join(roots.Checkpoints, "checkpoint")
 			os.Args = append([]string{"train", "-recipe", id.String(), "-audio-manifest", manifest, "-out", output}, tc.arguments...)
-			if err := run(); err == nil || !strings.Contains(err.Error(), tc.refusal) {
+			if err := run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.refusal) {
 				t.Fatalf("refusal=%v; want %q", err, tc.refusal)
 			}
 			if _, err := os.Stat(output); !os.IsNotExist(err) {

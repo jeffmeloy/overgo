@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"overgo/internal/processcontrol"
 	"slices"
 	"strings"
 
@@ -23,7 +24,7 @@ func main() {
 }
 
 func run() error {
-	ctx, stop := clioptions.SignalContext(context.Background())
+	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	return runArguments(ctx, os.Args[1:])
 }

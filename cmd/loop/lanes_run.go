@@ -41,7 +41,7 @@ type lanesRun struct {
 // beginLanesRun records a run at commit as begun by this process, in the record of the run going or last ended
 // (processlock.LanesRun), which status and the next runner read so a run that dies shows instead of hiding behind an
 // older verdict (SQA-646: four runners in a row ended without a line, three of them paused by hand). A signal ends the
-// run through its context (clioptions.SignalContext), once validate has kept what it ran, and end records it
+// run through its context (processcontrol.SignalContext), once validate has kept what it ran, and end records it
 // (lanesHow).
 func beginLanesRun(root, commit, runner string, began time.Time) (end func(how string) error, err error) {
 	path, err := processlock.LanesRun.Place(root)

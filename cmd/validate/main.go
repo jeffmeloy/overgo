@@ -23,6 +23,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"overgo/internal/processcontrol"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,7 +52,7 @@ func main() { clioptions.MainNamed("validate", run) }
 // run ends the work in progress, rather than the process, on an interrupt,
 // so a child test run or a model being served is stopped by its owner.
 func run() error {
-	ctx, stop := clioptions.SignalContext(context.Background())
+	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	if err := refuseHandPublication(publishing(os.Args[1:])); err != nil {
 		return err

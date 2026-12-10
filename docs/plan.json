@@ -36,6 +36,43 @@
       ]
     },
     {
+      "id": "no-test-turn",
+      "title": "A landing's host tests wait on no GPU model test",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The overgo-test-turn goes: a landing's test stage runs directly (serialized among landings by the landing lock, kept from the card and live data by build constraints, and from timed cells by quietmachine), and validate's lanes, the session notice, preflight holders and cudatest's HoldCardAndTestTurn hold no turn",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingsTestsWaitOnNoLaneTest$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/plan",
+            "internal/cuda/testutil"
+          ],
+          "rationale": "SQA-732: on 2026-12-09 test stages spent 97.1 of 186.8 min (52%) waiting on the turn behind single 15-23.5 min model tests; 735f4d987 waited 940.6 s for 68 s of tests. The turn's premise, Windows' free commit, is gone."
+        }
+      ]
+    },
+    {
+      "id": "artifact-readers",
+      "title": "One reader for a JSON artifact checked by its contract",
+      "steps": [
+        {
+          "id": "do",
+          "title": "internal/artifact reads, checks and decodes a contracted JSON document once (RequireJSON, and canonical where the record is identified by its content), and the ten hand-kept copies in speechactivity, speechrecognition, speechsynth and evaluation call it",
+          "verify": "go test ./internal/artifact -count=1 -run '^TestAContractedDocumentIsReadOnce$'",
+          "files": [
+            "internal/artifact",
+            "internal/speechactivity",
+            "internal/speechrecognition",
+            "internal/speechsynth",
+            "internal/evaluation"
+          ],
+          "rationale": "SQA-733: ten readers repeat the same 12-25 lines of ReadContent, ValidateContent, strictjson decode, Validate and canonical ID check, about 140 production lines, though internal/artifact owns DocumentContract and imports strictjson."
+        }
+      ]
+    },
+    {
       "id": "one-training-machinery",
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [

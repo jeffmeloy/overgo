@@ -14,6 +14,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"overgo/internal/processcontrol"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -216,7 +217,7 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := clioptions.SignalContext(context.Background())
+	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := clioptions.Limited(ctx, options.Budget, fmt.Errorf("longform: aggregate budget %s exhausted: %w", options.Budget, context.DeadlineExceeded))
 	defer cancel()

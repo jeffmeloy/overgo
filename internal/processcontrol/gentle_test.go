@@ -1,4 +1,6 @@
-package processcontrol
+// Package processcontrol_test holds the tests of processcontrol that start a child through endtest, which imports
+// processcontrol, so they run outside the package.
+package processcontrol_test
 
 import (
 	"context"
@@ -7,20 +9,28 @@ import (
 	"testing"
 
 	"overgo/internal/endtest"
+	"overgo/internal/processcontrol"
 )
 
-// TestGentleChild is the child TestAGentleRunIsAskedToEnd starts (endtest.RunChild).
+// TestGentleChild is the child TestARunASignalEndedAsksItsChildrenToEnd starts (endtest.RunChild).
 func TestGentleChild(t *testing.T) { endtest.RunChild() }
 
-// TestAGentleRunIsAskedToEnd holds a Gentle command to being asked to end where its context ends (SQA-723): its tree
-// gets SIGTERM, ends in its own time and says what it would say, and the receipt says it was interrupted, where a run
-// whose context ended had its tree killed, so validate never flushed what its run had buffered.
-func TestAGentleRunIsAskedToEnd(t *testing.T) {
-	receipt := endtest.AskedToEnd(t, func(ctx context.Context, stdout io.Writer, environment []string) Receipt {
-		receipt, _ := Run(ctx, Command{Path: os.Args[0], Args: []string{"-test.run=^TestGentleChild$"}, Env: environment, Stdout: stdout, Gentle: true})
+// TestARunASignalEndedAsksItsChildrenToEnd holds a run whose context a signal ended (processcontrol.SignalContext) to
+// asking its tree to end (SQA-723, SQA-731): the child gets SIGTERM, ends in its own time and says what it would say,
+// and the receipt says it was interrupted, whoever started it. A flag each caller had to set left validate's cells, the
+// training command and train's measurement killed, their flushes dropped and their scratch left behind. A run whose
+// context ended for any other reason still kills its tree.
+func TestARunASignalEndedAsksItsChildrenToEnd(t *testing.T) {
+	child := func(ctx context.Context, stdout io.Writer, environment []string) processcontrol.Receipt {
+		receipt, _ := processcontrol.Run(ctx, processcontrol.Command{Path: os.Args[0], Args: []string{"-test.run=^TestGentleChild$"}, Env: environment, Stdout: stdout})
 		return receipt
-	})
+	}
+	receipt := endtest.AskedToEnd(t, child)
 	if !receipt.Interrupted || receipt.TreeTerminated {
-		t.Fatalf("a gentle run whose context ended was interrupted %t and killed %t; want it asked to end", receipt.Interrupted, receipt.TreeTerminated)
+		t.Fatalf("a run a signal ended was interrupted %t and killed %t; want its child asked to end", receipt.Interrupted, receipt.TreeTerminated)
+	}
+	killed := endtest.Killed(t, child)
+	if killed.Interrupted || !killed.TreeTerminated {
+		t.Fatalf("a run cancelled without a signal was interrupted %t and killed %t; want its tree killed", killed.Interrupted, killed.TreeTerminated)
 	}
 }

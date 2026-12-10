@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"overgo/internal/processcontrol"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -30,7 +31,7 @@ func TestLanesRunFixture(t *testing.T) {
 	if root == "" {
 		return
 	}
-	signalled, stop := clioptions.SignalContext(t.Context())
+	signalled, stop := processcontrol.SignalContext(t.Context())
 	defer stop()
 	end := testcheck.Must(beginLanesRun(root, "signalled", "fixture", time.Now()))(t)
 	os.Stdout.WriteString("begun\n")

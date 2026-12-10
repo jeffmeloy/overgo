@@ -176,9 +176,9 @@ func runLanesDue(root string, output io.Writer, run func(checkout string) error,
 }
 
 // lanesHow is how a run of the lanes that returned runErr ended (lanesRun.How): passed, yielded, ended by a signal
-// before its verdict (clioptions.SignalError), or not passed with what failed.
+// before its verdict (processcontrol.SignalError), or not passed with what failed.
 func lanesHow(runErr error) string {
-	var signalled clioptions.SignalError
+	var signalled processcontrol.SignalError
 	switch {
 	case runErr == nil:
 		return lanesPassed

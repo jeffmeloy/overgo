@@ -34,10 +34,15 @@ var measuredStore string
 
 func main() {
 	clioptions.MainNamed("train", func() error {
-		if err := quietmachine.Workload("train", os.Stderr, run)(); err != nil {
+		// An interrupt or a SIGTERM ends every run cooperatively: a route's, the dense workflow's and an objective run's
+		// training stops between updates, and the measurement after it, a child asked to end (processcontrol.SignalContext),
+		// keeps what it measured; the measurement had run on a context no signal reached, and been killed (SQA-731).
+		ctx, stop := processcontrol.SignalContext(context.Background())
+		defer stop()
+		if err := quietmachine.Workload("train", os.Stderr, func() error { return run(ctx) })(); err != nil {
 			return err
 		}
-		measureTrained(measuredStore, os.Stdout, os.Stderr)
+		measureTrained(ctx, measuredStore, os.Stdout, os.Stderr)
 		return nil
 	})
 }
@@ -45,11 +50,11 @@ func main() {
 // measureTrained gives the model this run trained its one measurement, once the run is over, so the device and the quiet
 // machine are free. The training stands whatever this does: a model not measured here is listed, and the next run of
 // validate takes it up.
-func measureTrained(store string, output, errors io.Writer) {
+func measureTrained(ctx context.Context, store string, output, errors io.Writer) {
 	if store == "" {
 		return
 	}
-	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path:   "go",
 		Args:   []string{"run", "./cmd/validate", "-trained"},
 		Env:    dataroot.EnvWith(os.Environ(), filepath.Dir(store)),
@@ -64,11 +69,7 @@ func measureTrained(store string, output, errors io.Writer) {
 	}
 }
 
-func run() error {
-	// An interrupt ends every run cooperatively: a route's, the dense
-	// workflow's and an objective run's training stops between updates.
-	ctx, stop := clioptions.SignalContext(context.Background())
-	defer stop()
+func run(ctx context.Context) error {
 	if len(os.Args) > 1 && os.Args[1] == routeFlag {
 		return runRoute(ctx, os.Args[2:])
 	}

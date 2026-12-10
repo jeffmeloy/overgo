@@ -82,9 +82,9 @@ func main() {
 
 func run() error {
 	// One signal context ends the evaluation as SIGTERM or an interrupt asks, each worker asked to end and waited for
-	// while it keeps what it measured (processcontrol.Command.Gentle), where SIGTERM had ended the parent and its workers
+	// while it keeps what it measured (a run a signal ended asks its children to end, processcontrol.SignalContext), where SIGTERM had ended the parent and its workers
 	// been killed with it (SQA-728).
-	ctx, stop := clioptions.SignalContext(context.Background())
+	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	manifestPath := flag.String("manifest", "", "evaluation manifest")
 	worker := flag.Bool("worker", false, "run one model worker")
@@ -518,7 +518,7 @@ func run() error {
 		receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 			Path:   executable,
 			Args:   []string{"-worker", "-manifest", absoluteManifest, "-model-index", strconv.Itoa(index)},
-			Stdout: os.Stdout, Stderr: os.Stderr, Gentle: true,
+			Stdout: os.Stdout, Stderr: os.Stderr,
 		})
 		if err != nil {
 			return err

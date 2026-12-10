@@ -29,9 +29,6 @@ type ClipRuntimes struct {
 	Effects string `json:"effects,omitzero"`
 }
 
-// clipRuntimesFile is the record's name beside the data root's store.
-const clipRuntimesFile = "clip-runtimes.json"
-
 // RecordClipRuntimesCommand is the command that writes the record, which a refusal for a runtime not found names.
 const RecordClipRuntimesCommand = "go run ./cmd/generate -clip-runtimes -ffmpeg <FFmpeg executable> -effects <directory of NVIDIA's Video Effects runtime>"
 
@@ -41,12 +38,7 @@ func clipRuntimesPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return clipRuntimesOf(roots), nil
-}
-
-// clipRuntimesOf is where the data root roots keeps the record, beside its store.
-func clipRuntimesOf(roots dataroot.Roots) string {
-	return filepath.Join(filepath.Dir(roots.Store), clipRuntimesFile)
+	return roots.File(dataroot.ClipRuntimes), nil
 }
 
 // ReadClipRuntimes reads the record the current data root keeps, empty where it keeps none, and where it is.
@@ -173,7 +165,7 @@ func EffectsRuntime(files []string) (string, error) {
 // root roots records, else the one its installer names. One that misses a file is refused by name, with the command
 // that records another; none found is ErrNoEffectsRuntime, with the command that records one.
 func EffectsRuntimeOf(roots dataroot.Roots, files []string) (string, error) {
-	record := clipRuntimesOf(roots)
+	record := roots.File(dataroot.ClipRuntimes)
 	recorded, err := clipRuntimesAt(record)
 	if err != nil {
 		return "", err

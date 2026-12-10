@@ -9,9 +9,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestDataDigestTracksExternalDataChangesOnly verifies that DataDigest changes
-// when files under models/datasets/references/checkpoints/fixtures change size
-// or mtime and stays stable when scratch or scorecard files are written.
+// TestDataDigestTracksExternalDataChangesOnly verifies that DataDigest changes, and IsDataRead holds the path, when a
+// file a test reads from the data root changes: its models, datasets, references, checkpoints, libraries and runtimes,
+// and the records and readings beside its store. What runs write, scratch, scorecards, experiments and the store, and
+// what no reader reads changes neither: the Video Effects runtime, clip-runtimes.json and upscale-reading.json had been
+// held by no pass that read them (SQA-734).
 func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -28,16 +30,22 @@ func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 		t.Fatalf("DataDigest unstable: %q != %q", second, first)
 	}
 
-	// Mutable runtime directories must not invalidate recorded passes.
-	scratchFile := filepath.Join(root, "scratch", "tmp.bin")
-	scorecardFile := filepath.Join(root, "scorecards", "scorecard.json")
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(scratchFile), 0o755))
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(scorecardFile), 0o755))
-	testcheck.NoError(t, os.WriteFile(scratchFile, []byte("scratch"), 0o600))
-	testcheck.NoError(t, os.WriteFile(scorecardFile, []byte("{}"), 0o600))
-	afterScratch := testcheck.Must(DataDigest(root))(t)
-	if afterScratch != first {
-		t.Fatalf("DataDigest changed after scratch/scorecard write: %q != %q", afterScratch, first)
+	// What runs write, and what nothing reads (a store file whose reader is gone, a folder of copies no test opens),
+	// must not invalidate recorded passes.
+	for _, written := range []string{
+		"scratch/tmp.bin",
+		"scorecards/scorecard.json",
+		"experiments/run/log.json",
+		"overgodb-store/location-roots.json",
+		"fixtures/attn_layer_golden.json",
+	} {
+		testcheck.WriteTextFile(t, root, written, "written")
+		if after := testcheck.Must(DataDigest(root))(t); after != first {
+			t.Errorf("DataDigest changed after %s was written: %q != %q", written, after, first)
+		}
+		if IsDataRead(root, filepath.Join(root, filepath.FromSlash(written))) {
+			t.Errorf("IsDataRead holds %s, which no test's pass depends on", written)
+		}
 	}
 
 	// Changing an external model file's size or modtime must invalidate the digest.
@@ -47,6 +55,32 @@ func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 	afterEdit := testcheck.Must(DataDigest(root))(t)
 	if afterEdit == first {
 		t.Fatalf("DataDigest did not change after external model file changed: %q", afterEdit)
+	}
+
+	// Each input a test reads, added and then changed, invalidates the digest, and a read of it is held.
+	previous := afterEdit
+	for _, read := range []string{
+		"models/demo/config.json",
+		"datasets/clips/one.mp4",
+		"references/fixtures/golden.json",
+		"checkpoints/run/step.safetensors",
+		"libraries/libcudnn.so.9",
+		"runtimes/nvidia-vfx-0.1.0.1/libVideoFX.so",
+		"clip-runtimes.json",
+		"upscale-reading.json",
+		"transcription_policy.json",
+	} {
+		for _, content := range []string{"first", "second"} {
+			testcheck.WriteTextFile(t, root, read, content)
+			if after := testcheck.Must(DataDigest(root))(t); after == previous {
+				t.Errorf("DataDigest did not change after %s was written %q", read, content)
+			} else {
+				previous = after
+			}
+		}
+		if !IsDataRead(root, filepath.Join(root, filepath.FromSlash(read))) {
+			t.Errorf("IsDataRead does not hold %s, which a test's pass depends on", read)
+		}
 	}
 
 	// Missing/empty base yields empty digest without error.

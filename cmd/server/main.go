@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -42,9 +41,6 @@ const (
 
 	// generationCatalogLimit bounds the activated models the generation workspace lists.
 	generationCatalogLimit = 256
-	// transcriptionPolicyDocument: the transcription policy declared beside
-	// the store (in its data root); found, it serves without the flag.
-	transcriptionPolicyDocument = "transcription_policy.json"
 
 	defaultAnalysisTensorSamples = 4096
 	defaultAnalysisTensorBytes   = 64 << 20
@@ -342,7 +338,7 @@ func run() error {
 	// its refusal (the recipe retired) is logged, not fatal.
 	discovered := false
 	if transcriptionPolicy == nil && repoPath != "" {
-		candidate := filepath.Join(filepath.Dir(repoPath), transcriptionPolicyDocument)
+		candidate := dataroot.Roots{Store: repoPath}.File(dataroot.TranscriptionPolicy)
 		if _, statErr := os.Stat(candidate); statErr == nil {
 			policy, err := llamaserver.LoadTranscriptionPolicy(candidate)
 			if err != nil {

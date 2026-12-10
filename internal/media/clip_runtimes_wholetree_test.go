@@ -71,7 +71,7 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	}
 
 	record := testcheck.Must(RecordClipRuntimes(ClipRuntimes{FFmpeg: nvenc, Effects: effects}, files))(t)
-	if want := filepath.Join(root, clipRuntimesFile); record != want {
+	if want := filepath.Join(root, "clip-runtimes.json"); record != want {
 		t.Errorf("the record was written to %s; want %s, beside the data root's store", record, want)
 	}
 	if finished, served := testcheck.Must(ResolveFFmpeg("", "hevc_nvenc"))(t), testcheck.Must(FFmpeg())(t); finished != nvenc || served != nvenc {

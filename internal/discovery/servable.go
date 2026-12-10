@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -310,9 +311,8 @@ func withinDirectories(path string, dirs []string) bool {
 	return false
 }
 
-// moved finds bytes whose recorded file is gone by their identity: the
-// recorded path's trailing components under each model root, longest first,
-// so a model directory moved between roots keeps resolving.
+// moved finds bytes whose recorded file is gone by their identity, under the data root's model roots
+// (underModelRoots), so a model directory moved between roots keeps resolving.
 func moved(recorded string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) string {
 	if _, err := os.Stat(recorded); err == nil {
 		return ""
@@ -321,17 +321,27 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 	if err != nil {
 		return ""
 	}
-	normalized := strings.ReplaceAll(recorded, "\\", "/")
-	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
-	searchRoots := []string{roots.Models, roots.Checkpoints}
+	return underModelRoots(recorded, roots, func(candidate string) bool { return holds(candidate, descriptor, identities, memo) })
+}
+
+// underModelRoots is the first place found accepts where the bytes recorded at recorded may be now: the recorded path's
+// trailing components, longest first, under the data root's models and then its checkpoints, so a model directory moved
+// between roots, or recorded on Windows, resolves (moved, LoadMemo). The recorded path's root, a slash or a Windows
+// drive such as C:, is no component: joined under a root it names no place a model is kept, and each LoadMemo had
+// stat'ed such a join for every Windows row under each root (SQA-735).
+func underModelRoots(recorded string, roots dataroot.Roots, found func(candidate string) bool) string {
+	trimmed := artifact.NormalizeSlashes(recorded)
+	if artifact.IsWindowsDrivePath(trimmed) {
+		_, trimmed, _ = strings.Cut(trimmed, ":")
+	}
+	parts := strings.FieldsFunc(path.Clean("/"+trimmed), func(r rune) bool { return r == '/' })
 	for first := range parts {
 		tail := filepath.Join(parts[first:]...)
-		for _, root := range searchRoots {
+		for _, root := range []string{roots.Models, roots.Checkpoints} {
 			if root == "" {
 				continue
 			}
-			candidate := filepath.Join(root, tail)
-			if holds(candidate, descriptor, identities, memo) {
+			if candidate := filepath.Join(root, tail); found(candidate) {
 				return candidate
 			}
 		}

@@ -15,24 +15,15 @@ import (
 	"overgo/internal/dataroot"
 )
 
-// externalDataTrees are the subdirectories under OVERGO_DATA_ROOT whose files
-// model and integration tests read. Mutable runtime output directories
-// (scratch, scorecards, experiments, overgodb-store logs) are excluded so
-// recording a measurement does not invalidate unchanged model test passes.
-var externalDataTrees = []string{"models", "datasets", "references", "checkpoints", "fixtures"}
-
-// externalDataFiles are individual configuration files under OVERGO_DATA_ROOT
-// whose contents affect external data resolution.
-var externalDataFiles = []string{
-	"overgodb-store/location-roots.json",
-	"transcription_policy.json",
-}
-
 // DataDigest returns a deterministic content-and-metadata fingerprint of the
 // external data root at base (OVERGO_DATA_ROOT) so recorded test passes
-// invalidate whenever an external model, dataset, reference, checkpoint, or
-// fixture file is added, removed, resized, or modified (SQA-315, SQA-631).
-// Returns "" when base is empty or does not exist.
+// invalidate whenever a file of the data root's inputs (dataroot.Inputs: its
+// models, datasets, references, checkpoints, libraries and runtimes, by size and
+// time, and its files, by content) is added, removed, resized, or modified
+// (SQA-315, SQA-631, SQA-734). What runs write there, the store, scratch,
+// scorecards and experiments, is none, so recording a measurement does not
+// invalidate unchanged model test passes. Returns "" when base is empty or does
+// not exist.
 func DataDigest(base string) (string, error) {
 	base = strings.TrimSpace(base)
 	if base == "" {
@@ -48,8 +39,9 @@ func DataDigest(base string) (string, error) {
 	if !info.IsDir() {
 		return "", nil
 	}
+	trees, files := dataroot.Inputs()
 	var entries []string
-	for _, tree := range externalDataTrees {
+	for _, tree := range trees {
 		root := filepath.Join(base, tree)
 		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -90,7 +82,7 @@ func DataDigest(base string) (string, error) {
 		hasher.Write([]byte(entry))
 		hasher.Write([]byte{'\n'})
 	}
-	for _, rel := range externalDataFiles {
+	for _, rel := range files {
 		data, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(rel)))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -118,8 +110,8 @@ func CurrentDataDigest() (string, error) {
 }
 
 // IsDataRead says path, absolute, is a file or folder of the data root at base that a test's pass depends on: under one
-// of its data trees (externalDataTrees) or one of its data files (externalDataFiles); a test's scratch, the store and
-// what the system holds are none.
+// of its input trees or one of its input files (dataroot.Inputs); a test's scratch, the store and what the system holds
+// are none.
 func IsDataRead(base, path string) bool {
 	if base == "" {
 		return false
@@ -130,7 +122,8 @@ func IsDataRead(base, path string) bool {
 	}
 	relative = filepath.ToSlash(relative)
 	top, _, _ := strings.Cut(relative, "/")
-	return slices.Contains(externalDataTrees, top) || slices.Contains(externalDataFiles, relative)
+	trees, files := dataroot.Inputs()
+	return slices.Contains(trees, top) || slices.Contains(files, relative)
 }
 
 // DataReadDigest is what a pass that read path, absolute, holds it by: a file by its size and time, as DataDigest holds

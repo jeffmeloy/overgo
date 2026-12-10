@@ -4,16 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"slices"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 )
-
-// upscaleReadingFile is the reading's name in the data root, beside its record of the runtime the reading reads
-// (media.ClipRuntimes).
-const upscaleReadingFile = "upscale-reading.json"
 
 // ReadUpscaleLevelsCommand is the command that reads the levels into the data root (UpscaleReadingPath), which a
 // refusal for a data root that keeps no reading names.
@@ -27,7 +22,7 @@ const upscaleReadingMode fs.FileMode = 0o644
 // read on, since a reading is of the machine's runtime, card and clips and of no checkout. ReadUpscaleLevelsCommand
 // writes it; cmd/validate's upscale-reading cell runs that when the code it runs, the runtime or the machine changes.
 func UpscaleReadingPath(roots dataroot.Roots) string {
-	return filepath.Join(filepath.Dir(roots.Store), upscaleReadingFile)
+	return roots.File(dataroot.UpscaleReading)
 }
 
 // UpscaleReading is a reading of the effect's upscaling levels and its repairs on source clips with a ground truth:

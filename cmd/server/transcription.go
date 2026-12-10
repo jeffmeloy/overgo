@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -51,7 +51,7 @@ func serveTranscription(ctx context.Context, definition recipe.Definition, confi
 	var policy llamaserver.TranscriptionPolicy
 	if configured == nil {
 		var err error
-		policy, err = llamaserver.LoadTranscriptionPolicy(filepath.Join(filepath.Dir(options.repository), transcriptionPolicyDocument))
+		policy, err = llamaserver.LoadTranscriptionPolicy(dataroot.Roots{Store: options.repository}.File(dataroot.TranscriptionPolicy))
 		if err != nil {
 			return fmt.Errorf("native transcription requires an explicit resource policy: %w", err)
 		}

@@ -1,7 +1,7 @@
 // Package dataroot is the single owner of where overgo's data lives: one
 // configurable OVERGO_DATA_ROOT folder holding fixed role directories
-// (overgodb-store, models, checkpoints, datasets, references, libraries, and
-// scratch). Commands whose OVERGO_DATA_ROOT is unset or names a folder without
+// (overgodb-store, models, checkpoints, datasets, references, libraries,
+// runtimes and scratch). Commands whose OVERGO_DATA_ROOT is unset or names a folder without
 // overgodb-store stop at start, naming OVERGO_DATA_ROOT.
 package dataroot
 
@@ -67,10 +67,10 @@ func ValidRole(role Role) bool {
 func ForBase(base string) Roots {
 	clean := filepath.Clean(base)
 	return Roots{
-		Store:       filepath.Join(clean, "overgodb-store"),
-		Models:      filepath.Join(clean, "models"),
-		Datasets:    filepath.Join(clean, "datasets"),
-		Checkpoints: filepath.Join(clean, "checkpoints"),
+		Store:       filepath.Join(clean, string(RoleStore)),
+		Models:      filepath.Join(clean, string(RoleModels)),
+		Datasets:    filepath.Join(clean, string(RoleDatasets)),
+		Checkpoints: filepath.Join(clean, string(RoleCheckpoints)),
 	}
 }
 
@@ -153,7 +153,7 @@ func (r Roots) RoleRoot(role Role) string {
 		if r.Store == "" {
 			return ""
 		}
-		return filepath.Join(filepath.Dir(r.Store), "experiments")
+		return filepath.Join(filepath.Dir(r.Store), string(RoleExperiments))
 	case RoleStore:
 		return r.Store
 	default:
@@ -163,18 +163,18 @@ func (r Roots) RoleRoot(role Role) string {
 
 // References returns the references directory beside the store.
 func (r Roots) References() string {
-	return filepath.Join(filepath.Dir(r.Store), "references")
+	return filepath.Join(filepath.Dir(r.Store), string(RoleReferences))
 }
 
 // Libraries returns the libraries directory beside the store.
 func (r Roots) Libraries() string {
-	return filepath.Join(filepath.Dir(r.Store), "libraries")
+	return filepath.Join(filepath.Dir(r.Store), librariesTree)
 }
 
 // Scratch returns the scratch directory beside the store where tests create
 // same-volume temporary folders and runs clear leftovers at start.
 func (r Roots) Scratch() string {
-	return filepath.Join(filepath.Dir(r.Store), "scratch")
+	return filepath.Join(filepath.Dir(r.Store), scratchTree)
 }
 
 // ResolveModelPath maps a model reference to a filesystem path: an absolute

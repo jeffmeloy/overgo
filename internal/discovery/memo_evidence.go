@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -86,66 +87,61 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	}
 	memo.mu.Lock()
 	defer memo.mu.Unlock()
-	var localRoots []string
-	rootsResolved := false
+	// identityKey is a row's identity: its digest and kind.
+	type identityKey struct {
+		digest artifact.ID
+		kind   string
+	}
+	// held are the identities a row recorded on this host holds.
+	held := map[identityKey]bool{}
 	for _, row := range evidence.Rows {
-		entry := memoEntry{
+		memo.entries[row.Path+"\x00"+row.Kind] = memoEntry{
 			identity: fileIdentity{id: row.Digest, size: row.Size, present: true},
 			size:     row.StatSize,
 			modified: time.Unix(0, row.ModifiedNS),
 		}
-		memo.entries[row.Path+"\x00"+row.Kind] = entry
-		// When reading a Windows-recorded memo on a non-Windows host, map
-		// matching Windows drive paths to their resolved local data-root
-		// locations if the live stat matches size and modification time,
-		// avoiding re-hashing hundreds of gigabytes of unchanged weights.
-		if artifact.IsWindowsDrivePath(row.Path) && !filepath.IsAbs(row.Path) {
-			if !rootsResolved {
-				rootsResolved = true
-				if roots, rootErr := dataroot.Resolve(); rootErr == nil {
-					for _, root := range []string{roots.Models, roots.Checkpoints} {
-						if root != "" {
-							localRoots = append(localRoots, root)
-						}
-					}
-				}
-			}
-			if mapped := mapWindowsMemoPath(row.Path, entry, localRoots); mapped != "" {
-				key := mapped + "\x00" + row.Kind
-				if _, exists := memo.entries[key]; !exists {
-					memo.entries[key] = entry
-				}
-			}
+		if filepath.IsAbs(row.Path) {
+			held[identityKey{row.Digest, row.Kind}] = true
+		}
+	}
+	// A data root that cannot be resolved holds no models or checkpoints to find a Windows row's bytes in.
+	localRoots := sync.OnceValue(func() dataroot.Roots {
+		if roots, err := dataroot.Resolve(); err == nil {
+			return roots
+		}
+		return dataroot.Roots{}
+	})
+	// A Windows row read on another host is found where its bytes are now, by its trailing components under the data
+	// root's models and checkpoints, if the live stat matches its size and modification time, so hundreds of
+	// gigabytes of unchanged weights are not hashed again. One whose identity a row of this host holds is not looked
+	// for: its bytes are found here already, and each LoadMemo had stat'ed about 2,266 absent paths for such rows,
+	// which every memo-reading test's record of its reads kept (SQA-735).
+	for _, row := range evidence.Rows {
+		if !artifact.IsWindowsDrivePath(row.Path) || filepath.IsAbs(row.Path) || held[identityKey{row.Digest, row.Kind}] {
+			continue
+		}
+		entry := memo.entries[row.Path+"\x00"+row.Kind]
+		mapped := underModelRoots(row.Path, localRoots(), func(candidate string) bool { return statMatches(candidate, entry) })
+		if mapped == "" {
+			continue
+		}
+		key := mapped + "\x00" + row.Kind
+		if _, exists := memo.entries[key]; !exists {
+			memo.entries[key] = entry
 		}
 	}
 	memo.loaded = len(memo.entries)
 	return memo
 }
 
-func mapWindowsMemoPath(recorded string, entry memoEntry, roots []string) string {
-	matches := func(candidate string) bool {
-		info, err := os.Stat(candidate)
-		if err != nil {
-			return false
-		}
-		if info.IsDir() {
-			sig, sigErr := directorySignature(candidate)
-			return sigErr == nil && sig.Size() == entry.size && sig.ModTime().Equal(entry.modified)
-		}
-		return info.Size() == entry.size && info.ModTime().Equal(entry.modified)
+// statMatches says the file or model directory at candidate carries the size and modification time entry was hashed
+// under, a directory by its signature (Memo.Claim); one that cannot be read carries none.
+func statMatches(candidate string, entry memoEntry) bool {
+	info, err := os.Stat(candidate)
+	if err == nil && info.IsDir() {
+		info, err = directorySignature(candidate)
 	}
-	normalized := artifact.NormalizeSlashes(recorded)
-	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
-	for first := range parts {
-		tail := filepath.Join(parts[first:]...)
-		for _, root := range roots {
-			candidate := filepath.Join(root, tail)
-			if matches(candidate) {
-				return candidate
-			}
-		}
-	}
-	return ""
+	return err == nil && info.Size() == entry.size && info.ModTime().Equal(entry.modified)
 }
 
 // RememberInventory publishes the identities an open already hashed, so the next open of these files claims them and

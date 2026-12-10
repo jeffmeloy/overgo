@@ -54,21 +54,6 @@
       ]
     },
     {
-      "id": "data-digest-runtimes",
-      "title": "A change to the data root's runtimes or readings makes the tests that read them due",
-      "steps": [
-        {
-          "id": "do",
-          "title": "plan.IsDataRead and DataDigest track runtimes/, clip-runtimes.json and upscale-reading.json, and every data-root file a test reads is found by sweep",
-          "verify": "go test ./internal/plan -count=1 -run '^TestDataDigestTracksExternalDataChangesOnly$'",
-          "files": [
-            "internal/plan"
-          ],
-          "rationale": "SQA-734: replacing the Video Effects runtime, clip-runtimes.json or the upscale reading invalidated no lane pass that read them."
-        }
-      ]
-    },
-    {
       "id": "reach-package-level",
       "title": "Executed reach is widened only by what can run without a recorded function",
       "steps": [
@@ -105,21 +90,6 @@
             "internal/landing"
           ],
           "rationale": "SQA-742: the wrapper made 18 of the 54 spawning tests record spawns with no reach; selection-cleanup/child-coverage was weighed against them."
-        }
-      ]
-    },
-    {
-      "id": "memo-windows-probes",
-      "title": "The memo reads no Windows path it already holds natively",
-      "steps": [
-        {
-          "id": "do",
-          "title": "LoadMemo skips a Windows row whose digest and kind a native row holds, and one shared suffix probe serves the memo and servable",
-          "verify": "go test ./internal/discovery -count=1 -run '^TestTheMemoProbesNoWindowsPathItHolds$'",
-          "files": [
-            "internal/discovery"
-          ],
-          "rationale": "SQA-735: each LoadMemo made about 2,266 failing stats of Windows joins, 5.6 MB of the 13.1 MB test_passes.json."
         }
       ]
     },

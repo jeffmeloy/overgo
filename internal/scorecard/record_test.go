@@ -171,7 +171,7 @@ func TestComparisonIsTyped(t *testing.T) {
 		// Only a decline asks for work: an unknown is reported and files no row.
 		proposed := false
 		for _, gap := range scenario.record.Gaps(against) {
-			proposed = proposed || gap.kind == string(regressed)
+			proposed = proposed || gap.Kind == metric.Regressed
 		}
 		if proposed != (verdict == regressed) {
 			t.Fatalf("%s: gaps %+v; a %s comparison is proposed: %t", scenario.name, scenario.record.Gaps(against), verdict, proposed)
@@ -252,7 +252,7 @@ func TestTrainedBelowBaseIsAGap(t *testing.T) {
 		// It judges a training against its base model: held against its own earlier value, it files no decline.
 		reference := Record{Commit: "a", Rows: []Row{scenario.row}}
 		for _, gap := range record.Gaps(&reference) {
-			if gap.kind == string(regressed) {
+			if gap.Kind == metric.Regressed {
 				t.Fatalf("%s: %+v; a trained model below its base is not a decline from itself", name, gap)
 			}
 		}
@@ -296,7 +296,7 @@ func TestTrainedBelowBaseIsAGap(t *testing.T) {
 // of its digest), and a key missing its kind, its task or the prefix is not.
 func TestKnownGapKeyNamesTheKeysGapsProposes(t *testing.T) {
 	t.Parallel()
-	for _, kind := range gapKinds {
+	for _, kind := range taskGapKinds {
 		for _, task := range []recipe.Task{recipe.TaskInference, recipe.TaskImageGen, recipe.TaskVQA} {
 			if key := gapKey(kind, task); !KnownGapKey(key) {
 				t.Fatalf("the key %q the scorecard proposes is not known", key)
@@ -358,7 +358,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 	// The cell declined from the older record's value, and the incomplete record is no reference for it.
 	var declined []Gap
 	for _, gap := range current.Gaps(reference) {
-		if gap.kind == string(regressed) {
+		if gap.Kind == metric.Regressed {
 			declined = append(declined, gap)
 		}
 	}
@@ -373,7 +373,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 		t.Fatalf("a cell with no current value compares as %+v, want unknown", compared)
 	}
 	for _, gap := range lost.Gaps(reference) {
-		if gap.kind == string(regressed) {
+		if gap.Kind == metric.Regressed {
 			t.Fatalf("a cell with no current value is filed as a decline: %+v", gap)
 		}
 	}
@@ -496,7 +496,7 @@ func TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget(t *testing.T) {
 	declines := func(now, reference Row) []Gap {
 		var found []Gap
 		for _, gap := range (Record{Commit: "b", Rows: []Row{now}}).Gaps(&Record{Commit: "a", Rows: []Row{reference}}) {
-			if gap.kind == string(regressed) {
+			if gap.Kind == metric.Regressed {
 				found = append(found, gap)
 			}
 		}

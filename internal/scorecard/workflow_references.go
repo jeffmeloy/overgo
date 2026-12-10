@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 )
 
@@ -92,7 +93,7 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 					if worse(runrecord.DirectionMinimize, cell.Value, ref.WarmMs, 0) {
 						gaps = append(gaps, Gap{
 							Key:    ref.key(userSizeTimeMetric),
-							kind:   gapReference,
+							Kind:   metric.Reference,
 							Target: ref.WarmMs,
 							Title:  fmt.Sprintf("Match %s wall time on %s (%.1fs vs %.1fs)", ref.Reference, ref.Model, cell.Value/1000, ref.WarmMs/1000),
 							Detail: fmt.Sprintf("- %s %s (%s): %.1f ms exceeds %s reference %.1f ms (%.2fx)\n",
@@ -104,7 +105,7 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 					if worse(runrecord.DirectionMinimize, cell.Value, limit, 0) {
 						gaps = append(gaps, Gap{
 							Key:    ref.key(userSizeMemoryMetric),
-							kind:   gapReference,
+							Kind:   metric.Reference,
 							Target: limit,
 							Title:  fmt.Sprintf("Match %s peak memory on %s (%.2f GiB vs %.2f GiB)", ref.Reference, ref.Model, cell.Value/bytesPerGiB, limit/bytesPerGiB),
 							Detail: fmt.Sprintf("- %s %s (%s): %.2f GiB exceeds %s reference %.2f GiB (%.2fx)\n",

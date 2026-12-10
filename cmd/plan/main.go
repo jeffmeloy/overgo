@@ -25,6 +25,7 @@ import (
 	"overgo/internal/planverify"
 	"overgo/internal/processlock"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 )
 
@@ -74,6 +75,7 @@ func main() {
 	move := flag.Bool("move", false, "re-rank an open item: -move <item-id> [-before <id>] (default: top of the plan)")
 	retitle := flag.Bool("retitle", false, "re-scope an open item and its single step: -retitle <item-id> -title <t>")
 	campaign := flag.Bool("campaign", false, "set the plan's campaign line, the goal its rows serve: -campaign -title <line>")
+	campaignGaps := flag.String("campaign-gaps", "", "set the kinds of scorecard gap the campaign takes as rows, comma-separated, a kind the scorecard does not file refused with the kinds it does; a publication leaves a gap of another kind to the campaign that takes it, and a plan that declares none takes every kind: -campaign-gaps <kinds>")
 	setverify := flag.Bool("setverify", false, "set an existing step's verify: -setverify <item> <step> -vcmd <cmd> (then runs it; exit code is the verdict)")
 	jsonFlag := flag.Bool("json", false, "with -next or -prompt: print typed JSON")
 	stop := flag.Bool("stop", false, "record a scoped stop until explicit resume: -stop <requested|licence|hardware>: <detail>, a licence or hardware stop naming what it waits on and -clears-when; a choice between options is no stop")
@@ -91,7 +93,7 @@ func main() {
 	worker := flag.String("worker", "", "stable session identity a stop is scoped by (default OVERGO_AUTOMATION_WORKER)")
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
-		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
+		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, campaignGaps: *campaignGaps, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
 			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire, into: *into}, flag.Args())
 	}
 	clioptions.MainNamed("plan", func() error { return err })
@@ -111,6 +113,8 @@ type cli struct {
 	setfiles                                bool
 	from, reason, rationaleFile, clearsWhen string
 	runCmd, record, files                   string
+	// campaignGaps are the kinds of scorecard gap -campaign-gaps declares the campaign takes.
+	campaignGaps string
 }
 
 func run(c cli, args []string) error {
@@ -154,7 +158,8 @@ func run(c cli, args []string) error {
 		// campaign, when it names one, names the plan's goal from here.
 		return mutatePlan(commandWorktree, role, "filed the rows and decisions of "+source, func(document plan.Plan) (plan.Plan, error) {
 			if filed.Campaign != "" && len(document.Items) == 0 {
-				document.Campaign = filed.Campaign
+				// The gaps a campaign takes are its own: the campaign before it took others.
+				document.Campaign, document.CampaignGaps = filed.Campaign, filed.CampaignGaps
 				if filed.Baseline != nil {
 					document.Baseline = filed.Baseline
 				} else if size, err := plan.MeasureCampaignSize(commandWorktree); err == nil {
@@ -201,6 +206,17 @@ func run(c cli, args []string) error {
 		}
 		return mutatePlan(commandWorktree, role, "campaign line set", func(document plan.Plan) (plan.Plan, error) {
 			return updateCampaignLine(commandWorktree, document, c.title)
+		})
+	case c.campaignGaps != "":
+		if len(args) != 0 {
+			return errors.New("usage: plan -campaign-gaps <kinds>")
+		}
+		return mutatePlan(commandWorktree, role, "campaign gaps set", func(document plan.Plan) (plan.Plan, error) {
+			document.CampaignGaps = nil
+			for _, kind := range listed(c.campaignGaps) {
+				document.CampaignGaps = append(document.CampaignGaps, metric.GapKind(kind))
+			}
+			return document, nil
 		})
 	case c.setverify:
 		if len(args) != extent.PairedExtent || strings.TrimSpace(c.verifyCmd) == "" {
@@ -254,7 +270,7 @@ func run(c cli, args []string) error {
 			return nil
 		})
 	default:
-		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -move, -retitle, -campaign, -setverify, -note, -retire, -stop is required")
+		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -move, -retitle, -campaign, -campaign-gaps, -setverify, -note, -retire, -stop is required")
 	}
 }
 
@@ -285,15 +301,15 @@ func addItem(root, id string, c cli, role string) error {
 			return updated, err
 		}
 		row := &updated.Items[slices.IndexFunc(updated.Items, itemNamed(id))]
-		if files := listedFiles(c.files); len(files) > 0 {
+		if files := listed(c.files); len(files) > 0 {
 			row.Steps[0].Files = files
 		}
 		return updated, nil
 	})
 }
 
-// listedFiles are the files a -files flag lists, comma- or space-separated.
-func listedFiles(flag string) []string {
+// listed are the values a list flag names, comma- or space-separated: the files of -files, the kinds of -campaign-gaps.
+func listed(flag string) []string {
 	return strings.Fields(strings.ReplaceAll(flag, ",", " "))
 }
 
@@ -509,7 +525,7 @@ func editPlan(role string, c cli, args []string, did string) error {
 		words = strings.TrimSpace(string(text))
 	}
 	itemID, stepID, named := strings.Cut(reference, "/")
-	files := listedFiles(c.files)
+	files := listed(c.files)
 	if words == "" && !c.setfiles || (c.note || c.setfiles) && !named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
 		return errors.New(editUsage)
 	}

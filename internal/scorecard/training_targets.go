@@ -103,7 +103,7 @@ func (record Record) trainingGaps(targets []TrainingTarget) []Gap {
 		}
 		if trained && !met {
 			gaps = append(gaps, Gap{
-				Key: target.key(), kind: gapTraining,
+				Key: target.key(), Kind: metric.Training,
 				Title: fmt.Sprintf("Train %s on %s to a supported gain of %g", target.Name, target.Alias, target.Gain),
 				Detail: fmt.Sprintf("- go run ./cmd/train -objective %s -model <its directory> -out <a new directory> -steps %d -seq %d -order-seed %d -freeze-lexical -max-wall %s\n"+
 					"- the row closes when a supported held-out verdict on that objective gains %g\n", target.Alias, target.Steps, target.Sequence, target.Order, target.MaxWall, target.Gain),

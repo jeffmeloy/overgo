@@ -384,9 +384,8 @@ func recordLoopRefusal(ctx context.Context, root, reference, detail string, dryR
 }
 
 // withheldFromLandings are the settings a landing's tools never inherit from the session that starts them: each lane
-// opts into the card (OVERGO_CUDA_TEST) itself, and a CUDA test's measured child (cudatest) is marked by its parent
-// alone, so a session that holds one of them would run every test of the gate under it.
-var withheldFromLandings = []string{"OVERGO_CUDA_TEST", "OVERGO_CUDA_MEASUREMENT_TEST"}
+// opts into the card (OVERGO_CUDA_TEST) itself, so a session that holds it would run every test of the gate under it.
+var withheldFromLandings = []string{"OVERGO_CUDA_TEST"}
 
 // configuredEnvironment is what the loop's configuration sets in its environment (config.Environment, the role and the
 // data roots), none where the checkout keeps no configuration. One it cannot reach, read or decode is refused.

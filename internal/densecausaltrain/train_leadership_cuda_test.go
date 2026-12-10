@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/densecausal"
 	"overgo/internal/testcheck"
 )
@@ -45,9 +44,6 @@ var carbonAdaptiveCausalWindows = [][]int{
 }
 
 func TestCarbonMatchedAdaptiveLeadership(t *testing.T) {
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	modelDir := artifactDir(t, "Carbon-500M")
 	checkpoint := fileSHA256(t, filepath.Join(modelDir, "model.safetensors"))
 	config := fileSHA256(t, filepath.Join(modelDir, "config.json"))
@@ -126,9 +122,6 @@ func windowSHA256(windows [][]int) string {
 }
 
 func TestCarbonResidentTrainingLeadership(t *testing.T) {
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	model := testcheck.Must(densecausal.Load(artifactDir(t, "Carbon-500M")))(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()

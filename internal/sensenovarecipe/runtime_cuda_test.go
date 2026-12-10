@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/mediatest"
@@ -22,9 +21,6 @@ import (
 // The references cover the production device peripherals and the independent
 // host-peripheral trajectory, including its native intermediate comparisons.
 func TestSenseNovaOutputReferenceAcceptance(t *testing.T) {
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	t.Run("production", TestSenseNovaProductionImageGeneration)
 	t.Run("native", TestSenseNovaGenerationLeadership)
 }

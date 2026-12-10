@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
@@ -78,9 +77,6 @@ func TestGemma4FP8Leadership(t *testing.T) {
 	host := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
 	if evidence.Environment.Go != host.Runtime || evidence.Environment.OSArch != host.OS+"/"+host.Arch {
 		testskip.NotApplicable(t, "adaptive Gemma4 FP8 evidence was recorded on "+evidence.Environment.OSArch+" ("+evidence.Environment.Go+"), not "+host.OS+"/"+host.Arch+" ("+host.Runtime+")")
-	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	referenceWalls := make([]uint64, len(evidence.Runs))
 	referencePeak := uint64(math.MaxUint64)

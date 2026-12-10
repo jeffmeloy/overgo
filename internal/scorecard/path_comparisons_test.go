@@ -81,7 +81,7 @@ func TestScorecardReadingStatesItsStanding(t *testing.T) {
 	}
 	var filed []string
 	for _, gap := range (Record{Commit: "b", Rows: rows}).Gaps(&Record{Commit: "a"}) {
-		if strings.Contains(gap.Key, "-"+gapUncompared+"-") {
+		if strings.Contains(gap.Key, "-"+string(metric.Uncompared)+"-") {
 			if !KnownGapKey(gap.Key) || !strings.Contains(gap.Detail, " held-out-quality: "+uncompared) {
 				t.Fatalf("gap %+v is not one the scorecard can verify, or does not say what it asks", gap)
 			}
@@ -89,8 +89,8 @@ func TestScorecardReadingStatesItsStanding(t *testing.T) {
 		}
 	}
 	want := []string{
-		gapKey(gapUncompared, recipe.TaskImageGen) + ": - another unnamed model",
-		gapKey(gapUncompared, named.Task) + ": - a model the document does not name",
+		gapKey(metric.Uncompared, recipe.TaskImageGen) + ": - another unnamed model",
+		gapKey(metric.Uncompared, named.Task) + ": - a model the document does not name",
 	}
 	slices.Sort(want)
 	if !slices.Equal(filed, want) {

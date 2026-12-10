@@ -60,7 +60,7 @@ func TestPeakMemoryIsReadAtEachPromptLength(t *testing.T) {
 	history := slices.Repeat([]Record{record(5 * gib)}, fewestReadings)
 	larger := record(8 * gib)
 	key := regressionKey(larger.Rows[0], metric.PeakMemory, larger.Rows[0].Lengths[0])
-	filed := slices.DeleteFunc(larger.Gaps(Reference(append(slices.Clone(history), larger))), func(gap Gap) bool { return gap.kind != string(regressed) })
+	filed := slices.DeleteFunc(larger.Gaps(Reference(append(slices.Clone(history), larger))), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	if len(filed) != 1 || filed[0].Key != key || filed[0].Target != 5*gib {
 		t.Fatalf("declines of a 16K peak from 5 to 8 GiB = %+v, want the one, with 5 GiB as its target", filed)
 	}

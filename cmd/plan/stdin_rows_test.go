@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 )
 
@@ -77,4 +78,34 @@ func TestRowsAreFiledFromStandardInput(t *testing.T) {
 		t.Fatalf("filing from standard input wrote files: %v, before %v", after, before)
 	}
 	requireNoCheckRan(t, root)
+}
+
+// TestACampaignTakesItsOwnGapKinds holds the kinds of scorecard gap a campaign takes (campaign-gap-kinds) to the plan
+// tool: -campaign-gaps sets them, a kind the scorecard does not file is refused with the kinds it does and the plan left
+// as it was, and a document filed onto a finished plan gives the plan its own kinds, none where it declares none, never
+// the finished campaign's: the cleanup campaign leaves the held-out evaluations to build to the dataset campaign, which
+// takes them.
+func TestACampaignTakesItsOwnGapKinds(t *testing.T) {
+	t.Parallel()
+	root, _ := editFixture(t, plan.Plan{Campaign: "held campaign"})
+	if output, err := planCommand(t, root, "-campaign-gaps", "regressed, reference,uncompared"); err != nil {
+		t.Fatalf("plan -campaign-gaps: %v\n%s", err, output)
+	}
+	if got, want := editedPlan(t, root).CampaignGaps, []metric.GapKind{metric.Regressed, metric.Reference, metric.Uncompared}; !slices.Equal(got, want) {
+		t.Fatalf("the campaign takes %q; want %q", got, want)
+	}
+	written := planBytes(t, filepath.Join(root, filepath.FromSlash(plan.Path)))
+	if output, err := planCommand(t, root, "-campaign-gaps", "unscored-cells"); err == nil || !strings.Contains(output, `"unscored-cells"`) || !strings.Contains(output, string(metric.Unscored)) {
+		t.Fatalf("a kind the scorecard does not file was not refused with the kinds it does: %v\n%s", err, output)
+	}
+	if !bytes.Equal(planBytes(t, filepath.Join(root, filepath.FromSlash(plan.Path))), written) {
+		t.Fatal("a refused kind changed the plan")
+	}
+	filed := plan.Plan{Campaign: "next campaign", Items: []plan.Item{{ID: "next", Title: "Next", Steps: []plan.Step{openStep("do")}}}}
+	if output, err := planCommandReading(t, root, bytes.NewReader(testcheck.Must(json.Marshal(filed))(t)), "-add", "-from", standardInput); err != nil {
+		t.Fatalf("plan -add -from -: %v\n%s", err, output)
+	}
+	if got := editedPlan(t, root); got.Campaign != filed.Campaign || got.CampaignGaps != nil {
+		t.Fatalf("the next campaign %q takes %q; want %q taking every kind, as its document declares none", got.Campaign, got.CampaignGaps, filed.Campaign)
+	}
 }

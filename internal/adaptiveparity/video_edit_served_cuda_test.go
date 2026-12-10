@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
@@ -77,11 +76,6 @@ func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
 	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
 		t.Fatal("no FFmpeg to read the reference clip with")
-	}
-	// The whole reference clip keeps most of the device resident, so the edit
-	// runs in a process of its own and leaves the device as it found it.
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	store, serve := editServing(t, edit, wan, "liveedit-reference-edit")
 

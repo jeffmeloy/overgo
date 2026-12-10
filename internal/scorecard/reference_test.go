@@ -51,7 +51,7 @@ func TestScorecardUsesCompatibleFixedReferencesAndMetricSpecificEvidence(t *test
 		for _, pair := range newest.Pairs(*reference) {
 			compared = append(compared, pair.Compare(column)...)
 		}
-		return slices.DeleteFunc(newest.Gaps(reference), func(gap Gap) bool { return gap.kind != string(regressed) }), compared
+		return slices.DeleteFunc(newest.Gaps(reference), func(gap Gap) bool { return gap.Kind != metric.Regressed }), compared
 	}
 
 	steady := []float64{100, 101, 99, 100, 101}

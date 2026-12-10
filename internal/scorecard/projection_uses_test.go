@@ -35,7 +35,7 @@ func TestAProposalBesideAModelsUseFilesNoGap(t *testing.T) {
 	}
 	var unscored []string
 	for _, gap := range (Record{Rows: rows}).Gaps(nil) {
-		if gap.kind == gapUnscored {
+		if gap.Kind == metric.Unscored {
 			for line := range strings.SplitSeq(strings.TrimSpace(gap.Detail), "\n") {
 				unscored = append(unscored, strings.Fields(strings.TrimPrefix(line, "- "))[0])
 			}

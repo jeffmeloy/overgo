@@ -51,7 +51,7 @@ func TestATrainedModelsRowReadsAgainstItsBase(t *testing.T) {
 		t.Fatal("a reading was set beside a cell with no reading of its own, or on a row no training made")
 	}
 	for _, gap := range (Record{Rows: rows}).Gaps(&Record{}) {
-		if gap.kind == gapBelowBase || strings.Contains(gap.Title, "beat its base") {
+		if gap.Kind == metric.BelowBase || strings.Contains(gap.Title, "beat its base") {
 			t.Fatalf("a trained model below its base filed %+v", gap)
 		}
 	}

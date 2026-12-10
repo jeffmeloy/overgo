@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
@@ -116,9 +115,6 @@ type samplingMeasurement struct {
 
 func TestResidentSamplingSequenceAcceptance(t *testing.T) {
 	directory := artifactDir(t)
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	const resultEnvironment = "OVERGO_SAMPLING_MEASUREMENT_RESULT"
 	const modeEnvironment = "OVERGO_SAMPLING_MEASUREMENT_MODE"
 	if output := os.Getenv(resultEnvironment); output != "" {

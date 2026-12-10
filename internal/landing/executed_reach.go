@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"go/ast"
 	"go/build"
 	"go/parser"
@@ -31,7 +30,7 @@ import (
 )
 
 // codeChanges are what changed in a checkout's Go code between two commits, as a pass's reach reads it: the functions
-// whose declaration changed, the package directories whose package-level declarations, files or non-Go files changed
+// whose declaration changed, the package directories whose package-level declarations, files or data files changed
 // (every function of which counts as changed), the package directories whose test code changed beyond its tests' own
 // functions (every test of which a change reaches, coverage leaving test code out), the tests whose own function alone
 // changed (testEntries, by directory and name), the Go files whose edit reaches no package whole (narrow: a test file
@@ -42,10 +41,13 @@ type codeChanges struct {
 	functions, packages, testPackages, testEntries map[string]bool
 	narrow                                         map[string][]string
 	paths, elsewhere                               []string
-	// packageLevel are the paths of the changes that reach every function of their package (packages): a pass that
-	// executed none of its functions is reached by them still where its test imports the package, which its lane's
-	// package reach decides (SQA-667: a changed constant, variable or type of a package a test read without calling it
-	// kept the test's pass current).
+	// packageLevel are the paths of the changes that run whether or not a recorded function of their package runs: an
+	// init, a variable computed as the package initializes, cgo, a file a build compiles beside its Go, a directive,
+	// and an import that links or drops a package that runs code as it initializes (startupChanged). A pass that executed
+	// none of the package's functions is reached by them still where its test imports the package, which its lane's
+	// package reach decides (SQA-667). Any other change of a package is judged by what each pass executed alone: a data
+	// file, an embedded one, an import that runs nothing as it initializes (SQA-740), and a changed constant, variable or
+	// type, whose users are found by name (nameUsers).
 	packageLevel []string
 }
 
@@ -72,15 +74,19 @@ type treeAt struct {
 	reads    *treeReads
 }
 
-// treeReads is what has been read of a tree, each file, directory listing, set of test declarations and set of linked
-// imports read once however many changed files and bases ask for it (SQA-686: each changed file had listed, read and
-// parsed its test directory again, for each base, some 44 s of every working-tree judgment).
+// treeReads is what has been read of a tree, each file, directory listing (a commit's Go files by directory, listed
+// once), set of test declarations, package's imports, binary's closure and package's startup read once however many
+// changed files and bases ask for it (SQA-686: each changed file had listed, read and parsed its test directory again,
+// for each base, some 44 s of every working-tree judgment).
 type treeReads struct {
 	mu           sync.Mutex
 	files        map[string]treeRead[[]byte]
 	listings     map[string]treeRead[[]string]
+	committed    map[string]treeRead[map[string][]string]
 	declarations map[string]treeRead[[]testDeclaration]
-	linked       map[string]treeRead[map[string]bool]
+	imports      map[string]treeRead[[]string]
+	closures     map[string]treeRead[map[string]bool]
+	starts       map[string]treeRead[bool]
 }
 
 // treeRead is one thing read of a tree and the error reading it gave.
@@ -93,7 +99,8 @@ type treeRead[T any] struct {
 // it.
 func newTreeAt(ctx context.Context, root, at string) treeAt {
 	return treeAt{ctx: ctx, root: root, at: at, reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
-		declarations: map[string]treeRead[[]testDeclaration]{}, linked: map[string]treeRead[map[string]bool]{}}}
+		committed: map[string]treeRead[map[string][]string]{}, declarations: map[string]treeRead[[]testDeclaration]{},
+		imports: map[string]treeRead[[]string]{}, closures: map[string]treeRead[map[string]bool]{}, starts: map[string]treeRead[bool]{}}}
 }
 
 // kept is what read gives under key in reads, read once where the tree keeps its reads.
@@ -150,22 +157,27 @@ func (tree treeAt) prefetch(paths []string) error {
 	return nil
 }
 
-// goFiles are the slash paths of the Go files the tree holds in directory.
+// goFiles are the slash paths of the Go files the tree holds in directory: a commit's, as one listing of its whole tree
+// says them, which a binary's closure reads for each of its packages (closure).
 func (tree treeAt) goFiles(directory string) ([]string, error) {
+	if tree.at != "" {
+		listed, err := kept(tree, func(reads *treeReads) map[string]treeRead[map[string][]string] { return reads.committed }, "", func() (map[string][]string, error) {
+			names, err := gitauthority.Query(tree.ctx, tree.root, "ls-tree", "-r", "--name-only", tree.at)
+			byDirectory := map[string][]string{}
+			for name := range strings.FieldsSeq(string(names)) {
+				if strings.HasSuffix(name, ".go") {
+					byDirectory[path.Dir(name)] = append(byDirectory[path.Dir(name)], name)
+				}
+			}
+			return byDirectory, err
+		})
+		return listed[directory], err
+	}
 	return kept(tree, func(reads *treeReads) map[string]treeRead[[]string] { return reads.listings }, directory, func() ([]string, error) {
 		var listed []string
-		if tree.at == "" {
-			found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*.go"))
-			for _, file := range found {
-				listed = append(listed, path.Join(directory, filepath.Base(file)))
-			}
-			return listed, err
-		}
-		names, err := gitauthority.Query(tree.ctx, tree.root, "ls-tree", "--name-only", tree.at, directory+"/")
-		for name := range strings.FieldsSeq(string(names)) {
-			if strings.HasSuffix(name, ".go") {
-				listed = append(listed, name)
-			}
+		found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*.go"))
+		for _, file := range found {
+			listed = append(listed, path.Join(directory, filepath.Base(file)))
 		}
 		return listed, err
 	})
@@ -180,80 +192,6 @@ func (tree treeAt) testFiles(directory string) ([]string, error) {
 // buildContexts are the build tags the binaries of a change are built with, by the gate's checks and each lane: none,
 // the cuda lane's, the cycle's lanes', and all the checks build at once (checkedTags).
 var buildContexts = [][]string{nil, {cudaTag}, strings.Split(CycleTags, ","), strings.Split(checkedTags, ",")}
-
-// linked are the import paths the binary of the package in directory links at the tree under tags, as go/build chooses
-// its files by their names and build lines on this machine: the package's files', a test binary's test files' too
-// (test), and testing's and what it imports (testingLinksIn).
-func (tree treeAt) linked(directory string, test bool, tags []string) (map[string]bool, error) {
-	key := fmt.Sprintf("%s %t %s", directory, test, strings.Join(tags, ","))
-	return kept(tree, func(reads *treeReads) map[string]treeRead[map[string]bool] { return reads.linked }, key, func() (map[string]bool, error) {
-		files, err := tree.goFiles(directory)
-		if err != nil {
-			return nil, err
-		}
-		context := build.Default
-		context.BuildTags = tags
-		context.JoinPath = path.Join
-		context.OpenFile = func(name string) (io.ReadCloser, error) {
-			source, err := tree.read(name)
-			return io.NopCloser(bytes.NewReader(source)), err
-		}
-		links, err := testingLinksIn(tree.root)
-		if err != nil {
-			return nil, err
-		}
-		held := maps.Clone(links)
-		for _, file := range files {
-			if !test && strings.HasSuffix(file, "_test.go") {
-				continue
-			}
-			if built, err := context.MatchFile(directory, path.Base(file)); err != nil || !built {
-				if err != nil {
-					return nil, err
-				}
-				continue
-			}
-			source, err := tree.read(file)
-			if err != nil {
-				return nil, err
-			}
-			parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.ImportsOnly)
-			if err != nil {
-				return nil, err
-			}
-			for _, spec := range parsed.Imports {
-				if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
-					held[quoted] = true
-				}
-			}
-		}
-		return held, nil
-	})
-}
-
-// linkedChanged says an edit of file that added or removed imports changes what a binary its directory builds into
-// links: under some build the gate or a lane makes, a path the edit changed is linked at base and not at the tree, or the
-// other way (linked), cgo's "C" always. An import the binary links anyway, through another file or testing, runs nothing
-// it did not run (test-helper-reach); compared between the two trees, two files adding one import at once, or an import
-// that a file this machine does not build held, change the binary (SQA-683: read in the tree alone, each file of two that
-// added one import found the other holding it, and a _windows.go file's import read as linked on Linux).
-func linkedChanged(base, tree treeAt, file string, imports []string) (bool, error) {
-	directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
-	for _, tags := range buildContexts {
-		before, err := base.linked(directory, test, tags)
-		if err != nil {
-			return true, err
-		}
-		after, err := tree.linked(directory, test, tags)
-		if err != nil {
-			return true, err
-		}
-		if slices.ContainsFunc(imports, func(importPath string) bool { return importPath == "C" || before[importPath] != after[importPath] }) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
 
 // testingLinks holds, for each tree's root, the packages every test binary of the tree links (testingLinksIn), each
 // listed once a process.
@@ -306,8 +244,10 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 	if err := errors.Join(baseTree.prefetch(touched), tree.prefetch(touched)); err != nil {
 		return codeChanges{}, err
 	}
-	// named are the package-level names changed in each package directory, and packages each directory's package name.
+	// named are the package-level names changed in each package directory, packages each directory's package name, and
+	// data the changed files that are no Go (dataChanges).
 	named, packages := map[string][]string{}, map[string]string{}
+	var data []string
 	for line := range strings.Lines(string(listed)) {
 		status, path, found := strings.Cut(strings.TrimSpace(line), "\t")
 		if !found {
@@ -360,7 +300,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 				return codeChanges{}, err
 			}
 			if len(imports) > 0 && !packageLevel {
-				if packageLevel, err = linkedChanged(baseTree, tree, path, imports); err != nil {
+				if packageLevel, err = startupChanged(baseTree, tree, path, imports); err != nil {
 					return codeChanges{}, err
 				}
 			}
@@ -386,13 +326,18 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 				}
 				packages[directory] = clause.Name.Name
 			}
-		case strings.HasSuffix(path, ".go") || goPackageDirectory(root, directory):
+		case strings.HasSuffix(path, ".go"):
 			changes.packages[directory] = true
 			changes.packageLevel = append(changes.packageLevel, path)
 		default:
-			changes.elsewhere = append(changes.elsewhere, path)
+			data = append(data, path)
 		}
 	}
+	elsewhere, packageLevel, err := changes.dataChanges(baseTree, tree, data, named, packages)
+	if err != nil {
+		return codeChanges{}, err
+	}
+	changes.elsewhere, changes.packageLevel = append(changes.elsewhere, elsewhere...), append(changes.packageLevel, packageLevel...)
 	for directory, names := range named {
 		if len(names) == 0 {
 			delete(named, directory)
@@ -408,23 +353,259 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 	return changes, nil
 }
 
-// goPackageDirectory says the directory of the checkout at root holds Go source, whose non-Go files (a kernel, an
-// embedded asset) its code may read.
-func goPackageDirectory(root, directory string) bool {
-	matches, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(directory), "*.go"))
-	return len(matches) > 0
+// dataChanges marks in c what a change to each file of paths, none of them Go, reaches, and says the paths beneath no
+// package, which the lanes' reads decide (elsewhere), and those a package compiles, which change it at its level. A file
+// a build of its directory's package compiles by its name (assembly, C, a .syso: compiledByName) changes the package as
+// its Go would. Any other is data, read through what names it: a file a //go:embed directive of a package above it
+// fills variables with is read through them, which change as a constant does, by name (embedders, named, nameUsers); one
+// of a package's directory that nothing embeds is read by a name the package's code makes, so the package changes
+// (packages); and the declarations whose string literals spell its name read it by path wherever they are
+// (literalReaders), as latentimage's model tests read modelrecipe's moss_ultra_import.json. The module's files (go.mod,
+// go.sum) reach every lane (SQA-740: every non-Go file of a Go package had changed it at its level, owing each test whose
+// binary links the package: 163 browser tests for a kernel's PTX none of them executed, and 163 for a reading
+// latentvideo embeds, which every one of them executed some function of and none read).
+func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[string][]string, packages map[string]string) (elsewhere, packageLevel []string, err error) {
+	var held []string
+	helpers := testHelpers{}
+	for _, name := range paths {
+		directory := path.Dir(name)
+		if moduleFile(name) {
+			elsewhere = append(elsewhere, name)
+			continue
+		}
+		goDirectory, err := holdsGo(base, tree, directory)
+		if err != nil {
+			return nil, nil, err
+		}
+		if goDirectory && compiledByName(name) {
+			c.packages[directory] = true
+			packageLevel = append(packageLevel, name)
+			continue
+		}
+		embedding, err := embedders(base, tree, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !goDirectory && len(embedding) == 0 {
+			elsewhere = append(elsewhere, name)
+			continue
+		}
+		if len(embedding) == 0 {
+			c.packages[directory] = true
+		}
+		for owner, filled := range embedding {
+			helpers.add(owner, filled.tests...)
+			if len(filled.names) > 0 {
+				named[owner] = append(named[owner], filled.names...)
+				packages[owner] = cmp.Or(packages[owner], filled.pkg)
+			}
+		}
+		held = append(held, name)
+	}
+	if err := c.owe(tree, helpers); err != nil {
+		return nil, nil, err
+	}
+	read, err := c.literalReaders(tree, held, named, packages)
+	return elsewhere, append(packageLevel, read...), err
+}
+
+// holdsGo says either tree holds Go files in directory.
+func holdsGo(base, tree treeAt, directory string) (bool, error) {
+	before, err := base.goFiles(directory)
+	if err != nil {
+		return false, err
+	}
+	after, err := tree.goFiles(directory)
+	return len(before)+len(after) > 0, err
+}
+
+// compiledByName says a build of its directory's package on this machine compiles the file name, no Go, by its name and
+// extension alone, as go/build chooses assembly, C and .syso files, whatever build lines it holds.
+func compiledByName(name string) bool {
+	context := build.Default
+	context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }
+	matched, err := context.MatchFile(path.Dir(name), path.Base(name))
+	return err == nil && matched
+}
+
+// embedding is what the //go:embed directives of one package directory fill with a file: its variables' names, those
+// its test files declare (tests), and its package's name.
+type embedding struct {
+	names, tests []string
+	pkg          string
+}
+
+// embedders are, by package directory, the variables a //go:embed directive of either tree fills with the file at the
+// slash path name, read in the Go files of each directory above it that holds any.
+func embedders(base, tree treeAt, name string) (map[string]embedding, error) {
+	filled := map[string]embedding{}
+	for directory := path.Dir(name); ; directory = path.Dir(directory) {
+		for _, side := range []treeAt{base, tree} {
+			files, err := side.goFiles(directory)
+			if err != nil {
+				return nil, err
+			}
+			if err := side.prefetch(files); err != nil {
+				return nil, err
+			}
+			for _, file := range files {
+				source, err := side.read(file)
+				if err != nil {
+					return nil, err
+				}
+				if !bytes.Contains(source, []byte(embedDirective)) {
+					continue
+				}
+				parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution|parser.ParseComments)
+				if err != nil {
+					return nil, err
+				}
+				for _, declaration := range parsed.Decls {
+					general, isGeneral := declaration.(*ast.GenDecl)
+					if !isGeneral {
+						continue
+					}
+					for _, spec := range general.Specs {
+						if !slices.ContainsFunc(embedLines(general, spec), func(line string) bool { return embeds(line, directory, name) }) {
+							continue
+						}
+						held := filled[directory]
+						if strings.HasSuffix(file, "_test.go") {
+							held.tests = append(held.tests, declaredNames(&ast.GenDecl{Tok: general.Tok, Specs: []ast.Spec{spec}})...)
+						} else {
+							held.names = append(held.names, declaredNames(&ast.GenDecl{Tok: general.Tok, Specs: []ast.Spec{spec}})...)
+							held.pkg = parsed.Name.Name
+						}
+						filled[directory] = held
+					}
+				}
+			}
+		}
+		if directory == "." {
+			return filled, nil
+		}
+	}
+}
+
+// embedDirective opens a //go:embed line, whose patterns name what fills the variable below it.
+const embedDirective = "//go:embed"
+
+// embedLines are the //go:embed lines above the variable spec of general declares: those above the spec, and above
+// general where it declares that one alone.
+func embedLines(general *ast.GenDecl, spec ast.Spec) []string {
+	value, isValue := spec.(*ast.ValueSpec)
+	if general.Tok != token.VAR || !isValue {
+		return nil
+	}
+	groups := []*ast.CommentGroup{value.Doc}
+	if !general.Lparen.IsValid() {
+		groups = append(groups, general.Doc)
+	}
+	var lines []string
+	for _, group := range groups {
+		if group == nil {
+			continue
+		}
+		for _, comment := range group.List {
+			if strings.HasPrefix(comment.Text, embedDirective) {
+				lines = append(lines, comment.Text)
+			}
+		}
+	}
+	return lines
+}
+
+// embeds says the //go:embed line of a package in directory fills its variable with the file at the slash path name
+// beneath directory: one of its patterns matches the file, or a directory above it whose files it embeds.
+func embeds(line, directory, name string) bool {
+	relative := name
+	if directory != "." {
+		relative = strings.TrimPrefix(name, directory+"/")
+	}
+	for pattern := range strings.FieldsSeq(strings.TrimPrefix(line, embedDirective)) {
+		if unquoted, err := strconv.Unquote(pattern); err == nil {
+			pattern = unquoted
+		}
+		pattern = strings.TrimPrefix(pattern, "all:")
+		for candidate := relative; candidate != "."; candidate = path.Dir(candidate) {
+			if matched, err := path.Match(pattern, candidate); err == nil && matched {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// literalReaders marks in c what reads the files of paths by their names: the declarations of the tree's Go files whose
+// string literals spell a file's base name, wherever they are, as nameUsers marks those that name a changed name
+// (usersIn), the names of those followed in turn joining named; it says the files changed at their package's level.
+func (c codeChanges) literalReaders(tree treeAt, paths []string, named map[string][]string, packages map[string]string) (packageLevel []string, err error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	arguments, bases := []string{"grep", "-l", "-F"}, make([]string, len(paths))
+	for index, name := range paths {
+		bases[index] = path.Base(name)
+		arguments = append(arguments, "-e", bases[index])
+	}
+	if tree.at != "" {
+		arguments = append(arguments, tree.at)
+	}
+	listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
+	if err != nil {
+		return nil, err
+	}
+	// spells says nodes hold a string literal that spells a base name.
+	spells := func(nodes ...ast.Node) bool {
+		found := false
+		for _, node := range nodes {
+			ast.Inspect(node, func(node ast.Node) bool {
+				if literal, isLiteral := node.(*ast.BasicLit); isLiteral && literal.Kind == token.STRING {
+					text, err := strconv.Unquote(literal.Value)
+					found = found || err == nil && slices.ContainsFunc(bases, func(base string) bool { return strings.Contains(text, base) })
+				}
+				return !found
+			})
+		}
+		return found
+	}
+	helpers := testHelpers{}
+	for line := range strings.Lines(string(listed)) {
+		file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
+		source, err := tree.read(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		directory := path.Dir(file)
+		follow, level := c.usersIn(file, parsed, spells, func(names ...string) { helpers.add(directory, names...) })
+		if level {
+			packageLevel = append(packageLevel, file)
+		}
+		if len(follow) > 0 {
+			named[directory] = append(named[directory], follow...)
+			packages[directory] = cmp.Or(packages[directory], parsed.Name.Name)
+		}
+	}
+	return packageLevel, c.owe(tree, helpers)
 }
 
 // changedDeclarations are the functions of file whose declaration differs between before and after, read as their
 // tokens so comments and layout change nothing; the package-level names whose declaration differs, a constant, a type
-// or a variable whose initializer computes nothing, whose change reaches what names them (nameUsers); the import paths
-// one side holds and the other not, which change its package only where its binary did not link them anyway
-// (linkedChanged), an alias or a layout of them changing nothing; and whether the
-// file changed at its package's level, as init, a variable whose initializer runs the module's code (effectful),
-// or a comment the toolchain reads as code (a //go: directive
-// such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above import "C") does,
-// any of which changes what every function of the package does (SQA-659: a cgo preamble every recorded test executes,
-// and 50 //go:embed directives, kept passes current).
+// or a variable whose initializer computes nothing, a variable's //go:embed lines among it, whose change reaches what
+// names them (nameUsers); the import paths one side holds and the other not, which change its package at its level only
+// where they link or drop a package that runs code as it initializes (startupChanged), an alias or a layout of them
+// changing nothing; and whether the file changed at its package's level, as init, a variable whose initializer runs the
+// module's code (effectful), or a comment the toolchain reads as code (a //go: directive such as //go:build, a
+// // +build line, or the cgo preamble with its #cgo lines above import "C") does, any of which changes what every
+// function of the package does (SQA-659: a cgo preamble every recorded test executes, and 50 //go:embed directives, kept
+// passes current).
 func changedDeclarations(file string, before, after []byte) (functions, names, imports []string, packageLevel bool, err error) {
 	type declarations struct {
 		functions, named map[string]string
@@ -471,7 +652,8 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 						read.others = append(read.others, specTokens)
 						continue
 					}
-					read.named[strings.Join(declaredNames(single), " ")] = specTokens
+					// A variable's //go:embed lines are its value, read as a constant's is by what names it.
+					read.named[strings.Join(declaredNames(single), " ")] = strings.Join(slices.Concat([]string{specTokens}, embedLines(general, single.Specs[0])), " ")
 				}
 				continue
 			}
@@ -482,7 +664,8 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 		for _, group := range parsed.Comments {
 			for _, comment := range group.List {
 				constraint := strings.HasPrefix(comment.Text, "//go:build") || strings.HasPrefix(comment.Text, "// +build")
-				if (strings.HasPrefix(comment.Text, "//go:") || constraint) && !(constraint && gatesItself) {
+				directive := strings.HasPrefix(comment.Text, "//go:") && !strings.HasPrefix(comment.Text, embedDirective)
+				if (directive || constraint) && !(constraint && gatesItself) {
 					read.others = append(read.others, comment.Text)
 				}
 			}
@@ -668,15 +851,7 @@ func declaredNames(general *ast.GenDecl) (names []string) {
 func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	pending, seen := changed, map[string]bool{}
 	// helpers are the names of each directory's test declarations that name a changed name (testsNaming).
-	helpers := map[string]map[string]bool{}
-	helper := func(directory string, names ...string) {
-		if helpers[directory] == nil {
-			helpers[directory] = map[string]bool{}
-		}
-		for _, name := range names {
-			helpers[directory][name] = true
-		}
-	}
+	helpers := testHelpers{}
 	for len(pending) > 0 {
 		var words []string
 		for directory, names := range pending {
@@ -761,73 +936,109 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 				}
 				return found
 			}
-			for _, declaration := range parsed.Decls {
-				switch typed := declaration.(type) {
-				case *ast.FuncDecl:
-					parts := []ast.Node{typed.Type}
-					if typed.Recv != nil {
-						parts = append(parts, typed.Recv)
-					}
-					if typed.Body != nil {
-						parts = append(parts, typed.Body)
-					}
-					switch {
-					case !names(parts...):
-					case test && typed.Recv != nil:
-						receiver, _, _ := strings.Cut(strings.TrimPrefix(plan.FunctionKey(file, typed), file+" "), ".")
-						helper(directory, receiver)
-					case test:
-						helper(directory, typed.Name.Name)
-					default:
-						c.functions[plan.FunctionKey(file, typed)] = true
-					}
-				case *ast.GenDecl:
-					var parts []ast.Node
-					for _, spec := range typed.Specs {
-						switch spec := spec.(type) {
-						case *ast.ValueSpec:
-							if spec.Type != nil {
-								parts = append(parts, spec.Type)
-							}
-							for _, value := range spec.Values {
-								parts = append(parts, value)
-							}
-						case *ast.TypeSpec:
-							if spec.TypeParams != nil {
-								parts = append(parts, spec.TypeParams)
-							}
-							parts = append(parts, spec.Type)
-						}
-					}
-					switch {
-					case typed.Tok == token.IMPORT || !names(parts...):
-					case test && effectful(typed, parsed):
-						c.testPackages[directory] = true
-					case test:
-						helper(directory, declaredNames(typed)...)
-					case effectful(typed, parsed):
-						// One that acts as its package initializes changes what every function of the package reads,
-						// named or not, as a change to it there would (changedDeclarations): the package changes at its
-						// level (SQA-681: a registration that read a changed constant left the tests of its package's
-						// registry current).
-						c.packages[directory] = true
-						packageLevel = append(packageLevel, file)
-					default:
-						for _, name := range declaredNames(typed) {
-							if !seen[directory+" "+name] {
-								next[directory] = append(next[directory], name)
-							}
-						}
-					}
+			follow, level := c.usersIn(file, parsed, names, func(names ...string) { helpers.add(directory, names...) })
+			if level {
+				packageLevel = append(packageLevel, file)
+			}
+			for _, name := range follow {
+				if !seen[directory+" "+name] {
+					next[directory] = append(next[directory], name)
 				}
 			}
 		}
 		pending = next
 	}
+	return packageLevel, c.owe(tree, helpers)
+}
+
+// usersIn marks in c the declarations of the Go file file, parsed, whose code mentions says names something changed: a
+// function counts as changed; a test function, or a test method's receiver, is a test helper (help), whose tests
+// testsNaming finds; test code that acts as its package initializes makes its package's tests owed; a declaration that
+// acts as its package initializes changes what every function of its package reads, named or not, as a change to it
+// there would (changedDeclarations), so the package changes at its level (level, SQA-681: a registration that read a
+// changed constant left the tests of its package's registry current); and any other declaration's names change in turn
+// (follow).
+func (c codeChanges) usersIn(file string, parsed *ast.File, mentions func(nodes ...ast.Node) bool, help func(names ...string)) (follow []string, level bool) {
+	directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
+	for _, declaration := range parsed.Decls {
+		switch typed := declaration.(type) {
+		case *ast.FuncDecl:
+			parts := []ast.Node{typed.Type}
+			if typed.Recv != nil {
+				parts = append(parts, typed.Recv)
+			}
+			if typed.Body != nil {
+				parts = append(parts, typed.Body)
+			}
+			switch {
+			case !mentions(parts...):
+			case test && typed.Recv != nil:
+				receiver, _, _ := strings.Cut(strings.TrimPrefix(plan.FunctionKey(file, typed), file+" "), ".")
+				help(receiver)
+			case test:
+				help(typed.Name.Name)
+			default:
+				c.functions[plan.FunctionKey(file, typed)] = true
+			}
+		case *ast.GenDecl:
+			var parts []ast.Node
+			for _, spec := range typed.Specs {
+				switch spec := spec.(type) {
+				case *ast.ValueSpec:
+					if spec.Type != nil {
+						parts = append(parts, spec.Type)
+					}
+					for _, value := range spec.Values {
+						parts = append(parts, value)
+					}
+				case *ast.TypeSpec:
+					if spec.TypeParams != nil {
+						parts = append(parts, spec.TypeParams)
+					}
+					parts = append(parts, spec.Type)
+				}
+			}
+			switch {
+			case typed.Tok == token.IMPORT || !mentions(parts...):
+			case test && effectful(typed, parsed):
+				c.testPackages[directory] = true
+			case test:
+				help(declaredNames(typed)...)
+			case effectful(typed, parsed):
+				c.packages[directory] = true
+				level = true
+			default:
+				follow = append(follow, declaredNames(typed)...)
+			}
+		}
+	}
+	return follow, level
+}
+
+// testHelpers are, by package directory, the names of test declarations a change reaches, whose tests testsNaming
+// finds (owe).
+type testHelpers map[string]map[string]bool
+
+// add holds names among directory's helpers.
+func (helpers testHelpers) add(directory string, names ...string) {
+	if len(names) == 0 {
+		return
+	}
+	if helpers[directory] == nil {
+		helpers[directory] = map[string]bool{}
+	}
+	for _, name := range names {
+		helpers[directory][name] = true
+	}
+}
+
+// owe marks in c the tests whose code names a test helper of helpers, or every test of a package where its TestMain,
+// an init or a variable computed as the package initializes does (testsNaming).
+func (c codeChanges) owe(tree treeAt, helpers testHelpers) error {
 	for directory, names := range helpers {
 		tests, whole, err := testsNaming(tree, directory, names)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if whole {
 			c.testPackages[directory] = true
@@ -836,7 +1047,7 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 			c.testEntries[directory+" "+test] = true
 		}
 	}
-	return packageLevel, nil
+	return nil
 }
 
 // cgoPreambles are the comments above import "C" in an import declaration, the cgo preamble whose C code and #cgo
@@ -866,7 +1077,7 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 // other declaration changes the test functions whose code names it, through the declarations that name it in turn, as
 // a test another runs by its name changes the one that runs it, since coverage records no test code a test runs; and a
 // change TestMain, an init or a variable computed as the package initializes names, a changed TestMain, a directive, or
-// an import the test binary did not link anyway changes them all. A changed helper had owed every test of its package:
+// an import that links or drops a package that runs code as it initializes (startupChanged) changes them all. A changed helper had owed every test of its package:
 // one added beside a fixture's tests ran 28 tagged model tests of cmd/validate that named nothing of it, 8m39s on the card.
 func changedTests(base, tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
 	functions, names, imports, packageLevel, err := changedDeclarations(file, before, after)
@@ -874,7 +1085,7 @@ func changedTests(base, tree treeAt, file string, before, after []byte) (tests [
 		return nil, true, err
 	}
 	if len(imports) > 0 {
-		if changed, err := linkedChanged(base, tree, file, imports); err != nil || changed {
+		if changed, err := startupChanged(base, tree, file, imports); err != nil || changed {
 			return nil, true, err
 		}
 	}

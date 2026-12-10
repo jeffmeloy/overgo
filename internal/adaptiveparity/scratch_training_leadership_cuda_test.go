@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"overgo/internal/adaptiveparity"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
@@ -86,9 +85,6 @@ func TestScratchTrainingLeadership(t *testing.T) {
 		testskip.NotApplicable(t, fmt.Sprintf("adaptive scratch performance evidence was recorded on %s (%s, %d CPUs), not %s (%s, %d CPUs)",
 			evidence.Environment.OSArch, evidence.Environment.Go, evidence.Environment.LogicalProcessors,
 			hostEnv.OS+"/"+hostEnv.Arch, hostEnv.Runtime, runtime.NumCPU()))
-	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	processInitialization := measureScratchProcessInitialization(t)
 	referenceWall, referencePeak := uint64(math.MaxUint64), uint64(math.MaxUint64)

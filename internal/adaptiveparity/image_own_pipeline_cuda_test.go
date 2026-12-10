@@ -13,7 +13,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
@@ -147,9 +146,6 @@ func TestServedPictureMatchesTheModelsOwnPipeline(t *testing.T) {
 	var own ownPictures
 	if err := jsonfile.DecodeStrict(testcheck.FixturePath(t, "fixtures/krea/own_picture.json"), &own); err != nil {
 		t.Fatalf("the model's own picture is absent (%v); write it with %s", err, ownPictureScript)
-	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	service := pictureServing(t, directory, "own-picture")
 	for _, picture := range own.Pictures {

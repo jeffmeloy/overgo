@@ -19,7 +19,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -37,11 +36,7 @@ import (
 // six-mode cycle sets the retention ceiling; neither subsequent cycles nor
 // reloads may grow it. The separate 32768-token text guard remains required.
 func TestE4BMediaResourceRecovery(t *testing.T) {
-	// Serial: its measurement child holds the device exclusively, which
-	// refuses every sibling test that shares the device while it runs.
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
+	t.Parallel()
 	startedAll := time.Now()
 	publish := os.Getenv("OVERGO_E4B_PUBLISH_RESOURCES") == "1"
 	var revision string

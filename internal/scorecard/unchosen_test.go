@@ -50,7 +50,7 @@ func TestACarriedReadingOutsideTheSelectionIsNoGap(t *testing.T) {
 		t.Fatalf("read %d records, want the one published", len(records))
 	}
 	gaps := records[0].Gaps(nil)
-	at := slices.IndexFunc(gaps, func(gap Gap) bool { return gap.Key == gapKey(gapUnmeasured, recipe.TaskInference) })
+	at := slices.IndexFunc(gaps, func(gap Gap) bool { return gap.Key == gapKey(metric.Unmeasured, recipe.TaskInference) })
 	if at < 0 {
 		t.Fatalf("the record files no unmeasured inference gap: %+v", gaps)
 	}

@@ -6,14 +6,10 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
 func TestUnavailableDeviceAllowsRecovery(t *testing.T) {
-	if cudatest.MeasurementProcess(t, DefaultOrdinal()) {
-		return
-	}
 	library, err := driver.Open()
 	testcheck.NoError(t, err)
 	defer library.Close()

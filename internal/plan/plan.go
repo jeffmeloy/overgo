@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"overgo/internal/jsonfile"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 	"overgo/internal/textcheck"
 	"overgo/internal/worklease"
@@ -77,6 +78,10 @@ type Item struct {
 type Plan struct {
 	Campaign string        `json:"campaign"`
 	Baseline *CampaignSize `json:"baseline,omitempty"`
+	// CampaignGaps are the kinds of scorecard gap the campaign takes as rows (TakesGap): a publication leaves a gap of
+	// another kind to the campaign that takes it. The cleanup campaign was filed twelve held-out evaluations to build and
+	// a training target by the publication of 2026-12-10, which are the dataset campaign's work.
+	CampaignGaps []metric.GapKind `json:"campaign_gaps,omitempty"`
 	// ParagraphsBefore and DoctrineBefore are the rule text an earlier commit's plan held, as paragraphs or as one
 	// string: they are read, so a landing can still judge a change by the plan it builds on, and never saved, since
 	// rules written in two places disagree and a session asks which holds.
@@ -98,6 +103,12 @@ type Plan struct {
 	// cardHolder names who holds the graphics card at this reading (cardHolder), empty while it is free: the machine's
 	// state, not the plan's.
 	cardHolder string
+}
+
+// TakesGap says the campaign takes a scorecard gap of kind as a row: one it declares (CampaignGaps), or any kind where it
+// declares none.
+func (document Plan) TakesGap(kind metric.GapKind) bool {
+	return len(document.CampaignGaps) == 0 || slices.Contains(document.CampaignGaps, kind)
 }
 
 // Retirement is a step, or a row with every step it had, removed without landing, as item/step or item, and why.
@@ -183,15 +194,16 @@ var ValidOwnersActs = []OwnersAct{
 // MarkOwnersAct records which listed owner-only act a decision's answer is.
 func MarkOwnersAct(document Plan, id string, act OwnersAct) (Plan, error) {
 	if !slices.Contains(ValidOwnersActs, act) {
-		return document, fmt.Errorf("plan: owners_act %q is not one of the listed owner-only acts (%s)", act, ownersActList())
+		return document, fmt.Errorf("plan: owners_act %q is not one of the listed owner-only acts (%s)", act, listed(ValidOwnersActs))
 	}
 	return markDecision(document, id, func(decision *Decision) { decision.OwnersAct = act })
 }
 
-func ownersActList() string {
-	names := make([]string, len(ValidOwnersActs))
-	for i, act := range ValidOwnersActs {
-		names[i] = string(act)
+// listed names each of a vocabulary's words, as a refusal lists the ones it would take.
+func listed[Word ~string](words []Word) string {
+	names := make([]string, len(words))
+	for at, word := range words {
+		names[at] = string(word)
 	}
 	return strings.Join(names, ", ")
 }
@@ -326,7 +338,7 @@ func Validate(d Plan) error {
 			return fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item names for what it blocks", decision.ID)
 		}
 		if decision.OwnersAct != "" && !slices.Contains(ValidOwnersActs, decision.OwnersAct) {
-			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, ownersActList())
+			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, listed(ValidOwnersActs))
 		}
 		seen[decision.ID] = true
 	}
@@ -339,6 +351,11 @@ func validatePlanGraph(d Plan) error {
 	}
 	if d.Lane != "" && !worklease.ValidAutomationText(d.Lane) {
 		return errors.New("plan: invalid lane")
+	}
+	for at, kind := range d.CampaignGaps {
+		if !slices.Contains(metric.GapKinds, kind) || slices.Contains(d.CampaignGaps[:at], kind) {
+			return fmt.Errorf("plan: campaign gap kind %q is unknown or repeated; want each once of %s", kind, listed(metric.GapKinds))
+		}
 	}
 	items := map[string]bool{}
 	for _, item := range d.Items {

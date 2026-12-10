@@ -1,11 +1,9 @@
-// Package testutil admits isolated device measurements and probe gates.
+// Package testutil gates long probes and holds the card's turn for a timing.
 package testutil
 
 import (
-	"bytes"
 	"errors"
 	"os"
-	"regexp"
 	"testing"
 
 	"overgo/internal/cuda/driver"
@@ -18,40 +16,6 @@ import (
 // tests: the cuda lane's bounded per-package runs must never inherit them,
 // so they answer to their own switch.
 const probeEnvironmentVariable = "OVERGO_PROBE_TEST"
-
-// MeasurementProcess runs this test in a child process of its own, whose
-// contexts hold the card's turn while it measures, as every card user's do
-// (card-turn), so it measures on the card alone. The caller returns when
-// true; false means this is the child, which runs the test body. Call after
-// fixture admission and before creating contexts or changing inputs. The
-// ordinal is no longer read: the turn is the card's, taken as a context is.
-func MeasurementProcess(t *testing.T, _ int) bool {
-	t.Helper()
-	const childEnvironment = "OVERGO_CUDA_MEASUREMENT_TEST"
-	if os.Getenv(childEnvironment) != t.Name() {
-		var stdout, stderr bytes.Buffer
-		args := []string{"-test.run=^" + regexp.QuoteMeta(t.Name()) + "$", "-test.v", "-test.timeout=0"}
-		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
-			Path:   os.Args[0],
-			Args:   args,
-			Env:    append(os.Environ(), childEnvironment+"="+t.Name()),
-			Stdout: &stdout, Stderr: &stderr,
-		})
-		output := stdout.String() + stderr.String()
-		t.Log(output)
-		if receipt.WallNS > 0 {
-			t.Logf("resource: task=%s state=not_busy scope=measurement process_tree=exited", t.Name())
-		}
-		if err != nil || receipt.ExitCode != 0 {
-			t.Fatalf("isolated measurement exit %d: %v", receipt.ExitCode, err)
-		}
-		if err := testskip.VerifyOutput(true, output); err != nil {
-			t.Fatal(err)
-		}
-		return true
-	}
-	return false
-}
 
 // requireEnvironment gates a test lane on one opt-in environment variable.
 func requireEnvironment(t testing.TB, variable, lane string) {

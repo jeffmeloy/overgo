@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -19,9 +18,6 @@ import (
 // decoding every tensor before the upload grew it by 5,440,901,120 bytes for 5,641,371,904 of weights.
 func TestADenoiserLoadHoldsOneTensorOnTheHost(t *testing.T) {
 	dir := wanModelDir(t)
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	profile := testcheck.Must(ResolveProfile(dir))(t)
 	config := testcheck.Must(LoadDenoiserConfig(dir, profile.Policy))(t)
 	geometry := testcheck.Must(config.CompileLatentGeometry(geometryFrames, geometrySide, geometrySide))(t)

@@ -7,7 +7,6 @@ import (
 	"math"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modeltest"
 	"overgo/internal/sensenovarecipe"
@@ -73,9 +72,6 @@ func TestServedInfographicMatchesTheModelsOwnCode(t *testing.T) {
 	if err := jsonfile.DecodeStrict(testcheck.FixturePath(t, "fixtures/sensenova/own_picture.json"), &own); err != nil {
 		t.Fatalf("the model's own picture is absent (%v); write it with %s", err, ownCodePictureScript)
 	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	service := pictureServing(t, directory, "own-code-picture")
 	for _, picture := range own.Pictures {
 		agreement := service.agreement(t, sensenovarecipe.GenerationRequest{
@@ -136,9 +132,6 @@ func TestServedSampleMatchesTheUpstreamSampler(t *testing.T) {
 	var upstream upstreamSample
 	if err := jsonfile.DecodeStrict(testcheck.FixturePath(t, "fixtures/simplediffusion/upstream_sample.json"), &upstream); err != nil {
 		t.Fatalf("the upstream sampler's picture is absent (%v); write it with %s", err, upstreamSampleScript)
-	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	// The request a page sends for the sheet, in its own words.
 	sheet := pictureServing(t, directory, "upstream-sample").picture(t, map[string]any{

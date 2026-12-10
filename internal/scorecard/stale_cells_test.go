@@ -77,7 +77,7 @@ func TestACellNotMeasuredThisRunSaysSo(t *testing.T) {
 	}
 	gaps := (Record{Rows: []Row{judged}}).Gaps(nil)
 	if !slices.ContainsFunc(gaps, func(gap Gap) bool {
-		return gap.Key == gapKey(gapUnmeasured, recipe.TaskInference) && strings.Contains(gap.Detail, "not measured since the previous scorecard")
+		return gap.Key == gapKey(metric.Unmeasured, recipe.TaskInference) && strings.Contains(gap.Detail, "not measured since the previous scorecard")
 	}) {
 		t.Fatalf("the cell not measured since is no gap: %+v", gaps)
 	}

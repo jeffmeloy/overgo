@@ -54,7 +54,7 @@ func TestAServedModelsDeclineIsFiledAcrossARecipeChange(t *testing.T) {
 	}
 	declines := func(records []Record) []Gap {
 		newest := records[len(records)-1]
-		return slices.DeleteFunc(newest.Gaps(Reference(records)), func(gap Gap) bool { return gap.kind != string(regressed) })
+		return slices.DeleteFunc(newest.Gaps(Reference(records)), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	}
 
 	filed := declines(records(true, 1742.1, activated))

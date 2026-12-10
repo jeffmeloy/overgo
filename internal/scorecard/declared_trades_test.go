@@ -30,7 +30,7 @@ func TestADeclaredTradeIsNotFiledAgain(t *testing.T) {
 	}
 	declines := func(newest float64, trades []Trade) []Gap {
 		all := append(slices.Clone(records), Record{Commit: "drafting", Rows: []Row{row(newest)}})
-		return slices.DeleteFunc(all[len(all)-1].gaps(Reference(all), trades), func(gap Gap) bool { return gap.kind != string(regressed) })
+		return slices.DeleteFunc(all[len(all)-1].gaps(Reference(all), trades), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	}
 	filed := declines(23.99e9, nil)
 	if len(filed) != 1 {

@@ -81,9 +81,10 @@ func reranStages(stage, main string) string {
 // A change to a test helper or a test file's declaration makes owed the tests whose code names it, through the helpers
 // that name it in turn, and a test another runs by name (SQA-671) the one that runs it; one nothing names, and an added
 // test file, make none owed but its own (test-helper-reach: a helper added beside a fixture's tests had owed 28 tagged
-// model tests that named nothing of it). TestMain, or an import the test binary links nowhere else, makes every test
-// of the package owed, and an import another file of the binary holds makes none: two files that add one import at
-// once, or an import that only a file this machine does not build held, change the binary (SQA-683). A changed function makes owed the tests that executed it
+// model tests that named nothing of it). TestMain, or an import that links a package the test binary links nowhere else
+// and that registers as it initializes, makes every test of the package owed, and an import another file of the binary
+// holds makes none: two files that add one import at once, or an import that only a file this machine does not build
+// held, change the binary (SQA-683, SQA-740). A changed function makes owed the tests that executed it
 // and those judged by package reach, and the landing selects them; an unrelated package's change makes none owed. A
 // changed constant of an imported package makes owed the tests that executed a function naming it and those whose own
 // code or helpers name it (SQA-667, package-level-uses); an added one nothing names makes owed only those judged by package

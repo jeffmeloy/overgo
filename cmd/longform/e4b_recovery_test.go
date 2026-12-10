@@ -12,7 +12,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/longform"
@@ -29,9 +28,6 @@ import (
 // cannot add a byte or allocation, and every identical prompt keeps its tokens.
 // This is not a projector-resource or dataset-quality acceptance.
 func TestE4BResourceRecovery(t *testing.T) {
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()

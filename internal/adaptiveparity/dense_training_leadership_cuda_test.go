@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/densecausal"
 	"overgo/internal/densecausaltrain"
 	"overgo/internal/modeltest"
@@ -66,9 +65,6 @@ var qwenAdaptiveProfileTokens = []int{
 }
 
 func TestDenseTrainingLeadership(t *testing.T) {
-	if cudatest.MeasurementProcess(t, 0) {
-		return
-	}
 	modelDir := modeltest.Directory(t, "Qwen2.5-0.5B")
 	checkpoint := qwenFileSHA256(t, filepath.Join(modelDir, "model.safetensors"))
 	config := qwenFileSHA256(t, filepath.Join(modelDir, "config.json"))

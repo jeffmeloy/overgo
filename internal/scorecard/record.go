@@ -666,33 +666,16 @@ const percent = 100
 // attempts counted now, are chance: one more failed attempt is not a decline.
 const failureNoise = 1
 
-// The kinds of gap besides the regressions. Their names order the rows: trained
-// models that fall below their base, then failures a user met, then declines,
-// then served paths to compare with a reference output, then measurements to
-// take, then held-out evaluations to define. A trained model below its base
-// judges a training against its base model, not the record against its
-// reference.
-const (
-	gapBelowBase = "below-base"
-	// gapTraining is a declared training target no verdict meets; its key names the model (TrainingTarget).
-	gapTraining   = "train"
-	gapReference  = "reference"
-	gapFailing    = "failing"
-	gapUncompared = "uncompared"
-	gapUnmeasured = "unmeasured"
-	gapUnscored   = "unscored"
-)
-
-// gapKinds are the kinds of gap that name a task, each the middle of a gap's
+// taskGapKinds are the kinds of gap that name a task, each the middle of a gap's
 // key.
-var gapKinds = []string{gapBelowBase, gapFailing, gapUncompared, gapUnmeasured, gapUnscored}
+var taskGapKinds = []metric.GapKind{metric.BelowBase, metric.Failing, metric.Uncompared, metric.Unmeasured, metric.Unscored}
 
 // gapKeyPrefix begins every gap's key.
 const gapKeyPrefix = "scorecard"
 
 // gapKey names the gap of a kind on a task.
-func gapKey(kind string, task recipe.Task) string {
-	return strings.Join([]string{gapKeyPrefix, kind, string(task)}, "-")
+func gapKey(kind metric.GapKind, task recipe.Task) string {
+	return gapKeyPrefix + "-" + string(kind) + "-" + string(task)
 }
 
 // regressionKeyPrefix begins the key of a decline, which names the one cell that
@@ -744,7 +727,7 @@ func KnownGapKey(key string) bool {
 			return err == nil && hex.EncodedLen(len(raw)) == regressionDigits
 		}
 	}
-	return slices.ContainsFunc(gapKinds, func(kind string) bool {
+	return slices.ContainsFunc(taskGapKinds, func(kind metric.GapKind) bool {
 		task, found := strings.CutPrefix(key, gapKey(kind, ""))
 		return found && recipe.Task(task).Valid()
 	})
@@ -796,7 +779,8 @@ type Gap struct {
 	// it, which rows filed before the key left the recipe out carry, and the keys of the models it took the place of.
 	// The decline is such a row's, and is not filed again.
 	Aliases []string
-	kind    string
+	// Kind is the kind of gap, which a campaign's plan takes or leaves to another (plan.Plan.TakesGap).
+	Kind    metric.GapKind
 	Target  float64
 	Restore bool
 	// quality is the comparison a decline of a held-out quality was filed from, which Supported judges by its cases.
@@ -841,10 +825,10 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 	var declines []Gap
 	// One gap per kind and task: its metrics are lines of the one row, so
 	// a task's missing measurements are one piece of work.
-	add := func(kind string, row *Row, column metric.Name, line string) {
+	add := func(kind metric.GapKind, row *Row, column metric.Name, line string) {
 		key := gapKey(kind, row.Task)
 		if grouped[key] == nil {
-			grouped[key] = &Gap{Key: key, Title: gapTitle(kind, row.Task), kind: kind}
+			grouped[key] = &Gap{Key: key, Title: gapTitle(kind, row.Task), Kind: kind}
 		}
 		grouped[key].Detail += "- " + row.Name + " " + string(column) + ": " + line + "\n"
 	}
@@ -869,7 +853,7 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 					}
 					decline := Gap{
 						Key: own[0], Aliases: append(own[1:], inherited...),
-						kind: string(regressed), Restore: true, Target: target,
+						Kind: metric.Regressed, Restore: true, Target: target,
 						Title:  fmt.Sprintf("Restore %s %s %s to %.9g %s", row.Name, row.Task, column, target, comparison.Then.Unit),
 						Detail: fmt.Sprintf("- %s %s, %+v: %s\n", row.Name, column, comparison.Now.Contract, why),
 					}
@@ -881,14 +865,14 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 			}
 			switch cell := row.Cells[column]; {
 			case !cell.Measured() && !cell.NotApplicable:
-				add(gapUnmeasured, row, column, cell.Reason)
+				add(metric.Unmeasured, row, column, cell.Reason)
 			case cell.Carried:
 				// A carried reading stands in the record, and is still owed a reading of its own (Record.Carry), except a
 				// reading of a model the run's list leaves out (Row.Unchosen), which stands until a run is given it:
 				// Qwen3.5-9B's six carried readings were filed as unmeasured at 3a7b3877d while the run measured
 				// Qwen3.5-4B, the model its list names for the path the two share (SQA-527).
 				if !row.Unchosen {
-					add(gapUnmeasured, row, column, "not measured since the previous scorecard: its newest reading is of "+cell.ReadOn())
+					add(metric.Unmeasured, row, column, "not measured since the previous scorecard: its newest reading is of "+cell.ReadOn())
 				}
 			case column == metric.Quality && cell.NotApplicable && cell.Proposed:
 				// Only a held-out evaluation still proposed is work to define; a quality
@@ -897,17 +881,17 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 				// reading: gemma-4-12B-it's projection, beside its listed FP8 sibling, was filed at
 				// 3a7b3877d (projection-uses).
 				if !row.Unchosen {
-					add(gapUnscored, row, column, cell.Reason)
+					add(metric.Unscored, row, column, cell.Reason)
 				}
 			case column == metric.Failures && cell.Value > 0:
-				add(gapFailing, row, column, cell.Label)
+				add(metric.Failing, row, column, cell.Label)
 			}
 		}
 		if cell := row.Cells[metric.Quality]; cell.Measured() && cell.Base != nil && worse(cell.Direction, cell.Value, *cell.Base, 0) {
-			add(gapBelowBase, row, metric.Quality, cell.QualityText())
+			add(metric.BelowBase, row, metric.Quality, cell.QualityText())
 		}
 		if row.PathUnchecked() {
-			add(gapUncompared, row, metric.Quality, uncompared)
+			add(metric.Uncompared, row, metric.Quality, uncompared)
 		}
 	}
 	gaps := declines
@@ -1033,15 +1017,15 @@ func judgeQuality(ctx context.Context, store *overgodb.Store, unopened error, de
 }
 
 // gapTitle names the work a gap asks for.
-func gapTitle(kind string, task recipe.Task) string {
+func gapTitle(kind metric.GapKind, task recipe.Task) string {
 	switch kind {
-	case gapBelowBase:
+	case metric.BelowBase:
 		return fmt.Sprintf("Make %s beat its base model on held-out quality", task)
-	case gapFailing:
+	case metric.Failing:
 		return fmt.Sprintf("Fix the %s attempts that failed", task)
-	case gapUncompared:
+	case metric.Uncompared:
 		return fmt.Sprintf("Compare the path a %s request takes with a reference output for each model it is scored on", task)
-	case gapUnscored:
+	case metric.Unscored:
 		return fmt.Sprintf("Define the held-out evaluation that measures %s quality", task)
 	default:
 		return fmt.Sprintf("Measure %s's unmeasured cells", task)

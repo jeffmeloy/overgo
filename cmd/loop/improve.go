@@ -29,6 +29,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
 )
 
 // improvement closes the loop each time the plan empties: the scorecard run
@@ -327,7 +328,8 @@ func gitWrite(ctx context.Context, directory string, arguments ...string) error 
 // holds, and reports how many it added. A row that exists is never rewritten,
 // so a decline's row keeps the value it was first to be restored to. A
 // decline of a held-out quality its readings' cases do not support is
-// printed and not filed (scorecard.Supported).
+// printed and not filed (scorecard.Supported), and so is a gap the plan's
+// campaign does not take (leftBecause).
 func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (added int, err error) {
 	gaps, dropped := scorecard.Supported(w.ctx, w.store, gaps)
 	for _, line := range dropped {
@@ -346,6 +348,10 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 		if slices.ContainsFunc(document.Items, func(item plan.Item) bool {
 			return item.ID == gap.Key || slices.Contains(gap.Aliases, item.ID) || slices.ContainsFunc(item.Steps, func(step plan.Step) bool { return verifiesGap(step.Verify, gap.Key) })
 		}) {
+			continue
+		}
+		if why := leftBecause(document, gap); why != "" {
+			fmt.Printf("loop: %s (%s) is not filed: %s\n", gap.Key, gap.Title, why)
 			continue
 		}
 		verify := "go run ./cmd/validate -scorecard -gap " + gap.Key
@@ -373,6 +379,29 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 	}
 	w.run.filed(added)
 	return added, nil
+}
+
+// leftBecause says why the plan's campaign takes no row for gap, empty where it takes one. A gap of a kind the campaign
+// does not declare it takes (plan.Plan.TakesGap) is the work of the campaign that does, filed by a publication once that
+// campaign's plan is the plan: the publication of 2026-12-10 had filed twelve held-out evaluations to build and a
+// training target into the cleanup campaign. An unmeasured cell is no row while a step whose check reads the whole
+// scorecard is open (judgedByEveryModel), since that step's measurement measures it: the same publication had filed
+// three such rows beside the baseline's own measurement step.
+func leftBecause(document plan.Plan, gap scorecard.Gap) string {
+	if !document.TakesGap(gap.Kind) {
+		return fmt.Sprintf("a gap of kind %s is the work of the campaign that takes it, and this one takes %v", gap.Kind, document.CampaignGaps)
+	}
+	if gap.Kind != metric.Unmeasured {
+		return ""
+	}
+	for _, item := range document.Items {
+		for _, step := range item.Steps {
+			if judgedByEveryModel(step.Verify) {
+				return fmt.Sprintf("%s/%s is open, whose measurement measures every cell", item.ID, step.ID)
+			}
+		}
+	}
+	return ""
 }
 
 // conciseGapRationale formats a proposed gap step's rationale within

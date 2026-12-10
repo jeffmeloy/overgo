@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/pytorchzip"
@@ -250,11 +249,6 @@ type codecRun struct {
 // holds alone; the record holds the figures of one such run.
 func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
 	directory := wanModelDir(t)
-	// The times it logs are of a device it holds alone: it runs in a process of
-	// its own that waits for the device's other users and keeps them waiting.
-	if cudatest.MeasurementProcess(t, device.DefaultOrdinal()) {
-		return
-	}
 	checkpoint := AutoencoderWeights(directory)
 	catalog := testcheck.Must(pytorchzip.ReadCatalog(checkpoint))(t)
 	profile := testcheck.Must(ResolveProfile(directory))(t)

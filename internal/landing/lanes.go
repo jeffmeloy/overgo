@@ -981,7 +981,7 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		// lane's own packages it entered alone; it reaches the lane whole when
 		// it enters neither, and nothing when by is empty.
 		enters := func(name string) (by string, entered, own []string) {
-			if name == "go.mod" || name == "go.sum" || slices.ContainsFunc(candidate.prefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
+			if moduleFile(name) || slices.ContainsFunc(candidate.prefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
 				return name, nil, nil
 			}
 			// A test file compiles only into its own package's test binary,
@@ -1049,6 +1049,11 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		narrowed.packages = slices.Sorted(maps.Keys(entered))
 		return narrowed
 	}, nil
+}
+
+// moduleFile says the changed path name is the module's own file, go.mod or go.sum, which every package builds by.
+func moduleFile(name string) bool {
+	return name == "go.mod" || name == "go.sum"
 }
 
 // documentReaders returns, for each document of the checkout at repo, the

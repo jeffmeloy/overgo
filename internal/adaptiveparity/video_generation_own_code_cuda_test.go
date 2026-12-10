@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/mediacapability"
@@ -86,9 +85,6 @@ func TestServedGenerationMatchesTheModelsOwnClip(t *testing.T) {
 	var own ownGeneration
 	if err := jsonfile.DecodeStrict(filepath.Join(testcheck.RepoRoot(t), "fixtures", "wan", "own_generation.json"), &own); err != nil {
 		t.Fatalf("the model's own clip is absent (%v); write it with %s", err, ownGenerationScript)
-	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	profileContent := testcheck.Must(profile.Content())(t)

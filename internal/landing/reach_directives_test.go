@@ -8,9 +8,10 @@ import (
 
 // TestADirectiveOrImportChangeReachesItsPackage verifies that a change the toolchain reads as code outside any function
 // changes the file at its package's level, so every pass that executed the package reruns (SQA-659): the cgo preamble
-// and its #cgo lines above import "C", a //go:embed, a //go:build line; that an import path added or removed, a blank
-// one among them, is named for its binary to judge (linkedChanged, test-helper-reach); while an import's alias, a
-// function's doc comment, an ordinary comment and the layout change nothing.
+// and its #cgo lines above import "C", a //go:build line; that a //go:embed line changes the variable it fills, by name,
+// as a constant's value does (SQA-740); that an import path added or removed, a blank one among them, is named for its
+// binary to judge (startupChanged, test-helper-reach); while an import's alias, a function's doc comment, an ordinary
+// comment and the layout change nothing.
 func TestADirectiveOrImportChangeReachesItsPackage(t *testing.T) {
 	t.Parallel()
 	const base = `//go:build linux
@@ -37,22 +38,22 @@ func Upper(s string) string { return strings.ToUpper(s) + kernel }
 	for _, row := range []struct {
 		name, from, to string
 		packageLevel   bool
-		imports        []string
+		imports, names []string
 	}{
-		{"a #cgo line", "#cgo LDFLAGS: -ldl", "#cgo LDFLAGS: -ldl -lm", true, nil},
-		{"the C code of the preamble", "#include <dlfcn.h>", "#include <dlfcn.h>\n#include <math.h>", true, nil},
-		{"a //go:embed path", "//go:embed kernel.ptx", "//go:embed kernel_sm80.ptx", true, nil},
-		{"a //go:build line", "//go:build linux", "//go:build linux && amd64", true, nil},
-		{"an import's alias", "\t\"strings\"", "\ttext \"strings\"", false, nil},
-		{"a blank import", "\t_ \"embed\"", "\t_ \"embed\"\n\t_ \"net/http/pprof\"", false, []string{"net/http/pprof"}},
-		{"a function's doc comment", "// Upper raises its argument.", "// Upper raises its argument to capitals.", false, nil},
-		{"an ordinary comment and layout", "var kernel string", "var kernel string // the PTX the card loads", false, nil},
+		{"a #cgo line", "#cgo LDFLAGS: -ldl", "#cgo LDFLAGS: -ldl -lm", true, nil, nil},
+		{"the C code of the preamble", "#include <dlfcn.h>", "#include <dlfcn.h>\n#include <math.h>", true, nil, nil},
+		{"a //go:embed path", "//go:embed kernel.ptx", "//go:embed kernel_sm80.ptx", false, nil, []string{"kernel"}},
+		{"a //go:build line", "//go:build linux", "//go:build linux && amd64", true, nil, nil},
+		{"an import's alias", "\t\"strings\"", "\ttext \"strings\"", false, nil, nil},
+		{"a blank import", "\t_ \"embed\"", "\t_ \"embed\"\n\t_ \"net/http/pprof\"", false, []string{"net/http/pprof"}, nil},
+		{"a function's doc comment", "// Upper raises its argument.", "// Upper raises its argument to capitals.", false, nil, nil},
+		{"an ordinary comment and layout", "var kernel string", "var kernel string // the PTX the card loads", false, nil, nil},
 	} {
 		to := replaceOnce(t, base, row.from, row.to)
 		functions, names, imports, packageLevel, err := changedDeclarations("work/work.go", []byte(base), []byte(to))
-		if err != nil || packageLevel != row.packageLevel || !slices.Equal(imports, row.imports) || len(names) != 0 || len(functions) != 0 && !row.packageLevel {
-			t.Errorf("%s: package level %t, imports %q, functions %q, names %q (%v); want package level %t, imports %q and no function or name changed",
-				row.name, packageLevel, imports, functions, names, err, row.packageLevel, row.imports)
+		if err != nil || packageLevel != row.packageLevel || !slices.Equal(imports, row.imports) || !slices.Equal(names, row.names) || len(functions) != 0 && !row.packageLevel {
+			t.Errorf("%s: package level %t, imports %q, functions %q, names %q (%v); want package level %t, imports %q, names %q and no function changed",
+				row.name, packageLevel, imports, functions, names, err, row.packageLevel, row.imports, row.names)
 		}
 	}
 }

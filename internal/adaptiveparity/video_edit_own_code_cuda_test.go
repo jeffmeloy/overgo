@@ -19,7 +19,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
@@ -100,9 +99,6 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
 		t.Fatal("no FFmpeg to cut the clip with")
-	}
-	if cudatest.MeasurementProcess(t, 0) {
-		return
 	}
 	store, serve := editServing(t, edit, wan, "liveedit-own-edit")
 	plane := own.Width * own.Height

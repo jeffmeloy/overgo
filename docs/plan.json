@@ -249,16 +249,6 @@
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
         {
-          "id": "census",
-          "title": "internal/repoanalysis TestNoFixedTimers, which refuses a fixed duration bound to a timer call, grows into one census of the numbers that decide behaviour: a duration compared with elapsed time (time.Since(x) \u003e c), an age or window, an attempt, invocation or retry cap, a timeout field, a test tolerance, floor or threshold, a numeric flag default that changes a measured result, a test input standing for too large, too slow or too many, and a cost or size copied from a run into code. Each number declares its provenance where it is written, by its type or the function that produces it (derived; measured, naming the record it is read from; owner's decision, naming the record; definitional), never in a hand-kept list. A new number without provenance is refused, and status shows how many old ones remain",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestNoFixedTimers|TestEveryDecidingNumberSaysWhereItComesFrom)$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd/loop"
-          ],
-          "rationale": "A rough go/ast survey on 2026-12-06 found, in cmd and internal, 14 named durations, 229 named limits, caps and thresholds and 13 numeric flag defaults in code, and 454 float comparisons and 329 named limits in tests; some are definitions (Windows API flags in processcontrol). TestNoFixedTimers misses every wait written as time.Since(x) \u003e c (doorbellPatience 2s, strataRoundLayerTimeout 20s, observedWait 10s) and every age, cap and tolerance."
-        },
-        {
           "id": "derive-or-decide",
           "title": "Every hand-picked number in the code is replaced, one class per change with all its instances: a liveness wait (cuda executor's doorbellPatience and strataRoundLayerTimeout, evaluation's observedWait, comfy-reference's socketWait, hfhub's requestTimeout) waits on the event or process it stands for and fails when that ends without it; a window or gap (landing's deliveryWindow, paceWindow, paceDay and idleGap) becomes the event that starts it; cmd/loop's caps (defaultAttempts 3, defaultInvocations 40) give way to no-endless-loops; a cost copied from a run (cmd/validate's unmeasuredBenchmarkCost, six hours) is read from that run's record; a test input standing for too large, too slow or too many is derived from the quantity it must exceed; and what remains, such as cmd/server's read and idle timeouts, is an owner's decision recorded where it is used",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",

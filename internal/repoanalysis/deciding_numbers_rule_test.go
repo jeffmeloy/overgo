@@ -1,0 +1,368 @@
+package repoanalysis
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"overgo/internal/gosyntax"
+	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
+)
+
+// TestNoFixedTimers holds the owner's rule that no wait is bound to a duration the source fixes, the census's timer
+// place (decidingNumbers): a literal, a unit, a constant and a variable initialised from those are fixed, a constant a
+// sibling file declares included, and parameters, fields and flags are the caller's declaration; a duration under a
+// testing/synctest bubble advances a simulated clock and is no wall wait; and the whole tree holds no fixed timer, old
+// or new.
+func TestNoFixedTimers(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write := func(name, content string) {
+		testcheck.WriteTextFile(t, root, name, content)
+	}
+	write("fixed.go", `package probe
+import ("context"; "time")
+const settle = 2 * time.Minute
+var grace = 15 * time.Second
+func Fixed(ctx context.Context) {
+	_, cancel := context.WithTimeout(ctx, 5*time.Second)
+	cancel()
+	_, cancel = context.WithTimeoutCause(ctx, settle, nil)
+	cancel()
+	time.Sleep(grace)
+	<-time.After(time.Duration(3) * time.Millisecond)
+	_ = time.Tick(time.Millisecond)
+	time.Sleep(sharedBudget)
+	_ = time.NewTimer(sharedRetry)
+}
+`)
+	write("shared.go", `package probe
+import "time"
+const sharedBudget = 10 * time.Minute
+var sharedRetry = sharedBudget / 100
+`)
+	write("bubble_test.go", `package probe
+import ("testing"; "testing/synctest"; "time")
+func TestBubble(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Second)
+		<-time.After(time.Minute)
+	})
+}
+`)
+	write("declared.go", `package probe
+import ("context"; "flag"; "time")
+type options struct{ Budget time.Duration }
+var budgetFlag = flag.Duration("budget", 0, "")
+func Declared(ctx context.Context, budget time.Duration, o options) {
+	_, cancel := context.WithTimeout(ctx, budget)
+	cancel()
+	_, cancel = context.WithTimeoutCause(ctx, o.Budget, nil)
+	cancel()
+	_, cancel = context.WithTimeout(ctx, *budgetFlag)
+	cancel()
+	derived := budget / 2
+	time.Sleep(derived)
+}
+`)
+	snapshot := testcheck.Must(gosyntax.DiscoverGo(root, "."))(t)
+	var timers []string
+	for _, number := range testcheck.Must(decidingNumbers(snapshot, "overgo"))(t) {
+		timers = append(timers, number.class+" "+number.file+" "+number.function)
+	}
+	if want := slices.Repeat([]string{"timer fixed.go Fixed"}, 7); !slices.Equal(timers, want) {
+		t.Fatalf("the fixture's fixed numbers = %q, want the seven waits of Fixed", timers)
+	}
+	for _, number := range testcheck.Must(liveDecidingNumbers())(t) {
+		if number.class == numberTimer {
+			t.Error(numberRefusal(number))
+		}
+	}
+}
+
+// numberFixture is a module whose places each hold a number of one provenance, a line holding one without saying
+// where it comes from marked "// want <place>". internal/extent declares only constants, a definitions package, and
+// internal/layout declares a function beside its constants.
+var numberFixture = map[string]string{
+	"internal/extent/extent.go": `package extent
+
+const Triple = 3
+`,
+	"internal/layout/layout.go": `package layout
+
+import "time"
+
+const (
+	Width = 4
+	Wait  = 3 * time.Second
+)
+
+func Size() int { return Width }
+`,
+	"internal/probe/limits.go": `package probe
+
+import "time"
+
+const sharedLimit = 20 * time.Second
+`,
+	"internal/probe/places.go": `package probe
+
+import (
+	"context"
+	"flag"
+	"math"
+	"net/http"
+	"time"
+	"unsafe"
+
+	"overgo/internal/extent"
+	"overgo/internal/layout"
+)
+
+const patience = 2 * time.Second
+
+const maxAttempts = 5
+
+var grace = 15 * time.Second
+
+var (
+	attempts = flag.Int("attempts", 3, "tries") // want flag_default
+	seeds    = flag.Int("seeds", 0, "none by default")
+	layer    = flag.Int("layer", -1, "the middle one by default")
+	waitFlag = flag.Duration("wait", 0, "none by default")
+)
+
+type record struct {
+	Wall time.Duration
+	Cost int64
+}
+
+func readRecord(path string) record { return record{} }
+
+func decided(id string) time.Duration { return readRecord(id).Wall }
+
+func patienceFor() time.Duration { return 5 * time.Second } // want duration
+
+func costOf(kind string) time.Duration {
+	if kind == "" {
+		return 6 * time.Hour // want duration
+	}
+	return readRecord(kind).Wall
+}
+
+func elapsedPlaces(start, last time.Time, budget time.Duration, r record) {
+	_ = time.Since(start) > 2*time.Second        // want elapsed
+	_ = time.Since(start) > patience             // want elapsed
+	_ = time.Since(start) > sharedLimit          // want elapsed
+	_ = time.Since(start) > grace                // want elapsed
+	_ = time.Since(start) > patienceFor()        // want elapsed
+	_ = time.Since(start) > time.Minute          // want elapsed
+	_ = time.Since(start) > layout.Wait          // want elapsed
+	_ = time.Since(start) > extent.Triple*time.Second // want elapsed
+	_ = time.Until(start) < time.Duration(math.MaxInt64)
+	_ = time.Since(start) > budget/2
+	_ = time.Since(start) > r.Wall
+	_ = time.Since(start) > *waitFlag
+	_ = time.Since(start) > readRecord("wall.json").Wall
+	_ = time.Since(start) > decided("doorbell-patience")
+	if gap := start.Sub(last); gap > time.Hour { // want elapsed
+		return
+	}
+	waited := time.Since(start)
+	_ = waited >= patience // want elapsed
+}
+
+func otherPlaces(ctx context.Context, start time.Time, budget time.Duration, r record, items []int, try func() bool) {
+	time.Sleep(time.Second) // want timer
+	time.Sleep(0)
+	since := start.Add(-24 * time.Hour) // want window
+	_ = start.AddDate(0, 0, -7)          // want window
+	_ = since.Add(budget)
+	client := &http.Client{Timeout: 30 * time.Second} // want duration
+	_ = client
+	r.Cost = int64(patience) // want duration
+	_ = float64(budget) / float64(time.Millisecond)
+	for attempt := 0; attempt < 3; attempt++ { // want cap
+		if try() {
+			return
+		}
+	}
+	calls := 0
+	for {
+		calls++
+		if calls > 40 { // want cap
+			break
+		}
+	}
+	for range maxAttempts { // want cap
+		if try() {
+			break
+		}
+	}
+	for range layout.Width { // want cap
+		if try() {
+			break
+		}
+	}
+	for range extent.Triple {
+		if try() {
+			break
+		}
+	}
+	sum := 0
+	for range unsafe.Sizeof(sum) {
+		if try() {
+			break
+		}
+	}
+	for channel := 0; channel < 3; channel++ {
+		sum += channel
+	}
+	for attempt := 0; attempt < 4; attempt++ {
+		switch {
+		case try():
+			break
+		}
+	}
+	for index := 0; index < len(items); index++ {
+		if try() {
+			return
+		}
+	}
+	score := float64(sum) / float64(len(items))
+	_ = score > 0.8 // want threshold
+	_ = score > 1.0
+	_ = score > math.SmallestNonzeroFloat64
+	_ = score > 0
+}
+`,
+	"internal/probe/places_test.go": `package probe
+
+import (
+	"math"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+const tolerance = 0.03
+
+func TestPlaces(t *testing.T) {
+	t.Parallel()
+	got, want, start := math.Pi, 3.14, time.Now()
+	if math.Abs(got-want) > 1e-5 { // want tolerance
+		t.Fatal(got)
+	}
+	if diff := math.Abs(got - want); diff > tolerance { // want tolerance
+		t.Fatal(diff)
+	}
+	if diff := math.Abs(got - want); diff > 0 {
+		t.Log(diff)
+	}
+	if time.Since(start) > 10*time.Second { // want elapsed
+		t.Fatal("slow")
+	}
+	_ = start.Add(-2 * time.Hour)
+	done := 0
+	for range 200 { // want cap
+		if done++; done > 1 {
+			break
+		}
+	}
+	synctest.Test(t, func(t *testing.T) { time.Sleep(time.Minute) })
+}
+`,
+}
+
+// TestEveryDecidingNumberSaysWhereItComesFrom holds that a number deciding behaviour says where it comes from where it
+// is written (decidingNumbers): derived from an input (a parameter, a field, a flag, a computation over them), read
+// from a record by the function that reads it (a measurement's or an owner's decision), or fixed by a definition
+// (zero, iota, a constant of the language, the OS or a protocol, the compiler's sizes, a count a package of constants
+// alone declares). A timer, an elapsed duration's bound, a window, any other duration production code sets, a loop's
+// cap, a numeric flag's default, a float threshold and a test's tolerance count; the whole tree's count of each is
+// logged, falling as each class is derived or decided, and a change that adds one, or changes the number an old one
+// reads, is refused. The fixture pins each place and each provenance, and a change it adds is refused at the place and
+// where the number is written.
+func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	var want []string
+	for name, source := range numberFixture {
+		testcheck.WriteTextFile(t, root, name, source)
+		for index, line := range strings.Split(source, "\n") {
+			if _, class, marked := strings.Cut(line, "// want "); marked {
+				want = append(want, fmt.Sprintf("%s:%d %s", name, index+1, class))
+			}
+		}
+	}
+	found := testcheck.Must(decidingNumbers(testcheck.Must(gosyntax.DiscoverGo(root, "internal"))(t), "overgo"))(t)
+	var got []string
+	for _, number := range found {
+		got = append(got, fmt.Sprintf("%s:%d %s", number.file, number.line, number.class))
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the fixture's numbers without provenance:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	places := numberFixture["internal/probe/places.go"]
+	lineOf := func(text string) int { return strings.Count(places[:strings.Index(places, text)], "\n") + 1 }
+	added := addedLineSet{"internal/probe/places.go": {lines: map[int]bool{
+		lineOf("const patience = 2 * time.Second"): true, lineOf("if calls > 40"): true,
+	}}}
+	refused := refusedNumbers(found, added)
+	wantRefused := []string{
+		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("time.Since(start) > patience ")),
+		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("waited >= patience")),
+		fmt.Sprintf("internal/probe/places.go:%d: the duration number in otherPlaces", lineOf("r.Cost = int64(patience)")),
+		fmt.Sprintf("internal/probe/places.go:%d: the cap number in otherPlaces", lineOf("if calls > 40")),
+	}
+	if len(refused) != len(wantRefused) {
+		t.Fatalf("a change to the patience constant and the calls cap refused %q, want the three readings of patience and the cap", refused)
+	}
+	for index, refusal := range refused {
+		if !strings.HasPrefix(refusal, wantRefused[index]) || !strings.Contains(refusal, "written at internal/probe/places.go:") {
+			t.Errorf("refusal %q, want %q and where its number is written", refusal, wantRefused[index])
+		}
+	}
+
+	live := testcheck.Must(liveDecidingNumbers())(t)
+	for _, class := range numberClasses {
+		count := 0
+		for _, number := range live {
+			if number.class == class {
+				count++
+			}
+		}
+		t.Logf("%snumber_without_provenance_%s=%d", testevidence.ShapeCountPrefix, class, count)
+	}
+	for _, refusal := range refusedNumbers(live, readAddedLines(t, checkoutRoot)) {
+		t.Error(refusal)
+	}
+}
+
+// refusedNumbers are the numbers without provenance a change adds: its place, or a line where its number is written,
+// is among the added lines.
+func refusedNumbers(found []decidingNumber, added addedLineSet) []string {
+	var refused []string
+	for _, number := range found {
+		if added.has(number.file, number.line) || slices.ContainsFunc(number.written, func(site lineSite) bool { return added.has(site.file, site.line) }) {
+			refused = append(refused, numberRefusal(number))
+		}
+	}
+	return refused
+}
+
+// numberRefusal says a number has no provenance, where it is written, and what it becomes.
+func numberRefusal(number decidingNumber) string {
+	written := make([]string, len(number.written))
+	for index, site := range number.written {
+		written[index] = fmt.Sprintf("%s:%d", site.file, site.line)
+	}
+	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s): %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, or a count a package of constants alone declares)",
+		number.file, number.line, number.class, number.function, strings.Join(written, ", "), numberCures[number.class])
+}

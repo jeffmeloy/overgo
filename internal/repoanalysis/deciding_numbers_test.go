@@ -1,0 +1,939 @@
+package repoanalysis
+
+import (
+	"cmp"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+
+	"overgo/internal/gosyntax"
+)
+
+// The places where a number decides behaviour, as syntax finds them. The census names each in its shape count and its
+// refusals.
+const (
+	// numberTimer is the duration a timer or a context's deadline waits (timerCalls), in tests as in production.
+	numberTimer = "timer"
+	// numberElapsed is the bound an elapsed duration is compared with: time.Since, time.Until, or a difference of times.
+	numberElapsed = "elapsed"
+	// numberWindow is an age or a window: the duration production code moves a time by (Add, AddDate).
+	numberWindow = "window"
+	// numberDuration is any other duration production code gives a field, a call, a variable or a result: a timeout
+	// field, a cost copied from a run.
+	numberDuration = "duration"
+	// numberCap is the bound of a counter in a loop that can end before it, or in a branch that leaves a loop: an
+	// attempt, invocation or retry cap.
+	numberCap = "cap"
+	// numberFlag is a numeric flag's default.
+	numberFlag = "flag_default"
+	// numberThreshold is a float bound production code compares a value with.
+	numberThreshold = "threshold"
+	// numberTolerance is a float bound a test compares a result with: a tolerance, a floor or a threshold.
+	numberTolerance = "tolerance"
+)
+
+// numberClasses are the census's places in the order it reports them.
+var numberClasses = []string{numberTimer, numberElapsed, numberWindow, numberDuration, numberCap, numberFlag, numberThreshold, numberTolerance}
+
+// numberCures say, by place, what a number without provenance becomes.
+var numberCures = map[string]string{
+	numberTimer:     "wait on the event or process it stands for under the caller's cancellation, or take the caller's duration",
+	numberElapsed:   "wait on the event or process it stands for, or take the caller's duration",
+	numberWindow:    "start it from the event that opens it, or take the caller's span",
+	numberDuration:  "derive it from its inputs or read it from the record it was measured or decided in",
+	numberCap:       "end the loop on the outcome it waits for, or bound it by an input",
+	numberFlag:      "default to zero, none, or to a value the command reads from a record",
+	numberThreshold: "derive it from the operation and its inputs, or read it from the record it was measured or decided in",
+	numberTolerance: "derive it from the dtype and the operation, or read the reference's recorded spread",
+}
+
+// timerCalls are the calls that bind a wait or a delay to a duration.
+var timerCalls = map[string]map[string]bool{
+	"context": {"WithTimeout": true, "WithTimeoutCause": true, "WithDeadline": true, "WithDeadlineCause": true},
+	"time":    {"After": true, "Sleep": true, "NewTimer": true, "AfterFunc": true, "Tick": true, "NewTicker": true},
+}
+
+// timeUnits are the time package's durations, units a count multiplies: alone, each is a count of one.
+var timeUnits = map[string]bool{"Nanosecond": true, "Microsecond": true, "Millisecond": true, "Second": true, "Minute": true, "Hour": true}
+
+// numericTypes are Go's predeclared numeric types, whose call is a conversion that keeps its operand's provenance.
+var numericTypes = map[string]bool{
+	"int": true, "int8": true, "int16": true, "int32": true, "int64": true, "uint": true, "uint8": true, "uint16": true,
+	"uint32": true, "uint64": true, "uintptr": true, "float32": true, "float64": true, "byte": true, "rune": true,
+}
+
+// reportingPackages are the packages whose calls say a number rather than act on it.
+var reportingPackages = map[string]bool{"fmt": true, "log": true, "slog": true, "errors": true, "strconv": true}
+
+// reportingMethods are the methods that say a number, or round it for saying, rather than act on it.
+var reportingMethods = map[string]bool{
+	"Errorf": true, "Logf": true, "Fatalf": true, "Skipf": true, "Printf": true, "Sprintf": true, "Fprintf": true,
+	"Error": true, "Log": true, "Fatal": true, "Skip": true, "Round": true, "Truncate": true, "String": true,
+}
+
+// decidingNumber is a number at a place that decides behaviour whose provenance the source does not say: a literal, a
+// time unit or a constant the source fixes, reaching the place with no input, record or definition behind it.
+type decidingNumber struct {
+	class    string
+	file     string
+	line     int
+	function string
+	// written are where its numbers without provenance are written: the place itself, or a constant's declaration.
+	written []lineSite
+}
+
+// numberReading is what the census reads of an expression a place takes: whether an input reaches it (a parameter, a
+// field, a flag, a call's result, as a measured value read from its record and an owner's decision read from theirs
+// do), whether a definition fixes part of it (zero, iota, a constant of the language, the OS or a protocol, the
+// compiler's sizes) or a definitions package's count does, whether a time unit or a float takes part, and where each
+// number the source fixes without provenance is written.
+type numberReading struct {
+	input, definition, count, unit, float bool
+	bare, units                           []lineSite
+}
+
+// join is the reading of an expression built of both readings' expressions.
+func (reading numberReading) join(other numberReading) numberReading {
+	return numberReading{
+		input: reading.input || other.input, definition: reading.definition || other.definition,
+		count: reading.count || other.count, unit: reading.unit || other.unit, float: reading.float || other.float,
+		bare: append(slices.Clip(reading.bare), other.bare...), units: append(slices.Clip(reading.units), other.units...),
+	}
+}
+
+// unproven says where the numbers are written that leave the reading without provenance: none when an input reaches
+// it (derived, measured or decided) or a definition fixes it, else its fixed literals and constants, or the units it
+// counts; a definitions package's count is no count of a unit, and a one alone is a singleton.
+func (reading numberReading) unproven() []lineSite {
+	switch {
+	case reading.input:
+		return nil
+	case len(reading.bare) > 0:
+		return reading.bare
+	case reading.definition, reading.count && !reading.unit:
+		return nil
+	}
+	return reading.units
+}
+
+// censusFile is one parsed Go file as the census reads it.
+type censusFile struct {
+	path, dir string
+	test      bool
+	file      gosyntax.File
+	syntax    *ast.File
+	// imports maps each import's name in the file to its path.
+	imports map[string]string
+}
+
+func (file *censusFile) site(pos token.Pos) lineSite {
+	return lineSite{file: file.path, line: file.file.Line(pos)}
+}
+
+// censusName is a package-level name: a constant, a variable's initialiser, a function without parameters or a type.
+type censusName struct {
+	file     *censusFile
+	constant bool
+	// value is the constant's or the variable's expression, a repeated constant's taken from the spec above it.
+	value    ast.Expr
+	function *ast.FuncDecl
+	typeName bool
+}
+
+// numberCensus is the tree's package-level names by directory and the facts its readings share.
+type numberCensus struct {
+	module string
+	// packages holds each directory's package-level names.
+	packages map[string]map[string]censusName
+	// definitions are the module's definitions packages: a package whose code declares constants and nothing but
+	// constants and their types.
+	definitions map[string]bool
+	// specValues gives every constant spec its expressions, a spec without values repeating the one above it.
+	specValues map[*ast.ValueSpec][]ast.Expr
+	// mutated are the variables assigned, stepped or lent after their declaration: inputs wherever they are read.
+	mutated map[*ast.Object]bool
+	// following are the declarations a reading is inside, so a reading that reaches its own declaration ends.
+	following map[ast.Node]bool
+}
+
+// follow reads what a declaration gives a name: a reading that reaches the declaration it is inside, as a function
+// returning its own call does, is an input.
+func (census *numberCensus) follow(declaration ast.Node, read func() numberReading) numberReading {
+	if census.following[declaration] {
+		return numberReading{input: true}
+	}
+	census.following[declaration] = true
+	defer delete(census.following, declaration)
+	return read()
+}
+
+// liveDecidingNumbers is the census of the checkout, read once for every test that judges it.
+var liveDecidingNumbers = sync.OnceValues(func() ([]decidingNumber, error) {
+	snapshot, err := liveTree()
+	if err != nil {
+		return nil, err
+	}
+	return decidingNumbers(snapshot, "overgo")
+})
+
+// decidingNumbers lists every number at a place that decides behaviour (numberClasses) whose provenance the source
+// does not say, in the snapshot's Go files outside testdata, module naming the module the files' imports belong to.
+func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumber, error) {
+	census := &numberCensus{
+		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{},
+		specValues: map[*ast.ValueSpec][]ast.Expr{}, mutated: map[*ast.Object]bool{}, following: map[ast.Node]bool{},
+	}
+	var files []*censusFile
+	declares := map[string]map[token.Token]bool{}
+	for _, file := range snapshot.Files {
+		if strings.Contains("/"+file.Path, "/testdata/") {
+			continue
+		}
+		syntax, err := file.Syntax()
+		if err != nil {
+			return nil, fmt.Errorf("deciding numbers: parse %s: %w", file.Path, err)
+		}
+		read := &censusFile{path: file.Path, dir: path.Dir(file.Path), test: file.Test, file: file, syntax: syntax, imports: map[string]string{}}
+		for _, spec := range syntax.Imports {
+			imported := strings.Trim(spec.Path.Value, `"`)
+			name := path.Base(imported)
+			if spec.Name != nil {
+				name = spec.Name.Name
+			}
+			read.imports[name] = imported
+		}
+		files = append(files, read)
+		census.index(read, declares)
+	}
+	for dir, kinds := range declares {
+		census.definitions[dir] = kinds[token.CONST] && !kinds[token.FUNC] && !kinds[token.VAR]
+	}
+	var found []decidingNumber
+	for _, file := range files {
+		found = append(found, census.scan(file)...)
+	}
+	slices.SortFunc(found, func(left, right decidingNumber) int {
+		return cmp.Or(strings.Compare(left.file, right.file), cmp.Compare(left.line, right.line), strings.Compare(left.class, right.class))
+	})
+	return found, nil
+}
+
+// index records a file's package-level names, its constant specs' expressions, the variables it changes after their
+// declaration, and the kinds of declaration its package's code (its files outside tests) makes.
+func (census *numberCensus) index(file *censusFile, declares map[string]map[token.Token]bool) {
+	names := census.packages[file.dir]
+	if names == nil {
+		names = map[string]censusName{}
+		census.packages[file.dir] = names
+	}
+	mutate := func(target ast.Expr, unless ast.Node) {
+		if name, isIdent := ast.Unparen(target).(*ast.Ident); isIdent && name.Obj != nil && name.Obj.Decl != unless {
+			census.mutated[name.Obj] = true
+		}
+	}
+	ast.Inspect(file.syntax, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.GenDecl:
+			if typed.Tok != token.CONST {
+				break
+			}
+			var above []ast.Expr
+			for _, spec := range typed.Specs {
+				values := spec.(*ast.ValueSpec)
+				if len(values.Values) > 0 {
+					above = values.Values
+				}
+				census.specValues[values] = above
+			}
+		case *ast.AssignStmt:
+			for _, target := range typed.Lhs {
+				mutate(target, typed)
+			}
+		case *ast.IncDecStmt:
+			mutate(typed.X, nil)
+		case *ast.UnaryExpr:
+			if typed.Op == token.AND {
+				mutate(typed.X, nil)
+			}
+		case *ast.RangeStmt:
+			if typed.Tok == token.ASSIGN {
+				mutate(typed.Key, nil)
+				mutate(typed.Value, nil)
+			}
+		}
+		return true
+	})
+	kinds := declares[file.dir]
+	if kinds == nil {
+		kinds = map[token.Token]bool{}
+		declares[file.dir] = kinds
+	}
+	for _, declaration := range file.syntax.Decls {
+		switch typed := declaration.(type) {
+		case *ast.FuncDecl:
+			kinds[token.FUNC] = kinds[token.FUNC] || !file.test
+			if typed.Recv == nil && typed.Type.Params.NumFields() == 0 && typed.Type.Results.NumFields() == 1 {
+				names[typed.Name.Name] = censusName{file: file, function: typed}
+			}
+		case *ast.GenDecl:
+			kinds[typed.Tok] = kinds[typed.Tok] || !file.test
+			for _, spec := range typed.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					names[spec.Name.Name] = censusName{file: file, typeName: true}
+				case *ast.ValueSpec:
+					values := spec.Values
+					if typed.Tok == token.CONST {
+						values = census.specValues[spec]
+					}
+					for index, name := range spec.Names {
+						entry := censusName{file: file, constant: typed.Tok == token.CONST}
+						if len(values) == len(spec.Names) {
+							entry.value = values[index]
+						}
+						names[name.Name] = entry
+					}
+				}
+			}
+		}
+	}
+}
+
+// read is the provenance of expression as file writes it, following names to where their numbers are written.
+func (census *numberCensus) read(file *censusFile, expression ast.Expr) numberReading {
+	switch typed := expression.(type) {
+	case *ast.BasicLit:
+		switch typed.Kind {
+		case token.INT, token.FLOAT, token.IMAG:
+			value := constant.MakeFromLiteral(typed.Value, typed.Kind, 0)
+			reading := numberReading{float: typed.Kind == token.FLOAT}
+			switch {
+			case value.Kind() == constant.Unknown:
+				reading.bare = []lineSite{file.site(typed.Pos())}
+			case constant.Sign(value) == 0:
+				// Zero is none.
+				reading.definition = true
+			case constant.Compare(value, token.EQL, constant.MakeInt64(1)):
+				// One is a singleton, and a unit's count of one where a unit takes part (unproven).
+			default:
+				reading.bare = []lineSite{file.site(typed.Pos())}
+			}
+			return reading
+		case token.CHAR:
+			return numberReading{definition: true}
+		}
+		return numberReading{input: true}
+	case *ast.ParenExpr:
+		return census.read(file, typed.X)
+	case *ast.UnaryExpr:
+		if typed.Op == token.SUB || typed.Op == token.ADD || typed.Op == token.XOR {
+			return census.read(file, typed.X)
+		}
+		return numberReading{input: true}
+	case *ast.BinaryExpr:
+		return census.read(file, typed.X).join(census.read(file, typed.Y))
+	case *ast.CallExpr:
+		return census.readCall(file, typed)
+	case *ast.SelectorExpr:
+		pkg, isIdent := typed.X.(*ast.Ident)
+		if !isIdent || pkg.Obj != nil {
+			return numberReading{input: true}
+		}
+		imported, isImport := file.imports[pkg.Name]
+		switch {
+		case !isImport:
+			return numberReading{input: true}
+		case imported == "time" && timeUnits[typed.Sel.Name]:
+			return numberReading{unit: true, units: []lineSite{file.site(typed.Pos())}}
+		}
+		if dir, inModule := census.moduleDir(imported); inModule {
+			return census.readName(dir, typed.Sel.Name)
+		}
+		// A constant of the language, the OS or a protocol: the module did not choose it.
+		return numberReading{definition: true}
+	case *ast.Ident:
+		return census.readIdent(file, typed)
+	}
+	return numberReading{input: true}
+}
+
+// readCall reads a call: a conversion keeps its operand's provenance, a unit made a plain number being the unit's
+// definition, min and max join their operands', unsafe's sizes are definitions, a call of a function without parameters
+// is what it returns, and any other call's result is an input (a measured value's reader, a recorded decision's, or a
+// computation over its arguments).
+func (census *numberCensus) readCall(file *censusFile, call *ast.CallExpr) numberReading {
+	if census.conversion(file, call) {
+		reading := census.read(file, call.Args[0])
+		if numeric, isIdent := call.Fun.(*ast.Ident); isIdent && numericTypes[numeric.Name] {
+			// A millisecond made a plain number is its nanoseconds.
+			reading.float = reading.float || strings.HasPrefix(numeric.Name, "float")
+			reading.definition, reading.units = reading.definition || len(reading.units) > 0, nil
+		}
+		return reading
+	}
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		if fun.Obj == nil && (fun.Name == "min" || fun.Name == "max") && !census.packageDeclares(file.dir, fun.Name) {
+			reading := numberReading{}
+			for _, argument := range call.Args {
+				reading = reading.join(census.read(file, argument))
+			}
+			return reading
+		}
+		named, known := census.declared(file, fun)
+		return census.readFunction(named, known, call)
+	case *ast.SelectorExpr:
+		pkg, isIdent := fun.X.(*ast.Ident)
+		if !isIdent || pkg.Obj != nil {
+			break
+		}
+		if file.imports[pkg.Name] == "unsafe" {
+			return numberReading{definition: true}
+		}
+		if dir, inModule := census.moduleDir(file.imports[pkg.Name]); inModule {
+			named, known := census.packages[dir][fun.Sel.Name]
+			return census.readFunction(named, known, call)
+		}
+	}
+	return numberReading{input: true}
+}
+
+// conversion says a call converts its one operand to a type: a numeric type, time.Duration or a type of the module.
+func (census *numberCensus) conversion(file *censusFile, call *ast.CallExpr) bool {
+	if len(call.Args) != 1 {
+		return false
+	}
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		named, known := census.declared(file, fun)
+		return fun.Obj == nil && numericTypes[fun.Name] || known && named.typeName
+	case *ast.SelectorExpr:
+		pkg, isIdent := fun.X.(*ast.Ident)
+		if !isIdent || pkg.Obj != nil {
+			return false
+		}
+		imported := file.imports[pkg.Name]
+		dir, inModule := census.moduleDir(imported)
+		return imported == "time" && fun.Sel.Name == "Duration" || inModule && census.packages[dir][fun.Sel.Name].typeName
+	case *ast.ParenExpr, *ast.ArrayType:
+		return true
+	}
+	return false
+}
+
+// moduleDir is the directory of an import path of the module, as the snapshot names it.
+func (census *numberCensus) moduleDir(imported string) (string, bool) {
+	return strings.CutPrefix(imported, census.module+"/")
+}
+
+// readFunction reads a call of a module function without parameters: what its returns are.
+func (census *numberCensus) readFunction(named censusName, known bool, call *ast.CallExpr) numberReading {
+	if !known || named.function == nil || named.function.Body == nil || len(call.Args) != 0 {
+		return numberReading{input: true}
+	}
+	return census.follow(named.function, func() numberReading {
+		reading, returns := numberReading{}, 0
+		ast.Inspect(named.function.Body, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				returns++
+				if len(typed.Results) != 1 {
+					reading.input = true
+					return false
+				}
+				reading = reading.join(census.read(named.file, typed.Results[0]))
+			}
+			return true
+		})
+		if returns == 0 {
+			return numberReading{input: true}
+		}
+		return reading
+	})
+}
+
+// packageDeclares says the package in dir declares name.
+func (census *numberCensus) packageDeclares(dir, name string) bool {
+	_, declared := census.packages[dir][name]
+	return declared
+}
+
+// declared finds a name a file uses where it is declared: in the file itself, else among its package's files.
+func (census *numberCensus) declared(file *censusFile, ident *ast.Ident) (censusName, bool) {
+	if ident.Obj != nil {
+		switch decl := ident.Obj.Decl.(type) {
+		case *ast.FuncDecl:
+			if decl.Recv == nil && decl.Type.Params.NumFields() == 0 && decl.Type.Results.NumFields() == 1 {
+				return censusName{file: file, function: decl}, true
+			}
+		case *ast.TypeSpec:
+			return censusName{file: file, typeName: true}, true
+		}
+		return censusName{}, false
+	}
+	named, known := census.packages[file.dir][ident.Name]
+	return named, known
+}
+
+// readIdent reads a name: iota is a definition, a constant or a variable is what it was given where it is declared, and
+// a variable changed after it, a parameter, a result, a range's value or a name declared nowhere the census reads is an
+// input.
+func (census *numberCensus) readIdent(file *censusFile, ident *ast.Ident) numberReading {
+	if ident.Name == "iota" && ident.Obj == nil {
+		return numberReading{definition: true}
+	}
+	if ident.Obj == nil {
+		return census.readName(file.dir, ident.Name)
+	}
+	if ident.Obj.Kind == ast.Var && census.mutated[ident.Obj] {
+		return numberReading{input: true}
+	}
+	switch decl := ident.Obj.Decl.(type) {
+	case *ast.ValueSpec:
+		values := decl.Values
+		if ident.Obj.Kind == ast.Con {
+			if census.definitions[file.dir] && !file.test {
+				return numberReading{count: true}
+			}
+			values = census.specValues[decl]
+		}
+		index := slices.IndexFunc(decl.Names, func(name *ast.Ident) bool { return name.Name == ident.Name })
+		if index < 0 || len(values) != len(decl.Names) {
+			return numberReading{input: true}
+		}
+		return census.follow(values[index], func() numberReading { return census.read(file, values[index]) })
+	case *ast.AssignStmt:
+		if decl.Tok != token.DEFINE || len(decl.Lhs) != len(decl.Rhs) {
+			return numberReading{input: true}
+		}
+		index := slices.IndexFunc(decl.Lhs, func(name ast.Expr) bool {
+			named, isIdent := name.(*ast.Ident)
+			return isIdent && named.Name == ident.Name
+		})
+		if index < 0 {
+			return numberReading{input: true}
+		}
+		return census.follow(decl.Rhs[index], func() numberReading { return census.read(file, decl.Rhs[index]) })
+	}
+	return numberReading{input: true}
+}
+
+// readName reads a package-level constant or variable of the module's package in dir: a definitions package's constant
+// is its count, and any other is what it was given; a variable declared without a value, a function and a type are
+// inputs.
+func (census *numberCensus) readName(dir, name string) numberReading {
+	named, known := census.packages[dir][name]
+	switch {
+	case !known || named.function != nil || named.typeName:
+		return numberReading{input: true}
+	case named.constant && census.definitions[dir] && !named.file.test:
+		return numberReading{count: true}
+	case named.value == nil:
+		return numberReading{input: true}
+	}
+	return census.follow(named.value, func() numberReading { return census.read(named.file, named.value) })
+}
+
+// censusWalk is one file's walk: the function it is in, the loops around it and the expressions a place has taken.
+type censusWalk struct {
+	census   *numberCensus
+	file     *censusFile
+	function string
+	// loops are the enclosing loops' counters: the names each increments or decrements.
+	loops []map[string]bool
+	// bubbles are the spans of testing/synctest bubbles, whose clock is simulated.
+	bubbles [][2]token.Pos
+	taken   map[ast.Expr]bool
+	found   []decidingNumber
+}
+
+// scan lists a file's deciding numbers without provenance.
+func (census *numberCensus) scan(file *censusFile) []decidingNumber {
+	walk := &censusWalk{census: census, file: file, taken: map[ast.Expr]bool{}}
+	ast.Inspect(file.syntax, func(node ast.Node) bool {
+		if call, isCall := node.(*ast.CallExpr); isCall && simulatedClock(call) {
+			walk.bubbles = append(walk.bubbles, [2]token.Pos{call.Pos(), call.End()})
+		}
+		return true
+	})
+	for _, declaration := range file.syntax.Decls {
+		function, _ := declaration.(*ast.FuncDecl)
+		walk.function = authorityFunctionName(function)
+		walk.node(declaration)
+	}
+	return walk.found
+}
+
+// node walks node, keeping the loops around each place.
+func (walk *censusWalk) node(node ast.Node) {
+	ast.Inspect(node, func(inner ast.Node) bool {
+		switch typed := inner.(type) {
+		case *ast.ForStmt:
+			if inner == node {
+				return true
+			}
+			walk.loop(typed)
+			return false
+		case *ast.RangeStmt:
+			if inner == node {
+				return true
+			}
+			walk.rangeLoop(typed)
+			return false
+		case *ast.CallExpr:
+			walk.call(typed)
+		case *ast.BinaryExpr:
+			walk.comparison(typed)
+		case *ast.IfStmt:
+			walk.branch(typed)
+		case *ast.CompositeLit:
+			for _, element := range typed.Elts {
+				if pair, isPair := element.(*ast.KeyValueExpr); isPair {
+					element = pair.Value
+				}
+				walk.duration(element)
+			}
+		case *ast.AssignStmt:
+			if typed.Tok != token.DEFINE {
+				for _, value := range typed.Rhs {
+					walk.duration(value)
+				}
+			}
+		case *ast.ReturnStmt:
+			for _, value := range typed.Results {
+				walk.duration(value)
+			}
+		}
+		return true
+	})
+}
+
+// loop walks a for statement: a counter its post statement steps, compared in its condition with a bound, is capped
+// by that bound where the body can leave before it.
+func (walk *censusWalk) loop(loop *ast.ForStmt) {
+	counters := steppedNames(loop.Body)
+	if loop.Post != nil {
+		for name := range steppedNames(loop.Post) {
+			counters[name] = true
+		}
+	}
+	if loop.Cond != nil && leavesEarly(loop.Body) {
+		for _, compared := range conjuncts(loop.Cond) {
+			if bound, found := boundOf(compared, counters); found {
+				walk.place(numberCap, bound)
+			}
+		}
+	}
+	walk.loops = append(walk.loops, counters)
+	for _, part := range []ast.Node{loop.Init, loop.Cond, loop.Post, loop.Body} {
+		if part != nil {
+			walk.node(part)
+		}
+	}
+	walk.loops = walk.loops[:len(walk.loops)-1]
+}
+
+// rangeLoop walks a range statement: a range over a fixed count is capped by it where the body can leave before it.
+func (walk *censusWalk) rangeLoop(loop *ast.RangeStmt) {
+	if reading := walk.census.read(walk.file, loop.X); !reading.input && leavesEarly(loop.Body) {
+		walk.place(numberCap, loop.X)
+	}
+	walk.loops = append(walk.loops, steppedNames(loop.Body))
+	walk.node(loop.X)
+	walk.node(loop.Body)
+	walk.loops = walk.loops[:len(walk.loops)-1]
+}
+
+// branch reads an if statement inside a loop: a counter the loop steps, compared with a bound in a branch that leaves
+// the loop, is capped by that bound.
+func (walk *censusWalk) branch(statement *ast.IfStmt) {
+	if len(walk.loops) == 0 || !leavesEarly(statement.Body) {
+		return
+	}
+	counters := map[string]bool{}
+	for _, loop := range walk.loops {
+		for name := range loop {
+			counters[name] = true
+		}
+	}
+	for _, compared := range conjuncts(statement.Cond) {
+		if bound, found := boundOf(compared, counters); found {
+			walk.place(numberCap, bound)
+		}
+	}
+}
+
+// call reads a call's places: a timer's duration, a time moved by a duration, a numeric flag's default, and any other
+// duration production code gives an argument.
+func (walk *censusWalk) call(call *ast.CallExpr) {
+	if duration, timer := timerDuration(call); timer && !walk.inBubble(call.Pos()) {
+		walk.place(numberTimer, shifted(duration))
+	}
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if isSelector && !walk.file.test {
+		switch name := selector.Sel.Name; {
+		case name == "Add" && len(call.Args) == 1 && walk.census.read(walk.file, call.Args[0]).unit:
+			walk.place(numberWindow, call.Args[0])
+		case name == "AddDate":
+			for _, argument := range call.Args {
+				walk.place(numberWindow, argument)
+			}
+		case numericFlag(call, selector):
+			walk.place(numberFlag, call.Args[flagDefiners[name][1]+1])
+		}
+	}
+	if !reportingCall(call) && !walk.census.conversion(walk.file, call) {
+		for _, argument := range call.Args {
+			walk.duration(argument)
+		}
+	}
+}
+
+// comparison reads a comparison's places: the bound a measured value (one an input reaches) is held to, an elapsed
+// duration's, or a float bound, a test's tolerance or production's threshold.
+func (walk *censusWalk) comparison(compared *ast.BinaryExpr) {
+	if compared.Op != token.LSS && compared.Op != token.LEQ && compared.Op != token.GTR && compared.Op != token.GEQ {
+		return
+	}
+	for _, sides := range [][2]ast.Expr{{compared.X, compared.Y}, {compared.Y, compared.X}} {
+		measured, bound := sides[0], sides[1]
+		if walk.taken[bound] {
+			continue
+		}
+		reading := walk.census.read(walk.file, bound)
+		switch {
+		case !walk.census.read(walk.file, measured).input:
+			// Two fixed numbers compared hold nothing to a bound.
+		case elapsed(measured, reading.unit):
+			walk.place(numberElapsed, bound)
+		case reading.float && walk.file.test:
+			walk.place(numberTolerance, bound)
+		case reading.float:
+			walk.place(numberThreshold, bound)
+		}
+	}
+	walk.duration(compared.X)
+	walk.duration(compared.Y)
+}
+
+// duration places a duration production code gives a field, a call, a variable, a result or a comparison, where no
+// place more particular has taken it.
+func (walk *censusWalk) duration(expression ast.Expr) {
+	if walk.file.test || walk.taken[expression] {
+		return
+	}
+	if reading := walk.census.read(walk.file, expression); reading.unit && len(reading.unproven()) > 0 {
+		walk.place(numberDuration, expression)
+	}
+}
+
+// place records the number a place takes when it has no provenance, and marks it taken.
+func (walk *censusWalk) place(class string, expression ast.Expr) {
+	if walk.taken[expression] {
+		return
+	}
+	walk.taken[expression] = true
+	if written := walk.census.read(walk.file, expression).unproven(); len(written) > 0 {
+		written = slices.Clone(written)
+		slices.SortFunc(written, func(left, right lineSite) int {
+			return cmp.Or(strings.Compare(left.file, right.file), cmp.Compare(left.line, right.line))
+		})
+		written = slices.Compact(written)
+		walk.found = append(walk.found, decidingNumber{
+			class: class, file: walk.file.path, line: walk.file.file.Line(expression.Pos()), function: walk.function, written: written,
+		})
+		// The number is placed once: no place within it takes it again.
+		ast.Inspect(expression, func(node ast.Node) bool {
+			if inner, isExpr := node.(ast.Expr); isExpr {
+				walk.taken[inner] = true
+			}
+			return true
+		})
+	}
+}
+
+func (walk *censusWalk) inBubble(pos token.Pos) bool {
+	return slices.ContainsFunc(walk.bubbles, func(span [2]token.Pos) bool { return span[0] <= pos && pos < span[1] })
+}
+
+// simulatedClock reports a call that runs its function under the testing/synctest bubble's simulated clock.
+func simulatedClock(call *ast.CallExpr) bool {
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := selector.X.(*ast.Ident)
+	return ok && pkg.Name == "synctest" && (selector.Sel.Name == "Test" || selector.Sel.Name == "Run")
+}
+
+// timerDuration returns the duration argument of a timer call.
+func timerDuration(call *ast.CallExpr) (ast.Expr, bool) {
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil, false
+	}
+	pkg, ok := selector.X.(*ast.Ident)
+	if !ok || !timerCalls[pkg.Name][selector.Sel.Name] {
+		return nil, false
+	}
+	switch {
+	case pkg.Name == "context" && len(call.Args) >= 2:
+		return call.Args[1], true
+	case pkg.Name == "time" && len(call.Args) >= 1:
+		return call.Args[0], true
+	}
+	return nil, false
+}
+
+// shifted is the duration a deadline moves a time by (now.Add(d)), else the expression itself.
+func shifted(expression ast.Expr) ast.Expr {
+	if call, isCall := expression.(*ast.CallExpr); isCall && len(call.Args) == 1 {
+		if selector, isSelector := call.Fun.(*ast.SelectorExpr); isSelector && selector.Sel.Name == "Add" {
+			return call.Args[0]
+		}
+	}
+	return expression
+}
+
+// numericFlag says a call defines a numeric flag (flagDefiners) with its default among its arguments.
+func numericFlag(call *ast.CallExpr, selector *ast.SelectorExpr) bool {
+	name := selector.Sel.Name
+	shape, defines := flagDefiners[name]
+	numeric := strings.HasPrefix(name, "Int") || strings.HasPrefix(name, "Uint") || strings.HasPrefix(name, "Float") || strings.HasPrefix(name, "Duration")
+	if !defines || !numeric || len(call.Args) != shape[0] {
+		return false
+	}
+	label, isLiteral := call.Args[shape[1]].(*ast.BasicLit)
+	return isLiteral && label.Kind == token.STRING
+}
+
+// reportingCall says a call says its arguments rather than acting on them.
+func reportingCall(call *ast.CallExpr) bool {
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if !isSelector {
+		return false
+	}
+	pkg, isIdent := selector.X.(*ast.Ident)
+	return reportingMethods[selector.Sel.Name] || isIdent && pkg.Obj == nil && reportingPackages[pkg.Name]
+}
+
+// elapsed says an expression is a duration that has elapsed: it calls time.Since or time.Until, names a value one
+// gave it, or is a difference of times (a Sub) compared with a duration.
+func elapsed(expression ast.Expr, againstDuration bool) bool {
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.CallExpr:
+			if selector, isSelector := typed.Fun.(*ast.SelectorExpr); isSelector {
+				found = found || isNamed(selector.X, "time") && (selector.Sel.Name == "Since" || selector.Sel.Name == "Until") ||
+					againstDuration && selector.Sel.Name == "Sub" && len(typed.Args) == 1
+			}
+		case *ast.Ident:
+			if typed.Obj != nil {
+				if assigned, isAssign := typed.Obj.Decl.(*ast.AssignStmt); isAssign && len(assigned.Lhs) == len(assigned.Rhs) {
+					for index, name := range assigned.Lhs {
+						if isNamed(name, typed.Name) && assigned.Rhs[index] != expression {
+							found = found || elapsed(assigned.Rhs[index], againstDuration)
+						}
+					}
+				}
+			}
+		case *ast.FuncLit:
+			return false
+		}
+		return !found
+	})
+	return found
+}
+
+// conjuncts are the comparisons a condition joins with &&.
+func conjuncts(condition ast.Expr) []*ast.BinaryExpr {
+	compared, isBinary := ast.Unparen(condition).(*ast.BinaryExpr)
+	switch {
+	case !isBinary:
+		return nil
+	case compared.Op == token.LAND:
+		return append(conjuncts(compared.X), conjuncts(compared.Y)...)
+	}
+	return []*ast.BinaryExpr{compared}
+}
+
+// boundOf is what a comparison holds a counter to: the side other than the counter's.
+func boundOf(compared *ast.BinaryExpr, counters map[string]bool) (ast.Expr, bool) {
+	switch compared.Op {
+	case token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
+	default:
+		return nil, false
+	}
+	if counter, isIdent := ast.Unparen(compared.X).(*ast.Ident); isIdent && counters[counter.Name] {
+		return compared.Y, true
+	}
+	if counter, isIdent := ast.Unparen(compared.Y).(*ast.Ident); isIdent && counters[counter.Name] {
+		return compared.X, true
+	}
+	return nil, false
+}
+
+// steppedNames are the names a statement steps by ++, --, += or -=, outside the functions it declares.
+func steppedNames(statement ast.Node) map[string]bool {
+	names := map[string]bool{}
+	ast.Inspect(statement, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.IncDecStmt:
+			if name, isIdent := typed.X.(*ast.Ident); isIdent {
+				names[name.Name] = true
+			}
+		case *ast.AssignStmt:
+			if typed.Tok == token.ADD_ASSIGN || typed.Tok == token.SUB_ASSIGN {
+				for _, target := range typed.Lhs {
+					if name, isIdent := target.(*ast.Ident); isIdent {
+						names[name.Name] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+	return names
+}
+
+// leavesEarly says a block can leave the loop it stands in: a return, a goto, a panic, a labelled break or continue,
+// or a break that no inner loop, switch or select takes.
+func leavesEarly(block ast.Node) bool {
+	leaves := false
+	var visit func(node ast.Node, inner bool)
+	visit = func(node ast.Node, inner bool) {
+		ast.Inspect(node, func(child ast.Node) bool {
+			if leaves || child == nil {
+				return false
+			}
+			switch typed := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				leaves = true
+			case *ast.BranchStmt:
+				leaves = typed.Tok == token.GOTO || typed.Label != nil && typed.Tok != token.FALLTHROUGH || typed.Tok == token.BREAK && !inner
+			case *ast.CallExpr:
+				leaves = isNamed(typed.Fun, "panic")
+			case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+				if child != node {
+					visit(child, true)
+					return false
+				}
+			}
+			return !leaves
+		})
+	}
+	visit(block, false)
+	return leaves
+}

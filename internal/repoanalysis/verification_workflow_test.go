@@ -49,8 +49,8 @@ func TestIncrementalStaticAnalysisContracts(t *testing.T) {
 	}
 
 	// A real census reuses the shared parses and reflects only the change.
-	baseTimers := testcheck.Must(FixedTimerCensus(base))(t)
-	candidateTimers := testcheck.Must(FixedTimerCensus(candidate))(t)
+	baseTimers := testcheck.Must(decidingNumbers(base, "overgo"))(t)
+	candidateTimers := testcheck.Must(decidingNumbers(candidate, "overgo"))(t)
 	if len(baseTimers) == 0 {
 		t.Fatal("seeded fixed timer not detected in the base census")
 	}
@@ -63,7 +63,7 @@ func TestIncrementalStaticAnalysisContracts(t *testing.T) {
 		"a/a.go": []byte("package a\nfunc A() {}\n"),
 		"b/b.go": []byte("package b\nfunc B() {}\n"),
 	}))(t)
-	fullTimers := testcheck.Must(FixedTimerCensus(full))(t)
+	fullTimers := testcheck.Must(decidingNumbers(full, "overgo"))(t)
 	if len(fullTimers) != len(candidateTimers) {
 		t.Fatalf("incremental census %d differs from a full analysis %d", len(candidateTimers), len(fullTimers))
 	}

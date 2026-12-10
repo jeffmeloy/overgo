@@ -219,7 +219,11 @@ func parallelTests(root, pkg string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		parallel = append(parallel, repoanalysis.ParallelTests(string(source))...)
+		tests, err := repoanalysis.ParallelTests(string(source))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		parallel = append(parallel, tests...)
 	}
 	return parallel, nil
 }

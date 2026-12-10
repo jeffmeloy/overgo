@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/repoanalysis"
+	"overgo/internal/testcheck"
 )
 
 // TestTheWebUILaneRunsItsParallelTestsTogether holds a lane's parallel tests to running side by side and the rest one at
@@ -40,7 +41,7 @@ func TestTheWebUILaneRunsItsParallelTestsTogether(t *testing.T) {
 	}
 	source := "package p\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) {\n\tt.Parallel()\n}\n\n" +
 		"func TestServesItsChild(t *testing.T) {\n\tif child() {\n\t\treturn\n\t}\n\tt.Parallel()\n}\n\nfunc TestAlone(t *testing.T) {\n\tcheck(t)\n}\n"
-	if got := repoanalysis.ParallelTests(source); !slices.Equal(got, []string{"TestFirst", "TestServesItsChild"}) {
+	if got := testcheck.Must(repoanalysis.ParallelTests(source))(t); !slices.Equal(got, []string{"TestFirst", "TestServesItsChild"}) {
 		t.Fatalf("the parallel tests of the fixture are %v; want the two that call t.Parallel() at their own level", got)
 	}
 }

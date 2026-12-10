@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -51,7 +52,9 @@ func (l *landing) rewriteTests() error {
 		}
 		if suite := slices.IndexFunc(repoanalysis.ParallelSuites, func(suite repoanalysis.ParallelSuite) bool { return suite.Directory == path.Dir(name) }); suite >= 0 {
 			if held := repoanalysis.ParallelSuites[suite]; !slices.Contains(held.Bound, path.Base(name)) {
-				written = parallelFirst(written, held.Markers...)
+				if written, err = parallelFirst(written, held.Markers...); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
 			}
 		}
 		if bytes.Equal(written, source) {
@@ -264,12 +267,18 @@ func importOf(source []byte, file *ast.File, at func(token.Pos) int, imported st
 
 // parallelFirst is a test file's source with t.Parallel() as the first line of each top-level test that does not
 // begin in parallel (repoanalysis.SerialTests): one that changes the process's state, or opens with the serial mark
-// and its reason, is left as it is.
-func parallelFirst(source []byte, markers ...string) []byte {
-	written := string(source)
-	for _, name := range repoanalysis.SerialTests(written, markers...) {
-		header := "\nfunc " + name + "(t *testing.T) {\n"
-		written = strings.Replace(written, header, header+"\tt.Parallel()\n", 1)
+// and its reason, is left as it is. A file whose syntax cannot be read is its error.
+func parallelFirst(source []byte, markers ...string) ([]byte, error) {
+	serial, err := repoanalysis.SerialTests(string(source), markers...)
+	if err != nil {
+		return nil, err
 	}
-	return []byte(written)
+	var writes []textWrite
+	for _, test := range serial {
+		writes = append(writes, textWrite{test.Open, test.Open, "\n\tt.Parallel()"})
+	}
+	if len(writes) == 0 {
+		return source, nil
+	}
+	return applyTextWrites(source, writes), nil
 }

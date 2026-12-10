@@ -63,10 +63,31 @@
           "title": "The other measurements leave the pass/fail suite: the second judge's agreement, the super-resolution default level and Lanczos readings and the negative prompt's removal become cells or readings, and the judge residency and gemma speed tests keep their functional checks without a time bound",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsACalibratedNumber$'",
           "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/scorecard",
-            "internal/repoanalysis"
+            "cmd/evaluate/gemma_judge_model_test.go",
+            "cmd/evaluate/gemma_judge_speed_model_test.go",
+            "cmd/evaluate/judge_calibration.go",
+            "cmd/evaluate/judge_calibration_test.go",
+            "cmd/evaluate/judge_model_test.go",
+            "cmd/evaluate/judge_residency_model_test.go",
+            "cmd/evaluate/main.go",
+            "cmd/evaluate/negative_prompt_model_test.go",
+            "cmd/evaluate/second_judge_model_test.go",
+            "cmd/evaluate/upscale_reading.go",
+            "cmd/evaluate/video_super_res_judged_model_test.go",
+            "cmd/evaluate/video_super_res_measure_model_test.go",
+            "internal/diffusionimage/resident_forward_cuda_model_test.go",
+            "internal/diffusionimage/resident_generation_cuda_model_test.go",
+            "internal/evaluation/output_versions.go",
+            "internal/latentimage/runtime_baseline_cuda_test.go",
+            "internal/latentvideo/clip_finish_model_test.go",
+            "internal/latentvideo/finish_gpu.go",
+            "internal/latentvideo/upscale_reading.go",
+            "internal/latentvideo/upscale_reading.json",
+            "internal/latentvideo/upscale_reading_test.go",
+            "internal/repoanalysis/calibrated_numbers_test.go",
+            "internal/repoanalysis/live_store_pins_test.go",
+            "internal/server/streaming_transcriptions_model_test.go",
+            "internal/thoughtbank/incremental_leadership_model_test.go"
           ],
           "rationale": "The first step moved the three calibrations. Left in the pass/fail suite are measurements of the same kind: second_judge_model_test (a Kendall's tau floor and a paired tail), the super-resolution default level and Lanczos tests (VMAF tails), negative_prompt's how-much-it-removes (the readings campaign measures it), and two speed bounds (judge residency 1.5x, gemma no slower), whose functional checks stay as 288778cdc kept them. calibrationLevel goes with the last."
         },
@@ -75,10 +96,31 @@
           "title": "The judge's calibration opens the judge only for a question no kept answer covers",
           "verify": "go test ./cmd/evaluate -count=1 -run '^TestAnUnchangedCalibrationLoadsNoJudge$'",
           "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
+            "cmd/evaluate/composition.go",
+            "cmd/evaluate/gemma_judge_model_test.go",
+            "cmd/evaluate/judge_calibration_test.go",
+            "cmd/evaluate/judge_model_test.go",
+            "cmd/evaluate/judge_repeat_model_test.go",
+            "cmd/evaluate/judge_residency_model_test.go",
+            "cmd/evaluate/judged.go",
+            "cmd/evaluate/media_inputs.go",
+            "cmd/evaluate/projection.go",
+            "cmd/evaluate/reader.go",
+            "internal/modelcli/model.go"
           ],
           "rationale": "Found by the delegate that moved the calibrations (2026-12-09): -build-judge-calibration loads the judge's weights and projector even when every answer replays, so a cycle a cmd/evaluate change reaches pays the 27B judge's load to ask nothing. Opening the judge on the first question no kept answer covers makes the unchanged calibration cost its replay alone."
+        },
+        {
+          "id": "upscale-cell",
+          "title": "The upscale reading is a cycle cell: evaluate -read-upscale-levels runs when latentvideo's finish, its runtime or the machine changes, and the default level follows the record it writes",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestTheUpscaleReadingIsACell$'",
+          "rationale": "measurements-leave-tests/rest moved the super-resolution readings into evaluate -read-upscale-levels and a record the default level is read from, seeded with the 2026-11-09 means. Nothing re-reads it: no cycle cell runs the command when latentvideo's finish, the nvidia-vfx runtime or the machine changes, so the default stands on a reading no run refreshes."
+        },
+        {
+          "id": "judge-agreement",
+          "title": "Two judges' agreement on the same cases, rank by rank, is a cell of the second judge's row, read from both judges' kept answers",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestTwoJudgesAgreementIsACell$'",
+          "rationale": "measurements-leave-tests/rest deleted the second judge's agreement test (a Kendall's tau floor and a paired tail) and calibrates any judge on the suites, but the two judges' agreement, rank by rank, is no cell: the readings machinery reads one model's answers, and tau needs both judges' kept answers, whose references carry each judge's identity."
         }
       ]
     },
@@ -212,6 +254,18 @@
       "id": "exact-pins-by-environment",
       "title": "Every exact output pin names the numeric environment it holds for, and only the tool records one, where parity holds",
       "steps": [
+        {
+          "id": "hand-pins",
+          "title": "The pins carried by hand prove parity or fail honestly: MOSS's feed-down projection and Wan's cuDNN clip, pinned where their parity did not hold, have their gap found and closed against their reference, and a test with no reference in its run gets one, so no pin in the record says by hand",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinIsKeptByHand$'",
+          "rationale": "The record carries the hand-made pins over, marked by hand. Two, MOSS's feed-down projection 3 and Wan's cuDNN clip, were pinned on 2026-12-05 where their tests' own parity did not hold, which the record now refuses; and Ultra's conditioning, LiveEdit's latent and frames, SenseNova's production picture and Wan's served clips have no reference in their own run, so no run can record them anew."
+        },
+        {
+          "id": "executor-pins",
+          "title": "The executor's exact output pins (q1PinnedOutputs, moePinnedOutputs) live in the pin record keyed by the numeric environment, recorded where their parity with the host reference holds",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$'",
+          "rationale": "Found by the delegate that built the record (2026-12-09): internal/cuda/executor keeps two more tables of exact GPU output pins, q1PinnedOutputs and moePinnedOutputs, keyed only by a comment saying compute capability 8.9, outside the record and its environment key."
+        },
         {
           "id": "checks-the-agent-cannot-weaken",
           "title": "A change cannot weaken a check: one that alters a test's expected value, pin, tolerance or floor without the tool's parity record, or adds a skip or a fallback, is refused, naming the check it weakens",

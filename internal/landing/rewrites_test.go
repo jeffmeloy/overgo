@@ -53,7 +53,7 @@ func TestTheFixStageWritesWhatARuleRefused(t *testing.T) {
 	const serial = "package p\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {\n\twork()\n}\n\nfunc TestSets(t *testing.T) {\n\tt.Setenv(\"A\", \"b\")\n}\n\n" +
 		"func TestMarked(t *testing.T) {\n\t// Serial: it measures a time.\n\twork()\n}\n\nfunc TestParallel(t *testing.T) {\n\tt.Parallel()\n}\n\nfunc helper(t *testing.T) {\n}\n"
 	parallel := strings.Replace(serial, "func TestPlain(t *testing.T) {\n", "func TestPlain(t *testing.T) {\n\tt.Parallel()\n", 1)
-	if got := string(parallelFirst([]byte(serial))); got != parallel {
+	if got := string(testcheck.Must(parallelFirst([]byte(serial)))(t)); got != parallel {
 		t.Fatalf("the tests are given their parallel lines as\n%s\nwant\n%s", got, parallel)
 	}
 

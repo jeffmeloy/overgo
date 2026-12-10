@@ -34,8 +34,8 @@ func TestSuitesRunInParallel(t *testing.T) {
 				if slices.Contains(suite.Bound, filepath.Base(file)) {
 					continue
 				}
-				for _, name := range repoanalysis.SerialTests(string(testcheck.Must(os.ReadFile(file))(t)), suite.Markers...) {
-					t.Errorf("%s: %s runs serially; call t.Parallel() first, or open with %q and the reason", filepath.ToSlash(file), name, repoanalysis.SerialMark)
+				for _, test := range testcheck.Must(repoanalysis.SerialTests(string(testcheck.Must(os.ReadFile(file))(t)), suite.Markers...))(t) {
+					t.Errorf("%s: %s runs serially; call t.Parallel() first, or open with %q and the reason", filepath.ToSlash(file), test.Name, repoanalysis.SerialMark)
 				}
 			}
 		})

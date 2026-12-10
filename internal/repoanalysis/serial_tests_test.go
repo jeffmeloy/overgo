@@ -3,6 +3,8 @@ package repoanalysis
 import (
 	"slices"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 // TestATestThatGoesParallelAtItsOwnLevelIsNotSerial holds SerialTests, which the parallel-suites rule and the gate's
@@ -15,7 +17,11 @@ func TestATestThatGoesParallelAtItsOwnLevelIsNotSerial(t *testing.T) {
 		"func TestServesItsChild(t *testing.T) {\n\tif child() {\n\t\trunChild(t)\n\t\treturn\n\t}\n\tt.Parallel()\n\tcheck(t)\n}\n\n" +
 		"func TestParallelFirst(t *testing.T) {\n\tt.Parallel()\n}\n\n" +
 		"func TestOnlyItsSubtestIsParallel(t *testing.T) {\n\tt.Run(\"sub\", func(t *testing.T) {\n\t\tt.Parallel()\n\t})\n}\n"
-	if got := SerialTests(source); !slices.Equal(got, []string{"TestOnlyItsSubtestIsParallel"}) {
+	var got []string
+	for _, test := range testcheck.Must(SerialTests(source))(t) {
+		got = append(got, test.Name)
+	}
+	if !slices.Equal(got, []string{"TestOnlyItsSubtestIsParallel"}) {
 		t.Fatalf("SerialTests read %v as serial, want only the test whose subtest alone goes parallel", got)
 	}
 }

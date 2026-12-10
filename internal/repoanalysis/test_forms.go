@@ -2,6 +2,7 @@ package repoanalysis
 
 import (
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"slices"
 	"strings"
@@ -155,56 +156,87 @@ const SerialMark = "// Serial:"
 
 // SerialTests are the top-level tests of a test file's source that do not begin by running in parallel, among those
 // whose body holds every marker given (all tests when none is). A test that changes process-wide state, or opens with
-// the serial mark and its reason, stays serial and is not among them. The source is read as text, so no suite takes on
-// a Go parser to be checked.
-func SerialTests(source string, markers ...string) []string {
-	var serial []string
-	for _, test := range topLevelTests(source) {
+// the serial mark and its reason, stays serial and is not among them.
+func SerialTests(source string, markers ...string) ([]TopLevelTest, error) {
+	tests, err := topLevelTests(source)
+	if err != nil {
+		return nil, err
+	}
+	var serial []TopLevelTest
+	for _, test := range tests {
 		absent := func(marker string) bool { return !strings.Contains(test.body, marker) }
 		present := func(marker string) bool { return strings.Contains(test.body, marker) }
 		if slices.ContainsFunc(markers, absent) || slices.ContainsFunc(processGlobal, present) || test.parallel() ||
 			strings.HasPrefix(strings.TrimSpace(test.body), SerialMark) {
 			continue
 		}
-		serial = append(serial, test.name)
+		serial = append(serial, test)
 	}
-	return serial
+	return serial, nil
 }
 
 // ParallelTests are the top-level tests of a test file's source that run in parallel: each calls t.Parallel() at its
 // own level. The web UI lane runs them side by side, each in a process of its own (internal/landing laneTestRuns).
-func ParallelTests(source string) []string {
+func ParallelTests(source string) ([]string, error) {
+	tests, err := topLevelTests(source)
+	if err != nil {
+		return nil, err
+	}
 	var parallel []string
-	for _, test := range topLevelTests(source) {
+	for _, test := range tests {
 		if test.parallel() {
-			parallel = append(parallel, test.name)
+			parallel = append(parallel, test.Name)
 		}
 	}
-	return parallel
+	return parallel, nil
 }
 
-// topLevelTest is a top-level test of a test file's source, by its name and the body's text.
-type topLevelTest struct{ name, body string }
+// TopLevelTest is a top-level test of a test file's source: its name, the offset just past its body's opening brace,
+// where a line of its own goes first (internal/landing parallelFirst), and its body's text.
+type TopLevelTest struct {
+	Name string
+	Open int
+	body string
+}
 
 // parallel says the test calls t.Parallel() at its own level, though not on its first line: one that first serves a
 // child process it starts itself (TestAReplayKeyNamesTheCodeThatComputesIt) goes parallel only after, and the rewrite
 // that read it as serial gave it a second call, which panics.
-func (test topLevelTest) parallel() bool {
+func (test TopLevelTest) parallel() bool {
 	return strings.HasPrefix(strings.TrimSpace(test.body), "t.Parallel()") || strings.Contains("\n"+test.body+"\n", "\n\tt.Parallel()\n")
 }
 
-// topLevelTests are the top-level tests a test file's source declares. The source is read as text, so no suite takes on
-// a Go parser to be checked.
-func topLevelTests(source string) []topLevelTest {
-	var tests []topLevelTest
-	for _, function := range strings.Split(source, "\nfunc ")[1:] {
-		header, body, found := strings.Cut(function, "\n")
-		if !found || !strings.HasPrefix(header, "Test") || !strings.HasSuffix(header, "(t *testing.T) {") {
+// topLevelTests are the top-level tests a test file's source declares, read from its syntax: a function a string of the
+// file spells out is none of them. Read as text, the gate's parallel rewrite had given each test of a rule's fixture, a
+// raw string, a t.Parallel() of its own, moving every line the fixture pinned (measurements-leave-tests, 2026-12-09).
+func topLevelTests(source string) ([]TopLevelTest, error) {
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, "", source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var tests []TopLevelTest
+	for _, declaration := range file.Decls {
+		function, isFunction := declaration.(*ast.FuncDecl)
+		if !isFunction || function.Recv != nil || function.Body == nil || !strings.HasPrefix(function.Name.Name, "Test") || !takesTestingT(function) {
 			continue
 		}
-		body, _, _ = strings.Cut(body, "\n}\n")
-		name, _, _ := strings.Cut(header, "(")
-		tests = append(tests, topLevelTest{name: name, body: body})
+		open, close := files.Position(function.Body.Lbrace).Offset+1, files.Position(function.Body.Rbrace).Offset
+		tests = append(tests, TopLevelTest{Name: function.Name.Name, Open: open, body: source[open:close]})
 	}
-	return tests
+	return tests, nil
+}
+
+// takesTestingT says the function takes t *testing.T alone, as a test does.
+func takesTestingT(function *ast.FuncDecl) bool {
+	parameters := function.Type.Params.List
+	if len(parameters) != 1 || len(parameters[0].Names) != 1 || parameters[0].Names[0].Name != "t" {
+		return false
+	}
+	pointer, isPointer := parameters[0].Type.(*ast.StarExpr)
+	if !isPointer {
+		return false
+	}
+	selector, isSelector := pointer.X.(*ast.SelectorExpr)
+	return isSelector && isNamed(selector.X, "testing") && selector.Sel.Name == "T"
 }

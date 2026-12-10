@@ -422,6 +422,23 @@ extern "C" __global__ void weighted_rms_gate_q8_0_f32(
     }
 }
 
+// The layer-norm rows (layer_norm_f32, layer_norm_modulate_f32, layer_norm_modulate_bf16_f32) name the rounding of
+// each step. The driver compiles this PTX when it loads it, and it may fuse a product into a following sum or difference
+// that names no rounding of its own, choosing by the shape of the code around it: once layer_norm_modulate_f32 held a
+// row in registers (835d439d4) it fused the mean, the row's sum times the width's reciprocal, into each centred value,
+// so every layer norm of Unlimited-OCR's projector came out an ulp apart from the rows its exact suite was recorded on,
+// and its paired reading two tokens short (ocr-determinism). Each step written with its rounding compiles to that step
+// alone, whichever way a row is read and whichever driver compiles it (cmd/kernel-manifest
+// TestALayerNormRowNamesItsRounding).
+
+// layer_norm_reciprocal is the width's approximate reciprocal, the one -use_fast_math divides by (div.approx), named so
+// the products with it are rounded where written.
+__device__ __forceinline__ float layer_norm_reciprocal(unsigned int width) {
+    float reciprocal;
+    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(reciprocal) : "f"((float) width));
+    return reciprocal;
+}
+
 extern "C" __global__ void layer_norm_f32(
         const float * input,
         float * output,
@@ -435,27 +452,107 @@ extern "C" __global__ void layer_norm_f32(
     const unsigned int offset = row * width;
     float sum = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        sum += input[offset + column];
+        sum = __fadd_rn(sum, input[offset + column]);
     }
     __shared__ float partial[256];
-    sum = block_sum_f32(sum, partial);
-    const float mean = sum / (float) width;
+    const float reciprocal = layer_norm_reciprocal(width);
+    const float mean = __fmul_rn(block_sum_f32(sum, partial), reciprocal);
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float centered = input[offset + column] - mean;
-        sum_squares += centered * centered;
+        const float centered = __fsub_rn(input[offset + column], mean);
+        sum_squares = __fmaf_rn(centered, centered, sum_squares);
     }
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    // The variance and epsilon are added after the variance is rounded, as this kernel was compiled for the exact
+    // suites recorded on it; the modulated rows add them in one fused step (layer_norm_modulate_row).
+    const float variance = __fmul_rn(block_sum_f32(sum_squares, partial), reciprocal);
+    const float inverse = rsqrtf(__fadd_rn(variance, epsilon));
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        output[offset + column] = (input[offset + column] - mean) * inverse;
+        output[offset + column] = __fmul_rn(__fsub_rn(input[offset + column], mean), inverse);
+    }
+}
+
+// layer_norm_store writes one value of a modulated row as its output holds it: F32, or BF16 into tensor-core staging.
+__device__ __forceinline__ void layer_norm_store(float * output, float value) {
+    *output = value;
+}
+
+__device__ __forceinline__ void layer_norm_store(unsigned short * output, float value) {
+    *output = bf16_pack(value);
+}
+
+// layer_norm_modulated is a normalized value with its channel's modulation: n*scale + shift, or n + n*scale + shift
+// where adaptive.
+__device__ __forceinline__ float layer_norm_modulated(float normalized, float scale, float shift, unsigned int adaptive) {
+    const float scaled = __fmul_rn(normalized, scale);
+    return __fadd_rn(adaptive != 0u ? __fadd_rn(normalized, scaled) : scaled, shift);
+}
+
+// layer_norm_modulate_row is layer_norm_f32's row with the per-channel modulation fused into its write-back, shared by
+// layer_norm_modulate_f32 and layer_norm_modulate_bf16_f32 so a row staged as BF16 is the F32 row packed. A thread holds
+// its values in registers where the row is at most NORM_ROW_VALUES times blockDim.x wide and reads them in strides
+// otherwise; both sum the same columns in the same order and round each step alike, so the two read a row to the same
+// bits. The variance and epsilon are added in one fused step, as the strided kernel was compiled for the exact suites
+// recorded on it.
+template <typename Output>
+__device__ __forceinline__ void layer_norm_modulate_row(
+        const float * input,
+        const float * scale_vector,
+        const float * shift_vector,
+        Output * output,
+        unsigned int width,
+        float epsilon,
+        unsigned int adaptive,
+        float * partial) {
+    const float reciprocal = layer_norm_reciprocal(width);
+    if (width <= NORM_ROW_VALUES * blockDim.x) {
+        float centered[NORM_ROW_VALUES];
+        float sum = 0.0f;
+#pragma unroll
+        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
+            const unsigned int column = threadIdx.x + index * blockDim.x;
+            centered[index] = column < width ? input[column] : 0.0f;
+            sum = __fadd_rn(sum, centered[index]);
+        }
+        const float mean = __fmul_rn(block_sum_f32(sum, partial), reciprocal);
+        float sum_squares = 0.0f;
+#pragma unroll
+        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
+            if (threadIdx.x + index * blockDim.x < width) {
+                centered[index] = __fsub_rn(centered[index], mean);
+                sum_squares = __fmaf_rn(centered[index], centered[index], sum_squares);
+            }
+        }
+        const float inverse = rsqrtf(__fmaf_rn(block_sum_f32(sum_squares, partial), reciprocal, epsilon));
+#pragma unroll
+        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
+            const unsigned int column = threadIdx.x + index * blockDim.x;
+            if (column >= width) {
+                break;
+            }
+            layer_norm_store(output + column, layer_norm_modulated(
+                __fmul_rn(centered[index], inverse), scale_vector[column], shift_vector[column], adaptive));
+        }
+        return;
+    }
+    float sum = 0.0f;
+    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
+        sum = __fadd_rn(sum, input[column]);
+    }
+    const float mean = __fmul_rn(block_sum_f32(sum, partial), reciprocal);
+    float sum_squares = 0.0f;
+    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
+        const float centered = __fsub_rn(input[column], mean);
+        sum_squares = __fmaf_rn(centered, centered, sum_squares);
+    }
+    const float inverse = rsqrtf(__fmaf_rn(block_sum_f32(sum_squares, partial), reciprocal, epsilon));
+    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
+        layer_norm_store(output + column, layer_norm_modulated(
+            __fmul_rn(__fsub_rn(input[column], mean), inverse), scale_vector[column], shift_vector[column], adaptive));
     }
 }
 
 // layer_norm_modulate_f32: layer_norm_f32 with the per-channel modulation
-// epilogue fused into the write-back pass (identical reduction, identical
-// per-element rounding via __f*_rn: the unfused chain materialized the
-// normalized value then applied one op per kernel pass).
+// epilogue fused into the write-back pass (layer_norm_modulate_row).
 // adaptive != 0: out = n + n*scale + shift (adaptive shift-scale);
 // adaptive == 0: out = n*scale + shift (affine norm).
 extern "C" __global__ void layer_norm_modulate_f32(
@@ -473,61 +570,7 @@ extern "C" __global__ void layer_norm_modulate_f32(
     }
     const size_t offset = (size_t) row * width;
     __shared__ float partial[256];
-    if (width <= NORM_ROW_VALUES * blockDim.x) {
-        float values[NORM_ROW_VALUES];
-        float sum = 0.0f;
-#pragma unroll
-        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            const unsigned int column = threadIdx.x + index * blockDim.x;
-            const float value = column < width ? input[offset + column] : 0.0f;
-            values[index] = value;
-            sum += value;
-        }
-        sum = block_sum_f32(sum, partial);
-        const float mean = sum / (float) width;
-        float sum_squares = 0.0f;
-#pragma unroll
-        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            const unsigned int column = threadIdx.x + index * blockDim.x;
-            if (column < width) {
-                const float centered = values[index] - mean;
-                sum_squares += centered * centered;
-            }
-        }
-        sum_squares = block_sum_f32(sum_squares, partial);
-        const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
-#pragma unroll
-        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            const unsigned int column = threadIdx.x + index * blockDim.x;
-            if (column >= width) {
-                break;
-            }
-            const float normalized = (values[index] - mean) * inverse;
-            const float scaled = __fmul_rn(normalized, scale_vector[column]);
-            const float value = adaptive != 0u ? __fadd_rn(normalized, scaled) : scaled;
-            output[offset + column] = __fadd_rn(value, shift_vector[column]);
-        }
-        return;
-    }
-    float sum = 0.0f;
-    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        sum += input[offset + column];
-    }
-    sum = block_sum_f32(sum, partial);
-    const float mean = sum / (float) width;
-    float sum_squares = 0.0f;
-    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float centered = input[offset + column] - mean;
-        sum_squares += centered * centered;
-    }
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
-    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float normalized = (input[offset + column] - mean) * inverse;
-        const float scaled = __fmul_rn(normalized, scale_vector[column]);
-        const float value = adaptive != 0u ? __fadd_rn(normalized, scaled) : scaled;
-        output[offset + column] = __fadd_rn(value, shift_vector[column]);
-    }
+    layer_norm_modulate_row(input + offset, scale_vector, shift_vector, output + offset, width, epsilon, adaptive, partial);
 }
 
 // layer_norm_modulate_bf16_f32 emits the modulated layer-norm row directly as
@@ -547,61 +590,7 @@ extern "C" __global__ void layer_norm_modulate_bf16_f32(
     }
     const size_t offset = (size_t) row * width;
     __shared__ float partial[256];
-    if (width <= NORM_ROW_VALUES * blockDim.x) {
-        float values[NORM_ROW_VALUES];
-        float sum = 0.0f;
-#pragma unroll
-        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            const unsigned int column = threadIdx.x + index * blockDim.x;
-            const float value = column < width ? input[offset + column] : 0.0f;
-            values[index] = value;
-            sum += value;
-        }
-        sum = block_sum_f32(sum, partial);
-        const float mean = sum / (float) width;
-        float sum_squares = 0.0f;
-#pragma unroll
-        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            const unsigned int column = threadIdx.x + index * blockDim.x;
-            if (column < width) {
-                const float centered = values[index] - mean;
-                sum_squares += centered * centered;
-            }
-        }
-        sum_squares = block_sum_f32(sum_squares, partial);
-        const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
-#pragma unroll
-        for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            const unsigned int column = threadIdx.x + index * blockDim.x;
-            if (column >= width) {
-                break;
-            }
-            const float normalized = (values[index] - mean) * inverse;
-            const float scaled = __fmul_rn(normalized, scale_vector[column]);
-            const float value = adaptive != 0u ? __fadd_rn(normalized, scaled) : scaled;
-            output[offset + column] = bf16_pack(__fadd_rn(value, shift_vector[column]));
-        }
-        return;
-    }
-    float sum = 0.0f;
-    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        sum += input[offset + column];
-    }
-    sum = block_sum_f32(sum, partial);
-    const float mean = sum / (float) width;
-    float sum_squares = 0.0f;
-    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float centered = input[offset + column] - mean;
-        sum_squares += centered * centered;
-    }
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
-    for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float normalized = (input[offset + column] - mean) * inverse;
-        const float scaled = __fmul_rn(normalized, scale_vector[column]);
-        const float value = adaptive != 0u ? __fadd_rn(normalized, scaled) : scaled;
-        output[offset + column] = bf16_pack(__fadd_rn(value, shift_vector[column]));
-    }
+    layer_norm_modulate_row(input + offset, scale_vector, shift_vector, output + offset, width, epsilon, adaptive, partial);
 }
 
 extern "C" __global__ void softmax_f32(

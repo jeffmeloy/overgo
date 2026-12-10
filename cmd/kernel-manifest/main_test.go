@@ -26,8 +26,7 @@ func TestEveryIncludedKernelSourceIsPinned(t *testing.T) {
 	write("kernels/cuda/main.cu", "#include <stdint.h>\n  #include \"first.cuh\"\n// #include is prose here\n")
 	write("kernels/cuda/first.cuh", "#  include \"nested/second.cuh\"\n")
 	write("kernels/cuda/nested/second.cuh", "#include \"../first.cuh\"\n")
-	included, err := includedSources(root, "kernels/cuda/main.cu")
-	testcheck.NoError(t, err)
+	included := testcheck.Must(includedSources(root, "kernels/cuda/main.cu"))(t)
 	if want := []string{"kernels/cuda/first.cuh", "kernels/cuda/nested/second.cuh"}; !slices.Equal(included, want) {
 		t.Fatalf("included = %v, want %v", included, want)
 	}
@@ -35,8 +34,7 @@ func TestEveryIncludedKernelSourceIsPinned(t *testing.T) {
 	testcheck.NoError(t, requirePinned(item, included))
 	write("kernels/cuda/first.cuh", "#include \"planted.cuh\"\n#include \"nested/second.cuh\"\n")
 	write("kernels/cuda/planted.cuh", "\n")
-	planted, err := includedSources(root, "kernels/cuda/main.cu")
-	testcheck.NoError(t, err)
+	planted := testcheck.Must(includedSources(root, "kernels/cuda/main.cu"))(t)
 	if err := requirePinned(item, planted); err == nil || !strings.Contains(err.Error(), "planted.cuh") {
 		t.Fatalf("a planted include: %v", err)
 	}
@@ -100,11 +98,31 @@ func TestAnAlignedWordLoadsOnce(t *testing.T) {
 	if guarded, unguarded := alignedLoads(planted); guarded != 0 || unguarded != 1 {
 		t.Fatalf("a planted unguarded load reads as %d guarded, %d unguarded", guarded, unguarded)
 	}
-	compiled, err := os.ReadFile(filepath.Join("..", "..", "internal", "cuda", "kernel", "ops_f32.ptx"))
-	testcheck.NoError(t, err)
+	compiled := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "internal", "cuda", "kernel", "ops_f32.ptx")))(t)
 	guarded, unguarded := alignedLoads(string(compiled))
 	if guarded == 0 || unguarded != 0 {
 		t.Fatalf("ops_f32.ptx holds %d guarded and %d unguarded second loads", guarded, unguarded)
+	}
+}
+
+// TestALayerNormRowNamesItsRounding: every float add, subtract, multiply, fused multiply-add and division of a
+// layer-norm row names its rounding, so the driver's compiler, which compiles the PTX when it loads it, has no fusing of
+// its own to choose (ops_f32_norms.cuh). The manifest refuses a row that leaves one to it, as it refused a register row
+// whose mean the driver fused into each centred value (ocr-determinism).
+func TestALayerNormRowNamesItsRounding(t *testing.T) {
+	t.Parallel()
+	const planted = ".visible .entry layer_norm_planted(\n\t.param .u64 x\n)\n{\n" +
+		"\tdiv.approx.ftz.f32 \t%f3, %f1, %f2;\n\t@%p1 sub.ftz.f32 \t%f4, %f5, %f3;\n\tfma.rn.ftz.f32 \t%f6, %f4, %f4, %f6;\n" +
+		"\tmul.wide.u32 \t%rd1, %r1, 4;\n\trcp.approx.ftz.f32 \t%f7, %f8;\n}\n" +
+		".visible .entry softmax_planted(\n)\n{\n\tsub.ftz.f32 \t%f1, %f2, %f3;\n}\n"
+	entries, unrounded := unroundedArithmetic([]byte(planted), roundedRows)
+	want := []string{"layer_norm_planted: div.approx.ftz.f32 %f3, %f1, %f2", "layer_norm_planted: sub.ftz.f32 %f4, %f5, %f3"}
+	if entries != len([]string{"layer_norm_planted"}) || !slices.Equal(unrounded, want) {
+		t.Fatalf("the planted rows read as %d entries leaving %q unrounded; want the one row leaving %q", entries, unrounded, want)
+	}
+	compiled := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "internal", "cuda", "kernel", "ops_f32.ptx")))(t)
+	if entries, unrounded := unroundedArithmetic(compiled, roundedRows); entries == 0 || len(unrounded) != 0 {
+		t.Fatalf("ops_f32.ptx holds %d layer-norm rows, leaving %q unrounded", entries, unrounded)
 	}
 }
 
@@ -133,11 +151,9 @@ func TestFileHashCanonicalizesCheckoutNewlines(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "source.cu")
 	testcheck.NoError(t, os.WriteFile(path, []byte("first\nsecond\n"), 0o644))
-	want, err := fileHash(root, "source.cu")
-	testcheck.NoError(t, err)
+	want := testcheck.Must(fileHash(root, "source.cu"))(t)
 	testcheck.NoError(t, os.WriteFile(path, []byte("first\r\nsecond\r\n"), 0o644))
-	got, err := fileHash(root, "source.cu")
-	testcheck.NoError(t, err)
+	got := testcheck.Must(fileHash(root, "source.cu"))(t)
 	if got != want {
 		t.Fatalf("checkout newline changed source hash: %s != %s", got, want)
 	}
@@ -150,13 +166,11 @@ func TestRunUpdatesAndRejectsStaleManifest(t *testing.T) {
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cu"), []byte("#include \"x.cuh\"\n"), 0o644))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cuh"), []byte("table"), 0o644))
-	if err := os.WriteFile(
+	testcheck.NoError(t, os.WriteFile(
 		filepath.Join(root, "asset", "x.ptx"),
 		[]byte(fixtureCompiler+".visible .entry x(\n\t.param .u64 x_param_0\n)\n"),
 		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	document := fmt.Sprintf(`{
   "schema": 2,
   "abiVersion": %d,
@@ -195,13 +209,11 @@ func TestRunUpdatesAndRejectsStaleManifest(t *testing.T) {
 	if err := run(root, false); err == nil {
 		t.Fatal("stale manifest was accepted")
 	}
-	if err := os.WriteFile(
+	testcheck.NoError(t, os.WriteFile(
 		filepath.Join(root, "asset", "x.ptx"),
 		[]byte(fixtureCompiler+".visible .entry x(\n\t.param .u32 x_param_0\n)\n"),
 		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	testcheck.NoError(t, run(root, true))
 	testcheck.NoError(t, run(root, false))
 }

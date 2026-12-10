@@ -9,7 +9,7 @@ const (
 	BundleVAEConvTile    = 96
 	VectorAddSHA256      = "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca"
 	TorchCUDARandnSHA256 = "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd"
-	OpsF32SHA256         = "2b1fab9afa4351df2fc02ef1b4403ee8e0966133d647841c11f62f8fabefaaef"
+	OpsF32SHA256         = "7e214aeaba92359c1c2cf43e9674633f2df1d2186d879e32bdb73684110decd0"
 	OpsNativeSHA256      = "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7"
 	StrataQsaSHA256      = "257811133f896cfa09205506af60413dea7b2a97e1a0f201d1fef9d6e210a42a"
 	StrataNativeSHA256   = "569807c9928974eeb3394b7dedfec858ec10988abf4375a18af26dd1f5b1ca12"

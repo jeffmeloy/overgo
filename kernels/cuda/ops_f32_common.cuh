@@ -123,13 +123,15 @@ __device__ __forceinline__ float activated_gate_value(
     return 1.0f / (1.0f + expf(-gate));
 }
 
+// block_sum_f32 sums the block's values pairwise in shared memory, each sum rounded as written (ops_f32_norms.cuh, the
+// layer-norm rows).
 __device__ float block_sum_f32(float value, float * partial) {
     const unsigned int lane = threadIdx.x;
     partial[lane] = value;
     __syncthreads();
     for (unsigned int stride = blockDim.x / 2; stride > 0; stride /= 2) {
         if (lane < stride) {
-            partial[lane] += partial[lane + stride];
+            partial[lane] = __fadd_rn(partial[lane], partial[lane + stride]);
         }
         __syncthreads();
     }

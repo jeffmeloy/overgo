@@ -55,29 +55,6 @@
       ]
     },
     {
-      "id": "ocr-determinism",
-      "title": "Unlimited-OCR's exact projection proof reads the same on every machine, or names what varies",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find why Unlimited-OCR's page-top-and-next case decodes boxes 1-2 px apart and 455 of 457 tokens on Linux (a reduction ordered by worker count, 32 here, is the first suspect), and make the decode fixed in order, or ground the suite per machine with the cause named",
-          "verify": "go test ./cmd/kernel-manifest -count=1 -run '^TestALayerNormRowNamesItsRounding$'",
-          "files": [
-            "cmd/kernel-manifest/main.go",
-            "cmd/kernel-manifest/main_test.go",
-            "docs/verification/exact-pins.json",
-            "internal/cuda/kernel/manifest_generated.go",
-            "internal/cuda/kernel/ops_f32.ptx",
-            "internal/cuda/kernel/sm80/ops_f32.ptx",
-            "kernels/cuda/ops_f32_common.cuh",
-            "kernels/cuda/ops_f32_norms.cuh",
-            "kernels/manifest.json"
-          ],
-          "rationale": "The Linux cycle at c4456fd8b failed one cell: Unlimited-OCR-bf16.gguf projection-proof, its exact suite (recorded on Windows) refusing page-top-and-next: title box [76, 102, 236, 123] where [76, 100, 236, 123] was kept, every box's lower edge a pixel or two off, and 455 tokens where 457. Every other exact projection proof passed here. The run's record named hostmath's calibration preamble (SQA-695, now fixed)."
-        }
-      ]
-    },
-    {
       "id": "store-pins",
       "title": "The live store is found by what a test opens, not by a substring: the rule reads each test's syntax for a store opened on the resolved data root, the 15 files it missed (two writing the live store) and the 10 liveStoreInputs keeps assert only what product code computes on fixture inputs, and liveStoreInputs empties (SQA-719)",
       "steps": [

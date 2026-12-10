@@ -17,46 +17,6 @@
       "recorded_by": "by hand at 89cf0f0e3, before this record"
     },
     {
-      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "e0392477c8779809608656fa3f7d1711e8300de4dfec219f6fbbbed0d54a1b34",
-      "reference": "the accepted clip Wan2.1-T2V-1.3B/video-gen/1 (docs/verification/image-video-coverage.json), bit for bit",
-      "gap": "differs from it since 835d439d4's kernels; held to ComfyUI outside this test, by TestTheOfficialWanLatentMeetsItsFloor (11.29 dB latent, 24.10 dB decoded frames) and TestEachConditionedBlockMatchesComfyUIs (57.7 to 58.9 dB)",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
-      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "cc64cdb452d346ea8a8d119f3d1127af1931390b5cd41fd17fd2e0623d22ffc9",
-      "reference": "the accepted clip Wan2.1-T2V-1.3B/video-gen/2 (docs/verification/image-video-coverage.json), bit for bit",
-      "gap": "differs from it since 835d439d4's kernels; held to ComfyUI outside this test, by TestTheOfficialWanLatentMeetsItsFloor (11.29 dB latent, 24.10 dB decoded frames) and TestEachConditionedBlockMatchesComfyUIs (57.7 to 58.9 dB)",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
-      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "78aa03441de3d4605642d449e6777a5170bc81b542581baac1f03cdffe3a848f",
-      "reference": "the accepted clip Wan2.1-T2V-1.3B/video-gen/3 (docs/verification/image-video-coverage.json), bit for bit",
-      "gap": "differs from it, its 81 frames decoded through cuDNN in FP16; it passed first by a hand-raised mean channel error of 3.5 levels, outside the 3.0 that had stood for the accepting machine, and was then pinned by hand",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
-      "case": "latentvideo/TestLiveEditDeviceRuntime/frames",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "9088fe8697e579879055a5abf193f6e25d72ee93a969955df91e2acedc4133f9",
-      "reference": "none in its run",
-      "gap": "updated after 835d439d4's fused kernels while TestFrozenLatentVideoGeneration/LiveEdit's black clips and TestServedEditMatchesTheModelsOwnEdit passed",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
-      "case": "latentvideo/TestLiveEditDeviceRuntime/latent",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "9930a0bf610fcd6dcebfef418bf48d39a30e69d11272f756d7017a2cd9bfcd32",
-      "reference": "none in its run",
-      "gap": "updated after 835d439d4's fused kernels while TestFrozenLatentVideoGeneration/LiveEdit's black clips and TestServedEditMatchesTheModelsOwnEdit passed",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
       "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-1",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea",

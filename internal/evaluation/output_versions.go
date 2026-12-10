@@ -35,8 +35,8 @@ type JudgeCalibration struct {
 
 // JudgeCalibrations are the suites the judge is calibrated on: the first 12 pictures Krea-2-Turbo drew for the TIFA
 // suite and the first 10 clips Wan2.1-T2V-1.3B drew at 81 frames and 832 x 480, and MOSS-Image-SFT's pictures of the
-// held-out suite drawn at a person's size, read pairwise. The judge calibrated is the one each suite names
-// (GeneratedAnswerSuite.Judge).
+// held-out suite drawn at a person's size, read pairwise. The judge each suite names (GeneratedAnswerSuite.Judge) is
+// calibrated on it each cycle; a second judge answers the same suites when asked, its readings on its own row.
 var JudgeCalibrations = []JudgeCalibration{
 	{Suite: "tifa_v1.0/krea-2-turbo-suite.json", Media: "tifa_v1.0/krea-2-turbo", Outputs: 12},
 	{Suite: "VidGen/wan2.1-generated-832-suite.json", Media: "VidGen/wan2.1-generated-832", Outputs: 10},

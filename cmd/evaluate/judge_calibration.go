@@ -81,31 +81,20 @@ var fidelityQuestions = []string{
 // motionQuestion is the fidelity question asked of a clip alone.
 const motionQuestion = "Does the scene move over the course of the video, rather than staying one still frame?"
 
-// calibrateJudge calibrates the judge at judgePath on every suite it is calibrated on that the data root holds and that
-// names it as its judge (evaluation.JudgeCalibrations), each suite's outputs written under mediaOut unchanged and
-// degraded with the suites that ask about every version beside them: its own questions and the fidelity questions of
-// its first outputs (writeOutputVersions), or its render's pictures read pairwise against each version of themselves
-// (writePairwiseVersions). With its projector the judge answers each suite as itself on device, through the session a
-// manifest's projection request opens, so each record, with every degradation's reading, lands on the judge's
-// projection row. With no projector the suites are only written; with no mediaOut they are written to the data root's
-// scratch and removed after.
+// calibrateJudge calibrates the judge at judgePath on every suite a judge is calibrated on that the data root holds
+// (evaluation.JudgeCalibrations), each suite's outputs written under mediaOut unchanged and degraded with the suites that
+// ask about every version beside them: its own questions and the fidelity questions of its first outputs
+// (writeOutputVersions), or its render's pictures read pairwise against each version of themselves
+// (writePairwiseVersions). The judge a suite names is calibrated on it each cycle (cmd/validate's judge-calibration
+// cell); a second judge, one no suite names, answers the same suites, so its readings stand on its own row beside the
+// first judge's, the same versions of the same outputs read by each. With its projector the judge answers each suite
+// as itself on device, through the session a manifest's projection request opens, so each record, with every
+// degradation's reading, lands on the judge's projection row. With no projector the suites are only written; with no
+// mediaOut they are written to the data root's scratch and removed after.
 func calibrateJudge(ctx context.Context, roots dataroot.Roots, judgePath, projectorPath, mediaOut string, device int) (err error) {
-	var sources []evaluation.GeneratedAnswerSuite
-	var calibrations []evaluation.JudgeCalibration
-	for _, calibration := range evaluation.JudgeCalibrations {
-		var source evaluation.GeneratedAnswerSuite
-		switch err := jsonfile.DecodeStrict(filepath.Join(roots.Datasets, calibration.Suite), &source); {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case err != nil:
-			return err
-		}
-		if source.Judge == filepath.Base(judgePath) {
-			sources, calibrations = append(sources, source), append(calibrations, calibration)
-		}
-	}
-	if len(sources) == 0 {
-		return fmt.Errorf("evaluate: no suite the judge is calibrated on that the data root holds names %s as its judge", filepath.Base(judgePath))
+	sources, calibrations, err := heldCalibrations(roots.Datasets)
+	if err != nil {
+		return err
 	}
 	for _, path := range []string{judgePath, projectorPath} {
 		if _, err := os.Stat(path); path != "" && err != nil {
@@ -153,6 +142,27 @@ func calibrateJudge(ctx context.Context, roots dataroot.Roots, judgePath, projec
 		return nil
 	}
 	return executeModel(ctx, manifest{Repository: roots.Store, CodeCommit: commit, Device: device}, request, openEvaluationSession)
+}
+
+// heldCalibrations are the suites a judge is calibrated on that the datasets root holds, with their calibrations, or why
+// it holds none.
+func heldCalibrations(datasets string) ([]evaluation.GeneratedAnswerSuite, []evaluation.JudgeCalibration, error) {
+	var sources []evaluation.GeneratedAnswerSuite
+	var calibrations []evaluation.JudgeCalibration
+	for _, calibration := range evaluation.JudgeCalibrations {
+		var source evaluation.GeneratedAnswerSuite
+		switch err := jsonfile.DecodeStrict(filepath.Join(datasets, calibration.Suite), &source); {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return nil, nil, err
+		}
+		sources, calibrations = append(sources, source), append(calibrations, calibration)
+	}
+	if len(sources) == 0 {
+		return nil, nil, fmt.Errorf("evaluate: the datasets root %s holds no suite a judge is calibrated on", datasets)
+	}
+	return sources, calibrations, nil
 }
 
 // calibrationSuites are the suites one calibration of the judge asks, its media written under root: a pairwise

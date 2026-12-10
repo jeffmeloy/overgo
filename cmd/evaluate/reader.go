@@ -40,7 +40,9 @@ const (
 // textReader reads the text a picture holds with an OCR model through its projector: a second instrument beside a
 // suite's judge, so the reading and the judging are not one model's.
 type textReader struct {
-	projectionRuntime
+	// projectedModel is the reader and its projector, which Close gives back.
+	projectedModel
+	identity evaluation.MediaRuntime
 }
 
 // textRow is one row a reader read: its kind (title, text and so on), its box on the page in the reader's thousandths,
@@ -77,15 +79,14 @@ func openTextReader(ctx context.Context, store *overgodb.Store, repository, mode
 		return nil, errors.Join(err, vision.Close())
 	}
 	bind(runner)
-	reader := &textReader{projectionRuntime{runner: runner, vision: vision}}
-	if reader.identity, err = projectionIdentity(ctx, store, reader.projectionRuntime); err != nil {
+	reader := &textReader{projectedModel: projectedModel{runner: runner, vision: vision}}
+	read, err := readAnswerer(ctx, store, modelPath)
+	if err != nil {
 		return nil, errors.Join(err, reader.Close())
 	}
+	reader.identity = read.media
 	return reader, nil
 }
-
-// Close releases the projector and the model.
-func (r *textReader) Close() error { return errors.Join(r.vision.Close(), r.runner.Close()) }
 
 // read reads the text of picture, named name in what it records.
 func (r *textReader) read(ctx context.Context, name string, picture image.Image) (textReading, error) {

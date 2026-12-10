@@ -123,7 +123,6 @@ var liveStoreInputs = map[string]string{
 	"internal/mediacapability/frozen_krea_cuda_test.go":        "a Krea generation against its frozen reference",
 	"internal/sensenovarecipe/frozen_generation_cuda_test.go":  "a SenseNova generation against its frozen reference",
 	"cmd/evaluate/judge_repeat_model_test.go":                  "the served judge answering the same questions twice",
-	"cmd/evaluate/negative_prompt_model_test.go":               "Krea's drawing with and without a negative prompt and the judge's answer",
 	"cmd/evaluate/reader_model_test.go":                        "the command's OCR reader over a reference page and a drawn-text picture",
 	"cmd/evaluate/render_mp4_model_test.go":                    "the Wan student's render to MP4 and the judge's runtime binding it",
 	"cmd/evaluate/transcription_projected_test.go":             "Parquet selection, projection and transcription on E4B",
@@ -146,9 +145,8 @@ var liveStoreInputs = map[string]string{
 	"internal/server/webui_library_projector_test.go":          "the front page library's projector",
 	// Found by what they hand a call, which the rule had missed (SQA-719); one writes the live store.
 	"cmd/evaluate/answers_model_test.go":                        "each local model's answers against transformers' on the host",
-	"cmd/evaluate/judge_residency_model_test.go":                "the judge's answer times beside the video student and alone",
+	"cmd/evaluate/judge_residency_model_test.go":                "the judge's answers beside the resident video student",
 	"cmd/evaluate/soak_test.go":                                 "generation across a sweep of lengths on the active GGUF, in a store it opens writable",
-	"cmd/evaluate/video_super_res_judged_model_test.go":         "the super-resolved clips' render and the judge's sharpness and cleanness suite",
 	"cmd/longform/shared_model_test.go":                         "the shared model's validation admission",
 	"cmd/validate/smoke_accepted_oracles_model_test.go":         "the accepted smoke oracles over the catalog's identities",
 	"internal/evaluation/flashnext_long_context_model_test.go":  "FlashNext's long-context serving under the device's memory",

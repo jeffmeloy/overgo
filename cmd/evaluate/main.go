@@ -26,6 +26,7 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
+	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
@@ -94,7 +95,7 @@ func run() error {
 	listSuites := flag.Bool("list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
 	allModels := flag.Bool("all", false, "evaluate every servable local model against the store's derived suites")
 	protocol := flag.String("protocol", evaluation.PromptingRawCompletion.Label(), "how each model is asked: raw-completion scores the plain prompt's options by likelihood and stays the recorded anchor; chat-template asks a multiple-choice question through the model's declared chat template for its letter at once; exploratory-reasoning asks it there with thinking on and a long sampled answer, and publishes every question it asks as development evidence")
-	device := flag.Int("device", 0, "CUDA device ordinal for -all, -screen, -frame-similarity and -build-judge-calibration")
+	device := flag.Int("device", 0, "CUDA device ordinal for -all, -screen, -frame-similarity, -build-judge-calibration and -read-upscale-levels")
 	family := flag.String("family", "", "restrict -all and -list-derived-suites to one derived suite family (e.g. mmlu); only that family's records are read and compiled. A family a measurement run scores a part of, mmlu-pro, bbh and ifeval, is that part; append /whole for every case of it (mmlu-pro/whole), or /N for N of its cases taken evenly through the whole (mmlu-pro/40)")
 	catalogLimit := flag.Int("catalog-limit", discovery.CatalogBound, "servable model listing bound for -all")
 	declareDomains := flag.String("declare-domain", "", "comma-separated eval domains to declare for the positional model path (e.g. dna)")
@@ -123,7 +124,8 @@ func run() error {
 	referenceEvaluation := flag.String("reference-evaluation", "", "with -admit-preset: the judged evaluation record of the reference's suite")
 	pairwisePreset := flag.String("pairwise-preset", "", "a preset's picture render directory, read pairwise against -reference-render: with -media-out and -suite-out, each request both drew is set side by side in each order and the suite asks which picture better shows its prompt, for the judge to answer as itself (a manifest naming the judge with its projector over -media-out); with -pairwise-evaluation, the judged record of that suite is read as the preset's verdict")
 	pairwiseEvaluation := flag.String("pairwise-evaluation", "", "with -pairwise-preset: the judged evaluation record of the pairwise suite")
-	judgeCalibration := flag.String("build-judge-calibration", "", "the judge's model file: each suite of the data root the judge is calibrated on that names it as its judge (evaluation.JudgeCalibrations) has its outputs written again unchanged, blurred, noised, frozen (a clip) and swapped for another prompt's, with the suites that ask every version its own questions and the fidelity questions, or that set a render's pictures beside each version of themselves pairwise, to -media-out (the data root's scratch, removed after, when none is named); with -projector the judge answers each suite as itself on -device, and each version's reading against the unchanged outputs is recorded with the judged share on the judge's projection row")
+	judgeCalibration := flag.String("build-judge-calibration", "", "the judge's model file: each suite of the data root a judge is calibrated on (evaluation.JudgeCalibrations), the one a suite names as its judge or a second judge beside it, has its outputs written again unchanged, blurred, noised, frozen (a clip) and swapped for another prompt's, with the suites that ask every version its own questions and the fidelity questions, or that set a render's pictures beside each version of themselves pairwise, to -media-out (the data root's scratch, removed after, when none is named); with -projector the judge answers each suite as itself on -device, and each version's reading against the unchanged outputs is recorded with the judged share on the judge's projection row")
+	upscaleReading := flag.String("read-upscale-levels", "", "read every upscaling level of RTX Video Super Resolution at two and four times, and its denoise and deblur at every strength, on VidGen source clips with a ground truth by VMAF and PSNR on -device, and write the reading to this file, the one the level an upscale naming none runs at is read from ("+latentvideo.UpscaleReadingPath+")")
 	judgeProjector := flag.String("projector", "", "with -build-judge-calibration: the judge's projector file, which its active projection recipe binds")
 	readingRoom := flag.String("reading-room", "", "a reference's judged evaluation record: print, as JSON, the room a reading against it has, read from its own answers before any arm is drawn: the media it answers a question wrong about, the best tail a gain could show and the fewest media a preset must turn right (evaluation.ReadingRoom)")
 	drawnText := flag.Bool("render-drawn-text", false, "draw an infographic from each of -cases briefs of a fixed list with the image model -model-path names, each asked to hold a title, three lines with a figure and a line of small print, and write the suite that asks the judge which of four texts each picture holds to -suite-out, the pictures to -media-out")
@@ -295,6 +297,12 @@ func run() error {
 	}
 	if record := strings.TrimSpace(*readingRoom); record != "" {
 		return printReadingRoom(ctx, repository, record, os.Stdout)
+	}
+	if out := strings.TrimSpace(*upscaleReading); out != "" {
+		if flag.NArg() != 0 {
+			return errors.New("usage: evaluate -read-upscale-levels " + latentvideo.UpscaleReadingPath + " [-device N]")
+		}
+		return readUpscaleLevels(ctx, roots, out, *device)
 	}
 	if judge := strings.TrimSpace(*judgeCalibration); judge != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*judgeProjector) == "" && strings.TrimSpace(*mediaOut) == "" {

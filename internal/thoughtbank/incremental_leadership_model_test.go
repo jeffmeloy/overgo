@@ -12,6 +12,9 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestFractalePrefillLeadership holds Fractale's cache-building prefill to the token-by-token reference and the full
+// forward, logit for logit, and its cache's next step to theirs, and logs the three walls and the cache's speedup: how
+// much faster the cache runs is the scorecard's to measure, not a level a test holds (TestNoTestAssertsACalibratedNumber).
 func TestFractalePrefillLeadership(t *testing.T) {
 	modelDirectory := fractaleDirectory(t)
 	checkpoint := filepath.Join(modelDirectory, "model.pt")
@@ -31,7 +34,7 @@ func TestFractalePrefillLeadership(t *testing.T) {
 	memory := make([]float32, config.MemSeedSlots*config.MemDim)
 
 	// Each path is run once before it is timed. The three walls below are
-	// compared against one another, and a first-touch measurement of one
+	// logged against one another, and a first-touch measurement of one
 	// against a warmed measurement of another compares their page faults and
 	// allocator state rather than their work.
 	if _, _, err := FastWeightBankLMDecodeInit(weights, ids, memory, config.MemSeedSlots); err != nil {
@@ -75,12 +78,6 @@ func TestFractalePrefillLeadership(t *testing.T) {
 	if continuationDelta != 0 {
 		t.Fatalf("prefilled cache continuation delta %.3e", continuationDelta)
 	}
-	if speedup < 1.5 {
-		t.Fatalf("full prefill speedup %.2fx is below 1.5x", speedup)
-	}
-	if prefillWall > 2*fullWall {
-		t.Fatalf("cache-building prefill %s exceeds 2x full-only %s", prefillWall, fullWall)
-	}
 }
 
 func tokenPrefillReference(weights *FastWeightBankLMWeights, ids []int32, memory []float32, slots int) (*FastWeightBankLMDecodeState, []float32, error) {
@@ -102,6 +99,9 @@ func tokenPrefillReference(weights *FastWeightBankLMWeights, ids []int32, memory
 	return state, logits, nil
 }
 
+// TestFractaleIncrementalLeadership holds Fractale's incremental decode to the repeated full forward, token for token and
+// within 2e-5 a logit, and logs both walls and the speedup, which is the scorecard's to measure
+// (TestNoTestAssertsACalibratedNumber).
 func TestFractaleIncrementalLeadership(t *testing.T) {
 	modelDirectory := fractaleDirectory(t)
 	checkpoint := filepath.Join(modelDirectory, "model.pt")
@@ -162,8 +162,5 @@ func TestFractaleIncrementalLeadership(t *testing.T) {
 		len(encoded), steps, completion, candidatePrefill, baselinePrefill, candidateWall, baselineWall, speedup, worst)
 	if worst > 2e-5 {
 		t.Fatalf("decode max logit delta %.3e exceeds 2e-5", worst)
-	}
-	if speedup < 1.25 {
-		t.Fatalf("incremental decode speedup %.2fx is below 1.25x", speedup)
 	}
 }

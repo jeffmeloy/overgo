@@ -1,7 +1,6 @@
 package latentvideo
 
 import (
-	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -23,8 +22,9 @@ import (
 type ClipFinish struct {
 	// Upscale multiplies the clip's sides by 2, 3 or 4; none where unset.
 	Upscale int `json:"upscale,omitzero"`
-	// UpscaleLevel is the upscaling's level, clean-high where unset. It applies with an upscale, so a request is given
-	// its default only where it asks for one (the with tag, mediacapability.Control.With).
+	// UpscaleLevel is the upscaling's level, where unset the one the upscale reading scores highest (UpscaleReading). It
+	// applies with an upscale, so a request is given its default only where it asks for one (the with tag,
+	// mediacapability.Control.With).
 	UpscaleLevel UpscaleLevel `json:"upscale_level,omitzero" with:"upscale"`
 	// Denoise and Deblur are a strength from 1 to 4; none where unset.
 	Denoise int `json:"denoise,omitzero"`
@@ -63,13 +63,6 @@ var upscaleLevels = map[UpscaleLevel]uint32{
 	"clean-high": highLevel + cleanLevelOffset, "clean-ultra": ultraLevel + cleanLevelOffset,
 }
 
-// defaultUpscaleLevel is the level an upscale runs at where the request names none: the level that beat bicubic with
-// the highest mean VMAF on 24 VidGen source clips shrunk by two and four and upscaled back (cmd/evaluate
-// TestVideoSuperResBeatsBicubicOnSourceClips, 2026-11-09: VMAF 99.26 at two times and 87.31 at four, against bicubic's
-// 96.27 and 67.35 and nvidia-vfx's own default high's 99.06 and 85.08). The clean-source levels led throughout, as
-// overgo's frames, compressed by nothing before their encoder, would have them.
-const defaultUpscaleLevel UpscaleLevel = "clean-high"
-
 // Choices are the levels a page offers.
 func (UpscaleLevel) Choices() []string {
 	names := make([]string, 0, len(upscaleLevels))
@@ -82,8 +75,12 @@ func (UpscaleLevel) Choices() []string {
 	return names
 }
 
-// Default is the level a page shows where the request names none.
-func (UpscaleLevel) Default() string { return string(defaultUpscaleLevel) }
+// Default is the level a page shows where the request names none, the one the upscale reading scores highest
+// (UpscaleReading.Default); none where the reading names none, which Validate refuses an upscale naming no level for.
+func (UpscaleLevel) Default() string {
+	level, _ := upscaleDefault()
+	return string(level)
+}
 
 // None says the request asks for no finish. It is not named IsZero: the finish is embedded in Wan's request, LiveEdit's
 // request, its condition and its record, which would each take an IsZero as their own, and encoding/json's omitzero
@@ -105,11 +102,16 @@ func (finish ClipFinish) Validate() error {
 		return errors.New("latent video: upscale_level names a level of an upscale the request does not ask for")
 	case finish.Denoise < 0 || finish.Denoise > strongestFinish || finish.Deblur < 0 || finish.Deblur > strongestFinish:
 		return fmt.Errorf("latent video: denoise and deblur are a strength from 1 to %d", strongestFinish)
+	case finish.Upscale != 0 && finish.UpscaleLevel == "":
+		// An upscale naming no level runs at the one the upscale reading names.
+		_, err := upscaleDefault()
+		return err
 	}
 	return nil
 }
 
-// levels are the effect's levels the finish runs, in order, each with the scale it writes at.
+// levels are the effect's levels the finish runs, in order, each with the scale it writes at: an upscale naming no
+// level at the reading's default, which Validate has found.
 func (finish ClipFinish) levels() []finishStage {
 	var stages []finishStage
 	if finish.Denoise > 0 {
@@ -119,10 +121,24 @@ func (finish ClipFinish) levels() []finishStage {
 		stages = append(stages, finishStage{level: uint32(deblurLevelBase + finish.Deblur), scale: 1})
 	}
 	if finish.Upscale > 0 {
-		level := upscaleLevels[cmp.Or(finish.UpscaleLevel, defaultUpscaleLevel)]
-		stages = append(stages, finishStage{level: level, scale: finish.Upscale})
+		level := finish.UpscaleLevel
+		if level == "" {
+			level, _ = upscaleDefault()
+		}
+		stages = append(stages, finishStage{level: upscaleLevels[level], scale: finish.Upscale})
 	}
 	return stages
+}
+
+// EffectLevels are the effect's levels (nvidia-vfx QualityLevel) the finish runs, in order: what a reading of the
+// effect's levels runs each level and repair it reads at (cmd/evaluate -read-upscale-levels).
+func (finish ClipFinish) EffectLevels() []uint32 {
+	stages := finish.levels()
+	levels := make([]uint32, len(stages))
+	for index, stage := range stages {
+		levels[index] = stage.level
+	}
+	return levels
 }
 
 // finishStage is one run of the effect: its level and the scale it writes at.

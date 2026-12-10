@@ -59,58 +59,6 @@
       "title": "Every measurement left in the pass/fail suite becomes a cell or a reading, and an unchanged calibration costs its replay alone",
       "steps": [
         {
-          "id": "rest",
-          "title": "The other measurements leave the pass/fail suite: the second judge's agreement, the super-resolution default level and Lanczos readings and the negative prompt's removal become cells or readings, and the judge residency and gemma speed tests keep their functional checks without a time bound",
-          "verify": "go test ./internal/repoanalysis ./internal/latentvideo ./cmd/evaluate -count=1 -run '^(TestNoTestAssertsACalibratedNumber|TestTheDefaultUpscaleLevelIsTheReadingsBest|TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames)$'",
-          "files": [
-            "cmd/evaluate/gemma_judge_model_test.go",
-            "cmd/evaluate/gemma_judge_speed_model_test.go",
-            "cmd/evaluate/judge_calibration.go",
-            "cmd/evaluate/judge_calibration_test.go",
-            "cmd/evaluate/judge_model_test.go",
-            "cmd/evaluate/judge_residency_model_test.go",
-            "cmd/evaluate/main.go",
-            "cmd/evaluate/negative_prompt_model_test.go",
-            "cmd/evaluate/second_judge_model_test.go",
-            "cmd/evaluate/upscale_reading.go",
-            "cmd/evaluate/video_super_res_judged_model_test.go",
-            "cmd/evaluate/video_super_res_measure_model_test.go",
-            "internal/diffusionimage/resident_forward_cuda_model_test.go",
-            "internal/diffusionimage/resident_generation_cuda_model_test.go",
-            "internal/evaluation/output_versions.go",
-            "internal/latentimage/runtime_baseline_cuda_test.go",
-            "internal/latentvideo/clip_finish_model_test.go",
-            "internal/latentvideo/finish_gpu.go",
-            "internal/latentvideo/upscale_reading.go",
-            "internal/latentvideo/upscale_reading.json",
-            "internal/latentvideo/upscale_reading_test.go",
-            "internal/repoanalysis/calibrated_numbers_test.go",
-            "internal/repoanalysis/live_store_pins_test.go",
-            "internal/server/streaming_transcriptions_model_test.go",
-            "internal/thoughtbank/incremental_leadership_model_test.go"
-          ],
-          "rationale": "The first step moved the three calibrations. Left in the pass/fail suite are measurements of the same kind: second_judge_model_test (a Kendall's tau floor and a paired tail), the super-resolution default level and Lanczos tests (VMAF tails), negative_prompt's how-much-it-removes (the readings campaign measures it), and two speed bounds (judge residency 1.5x, gemma no slower), whose functional checks stay as 288778cdc kept them. calibrationLevel goes with the last."
-        },
-        {
-          "id": "lazy-judge",
-          "title": "The judge's calibration opens the judge only for a question no kept answer covers",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestAnUnchangedCalibrationLoadsNoJudge$'",
-          "files": [
-            "cmd/evaluate/composition.go",
-            "cmd/evaluate/gemma_judge_model_test.go",
-            "cmd/evaluate/judge_calibration_test.go",
-            "cmd/evaluate/judge_model_test.go",
-            "cmd/evaluate/judge_repeat_model_test.go",
-            "cmd/evaluate/judge_residency_model_test.go",
-            "cmd/evaluate/judged.go",
-            "cmd/evaluate/media_inputs.go",
-            "cmd/evaluate/projection.go",
-            "cmd/evaluate/reader.go",
-            "internal/modelcli/model.go"
-          ],
-          "rationale": "Found by the delegate that moved the calibrations (2026-12-09): -build-judge-calibration loads the judge's weights and projector even when every answer replays, so a cycle a cmd/evaluate change reaches pays the 27B judge's load to ask nothing. Opening the judge on the first question no kept answer covers makes the unchanged calibration cost its replay alone."
-        },
-        {
           "id": "upscale-cell",
           "title": "The upscale reading is a cycle cell: evaluate -read-upscale-levels runs when latentvideo's finish, its runtime or the machine changes, and the default level follows the record it writes",
           "verify": "go test ./cmd/validate -count=1 -run '^TestTheUpscaleReadingIsACell$'",

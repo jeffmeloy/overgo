@@ -11,6 +11,10 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestRealResidentForwardLeadership holds SimpleDiffusion's resident forward on the card to the golden output, the
+// host's forward beside it, and to uploading nothing after its weights are bound, and logs the cold, warm and host
+// walls: how much faster the resident path runs is the scorecard's to measure, not a level a test holds
+// (TestNoTestAssertsACalibratedNumber).
 func TestRealResidentForwardLeadership(t *testing.T) {
 	model := loadArtifactModel(t)
 	golden := loadGolden[struct {
@@ -53,12 +57,6 @@ func TestRealResidentForwardLeadership(t *testing.T) {
 	t.Logf("quality: host_max=%.3e cuda_max=%.3e static=%.3f MiB held=%.3f MiB peak=%.3f MiB h2d=%d copies/%.3f MiB", hostDiff, deviceDiff, float64(after.StaticBytes)/(1<<20), float64(after.HeldBytes)/(1<<20), float64(after.Device.PeakBytes)/(1<<20), hostToDeviceCopies, float64(hostToDeviceBytes)/(1<<20))
 	if hostDiff > tolReal || deviceDiff > 2e-5 {
 		t.Fatalf("resident quality exceeds gates: host=%.3e cuda=%.3e", hostDiff, deviceDiff)
-	}
-	if coldWall >= hostMedian {
-		t.Fatalf("resident cold execution %s does not beat host median %s", coldWall, hostMedian)
-	}
-	if warmMedian*4 >= hostMedian {
-		t.Fatalf("resident warm median %s does not beat host %s by 4x", warmMedian, hostMedian)
 	}
 	if hostToDeviceBytes >= 1<<20 {
 		t.Fatalf("resident execution uploaded %.3f MiB after static binding", float64(hostToDeviceBytes)/(1<<20))

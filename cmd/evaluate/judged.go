@@ -17,7 +17,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
-	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/tokenizer"
 )
@@ -92,27 +91,17 @@ func openJudgedSession(ctx context.Context, store *overgodb.Store, value manifes
 		}); err != nil {
 			return nil, nil, err
 		}
-		reserve, bind := modelcli.ModelReserve(ctx)
-		vision, err := projector.OpenActiveSession(ctx, store, judge, request.Projector, projector.OpenOptions{CUDA: true, DeviceOrdinal: value.Device, MemoryReserve: reserve})
+		// The judge's weights and projector open on the first question no kept answer covers (lazyProjection): media it
+		// judged before, by the same code, asks it nothing.
+		read, err := readAnswerer(ctx, store, request.Judge)
 		if err != nil {
 			return nil, nil, err
 		}
-		runner, err := modelcli.OpenRunner(ctx, value.Repository, request.Judge, inference.OpenOptions{DeviceOrdinal: value.Device})
-		if err != nil {
-			return nil, nil, errors.Join(err, vision.Close())
-		}
-		bind(runner)
-		runtime := projectionRuntime{runner: runner, vision: vision, mediaFiles: &mediaFiles{root: request.MediaRoot}}
-		runtime.identity, err = projectionIdentity(ctx, store, runtime)
-		if err != nil {
-			return nil, nil, errors.Join(err, vision.Close(), runner.Close())
-		}
+		runtime := lazyProjection(ctx, store, value.Repository, request.Judge, request.Projector, request.MediaRoot, value.Device, read)
 		return judgedRuntime{
 			projectionRuntime: runtime,
 			model:             modelID, recipe: activation.Definition.ID, store: store,
-		}, func(context.Context) error {
-			return errors.Join(vision.Close(), runner.Close())
-		}, nil
+		}, func(context.Context) error { return runtime.projected.Close() }, nil
 	})
 	if err != nil {
 		return nil, err

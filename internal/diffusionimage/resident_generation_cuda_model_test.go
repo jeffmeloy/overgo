@@ -15,6 +15,9 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestRealResidentGenerationLeadership holds SimpleDiffusion's resident generation on the card to the host's pixels and
+// the reviewed picture, and logs the warm and host walls: how much faster the resident path draws is the scorecard's to
+// measure, not a level a test holds (TestNoTestAssertsACalibratedNumber).
 func TestRealResidentGenerationLeadership(t *testing.T) {
 	const seed, steps, size = int64(7), 2, 64
 	model := loadArtifactModel(t)
@@ -52,9 +55,6 @@ func TestRealResidentGenerationLeadership(t *testing.T) {
 	t.Logf("real SimpleDiffusion resident generation: warm_median=%s host_median=%s float_max=%.3e png_bytes=%d exact=%t changed_channels=%d byte_max=%d byte_mae=%.6f", warmMedian, hostMedian, pixelDiff, len(encoded.Data), exactPNG, pixelChanges, byteMaximum, byteMAE)
 	if pixelDiff > 3e-5 || byteMaximum > 1 || byteMAE > 0.001 {
 		t.Fatalf("resident generation quality differs: float_max=%.3e byte_max=%d byte_mae=%.6f", pixelDiff, byteMaximum, byteMAE)
-	}
-	if warmMedian*4 >= hostMedian {
-		t.Fatalf("resident generation %s does not beat host %s by 4x", warmMedian, hostMedian)
 	}
 }
 

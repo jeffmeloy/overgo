@@ -96,15 +96,16 @@ func openCompositionSession(ctx context.Context, store *overgodb.Store, value ma
 	if err != nil {
 		return fail(err)
 	}
-	runtime := projectionRuntime{runner: runner, vision: vision, mediaFiles: &mediaFiles{root: request.MediaRoot}}
-	runtime.identity = evaluation.MediaRuntime{Model: runner.ModelID(), Recipe: identity.Recipe, Projection: projection}
+	files := &mediaFiles{root: request.MediaRoot}
+	runtime := projectionRuntime{projected: openedModel(projectedModel{runner: runner, vision: vision, files: files}), mediaFiles: files,
+		identity: evaluation.MediaRuntime{Model: runner.ModelID(), Recipe: identity.Recipe, Projection: projection}, policy: runner.RuntimePolicy()}
 	campaign, err := evaluation.NewIsolatedCampaign(store, runtime, identity, environment, value.CodeCommit)
 	if err != nil {
 		return fail(err)
 	}
 	return &projectionSession{
-		nativeSession: nativeSession{store: store, runner: runner, campaign: campaign, model: identity.Model, commit: value.CodeCommit},
-		vision:        vision, source: card,
+		nativeSession: nativeSession{store: store, campaign: campaign, model: identity.Model, commit: value.CodeCommit},
+		projected:     runtime.projected, source: card,
 	}, nil
 }
 

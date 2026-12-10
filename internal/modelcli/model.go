@@ -309,13 +309,22 @@ func CurrentState(ctx context.Context, store *overgodb.Store, path string, task 
 // placement the projector follows, so a hybrid model's expert cache takes the device memory the projector leaves, as
 // the reference engine keeps room for its image encoder.
 func ResolveModel(ctx context.Context, store *overgodb.Store, path string) (artifact.ID, modelrecipe.RuntimeDescription, error) {
+	description, _, err := ResolveProgram(ctx, store, path)
+	return description.Identity.Model, description, err
+}
+
+// ResolveProgram is what the model at path runs as, as the store resolves it through its identity memo and without
+// loading its weights: its inference recipe's runtime description and its request policy, the program and policy
+// OpenRunner's runner then holds. A judge's answers are looked up by them before its weights load (cmd/evaluate
+// lazy-judge).
+func ResolveProgram(ctx context.Context, store *overgodb.Store, path string) (modelrecipe.RuntimeDescription, modelrecipe.RuntimePolicy, error) {
 	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, store, path, discovery.LoadMemo(ctx, store).Claim)
 	if err != nil {
-		return artifact.ID{}, modelrecipe.RuntimeDescription{}, err
+		return modelrecipe.RuntimeDescription{}, modelrecipe.RuntimePolicy{}, err
 	}
-	identity, err := loaded.Identity()
 	description, describeErr := loaded.Describe()
-	return identity.Model, description, errors.Join(err, describeErr, loaded.Close())
+	policy, policyErr := loaded.RuntimePolicy()
+	return description, policy, errors.Join(describeErr, policyErr, loaded.Close())
 }
 
 // OpenOptions returns inference model-loading options.

@@ -61,6 +61,8 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 	started := time.Now()
 	var text strings.Builder
 	var partial, final time.Duration
+	// The first text and the final event are ordered by the events they arrived in, which their times only report.
+	partialAt, finalAt := -1, -1
 	for i, chunk := range chunks {
 		name, data := client.send(t, chunk)
 		var event transcriptionStreamEvent
@@ -72,11 +74,11 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 			t.Fatalf("unexpected event type %s", name)
 		}
 		text.WriteString(event.Transcript.Text)
-		if text.Len() != 0 && partial == 0 {
-			partial = time.Since(started)
+		if text.Len() != 0 && partialAt < 0 {
+			partial, partialAt = time.Since(started), i
 		}
 		if chunk.Final {
-			final = time.Since(started)
+			final, finalAt = time.Since(started), i
 		}
 		if i == 0 {
 			client.close()
@@ -89,8 +91,8 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 		}
 	}
 	client.close()
-	if text.String() != clip.Streaming || partial == 0 || final < partial {
-		t.Fatalf("native HTTP transcript=%q want=%q partial=%s final=%s", text.String(), clip.Streaming, partial, final)
+	if text.String() != clip.Streaming || partialAt < 0 || finalAt < partialAt {
+		t.Fatalf("native HTTP transcript=%q want=%q first text at event %d (%s), final at event %d (%s)", text.String(), clip.Streaming, partialAt, partial, finalAt, final)
 	}
 	lease := testcheck.Must(workspace.sessions.Lease(t.Context()))(t)
 	testcheck.NoError(t, lease.Release())

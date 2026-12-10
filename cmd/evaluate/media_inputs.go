@@ -11,8 +11,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/recipe"
 )
 
 type boundMedia struct {
@@ -83,7 +81,7 @@ func (r projectionRuntime) bindMedia(ctx context.Context, kind evaluation.MediaK
 	input.Runtime = r.identity
 	input.Decode = evaluation.MediaDecode{Format: "image"}
 	if kind == evaluation.MediaVideo {
-		video := r.runner.RuntimePolicy().Interactive.Video
+		video := r.policy.Interactive.Video
 		decode, err := videoDecode(path, r.ffmpeg, video.FPS, video.MaxFrames)
 		if err != nil {
 			return evaluation.MediaInput{}, err
@@ -144,17 +142,4 @@ func (r *vqaRuntime) ResolveMedia(ctx context.Context, kind evaluation.MediaKind
 		return evaluation.MediaInput{}, err
 	}
 	return r.mediaFiles.bind(path, evaluation.MediaInput{Runtime: evaluation.MediaRuntime{Model: r.modelID, Recipe: r.program.Definition().ID}, Decode: evaluation.MediaDecode{Format: "image"}})
-}
-
-// projectionIdentity reuses the recipes already admitted by the runner and projector.
-func projectionIdentity(ctx context.Context, store artifact.Reader, r projectionRuntime) (evaluation.MediaRuntime, error) {
-	description, err := r.runner.RecipeRuntimeDescription(recipe.TaskInference)
-	if err != nil {
-		return evaluation.MediaRuntime{}, err
-	}
-	projection, found, err := modelrecipe.ActiveRecord(ctx, store, r.runner.ModelID(), recipe.TaskProjection)
-	if err != nil || !found {
-		return evaluation.MediaRuntime{}, errors.Join(err, errors.New("evaluate: admitted projection recipe is absent"))
-	}
-	return evaluation.MediaRuntime{Model: r.runner.ModelID(), Recipe: description.Identity.Recipe, Projection: projection.Definition.ID}, nil
 }

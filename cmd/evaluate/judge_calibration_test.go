@@ -25,12 +25,12 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-// blurBlindJudge is a judge answering about fixed media as itself whose answering alone stands in for its model: it
-// binds a picture as the projection runtime does, answers "A" of every picture but a blurred one, and of a pair set side
-// by side (evaluation.PairwiseMedium) the side a blurred version's picture is not on, sure of it, and counts the
-// questions put to it.
+// blurBlindJudge is a judge's model as its session opens it on the first question put to it (answeringModel), whose
+// answering alone stands in for its model: it answers "A" of every picture of the files its runtime bound but a blurred
+// one, and of a pair set side by side (evaluation.PairwiseMedium) the side a blurred version's picture is not on, sure
+// of it, and counts the questions put to it.
 type blurBlindJudge struct {
-	projectionRuntime
+	files *mediaFiles
 	asked *int
 }
 
@@ -42,7 +42,7 @@ func (blurBlindJudge) ChoiceTokens(choices []string) ([]tokenizer.TokenID, error
 func (j blurBlindJudge) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	*j.asked++
 	_, reference, _, _ := evaluation.ParseMediaPrompt(prompt)
-	path := filepath.ToSlash(j.files[reference].path)
+	path := filepath.ToSlash(j.files.files[reference].path)
 	answer, logits := "A", []float32{2, 0}
 	if strings.Contains(path, "/blurred/") && !strings.HasSuffix(path, ".preset-B.png") {
 		answer, logits = "B", []float32{0, 2}
@@ -52,6 +52,9 @@ func (j blurBlindJudge) Generate(_ context.Context, prompt string, options infer
 	}
 	return make([]tokenizer.TokenID, 2), answer, options.OnToken(inference.TokenEvent{Piece: answer, Logits: logits})
 }
+
+// Close gives back nothing: the judge holds no card.
+func (blurBlindJudge) Close() error { return nil }
 
 // calibrationJudge is a judge's store and identity the calibration tests ask as itself, a campaign of it kept as
 // openProjectionInto keeps one (keepJudgedAnswers).
@@ -77,19 +80,37 @@ func newCalibrationJudge(t *testing.T) calibrationJudge {
 	return judge
 }
 
-// answer has the judge answer suite as itself over the media under root, and says how many questions it was put, each
-// compared version's reading its record carries, and the metrics recorded.
-func (judge calibrationJudge) answer(t *testing.T, root string, suite evaluation.GeneratedAnswerSuite) (int, map[string]evaluation.VersionReading, []runrecord.Metric) {
+// calibrationSession is one session of the judge over the media under a root, as openProjectionInto opens one: its
+// model opens on the first question put to it (answeringModel), opened counting the opens and asked the questions.
+type calibrationSession struct {
+	campaign      *evaluation.Campaign
+	store         *overgodb.Store
+	opened, asked int
+}
+
+// session opens a session of the judge over the media under root, its model not yet opened.
+func (judge calibrationJudge) session(t *testing.T, root string) *calibrationSession {
+	t.Helper()
+	session := &calibrationSession{store: judge.store}
+	files := &mediaFiles{root: root}
+	runtime := projectionRuntime{mediaFiles: files, identity: evaluation.MediaRuntime{Model: judge.identity.Model, Recipe: judge.identity.Recipe, Projection: judge.projection},
+		projected: &answeringModel{open: func() (answering, error) {
+			session.opened++
+			return blurBlindJudge{files: files, asked: &session.asked}, nil
+		}}}
+	session.campaign = keepJudgedAnswers(testcheck.Must(evaluation.NewIsolatedCampaign(judge.store, runtime, judge.identity, judge.environment, strings.Repeat("a", 40)))(t))
+	return session
+}
+
+// answer has the judge answer suite as itself, and says each compared version's reading its record carries and the
+// metrics recorded.
+func (session *calibrationSession) answer(t *testing.T, suite evaluation.GeneratedAnswerSuite) (map[string]evaluation.VersionReading, []runrecord.Metric) {
 	t.Helper()
 	ctx := t.Context()
-	asked := 0
-	runtime := blurBlindJudge{projectionRuntime{mediaFiles: &mediaFiles{root: root},
-		identity: evaluation.MediaRuntime{Model: judge.identity.Model, Recipe: judge.identity.Recipe, Projection: judge.projection}}, &asked}
-	campaign := keepJudgedAnswers(testcheck.Must(evaluation.NewIsolatedCampaign(judge.store, runtime, judge.identity, judge.environment, strings.Repeat("a", 40)))(t))
-	compiled := testcheck.Must(campaign.CompileSuite(ctx, testcheck.Must(json.Marshal(suite))(t)))(t)
-	result := testcheck.Must(campaign.Evaluate(ctx, compiled))(t)
+	compiled := testcheck.Must(session.campaign.CompileSuite(ctx, testcheck.Must(json.Marshal(suite))(t)))(t)
+	result := testcheck.Must(session.campaign.Evaluate(ctx, compiled))(t)
 	recorded := map[string]float64{}
-	for _, metric := range testcheck.Must(runrecord.RequireEvaluation(ctx, judge.store, result.Evaluation))(t).Metrics {
+	for _, metric := range testcheck.Must(runrecord.RequireEvaluation(ctx, session.store, result.Evaluation))(t).Metrics {
 		recorded[metric.Name] = metric.Value
 	}
 	readings := map[string]evaluation.VersionReading{}
@@ -97,7 +118,7 @@ func (judge calibrationJudge) answer(t *testing.T, root string, suite evaluation
 		readings[reading.Version] = reading
 	}
 	t.Logf("%s: the judge's reading records %v", suite.Source, recorded)
-	return asked, readings, result.Metrics
+	return readings, result.Metrics
 }
 
 // readAs holds each version's reading to the outputs it reads lower, higher and the same, and to no other version.
@@ -138,45 +159,31 @@ func checkerboard(width, height, size int) image.Image {
 // record the same readings.
 func TestAJudgeCalibrationIsAScorecardCell(t *testing.T) {
 	t.Parallel()
-	datasets := t.TempDir()
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(datasets, "outputs"), 0o755))
-	source := evaluation.GeneratedAnswerSuite{Kind: evaluation.GeneratedAnswerKind, Schema: "fixture/calibration/v1", Source: "fixture/calibration",
-		Judge: "judge.gguf", Transforms: []string{evaluation.TransformTrimSpace}}
-	const pictures = 3
-	for at := range pictures {
-		name := fmt.Sprintf("picture-%d.png", at)
-		testcheck.NoError(t, writePNG(filepath.Join(datasets, "outputs", name), checkerboard(32, 32, at+1)))
-		for question := range 2 {
-			source.Cases = append(source.Cases, evaluation.GeneratedAnswerCase{
-				Name: fmt.Sprintf("fixture/%d/%d", at, question), MaxTokens: 1, Answers: []string{"A"}, Group: fmt.Sprintf("caption %d", at),
-				Prompt: fmt.Sprintf("<overgo-media kind=image name=%s>\nAre the squares of size %d sharp, %d?\nA. yes\nB. no\nAnswer with the letter only.", name, at+1, question),
-			})
-		}
-	}
+	datasets, source := calibrationFixture(t)
 	judge := newCalibrationJudge(t)
 	calibrated := func() (int, [][]runrecord.Metric) {
 		t.Helper()
 		root := t.TempDir()
-		suites := testcheck.Must(calibrationSuites(t.Context(), "", source, evaluation.JudgeCalibration{Suite: "suite.json", Media: "outputs", Outputs: pictures}, datasets, root))(t)
+		suites := testcheck.Must(calibrationSuites(t.Context(), "", source, evaluation.JudgeCalibration{Suite: "suite.json", Media: "outputs", Outputs: fixturePictures}, datasets, root))(t)
 		if len(suites) != 2 {
 			t.Fatalf("the calibration asks %d suites, want its own questions' and the fidelity questions'", len(suites))
 		}
-		total := 0
+		session := judge.session(t, root)
 		var recorded [][]runrecord.Metric
 		for at, suite := range suites {
-			asked, readings, metrics := judge.answer(t, root, suite)
-			total, recorded = total+asked, append(recorded, metrics)
-			want := map[string][3]uint64{"blurred": {pictures, 0, 0}, "noised": {0, 0, pictures}, "swapped": {0, 0, pictures}}
+			readings, metrics := session.answer(t, suite)
+			recorded = append(recorded, metrics)
+			want := map[string][3]uint64{"blurred": {fixturePictures, 0, 0}, "noised": {0, 0, fixturePictures}, "swapped": {0, 0, fixturePictures}}
 			if at == 1 {
 				delete(want, "swapped")
 			}
 			readAs(t, suite.Source, readings, want)
 		}
-		return total, recorded
+		return session.asked, recorded
 	}
 	// Four versions of each picture's two questions, and three, swapping none, of its two fidelity questions.
 	asked, first := calibrated()
-	if want := 4*pictures*2 + 3*pictures*len(fidelityQuestions); asked != want {
+	if want := 4*fixturePictures*2 + 3*fixturePictures*len(fidelityQuestions); asked != want {
 		t.Fatalf("the calibration put %d questions to the judge, want %d", asked, want)
 	}
 	if again, repeated := calibrated(); again != 0 || !slices.EqualFunc(repeated, first, slices.Equal) {
@@ -209,9 +216,89 @@ func TestAPairwiseCalibrationReadsEachVersionAgainstTheUnchanged(t *testing.T) {
 	if len(suites) != 1 {
 		t.Fatalf("the pairwise calibration asks %d suites, want one", len(suites))
 	}
-	asked, readings, _ := newCalibrationJudge(t).answer(t, root, suites[0])
-	if want := 4 * requests * 2; asked != want {
-		t.Fatalf("the pairwise calibration put %d questions to the judge, want each version's %d", asked, requests*2)
+	session := newCalibrationJudge(t).session(t, root)
+	readings, _ := session.answer(t, suites[0])
+	if want := 4 * requests * 2; session.asked != want {
+		t.Fatalf("the pairwise calibration put %d questions to the judge, want each version's %d", session.asked, requests*2)
 	}
 	readAs(t, suites[0].Source, readings, map[string][3]uint64{"blurred": {requests, 0, 0}, "noised": {0, 0, requests}, "swapped": {0, 0, requests}})
+}
+
+// fixturePictures is how many pictures calibrationFixture's suite asks about.
+const fixturePictures = 3
+
+// calibrationFixture is a datasets root holding fixturePictures small pictures under outputs, and the suite that asks
+// two questions of each, each answered "A", naming a judge.
+func calibrationFixture(t *testing.T) (string, evaluation.GeneratedAnswerSuite) {
+	t.Helper()
+	datasets := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(datasets, "outputs"), 0o755))
+	source := evaluation.GeneratedAnswerSuite{Kind: evaluation.GeneratedAnswerKind, Schema: "fixture/calibration/v1", Source: "fixture/calibration",
+		Judge: "judge.gguf", Transforms: []string{evaluation.TransformTrimSpace}}
+	for at := range fixturePictures {
+		name := fmt.Sprintf("picture-%d.png", at)
+		testcheck.NoError(t, writePNG(filepath.Join(datasets, "outputs", name), checkerboard(32, 32, at+1)))
+		for question := range 2 {
+			source.Cases = append(source.Cases, evaluation.GeneratedAnswerCase{
+				Name: fmt.Sprintf("fixture/%d/%d", at, question), MaxTokens: 1, Answers: []string{"A"}, Group: fmt.Sprintf("caption %d", at),
+				Prompt: fmt.Sprintf("<overgo-media kind=image name=%s>\nAre the squares of size %d sharp, %d?\nA. yes\nB. no\nAnswer with the letter only.", name, at+1, question),
+			})
+		}
+	}
+	return datasets, source
+}
+
+// TestAnUnchangedCalibrationLoadsNoJudge holds a judge's session to opening its model on the first question no kept
+// answer covers (lazy-judge): a calibration answered once and built again unchanged, asked of a new session of the same
+// judge, code and media, replays every answer and opens no judge, where -build-judge-calibration had loaded a 27B
+// judge's weights and projector each cycle to ask nothing; with one question changed, the session opens the judge
+// once and asks it that question alone.
+func TestAnUnchangedCalibrationLoadsNoJudge(t *testing.T) {
+	t.Parallel()
+	datasets, source := calibrationFixture(t)
+	judge := newCalibrationJudge(t)
+	calibration := evaluation.JudgeCalibration{Suite: "suite.json", Media: "outputs", Outputs: fixturePictures}
+	calibrated := func(source evaluation.GeneratedAnswerSuite) *calibrationSession {
+		t.Helper()
+		root := t.TempDir()
+		session := judge.session(t, root)
+		for _, suite := range testcheck.Must(calibrationSuites(t.Context(), "", source, calibration, datasets, root))(t) {
+			session.answer(t, suite)
+		}
+		return session
+	}
+	if first := calibrated(source); first.opened != 1 || first.asked == 0 {
+		t.Fatalf("the first calibration opened the judge %d times and asked it %d questions, want once and every question", first.opened, first.asked)
+	}
+	if again := calibrated(source); again.opened != 0 || again.asked != 0 {
+		t.Fatalf("an unchanged calibration opened the judge %d times and asked it %d questions, want none", again.opened, again.asked)
+	}
+	changed := source
+	changed.Cases = slices.Clone(source.Cases)
+	changed.Cases[0].Prompt = strings.Replace(changed.Cases[0].Prompt, "sharp", "crisp", 1)
+	// The changed question is asked of each version of its picture: unchanged, blurred, noised and swapped in.
+	if after := calibrated(changed); after.opened != 1 || after.asked != 4 {
+		t.Fatalf("with one question changed the calibration opened the judge %d times and asked it %d questions, want once and its 4 versions", after.opened, after.asked)
+	}
+}
+
+// TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames holds which suites a judge is calibrated on: every suite a
+// judge is calibrated on that the datasets root holds, the judge it names or not, so a second judge's readings of the
+// same versions of the same outputs stand on its own row beside the first's (measurements-are-not-tests/rest: a
+// second judge's agreement is its calibration, not a test's level); a root that holds none is refused.
+func TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames(t *testing.T) {
+	t.Parallel()
+	datasets := t.TempDir()
+	calibration := evaluation.JudgeCalibrations[0]
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(datasets, calibration.Suite)), 0o755))
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(datasets, calibration.Suite), evaluation.GeneratedAnswerSuite{Kind: evaluation.GeneratedAnswerKind,
+		Schema: "fixture/calibration/v1", Source: "fixture/calibration", Judge: "first.gguf"}, renderFileMode))
+	sources, calibrations, err := heldCalibrations(datasets)
+	testcheck.NoError(t, err)
+	if len(sources) != 1 || sources[0].Judge != "first.gguf" || calibrations[0] != calibration {
+		t.Fatalf("the root's calibrations read %+v for %+v, want the one suite, naming the first judge, for any judge", sources, calibrations)
+	}
+	if _, _, err := heldCalibrations(t.TempDir()); err == nil {
+		t.Fatal("a root that holds no calibration suite was taken as one")
+	}
 }

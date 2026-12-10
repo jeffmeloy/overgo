@@ -20,6 +20,7 @@ import (
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
@@ -73,6 +74,11 @@ func reacquireCommand(cell ModelValidation, store string) (string, []string, err
 	case judgeCalibration:
 		args, err := judgeCalibrationRun(cell)
 		return "go", args, err
+	case upscaleReading:
+		// The command a data root keeping no reading is refused with, as it is written, run with the data root of the
+		// store the run selected (cellCommand).
+		words := strings.Fields(latentvideo.ReadUpscaleLevelsCommand)
+		return words[0], words[1:], nil
 	case "guard":
 		switch {
 		case dnaGuard(cell):

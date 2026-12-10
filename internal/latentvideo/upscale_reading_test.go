@@ -1,25 +1,27 @@
 package latentvideo
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
-// TestTheDefaultUpscaleLevelIsTheReadingsBest holds the level an upscale naming none runs at to the reading it is read
-// from (UpscaleReading): the built-in reading names one, which a page shows and a finish runs; of a reading, the level
-// read at every factor whose VMAF summed over them is highest is the default, a level read at fewer factors is not
-// compared, and a reading of a level the effect has not names none.
+// TestTheDefaultUpscaleLevelIsTheReadingsBest holds the level an upscale naming none runs at to the reading the data
+// root keeps (UpscaleReading): with none kept there is no default, and an upscale naming no level is refused naming the
+// command that reads one; once one is written, a page shows its default and a finish runs it, with no program started
+// again. Of a reading, the level read at every factor whose VMAF summed over them is highest is the default, a level
+// read at fewer factors is not compared, and a reading of a level the effect has not names none and is not written.
 func TestTheDefaultUpscaleLevelIsTheReadingsBest(t *testing.T) {
-	t.Parallel()
-	built := testcheck.Must(upscaleDefault())(t)
-	if UpscaleLevel("").Default() != string(built) {
-		t.Fatalf("a page shows %q where the built-in reading names %q", UpscaleLevel("").Default(), built)
-	}
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	finish := ClipFinish{Upscale: 2}
-	testcheck.NoError(t, finish.Validate())
-	if stages := finish.levels(); len(stages) != 1 || stages[0].level != upscaleLevels[built] {
-		t.Fatalf("an upscale naming no level runs %+v, want the reading's %s", stages, built)
+	if err := finish.Validate(); err == nil || !strings.Contains(err.Error(), ReadUpscaleLevelsCommand) || UpscaleLevel("").Default() != "" {
+		t.Fatalf("with no reading kept an upscale naming no level is refused with %v and a page shows %q; want a refusal naming %s and no default",
+			err, UpscaleLevel("").Default(), ReadUpscaleLevelsCommand)
 	}
 	reading := UpscaleReading{Levels: []LevelReading{
 		{Level: "bicubic", Factor: 2, VMAF: 96}, {Level: "bicubic", Factor: 4, VMAF: 67},
@@ -27,11 +29,18 @@ func TestTheDefaultUpscaleLevelIsTheReadingsBest(t *testing.T) {
 		{Level: "clean-high", Factor: 2, VMAF: 99.5}, {Level: "clean-high", Factor: 4, VMAF: 85},
 		{Level: "ultra", Factor: 2, VMAF: 100},
 	}}
-	if got := testcheck.Must(reading.Default())(t); got != "high" {
+	if got := testcheck.Must(WriteUpscaleReading(roots, reading))(t); got != "high" {
 		t.Fatalf("the reading's default is %s, want high: 185 summed over both factors, ultra read at one", got)
 	}
+	testcheck.NoError(t, finish.Validate())
+	if stages := finish.levels(); UpscaleLevel("").Default() != "high" || len(stages) != 1 || stages[0].level != upscaleLevels["high"] {
+		t.Fatalf("with the reading kept a page shows %q and an upscale naming no level runs %+v, want high", UpscaleLevel("").Default(), stages)
+	}
 	reading.Levels = append(reading.Levels, LevelReading{Level: "sharpest", Factor: 2, VMAF: 100})
-	if got, err := reading.Default(); err == nil {
+	if got, err := WriteUpscaleReading(roots, reading); err == nil {
 		t.Fatalf("a reading of a level the effect has not names %s", got)
+	}
+	if UpscaleLevel("").Default() != "high" {
+		t.Fatalf("a reading refused for a level the effect has not replaced the one kept: a page shows %q", UpscaleLevel("").Default())
 	}
 }

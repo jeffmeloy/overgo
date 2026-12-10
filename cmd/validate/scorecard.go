@@ -214,8 +214,10 @@ func chosenModels(ctx context.Context, store *overgodb.Store, root string, regis
 		}
 		named = append(named, each)
 	}
+	// The list chooses among models: a cell of no model, the machine's own, is measured as its reach and its reading
+	// say (Plan.Chosen, readBefore).
 	return func(cell ModelValidation) bool {
-		return slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return each(cell) })
+		return !cell.Model.Valid() || slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return each(cell) })
 	}, true, nil
 }
 

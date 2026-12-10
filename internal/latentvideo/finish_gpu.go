@@ -75,8 +75,9 @@ func (UpscaleLevel) Choices() []string {
 	return names
 }
 
-// Default is the level a page shows where the request names none, the one the upscale reading scores highest
-// (UpscaleReading.Default); none where the reading names none, which Validate refuses an upscale naming no level for.
+// Default is the level a page shows where the request names none, the one the data root's upscale reading scores
+// highest (UpscaleReading.Default); none where it keeps no reading or its reading names none, which Validate refuses an
+// upscale naming no level for.
 func (UpscaleLevel) Default() string {
 	level, _ := upscaleDefault()
 	return string(level)
@@ -103,7 +104,7 @@ func (finish ClipFinish) Validate() error {
 	case finish.Denoise < 0 || finish.Denoise > strongestFinish || finish.Deblur < 0 || finish.Deblur > strongestFinish:
 		return fmt.Errorf("latent video: denoise and deblur are a strength from 1 to %d", strongestFinish)
 	case finish.Upscale != 0 && finish.UpscaleLevel == "":
-		// An upscale naming no level runs at the one the upscale reading names.
+		// An upscale naming no level runs at the one the data root's upscale reading names.
 		_, err := upscaleDefault()
 		return err
 	}

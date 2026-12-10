@@ -18,7 +18,7 @@ import (
 // the appropriate validation for one declared modality/function of one model.
 // Recipe is the activation's recipe: it finds a benchmark's newest record.
 type ModelValidation struct {
-	Model          artifact.ID `json:"model"`
+	Model          artifact.ID `json:"model,omitzero"` // none for a cell of the machine's own (the upscale reading)
 	ModelName      string      `json:"model_name,omitzero"`
 	Location       string      `json:"location,omitzero"`  // the weights file the catalog finds the model by
 	Directory      string      `json:"directory,omitzero"` // the root its inventory was registered from, which its capabilities resolve
@@ -46,6 +46,10 @@ type ModelValidation struct {
 	Conditioning string `json:"conditioning,omitzero"`
 	Projector    string `json:"projector,omitzero"`
 	Consumed     string `json:"consumed,omitzero"` // what binding found the files its command is given to be (consumedFiles)
+	// Due says why a cell of no model, the machine's own (the upscale reading), is measured though no change reaches
+	// it: the reading it writes was not read on the runtime and machine there are now; empty where its reading stands,
+	// which leaves it unchosen where no change reaches it (readBefore).
+	Due string `json:"due,omitzero"`
 	// Trained is a model a training run produced, Measured that its one measurement finished on this machine, and
 	// MeasuredAnywhere that it finished on some machine, which stands for its training proof.
 	Trained          bool `json:"trained,omitzero"`
@@ -138,8 +142,12 @@ func (plan Plan) Chosen(chosen func(ModelValidation) bool, baseline *scorecard.R
 	return plan
 }
 
-// readBefore says whether the baseline holds a reading of the cell's model on its task.
+// readBefore says whether the baseline holds a reading of the cell's model on its task; a cell of no model reads no
+// row of it, and its reading, the data root's, stands where nothing makes it due (ModelValidation.Due).
 func readBefore(baseline *scorecard.Record, cell ModelValidation) bool {
+	if !cell.Model.Valid() {
+		return cell.Due == ""
+	}
 	if baseline == nil {
 		return false
 	}
@@ -248,6 +256,9 @@ func SelectValidation(in Inputs) Plan {
 			plan.Run = append(plan.Run, sel)
 		case mv.Stale != "":
 			sel.Reason = "run: the activation is stale: " + mv.Stale
+			plan.schedule(sel, in.Scorecard)
+		case mv.Due != "":
+			sel.Reason = "run: " + mv.Due
 			plan.schedule(sel, in.Scorecard)
 		default:
 			sel.Reason = "run: re-acquired every cycle"

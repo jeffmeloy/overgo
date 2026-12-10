@@ -18,6 +18,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/evaluation"
 	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
@@ -80,10 +81,12 @@ func openCellCredit(path, store string, code func(ModelValidation) (string, erro
 // cellKey names a cell by what a run of it consumes: its model, task, validation, protocol,
 // recipe, weights, the committed inputs its training and projection runs read and what the
 // files its command is given were when it was bound, and not by what a run changes (the cost
-// it measured, why it is scheduled), so a changed input is a different cell and a measured one is the same.
+// it measured, why it is scheduled), so a changed input is a different cell and a measured one is the same. Its
+// model and recipe are read by their text, which their JSON spells, and none where a cell has none, as the upscale
+// reading, of no model, has none: an identity that is none had failed the key, which kept the cell no credit.
 func cellKey(cell ModelValidation) string {
 	consumed, err := json.Marshal([]any{
-		cell.Model, cell.Kind, cell.Validation, cell.Recipe, cell.Protocol, cell.Location, cell.Directory,
+		cell.Model.String(), cell.Kind, cell.Validation, cell.Recipe.String(), cell.Protocol, cell.Location, cell.Directory,
 		cell.Grounding, cell.Objective, cell.Conditioning, cell.Projector, cell.Consumed,
 	})
 	if err != nil {
@@ -99,6 +102,7 @@ func cellKey(cell ModelValidation) string {
 //   - A directory containing undeclared files or directory links authorizes no credit
 //   - Missing content authorizes no credit
 //   - Relative command inputs are the checkout's, which the cell's code names (repositoryInputs)
+//   - The upscale reading's is the effects runtime it reads, which no manifest declares, by what it is (nvvfx.Identity)
 //
 // What the code a cell's command runs is, is no input it consumes: every key had hashed the execution identity of
 // internal/mediacapability, which reaches 38 model packages, so an edit to one voided every cell's credit (SQA-688).
@@ -108,6 +112,14 @@ func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidat
 		return ""
 	}
 	if store == nil {
+		return rand.Text()
+	}
+	if cell.Validation == upscaleReading {
+		// The clips it reads are the data's, which its code holds (cellCode); a runtime that cannot be named authorizes no
+		// credit, as missing content does, and its command refuses it by name.
+		if runtime, err := nvvfx.Identity(store.DataRoots()); err == nil {
+			return runtime
+		}
 		return rand.Text()
 	}
 	manifest, found, err := store.Manifest(ctx, cell.Model)

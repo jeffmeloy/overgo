@@ -2,21 +2,30 @@ package server
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/latentvideo"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
 // TestAClipAskingNoUpscaleIsTakenIn holds the intake to the requests a clip's finish was added beside
 // (rtx-vsr/clips): a clip request that asks for no upscale, as every page request did before, is taken in as it was,
 // given its format's default and no upscale level, and its own validation passes; one that asks for an upscale is
-// given the level a request naming none runs at. The oscillator's video, which builds without a device, carries the
-// same finish as every clip request.
+// given the level a request naming none runs at, the one the data root's upscale reading scores highest. The
+// oscillator's video, which builds without a device, carries the same finish as every clip request.
 func TestAClipAskingNoUpscaleIsTakenIn(t *testing.T) {
-	t.Parallel()
+	// Serial: the level is read from the data root the process names, which keeps a reading of its own.
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	testcheck.Must(latentvideo.WriteUpscaleReading(roots, latentvideo.UpscaleReading{Levels: []latentvideo.LevelReading{
+		{Level: "high", Factor: 2, VMAF: 99}, {Level: "clean-high", Factor: 2, VMAF: 99.5},
+	}}))(t)
 	catalog := BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent)
 	controls, refusal := catalog.Controls(modelrecipe.ModuleOscillatorVideoPrepare, "")
 	if refusal != "" {

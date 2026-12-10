@@ -38,9 +38,13 @@ const (
 // commandDirectories are the commands cells run through, whose own files every cell reads.
 var commandDirectories = []string{"cmd/validate", "cmd/recipe", "cmd/evaluate", "cmd/train", "cmd/longform"}
 
+// validationPackages are the packages a cell's measured path runs where its validation, not its task, names them: a
+// judge's calibration's (judgeCalibrationPackages) and the upscale reading's (upscaleReadingPackages).
+var validationPackages = map[string][]string{judgeCalibration: judgeCalibrationPackages, upscaleReading: upscaleReadingPackages}
+
 // reachedCells says which cells, of those registered, a change since the commit the scorecard record compared
-// measured can move (loop.ReachedCells): each reads its task's package, a judge's calibration the packages it runs
-// (judgeCalibrationPackages), with their imports, and the commands cells run. Without a record every cell is reached.
+// measured can move (loop.ReachedCells): each reads its task's package, or the packages its validation runs
+// (validationPackages), with their imports, and the commands cells run. Without a record every cell is reached.
 func reachedCells(ctx context.Context, root string, compared *scorecard.Record, registered []ModelValidation) (func(ModelValidation) bool, error) {
 	if compared == nil || compared.Commit == "" {
 		return func(ModelValidation) bool { return true }, nil
@@ -49,16 +53,19 @@ func reachedCells(ctx context.Context, root string, compared *scorecard.Record, 
 	if err != nil {
 		return nil, err
 	}
-	packages := append(slices.Concat(slices.Collect(maps.Values(cellPackages)), judgeCalibrationPackages), wholeCatalog)
+	packages := append(slices.Collect(maps.Values(cellPackages)), wholeCatalog)
+	for _, named := range validationPackages {
+		packages = append(packages, named...)
+	}
 	selection, err := gosource.HostBuildClosure(root, packages...)
 	if err != nil {
 		return nil, err
 	}
 	cells := map[string][]string{}
 	for _, cell := range registered {
-		measured := []string{cmp.Or(cellPackages[cell.Kind], wholeCatalog)}
-		if cell.Validation == judgeCalibration {
-			measured = judgeCalibrationPackages
+		measured, named := validationPackages[cell.Validation]
+		if !named {
+			measured = []string{cmp.Or(cellPackages[cell.Kind], wholeCatalog)}
 		}
 		directories := slices.Clone(commandDirectories)
 		for _, read := range measured {

@@ -125,7 +125,7 @@ func run() error {
 	pairwisePreset := flag.String("pairwise-preset", "", "a preset's picture render directory, read pairwise against -reference-render: with -media-out and -suite-out, each request both drew is set side by side in each order and the suite asks which picture better shows its prompt, for the judge to answer as itself (a manifest naming the judge with its projector over -media-out); with -pairwise-evaluation, the judged record of that suite is read as the preset's verdict")
 	pairwiseEvaluation := flag.String("pairwise-evaluation", "", "with -pairwise-preset: the judged evaluation record of the pairwise suite")
 	judgeCalibration := flag.String("build-judge-calibration", "", "the judge's model file: each suite of the data root a judge is calibrated on (evaluation.JudgeCalibrations), the one a suite names as its judge or a second judge beside it, has its outputs written again unchanged, blurred, noised, frozen (a clip) and swapped for another prompt's, with the suites that ask every version its own questions and the fidelity questions, or that set a render's pictures beside each version of themselves pairwise, to -media-out (the data root's scratch, removed after, when none is named); with -projector the judge answers each suite as itself on -device, and each version's reading against the unchanged outputs is recorded with the judged share on the judge's projection row")
-	upscaleReading := flag.String("read-upscale-levels", "", "read every upscaling level of RTX Video Super Resolution at two and four times, and its denoise and deblur at every strength, on VidGen source clips with a ground truth by VMAF and PSNR on -device, and write the reading to this file, the one the level an upscale naming none runs at is read from ("+latentvideo.UpscaleReadingPath+")")
+	upscaleReading := flag.Bool("read-upscale-levels", false, "read every upscaling level of RTX Video Super Resolution at two and four times, and its denoise and deblur at every strength, on VidGen source clips with a ground truth by VMAF and PSNR on -device, and write the reading into the data root beside the record of the runtime it reads, the reading the level an upscale naming none runs at is read from (latentvideo.UpscaleReadingPath)")
 	judgeProjector := flag.String("projector", "", "with -build-judge-calibration: the judge's projector file, which its active projection recipe binds")
 	readingRoom := flag.String("reading-room", "", "a reference's judged evaluation record: print, as JSON, the room a reading against it has, read from its own answers before any arm is drawn: the media it answers a question wrong about, the best tail a gain could show and the fewest media a preset must turn right (evaluation.ReadingRoom)")
 	drawnText := flag.Bool("render-drawn-text", false, "draw an infographic from each of -cases briefs of a fixed list with the image model -model-path names, each asked to hold a title, three lines with a figure and a line of small print, and write the suite that asks the judge which of four texts each picture holds to -suite-out, the pictures to -media-out")
@@ -298,11 +298,11 @@ func run() error {
 	if record := strings.TrimSpace(*readingRoom); record != "" {
 		return printReadingRoom(ctx, repository, record, os.Stdout)
 	}
-	if out := strings.TrimSpace(*upscaleReading); out != "" {
+	if *upscaleReading {
 		if flag.NArg() != 0 {
-			return errors.New("usage: evaluate -read-upscale-levels " + latentvideo.UpscaleReadingPath + " [-device N]")
+			return errors.New("usage: " + latentvideo.ReadUpscaleLevelsCommand + " [-device N]")
 		}
-		return readUpscaleLevels(ctx, roots, out, *device)
+		return readUpscaleLevels(ctx, roots, *device)
 	}
 	if judge := strings.TrimSpace(*judgeCalibration); judge != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*judgeProjector) == "" && strings.TrimSpace(*mediaOut) == "" {

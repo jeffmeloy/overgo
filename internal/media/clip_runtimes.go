@@ -41,7 +41,12 @@ func clipRuntimesPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(roots.Store), clipRuntimesFile), nil
+	return clipRuntimesOf(roots), nil
+}
+
+// clipRuntimesOf is where the data root roots keeps the record, beside its store.
+func clipRuntimesOf(roots dataroot.Roots) string {
+	return filepath.Join(filepath.Dir(roots.Store), clipRuntimesFile)
 }
 
 // ReadClipRuntimes reads the record the current data root keeps, empty where it keeps none, and where it is.
@@ -150,11 +155,26 @@ var Encoders = func() func(string) ([]string, error) {
 // runtime to.
 const effectsInstalled = "NV_VIDEO_EFFECTS_PATH"
 
-// EffectsRuntime is the directory of NVIDIA's Video Effects runtime that holds every file of files: the one the data
-// root's record names, else the one its installer names. One that misses a file, or none found, is refused by name,
-// with the command that records it.
+// ErrNoEffectsRuntime is the refusal of a machine that holds no NVIDIA Video Effects runtime: the data root's record
+// names none and its installer has named none, so no clip is finished and nothing reads the effect.
+var ErrNoEffectsRuntime = errors.New("media: NVIDIA's Video Effects runtime is neither recorded nor installed")
+
+// EffectsRuntime is the directory of NVIDIA's Video Effects runtime that holds every file of files: the one the current
+// data root's record names, else the one its installer names (EffectsRuntimeOf).
 func EffectsRuntime(files []string) (string, error) {
-	recorded, record, err := ReadClipRuntimes()
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return "", err
+	}
+	return EffectsRuntimeOf(roots, files)
+}
+
+// EffectsRuntimeOf is the directory of NVIDIA's Video Effects runtime that holds every file of files: the one the data
+// root roots records, else the one its installer names. One that misses a file is refused by name, with the command
+// that records another; none found is ErrNoEffectsRuntime, with the command that records one.
+func EffectsRuntimeOf(roots dataroot.Roots, files []string) (string, error) {
+	record := clipRuntimesOf(roots)
+	recorded, err := clipRuntimesAt(record)
 	if err != nil {
 		return "", err
 	}
@@ -175,7 +195,7 @@ func effectsFrom(recorded ClipRuntimes, record, installed string, files []string
 		}
 		return installed, nil
 	}
-	return "", fmt.Errorf("media: NVIDIA's Video Effects runtime is neither recorded in %s nor installed (%s): record it once (%s)", record, effectsInstalled, RecordClipRuntimesCommand)
+	return "", fmt.Errorf("%w (%s names none, nor does %s): record it once (%s)", ErrNoEffectsRuntime, record, effectsInstalled, RecordClipRuntimesCommand)
 }
 
 // holdsEvery refuses a directory that misses a file of files, by name.

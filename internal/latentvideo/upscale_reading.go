@@ -1,34 +1,48 @@
 package latentvideo
 
 import (
-	"bytes"
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"slices"
-	"sync"
+
+	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
 )
 
-// UpscaleReadingPath is where the checkout keeps the reading of RTX Video Super Resolution's levels the level an
-// upscale runs at, where a request names none, is read from (UpscaleReading): written by go run ./cmd/evaluate
-// -read-upscale-levels, and built into the program.
-const UpscaleReadingPath = "internal/latentvideo/upscale_reading.json"
+// upscaleReadingFile is the reading's name in the data root, beside its record of the runtime the reading reads
+// (media.ClipRuntimes).
+const upscaleReadingFile = "upscale-reading.json"
 
-// upscaleReadingData is the reading at UpscaleReadingPath.
-//
-//go:embed upscale_reading.json
-var upscaleReadingData []byte
+// ReadUpscaleLevelsCommand is the command that reads the levels into the data root (UpscaleReadingPath), which a
+// refusal for a data root that keeps no reading names.
+const ReadUpscaleLevelsCommand = "go run ./cmd/evaluate -read-upscale-levels"
+
+// upscaleReadingMode is the permission the reading is written with, as the runtime's record beside it is.
+const upscaleReadingMode fs.FileMode = 0o644
+
+// UpscaleReadingPath is where the data root roots keeps the reading of RTX Video Super Resolution's levels the level an
+// upscale runs at, where a request names none, is read from (UpscaleReading): beside the record of the runtime it is
+// read on, since a reading is of the machine's runtime, card and clips and of no checkout. ReadUpscaleLevelsCommand
+// writes it; cmd/validate's upscale-reading cell runs that when the code it runs, the runtime or the machine changes.
+func UpscaleReadingPath(roots dataroot.Roots) string {
+	return filepath.Join(filepath.Dir(roots.Store), upscaleReadingFile)
+}
 
 // UpscaleReading is a reading of the effect's upscaling levels and its repairs on source clips with a ground truth:
 // each clip shrunk by a factor and upscaled back by a level, or degraded and repaired at a strength, scored against its
 // original by VMAF (FFmpeg's libvmaf) and PSNR. The level an upscale runs at where a request names none is the one
-// this reading scores highest (Default), so the default moves only when a reading taken again on another runtime,
-// other clips or other code says it does.
+// the data root's reading scores highest (Default), so the default moves only when a reading taken again on another
+// runtime, other clips or other code says it does.
 type UpscaleReading struct {
 	// Read is the day the reading was taken, and Source how: the command and what it read on.
 	Read   string `json:"read"`
 	Source string `json:"source"`
+	// Runtime and Machine are what the reading was read on: NVIDIA's Video Effects runtime (nvvfx.Identity) and the
+	// machine (plan.MachineIdentity). One that names none, or not the runtime and machine there are now, is read again.
+	Runtime string `json:"runtime,omitzero"`
+	Machine string `json:"machine,omitzero"`
 	// Clips are the source clips read, by name; none where the reading names them only by count (LevelReading.Clips).
 	Clips   []string        `json:"clips,omitempty"`
 	Levels  []LevelReading  `json:"levels"`
@@ -87,14 +101,44 @@ func (reading UpscaleReading) Default() (UpscaleLevel, error) {
 	return best, nil
 }
 
-// upscaleDefault is the level the built-in reading names as the default (UpscaleReading.Default), or why it names none,
-// read once.
-var upscaleDefault = sync.OnceValues(func() (UpscaleLevel, error) {
-	decoder := json.NewDecoder(bytes.NewReader(upscaleReadingData))
-	decoder.DisallowUnknownFields()
+// ReadUpscaleReading reads the reading the data root roots keeps, and whether it keeps one; one that cannot be read, or
+// names a field the reading has not, is an error.
+func ReadUpscaleReading(roots dataroot.Roots) (UpscaleReading, bool, error) {
 	var reading UpscaleReading
-	if err := decoder.Decode(&reading); err != nil {
-		return "", fmt.Errorf("latent video: the upscale reading %s: %w", UpscaleReadingPath, err)
+	switch err := jsonfile.DecodeStrict(UpscaleReadingPath(roots), &reading); {
+	case errors.Is(err, fs.ErrNotExist):
+		return UpscaleReading{}, false, nil
+	case err != nil:
+		return UpscaleReading{}, false, fmt.Errorf("latent video: the upscale reading %s: %w", UpscaleReadingPath(roots), err)
+	}
+	return reading, true, nil
+}
+
+// WriteUpscaleReading writes reading as the one the data root roots keeps, once it names a default level, and says
+// which.
+func WriteUpscaleReading(roots dataroot.Roots, reading UpscaleReading) (UpscaleLevel, error) {
+	level, err := reading.Default()
+	if err != nil {
+		return "", err
+	}
+	return level, jsonfile.Write(UpscaleReadingPath(roots), reading, upscaleReadingMode)
+}
+
+// upscaleDefault is the level the current data root's reading names as the default (UpscaleReading.Default), or why it
+// names none: a data root that keeps no reading names none. It is read each time it is asked for, so the level follows
+// the reading the data root keeps, read again, without the program being built or started again.
+func upscaleDefault() (UpscaleLevel, error) {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return "", fmt.Errorf("latent video: the upscale reading: %w", err)
+	}
+	reading, kept, err := ReadUpscaleReading(roots)
+	switch {
+	case err != nil:
+		return "", err
+	case !kept:
+		return "", fmt.Errorf("latent video: the data root keeps no reading of the upscale levels (%s), so an upscale naming no level has none to run at: read them once (%s)",
+			UpscaleReadingPath(roots), ReadUpscaleLevelsCommand)
 	}
 	return reading.Default()
-})
+}

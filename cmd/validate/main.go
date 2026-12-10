@@ -347,6 +347,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	if err != nil {
 		return err
 	}
+	// Beside the models' cells, the machine's own: the upscale reading where it holds the effects runtime.
+	registered = append(registered, upscaleReadingCells(store.DataRoots())...)
 	// A run is judged against the newest record of another commit, never its own (reachedFrom): its contracts, its
 	// promotion, the cells it reaches and the first readings it keeps. A retry after a partial publication had chosen
 	// against that record, and a failed first reading whose model and task another cell's reading there answered was

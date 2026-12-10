@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -15,12 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 )
 
@@ -52,9 +53,6 @@ const (
 	strongestRepair = 4
 )
 
-// upscaleReadingMode is the permission the reading is written with, a source file of the checkout.
-const upscaleReadingMode fs.FileMode = 0o644
-
 // upscaleRepair is a repair the reading reads: the finish that runs it at a strength, and how a clip is degraded first.
 type upscaleRepair struct {
 	name    string
@@ -70,11 +68,17 @@ var upscaleRepairs = []upscaleRepair{
 
 // readUpscaleLevels reads each upscaling level of RTX Video Super Resolution (latentvideo.UpscaleLevel's choices) on
 // the source clips, at each factor, and each repair at each strength, scored by VMAF (FFmpeg's libvmaf) and PSNR against
-// the clean original, on the device given; and writes the reading to out (latentvideo.UpscaleReadingPath), from which
-// the level an upscale naming none runs at is read once the program is built again. It is taken again when the effects
-// runtime, the clips or the code that reads them change; no test holds its numbers.
-func readUpscaleLevels(ctx context.Context, roots dataroot.Roots, out string, ordinal int) (err error) {
-	runtimeDirectory, err := nvvfx.Found()
+// the clean original, on the device given; and writes the reading, naming the runtime and the machine it was read on,
+// into the data root (latentvideo.WriteUpscaleReading), from which the level an upscale naming none runs at is read. It
+// is taken again when the code it runs, the effects runtime or the machine changes (cmd/validate's upscale-reading
+// cell); no test holds its numbers. A preflight stops once the runtime loads and FFmpeg is found, before the clips are
+// decoded and the card is opened.
+func readUpscaleLevels(ctx context.Context, roots dataroot.Roots, ordinal int) (err error) {
+	runtimeDirectory, err := nvvfx.FoundIn(roots)
+	if err != nil {
+		return err
+	}
+	runtimeIdentity, err := nvvfx.Identity(roots)
 	if err != nil {
 		return err
 	}
@@ -82,11 +86,14 @@ func readUpscaleLevels(ctx context.Context, roots dataroot.Roots, out string, or
 	if err != nil {
 		return err
 	}
-	clips, names, err := upscaleSources(ctx, roots, ffmpeg)
+	runtime, err := nvvfx.Open()
 	if err != nil {
 		return err
 	}
-	runtime, err := nvvfx.Open()
+	if err := clioptions.Ready(); err != nil {
+		return err
+	}
+	clips, names, err := upscaleSources(ctx, roots, ffmpeg)
 	if err != nil {
 		return err
 	}
@@ -104,7 +111,7 @@ func readUpscaleLevels(ctx context.Context, roots dataroot.Roots, out string, or
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	read := upscaleScorer{ctx: ctx, ffmpeg: ffmpeg, scratch: scratch, worker: worker, runtime: runtime}
-	reading := latentvideo.UpscaleReading{Read: time.Now().Format(time.DateOnly), Clips: names,
+	reading := latentvideo.UpscaleReading{Read: time.Now().Format(time.DateOnly), Clips: names, Runtime: runtimeIdentity, Machine: plan.MachineIdentity(),
 		Source: fmt.Sprintf("go run ./cmd/evaluate -read-upscale-levels on NVIDIA's Video Effects runtime at %s and FFmpeg %s: %d VidGen clips, %d frames each at %d x %d",
 			runtimeDirectory, ffmpeg, len(clips), upscaleFrames, upscaleWidth, upscaleHeight)}
 	levels := latentvideo.UpscaleLevel("").Choices()
@@ -156,19 +163,16 @@ func readUpscaleLevels(ctx context.Context, roots dataroot.Roots, out string, or
 			reading.Repairs = append(reading.Repairs, latentvideo.RepairReading{Repair: repair.name, Strength: strength, Clips: len(clips), VMAF: vmaf[strength], PSNR: psnr[strength]})
 		}
 	}
-	level, err := reading.Default()
+	level, err := latentvideo.WriteUpscaleReading(roots, reading)
 	if err != nil {
-		return err
-	}
-	if err := jsonfile.Write(out, reading, upscaleReadingMode); err != nil {
 		return err
 	}
 	written, err := json.Marshal(reading.Levels)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Printf("read %d levels and %d repair strengths on %d clips into %s; a request naming no level now runs at %s once built: %s\n",
-		len(reading.Levels), len(reading.Repairs), len(clips), out, level, written)
+	_, err = fmt.Printf("read %d levels and %d repair strengths on %d clips into %s; a request naming no level now runs at %s: %s\n",
+		len(reading.Levels), len(reading.Repairs), len(clips), latentvideo.UpscaleReadingPath(roots), level, written)
 	return err
 }
 

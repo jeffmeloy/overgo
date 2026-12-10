@@ -59,12 +59,6 @@
       "title": "Every measurement left in the pass/fail suite becomes a cell or a reading, and an unchanged calibration costs its replay alone",
       "steps": [
         {
-          "id": "upscale-cell",
-          "title": "The upscale reading is a cycle cell: evaluate -read-upscale-levels runs when latentvideo's finish, its runtime or the machine changes, and the default level follows the record it writes",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestTheUpscaleReadingIsACell$'",
-          "rationale": "measurements-leave-tests/rest moved the super-resolution readings into evaluate -read-upscale-levels and a record the default level is read from, seeded with the 2026-11-09 means. Nothing re-reads it: no cycle cell runs the command when latentvideo's finish, the nvidia-vfx runtime or the machine changes, so the default stands on a reading no run refreshes."
-        },
-        {
           "id": "judge-agreement",
           "title": "Two judges' agreement on the same cases, rank by rank, is a cell of the second judge's row, read from both judges' kept answers",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestTwoJudgesAgreementIsACell$'",
@@ -230,6 +224,12 @@
       "id": "no-magic-numbers",
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
+        {
+          "id": "definitions",
+          "title": "binaryschema's format constants (byte sizes, the byte order's names) stand in a definitions package of their own, so the census reads them as definitions",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
+          "rationale": "Found by the census (2026-12-09): a definitions package declares only constants, and internal/binaryschema declares functions beside its byte sizes and orders, so a safetensors cap that reads them counts as having no provenance though each is a definition of a format."
+        },
         {
           "id": "derive-or-decide",
           "title": "Every hand-picked number in the code is replaced, one class per change with all its instances: a liveness wait (cuda executor's doorbellPatience and strataRoundLayerTimeout, evaluation's observedWait, comfy-reference's socketWait, hfhub's requestTimeout) waits on the event or process it stands for and fails when that ends without it; a window or gap (landing's deliveryWindow, paceWindow, paceDay and idleGap) becomes the event that starts it; cmd/loop's caps (defaultAttempts 3, defaultInvocations 40) give way to no-endless-loops; a cost copied from a run (cmd/validate's unmeasuredBenchmarkCost, six hours) is read from that run's record; a test input standing for too large, too slow or too many is derived from the quantity it must exceed; and what remains, such as cmd/server's read and idle timeouts, is an owner's decision recorded where it is used",

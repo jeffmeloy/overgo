@@ -82,7 +82,8 @@ func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
 	for index, value := range frame {
 		signed[index] = 2*value - 1
 	}
-	finish := ClipFinish{Upscale: 2, Denoise: 1}
+	// The level is named: a lane runs before the cell that reads the default (cmd/validate's upscale-reading cell).
+	finish := ClipFinish{Upscale: 2, UpscaleLevel: "high", Denoise: 1}
 	started := time.Now()
 	video := testcheck.Must(WriteClip(t.Context(), mp4Clip, finish, finishClipFPS, SignedUnitPixels, func(sink VideoFrameSink) error {
 		for index := range finishClipFrames {
@@ -99,10 +100,9 @@ func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
 	if !media.OpensAsMP4(video.Data) || video.Width != 2*finishReferenceWidth || video.Height != 2*finishReferenceHeight || record == nil {
 		t.Fatalf("the finished clip is %dx%d, an MP4 %t, its finish %+v", video.Width, video.Height, media.OpensAsMP4(video.Data), record)
 	}
-	defaultLevel := testcheck.Must(upscaleDefault())(t)
-	if len(record.Levels) != 2 || record.Levels[0] != denoiseLevelBase+1 || record.Levels[1] != upscaleLevels[defaultLevel] ||
+	if len(record.Levels) != 2 || record.Levels[0] != denoiseLevelBase+1 || record.Levels[1] != upscaleLevels[finish.UpscaleLevel] ||
 		record.Scale != 2 || len(record.Runtime) != len(nvvfx.Files()) {
 		t.Fatalf("the finish records levels %v at scale %d, %d runtime libraries; want [%d %d] at 2 and %d", record.Levels, record.Scale,
-			len(record.Runtime), denoiseLevelBase+1, upscaleLevels[defaultLevel], len(nvvfx.Files()))
+			len(record.Runtime), denoiseLevelBase+1, upscaleLevels[finish.UpscaleLevel], len(nvvfx.Files()))
 	}
 }

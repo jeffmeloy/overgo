@@ -15,7 +15,7 @@ func TestAFinishWithoutItsRuntimeIsRefusedBeforeAnythingIsDrawn(t *testing.T) {
 	recordedRuntimes(t, media.ClipRuntimes{Effects: t.TempDir()})
 	const fps = 16
 	drawn := false
-	_, err := WriteClip(t.Context(), ClipFormat(""), ClipFinish{Upscale: 2}, fps, UnitPixels, func(VideoFrameSink) error {
+	_, err := WriteClip(t.Context(), ClipFormat(""), ClipFinish{Upscale: 2, UpscaleLevel: "high"}, fps, UnitPixels, func(VideoFrameSink) error {
 		drawn = true
 		return nil
 	})

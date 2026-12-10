@@ -22,7 +22,8 @@ func TestTheOscillatorFinishesTheGIFItIsAskedFor(t *testing.T) {
 	const frames, scale = 4, 8
 	m := loadArtifactModel(t)
 	request := VideoRequest{Class: 1, Seed: 202, Frames: frames, Scale: scale, Format: "gif"}
-	request.Upscale = 2
+	// The level is named: a lane runs before the cell that reads the default (cmd/validate's upscale-reading cell).
+	request.Upscale, request.UpscaleLevel = 2, "high"
 	plan := testcheck.Must(m.prepareVideo(t.Context(), request))(t)
 	features := testcheck.Must(m.integrateVideo(t.Context(), plan))(t)
 	encoded := testcheck.Must(m.decodeVideo(t.Context(), features))(t)

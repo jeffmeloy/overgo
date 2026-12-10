@@ -80,66 +80,6 @@ func convTranspose2dStride(x, weight, bias []float32, b, cin, cout, h, w, kernel
 	return out, oh, ow
 }
 
-const conv3x3Kernel, conv3x3Radius = 3, 1
-
-// conv2dSame3x3: NCHW 3x3 stride-1 same-padding, f64 plane accumulator;
-// parallel over (batch, out-channel) planes.
-func conv2dSame3x3(x, weight, bias []float32, b, cin, cout, h, w int) []float32 {
-	out := make([]float32, b*cout*h*w)
-	kernelElems := conv3x3Kernel * conv3x3Kernel
-	plane := h * w
-	hostmath.ParallelRangeF64(b*cout, plane*cin*kernelElems, func(lo, hi int) {
-		acc := make([]float64, plane)
-		for owner := lo; owner < hi; owner++ {
-			bi, co := owner/cout, owner%cout
-			fill := 0.0
-			if bias != nil {
-				fill = float64(bias[co])
-			}
-			for i := range acc {
-				acc[i] = fill
-			}
-			wco := co * cin * kernelElems
-			for ci := range cin {
-				xb := (bi*cin + ci) * plane
-				wc := wco + ci*kernelElems
-				for di := -conv3x3Radius; di <= conv3x3Radius; di++ {
-					iLo, iHi := 0, h
-					if di < 0 {
-						iLo = -di
-					} else if di > 0 {
-						iHi = h - di
-					}
-					for dj := -conv3x3Radius; dj <= conv3x3Radius; dj++ {
-						wv := float64(weight[wc+(di+conv3x3Radius)*conv3x3Kernel+(dj+conv3x3Radius)])
-						jLo, jHi := 0, w
-						if dj < 0 {
-							jLo = -dj
-						} else if dj > 0 {
-							jHi = w - dj
-						}
-						if jLo >= jHi {
-							continue
-						}
-						for i := iLo; i < iHi; i++ {
-							dst := acc[i*w+jLo : i*w+jHi]
-							src := x[xb+(i+di)*w+jLo+dj : xb+(i+di)*w+jHi+dj]
-							for k, v := range src {
-								dst[k] += float64(v) * wv
-							}
-						}
-					}
-				}
-			}
-			ob := (bi*cout + co) * plane
-			for i, v := range acc {
-				out[ob+i] = float32(v)
-			}
-		}
-	})
-	return out
-}
-
 // avgPool2x: 2x2 stride-2 average pool.
 func avgPool2x(x []float32, b, c, h, w int) []float32 {
 	oh, ow := h/2, w/2
@@ -152,24 +92,6 @@ func avgPool2x(x []float32, b, c, h, w int) []float32 {
 				for j := range ow {
 					p := inBase + 2*i*w + 2*j
 					out[outBase+i*ow+j] = (x[p] + x[p+1] + x[p+w] + x[p+w+1]) * 0.25
-				}
-			}
-		}
-	}
-	return out
-}
-
-// upsampleNearest2x: nearest-neighbor 2x upsample.
-func upsampleNearest2x(x []float32, b, c, h, w int) []float32 {
-	oh, ow := 2*h, 2*w
-	out := make([]float32, b*c*oh*ow)
-	for bi := range b {
-		for ci := range c {
-			ib := (bi*c + ci) * h * w
-			ob := (bi*c + ci) * oh * ow
-			for i := range oh {
-				for j := range ow {
-					out[ob+i*ow+j] = x[ib+(i/2)*w+(j/2)]
 				}
 			}
 		}
@@ -364,10 +286,10 @@ func (blk *resBlock) forward(m *Model, x []float32, b, c, h, w int) []float32 {
 	buf := make([]float32, len(x))
 	groupNormInto(buf, x, blk.norm1Weight, blk.norm1Bias, b, c, h, w, cfg.Groups, cfg.NormEps)
 	hostmath.SiLUInPlace(buf)
-	h1 := conv2dSame3x3(buf, blk.conv1Weight, blk.conv1Bias, b, c, c, h, w)
+	h1 := hostmath.Conv2dSame3x3(buf, blk.conv1Weight, blk.conv1Bias, b, c, c, h, w)
 	groupNormInto(buf, h1, blk.norm2Weight, blk.norm2Bias, b, c, h, w, cfg.Groups, cfg.NormEps)
 	hostmath.SiLUInPlace(buf)
-	out := conv2dSame3x3(buf, blk.conv2Weight, blk.conv2Bias, b, c, c, h, w)
+	out := hostmath.Conv2dSame3x3(buf, blk.conv2Weight, blk.conv2Bias, b, c, c, h, w)
 	addScaledInto(out, x, out, blk.residualScale)
 	return out
 }
@@ -499,7 +421,7 @@ func (m *Model) forward(x []float32, b, imgH, imgW int, retain bool) ([]float32,
 				trace.decUps = append(trace.decUps, resizeTrace{input: cur, residual: residual, residualLevel: len(m.decoders) - 2 - l, channels: channels, nextChannels: nextChannels, h: h, width: width})
 			}
 			cur, _, _ = conv2dValidStride(cur, decoder.transition.weight, decoder.transition.bias, b, channels, nextChannels, h, width, pointwise, pointwise)
-			cur = upsampleNearest2x(cur, b, nextChannels, h, width)
+			cur = hostmath.UpsampleNearest2x(cur, b, nextChannels, h, width)
 			channels, h, width = nextChannels, h*2, width*2
 			for i := range cur {
 				cur[i] += residual[i] * midScale

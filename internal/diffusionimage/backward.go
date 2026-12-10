@@ -144,73 +144,12 @@ func convTranspose2dStrideBackward(grads Grads, name string, x, weight, dOut []f
 	return dtype.Float64SliceToFloat32(dxf)
 }
 
-// conv2dSame3x3Backward: VJP of conv2dSame3x3; parallel over input channels
-// (dx indexed by (b,cin), dW by (cout,cin,tap): worker writes are disjoint).
+// conv2dSame3x3Backward is hostmath's 3x3 convolution VJP, its weight and bias gradients added to grads under name.
 func conv2dSame3x3Backward(grads Grads, name string, x, weight, dOut []float32, b, cin, cout, h, w int) []float32 {
-	kernelElems := conv3x3Kernel * conv3x3Kernel
-	plane := h * w
-	dxf := make([]float64, b*cin*plane)
-	dWf := make([]float64, cout*cin*kernelElems)
-	dBf := make([]float64, cout)
-	for bi := range b {
-		for co := range cout {
-			gb := (bi*cout + co) * plane
-			var biasSum float64
-			for _, g := range dOut[gb : gb+plane] {
-				biasSum += float64(g)
-			}
-			dBf[co] += biasSum
-		}
-	}
-	hostmath.ParallelRangeF64(cin, 2*b*cout*plane*kernelElems, func(ciLo, ciHi int) {
-		for ci := ciLo; ci < ciHi; ci++ {
-			for bi := range b {
-				xb := (bi*cin + ci) * plane
-				for co := range cout {
-					gb := (bi*cout + co) * plane
-					wc := co*cin*kernelElems + ci*kernelElems
-					for di := -conv3x3Radius; di <= conv3x3Radius; di++ {
-						iLo, iHi := 0, h
-						if di < 0 {
-							iLo = -di
-						} else if di > 0 {
-							iHi = h - di
-						}
-						for dj := -conv3x3Radius; dj <= conv3x3Radius; dj++ {
-							wi := wc + (di+conv3x3Radius)*conv3x3Kernel + (dj + conv3x3Radius)
-							wv := float64(weight[wi])
-							jLo, jHi := 0, w
-							if dj < 0 {
-								jLo = -dj
-							} else if dj > 0 {
-								jHi = w - dj
-							}
-							if jLo >= jHi {
-								continue
-							}
-							span := jHi - jLo
-							var weightAcc float64
-							for i := iLo; i < iHi; i++ {
-								gRow := dOut[gb+i*w+jLo : gb+i*w+jHi]
-								off := xb + (i+di)*w + jLo + dj
-								xRow := x[off : off+span]
-								dxRow := dxf[off : off+span]
-								for k, gv := range gRow {
-									g := float64(gv)
-									weightAcc += g * float64(xRow[k])
-									dxRow[k] += g * wv
-								}
-							}
-							dWf[wi] += weightAcc
-						}
-					}
-				}
-			}
-		}
-	})
-	grads.addF64(name+".weight", dWf)
-	grads.addF64(name+".bias", dBf)
-	return dtype.Float64SliceToFloat32(dxf)
+	dx, dW, dB := hostmath.Conv2dSame3x3Backward(x, weight, dOut, b, cin, cout, h, w)
+	grads.addF64(name+".weight", dW)
+	grads.addF64(name+".bias", dB)
+	return dx
 }
 
 func avgPool2xBackward(dOut []float32, b, c, h, w int) []float32 {
@@ -228,23 +167,6 @@ func avgPool2xBackward(dOut []float32, b, c, h, w int) []float32 {
 					dx[p+1] += g
 					dx[p+w] += g
 					dx[p+w+1] += g
-				}
-			}
-		}
-	}
-	return dx
-}
-
-func upsampleNearest2xBackward(dOut []float32, b, c, h, w int) []float32 {
-	oh, ow := 2*h, 2*w
-	dx := make([]float32, b*c*h*w)
-	for bi := range b {
-		for ci := range c {
-			ob := (bi*c + ci) * oh * ow
-			ib := (bi*c + ci) * h * w
-			for i := range oh {
-				for j := range ow {
-					dx[ib+(i/2)*w+(j/2)] += dOut[ob+i*ow+j]
 				}
 			}
 		}
@@ -603,12 +525,12 @@ func (blk *resBlock) forwardTrace(m *Model, x []float32, batch, channels, h, wid
 	groupNormInto(trace.norm1, x, blk.norm1Weight, blk.norm1Bias, batch, channels, h, width, m.Cfg.Groups, m.Cfg.NormEps)
 	trace.activated1 = append([]float32(nil), trace.norm1...)
 	hostmath.SiLUInPlace(trace.activated1)
-	trace.hidden1 = conv2dSame3x3(trace.activated1, blk.conv1Weight, blk.conv1Bias, batch, channels, channels, h, width)
+	trace.hidden1 = hostmath.Conv2dSame3x3(trace.activated1, blk.conv1Weight, blk.conv1Bias, batch, channels, channels, h, width)
 	trace.norm2 = make([]float32, len(trace.hidden1))
 	groupNormInto(trace.norm2, trace.hidden1, blk.norm2Weight, blk.norm2Bias, batch, channels, h, width, m.Cfg.Groups, m.Cfg.NormEps)
 	trace.activated2 = append([]float32(nil), trace.norm2...)
 	hostmath.SiLUInPlace(trace.activated2)
-	trace.branch = conv2dSame3x3(trace.activated2, blk.conv2Weight, blk.conv2Bias, batch, channels, channels, h, width)
+	trace.branch = hostmath.Conv2dSame3x3(trace.activated2, blk.conv2Weight, blk.conv2Bias, batch, channels, channels, h, width)
 	trace.output = make([]float32, len(x))
 	for index := range trace.output {
 		trace.output[index] = x[index] + blk.residualScale*trace.branch[index]
@@ -666,7 +588,7 @@ func (m *Model) backwardFromTrace(trace forwardTrace, dOut []float32, grads Grad
 				skipGrad[i] = v * midScale
 			}
 			encSkipGrads[upTrace.residualLevel] = accumulate(encSkipGrads[upTrace.residualLevel], skipGrad)
-			dConv := upsampleNearest2xBackward(d, trace.batch, upTrace.nextChannels, upTrace.h, upTrace.width)
+			dConv := hostmath.UpsampleNearest2xBackward(d, trace.batch, upTrace.nextChannels, upTrace.h, upTrace.width)
 			transition := m.decoders[l-1].transition
 			d = conv2dValidStrideBackward(grads, transition.name, upTrace.input, transition.weight, dConv,
 				trace.batch, upTrace.channels, upTrace.nextChannels, upTrace.h, upTrace.width, pointwise, pointwise)

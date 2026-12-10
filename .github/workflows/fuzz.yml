@@ -17,5 +17,5 @@ jobs:
           go-version-file: go.mod
       - name: Fuzz every target
         env:
-          CGO_ENABLED: "0"
+          CGO_ENABLED: "1"
         run: bash scripts/fuzz-smoke.sh 30s

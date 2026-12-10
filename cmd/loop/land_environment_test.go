@@ -14,6 +14,10 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// landingEnvironmentChild names, to a process of this test binary, the child TestALandingTakesItsEnvironmentFromTheConfiguration
+// starts as a landing's tool, which prints the environment it was given.
+const landingEnvironmentChild = "OVERGO_LANDING_ENVIRONMENT_CHILD"
+
 // TestALandingTakesItsEnvironmentFromTheConfiguration holds a landing's tools to the environment the loop's
 // configuration names (fail-early-runs/land-environment): every landing was started with a typed prefix, the role, the
 // data root and variables unset, and on 2026-11-11 guidance-ops/moss-presets, landed with no data root, was refused after
@@ -21,7 +25,7 @@ import (
 // live store's opt-ins, starts a landing's tool: the tool runs under the configured role and data root, and with neither
 // opt-in.
 func TestALandingTakesItsEnvironmentFromTheConfiguration(t *testing.T) {
-	const child = "OVERGO_LANDING_ENVIRONMENT_CHILD"
+	const child = landingEnvironmentChild
 	shown := []string{"OVERGO_AUTOMATION_ROLE", "OVERGO_DATA_ROOT", "OVERGO_CUDA_TEST"}
 	if os.Getenv(child) != "" {
 		for _, name := range shown {

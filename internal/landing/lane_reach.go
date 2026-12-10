@@ -102,6 +102,10 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	if test.Environment != nil {
 		base = envLookup(test.Environment, dataroot.Env)
 	}
+	// An untagged test may not read the live data root's files (dataroot.Admit, SQA-725): its reads are not kept.
+	if err := dataroot.Admit(base); err != nil {
+		ran.ReadsErr, base = err, ""
+	}
 	if test.Module != "" && test.Test != "" {
 		ran.Reach, ran.ReachErr = covered.Reach()
 	}

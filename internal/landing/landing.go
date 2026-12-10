@@ -1199,6 +1199,10 @@ func GateTempDir(base []string) (string, error) {
 	if root == "" {
 		return "", fmt.Errorf("land: %s is unset, so there is no data root to keep the gate's temporary folder in; set it to the data root", dataroot.Env)
 	}
+	// An untagged test may not make the gate's folder in the live data root (dataroot.Admit, SQA-725).
+	if err := dataroot.Admit(root); err != nil {
+		return "", err
+	}
 	dir := filepath.Join(dataroot.ForBase(root).Scratch(), GateTempName)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return "", fmt.Errorf("land: the gate's temporary folder %s cannot be made in the data root: %w", dir, err)

@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/latentimage"
 )
 
@@ -93,63 +94,6 @@ func readoutTransform(phases []float32, b, n, stride, offset int, relativization
 	return out
 }
 
-// conv2dSame3x3: NCHW 3x3 stride-1 same-padding; f64 accumulation.
-func conv2dSame3x3(x, weight, bias []float32, b, cin, cout, h, w int) []float32 {
-	out := make([]float32, b*cout*h*w)
-	plane := h * w
-	for bi := range b {
-		for co := range cout {
-			ob := (bi*cout + co) * plane
-			fill := 0.0
-			if bias != nil {
-				fill = float64(bias[co])
-			}
-			for i := range h {
-				for j := range w {
-					acc := fill
-					for ci := range cin {
-						xb := (bi*cin + ci) * plane
-						wc := (co*cin + ci) * convTaps
-						for di := -1; di <= 1; di++ {
-							si := i + di
-							if si < 0 || si >= h {
-								continue
-							}
-							for dj := -1; dj <= 1; dj++ {
-								sj := j + dj
-								if sj < 0 || sj >= w {
-									continue
-								}
-								acc += float64(x[xb+si*w+sj]) * float64(weight[wc+(di+1)*convKernel+(dj+1)])
-							}
-						}
-					}
-					out[ob+i*w+j] = float32(acc)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// upsampleNearest2x: nearest-neighbor 2x NCHW upsample.
-func upsampleNearest2x(x []float32, b, c, h, w int) []float32 {
-	oh, ow := upsample*h, upsample*w
-	out := make([]float32, b*c*oh*ow)
-	for bi := range b {
-		for ci := range c {
-			ib := (bi*c + ci) * h * w
-			ob := (bi*c + ci) * oh * ow
-			for i := range oh {
-				for j := range ow {
-					out[ob+i*ow+j] = x[ib+(i/upsample)*w+(j/upsample)]
-				}
-			}
-		}
-	}
-	return out
-}
-
 func leakyReLU(x []float32, slope float64) {
 	s := float32(slope)
 	for i, v := range x {
@@ -161,11 +105,11 @@ func leakyReLU(x []float32, slope float64) {
 
 // resizeConvBlock: upsample 2x -> conv3x3 -> leaky -> conv3x3 -> leaky.
 func resizeConvBlock(x, w1, b1, w2, b2 []float32, b, cin, cout, h, w int, slope float64) []float32 {
-	up := upsampleNearest2x(x, b, cin, h, w)
+	up := hostmath.UpsampleNearest2x(x, b, cin, h, w)
 	oh, ow := upsample*h, upsample*w
-	c1 := conv2dSame3x3(up, w1, b1, b, cin, cout, oh, ow)
+	c1 := hostmath.Conv2dSame3x3(up, w1, b1, b, cin, cout, oh, ow)
 	leakyReLU(c1, slope)
-	c2 := conv2dSame3x3(c1, w2, b2, b, cout, cout, oh, ow)
+	c2 := hostmath.Conv2dSame3x3(c1, w2, b2, b, cout, cout, oh, ow)
 	leakyReLU(c2, slope)
 	return c2
 }
@@ -186,7 +130,7 @@ func decoderForwardTrace(features []float32, blocks []DecoderBlock, toOutW, toOu
 		tape.rows[index+1] = resizeConvBlock(tape.rows[index], block.W1, block.B1, block.W2, block.B2, b, cin, block.Cout, h, w, slope)
 		cin, h, w = block.Cout, upsample*h, upsample*w
 	}
-	tape.output = conv2dSame3x3(tape.rows[len(blocks)], toOutW, toOutB, b, cin, outChannels, h, w)
+	tape.output = hostmath.Conv2dSame3x3(tape.rows[len(blocks)], toOutW, toOutB, b, cin, outChannels, h, w)
 	if tanhOut {
 		for i, v := range tape.output {
 			tape.output[i] = float32(math.Tanh(float64(v)))

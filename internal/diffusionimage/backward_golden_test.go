@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 )
 
@@ -260,8 +261,8 @@ func TestPoolAndUpsampleBackwardFiniteDiff(t *testing.T) {
 	finiteDiffCheck(t, "avgPool2x dx", x, dxPool, spotIndices(len(x)), poolLoss)
 
 	dOutUp := constGrad(b*c*h*w*4, 31)
-	dxUp := upsampleNearest2xBackward(dOutUp, b, c, h, w)
-	upLoss := func() float64 { return dotLoss(dOutUp, upsampleNearest2x(x, b, c, h, w)) }
+	dxUp := hostmath.UpsampleNearest2xBackward(dOutUp, b, c, h, w)
+	upLoss := func() float64 { return dotLoss(dOutUp, hostmath.UpsampleNearest2x(x, b, c, h, w)) }
 	finiteDiffCheck(t, "upsample2x dx", x, dxUp, spotIndices(len(x)), upLoss)
 }
 

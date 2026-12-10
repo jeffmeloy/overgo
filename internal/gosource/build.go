@@ -28,13 +28,15 @@ type BuildSelection struct {
 }
 
 // TargetBuildSelection selects the repository Go files for an explicit target
-// GOOS/GOARCH context (with CGO_ENABLED=0), or for the host build context when
-// targetOS and targetArch are empty.
+// GOOS/GOARCH context, cgo as the toolchain sets it for that target (on for
+// the host's own, which the tree's cgo files need), or for the host build
+// context when targetOS and targetArch are empty. Forcing cgo off had left
+// internal/cuda/dynlib, Linux and cgo alone, out of every selection (SQA-726).
 func TargetBuildSelection(root, targetOS, targetArch string, patterns ...string) (BuildSelection, error) {
 	if targetOS == "" && targetArch == "" {
 		return buildSelection(root, false, nil, "", patterns)
 	}
-	env := append(os.Environ(), "GOOS="+targetOS, "GOARCH="+targetArch, "CGO_ENABLED=0")
+	env := append(os.Environ(), "GOOS="+targetOS, "GOARCH="+targetArch)
 	return buildSelection(root, false, env, targetOS+"/"+targetArch, patterns)
 }
 

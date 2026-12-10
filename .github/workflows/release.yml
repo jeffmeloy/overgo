@@ -6,54 +6,47 @@ on:
     tags:
       - "v*"
 
+# The release is built for Linux with cgo, as cmd/release builds it (SQA-706, SQA-726).
+env:
+  CGO_ENABLED: "1"
+
 jobs:
-  windows-amd64:
-    runs-on: windows-latest
+  linux-amd64:
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version-file: go.mod
       - name: Test
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/validate -tests ./...
       - name: Verify compatibility claims
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/validate -claims
       - name: Build twice and verify reproducibility
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/release -out dist -verify-reproducible
       - uses: actions/upload-artifact@v4
         with:
-          name: overgo-windows-amd64
+          name: overgo-linux-amd64
           path: |
-            dist/overgo-v*-windows-amd64.zip
-            dist/overgo-v*-windows-amd64.zip.sha256
+            dist/overgo-v*-linux-amd64.zip
+            dist/overgo-v*-linux-amd64.zip.sha256
           if-no-files-found: error
       - name: Verify release tag
         if: github.ref_type == 'tag'
-        shell: pwsh
         run: |
-          $version = (Get-Content VERSION -Raw).Trim()
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
-            throw "tag $env:GITHUB_REF_NAME does not match VERSION $version"
-          }
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match VERSION $version"
+            exit 1
+          fi
       - name: Publish GitHub release
         if: github.ref_type == 'tag'
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Get-Content VERSION -Raw).Trim()
-          $archive = "dist/overgo-v$version-windows-amd64.zip"
-          gh release create $env:GITHUB_REF_NAME `
-            $archive `
-            "$archive.sha256" `
-            --verify-tag `
-            --generate-notes `
-            --title "Overgo $env:GITHUB_REF_NAME"
+          version=$(tr -d '[:space:]' < VERSION)
+          archive="dist/overgo-v$version-linux-amd64.zip"
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
+            --verify-tag --generate-notes --title "Overgo $GITHUB_REF_NAME"

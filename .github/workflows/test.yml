@@ -4,55 +4,41 @@ on:
   push:
   pull_request:
 
+# The tree builds for Linux with cgo, through which internal/cuda/dynlib opens the CUDA libraries; every job builds so
+# (cmd/release's environment, SQA-726).
+env:
+  CGO_ENABLED: "1"
+
 jobs:
   unit:
-    strategy:
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Verify formatting
-        shell: pwsh
         run: |
-          $unformatted = @(gofmt -l cmd internal)
-          if ($LASTEXITCODE -ne 0) { throw "gofmt failed" }
-          if ($unformatted.Count -ne 0) {
-            throw "Go formatting check failed:`n$($unformatted -join "`n")"
-          }
+          unformatted=$(gofmt -l cmd internal)
+          if [ -n "$unformatted" ]; then
+            echo "Go formatting check failed:"
+            echo "$unformatted"
+            exit 1
+          fi
       - name: Test
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/validate -tests ./...
       - name: Vet
-        env:
-          CGO_ENABLED: "0"
         run: go vet ./...
+      # The tags the gate vets the tree with (internal/landing checkedTags), every tagged file among them.
       - name: Vet tagged lanes
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          go vet -tags modeltest ./...
-          go vet -tags integration ./...
-      - name: Cross-platform build
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
+        run: go vet -tags modeltest,integration,wholetree,cudatest ./...
+      - name: Build
         run: go build ./...
       - name: Verify SBOM
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/sbom -check
       - name: Verify kernel manifest
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/kernel-manifest
       - name: Verify compatibility claims
-        env:
-          CGO_ENABLED: "0"
         run: go run ./cmd/validate -claims
 
   race:
@@ -62,9 +48,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Every package that builds here, the device code under *_windows.go aside. A package's tests run slower
-      # under the detector, hence the timeout past go test's ten minutes.
+      # Every package that builds here. A package's tests run slower under the detector, hence the timeout past go
+      # test's ten minutes.
       - name: Race detector over every host package
-        env:
-          CGO_ENABLED: "1"
         run: go test -timeout 30m -race ./...

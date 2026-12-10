@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/suitetest"
 )
 
@@ -16,7 +17,7 @@ import (
 // end as go test ends them: each runs in a lane with -count=1, which keeps no pass, and TestMain would join what each
 // is recorded executing.
 func TestMain(m *testing.M) {
-	os.Exit(suitetest.OwnReads(m.Run(), "compatibility.json", "README.md", "docs/verification/", "docs/image_video_assertions.json",
+	os.Exit(suitetest.OwnReads(overgodbtest.MainDataRoot(m), "compatibility.json", "README.md", "docs/verification/", "docs/image_video_assertions.json",
 		"docs/image_video_capacity.json", "docs/image_video_composition.json", "docs/image_video_conditioned_videos.json",
 		"docs/image_video_inventory.json", "docs/image_video_lifecycle.json", "docs/image_video_protocol.json",
 		"docs/image_video_validation.json", "fixtures/validate/", "fixtures/moss/training-pictures/", "fixtures/e4b_multimodal_golden.json",

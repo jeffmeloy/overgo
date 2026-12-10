@@ -36,71 +36,18 @@
       ]
     },
     {
-      "id": "hermetic-readers",
-      "title": "No untagged host test reads or writes the live data root through a helper",
+      "id": "output-limit-flake",
+      "title": "A terminated argv tool's descendant is gone when the tree's end is reported, whatever the machine's load",
       "steps": [
         {
           "id": "do",
-          "title": "plan.CurrentDataDigest, landing.GateTempDir and landing.RunLaneTest take the data root through dataroot's untagged-test guard, and cmd/loop's and cmd/validate's suites run on a fixture root (overgodbtest.MainDataRoot), so their tests pass with OVERGO_DATA_ROOT unset and touch no live root",
-          "verify": "go test ./internal/plan ./internal/landing -count=1 -run '^(TestCurrentDataDigestRefusesLiveRoot|TestGateTempDirRefusesLiveRoot)$'",
+          "title": "Find how TestArgvOutputLimit/continuing-tree's descendant, started in the fixture's process group, is alive after processcontrol's terminate returned under the gate's parallel load, and make terminate's wait or the check hold it, proven under a loaded machine",
+          "verify": "go test ./internal/agenttool -count=1 -run '^TestArgvOutputLimit$'",
           "files": [
-            "internal/plan/data_digest.go",
-            "internal/landing",
-            "internal/dataroot",
-            "cmd/loop",
-            "cmd/validate"
+            "internal/agenttool/output_limit_test.go",
+            "internal/processcontrol/supervisor_unix.go"
           ],
-          "rationale": "SQA-725: with OVERGO_DATA_ROOT unset four cmd/loop tests fail, and set, cmd/loop's and cmd/validate's untagged tests digest the live data root and make folders in it, three readers bypassing dataroot's guard."
-        }
-      ]
-    },
-    {
-      "id": "wholetree-discovery",
-      "title": "Every whole-tree test runs at the invariants stage, found by its build constraint",
-      "steps": [
-        {
-          "id": "do",
-          "title": "wholeTreeRun finds every test file that builds only under the wholetree tag, as the lanes find their tagged packages, and wholeTreePackages and the filename glob go",
-          "verify": "go test ./internal/landing -count=1 -run '^TestWholeTreeRunDiscoversEveryTaggedPackage$'",
-          "files": [
-            "internal/landing/wholetree.go",
-            "internal/landing/lanes.go"
-          ],
-          "rationale": "SQA-724: wholeTreeRun reads a hand-kept list of 12 packages and a filename suffix, so a whole-tree test elsewhere runs nowhere; host-test-cache grew the list from 2."
-        }
-      ]
-    },
-    {
-      "id": "conv-primitives",
-      "title": "One home for the 3x3 convolution and 2x upsample the image trainers share",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Conv2dSame3x3, its backward and nearest 2x upsample with its backward live once in internal/hostmath, parallel, and diffusionimage's and oscillatorimage's copies go",
-          "verify": "go test ./internal/hostmath ./internal/diffusionimage ./internal/oscillatorimage -count=1",
-          "files": [
-            "internal/hostmath",
-            "internal/diffusionimage",
-            "internal/oscillatorimage"
-          ],
-          "rationale": "SQA-727: the two packages hold the same four primitives, about 110 lines, oscillatorimage's serial where diffusionimage's runs in parallel."
-        }
-      ]
-    },
-    {
-      "id": "ci-linux-cgo",
-      "title": "The GitHub workflows build what the tree builds: Linux with cgo",
-      "steps": [
-        {
-          "id": "do",
-          "title": "test.yml, release.yml and fuzz.yml run on ubuntu with CGO_ENABLED=1 and the release's linux-amd64 archive, cover wholetree and cudatest, gosource's explicit targets keep cgo, and a repo rule holds the workflows to it",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestWorkflowsMatchLinuxCGOBuild$'",
-          "files": [
-            ".github/workflows",
-            "internal/gosource/build.go",
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-726: every workflow fails at internal/cuda/dynlib, Linux and cgo only since 20a8077e4: they set CGO_ENABLED=0 and two still target Windows."
+          "rationale": "It refused the batch of SQA-724 to SQA-727 on 2026-12-09 (descendant 4059902 survived overflow, 0.05 s) while the gate ran beside the Linux baseline; it passed at term-flushes' gate, 10 of 10 on the trunk and 40 of 40 under load here. terminate waits until no member of the group is alive (zombies dead to both checks), so a member outside it or a reused pid is the suspect."
         }
       ]
     },

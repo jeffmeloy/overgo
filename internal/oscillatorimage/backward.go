@@ -5,6 +5,7 @@ package oscillatorimage
 import (
 	"math"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/tensor/dtype"
 )
 
@@ -12,66 +13,10 @@ import (
 // goldens for conv2dSame3x3 and resizeConvBlock; central differences for the
 // dynamics and readout operators; a descending drift loss end to end.
 
-// conv2dSame3x3Backward: (dx, dWeight, dBias); f64 accumulation.
+// conv2dSame3x3Backward is hostmath's 3x3 convolution VJP, its weight and bias gradients as float32.
 func conv2dSame3x3Backward(x, weight, dOut []float32, b, cin, cout, h, w int) (dx, dW, dB []float32) {
-	plane := h * w
-	dxf := make([]float64, b*cin*plane)
-	dWf := make([]float64, cout*cin*convTaps)
-	dBf := make([]float64, cout)
-	for bi := range b {
-		for co := range cout {
-			gb := (bi*cout + co) * plane
-			for _, g := range dOut[gb : gb+plane] {
-				dBf[co] += float64(g)
-			}
-			for ci := range cin {
-				xb := (bi*cin + ci) * plane
-				wc := (co*cin + ci) * convTaps
-				for i := range h {
-					for j := range w {
-						g := float64(dOut[gb+i*w+j])
-						if g == 0 {
-							continue
-						}
-						for di := -1; di <= 1; di++ {
-							si := i + di
-							if si < 0 || si >= h {
-								continue
-							}
-							for dj := -1; dj <= 1; dj++ {
-								sj := j + dj
-								if sj < 0 || sj >= w {
-									continue
-								}
-								wi := wc + (di+1)*convKernel + (dj + 1)
-								dWf[wi] += g * float64(x[xb+si*w+sj])
-								dxf[xb+si*w+sj] += g * float64(weight[wi])
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	return dtype.Float64SliceToFloat32(dxf), dtype.Float64SliceToFloat32(dWf), dtype.Float64SliceToFloat32(dBf)
-}
-
-// upsampleNearest2xBackward: 2x2 sum-pool VJP.
-func upsampleNearest2xBackward(dOut []float32, b, c, h, w int) []float32 {
-	oh, ow := upsample*h, upsample*w
-	dx := make([]float32, b*c*h*w)
-	for bi := range b {
-		for ci := range c {
-			ob := (bi*c + ci) * oh * ow
-			ib := (bi*c + ci) * h * w
-			for i := range oh {
-				for j := range ow {
-					dx[ib+(i/upsample)*w+(j/upsample)] += dOut[ob+i*ow+j]
-				}
-			}
-		}
-	}
-	return dx
+	dx, dWf, dBf := hostmath.Conv2dSame3x3Backward(x, weight, dOut, b, cin, cout, h, w)
+	return dx, dtype.Float64SliceToFloat32(dWf), dtype.Float64SliceToFloat32(dBf)
 }
 
 // leakyReLUBackwardInto: VJP against the pre-activation; in-place dOut valid.
@@ -90,18 +35,18 @@ func leakyReLUBackwardInto(d, preact, dOut []float32, slope float64) {
 // leaky/conv/leaky/conv/upsample VJPs in reverse.
 func resizeConvBlockBackward(x, w1, b1, w2, b2, dOut []float32, b, cin, cout, h, w int, slope float64) (dx, dW1, dB1, dW2, dB2 []float32) {
 	oh, ow := upsample*h, upsample*w
-	up := upsampleNearest2x(x, b, cin, h, w)
-	c1pre := conv2dSame3x3(up, w1, b1, b, cin, cout, oh, ow)
+	up := hostmath.UpsampleNearest2x(x, b, cin, h, w)
+	c1pre := hostmath.Conv2dSame3x3(up, w1, b1, b, cin, cout, oh, ow)
 	c1 := make([]float32, len(c1pre))
 	copy(c1, c1pre)
 	leakyReLU(c1, slope)
-	c2pre := conv2dSame3x3(c1, w2, b2, b, cout, cout, oh, ow)
+	c2pre := hostmath.Conv2dSame3x3(c1, w2, b2, b, cout, cout, oh, ow)
 	dC2pre := make([]float32, len(dOut))
 	leakyReLUBackwardInto(dC2pre, c2pre, dOut, slope)
 	dC1, dW2, dB2 := conv2dSame3x3Backward(c1, w2, dC2pre, b, cout, cout, oh, ow)
 	leakyReLUBackwardInto(dC1, c1pre, dC1, slope)
 	dUp, dW1, dB1 := conv2dSame3x3Backward(up, w1, dC1, b, cin, cout, oh, ow)
-	dx = upsampleNearest2xBackward(dUp, b, cin, h, w)
+	dx = hostmath.UpsampleNearest2xBackward(dUp, b, cin, h, w)
 	return dx, dW1, dB1, dW2, dB2
 }
 

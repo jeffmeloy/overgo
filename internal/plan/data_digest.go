@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 // externalDataTrees are the subdirectories under OVERGO_DATA_ROOT whose files
@@ -107,7 +109,12 @@ func DataDigest(base string) (string, error) {
 // error where it is there and cannot be read. An unreadable root had read as none, which the one rule takes as no data
 // to compare, so every pass kept at any data stayed current (implicit-invariants).
 func CurrentDataDigest() (string, error) {
-	return DataDigest(os.Getenv("OVERGO_DATA_ROOT"))
+	base := os.Getenv(dataroot.Env)
+	// An untagged test may not digest the live data root (dataroot.Admit, SQA-725).
+	if err := dataroot.Admit(base); err != nil {
+		return "", err
+	}
+	return DataDigest(base)
 }
 
 // IsDataRead says path, absolute, is a file or folder of the data root at base that a test's pass depends on: under one

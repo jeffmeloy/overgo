@@ -27,6 +27,11 @@ func testReach(base string) error {
 	return fmt.Errorf("dataroot: a test built without the real-data tags opened the live data root %s; tag a test that reads the real data //go:build modeltest, which the cycle's lanes run after the commit, or give it a fixture's root (overgodbtest.DataRoot)", base)
 }
 
+// Admit refuses base to a test built without the real-data tags where it is the live data root (testReach), for a
+// reader that takes the root from the environment and not through OpenBase: the data digest, the gate's temporary
+// folder and a lane test's data reads had read the live root from untagged tests (SQA-725).
+func Admit(base string) error { return testReach(base) }
+
 // sameDirectory says a and b name one directory, each by its real path where it has one.
 func sameDirectory(a, b string) bool { return realPath(a) == realPath(b) }
 

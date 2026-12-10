@@ -146,7 +146,7 @@ const cudaTestEnvironment = "OVERGO_CUDA_TEST=1"
 
 // walkTestPackages walks every *_test.go file under internal/ and cmd/ in repo
 // and returns sorted "./dir" package patterns for directories where include
-// reports true.
+// reports true for one of them, asking include of each.
 func walkTestPackages(repo string, skip func(directory string) bool, include func(dir, name, fullPath string) (bool, error)) ([]string, error) {
 	found := map[string]bool{}
 	for _, top := range []string{"internal", "cmd"} {
@@ -159,15 +159,13 @@ func walkTestPackages(repo string, skip func(directory string) bool, include fun
 			}
 			relative, err := filepath.Rel(repo, filepath.Dir(name))
 			directory := filepath.ToSlash(relative)
-			if err != nil || found[directory] || skip(directory) {
+			if err != nil || skip(directory) {
 				return err
 			}
+			// Each file is asked, so include reads every file a package holds, not its first that matches alone.
 			ok, err := include(filepath.Dir(name), entry.Name(), name)
-			if err != nil {
-				return err
-			}
-			found[directory] = ok
-			return nil
+			found[directory] = found[directory] || ok
+			return err
 		})
 		if err != nil {
 			return nil, err

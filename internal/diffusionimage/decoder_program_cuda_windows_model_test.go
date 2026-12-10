@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
+	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 )
 
@@ -34,7 +35,7 @@ func TestRealDecoderBoundariesCUDAParity(t *testing.T) {
 			up.input, binding.weight, binding.bias, 1,
 			up.channels, up.nextChannels, up.h, up.width, 1, 1,
 		)
-		want = upsampleNearest2x(want, 1, up.nextChannels, up.h, up.width)
+		want = hostmath.UpsampleNearest2x(want, 1, up.nextChannels, up.h, up.width)
 		checkProjectionProgram(t, device, fmt.Sprintf("decoder transition %d", index), program, up.input, want)
 	}
 	finalProgram := testcheck.Must(compileFinalProjectionProgram(

@@ -270,8 +270,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent = spent{Reference: options.Ref, Started: time.Now(), Outcome: gateClass, Kind: runKind(options.Preflight), Stages: map[string]time.Duration{},
 		Process: os.Getpid()}
 	l.spent.Began, _ = processcontrol.ProcessStart(l.spent.Process)
-	l.writeSpent()
+	l.writeSpent(ctx)
 	defer func() {
+		// How the run ended is recorded after the signal that ended it, if one did: a second signal ends the process
+		// (processcontrol.SignalContext).
+		ended := context.WithoutCancel(ctx)
 		l.spent.Ended = time.Now()
 		if err != nil && landed == "" {
 			refusal := Classify(options.Ref, err.Error())
@@ -283,11 +286,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}
 			refusal.DryRun = options.Preflight
 			refusal.RunStarted = l.spent.Started
-			if _, recErr := RecordRefusal(l.Repo, refusal); recErr != nil {
+			if _, recErr := RecordRefusal(ended, l.Repo, refusal); recErr != nil {
 				fmt.Fprintf(options.Log, "land: the refusal was not recorded: %v\n", recErr)
 			}
 		}
-		l.writeSpent()
+		l.writeSpent(ended)
 	}()
 	// What the landing writes is counted from its own scratch bytes rather than
 	// whole-volume free-space deltas, without overriding GOTMPDIR (which would
@@ -395,7 +398,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		// The stage is the outcome from before its card turn is taken, so a wait for the turn, and a refusal in it, is
 		// the stage's own: one set after the hold recorded a 130-minute wait on 2026-11-14 under the stage before it.
 		l.spent.Outcome = check.name
-		l.writeSpent()
+		l.writeSpent(ctx)
 		// The card's turn is held from a step's check on the card to the landing's end (onCard).
 		if !options.Preflight && l.card == nil && l.onCard(check.name) {
 			if err := l.holdCard(ctx); err != nil {

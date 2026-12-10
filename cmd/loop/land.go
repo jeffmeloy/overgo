@@ -102,7 +102,7 @@ func landRow(world rowWorld, reference, messageFile string) (landOutcome, error)
 // subprocesses keep the caller's execution mode. The message is the gate's
 // standard input when the worker gave it on the landing's.
 type execRowWorld struct {
-	// ctx is the run's: its end asks each tool to end (runToolEnvContext); none is the background's.
+	// ctx is the run's: its end asks each tool to end (runToolEnv) and ends each lock the landing waits for (SQA-736).
 	ctx     context.Context
 	message []byte
 	// configured is what the loop's configuration sets, read once, by the landing's first tool (tool).
@@ -141,11 +141,7 @@ func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, 
 	if err != nil {
 		return err.Error(), err
 	}
-	ctx := w.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	err = runToolEnvContext(ctx, append(environment, clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
+	err = runToolEnv(w.ctx, append(environment, clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
 	if err == nil {
 		return "", nil
 	}
@@ -175,14 +171,15 @@ func endedWithout(tool string, err error, tail string) string {
 // counts code (clean-checker/do). Building reads no
 // data root, so none is copied in. A checker that cannot be set up refuses with what stopped it, as one that does not
 // build refuses with the build's output: Gate took an empty refusal for a checker that ran, and its landing went on to
-// confirm a commit that was never made (SQA-397).
-func buildChecker(root, output, command string, build func(arguments ...string) (string, error)) (refusal string, err error) {
+// confirm a commit that was never made (SQA-397). It waits for the build before it under ctx, which a signal that ends
+// the run ends (SQA-736).
+func buildChecker(ctx context.Context, root, output, command string, build func(arguments ...string) (string, error)) (refusal string, err error) {
 	defer func() {
 		if err != nil && refusal == "" {
 			refusal = err.Error()
 		}
 	}()
-	head, err := gitauthority.Query(context.Background(), root, "rev-parse", "HEAD")
+	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -190,7 +187,7 @@ func buildChecker(root, output, command string, build func(arguments ...string) 
 	if err != nil {
 		return "", err
 	}
-	lock, err := processlock.AcquireContext(context.Background(), locked, clioptions.PrivateFileMode)
+	lock, err := processlock.AcquireContext(ctx, locked, clioptions.PrivateFileMode)
 	if err != nil {
 		return "", err
 	}
@@ -200,7 +197,7 @@ func buildChecker(root, output, command string, build func(arguments ...string) 
 		return "", err
 	}
 	commit := strings.TrimSpace(string(head))
-	if err := moveTree(root, tree, commit); err != nil {
+	if err := moveTree(ctx, root, tree, commit); err != nil {
 		return "", err
 	}
 	// The build is told the commit it was built from (builtCommit): go stamps a build from the git root it finds above
@@ -221,7 +218,7 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, string, erro
 	}
 	defer os.RemoveAll(directory)
 	gate := filepath.Join(directory, artifact.ExecutableName("gate"))
-	refusal, err := buildChecker(loopWorktree, gate, "./cmd/gate", func(arguments ...string) (string, error) {
+	refusal, err := buildChecker(w.ctx, loopWorktree, gate, "./cmd/gate", func(arguments ...string) (string, error) {
 		return w.tool(io.Discard, io.Discard, arguments...)
 	})
 	if err == nil {
@@ -253,7 +250,7 @@ func (w *execRowWorld) Attempt(reference string) (func() error, error) {
 // worktree brought up to the trunk finds, it is a commit HEAD descends from.
 func (w *execRowWorld) Landed(reference string) (string, error) {
 	named := cmp.Or(strings.TrimSpace(w.reported), "HEAD")
-	message, err := gitauthority.Query(context.Background(), loopWorktree, "log", "-1", "--format=%H%n%B", named)
+	message, err := gitauthority.Query(w.ctx, loopWorktree, "log", "-1", "--format=%H%n%B", named)
 	if err != nil {
 		return "", err
 	}
@@ -265,7 +262,7 @@ func (w *execRowWorld) Landed(reference string) (string, error) {
 			}
 		}
 	}
-	if _, err := gitauthority.Query(context.Background(), loopWorktree, "merge-base", "--is-ancestor", commit, "HEAD"); err != nil {
+	if _, err := gitauthority.Query(w.ctx, loopWorktree, "merge-base", "--is-ancestor", commit, "HEAD"); err != nil {
 		return "", fmt.Errorf("loop: the gate reported %.12s as the landing of %s, and HEAD does not hold it", commit, reference)
 	}
 	return commit, nil
@@ -274,7 +271,7 @@ func (w *execRowWorld) Landed(reference string) (string, error) {
 // Cleared clears, on the real machine, the places a commit clears of what
 // nothing holds (clearFinished). A machine that cannot be read clears nothing.
 func (w *execRowWorld) Cleared(reference string) string {
-	machine, err := realMachine()
+	machine, err := realMachine(w.ctx)
 	if err != nil {
 		return "nothing was cleared: " + err.Error()
 	}
@@ -304,9 +301,11 @@ func landCommand(ctx context.Context, reference, messageFile string, input io.Re
 		}
 	}
 	started := time.Now()
-	outcome, err := landNamingDue(loopWorktree, &execRowWorld{ctx: ctx, message: message}, reference, messageFile, startLanesRunner)
+	outcome, err := landNamingDue(loopWorktree, &execRowWorld{ctx: ctx, message: message}, reference, messageFile, func() error { return startLanesRunner(ctx) })
 	if outcome.Detail != "" {
-		refusal, recordErr := recordLoopRefusal(loopWorktree, reference, outcome.Detail, false, started)
+		// The refusal is the record of how the landing ended, a signal among the causes, so it is kept after the signal
+		// that ended the run: a second signal ends the process (processcontrol.SignalContext).
+		refusal, recordErr := recordLoopRefusal(context.WithoutCancel(ctx), loopWorktree, reference, outcome.Detail, false, started)
 		outcome.Refusal, err = &refusal, errors.Join(err, recordErr)
 		if refusal.External != "" {
 			outcome.Outcome = outcomeExternal
@@ -368,8 +367,8 @@ func commitReady(root string) error {
 // started after started recorded, or one read for it where its process ended without finishing, is returned as it
 // stands; where there is none (the checker's build failing before landing.Run began) it is classified and recorded
 // with started as its run's start. The refusal had been taken for the gate's where the record merely grew, and the
-// loop's own kept no start: 15 rows of the record had none (2026-12-08).
-func recordLoopRefusal(root, reference, detail string, dryRun bool, started time.Time) (landing.Refusal, error) {
+// loop's own kept no start: 15 rows of the record had none (2026-12-08). It waits for the record under ctx.
+func recordLoopRefusal(ctx context.Context, root, reference, detail string, dryRun bool, started time.Time) (landing.Refusal, error) {
 	refusals, err := landing.ReadRefusals(root)
 	if err != nil {
 		return landing.Refusal{}, err
@@ -381,7 +380,7 @@ func recordLoopRefusal(root, reference, detail string, dryRun bool, started time
 	}
 	classed := landing.Classify(reference, detail)
 	classed.DryRun, classed.RunStarted = dryRun, started
-	return landing.RecordRefusal(root, classed)
+	return landing.RecordRefusal(ctx, root, classed)
 }
 
 // withheldFromLandings are the settings a landing's tools never inherit from the session that starts them: each lane

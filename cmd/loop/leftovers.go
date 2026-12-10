@@ -108,8 +108,10 @@ type leftover struct {
 // what overgodb precheck -leftovers lists; registered, the file and directory
 // locations the store registers; processes, the go commands and test binaries
 // that run, but for this command's parent. removeTree is how a removal takes
-// a directory away, which a test replaces with one that fails.
+// a directory away, which a test replaces with one that fails. ctx is the run's: a signal that ends it ends each tool
+// a listing or a removal runs (SQA-736).
 type hygiene struct {
+	ctx                                                             context.Context
 	checkout, running, data, store, sessions, temporary, executable string
 	kept                                                            []string
 	stores                                                          func() ([]leftover, error)
@@ -170,13 +172,13 @@ var leftoverPlaces = []place{
 // they read, so a removal of helper copies never opens the store, and it
 // walks only the entries a removal would take.
 func listLeftovers(h hygiene, only ...string) ([]leftover, error) {
-	trees, err := landing.Worktrees(context.Background(), h.checkout)
+	trees, err := landing.Worktrees(h.ctx, h.checkout)
 	if err != nil {
 		return nil, err
 	}
 	f := &facts{hygiene: h, trees: trees, named: slices.Clone(h.kept)}
 	if len(only) == 0 {
-		untracked, err := gitRead(h.checkout, "ls-files", "--others", "--directory", "-z")
+		untracked, err := gitRead(h.ctx, h.checkout, "ls-files", "--others", "--directory", "-z")
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +343,7 @@ func (f *facts) offTheTrunk(head, trunk string) (bool, error) {
 				heads = append(heads, tree.Head)
 			}
 		}
-		listed, err := gitRead(f.checkout, append(append([]string{"rev-list"}, heads...), "^"+trunk)...)
+		listed, err := gitRead(f.ctx, f.checkout, append(append([]string{"rev-list"}, heads...), "^"+trunk)...)
 		f.offTrunk, f.offTrunkErr = map[string]bool{}, err
 		for commit := range strings.FieldsSeq(listed) {
 			f.offTrunk[commit] = true
@@ -350,7 +352,7 @@ func (f *facts) offTheTrunk(head, trunk string) (bool, error) {
 	if f.offTrunkErr == nil {
 		return f.offTrunk[head], nil
 	}
-	if _, err := gitRead(f.checkout, "merge-base", "--is-ancestor", head, trunk); !errors.Is(err, noAnswer) {
+	if _, err := gitRead(f.ctx, f.checkout, "merge-base", "--is-ancestor", head, trunk); !errors.Is(err, noAnswer) {
 		return false, err
 	}
 	return true, nil
@@ -403,7 +405,7 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 			locked, ran = locked || entry.Name() == processlock.GateLock.Name(), ran || entry.Name() == processlock.LandingWaits.Name()
 		}
 	}
-	status, err := gitRead(tree.Root, "status", "--porcelain=v1", "-z", "--ignored")
+	status, err := gitRead(f.ctx, tree.Root, "status", "--porcelain=v1", "-z", "--ignored")
 	paths, parseErr := repoanalysis.ParseDirtyStatus([]byte(status))
 	if err = errors.Join(err, parseErr); err != nil {
 		return stateUnknown, err.Error()
@@ -422,7 +424,7 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 	}
 	// Only a copy whose changes are deletions is asked how many files it tracks: one with every one deleted is emptied.
 	if len(paths) != 0 {
-		tracked, err := gitRead(tree.Root, "ls-files", "-z")
+		tracked, err := gitRead(f.ctx, tree.Root, "ls-files", "-z")
 		if err != nil {
 			return stateUnknown, err.Error()
 		}
@@ -454,8 +456,8 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 // the name pointed. The local copy of the branch a push publishes to is held.
 func branches(f *facts, line place) []leftover {
 	trunk := f.trees[0]
-	merged, mergedErr := gitRead(f.checkout, "for-each-ref", "--merged="+trunk.Head, "--format=%(refname)", "refs/heads")
-	listed, err := gitRead(f.checkout, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(upstream)", "refs/heads")
+	merged, mergedErr := gitRead(f.ctx, f.checkout, "for-each-ref", "--merged="+trunk.Head, "--format=%(refname)", "refs/heads")
+	listed, err := gitRead(f.ctx, f.checkout, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(upstream)", "refs/heads")
 	if err = errors.Join(err, mergedErr); err != nil {
 		return failed(line.at, err)
 	}
@@ -495,7 +497,7 @@ func branches(f *facts, line place) []leftover {
 
 // stashes lists the stashes, each with what it says it holds.
 func stashes(f *facts, line place) []leftover {
-	listed, err := gitRead(f.checkout, "stash", "list")
+	listed, err := gitRead(f.ctx, f.checkout, "stash", "list")
 	if err != nil {
 		return failed(line.at, err)
 	}
@@ -526,7 +528,7 @@ func (f *facts) citations(line place, scope string) ([]string, error) {
 	for _, record := range repoanalysis.WorkRecords {
 		arguments = append(arguments, ":(exclude)"+record)
 	}
-	found, err := gitRead(f.checkout, arguments...)
+	found, err := gitRead(f.ctx, f.checkout, arguments...)
 	if errors.Is(err, noAnswer) {
 		// No line matches.
 		err = nil
@@ -585,7 +587,7 @@ func (f *facts) storeFields(lines []string) ([]string, error) {
 	for _, line := range lines {
 		document, rest, _ := strings.Cut(line, "\x00")
 		number, _, _ := strings.Cut(rest, "\x00")
-		text, err := gitRead(f.checkout, "cat-file", "blob", document)
+		text, err := gitRead(f.ctx, f.checkout, "cat-file", "blob", document)
 		rows := strings.Split(text, "\n")
 		at, numberErr := strconv.Atoi(number)
 		if err = errors.Join(err, numberErr); err != nil || at < 1 || at > len(rows) {
@@ -704,7 +706,7 @@ func (f *facts) trunkPlan() (committed plan.Plan, err error) {
 	if trunk.Branch == "" {
 		return committed, errors.New(noTrunk)
 	}
-	document, err := gitRead(f.checkout, "cat-file", "blob", trunk.Head+":"+plan.Path)
+	document, err := gitRead(f.ctx, f.checkout, "cat-file", "blob", trunk.Head+":"+plan.Path)
 	if err == nil {
 		committed, err = plan.Parse([]byte(document))
 	}
@@ -849,7 +851,7 @@ func (f *facts) sessionState(line place, path string, rows func() (map[string]bo
 	for _, record := range repoanalysis.WorkRecords {
 		arguments = append(arguments, ":(exclude)"+record)
 	}
-	found, err := gitRead(f.checkout, arguments...)
+	found, err := gitRead(f.ctx, f.checkout, arguments...)
 	switch {
 	case errors.Is(err, noAnswer):
 	case err != nil:
@@ -920,7 +922,7 @@ func untrackedUnder(f *facts, line place) []leftover {
 // record names it yet: the listing cannot tell the two apart, and a commit's
 // checks refuse either.
 func samples(f *facts, line place) []leftover {
-	census, err := repoanalysis.CheckoutDocuments(context.Background(), f.checkout)
+	census, err := repoanalysis.CheckoutDocuments(f.ctx, f.checkout)
 	if err != nil {
 		return failed(f.directory(line), err)
 	}
@@ -946,7 +948,7 @@ func samples(f *facts, line place) []leftover {
 // record stays as it was written. A record that is no text, a picture, names
 // nothing.
 func records(f *facts, line place) []leftover {
-	documents, err := repoanalysis.TrackedDocuments(context.Background(), f.checkout)
+	documents, err := repoanalysis.TrackedDocuments(f.ctx, f.checkout)
 	if err != nil {
 		return failed(f.directory(line), err)
 	}
@@ -1052,21 +1054,21 @@ func undeclared(f *facts, line place) (found []leftover) {
 	return found
 }
 
-// readTool runs one tool that only reads and returns what it printed; a
+// readTool runs one tool that only reads under ctx and returns what it printed; a
 // failure carries what it wrote to standard error.
-func readTool(environment []string, arguments ...string) (string, error) {
+func readTool(ctx context.Context, environment []string, arguments ...string) (string, error) {
 	var printed, diagnostics strings.Builder
-	err := runToolEnv(environment, nil, &printed, &diagnostics, arguments...)
+	err := runToolEnv(ctx, environment, nil, &printed, &diagnostics, arguments...)
 	if err != nil {
 		err = fmt.Errorf("%s: %w: %s", strings.Join(arguments, " "), err, strings.TrimSpace(diagnostics.String()))
 	}
 	return printed.String(), err
 }
 
-// gitRead runs one git command that only reads, in directory. A command
+// gitRead runs one git command that only reads, in directory, under ctx. A command
 // whose answer is no, or nothing, fails with noAnswer.
-func gitRead(directory string, arguments ...string) (string, error) {
-	return readTool(gitauthority.ReaderEnvironment(), append([]string{"git", "-C", directory, "--no-replace-objects"}, arguments...)...)
+func gitRead(ctx context.Context, directory string, arguments ...string) (string, error) {
+	return readTool(ctx, gitauthority.ReaderEnvironment(), append([]string{"git", "-C", directory, "--no-replace-objects"}, arguments...)...)
 }
 
 // decodeStoreLeftovers reads the list overgodb precheck -leftovers printed:
@@ -1090,14 +1092,14 @@ func decodeStoreLeftovers(printed []byte) (found []leftover, err error) {
 }
 
 // storeLocations reads the paths of the locations on this machine that the
-// store at root registers, through a read-only open.
-func storeLocations(root string, page int) ([]string, error) {
+// store at root registers, through a read-only open, under ctx.
+func storeLocations(ctx context.Context, root string, page int) ([]string, error) {
 	store, err := overgodb.OpenReadOnly(root)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
-	located, err := localLocations(store, page)
+	located, err := localLocations(ctx, store, page)
 	var values []string
 	for _, location := range located {
 		values = append(values, location.Value)
@@ -1108,8 +1110,8 @@ func storeLocations(root string, page int) ([]string, error) {
 // localLocations reads the locations on this machine, a file's and a
 // directory's, that an open store registers, each with its artifact, a page
 // of the store's catalog at a time.
-func localLocations(store *overgodb.Store, page int) (located []artifact.Location, err error) {
-	query, ctx := overgodb.Query{Projection: overgodb.ProjectArtifacts, MaxResults: page}, context.Background()
+func localLocations(ctx context.Context, store *overgodb.Store, page int) (located []artifact.Location, err error) {
+	query := overgodb.Query{Projection: overgodb.ProjectArtifacts, MaxResults: page}
 	for {
 		result, err := store.Query(ctx, query)
 		if err != nil {
@@ -1154,7 +1156,7 @@ func goProcesses(listed []landing.Process, parent int) (running []string, err er
 // command's output into a file. It removes nothing.
 func leftoversCommand(h hygiene, output io.Writer) error {
 	found, err := listLeftovers(h)
-	head, headErr := gitRead(h.checkout, "rev-parse", "HEAD")
+	head, headErr := gitRead(h.ctx, h.checkout, "rev-parse", "HEAD")
 	receipt, placeErr := processlock.Leftovers.Place(h.checkout, head[:min(len(head), commitAbbreviation)]+".txt")
 	if err = errors.Join(err, headErr, placeErr); err != nil {
 		return err
@@ -1221,7 +1223,7 @@ func removeCopy(h hygiene, path string) error {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s is still there after its removal (%v), so git keeps its registration", path, err)
 	}
-	if err := gitWrite(h.checkout, "worktree", "remove", path); err != nil {
+	if err := gitWrite(h.ctx, h.checkout, "worktree", "remove", path); err != nil {
 		return fmt.Errorf("its directory is gone, and git still registers it: %w", err)
 	}
 	return nil
@@ -1230,7 +1232,7 @@ func removeCopy(h hygiene, path string) error {
 // removeState removes an entry no process keeps from a process state, and, where git registers it as a worktree, as
 // the retired replay's were, has git clear that registration once its directory is gone (removeCopy).
 func removeState(h hygiene, path string) error {
-	registered, err := gitRead(h.checkout, "worktree", "list", "--porcelain")
+	registered, err := gitRead(h.ctx, h.checkout, "worktree", "list", "--porcelain")
 	if err != nil {
 		return err
 	}
@@ -1243,7 +1245,7 @@ func removeState(h hygiene, path string) error {
 // removeBranch deletes a local branch as git does when it is merged, and
 // never by force: a branch git finds unmerged stays.
 func removeBranch(h hygiene, name string) error {
-	return gitWrite(h.checkout, "branch", "-d", strings.TrimPrefix(name, "refs/heads/"))
+	return gitWrite(h.ctx, h.checkout, "branch", "-d", strings.TrimPrefix(name, "refs/heads/"))
 }
 
 // removing takes the lock of the one removal that runs at a time, without
@@ -1504,7 +1506,7 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 	}
 	defer store.Close()
 	// owned names, for each artifact a checkpoint of the run accounts for, the folders of those checkpoints.
-	ctx, owned := context.Background(), map[artifact.ID][]string{}
+	ctx, owned := h.ctx, map[artifact.ID][]string{}
 	err = filepath.WalkDir(directory, func(path string, item fs.DirEntry, err error) error {
 		if err != nil || item.Name() != trainingprogram.CheckpointFilename {
 			return err
@@ -1542,7 +1544,7 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 		}
 		return err
 	})
-	located, locatedErr := localLocations(store, registrationPage)
+	located, locatedErr := localLocations(ctx, store, registrationPage)
 	if err = errors.Join(err, locatedErr); err != nil {
 		return err
 	}
@@ -1622,14 +1624,14 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 // of, the real machine a listing, a removal and a commit's clearing act on.
 // The checkout is the trunk's, which git lists first, so a listing, a removal
 // and their receipts are the same from any worktree; the store comes from
-// OVERGO_DATA_ROOT.
-func realMachine() (h hygiene, err error) {
-	trees, err := landing.Worktrees(context.Background(), loopWorktree)
+// OVERGO_DATA_ROOT. Its tools run under ctx, the run's.
+func realMachine(ctx context.Context) (h hygiene, err error) {
+	trees, err := landing.Worktrees(ctx, loopWorktree)
 	running, absErr := filepath.Abs(loopWorktree)
 	if err = errors.Join(err, absErr); err != nil {
 		return h, err
 	}
-	h = hygiene{checkout: trees[0].Root, running: running, temporary: os.TempDir(), removeTree: fsatomic.RemoveTree}
+	h = hygiene{ctx: ctx, checkout: trees[0].Root, running: running, temporary: os.TempDir(), removeTree: fsatomic.RemoveTree}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return h, err
@@ -1644,13 +1646,13 @@ func realMachine() (h hygiene, err error) {
 	h.sessions = filepath.Join(os.TempDir(), "claude", sessionFolderName.Replace(h.checkout))
 	h.kept = []string{roots.Store, roots.Models, roots.Models, roots.Datasets, roots.Checkpoints, roots.Store, roots.References(), roots.Libraries(), scorecard.Directory(roots.Store)}
 	h.stores = func() ([]leftover, error) {
-		printed, err := readTool(dataroot.EnvWith(loopEnvironment(), h.data), "go", "-C", h.checkout, "run", "./cmd/overgodb", "precheck", "-leftovers", "-checkout", h.checkout)
+		printed, err := readTool(ctx, dataroot.EnvWith(loopEnvironment(), h.data), "go", "-C", h.checkout, "run", "./cmd/overgodb", "precheck", "-leftovers", "-checkout", h.checkout)
 		if err != nil {
 			return nil, err
 		}
 		return decodeStoreLeftovers([]byte(printed))
 	}
-	h.registered = func() ([]string, error) { return storeLocations(roots.Store, registrationPage) }
+	h.registered = func() ([]string, error) { return storeLocations(ctx, roots.Store, registrationPage) }
 	h.processes = func() ([]string, error) {
 		listed, err := landing.Processes()
 		if err != nil {
@@ -1665,8 +1667,8 @@ func realMachine() (h hygiene, err error) {
 // removes that place's finished entries as deleteLeftovers does, or, named a
 // run's directory, withdraws its checkpoints' locations as
 // withdrawRegistrations does.
-func leftoversFor(deleting, withdrawing, token string, output io.Writer) error {
-	h, err := realMachine()
+func leftoversFor(ctx context.Context, deleting, withdrawing, token string, output io.Writer) error {
+	h, err := realMachine(ctx)
 	switch {
 	case err != nil:
 		return err

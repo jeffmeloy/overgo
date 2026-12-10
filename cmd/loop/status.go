@@ -123,9 +123,8 @@ func statusOf(read time.Time, dispatched, lastCommit string, document plan.Plan,
 	return status
 }
 
-// writeStatus reads the status of the checkout at root, keeps it in the process state and says it.
-func writeStatus(root string, said io.Writer) error {
-	ctx := context.Background()
+// writeStatus reads the status of the checkout at root under ctx, keeps it in the process state and says it.
+func writeStatus(ctx context.Context, root string, said io.Writer) error {
 	dispatch, err := plan.ResolveDispatch(ctx, root, plan.DispatchRequest{}, landing.FailingTests)
 	dispatched := dispatch.Line
 	if err != nil {
@@ -154,7 +153,7 @@ func writeStatus(root string, said io.Writer) error {
 	if status.Lanes, err = laneStandings(root); err != nil {
 		return err
 	}
-	if status.Failing, err = landing.FailingTests(context.Background(), root); err != nil {
+	if status.Failing, err = landing.FailingTests(ctx, root); err != nil {
 		return err
 	}
 	if run, found, err := lastLanesRun(root); err == nil && found {

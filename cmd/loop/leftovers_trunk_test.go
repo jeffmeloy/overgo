@@ -39,7 +39,7 @@ func TestOneListAnswersWhetherEachWorktreeIsOnTheTrunk(t *testing.T) {
 		return ""
 	}
 	trunk := trees[0].Head
-	f := &facts{hygiene: hygiene{checkout: repo}, trees: trees}
+	f := &facts{hygiene: hygiene{ctx: t.Context(), checkout: repo}, trees: trees}
 	if off, err := f.offTheTrunk(head(ahead), trunk); err != nil || !off {
 		t.Fatalf("a copy with a commit of its own is off the trunk = %t, %v", off, err)
 	}
@@ -49,7 +49,7 @@ func TestOneListAnswersWhetherEachWorktreeIsOnTheTrunk(t *testing.T) {
 	}
 
 	gone := landing.Worktree{Root: t.TempDir(), Head: "0123456789abcdef0123456789abcdef01234567"}
-	alone := &facts{hygiene: hygiene{checkout: repo}, trees: append(trees, gone)}
+	alone := &facts{hygiene: hygiene{ctx: t.Context(), checkout: repo}, trees: append(trees, gone)}
 	if off, err := alone.offTheTrunk(head(ahead), trunk); err != nil || !off {
 		t.Fatalf("beside a commit git does not hold, a copy with a commit of its own is off the trunk = %t, %v", off, err)
 	}

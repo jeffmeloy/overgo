@@ -69,14 +69,14 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 			return nil
 		}
 		// While the lanes run: a second runner runs nothing, and a close starts none.
-		testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error { return errors.New("a second runner ran the lanes") }, start))
+		testcheck.NoError(t, runLanesDue(t.Context(), root, io.Discard, func(string) error { return errors.New("a second runner ran the lanes") }, start))
 		closing := testcheck.Must(lanesAfterLanding(root, "later/do", second, start))(t)
 		if starts != 1 || !strings.Contains(closing, "once the run going there ends") {
 			t.Errorf("a close while the lanes ran said %q and started %d runners in all; want the one, and its run after", closing, starts)
 		}
 		return errors.New("the cuda lane did not pass")
 	}
-	testcheck.NoError(t, runLanesDue(root, &output, run, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &output, run, start))
 	if !slices.Equal(ran, []string{first}) || starts != 2 {
 		t.Fatalf("the first runner ran the lanes at %q and %d runners were started in all; want it to run its own commit %s alone and start the next for the later one",
 			ran, starts, first)
@@ -85,12 +85,12 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 		t.Fatalf("the runner said:\n%s\nwant its run's failure, and the later commit left to the runner it started", output.String())
 	}
 	// The runner it started, built from the trunk, runs the later commit.
-	testcheck.NoError(t, runLanesDue(root, &output, run, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &output, run, start))
 	if !slices.Equal(ran, []string{first, second}) || starts != 2 {
 		t.Fatalf("the lanes ran at %q, %d runners started; want the closing commits %q, in turn, each by its own runner", ran, starts, []string{first, second})
 	}
 	output.Reset()
-	testcheck.NoError(t, runLanesDue(root, &output, func(string) error { return errors.New("the lanes ran again at a commit they ran at") }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &output, func(string) error { return errors.New("the lanes ran again at a commit they ran at") }, start))
 	if output.Len() != 0 {
 		t.Fatalf("a runner with no newer commit due said:\n%s\nwant nothing run", output.String())
 	}
@@ -109,7 +109,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	var panicked any
 	func() {
 		defer func() { panicked = recover() }()
-		_ = runLanesDue(root, io.Discard, func(string) error {
+		_ = runLanesDue(t.Context(), root, io.Discard, func(string) error {
 			panic("simulated scope teardown")
 		}, func() error { return nil })
 	}()
@@ -119,7 +119,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 
 	// Because the interrupted run reached no verdict, the next runner must run the commit again.
 	runs := 0
-	testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error {
+	testcheck.NoError(t, runLanesDue(t.Context(), root, io.Discard, func(string) error {
 		runs++
 		return nil
 	}, func() error { return nil }))
@@ -128,7 +128,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	}
 
 	// Once a verdict is recorded, a subsequent runner does nothing for the same commit.
-	testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error {
+	testcheck.NoError(t, runLanesDue(t.Context(), root, io.Discard, func(string) error {
 		runs++
 		return nil
 	}, func() error { return nil }))

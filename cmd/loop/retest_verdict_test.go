@@ -33,7 +33,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 
 	// A failing re-test completes its commit, not passing, in the run record.
 	var log bytes.Buffer
-	testcheck.NoError(t, runLanesDue(root, &log, func(string) error {
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &log, func(string) error {
 		return errors.New("failed tests/packages: overgo/internal/latentvideo: TestWan, overgo/internal/latentvideo")
 	}, start))
 	if _, completed, err := lanesRecords(root); err != nil || completed.Commit != first || completed.passed() {
@@ -42,7 +42,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 
 	// A subsequent passing re-test completes its commit passing.
 	testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
-	testcheck.NoError(t, runLanesDue(root, &log, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &log, func(string) error { return nil }, start))
 	due, completed, err := lanesRecords(root)
 	testcheck.NoError(t, err)
 	if !completed.passed() {

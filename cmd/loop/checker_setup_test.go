@@ -22,13 +22,13 @@ func TestACheckerThatCannotBeBuiltRefusesWithWhatStoppedIt(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, path), []byte(content), 0o644))
 	}
 	for _, arguments := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "fixture"}} {
-		testcheck.NoError(t, gitWrite(root, arguments...))
+		testcheck.NoError(t, gitWrite(t.Context(), root, arguments...))
 	}
 	checker := filepath.Join(t.TempDir(), "gate.exe")
-	if refusal, err := buildChecker(root, checker, "./cmd/gate", runBuild); err != nil {
+	if refusal, err := buildChecker(t.Context(), root, checker, "./cmd/gate", runBuild); err != nil {
 		t.Fatalf("in a checkout with no data-root file the checker was not built: %v: %s", err, refusal)
 	}
-	refusal, err := buildChecker(t.TempDir(), checker, "./cmd/gate", runBuild)
+	refusal, err := buildChecker(t.Context(), t.TempDir(), checker, "./cmd/gate", runBuild)
 	if err == nil || refusal == "" || !strings.Contains(refusal, err.Error()) {
 		t.Fatalf("a checker git could not set up refused with %q (%v), want the error that stopped it", refusal, err)
 	}

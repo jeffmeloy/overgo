@@ -33,11 +33,11 @@ func TestALandingsCheckerIsBuiltFromCommittedCode(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, path), []byte(content), 0o644))
 	}
 	for _, arguments := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "fixture"}} {
-		testcheck.NoError(t, gitWrite(root, arguments...))
+		testcheck.NoError(t, gitWrite(t.Context(), root, arguments...))
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "cmd/gate/main.go"), []byte(gate("uncommitted")), 0o644))
 	checker := filepath.Join(t.TempDir(), "gate.exe")
-	if refusal, err := buildChecker(root, checker, "./cmd/gate", runBuild); err != nil {
+	if refusal, err := buildChecker(t.Context(), root, checker, "./cmd/gate", runBuild); err != nil {
 		t.Fatalf("the checker was not built: %v: %s", err, refusal)
 	}
 	if said := testcheck.Must(exec.Command(checker).Output())(t); string(said) != "committed" {

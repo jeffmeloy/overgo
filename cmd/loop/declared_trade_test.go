@@ -37,7 +37,7 @@ func TestADeclaredTradeIsNotFiledAgain(t *testing.T) {
 			records = append(records, scorecard.Record{Commit: "plain", Rows: []scorecard.Row{row(trade.Level * share)}})
 		}
 		current := scorecard.Record{Commit: "drafting", Rows: []scorecard.Row{row(newest)}}
-		improver := improvement{root: t.TempDir(), plan: emptyPlan(t)}
+		improver := improvement{ctx: t.Context(), root: t.TempDir(), plan: emptyPlan(t)}
 		if _, err := improver.Propose(current, current.Gaps(scorecard.Reference(append(records, current)))); err != nil {
 			t.Fatal(err)
 		}

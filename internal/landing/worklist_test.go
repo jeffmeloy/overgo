@@ -19,9 +19,9 @@ func TestRefusalsAreListedByTheRuleThatRefusedThem(t *testing.T) {
 		"gate: land: rules: new Go style findings: internal/p/p.go:1: missing doc comment",
 		"gate: land: rules: new Go style findings: internal/p/q.go:2: error text begins with capital letter; edit: start with a small letter",
 	} {
-		testcheck.Must(RecordRefusal(root, Classify("row/do", refused)))(t)
+		testcheck.Must(RecordRefusal(t.Context(), root, Classify("row/do", refused)))(t)
 	}
-	testcheck.Must(RecordRefusal(root, Refusal{Reference: "row/do", Class: "lanes"}))(t)
+	testcheck.Must(RecordRefusal(t.Context(), root, Refusal{Reference: "row/do", Class: "lanes"}))(t)
 	listed := testcheck.Must(Worklist(root))(t)
 	got := make([][3]any, 0, len(listed))
 	for _, item := range listed {

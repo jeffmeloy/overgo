@@ -43,7 +43,7 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 	}
 
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n"), 0o644))
-	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &bytes.Buffer{}, func(string) error { return nil }, start))
 	if said := testcheck.Must(lanesAfterLanding(root, "kept/do", third, start))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
 		t.Fatalf("after a passing re-test a landing of code said %q and left %.12s due; want %.12s due", said, read().Commit, third)
 	}

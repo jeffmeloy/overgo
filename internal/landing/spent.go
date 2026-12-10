@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -86,14 +87,14 @@ const (
 	outcomeConflict  = "conflict"
 )
 
-// writeSpent writes the run's record as it stands into the checkout's, in place of what the run wrote before. A record
-// that cannot be written is said and changes nothing: the landing stands.
-func (l *landing) writeSpent() {
+// writeSpent writes the run's record as it stands into the checkout's, in place of what the run wrote before, waiting
+// for the records under ctx. A record that cannot be written is said and changes nothing: the landing stands.
+func (l *landing) writeSpent(ctx context.Context) {
 	l.spent.Heard = time.Now()
 	if l.fall != nil {
 		l.spent.Fall = l.fall()
 	}
-	err := keptRecords(l.Repo, processlock.LandingWaits, func(earlier []spent) []spent {
+	err := keptRecords(ctx, l.Repo, processlock.LandingWaits, func(earlier []spent) []spent {
 		earlier = slices.DeleteFunc(earlier, func(run spent) bool { return run.Process == l.spent.Process && run.Started.Equal(l.spent.Started) })
 		return append(earlier, l.spent)
 	})

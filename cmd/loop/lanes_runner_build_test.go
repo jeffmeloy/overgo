@@ -26,7 +26,7 @@ func TestALanesRunNamesTheBuildThatSupervisedIt(t *testing.T) {
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	checkout := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	var output bytes.Buffer
-	testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit}, "28390a169bcf", &output,
+	testcheck.NoError(t, runLanesAt(t.Context(), root, checkout, lanesDue{Commit: commit}, "28390a169bcf", &output,
 		func(string) error { return nil }))
 	first, _, _ := strings.Cut(output.String(), "\n")
 	if !strings.Contains(first, "the cycle's lanes run at "+commit[:12]) || !strings.HasSuffix(first, "under the runner built at 28390a169bcf") {

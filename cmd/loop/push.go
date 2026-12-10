@@ -66,14 +66,13 @@ func hasGitCredentialManager(ctx context.Context, root string) bool {
 // does, only when asked: it refuses from a worker's environment and without the explicit
 // confirmation, and only fast-forwards the remote, never forcing it. The loop itself never calls
 // it; it is the command the owner runs to hand GitHub a commit.
-func pushNamed(root, name, remote string, confirmed, worker bool) (string, error) {
+func pushNamed(ctx context.Context, root, name, remote string, confirmed, worker bool) (string, error) {
 	switch {
 	case worker:
 		return "", errors.New("the loop and its workers never push: the owner runs -push")
 	case !confirmed:
 		return "", errors.New("pushing publishes " + name + " to " + remote + "/main: pass -confirm-push to say it is wanted")
 	}
-	ctx := context.Background()
 	resolved, err := gitauthority.Query(ctx, root, "rev-parse", "--verify", "--end-of-options", name+"^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("%s names no commit in this repository: %w", name, err)
@@ -95,7 +94,7 @@ func pushNamed(root, name, remote string, confirmed, worker bool) (string, error
 	push := func() error {
 		var output bytes.Buffer
 		arguments := append([]string{"git", "-C", root}, gitauthority.WriterArguments(pushArguments(ctx, root, remote, commit)...)...)
-		if err := runToolEnv(append(gitauthority.RepositoryEnvironment(), pushPromptlessEnv...), nil, &output, &output, arguments...); err != nil {
+		if err := runToolEnv(ctx, append(gitauthority.RepositoryEnvironment(), pushPromptlessEnv...), nil, &output, &output, arguments...); err != nil {
 			return fmt.Errorf("git push: %w: %s", err, strings.TrimSpace(output.String()))
 		}
 		return nil

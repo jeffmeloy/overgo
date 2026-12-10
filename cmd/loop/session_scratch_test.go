@@ -30,7 +30,7 @@ func TestSessionScratchIsListedUnderEveryHarnessFolder(t *testing.T) {
 	}
 	testcheck.NoError(t, os.WriteFile(at("checkout", processlock.StateDirectory, processlock.SessionState.Name(guard.SessionSuffix("recorded"))), []byte("{}\n"), 0o600))
 	line := leftoverPlaces[slices.IndexFunc(leftoverPlaces, func(line place) bool { return line.name == "session-scratch" })]
-	f := &facts{hygiene: hygiene{checkout: at("checkout"), sessions: at("temporary", "claude", "C--checkout"), temporary: at("temporary")}}
+	f := &facts{hygiene: hygiene{ctx: t.Context(), checkout: at("checkout"), sessions: at("temporary", "claude", "C--checkout"), temporary: at("temporary")}}
 	var listed []string
 	for _, entry := range sessionFolders(f, line) {
 		listed = append(listed, entry.path)

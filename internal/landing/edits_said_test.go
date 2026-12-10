@@ -34,7 +34,7 @@ func TestEveryFailingCheckSaysItsEdit(t *testing.T) {
 	}
 	root := t.TempDir()
 	for _, refusal := range []Refusal{failed, pinned} {
-		testcheck.Must(RecordRefusal(root, refusal))(t)
+		testcheck.Must(RecordRefusal(t.Context(), root, refusal))(t)
 	}
 	for _, item := range testcheck.Must(Worklist(root))(t) {
 		if item.Edits != item.Refusals {

@@ -77,7 +77,7 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 
 	t.Chdir(root)
 	var out bytes.Buffer
-	testcheck.NoError(t, writeStatus(root, &out))
+	testcheck.NoError(t, writeStatus(t.Context(), root, &out))
 	text := out.String()
 	for _, want := range []string{
 		"stage walls (no card/browser lane, 1 landing):",

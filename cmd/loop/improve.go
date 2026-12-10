@@ -38,6 +38,8 @@ import (
 // lock is taken; records is the directory the scorecards are published in,
 // beside the store a decline of a held-out quality is judged from.
 type improvement struct {
+	// ctx is the run's: a signal that ends it ends each lock the cycle waits for and each tool it runs (SQA-736).
+	ctx                        context.Context
 	root, plan, records, store string
 	// measure runs the stale validations the scorecard compares and publishes
 	// it; fill runs the stale ones it does not compare. Each runs
@@ -193,16 +195,15 @@ func (r *runRecorder) choose(chosen []string) {
 // movedSince is the commit of the newest scorecard published and how many commits since it
 // moved what a cycle measures.
 func (w *improvement) movedSince() (last string, moved int, err error) {
-	ctx := context.Background()
 	read := scorecard.SurfaceClosure
 	if w.surface != nil {
 		read = w.surface
 	}
-	closure, err := read(ctx, w.root)
+	closure, err := read(w.ctx, w.root)
 	if err != nil {
 		return "", 0, err
 	}
-	return scorecard.LandingsThatMovedTheSurface(ctx, w.root, w.records, closure)
+	return scorecard.LandingsThatMovedTheSurface(w.ctx, w.root, w.records, closure)
 }
 
 // measurementPhases is what a measurement run holds the card's turn for, which a process waiting on it reads.
@@ -222,7 +223,7 @@ func onTheHost(work func() error) error { return work() }
 func improvementFor(ctx context.Context, store string) improvement {
 	run := &runRecorder{root: loopWorktree}
 	return improvement{
-		watch: true, root: loopWorktree, plan: plan.Path, records: scorecard.Directory(store), store: store, run: run,
+		ctx: ctx, watch: true, root: loopWorktree, plan: plan.Path, records: scorecard.Directory(store), store: store, run: run,
 		measure: func(checkout string, published func() error) error {
 			return measureScorecard(ctx, checkout, store, published, run, loopWorktree, validateTo, cardTurn)
 		},
@@ -241,13 +242,14 @@ func improvementFor(ctx context.Context, store string) improvement {
 // nothing at the commit returns none.
 //
 // The run holds the lanes as a close's runner does (holdingTheLanes) from before it reads HEAD: it had read HEAD and then
-// waited 3 h 19 min on a runner's lanes, measuring a commit superseded while it waited (SQA-693).
+// waited 3 h 19 min on a runner's lanes, measuring a commit superseded while it waited (SQA-693). A signal that ends the
+// run while it waits ends the wait, and nothing is measured (SQA-736).
 func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	var commit string
 	var before []scorecard.Record
 	announced := false
-	measured := holdingTheLanes(w.root, os.Stdout, func() error {
-		head, err := gitauthority.Query(context.Background(), w.root, "rev-parse", "HEAD")
+	measured := holdingTheLanes(w.ctx, w.root, os.Stdout, func() error {
+		head, err := gitauthority.Query(w.ctx, w.root, "rev-parse", "HEAD")
 		if err != nil {
 			return err
 		}
@@ -257,7 +259,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 		return w.inCycle(commit, func(checkout string) error {
 			return w.measure(checkout, func() error { announced = true; return w.file(commit) })
 		})
-	}, startLanesRunner)
+	}, func() error { return startLanesRunner(w.ctx) })
 	if commit == "" {
 		return nil, nil, measured
 	}
@@ -278,13 +280,13 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 // unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle
 // checkout from its lanes on, which a cycle that reaches its decision removes (Fill), and the cycle continues, crediting
 // the cells it measured where their inputs are as they were. A cycle that reached its decision with failed cells is
-// finished, its credit kept for the next: it had read as unfinished and started again at once (SQA-688).
+// finished, its credit kept for the next: it had read as unfinished and started again at once (SQA-688). A state that
+// records its publication is a decided cycle's whatever stranded it: a fill cut short had left one, and it had read as
+// unfinished and forced a whole cycle on work no cycle judges (SQA-738). A state that cannot be read is an error, never
+// read as either (SQA-685).
 func (w improvement) unfinished() (bool, error) {
-	_, err := os.Stat(processlock.CycleState.Path(w.root))
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil, err
+	state, kept, err := keptCycleState(processlock.CycleState.Path(w.root))
+	return kept && !state.Published, err
 }
 
 // file writes the gaps of the record published for commit as rows, as the cycle's
@@ -311,10 +313,10 @@ func publishThenFile(head string, publish func(environment []string) error, file
 	return file(head)
 }
 
-// gitWrite runs one git command that writes the checkout at directory.
-func gitWrite(directory string, arguments ...string) error {
+// gitWrite runs one git command that writes the checkout at directory, under ctx.
+func gitWrite(ctx context.Context, directory string, arguments ...string) error {
 	var output bytes.Buffer
-	if err := runToolEnv(gitauthority.RepositoryEnvironment(), nil, &output, &output, append([]string{"git", "-C", directory}, gitauthority.WriterArguments(arguments...)...)...); err != nil {
+	if err := runToolEnv(ctx, gitauthority.RepositoryEnvironment(), nil, &output, &output, append([]string{"git", "-C", directory}, gitauthority.WriterArguments(arguments...)...)...); err != nil {
 		return fmt.Errorf("git %s: %w: %s", arguments[0], err, strings.TrimSpace(output.String()))
 	}
 	return nil
@@ -327,11 +329,11 @@ func gitWrite(directory string, arguments ...string) error {
 // decline of a held-out quality its readings' cases do not support is
 // printed and not filed (scorecard.Supported).
 func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (added int, err error) {
-	gaps, dropped := scorecard.Supported(context.Background(), w.store, gaps)
+	gaps, dropped := scorecard.Supported(w.ctx, w.store, gaps)
 	for _, line := range dropped {
 		fmt.Printf("loop: %s\n", line)
 	}
-	lock, err := authoritylock.AcquireContext(context.Background(), w.root)
+	lock, err := authoritylock.AcquireContext(w.ctx, w.root)
 	if err != nil {
 		return 0, err
 	}
@@ -354,7 +356,7 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 		// key alone, a landing refuses the row as a landed step reopened, and nine rows the measurement at 3a7b3877d filed
 		// so refused every landing after it (propose-landed-key).
 		id := gap.Key
-		if landed, _ := gitauthority.Query(context.Background(), w.root, "log", "-1", "--format=%h", "--fixed-strings", "--grep=Landed-Row: "+gap.Key+"/"); len(bytes.TrimSpace(landed)) > 0 {
+		if landed, _ := gitauthority.Query(w.ctx, w.root, "log", "-1", "--format=%h", "--fixed-strings", "--grep=Landed-Row: "+gap.Key+"/"); len(bytes.TrimSpace(landed)) > 0 {
 			id = gap.Key + "-" + strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(published.Name, "scorecard-"), ".json"))
 		}
 		document.Items = append(document.Items, plan.Item{ID: id, Title: gap.Title, Steps: []plan.Step{{
@@ -433,8 +435,12 @@ func (w improvement) Fill(commit string, finished bool) {
 	// The cycle has reached its decision, so no run continues it. One whose every cell measured leaves no credit and the
 	// next measures afresh; one whose cells did not keeps the credit of those that passed, which the cycle after it reads
 	// by their inputs, the failed first, once what it measures has moved (HandStartDue). Both had gone with any cycle's
-	// end, so a rerun after a fix to one failing cell measured every cell again (SQA-688).
-	defer os.Remove(processlock.CycleState.Path(w.root))
+	// end, so a rerun after a fix to one failing cell measured every cell again (SQA-688). The state goes before the fill,
+	// which never reads it: removed after, a fill cut short left it standing (SQA-738). The credit goes after, since the
+	// fill's background cells read it (fillCycle).
+	if err := os.Remove(processlock.CycleState.Path(w.root)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Printf("loop: the decided cycle's state stands: %v\n", err)
+	}
 	if finished {
 		defer os.Remove(processlock.CycleCredit.Path(w.root))
 	}
@@ -491,16 +497,16 @@ func (w improvement) inCycle(commit string, run func(checkout string) error) (er
 // through validateTo (dataroot.ResolveEnvironment), without copying local-models.json.
 func (w improvement) moveCycle(checkout, commit string) error {
 	if _, err := os.Lstat(filepath.Join(checkout, ".git")); errors.Is(err, fs.ErrNotExist) {
-		return gitWrite(w.root, "worktree", "add", "--quiet", "--detach", checkout, commit)
+		return gitWrite(w.ctx, w.root, "worktree", "add", "--quiet", "--detach", checkout, commit)
 	}
-	status, err := gitauthority.Query(context.Background(), checkout, "status", "--porcelain")
+	status, err := gitauthority.Query(w.ctx, checkout, "status", "--porcelain")
 	if err != nil {
 		return err
 	}
 	if len(bytes.TrimSpace(status)) > 0 {
 		return fmt.Errorf("the cycle checkout %s holds changes a run left; keep or remove them by hand:\n%s", checkout, bytes.TrimRight(status, "\n"))
 	}
-	return gitWrite(checkout, "checkout", "--quiet", "--detach", "--no-overwrite-ignore", commit)
+	return gitWrite(w.ctx, checkout, "checkout", "--quiet", "--detach", "--no-overwrite-ignore", commit)
 }
 
 // cycleState is how far the cycle for one key got, kept beside the cycle
@@ -537,17 +543,28 @@ func cycleCreditEnvironment(stateDirectory string) string {
 // readCycleState is the state kept for key: none, for another key or when nothing is kept, and an error where what is
 // kept cannot be read, which the phases would otherwise write over (SQA-685).
 func readCycleState(path, key string) (cycleState, error) {
-	var state cycleState
-	err := jsonfile.DecodeStrict(path, &state)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return cycleState{Key: key}, nil
-	case err != nil:
-		return cycleState{}, fmt.Errorf("the cycle's state %s cannot be read: %w", path, err)
-	case state.Key != key:
+	state, kept, err := keptCycleState(path)
+	if err != nil {
+		return cycleState{}, err
+	}
+	if !kept || state.Key != key {
 		return cycleState{Key: key}, nil
 	}
 	return state, nil
+}
+
+// keptCycleState is the state kept at path, of whatever key, and whether any is kept; an error where what is kept
+// cannot be read (SQA-685).
+func keptCycleState(path string) (cycleState, bool, error) {
+	var state cycleState
+	err := jsonfile.DecodeStrict(path, &state)
+	if errors.Is(err, fs.ErrNotExist) {
+		return cycleState{}, false, nil
+	}
+	if err != nil {
+		return cycleState{}, false, fmt.Errorf("the cycle's state %s cannot be read: %w", path, err)
+	}
+	return state, true, nil
 }
 
 // obligationsDigest names what the dry-run plan asks of a cycle: the model,
@@ -599,10 +616,10 @@ type validateStart func(ctx context.Context, output io.Writer, checkout, store s
 // and the dry run's obligations, and refused while a test fails on the trunk at root (failedLanesRefusal). The timed
 // cells phase alone runs in turn, which holds the card's whole turn where the loop runs it (cardTurn).
 func measureScorecard(ctx context.Context, checkout, store string, published func() error, run *runRecorder, root string, start validateStart, turn func(work func() error) error) error {
-	if err := failedLanesRefusal(root); err != nil {
+	if err := failedLanesRefusal(ctx, root); err != nil {
 		return err
 	}
-	head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
+	head, err := gitauthority.Query(ctx, checkout, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
@@ -730,8 +747,8 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 // failedLanesRefusal stops a measurement run before its dry run and preflight while a test fails on the trunk at root
 // (landing.FailingTests), read once the run holds the lanes (SQA-633). It had read the raw records, refusing a run after
 // a fix to a failure the trunk no longer read as failing (SQA-694).
-func failedLanesRefusal(root string) error {
-	failed, err := landing.FailingTests(context.Background(), root)
+func failedLanesRefusal(ctx context.Context, root string) error {
+	failed, err := landing.FailingTests(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -783,7 +800,7 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	}
 	defer os.RemoveAll(buildDir)
 	binary := filepath.Join(buildDir, artifact.ExecutableName("validate"))
-	if err := runToolEnvContext(ctx, env, nil, output, os.Stderr, "go", "-C", checkout, "build", "-ldflags="+identities, "-o", binary, "./cmd/validate"); err != nil {
+	if err := runToolEnv(ctx, env, nil, output, os.Stderr, "go", "-C", checkout, "build", "-ldflags="+identities, "-o", binary, "./cmd/validate"); err != nil {
 		return err
 	}
 	// A context that ends asks validate to end and waits while it keeps the results its run has buffered (SQA-723).

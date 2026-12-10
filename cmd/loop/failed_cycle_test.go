@@ -45,7 +45,7 @@ func TestAFailedCycleKeepsItsCredit(t *testing.T) {
 	surface := func(context.Context, string) (map[string]bool, error) {
 		return map[string]bool{"internal/evaluation": true}, nil
 	}
-	improver := improvement{root: repository, plan: planPath, records: records, surface: surface, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, records: records, surface: surface, fill: func(string) error { return nil }}
 	improver.measure = func(checkout string, _ func() error) error {
 		// The cycle passes its lanes, keeps its cells' ends and publishes what it measured, as measureCyclePhases does.
 		credit := `{"store": "store", "cells": {"a passing cell's inputs": {"ended": "2026-12-08T00:00:00Z"}}}`
@@ -79,5 +79,61 @@ func TestAFailedCycleKeepsItsCredit(t *testing.T) {
 	}
 	if _, err := os.Stat(kept); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a cycle whose every cell measured left its credit (%v); want the next to measure afresh", err)
+	}
+}
+
+// TestFailedCycleFillStrandsNoState holds SQA-738: a cycle that reached its decision removes its state before its fill
+// starts, so a fill cut short strands none, and a state that records its publication, as one an earlier fill left, is
+// a decided cycle's: with nothing moved, a step no cycle judges starts none. A state cut short before its publication
+// continues, and one that cannot be read is an error. The state had gone only once the fill returned, so the fill of
+// d0d0199fe, which died at 01:29, left it published and read as unfinished, forcing a whole cycle on any work.
+func TestFailedCycleFillStrandsNoState(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
+	git("init", "-q", "-b", "master")
+	planPath := filepath.Join(repository, "plan.json")
+	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "improvement", Lane: "master-lead"}))
+	git("add", "plan.json")
+	git("commit", "-q", "-m", "measured")
+
+	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-stranded-state")
+	records := filepath.Join(t.TempDir(), "scorecards")
+	state := filepath.Join(repository, processlock.StateDirectory, processlock.CycleState.Name())
+	published := `{"key": "measured", "lanes": true, "cells": true, "published": true, "chosen": null}`
+	var duringFill error
+	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, records: records,
+		surface: func(context.Context, string) (map[string]bool, error) {
+			return map[string]bool{"internal/evaluation": true}, nil
+		},
+		fill: func(string) error {
+			_, duringFill = os.Stat(state)
+			return nil
+		},
+		measure: func(checkout string, _ func() error) error {
+			testcheck.NoError(t, os.WriteFile(state, []byte(published), cycleStateMode))
+			_, err := scorecard.Publish(records, time.Date(2026, time.December, 10, 6, 29, 2, 0, time.UTC), scorecard.Record{Commit: gitFixture(t, checkout, "rev-parse", "HEAD"), Rows: []scorecard.Row{
+				scoredRow(t, source, "alpha", recipe.TaskInference, 0.5, 0, scorecard.Cell{Value: 1, Source: source})}})
+			return err
+		}}
+	if _, err := loop.Improve(improver); err != nil {
+		t.Fatalf("the cycle: %v", err)
+	}
+	if !errors.Is(duringFill, os.ErrNotExist) {
+		t.Fatalf("the fill ran with the decided cycle's state standing (%v); want it removed before the fill starts", duringFill)
+	}
+
+	fix := plan.Dispatch{Item: "a-fix", Step: "do", Verify: "go test ./cmd/loop -count=1"}
+	testcheck.NoError(t, os.WriteFile(state, []byte(published), cycleStateMode))
+	if due, why, err := improver.HandStartDue(fix); err != nil || due || !strings.Contains(why, "nothing a cycle measures has changed") {
+		t.Fatalf("with a published cycle's state stranded, a cycle is due %t (%q, %v); want none, the cycle being decided", due, why, err)
+	}
+	testcheck.NoError(t, os.WriteFile(state, []byte(`{"key": "measured", "lanes": true, "cells": false, "published": false, "chosen": null}`), cycleStateMode))
+	if due, why, err := improver.HandStartDue(fix); err != nil || !due || !strings.Contains(why, "left unfinished") {
+		t.Fatalf("with a cycle cut short before its publication, a cycle is due %t (%q, %v); want it continued", due, why, err)
+	}
+	testcheck.NoError(t, os.WriteFile(state, []byte(`{"key": "measured", "published": tru`), cycleStateMode))
+	if due, _, err := improver.HandStartDue(fix); err == nil || !strings.Contains(err.Error(), state) {
+		t.Fatalf("with the cycle's state unreadable, a cycle is due %t (%v); want an error naming %s", due, err, state)
 	}
 }

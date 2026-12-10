@@ -47,7 +47,7 @@ func TestRemovingASessionFolderLeavesLinkedDataWhole(t *testing.T) {
 	if entry.state != stateFinished {
 		t.Fatalf("a session folder holding second names of models is %s by %q; want it finished", entry.state, entry.rule)
 	}
-	testcheck.NoError(t, removeEntry(hygiene{removeTree: fsatomic.RemoveTree}, entry.path))
+	testcheck.NoError(t, removeEntry(hygiene{ctx: t.Context(), removeTree: fsatomic.RemoveTree}, entry.path))
 	if _, err := os.Stat(entry.path); !os.IsNotExist(err) {
 		t.Fatalf("the finished session folder is still there after its removal (%v)", err)
 	}

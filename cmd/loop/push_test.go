@@ -34,10 +34,10 @@ func TestPushPushesTheNamedCommitOnlyWhenAsked(t *testing.T) {
 
 	// Without the confirmation, from a worker, or with a name that is no commit, nothing is pushed.
 	for name, push := range map[string]func() (string, error){
-		"without confirmation": func() (string, error) { return pushNamed(repository, named, "origin", false, false) },
-		"from a worker":        func() (string, error) { return pushNamed(repository, named, "origin", true, true) },
+		"without confirmation": func() (string, error) { return pushNamed(t.Context(), repository, named, "origin", false, false) },
+		"from a worker":        func() (string, error) { return pushNamed(t.Context(), repository, named, "origin", true, true) },
 		"a name that is no commit": func() (string, error) {
-			return pushNamed(repository, "no-such-commit", "origin", true, false)
+			return pushNamed(t.Context(), repository, "no-such-commit", "origin", true, false)
 		},
 	} {
 		if _, err := push(); err == nil || remoteMain() != first {
@@ -46,11 +46,11 @@ func TestPushPushesTheNamedCommitOnlyWhenAsked(t *testing.T) {
 	}
 
 	// Asked, the named commit is pushed: not HEAD, which is the later commit.
-	pushed, err := pushNamed(repository, named, "origin", true, false)
+	pushed, err := pushNamed(t.Context(), repository, named, "origin", true, false)
 	if err != nil || pushed != named || remoteMain() != named {
 		t.Fatalf("pushed %q (%v), remote main %s; want the named commit %s and not HEAD %s", pushed, err, remoteMain(), named, later)
 	}
-	if again, err := pushNamed(repository, named, "origin", true, false); err != nil || again != named {
+	if again, err := pushNamed(t.Context(), repository, named, "origin", true, false); err != nil || again != named {
 		t.Fatalf("pushing the commit the remote already holds = (%q, %v), want it a no-op", again, err)
 	}
 
@@ -62,7 +62,7 @@ func TestPushPushesTheNamedCommitOnlyWhenAsked(t *testing.T) {
 	git(other, "remote", "add", "origin", remote)
 	git(other, "push", "-q", "--force", "origin", "elsewhere:main")
 	git(repository, "fetch", "-q", "origin")
-	if _, err := pushNamed(repository, later, "origin", true, false); err == nil || !strings.Contains(err.Error(), "fast-forwards") || remoteMain() != unrelated {
+	if _, err := pushNamed(t.Context(), repository, later, "origin", true, false); err == nil || !strings.Contains(err.Error(), "fast-forwards") || remoteMain() != unrelated {
 		t.Fatalf("pushing over a main the named commit does not contain = %v, remote main %s; want a refusal and the remote left at %s", err, remoteMain(), unrelated)
 	}
 }
@@ -100,7 +100,7 @@ func TestPushUsesHostCredentialHelper(t *testing.T) {
 	git("remote", "add", "origin", server.URL+"/repo.git")
 
 	// With no helper configured, push must never fail claiming credential-manager is not a git command.
-	if _, err := pushNamed(repository, head, "origin", true, false); err == nil {
+	if _, err := pushNamed(t.Context(), repository, head, "origin", true, false); err == nil {
 		t.Fatal("push to unauthorized mock remote succeeded unexpectedly")
 	} else if strings.Contains(err.Error(), "credential-manager") {
 		t.Fatalf("push invoked missing credential-manager helper: %v", err)
@@ -111,7 +111,7 @@ func TestPushUsesHostCredentialHelper(t *testing.T) {
 	credFile := filepath.Join(t.TempDir(), "git-credentials")
 	testcheck.NoError(t, os.WriteFile(credFile, []byte("http://testuser:testpass@"+parsed.Host+"\n"), 0o600))
 	git("config", "credential.helper", "store --file="+filepath.ToSlash(credFile))
-	if _, err := pushNamed(repository, head, "origin", true, false); err == nil {
+	if _, err := pushNamed(t.Context(), repository, head, "origin", true, false); err == nil {
 		t.Fatal("push to 403 mock remote succeeded unexpectedly")
 	} else if strings.Contains(err.Error(), "credential-manager") {
 		t.Fatalf("push with configured helper still invoked credential-manager: %v", err)

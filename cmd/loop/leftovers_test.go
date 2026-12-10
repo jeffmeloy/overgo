@@ -278,6 +278,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	]`, filepath.ToSlash(at("backups/sealed")), filepath.ToSlash(at("data/overgodb-store.superseded-1")))
 	var storesReturned, processesReadEarly bool
 	h := hygiene{
+		ctx:      t.Context(),
 		checkout: repo, data: at("data"), sessions: at("temporary/sessions"), temporary: at("temporary"),
 		executable: executable,
 		kept:       []string{storePath, at("data/models"), ""},
@@ -285,7 +286,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 			defer func() { storesReturned = true }()
 			return decodeStoreLeftovers([]byte(printed))
 		},
-		registered: func() ([]string, error) { return storeLocations(storePath, 1) },
+		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
 		processes: func() ([]string, error) {
 			processesReadEarly = processesReadEarly || !storesReturned
 			return nil, nil
@@ -562,6 +563,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 
 	t.Run("with the main worktree on no branch nothing is on the trunk, and a checkout that is its data root is read once", func(t *testing.T) {
 		detached := hygiene{
+			ctx:      t.Context(),
 			checkout: second, data: second, sessions: at("second-sessions"), temporary: at("second-temporary"),
 			stores:     func() ([]leftover, error) { return nil, nil },
 			registered: func() ([]string, error) { return nil, nil },
@@ -727,6 +729,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	// that was never a row's, a file of the scratch folder itself, and one that is no scratch entry's.
 	locations := []string{at("repo/tmp/registered-row/model.bin"), at("repo/tmp/outputs/run.bin"), at("repo/tmp/weights.bin"), at("data/elsewhere.bin")}
 	h := hygiene{
+		ctx:      t.Context(),
 		checkout: repo, data: folder("data"), sessions: folder("sessions"), temporary: folder("temporary"),
 		executable: at("temporary/loop.exe"),
 		stores:     func() ([]leftover, error) { return nil, nil },
@@ -1177,13 +1180,14 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 	running := []string(nil)
 	var listing error
 	h := hygiene{
+		ctx:      t.Context(),
 		checkout: repo, running: repo, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
 		executable: s.at("temporary/go-build2/b001/exe/loop.exe"),
 		kept:       []string{storePath, s.at("data/models")},
 		stores: func() ([]leftover, error) {
 			return []leftover{{path: s.at("backups/sealed"), state: stateKept, rule: "a sealed-backup is never deleted"}, {path: s.at("data/overgodb-store.superseded-1"), state: stateKept, rule: "a superseded-store is never deleted"}}, nil
 		},
-		registered: func() ([]string, error) { return storeLocations(storePath, 1) },
+		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
 		processes:  func() ([]string, error) { return running, listing },
 		removeTree: fsatomic.RemoveTree,
 	}
@@ -1197,7 +1201,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		}
 		return state.String()
 	}
-	locations := testcheck.Must(storeLocations(storePath, 1))(t)
+	locations := testcheck.Must(storeLocations(t.Context(), storePath, 1))(t)
 	first, registered := s.seen(), gitState()
 	// untouched fails when anything in the sandbox or in git's view of it moved since the walk
 	// given, but for the command's own lock and receipt and the paths excepted.
@@ -1498,7 +1502,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		if stash := gitFixture(t, repo, "stash", "list"); !strings.Contains(stash, "kept work") {
 			t.Errorf("the stash list is %q after the removals, want the stash it held", stash)
 		}
-		if now, err := storeLocations(storePath, 1); err != nil || !slices.Equal(now, locations) {
+		if now, err := storeLocations(t.Context(), storePath, 1); err != nil || !slices.Equal(now, locations) {
 			t.Errorf("the store registers %q (%v) after the removals, want what it registered before: %q", now, err, locations)
 		}
 		// Every path removed has its line, and so has the branch, which is no path.
@@ -1608,6 +1612,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 
 	running := []string(nil)
 	h := hygiene{
+		ctx:      t.Context(),
 		checkout: repo, running: committing, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
 		executable: s.at("temporary/go-build2/b001/exe/loop.exe"),
 		kept:       []string{s.at("data/overgodb-store"), s.at("data/models")},
@@ -1885,6 +1890,7 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 		return nil, nil
 	}
 	h := hygiene{
+		ctx:      t.Context(),
 		checkout: repo, running: repo, temporary: s.at("temporary"), removeTree: fsatomic.RemoveTree, registered: unread, processes: unread,
 		stores: func() ([]leftover, error) {
 			t.Error("the removal of helper copies asked the store for its backups")
@@ -2445,9 +2451,10 @@ func TestWithdrawalTakesOnlyARunsCheckpointRegistrations(t *testing.T) {
 	testcheck.NoError(t, store.Close())
 
 	h := hygiene{
+		ctx:      t.Context(),
 		checkout: repo, running: repo, data: s.at("data"), store: storePath, temporary: s.at("temporary"),
 		kept:       []string{storePath, s.at("data/models")},
-		registered: func() ([]string, error) { return storeLocations(storePath, 1) },
+		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
 		removeTree: fsatomic.RemoveTree,
 	}
 	withdraw := func(slash, token string) ([][]string, string, error) {
@@ -2478,7 +2485,7 @@ func TestWithdrawalTakesOnlyARunsCheckpointRegistrations(t *testing.T) {
 	// and the store's head, which every commit moves.
 	registered := func(t *testing.T) (paths []string, head artifact.CommitID) {
 		t.Helper()
-		values := testcheck.Must(storeLocations(storePath, 1))(t)
+		values := testcheck.Must(storeLocations(t.Context(), storePath, 1))(t)
 		read(t, func(store *overgodb.Store) { head, _ = store.Head() })
 		return slashes(t, values), head
 	}
@@ -2821,7 +2828,7 @@ func TestLeftoversKeepRemoteTrackingBranches(t *testing.T) {
 
 	head := strings.TrimSpace(gitFixture(t, repo, "rev-parse", "HEAD"))
 	f := &facts{
-		hygiene: hygiene{checkout: repo},
+		hygiene: hygiene{ctx: t.Context(), checkout: repo},
 		trees:   []landing.Worktree{{Head: head, Branch: "refs/heads/side-trunk"}},
 	}
 	var branchPlace place

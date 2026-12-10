@@ -202,13 +202,14 @@ func stateRecords[Record any](root string, entry processlock.StateEntry) (record
 
 // keptRecords changes the list the checkout at root keeps as entry, one of the landing's two records, under the lock
 // every writer of them takes (processlock.LandingRecordsLock): each writer had read the list, changed it and written
-// it whole, so a landing, a dry run and the loop beside one another lost each other's entries (2026-12-08).
-func keptRecords[Record any](root string, entry processlock.StateEntry, change func(earlier []Record) []Record) error {
+// it whole, so a landing, a dry run and the loop beside one another lost each other's entries (2026-12-08). The lock is
+// waited for under ctx, the writer's run's, so a signal that ends the run ends the wait (SQA-736).
+func keptRecords[Record any](ctx context.Context, root string, entry processlock.StateEntry, change func(earlier []Record) []Record) error {
 	path, err := processlock.LandingRecordsLock.Place(root)
 	if err != nil {
 		return err
 	}
-	lock, err := processlock.AcquireContext(context.Background(), path, clioptions.PrivateFileMode)
+	lock, err := processlock.AcquireContext(ctx, path, clioptions.PrivateFileMode)
 	if err != nil {
 		return err
 	}
@@ -220,13 +221,14 @@ func keptRecords[Record any](root string, entry processlock.StateEntry, change f
 }
 
 // RecordRefusal adds the refusal, its recurrences counted, to the record of the checkout at root. A refusal carrying
-// a RunStarted already recorded for the same reference is returned as recorded without adding a duplicate.
-func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
+// a RunStarted already recorded for the same reference is returned as recorded without adding a duplicate. The record
+// is waited for under ctx.
+func RecordRefusal(ctx context.Context, root string, refusal Refusal) (Refusal, error) {
 	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
 	if err != nil {
 		return refusal, err
 	}
-	err = keptRecords(root, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
+	err = keptRecords(ctx, root, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
 		if at := slices.IndexFunc(earlier, refusal.sameRun); at >= 0 {
 			refusal = earlier[at]
 			return earlier

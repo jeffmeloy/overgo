@@ -33,7 +33,7 @@ func TestAYieldedRunSaysItsFailures(t *testing.T) {
 	checkout := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	ended := func(err error) string {
 		var output bytes.Buffer
-		testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit}, "a fixture build", &output, func(string) error {
+		testcheck.NoError(t, runLanesAt(t.Context(), root, checkout, lanesDue{Commit: commit}, "a fixture build", &output, func(string) error {
 			return err
 		}))
 		return output.String()
@@ -68,7 +68,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 
 	var out bytes.Buffer
 	nextCalled := 0
-	testcheck.NoError(t, runLanesDue(root, &out, func(string) error {
+	testcheck.NoError(t, runLanesDue(t.Context(), root, &out, func(string) error {
 		return incomplete
 	}, func() error {
 		nextCalled++
@@ -148,7 +148,7 @@ func main() {
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, processlock.LanesDue.Name()), due, 0o600))
 	checkout := filepath.Join(state, processlock.Lanes.Name())
 	var log bytes.Buffer
-	testcheck.NoError(t, runLanesAt(root, checkout, due, "fixture", &log, func(dir string) error {
+	testcheck.NoError(t, runLanesAt(t.Context(), root, checkout, due, "fixture", &log, func(dir string) error {
 		return validateTo(t.Context(), &log, dir, store, nil, "76")
 	}))
 	if _, completed, err := lanesRecords(root); err != nil || completed.Commit == commit {

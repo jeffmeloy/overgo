@@ -118,13 +118,13 @@ func run(args []string) error {
 		return nil
 	}
 	if *leftovers {
-		return leftoversFor(*deletePlace, *withdrawRun, *confirmToken, os.Stdout)
+		return leftoversFor(signalled, *deletePlace, *withdrawRun, *confirmToken, os.Stdout)
 	}
 	if *initialize {
 		if *configPath == "" {
 			*configPath, _ = processlock.LoopConfig.Place(".")
 		}
-		return writeDefaultConfig(*configPath, os.Stdout)
+		return writeDefaultConfig(signalled, *configPath, os.Stdout)
 	}
 	if *lanesDueRun {
 		roots, err := dataroot.Resolve()
@@ -134,7 +134,7 @@ func run(args []string) error {
 		sweepGateTemp(os.Stdout)
 		// A signal asks validate to end and waits while it keeps what it ran, and the run records that the signal ended
 		// it (SQA-723).
-		return runLanesDue(loopWorktree, os.Stdout, func(checkout string) error {
+		return runLanesDue(signalled, loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
 			due, err := filepath.Abs(processlock.LanesDue.Path(loopWorktree))
 			if err != nil {
@@ -145,10 +145,10 @@ func run(args []string) error {
 			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
 				processcontrol.BackgroundEnvironment + "=" + landing.AttemptTurnsOf(loopWorktree)}, "-run", "-lanes", "-reached")
 			return errors.Join(ran, context.Cause(signalled))
-		}, startLanesRunner)
+		}, func() error { return startLanesRunner(signalled) })
 	}
 	if *pushCommit != "" {
-		commit, err := pushNamed(loopWorktree, *pushCommit, pushRemote, *confirmPush, os.Getenv(plan.AutomationWorkerEnvironment) != "")
+		commit, err := pushNamed(signalled, loopWorktree, *pushCommit, pushRemote, *confirmPush, os.Getenv(plan.AutomationWorkerEnvironment) != "")
 		if err == nil {
 			fmt.Printf("loop: %s/main holds %s\n", pushRemote, commit)
 		}
@@ -159,7 +159,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		head, err := gitauthority.Query(context.Background(), loopWorktree, "rev-parse", "HEAD")
+		head, err := gitauthority.Query(signalled, loopWorktree, "rev-parse", "HEAD")
 		if err != nil {
 			return err
 		}
@@ -176,13 +176,13 @@ func run(args []string) error {
 		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue),
 		// and lands the dispatched measurement row once the cycle publishes (SQA-632).
 		world := improvementFor(signalled, roots.Store)
-		return runImproveOnce(&world, dispatched, func(reference string) error {
+		return runImproveOnce(&world, func() (plan.Dispatch, error) { return dispatched(signalled) }, func(reference string) error {
 			return landCommand(signalled, reference, "", strings.NewReader(""), os.Stdout)
 		}, os.Stdout)
 	}
 	for _, door := range []struct {
 		spec string
-		run  func(string, string, io.Writer) error
+		run  func(context.Context, string, string, io.Writer) error
 	}{
 		{*resourceLanesSpec, compareResourceLanes},
 		{*resourceRunsSpec, compareResourceRuns},
@@ -197,7 +197,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return door.run(roots.Store, door.spec, os.Stdout)
+		return door.run(signalled, roots.Store, door.spec, os.Stdout)
 	}
 	if *configPath == "" {
 		// A state directory that cannot be made leaves no path; reading it fails.
@@ -207,7 +207,7 @@ func run(args []string) error {
 	case *sessionPrompt:
 		return writeSessionPrompt(*configPath, os.Stdout)
 	case *statusView:
-		return writeStatus(loopWorktree, os.Stdout)
+		return writeStatus(signalled, loopWorktree, os.Stdout)
 	}
 	return errors.New("loop: name an operation, such as -land <item>/<step>, -lanes-due, -improve, -status or -leftovers; go run ./cmd/loop -h lists them")
 }
@@ -225,8 +225,8 @@ func removalFlags(leftovers bool, place, directory, token string) error {
 }
 
 // dispatched is the plan's current row, as data: the prose line is never parsed back.
-func dispatched() (plan.Dispatch, error) {
-	out, err := planCommand("-prompt", "-json")
+func dispatched(ctx context.Context) (plan.Dispatch, error) {
+	out, err := planCommand(ctx, "-prompt", "-json")
 	if err != nil {
 		return plan.Dispatch{}, err
 	}
@@ -237,25 +237,20 @@ func dispatched() (plan.Dispatch, error) {
 	return dispatch, nil
 }
 
-func planCommand(verbs ...string) (string, error) {
-	out, err := runTool(append([]string{"go", "run", "./cmd/plan"}, verbs...)...)
+func planCommand(ctx context.Context, verbs ...string) (string, error) {
+	out, err := runTool(ctx, append([]string{"go", "run", "./cmd/plan"}, verbs...)...)
 	if err != nil {
 		return "", fmt.Errorf("plan %s: %w: %s", strings.Join(verbs, " "), err, tailOf(out, 500))
 	}
 	return string(out), nil
 }
 
-// runTool supervises one repository tool invocation and returns its
+// runTool supervises one repository tool invocation under ctx and returns its
 // combined output.
-func runTool(arguments ...string) (string, error) {
+func runTool(ctx context.Context, arguments ...string) (string, error) {
 	var combined bytes.Buffer
-	err := runToolEnv(loopEnvironment(), nil, &combined, &combined, arguments...)
+	err := runToolEnv(ctx, loopEnvironment(), nil, &combined, &combined, arguments...)
 	return combined.String(), err
-}
-
-// runToolEnv supervises one tool under the caller's environment and streams.
-func runToolEnv(environment []string, input io.Reader, stdout, stderr io.Writer, arguments ...string) error {
-	return runToolEnvContext(context.Background(), environment, input, stdout, stderr, arguments...)
 }
 
 // toolExit is a tool's nonzero exit status; the resource-busy status is
@@ -308,11 +303,12 @@ func runTestsCommand(ctx context.Context, root string, card bool, tags, packages
 	return errors.Join(runErr, encodeErr)
 }
 
-// runToolEnvContext supervises one tool under ctx, the caller's environment,
+// runToolEnv supervises one tool under ctx, the caller's environment,
 // and streams. A tool whose context ends is asked to end and waited for
 // (a run a signal ended asks its children to end, processcontrol.SignalContext), so the gate and validate keep what they ran
-// and leave no state behind them (SQA-728).
-func runToolEnvContext(ctx context.Context, environment []string, input io.Reader, stdout, stderr io.Writer, arguments ...string) error {
+// and leave no state behind them (SQA-728). Every tool runs under the run's context: one run under none outlived the
+// signal that ended the run, and the run went on once it returned (SQA-736).
+func runToolEnv(ctx context.Context, environment []string, input io.Reader, stdout, stderr io.Writer, arguments ...string) error {
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path:   arguments[0],
 		Env:    environment,

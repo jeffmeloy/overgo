@@ -82,7 +82,8 @@ func lanesAfterLanding(root, reference, commit string, start func() error) (stri
 // startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the landing
 // (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
 // process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the lanes log.
-func startLanesRunner() error {
+// The build runs under ctx, the run's: a run a signal ended starts no runner after it (SQA-736).
+func startLanesRunner(ctx context.Context) error {
 	trunk, err := filepath.Abs(loopWorktree)
 	if err != nil {
 		return err
@@ -106,8 +107,8 @@ func startLanesRunner() error {
 	}
 	runner := filepath.Join(directory, artifact.ExecutableName("loop"))
 	var said bytes.Buffer
-	if refusal, err := buildChecker(loopWorktree, runner, "./cmd/loop", func(arguments ...string) (string, error) {
-		err := runToolEnv(os.Environ(), nil, io.Discard, &said, arguments...)
+	if refusal, err := buildChecker(ctx, loopWorktree, runner, "./cmd/loop", func(arguments ...string) (string, error) {
+		err := runToolEnv(ctx, os.Environ(), nil, io.Discard, &said, arguments...)
 		return strings.TrimSpace(said.String()), err
 	}); err != nil {
 		return fmt.Errorf("the lanes runner does not build: %s", refusal)
@@ -138,8 +139,9 @@ func startLanesRunner() error {
 // one lets the lanes go: a runner that ran each later commit itself supervised every run with its own build, and the
 // one built at f46760944 ended the runs at d0eaf0f9a and 9b40546f8 on 2026-11-20 at the bound verdict-steady had
 // replaced (lanes-runner-current). Where another runner holds the lanes it runs nothing: that runner starts the next
-// once its run ends. A run that fails is said, and the next commit due still runs.
-func runLanesDue(root string, output io.Writer, run func(checkout string) error, next func() error) error {
+// once its run ends. A run that fails is said, and the next commit due still runs. The checkout is moved under ctx, the
+// run's (SQA-736).
+func runLanesDue(ctx context.Context, root string, output io.Writer, run func(checkout string) error, next func() error) error {
 	checkout, err := filepath.Abs(processlock.Lanes.Path(root))
 	if err != nil {
 		return err
@@ -166,7 +168,7 @@ func runLanesDue(root string, output io.Writer, run func(checkout string) error,
 	if err == nil && due.Commit != completed.Commit {
 		// The commit is marked completed only after its run reaches a verdict (pass or fail), so both a failed setup
 		// (SQA-496) and a runner killed mid-run (SQA-551) leave it due for the next runner.
-		err = runLanesAt(root, checkout, due, lanesRunnerBuild(), output, run)
+		err = runLanesAt(ctx, root, checkout, due, lanesRunnerBuild(), output, run)
 	}
 	lockClosed = true
 	if err = errors.Join(err, lock.Close()); err != nil {
@@ -208,8 +210,10 @@ func laterDue(root string, output io.Writer, next func() error) error {
 // beneath: one run at a time runs the lanes (lanes-record/one-runner). A close during work names its commit due and
 // starts no run (lanesOnClose), and once work lets the lanes go the runner starts for that commit (laterDue), taking only
 // what the later commits reach. The closing run of 2026-11-25 held no lock: it waited 130 times for the card a runner
-// held beside it, its own lane tests 1 h 48 min of 4 h 50 min.
-func holdingTheLanes(root string, output io.Writer, work, next func() error) error {
+// held beside it, its own lane tests 1 h 48 min of 4 h 50 min. The wait is the run's (ctx): a signal that ends the run
+// ends the wait, and work never starts; under no context, a SIGTERM to a measurement waiting on a re-test was swallowed
+// and the measurement began once the lock freed (SQA-736).
+func holdingTheLanes(ctx context.Context, root string, output io.Writer, work, next func() error) error {
 	locked, err := processlock.LanesLock.Place(root)
 	if err != nil {
 		return err
@@ -223,10 +227,14 @@ func holdingTheLanes(root string, output io.Writer, work, next func() error) err
 			holder = fmt.Sprintf("the re-test at %.12s (pid %d, since %s)", run.Commit, run.Process, run.Began.Format(time.DateTime))
 		}
 		fmt.Fprintf(output, "loop: the measurement waits for %s, which holds the lanes, to finish\n", holder)
-		lock, err = processlock.AcquireContext(context.Background(), locked, clioptions.PrivateFileMode)
+		lock, err = processlock.AcquireContext(ctx, locked, clioptions.PrivateFileMode)
 	}
 	if err != nil {
 		return err
+	}
+	// A lock granted as the signal came is let go unused: the run has ended.
+	if ended := context.Cause(ctx); ended != nil {
+		return errors.Join(ended, lock.Close())
 	}
 	return errors.Join(work(), lock.Close(), laterDue(root, output, next))
 }
@@ -290,8 +298,8 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 // under the runner's build (lanesRunnerBuild), and how they ended, which the run record keeps (processlock.LanesRun): passed, not
 // passed with what failed, or yielded to a later commit, which leaves the commit due (SQA-551); only a checkout that
 // cannot be moved or a run record that cannot be written fails it. Each test it ran is kept as it ended (lanes-record).
-func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error) error {
-	if err := moveTree(root, checkout, due.Commit); err != nil {
+func runLanesAt(ctx context.Context, root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error) error {
+	if err := moveTree(ctx, root, checkout, due.Commit); err != nil {
 		return err
 	}
 	began := time.Now()
@@ -306,11 +314,11 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 	return end(how)
 }
 
-// moveTree checks a worktree of root's repository out at commit, adding it on first use and discarding what its last
-// use wrote there.
-func moveTree(root, checkout, commit string) error {
+// moveTree checks a worktree of root's repository out at commit under ctx, adding it on first use and discarding what
+// its last use wrote there.
+func moveTree(ctx context.Context, root, checkout, commit string) error {
 	if _, err := os.Lstat(filepath.Join(checkout, ".git")); errors.Is(err, os.ErrNotExist) {
-		return gitWrite(root, "worktree", "add", "--quiet", "--detach", checkout, commit)
+		return gitWrite(ctx, root, "worktree", "add", "--quiet", "--detach", checkout, commit)
 	}
-	return errors.Join(gitWrite(checkout, "checkout", "--quiet", "--detach", "--force", commit), gitWrite(checkout, "clean", "--quiet", "-d", "--force"))
+	return errors.Join(gitWrite(ctx, checkout, "checkout", "--quiet", "--detach", "--force", commit), gitWrite(ctx, checkout, "clean", "--quiet", "-d", "--force"))
 }

@@ -54,12 +54,12 @@ func TestEveryStageRefusalIsRecorded(t *testing.T) {
 	const detail = "gate: land: test: failed tests/packages: overgo/internal/p: TestFail, overgo/internal/p"
 	earlier := landing.Classify("row/do", detail)
 	earlier.RunStarted = time.Now().Add(-time.Hour)
-	testcheck.Must(landing.RecordRefusal(root, earlier))(t)
+	testcheck.Must(landing.RecordRefusal(t.Context(), root, earlier))(t)
 	started := time.Now()
 	gates := landing.Classify("row/do", detail)
 	gates.RunStarted = started.Add(time.Second)
-	testcheck.Must(landing.RecordRefusal(root, gates))(t)
-	got := testcheck.Must(recordLoopRefusal(root, "row/do", detail, false, started))(t)
+	testcheck.Must(landing.RecordRefusal(t.Context(), root, gates))(t)
+	got := testcheck.Must(recordLoopRefusal(t.Context(), root, "row/do", detail, false, started))(t)
 	if got.Class != "test" || !got.RunStarted.Equal(gates.RunStarted) {
 		t.Fatalf("recordLoopRefusal returned %+v; want the gate's test refusal of this attempt", got)
 	}
@@ -72,7 +72,7 @@ func TestEveryStageRefusalIsRecorded(t *testing.T) {
 		t.Fatalf("landing_refusals.json has %d entries after loop handled already-recorded refusal; want 2", len(refusals))
 	}
 	later := gates.RunStarted.Add(time.Second)
-	own := testcheck.Must(recordLoopRefusal(root, "row/do", "the checker does not build", false, later))(t)
+	own := testcheck.Must(recordLoopRefusal(t.Context(), root, "row/do", "the checker does not build", false, later))(t)
 	if refusals := read(); len(refusals) != 3 || !own.RunStarted.Equal(later) || !refusals[2].RunStarted.Equal(later) {
 		t.Fatalf("a refusal the gate never recorded was kept as %+v (%d entries); want it recorded once with the attempt's start", own, len(refusals))
 	}

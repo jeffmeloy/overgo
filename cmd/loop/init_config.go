@@ -28,7 +28,7 @@ const defaultConfigMode fs.FileMode = 0o600
 // checkout's configuration is written at path: the lane's worker name and the environment its commands run with. It
 // writes over nothing: where the configuration stands it leaves it and says so, so the command is run again whenever a
 // commit says the checkout lacks something.
-func writeDefaultConfig(path string, said io.Writer) error {
+func writeDefaultConfig(ctx context.Context, path string, said io.Writer) error {
 	if path == "" {
 		return errors.New("the checkout's process state holds no place for its configuration")
 	}
@@ -41,7 +41,7 @@ func writeDefaultConfig(path string, said io.Writer) error {
 			return fmt.Errorf("loop: the configuration %s: %w", path, err)
 		}
 	}
-	dataRoot, err := setUpClone(context.Background(), loopWorktree, configured.Environment[dataroot.Env], said)
+	dataRoot, err := setUpClone(ctx, loopWorktree, configured.Environment[dataroot.Env], said)
 	if err != nil {
 		return err
 	}

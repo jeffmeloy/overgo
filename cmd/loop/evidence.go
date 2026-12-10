@@ -24,7 +24,7 @@ type taskContractSpec struct {
 
 // publishTaskContract mints and commits one agent task contract; the
 // contract is the delegation ceiling every invocation must name.
-func publishTaskContract(root, specPath string, output io.Writer) error {
+func publishTaskContract(ctx context.Context, root, specPath string, output io.Writer) error {
 	var spec taskContractSpec
 	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
 		return err
@@ -33,7 +33,7 @@ func publishTaskContract(root, specPath string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return commitDocument(root, "loop/agent-task/"+contract.ID.String(), contract, output,
+	return commitDocument(ctx, root, "loop/agent-task/"+contract.ID.String(), contract, output,
 		fmt.Sprintf("published agent task contract %s\n", contract.ID))
 }
 
@@ -45,7 +45,7 @@ type delegationSpec struct {
 // publishDelegation mints and commits one delegated agent invocation: the
 // exact worker, grant, scheduler, catalog, and model a delegated session
 // runs under.
-func publishDelegation(root, specPath string, output io.Writer) error {
+func publishDelegation(ctx context.Context, root, specPath string, output io.Writer) error {
 	var spec delegationSpec
 	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
 		return err
@@ -54,12 +54,12 @@ func publishDelegation(root, specPath string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return commitDocument(root, "loop/delegation/"+invocation.ID.String(), invocation, output,
+	return commitDocument(ctx, root, "loop/delegation/"+invocation.ID.String(), invocation, output,
 		fmt.Sprintf("published delegated invocation %s\n", invocation.ID))
 }
 
-// commitDocument commits one content-addressed document with its lineage.
-func commitDocument(root, key string, document interface {
+// commitDocument commits one content-addressed document with its lineage under ctx.
+func commitDocument(ctx context.Context, root, key string, document interface {
 	Content() (artifact.Content, error)
 	Lineage() []artifact.Lineage
 }, output io.Writer, message string) error {
@@ -72,7 +72,7 @@ func commitDocument(root, key string, document interface {
 	if err != nil {
 		return err
 	}
-	if _, err := artifact.CommitBatch(context.Background(), store, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       key,
 		Artifacts: []artifact.Descriptor{content.Descriptor},
 		Contents:  []artifact.Content{content},
@@ -93,7 +93,7 @@ type moeCoverageSpec struct {
 
 // queryMoECoverage runs one auditable indexed read over MoE router
 // observation evidence, optionally resolving one summary's raw chunk.
-func queryMoECoverage(root, specPath string, output io.Writer) error {
+func queryMoECoverage(ctx context.Context, root, specPath string, output io.Writer) error {
 	var spec moeCoverageSpec
 	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
 		return err
@@ -103,7 +103,6 @@ func queryMoECoverage(root, specPath string, output io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	ctx := context.Background()
 	result, err := runrecord.QueryMoERouterObservationCoverage(ctx, store, spec.Query)
 	if err != nil {
 		return err
@@ -151,7 +150,7 @@ type resourceRunsSpec struct {
 // head and the lane replays through CompareResourceFitness, which refuses
 // any candidate increase on a required metric. The typed comparison, or
 // the exact refusal, is the verdict.
-func compareResourceRuns(root, specPath string, output io.Writer) error {
+func compareResourceRuns(ctx context.Context, root, specPath string, output io.Writer) error {
 	var spec resourceRunsSpec
 	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
 		return err
@@ -164,7 +163,6 @@ func compareResourceRuns(root, specPath string, output io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	ctx := context.Background()
 	runs := append([]artifact.ID{spec.BaselineRun}, spec.RepeatRuns...)
 	runs = append(runs, spec.CandidateRun)
 	streams := make([]runrecord.ObservationStream, 0, len(runs))
@@ -199,7 +197,7 @@ func compareResourceRuns(root, specPath string, output io.Writer) error {
 
 // compareResourceLanes replays a resource no-regression proof over every
 // declared lane and prints the typed comparison.
-func compareResourceLanes(root, specPath string, output io.Writer) error {
+func compareResourceLanes(ctx context.Context, root, specPath string, output io.Writer) error {
 	var spec resourceLanesSpec
 	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
 		return err
@@ -212,7 +210,7 @@ func compareResourceLanes(root, specPath string, output io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	comparison, err := runrecord.CompareResourceFitness(context.Background(), store, spec.Lanes)
+	comparison, err := runrecord.CompareResourceFitness(ctx, store, spec.Lanes)
 	if err != nil {
 		return err
 	}

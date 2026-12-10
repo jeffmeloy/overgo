@@ -34,7 +34,7 @@ func TestLandReadsStructuredVerdict(t *testing.T) {
 		}
 		os.Exit(1)
 	}
-	world := execRowWorld{message: []byte("Cause: on standard input")}
+	world := execRowWorld{ctx: t.Context(), message: []byte("Cause: on standard input")}
 	arguments := []string{os.Args[0], "-test.run=^TestLandReadsStructuredVerdict$"}
 	temporary := t.TempDir()
 	for _, variable := range []string{"TMP", "TEMP", "TMPDIR"} {
@@ -83,7 +83,7 @@ func TestAToolThatEndsWithoutAResultNamesItsCause(t *testing.T) {
 		os.Exit(3)
 	}
 	t.Setenv(endsWithoutResult, "1")
-	world := execRowWorld{read: true}
+	world := execRowWorld{ctx: t.Context(), read: true}
 	refusal, err := world.tool(io.Discard, io.Discard, os.Args[0], "-test.run=^TestAToolThatEndsWithoutAResultNamesItsCause$")
 	cause := landing.Classify("row/do", refusal).Cause
 	if err == nil || !strings.Contains(cause, "exit status 3") || !strings.Contains(cause, progress) || !strings.Contains(refusal, note) {

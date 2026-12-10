@@ -23,8 +23,8 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 		"land: invariants: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/repoanalysis: TestATestChecksAnErrorInOneCall, overgo/internal/webuilane\n"+
 		"    review_test.go:141: silent fallbacks = 1, ceiling 0")
 	dry.DryRun = true
-	testcheck.Must(landing.RecordRefusal(root, dry))(t)
-	attempt := testcheck.Must(landing.RecordRefusal(root, landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")))(t)
+	testcheck.Must(landing.RecordRefusal(t.Context(), root, dry))(t)
+	attempt := testcheck.Must(landing.RecordRefusal(t.Context(), root, landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")))(t)
 	if attempt.Recurrences != 0 {
 		t.Fatalf("a commit attempt's first refusal counts %d before it, and the dry run's is none of them", attempt.Recurrences)
 	}

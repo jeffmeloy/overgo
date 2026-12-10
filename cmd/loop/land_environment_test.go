@@ -46,7 +46,7 @@ func TestALandingTakesItsEnvironmentFromTheConfiguration(t *testing.T) {
 	t.Setenv("OVERGO_DATA_ROOT", "")
 	t.Setenv("OVERGO_CUDA_TEST", "1")
 	var printed bytes.Buffer
-	testcheck.Must((&execRowWorld{}).tool(&printed, io.Discard, os.Args[0], "-test.run=^TestALandingTakesItsEnvironmentFromTheConfiguration$"))(t)
+	testcheck.Must((&execRowWorld{ctx: t.Context()}).tool(&printed, io.Discard, os.Args[0], "-test.run=^TestALandingTakesItsEnvironmentFromTheConfiguration$"))(t)
 	got := map[string]string{}
 	for line := range strings.Lines(printed.String()) {
 		if name, value, found := strings.Cut(strings.TrimSpace(line), "="); found {
@@ -83,7 +83,7 @@ func TestALandingWithholdsFromTheMergedEnvironment(t *testing.T) {
 	t.Setenv("OVERGO_CUDA_TEST", "")
 	run := func() (string, error) {
 		var printed bytes.Buffer
-		_, err := (&execRowWorld{}).tool(&printed, io.Discard, os.Args[0], "-test.run=^TestALandingWithholdsFromTheMergedEnvironment$")
+		_, err := (&execRowWorld{ctx: t.Context()}).tool(&printed, io.Discard, os.Args[0], "-test.run=^TestALandingWithholdsFromTheMergedEnvironment$")
 		return printed.String(), err
 	}
 	configure(`{"name": "fixture", "environment": {"OVERGO_CUDA_TEST": "1"}}`)

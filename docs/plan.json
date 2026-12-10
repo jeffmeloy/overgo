@@ -43,21 +43,6 @@
       ]
     },
     {
-      "id": "publish-keeps-run-record",
-      "title": "Publishing a scorecard by hand never blanks the measurement run's record",
-      "steps": [
-        {
-          "id": "do",
-          "title": "loop -publish-scorecard, which builds its run recorder without starting a run, records the rows it files into the kept measurement run's record instead of writing a record of its own with no start, so .overgo-runtime/measurement_run.json keeps the cycle it describes",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestPublishingByHandKeepsTheRunRecord$'",
-          "files": [
-            "cmd/loop"
-          ],
-          "rationale": "Found by the campaign-gap-kinds delegate (2026-12-10): when Propose files a row under -publish-scorecard, filed() writes a record whose start is empty, which matches no kept record and overwrites measurement_run.json with a blank one holding only the filed count. The cycle's own publication is unaffected; its run was started."
-        }
-      ]
-    },
-    {
       "id": "frozen-references-here",
       "title": "The frozen generation tests are held to a reference of this card's, so the lanes are green again",
       "steps": [

@@ -121,11 +121,26 @@ func (r *runRecorder) credited(name string) {
 	}
 }
 
-// filed counts rows the run filed.
+// filed counts the rows filed in the measurement run's record kept: the run's own where the recorder has begun one,
+// and where it has not, as loop -publish-scorecard's has not, the kept run's, whose cycle the publication files for. It
+// had written the count into the recorder's own record, which held no start, matched no kept record and wrote over the
+// kept one with a blank one holding only the count (publish-keeps-run-record). Rows filed where no such record is kept,
+// or where the kept one cannot be read, are counted in none, and that is said.
 func (r *runRecorder) filed(rows int) {
-	if r != nil && rows != 0 {
-		r.run.Filed += rows
-		r.write()
+	if r == nil || rows == 0 {
+		return
+	}
+	kept, read, err := plan.ReadMeasurementRun(r.root)
+	switch {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "loop: the rows filed (%d) are counted in no measurement run's record: %v\n", rows, err)
+	case !read:
+		fmt.Fprintf(os.Stderr, "loop: the rows filed (%d) are counted in no measurement run's record: none is kept\n", rows)
+	case !r.run.Started.IsZero() && !kept.Started.Equal(r.run.Started):
+		fmt.Fprintf(os.Stderr, "loop: the rows filed (%d) are counted in no measurement run's record: the one kept is a run begun %s, not this one\n", rows, kept.Started)
+	default:
+		kept.Filed += rows
+		r.keep(kept)
 	}
 }
 
@@ -141,8 +156,13 @@ func (r *runRecorder) end() {
 }
 
 // write keeps the record; a record that cannot be kept leaves the run as it is, and one that cannot be read is left as
-// it is, never written over with what the run holds alone (SQA-685).
+// it is, never written over with what the run holds alone (SQA-685). A recorder that has begun no run writes none: a
+// record with no start matches no kept record, and had written over the kept one (publish-keeps-run-record).
 func (r *runRecorder) write() {
+	if r.run.Started.IsZero() {
+		fmt.Fprintln(os.Stderr, "loop: no measurement run has begun, so no record of one is written")
+		return
+	}
 	if r.fall != nil {
 		r.run.Fall = r.fall()
 	}
@@ -164,9 +184,16 @@ func (r *runRecorder) write() {
 		if kept.Chosen != nil {
 			r.run.Chosen = kept.Chosen
 		}
+		// The rows counted in the record are kept too: filed counts them there, a publication by hand among them.
+		r.run.Filed = kept.Filed
 	}
+	r.keep(r.run)
+}
+
+// keep writes run as the checkout's measurement run's record; a record that cannot be kept leaves it as it is.
+func (r *runRecorder) keep(run plan.MeasurementRun) {
 	if path, err := processlock.MeasurementRun.Place(r.root); err == nil {
-		_ = jsonfile.Write(path, r.run, cycleStateMode)
+		_ = jsonfile.Write(path, run, cycleStateMode)
 	}
 }
 

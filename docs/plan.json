@@ -62,7 +62,7 @@
         {
           "id": "do",
           "title": "Find how TestArgvOutputLimit/continuing-tree's descendant, started in the fixture's process group, is alive after processcontrol's terminate returned under the gate's parallel load, and make terminate's wait or the check hold it, proven under a loaded machine",
-          "verify": "go test ./internal/agenttool -count=1 -run '^TestArgvOutputLimit$'",
+          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAProcessReapedBetweenItsChecksIsGone$'",
           "files": [
             "internal/agenttool/output_limit_test.go",
             "internal/processcontrol/supervisor_unix.go"

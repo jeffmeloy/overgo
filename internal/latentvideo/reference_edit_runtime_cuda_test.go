@@ -11,17 +11,16 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/mediatest"
 	"overgo/internal/testcheck"
 )
 
-// The digests of the frozen request's latent and decoded frames. Updated after
-// commit 835d439d4's fused CUDA denoiser/VAE kernels (attention_flash_bf16_f32,
-// weighted_rms_norm_bias_rope_3axis_f32, cuBLASLt BF16 GELU): TestLiveEditReferenceParity,
-// TestFrozenLatentVideoGeneration/LiveEdit (bit-exact GIF), and
-// TestServedEditMatchesTheModelsOwnEdit all pass within their parity bounds.
+// The exact pins (mediatest.ExactPinsPath) of the frozen request's latent and decoded frames on the device runtime.
+// The test holds no reference of its own to compare them with, so on an environment without their pins it fails,
+// recording none.
 const (
-	liveEditDeviceLatentOracle = "9930a0bf610fcd6dcebfef418bf48d39a30e69d11272f756d7017a2cd9bfcd32"
-	liveEditDeviceFrameOracle  = "9088fe8697e579879055a5abf193f6e25d72ee93a969955df91e2acedc4133f9"
+	liveEditDeviceLatentPin = "latentvideo/TestLiveEditDeviceRuntime/latent"
+	liveEditDeviceFramesPin = "latentvideo/TestLiveEditDeviceRuntime/frames"
 )
 
 // newLiveEditRuntimeFixture gives a runtime, and the text context, source
@@ -77,9 +76,8 @@ func TestLiveEditDeviceRuntime(t *testing.T) {
 		}
 		latentHash := hashReferenceEditValues(result.Latent)
 		frameHash := hashReferenceEditFrames(frames)
-		if latentHash != liveEditDeviceLatentOracle || frameHash != liveEditDeviceFrameOracle {
-			t.Fatalf("device runtime oracle latent=%s frames=%s", latentHash, frameHash)
-		}
+		mediatest.HoldExactPin(t, liveEditDeviceLatentPin, latentHash, mediatest.NoReference)
+		mediatest.HoldExactPin(t, liveEditDeviceFramesPin, frameHash, mediatest.NoReference)
 		if result.Denoiser.Layers != runtime.base.NumLayers || result.Denoiser.ContextProjections != 1 || result.Denoiser.Runs != (run+1)*4 {
 			t.Fatalf("device denoiser lifecycle=%+v", result.Denoiser)
 		}

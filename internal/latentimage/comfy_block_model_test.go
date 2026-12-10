@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
+	"overgo/internal/mediatest"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -289,26 +290,16 @@ func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
 			gotDigest := hex.EncodeToString(hasher.Sum(nil))
 			relative := math.Sqrt(differenceSquares / wantSquares)
 			t.Logf("projection %d parts from ComfyUI's product at %d of its %d x %d entries, at relative L2 %.3g (max abs %.3g, sha256=%s)", captured.Order, parted, rows, captured.OutFeatures, relative, maxAbsDiff, gotDigest)
-			if captured.InputAct != nil && parted != 0 {
-				// Projection 3 computes SiTU (expm1f/expf under -use_fast_math) before int8 quantization;
-				// nvcc 13.4 PTX vs comfy_kitchen's cu126 wheel differs on ~0.6% of int8 quantization ties
-				// (relative L2 0.000153) while projections 0-2 stay 0/N bit-exact. Hold non-cu126 runtimes
-				// to their exact runtime-keyed SHA-256 digest (zero tolerance headroom).
-				env := testcheck.Must(DetectMOSSNumericEnv(0))(t)
-				pinnedByEnv := map[string]string{
-					"cublaslt-130800-sm89-114sm": "165079dac49d36694cfb4075ab8ef272925b0fe3616662b645a11db9f82858a6",
-				}
-				wantDigest, ok := pinnedByEnv[env.Key()]
-				if !ok {
-					t.Errorf("projection %d parted from ComfyUI (parted=%d rel_l2=%.3g sha256=%s) and has no exact pin for numeric environment %s",
-						captured.Order, parted, relative, gotDigest, env.Key())
-				} else if gotDigest != wantDigest {
-					t.Errorf("projection %d exact digest changed for %s: got=%s want=%s (parted=%d rel_l2=%.3g)",
-						captured.Order, env.Key(), gotDigest, wantDigest, parted, relative)
-				}
-			} else if parted != 0 {
-				t.Errorf("projection %d parts from ComfyUI's product at %d of its %d x %d entries, first at %d (%g against %g)", captured.Order, parted, rows,
-					captured.OutFeatures, first, firstGot, want[first])
+			if parted != 0 {
+				// Each projection is held to ComfyUI's product bit for bit, a parity that never holds where it parts, so no
+				// run records a pin of one: a projection that parts passes only on a numeric environment whose pin the
+				// record already holds (the feed down's on cublaslt-130800-sm89-114sm, whose SiTU, expm1f and expf under
+				// -use_fast_math, parts from comfy_kitchen's cu126 wheel on ~0.6% of its int8 quantization ties).
+				gap := fmt.Sprintf("parts at %d of its %d x %d entries, first at %d (%g against %g), at relative L2 %.3g (max abs %.3g)",
+					parted, rows, captured.OutFeatures, first, firstGot, want[first], relative, maxAbsDiff)
+				mediatest.HoldExactPin(t, comfyProjectionPin(captured.Order), gotDigest, func() mediatest.Parity {
+					return mediatest.Parity{Reference: "ComfyUI's product, bit for bit", Gap: gap}
+				})
 			}
 		})
 	}

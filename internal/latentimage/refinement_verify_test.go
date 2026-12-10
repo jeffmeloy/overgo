@@ -67,36 +67,3 @@ func TestMOSSVerifierFailsExactBoundaries(t *testing.T) {
 		t.Fatal("a boundary that did not repeat was accepted")
 	}
 }
-
-// TestMOSSNumericEnvKeyAndHardFailureOnMissingGolden verifies that MOSS goldens
-// are keyed by (cublasLtGetVersion, gpu_arch, sm_count) and fail hard — naming
-// both the environment key and the recording command — when no matching golden
-// or provenance exists.
-func TestMOSSNumericEnvKeyAndHardFailureOnMissingGolden(t *testing.T) {
-	t.Parallel()
-	env := MOSSNumericEnv{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
-	if got := env.Key(); got != "cublaslt-130800-sm89-114sm" {
-		t.Fatalf("Key() = %q, want cublaslt-130800-sm89-114sm", got)
-	}
-	base := filepath.Join(t.TempDir(), "goldens-797fa8e678b4f")
-	unknown := MOSSNumericEnv{CuBLASLtVersion: 140100, GPUArch: "sm_100", SMCount: 160}
-	if _, _, err := resolveMOSSReference(base, unknown); err == nil ||
-		!strings.Contains(err.Error(), "cublaslt-140100-sm100-160sm") ||
-		!strings.Contains(err.Error(), "record_moss_golden.py") {
-		t.Fatalf("unregistered env error = %v, want key and recording command", err)
-	}
-	// Registered env whose directory is absent on disk must also fail hard.
-	if _, _, err := resolveMOSSReference(base, env); err == nil ||
-		!strings.Contains(err.Error(), "cublaslt-130800-sm89-114sm") ||
-		!strings.Contains(err.Error(), "record_moss_golden.py") {
-		t.Fatalf("absent golden dir error = %v, want key and recording command", err)
-	}
-	// Registered env with missing provenance.json must fail hard.
-	dir := filepath.Join(filepath.Dir(base), "goldens-797fa8e678b4f-cublaslt-130800-sm89-114sm")
-	testcheck.NoError(t, os.MkdirAll(dir, 0o700))
-	if _, _, err := resolveMOSSReference(base, env); err == nil ||
-		!strings.Contains(err.Error(), "provenance") ||
-		!strings.Contains(err.Error(), "record_moss_golden.py") {
-		t.Fatalf("absent provenance error = %v, want provenance failure and recording command", err)
-	}
-}

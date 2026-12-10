@@ -17,6 +17,7 @@ import (
 	"overgo/internal/cuda/executor"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
+	"overgo/internal/mediatest"
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
@@ -43,8 +44,6 @@ type generationAdaptiveOracle struct {
 		OvergoReusableBodyMaxSeconds float64 `json:"overgo_reusable_body_max_seconds"`
 	} `json:"performance"`
 }
-
-const senseNovaGenerationTerminalPNG = "d6736a12d2cbf2469adbc8121e29efed9242fbecfca7d57d793ec8fcdb4ce2a7"
 
 func TestSenseNovaGenerationLeadership(t *testing.T) {
 	var oracle generationLeadershipOracle
@@ -196,12 +195,12 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		t.Fatalf("SenseNova generated image = %+v", generated)
 	}
 	hash := senseNovaPicture(t, generated.Data)
-	wantTerminalPNG := expectedSenseNovaDigest(t, senseNovaGenerationTerminalPNG, map[string]string{
-		"cublaslt-130800-sm89-114sm": "bf007e0f7561e6610a2be6a401b8eb5c53b958c1d977c0a73eb1e4666e524410",
+	// The picture's parity is the run's own: every probe of upstream's native trajectory and the adaptive body above
+	// held its floor, or the run would not be here.
+	mediatest.HoldExactPin(t, "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal", hash, func() mediatest.Parity {
+		return mediatest.Parity{Reference: "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's " +
+			"(fixtures/sensenova/generation_body_adaptive.json)", Gap: "every probe within its floor, as logged above", Holds: !t.Failed()}
 	})
-	if hash != wantTerminalPNG {
-		t.Fatalf("SenseNova terminal PNG sha256=%s, want %s", hash, wantTerminalPNG)
-	}
 	t.Logf("SenseNova terminal PNG: bytes=%d sha256=%s range=[%g,%g]",
 		len(generated.Data), hash, generated.Minimum, generated.Maximum)
 	memory := testcheck.Must(worker.MemoryStats(t.Context()))(t)

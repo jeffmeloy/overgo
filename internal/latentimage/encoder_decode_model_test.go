@@ -8,22 +8,23 @@ import (
 	"math"
 	"testing"
 
+	"overgo/internal/mediatest"
 	"overgo/internal/testcheck"
 )
 
-// ultraConditioningSHA256 is the SHA-256 of the MOSS Ultra workflow's text to image conditioning, its prompt's hidden
-// rows and then its negative prompt's as little-endian F32 bits, as overgo encodes it since ce8b3ccfb in ComfyUI's
-// arithmetic, in F32 over weights decoded into F32 (moss-encoder-own), which TestTheUltraEncoderConditionsAsComfyUIDoes
-// holds within 1e-4 of ComfyUI's. At 93888b740, in Transformers' BF16 arithmetic over weights the host decoded
-// (comfyquant.DecodeRow), it hashed 4b342873; the card's decode is held to the host's float32 stages bit for bit
-// (executor's TestTheCardDecodesConvRotAsTheHost).
-const ultraConditioningSHA256 = "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33"
+// ultraConditioningPin is the exact pin (mediatest.ExactPinsPath) of the MOSS Ultra workflow's text to image
+// conditioning, its prompt's hidden rows and then its negative prompt's as little-endian F32 bits, as overgo encodes it
+// since ce8b3ccfb in ComfyUI's arithmetic, in F32 over weights decoded into F32 (moss-encoder-own), which
+// TestTheUltraEncoderConditionsAsComfyUIDoes holds within 1e-4 of ComfyUI's. The card's decode is held to the host's
+// float32 stages bit for bit (executor's TestTheCardDecodesConvRotAsTheHost). This test compares the conditioning with
+// no reference of its own, so on an environment without its pin it fails, recording none.
+const ultraConditioningPin = "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning"
 
 // TestTheUltraEncoderDecodesItsWeightsOnTheCard holds the MOSS Ultra encoder's preparation to its weights' int8 ConvRot
 // rows (moss-first-run/do): a session's first preparation of the workflow's text to image request, which places the
 // encoder's weights block by block, copies to the card under three fifths of the BF16 bytes those weights decode to,
 // its ConvRot weights decoded there from their int8 rows and scales, and its conditioning is the one pinned, bit for
-// bit (ultraConditioningSHA256). The host had decoded them on one core and copied each at twice its stored bytes:
+// bit (ultraConditioningPin). The host had decoded them on one core and copied each at twice its stored bytes:
 // 51 s of the workflow's first run went to that preparation, 41 s of it to the decode (moss-first-run/quiet's split).
 func TestTheUltraEncoderDecodesItsWeightsOnTheCard(t *testing.T) {
 	ctx := t.Context()
@@ -51,7 +52,5 @@ func TestTheUltraEncoderDecodesItsWeightsOnTheCard(t *testing.T) {
 	if copied*5 >= decoded*3 {
 		t.Errorf("the encoder's preparation copied %d bytes, its weights %d in BF16; want under three fifths, its ConvRot weights decoded on the card from their int8 rows", copied, decoded)
 	}
-	if conditioning != ultraConditioningSHA256 {
-		t.Errorf("the conditioning hashes %s; want the host decode's %s, bit for bit", conditioning, ultraConditioningSHA256)
-	}
+	mediatest.HoldExactPin(t, ultraConditioningPin, conditioning, mediatest.NoReference)
 }

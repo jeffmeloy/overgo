@@ -21,7 +21,7 @@ import (
 
 func TestArtifactThreadCountAndShapeResources(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	wantImage := testcheck.Must(os.ReadFile(filepath.Join(root, "assets/a8bc7f12cb9a537b40bf150493a002251bbbc59620a69944e19778dd463da6f3.png")))(t)
+	wantImage := testcheck.Must(os.ReadFile(filepath.Join(root, "assets", mediatest.AcceptedOutput(t, "Un-0/image-gen/2")+".png")))(t)
 	wantClip := testcheck.Must(os.ReadFile(filepath.Join(root, "assets/bbae395b6153b0f2581e72ba32f9c4b77c120ec04d47c8a127efb78fa8ed7448.gif")))(t)
 	previousThreads := runtime.GOMAXPROCS(0)
 	t.Cleanup(func() { runtime.GOMAXPROCS(previousThreads) })

@@ -1,0 +1,89 @@
+package mediatest
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overgo/internal/cuda/cublas"
+	"overgo/internal/testcheck"
+)
+
+// TestAMissingPinIsRecordedOnlyWhereParityHolds holds checkExactPin, on a record of its own and on invented numeric
+// environments:
+//   - an output on the environment its pin holds for passes where it hashes as the pin, records nothing, and fails
+//     where it hashes otherwise, naming both digests and its parity, the record left as it was
+//   - an output on an environment the record holds no pin for is compared with its reference: where that parity
+//     holds, the run records the pin, with the reference, the gap and the run, and the next run holds the output to it
+//   - where the parity does not hold, or the test has no reference, the run records nothing and fails naming the gap
+//     or the missing reference
+func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	recorded := cublas.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
+	pinned := ExactPin{Case: "package/TestPicture/case-1", Environment: recorded.Key(), SHA256: strings.Repeat("a", 64),
+		Reference: "the accepted picture", Gap: "none", RecordedBy: "TestPicture/case-1"}
+	record := filepath.Join(root, filepath.FromSlash(ExactPinsPath))
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(record), 0o700))
+	testcheck.NoError(t, os.WriteFile(record, testcheck.Must(json.Marshal(ExactPins{Pins: []ExactPin{pinned}}))(t), 0o644))
+	unchanged := func(rule string, before []byte) {
+		t.Helper()
+		if after := testcheck.Must(os.ReadFile(record))(t); !bytes.Equal(after, before) {
+			t.Errorf("%s: the record changed:\n%s", rule, after)
+		}
+	}
+	holds := func() Parity {
+		return Parity{Reference: "upstream's picture", Gap: "max abs 0.002, within 0.01", Holds: true}
+	}
+	parts := func() Parity { return Parity{Reference: "upstream's picture", Gap: "max abs 0.4, outside 0.01"} }
+
+	before := testcheck.Must(os.ReadFile(record))(t)
+	if wrote, err := checkExactPin(root, recorded, pinned.Case, pinned.SHA256, "TestPicture/case-1", parts); wrote || err != nil {
+		t.Errorf("an output that hashes as its pin wrote %v and failed with %v", wrote, err)
+	}
+	changed := strings.Repeat("b", 64)
+	wrote, err := checkExactPin(root, recorded, pinned.Case, changed, "TestPicture/case-1", holds)
+	if wrote || err == nil || !strings.Contains(err.Error(), changed) || !strings.Contains(err.Error(), pinned.SHA256) || !strings.Contains(err.Error(), "max abs 0.002") {
+		t.Errorf("an output that hashes otherwise than its pin wrote %v and failed with %v; want a failure naming both digests and its parity", wrote, err)
+	}
+	unchanged("a changed output", before)
+
+	unpinned := cublas.NumericEnvironment{CuBLASLtVersion: 130900, GPUArch: "sm_89", SMCount: 114}
+	for _, row := range []struct {
+		rule   string
+		parity func() Parity
+		want   string
+	}{
+		{"parity that does not hold", parts, "max abs 0.4, outside 0.01"},
+		{"no reference", NoReference, "no reference"},
+	} {
+		wrote, err := checkExactPin(root, unpinned, pinned.Case, changed, "TestPicture/case-1", row.parity)
+		if wrote || err == nil || !strings.Contains(err.Error(), row.want) || !strings.Contains(err.Error(), unpinned.Key()) {
+			t.Errorf("an output with %s on an environment with no pin wrote %v and failed with %v; want a failure naming %q and %s", row.rule, wrote, err, row.want, unpinned.Key())
+		}
+		unchanged(row.rule, before)
+	}
+
+	if wrote, err := checkExactPin(root, unpinned, pinned.Case, changed, "TestPicture/case-1", holds); !wrote || err != nil {
+		t.Fatalf("an output whose parity holds on an environment with no pin wrote %v and failed with %v; want its pin recorded", wrote, err)
+	}
+	pins := testcheck.Must(ReadExactPins(root))(t)
+	want := ExactPin{Case: pinned.Case, Environment: unpinned.Key(), SHA256: changed, Reference: "upstream's picture", Gap: "max abs 0.002, within 0.01", RecordedBy: "TestPicture/case-1"}
+	if got, found := pins.Lookup(pinned.Case, unpinned); !found || got != want || len(pins.Pins) != 2 {
+		t.Errorf("the record holds %+v; want the pin it had and %+v", pins.Pins, want)
+	}
+	if kept, found := pins.Lookup(pinned.Case, recorded); !found || kept != pinned {
+		t.Errorf("recording a pin on %s left %+v on %s; want %+v", unpinned.Key(), kept, recorded.Key(), pinned)
+	}
+	before = testcheck.Must(os.ReadFile(record))(t)
+	if wrote, err := checkExactPin(root, unpinned, pinned.Case, changed, "TestPicture/case-1", parts); wrote || err != nil {
+		t.Errorf("the next run of the recorded output wrote %v and failed with %v; want it held to its pin", wrote, err)
+	}
+	if wrote, err := checkExactPin(root, unpinned, pinned.Case, pinned.SHA256, "TestPicture/case-1", holds); wrote || err == nil {
+		t.Errorf("an output that changed from the pin just recorded wrote %v and failed with %v; want it refused, the pin unreplaced", wrote, err)
+	}
+	unchanged("a run after the pin was recorded", before)
+}

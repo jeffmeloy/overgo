@@ -1,0 +1,100 @@
+{
+  "pins": [
+    {
+      "case": "latentimage/TestAMOSSBlockIsHeldToComfyUIs/projection 3",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "165079dac49d36694cfb4075ab8ef272925b0fe3616662b645a11db9f82858a6",
+      "reference": "ComfyUI's product of the Turbo block's feed down projection (fixtures/comfy/moss-ultra/block.json), bit for bit",
+      "gap": "parts from it at relative L2 0.000153, on about 0.6% of its int8 quantization ties (nvcc 13.4's expm1f/expf under -use_fast_math against comfy_kitchen's cu126 wheel); projections 0 to 2 bit for bit",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33",
+      "reference": "ComfyUI's MOSS Ultra encoder states, held in TestTheUltraEncoderConditionsAsComfyUIDoes and not in this test's run",
+      "gap": "within 1e-4 of ComfyUI's there; the card's decode of its int8 ConvRot weights held to the host's F32 stages bit for bit",
+      "recorded_by": "by hand at 89cf0f0e3, before this record"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "e0392477c8779809608656fa3f7d1711e8300de4dfec219f6fbbbed0d54a1b34",
+      "reference": "the accepted clip Wan2.1-T2V-1.3B/video-gen/1 (docs/verification/image-video-coverage.json), bit for bit",
+      "gap": "differs from it since 835d439d4's kernels; held to ComfyUI outside this test, by TestTheOfficialWanLatentMeetsItsFloor (11.29 dB latent, 24.10 dB decoded frames) and TestEachConditionedBlockMatchesComfyUIs (57.7 to 58.9 dB)",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "cc64cdb452d346ea8a8d119f3d1127af1931390b5cd41fd17fd2e0623d22ffc9",
+      "reference": "the accepted clip Wan2.1-T2V-1.3B/video-gen/2 (docs/verification/image-video-coverage.json), bit for bit",
+      "gap": "differs from it since 835d439d4's kernels; held to ComfyUI outside this test, by TestTheOfficialWanLatentMeetsItsFloor (11.29 dB latent, 24.10 dB decoded frames) and TestEachConditionedBlockMatchesComfyUIs (57.7 to 58.9 dB)",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "78aa03441de3d4605642d449e6777a5170bc81b542581baac1f03cdffe3a848f",
+      "reference": "the accepted clip Wan2.1-T2V-1.3B/video-gen/3 (docs/verification/image-video-coverage.json), bit for bit",
+      "gap": "differs from it, its 81 frames decoded through cuDNN in FP16; it passed first by a hand-raised mean channel error of 3.5 levels, outside the 3.0 that had stood for the accepting machine, and was then pinned by hand",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "latentvideo/TestLiveEditDeviceRuntime/frames",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "9088fe8697e579879055a5abf193f6e25d72ee93a969955df91e2acedc4133f9",
+      "reference": "none in its run",
+      "gap": "updated after 835d439d4's fused kernels while TestFrozenLatentVideoGeneration/LiveEdit's black clips and TestServedEditMatchesTheModelsOwnEdit passed",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "latentvideo/TestLiveEditDeviceRuntime/latent",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "9930a0bf610fcd6dcebfef418bf48d39a30e69d11272f756d7017a2cd9bfcd32",
+      "reference": "none in its run",
+      "gap": "updated after 835d439d4's fused kernels while TestFrozenLatentVideoGeneration/LiveEdit's black clips and TestServedEditMatchesTheModelsOwnEdit passed",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-1",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea",
+      "reference": "the accepted picture SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1 (docs/verification/image-video-coverage.json), its pixels bit for bit",
+      "gap": "differs from it; TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-2",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "bf1dca1b639b9d7d366c2d813a0f049e6b63d18afbdf3fdceb4093ae062d8ac8",
+      "reference": "the accepted picture SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2 (docs/verification/image-video-coverage.json), its pixels bit for bit",
+      "gap": "differs from it; TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-3",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "51aaa958f81782ebac805420b7c52d65bda85feb7ddebfc692d1539668fe0e82",
+      "reference": "the accepted picture SenseNova-U1-8B-MoT-Infographic-V3/image-gen/3 (docs/verification/image-video-coverage.json), its pixels bit for bit",
+      "gap": "differs from it; TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "bf007e0f7561e6610a2be6a401b8eb5c53b958c1d977c0a73eb1e4666e524410",
+      "reference": "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's (fixtures/sensenova/generation_body_adaptive.json)",
+      "gap": "every probe within its floor: z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    },
+    {
+      "case": "sensenovarecipe/production",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "cc3557afa2de38465a1cfda4caba03cf632053c11d071a5a095a178d47142c86",
+      "reference": "none in its run",
+      "gap": "TestSenseNovaSeededLatentMatchesOracle exact and TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
+      "recorded_by": "by hand at 3f8a1c803, before this record"
+    }
+  ]
+}

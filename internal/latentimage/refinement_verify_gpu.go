@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/cuda/cublas"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -149,7 +150,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 	var caseRoot string
 	var caseDigests map[string]string
 	if stage == "refinement" || stage == "denoiser" || stage == "sampling" || stage == "decoder" || stage == "generation" {
-		env, err := DetectMOSSNumericEnv(0)
+		env, err := cublas.DetectNumericEnvironment(0)
 		if err != nil {
 			return err
 		}

@@ -71,13 +71,12 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
 	executor := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
 	testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, generator))
-	for index, tc := range []struct {
-		input, output string
-		byEnv         map[string]string
-	}{
-		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "e652ebc738f538475c2ce188ac4b2f4daca3e00fd0f9b1ee0b322d603c9c9a7d", map[string]string{"cublaslt-130800-sm89-114sm": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea"}},
-		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "5f3a56dff6b7a4a9e96d3d129082fdc349717357ff48d54454ff9535fb0cce68", map[string]string{"cublaslt-130800-sm89-114sm": "bf1dca1b639b9d7d366c2d813a0f049e6b63d18afbdf3fdceb4093ae062d8ac8"}},
-		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "e8bf6ac4f2f33364f1852d807d7953acbe348c196cc76943552a8963a1811637", map[string]string{"cublaslt-130800-sm89-114sm": "51aaa958f81782ebac805420b7c52d65bda85feb7ddebfc692d1539668fe0e82"}},
+	// Each case is held to the picture the coverage accepted for its request (mediatest.AcceptedOutput), its pixels bit
+	// for bit; a picture that parts from it passes only where the record pins it on the card's numeric environment.
+	for index, tc := range []struct{ input, accepted string }{
+		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1"},
+		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2"},
+		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/3"},
 	} {
 		t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
 			inputID, err := artifact.ParseID("file:sha256:" + tc.input)
@@ -89,9 +88,10 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			testcheck.NoError(t, input.Validate())
 			var request GenerationRequest
 			testcheck.NoError(t, strictjson.DecodeBytes(input.Data, &request))
-			want, err := os.ReadFile(filepath.Join(root, "assets", tc.output+".png"))
+			accepted := mediatest.AcceptedOutput(t, tc.accepted)
+			want, err := os.ReadFile(filepath.Join(root, "assets", accepted+".png"))
 			testcheck.NoError(t, err)
-			if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != tc.output {
+			if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != accepted {
 				t.Fatal("frozen asset file changed")
 			}
 			operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
@@ -117,10 +117,10 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			if !ok || image.Width != request.Width || image.Height != request.Height {
 				t.Fatal("frozen dimensions changed")
 			}
-			gotDigest := mediatest.PixelDigest(t, image.Data)
-			wantDigest := expectedSenseNovaDigest(t, mediatest.PixelDigest(t, want), tc.byEnv)
-			if gotDigest != wantDigest {
-				t.Fatalf("frozen pixels changed: got=%s want=%s", gotDigest, wantDigest)
+			if gotDigest := mediatest.PixelDigest(t, image.Data); gotDigest != mediatest.PixelDigest(t, want) {
+				mediatest.HoldExactPin(t, fmt.Sprintf("sensenovarecipe/TestFrozenSenseNovaGeneration/case-%d", index+1), gotDigest, func() mediatest.Parity {
+					return mediatest.Parity{Reference: "the accepted picture " + tc.accepted + ", its pixels bit for bit", Gap: mediatest.PixelGap(t, image.Data, want)}
+				})
 			}
 			// The served picture records the preset it ran, which the scorecard reads its time with (image-presets).
 			if preset := media.PresetOf(image); !preset.Ran() || preset.Width != request.Width || preset.Height != request.Height || preset.Steps != request.Steps {

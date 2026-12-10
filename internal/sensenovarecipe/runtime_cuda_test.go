@@ -11,6 +11,7 @@ import (
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/mediatest"
 	"overgo/internal/recipe"
 	"overgo/internal/routedlm"
 	"overgo/internal/testcheck"
@@ -38,10 +39,10 @@ func TestSenseNovaProductionImageGeneration(t *testing.T) {
 	}
 	result := runProductionImageGeneration(t, request)
 	hash := senseNovaPicture(t, result.image.Data)
-	want := expectedSenseNovaProductionPNG(t)
-	if hash != want || result.image.Width != request.Width || result.image.Height != request.Height || result.image.Channels != 3 {
-		t.Fatalf("production image=%dx%dx%d sha256=%s want=%s", result.image.Width, result.image.Height, result.image.Channels, hash, want)
+	if result.image.Width != request.Width || result.image.Height != request.Height || result.image.Channels != 3 {
+		t.Fatalf("production image=%dx%dx%d; want %dx%dx3", result.image.Width, result.image.Height, result.image.Channels, request.Width, request.Height)
 	}
+	mediatest.HoldExactPin(t, senseNovaProductionPin, hash, mediatest.NoReference)
 	t.Logf("SenseNova production recipe: wall=%.3fs peak=%.3fGiB png=%s", result.wall.Seconds(), float64(result.peakBytes)/(1<<30), hash)
 }
 

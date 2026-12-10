@@ -15,6 +15,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -46,10 +47,9 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	testcheck.NoError(t, input.Validate())
 	var request latentimage.Request
 	testcheck.NoError(t, strictjson.DecodeBytes(input.Data, &request))
-	// The accepted sample, with its run and review: docs/verification/image-video-coverage.json.
+	// The accepted sample, with its run and review: mediatest.AcceptedCoveragePath.
 	// docs/image_video_latent_images.json keeps the acquisition of the picture it replaced.
-	const outputHash = "4844851dc3b37f5ec51704cc74f4863f53077ff903efde231daa482d834fc327"
-	want, err := os.ReadFile(filepath.Join(root, "assets", outputHash+".png"))
+	want, err := os.ReadFile(filepath.Join(root, "assets", mediatest.AcceptedOutput(t, "Krea-2-Turbo/image-gen/1")+".png"))
 	testcheck.NoError(t, err)
 	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	directory := overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "Krea-2-Turbo"))

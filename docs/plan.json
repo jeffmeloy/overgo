@@ -213,24 +213,6 @@
       "title": "Every exact output pin names the numeric environment it holds for, and only the tool records one, where parity holds",
       "steps": [
         {
-          "id": "do",
-          "title": "Move MOSS's numeric environment key (loaded cuBLASLt build, GPU architecture, SM count) to one shared place and key every exact output pin of a GPU test by it; on an environment with no pin, the run checks the output against its reference (upstream or ComfyUI) and records the pin itself only when parity holds, failing with the parity gap otherwise. No pin is recorded or replaced by hand. Each pin lives in one record the test reads, never copied by hand between a test and docs/verification, and the hand-set bounds used where no pin exists (such as latentvideo's maxChannelMA = 3.0) go",
-          "verify": "go test ./internal/latentimage ./internal/mediatest -count=1 -run '^(TestAnExactPinIsKeyedByItsNumericEnvironment|TestAMissingPinIsRecordedOnlyWhereParityHolds)$'",
-          "files": [
-            "internal/latentimage/moss_env.go",
-            "internal/mediatest",
-            "internal/sensenovarecipe",
-            "internal/diffusionimage",
-            "internal/oscillatorimage",
-            "internal/mediacapability",
-            "internal/cuda/cublas",
-            "internal/latentvideo",
-            "cmd/validate",
-            "docs/verification"
-          ],
-          "rationale": "Only moss_env.go keyed its goldens. On 2026-12-05 two failing outputs were first passed by hand-raised bounds (relative L2 5e-4, MAE 3.5), then pinned exactly by hand, and landings were refused with printed sed edits to keep the same digest in step between docs/verification/image-video-coverage.json and its test. Parity with the reference is the contract and a pin only detects change, so the tool records a pin only on parity. No tolerance is loosened."
-        },
-        {
           "id": "checks-the-agent-cannot-weaken",
           "title": "A change cannot weaken a check: one that alters a test's expected value, pin, tolerance or floor without the tool's parity record, or adds a skip or a fallback, is refused, naming the check it weakens",
           "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^TestAChangeCannotWeakenACheckWithoutTheToolsEvidence$'",

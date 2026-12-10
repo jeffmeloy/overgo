@@ -5,25 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"overgo/internal/cuda/cublas"
-	"overgo/internal/cuda/driver"
 )
-
-// MOSSNumericEnv identifies the numeric environment NVIDIA guarantees bit-identical
-// cuBLASLt results within: the loaded cuBLASLt build (cublasLtGetVersion), the GPU
-// compute architecture, and the SM count.
-type MOSSNumericEnv struct {
-	CuBLASLtVersion int    `json:"cublaslt_version"`
-	GPUArch         string `json:"gpu_arch"`
-	SMCount         int    `json:"sm_count"`
-}
-
-// Key returns the canonical directory/registry key for this numeric environment.
-func (e MOSSNumericEnv) Key() string {
-	return fmt.Sprintf("cublaslt-%d-%s-%dsm", e.CuBLASLtVersion, strings.ReplaceAll(e.GPUArch, "_", ""), e.SMCount)
-}
 
 // MOSSGoldenProvenance records how a keyed MOSS golden was produced from upstream PyTorch.
 type MOSSGoldenProvenance struct {
@@ -53,8 +37,10 @@ var mossOct18WindowsCases = map[string]string{
 	"full-layout":            "37d02b7270d3f9cc77c0b3ac12e4b505a59b23b22aed392b64afe189ee11fb80",
 }
 
-// mossEnvironmentGoldens pins each supported numeric environment to its upstream
-// PyTorch golden directory under references/moss-image/ and its case SHA-256 digests.
+// mossEnvironmentGoldens names, for each numeric environment (cublas.NumericEnvironment.Key) an upstream PyTorch
+// golden was recorded on, its directory under references/moss-image/ and the SHA-256 of each case's golden: these are
+// the references MOSS's outputs are held to, recorded by record_moss_golden.py from upstream, not pins of overgo's
+// output.
 var mossEnvironmentGoldens = map[string]mossEnvironmentEntry{
 	"cublaslt-120604-sm89-114sm": {
 		Directory: "goldens-797fa8e678b4f",
@@ -74,46 +60,14 @@ var mossEnvironmentGoldens = map[string]mossEnvironmentEntry{
 	},
 }
 
-// DetectMOSSNumericEnv queries the loaded cuBLASLt library version (via cublasLtGetVersion)
-// and the active GPU architecture and SM count at runtime.
-func DetectMOSSNumericEnv(deviceIndex int) (MOSSNumericEnv, error) {
-	drv, err := driver.Open()
-	if err != nil {
-		return MOSSNumericEnv{}, fmt.Errorf("detect MOSS numeric env: open CUDA driver: %w", err)
-	}
-	if err := drv.Init(); err != nil {
-		return MOSSNumericEnv{}, fmt.Errorf("detect MOSS numeric env: init CUDA driver: %w", err)
-	}
-	info, err := drv.DeviceInfo(deviceIndex)
-	if err != nil {
-		return MOSSNumericEnv{}, fmt.Errorf("detect MOSS numeric env: device %d info: %w", deviceIndex, err)
-	}
-	blas, err := cublas.Open()
-	if err != nil {
-		return MOSSNumericEnv{}, fmt.Errorf("detect MOSS numeric env: open cuBLAS: %w", err)
-	}
-	version := blas.LtVersion()
-	if err := blas.Close(); err != nil {
-		return MOSSNumericEnv{}, fmt.Errorf("detect MOSS numeric env: close cuBLAS: %w", err)
-	}
-	if version <= 0 {
-		return MOSSNumericEnv{}, fmt.Errorf("detect MOSS numeric env: cublasLtGetVersion returned %d", version)
-	}
-	return MOSSNumericEnv{
-		CuBLASLtVersion: version,
-		GPUArch:         fmt.Sprintf("sm_%d%d", info.ComputeCapabilityMajor, info.ComputeCapabilityMinor),
-		SMCount:         info.MultiprocessorCount,
-	}, nil
-}
-
-func mossRecordCommand(referenceBase string, env MOSSNumericEnv) string {
+func mossRecordCommand(referenceBase string, env cublas.NumericEnvironment) string {
 	parent := filepath.Dir(referenceBase)
 	script := filepath.Join(parent, "record_moss_golden.py")
 	out := filepath.Join(parent, "goldens-797fa8e678b4f-"+env.Key())
 	return fmt.Sprintf("LD_PRELOAD=/opt/cuda/lib64/libcublasLt.so.13:/opt/cuda/lib64/libcublas.so.13 python %s --model <MOSS-Image-SFT-797fa8e678b4f> --base %s --out %s", script, referenceBase, out)
 }
 
-func resolveMOSSReference(referenceBase string, env MOSSNumericEnv) (string, map[string]string, error) {
+func resolveMOSSReference(referenceBase string, env cublas.NumericEnvironment) (string, map[string]string, error) {
 	key := env.Key()
 	entry, ok := mossEnvironmentGoldens[key]
 	if !ok {

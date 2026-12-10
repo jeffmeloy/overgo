@@ -12,6 +12,7 @@ import (
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/mediatest"
 	"overgo/internal/testcheck"
 )
 
@@ -23,10 +24,16 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 	request := GenerationRequest{Prompt: oracle.Request.Prompt, Width: oracle.Request.Width, Height: oracle.Request.Height, Steps: oracle.Request.Steps, Seed: oracle.Request.Seed, CFGScale: oracle.Request.CFGScale, TimestepShift: oracle.Request.TimestepShift}
 	var library *driver.Library
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
-	wantPNG := expectedSenseNovaProductionPNG(t)
+	// The first request's picture is held to its pin, and each after a cancellation to the first's.
+	var wantPNG string
 	checkImage := func(t testing.TB, image latentimage.EncodedImage) {
 		t.Helper()
-		if hash := senseNovaPicture(t, image.Data); hash != wantPNG || image.Width != request.Width || image.Height != request.Height {
+		hash := senseNovaPicture(t, image.Data)
+		if wantPNG == "" {
+			mediatest.HoldExactPin(t, senseNovaProductionPin, hash, mediatest.NoReference)
+			wantPNG = hash
+		}
+		if hash != wantPNG || image.Width != request.Width || image.Height != request.Height {
 			t.Fatalf("recovered native PNG differs: %s (want %s) %dx%d", hash, wantPNG, image.Width, image.Height)
 		}
 	}

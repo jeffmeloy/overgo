@@ -21,18 +21,27 @@ func TestLiveEditCancellationRecovery(t *testing.T) {
 	for index, worker := range workers {
 		testcheck.NoError(t, worker.Do(t.Context(), func(state *device.State) error { libraries[index] = state.Driver; return nil }))
 	}
-	generate := func(t testing.TB) {
+	// generate runs the request whole and returns its latent's and decoded frames' digests; a run after a cancellation
+	// is held to the uncanceled run's, whose own are TestLiveEditDeviceRuntime's pins.
+	generate := func(t testing.TB) [2]string {
 		t.Helper()
 		var frames [][]float32
 		result := testcheck.Must(runtime.Run(t.Context(), text, 0, source, initial, func(_ int, frame []float32, _, _ int) error {
 			frames = append(frames, append([]float32(nil), frame...))
 			return nil
 		}))(t)
-		if len(frames) != runtime.sourcePlan.Source.Frames || hashReferenceEditValues(result.Latent) != liveEditDeviceLatentOracle || hashReferenceEditFrames(frames) != liveEditDeviceFrameOracle {
-			t.Fatal("recovery changed the native latent or decoded frames")
+		if len(frames) != runtime.sourcePlan.Source.Frames {
+			t.Fatalf("the run decoded %d frames; want %d", len(frames), runtime.sourcePlan.Source.Frames)
+		}
+		return [2]string{hashReferenceEditValues(result.Latent), hashReferenceEditFrames(frames)}
+	}
+	native := generate(t)
+	recovers := func(t testing.TB) {
+		t.Helper()
+		if recovered := generate(t); recovered != native {
+			t.Fatalf("recovery changed the native latent or decoded frames: %v, uncanceled %v", recovered, native)
 		}
 	}
-	generate(t)
 	idle := make([]uint64, len(libraries))
 	for index, library := range libraries {
 		idle[index] = library.MemoryStats().CurrentBytes
@@ -54,7 +63,7 @@ func TestLiveEditCancellationRecovery(t *testing.T) {
 			if phase == "source" && runtime.sourceLatent != nil {
 				t.Fatal("canceled encoding populated the source cache")
 			}
-			generate(t)
+			recovers(t)
 			for owner, library := range libraries {
 				if got := library.MemoryStats().CurrentBytes; got != idle[owner] {
 					t.Fatalf("%s recovery changed owner %d retained memory: %d -> %d", phase, owner, idle[owner], got)
@@ -71,7 +80,7 @@ func TestLiveEditCancellationRecovery(t *testing.T) {
 		if !errors.Is(err, context.Canceled) || frames != 1 {
 			t.Fatalf("frame publication cancellation err=%v frames=%d", err, frames)
 		}
-		generate(t)
+		recovers(t)
 	})
 	testcheck.NoError(t, runtime.Close())
 	for owner, library := range libraries {

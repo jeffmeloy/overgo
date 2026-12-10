@@ -12,6 +12,7 @@ import (
 	"overgo/internal/cuda/driver"
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
+	"overgo/internal/mediatest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
@@ -66,10 +67,7 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 		return digest
 	}
 	first := generate("native", generator, base)
-	wantPNG := expectedSenseNovaProductionPNG(t)
-	if first != wantPNG {
-		t.Fatalf("native PNG changed: %s want %s", first, wantPNG)
-	}
+	mediatest.HoldExactPin(t, senseNovaProductionPin, first, mediatest.NoReference)
 	wider := generate("changed", generator, changed)
 	idle := library.MemoryStats().CurrentBytes
 	if generate("native-repeat", generator, base) != first || generate("changed-repeat", generator, changed) != wider {

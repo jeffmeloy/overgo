@@ -259,22 +259,79 @@ __device__ __forceinline__ float moss_situ_value(
     return bf16_rounded(bf16_rounded(bounded_gate * sigmoid) * bounded_hidden);
 }
 
-// comfy_kitchen_tanh is comfy_kitchen's stable_tanh (backends/cuda/ops/int8_linear.cu at v0.2.40), written as it writes
-// it: the tanh by expm1f, which keeps its relative precision near zero where -use_fast_math makes tanhf tanh.approx.
+// MOSS's SiTU as comfy_kitchen's int8 quantizer computes it is written here step by step, each step with its rounding,
+// as its wheel's sm_89 code runs it (comfy_kitchen 0.2.42 _C.abi3.so, quantize_int8_rowwise_convrot64_kernel with input
+// activation 4, situ, built with -use_fast_math by CUDA 12): its expm1f is that toolkit's, and its divisions are a
+// product with the approximate reciprocal. Written as expm1f and divisions, the step's code was the toolkit's and the
+// driver's to choose: CUDA 13.4's expm1f reduces its argument and fits it otherwise, and once 9ec874a92 rebuilt this
+// module under it, block 20's feed down parted from ComfyUI's product on about 0.6% of its int8 quantization ties.
+
+// comfy_kitchen_reciprocal is the approximate reciprocal -use_fast_math divides by (div.approx), named so the product
+// with it is rounded where written.
+__device__ __forceinline__ float comfy_kitchen_reciprocal(float x) {
+    float reciprocal;
+    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(reciprocal) : "f"(x));
+    return reciprocal;
+}
+
+// comfy_kitchen_exp2 is the approximate power of two -use_fast_math's expf takes (ex2.approx), named so its argument's
+// product is rounded where written.
+__device__ __forceinline__ float comfy_kitchen_exp2(float x) {
+    float power;
+    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(power) : "f"(x));
+    return power;
+}
+
+// comfy_kitchen_expm1 is CUDA 12's expm1f as comfy_kitchen's sm_89 code runs it: the argument reduced by the nearest
+// multiple of ln 2 (none below 0.41 in magnitude) in two FMAs by ln 2's high and low parts, e^r - 1 on the remainder a
+// degree-5 polynomial in r times r squared plus r, scaled by 2^j as (2^j - 1) + p 2^j, 2^127 and a doubling where j is
+// 128, infinity above it, -1 below -25, and a zero argument returned as its own sum. The constants are the code's, bit
+// for bit.
+__device__ __forceinline__ float comfy_kitchen_expm1(float a) {
+    const float nearest = rintf(__fmul_rn(a, __int_as_float(0x3fb8aa3b)));
+    const float j = fabsf(a) >= __int_as_float(0x3ed1eb85) || a != a ? nearest : 0.0f;
+    float r = __fmaf_rn(-j, __int_as_float(0x3f317200), a);
+    r = __fmaf_rn(-j, __int_as_float(0x35bfbe8e), r);
+    float p = __fmaf_rn(r, __int_as_float(0x3ab5ebe6), __int_as_float(0x3c095663));
+    p = __fmaf_rn(r, p, __int_as_float(0x3d2aabe3));
+    p = __fmaf_rn(r, p, __int_as_float(0x3e2aa9f6));
+    p = __fmaf_rn(r, p, __int_as_float(0x3efffffe));
+    p = __fmul_rn(r, p);
+    p = __fmaf_rn(r, p, r);
+    const bool top = j == 128.0f;
+    const float k = top ? __fadd_rn(j, -1.0f) : j;
+    const float power = comfy_kitchen_exp2(k);
+    float result = __fmaf_rn(p, power, __fadd_rn(power, -1.0f));
+    if (top) {
+        result = __fadd_rn(result, result);
+    }
+    if (k > 128.0f) {
+        result = __int_as_float(0x7f800000);
+    }
+    if (k < -25.0f) {
+        result = -1.0f;
+    }
+    return a == 0.0f ? __fadd_rn(a, a) : result;
+}
+
+// comfy_kitchen_tanh is comfy_kitchen's stable_tanh (backends/cuda/ops/int8_linear.cu), the tanh by expm1, which keeps
+// its relative precision near zero where -use_fast_math makes tanhf tanh.approx: t = expm1(-2|x|), and -t over t + 2,
+// the quotient the product with its approximate reciprocal, with x's sign.
 __device__ __forceinline__ float comfy_kitchen_tanh(float x) {
-    const float t = expm1f(-2.0f * fabsf(x));
-    return copysignf(-t / (t + 2.0f), x);
+    const float t = comfy_kitchen_expm1(__fmul_rn(fabsf(x), -2.0f));
+    return copysignf(__fmul_rn(t, -comfy_kitchen_reciprocal(__fadd_rn(t, 2.0f))), x);
 }
 
 // moss_situ_halves_value is MOSS's SiTU of a hidden value and its gate as comfy_kitchen's int8 quantizer computes it
-// (int8_linear.cu load_input_act, input_act situ, built as this module is with -use_fast_math): in F32 and unrounded,
-// the bounds dividing as written, the gate's cap over one plus its negated exponential, times the hidden value's cap.
-// ComfyUI's int8 linear takes it with its product (comfy.ops.linear_input_act), where MOSS's module over BF16 weights
-// rounds each step (moss_situ_value).
+// (int8_linear.cu load_input_act, input_act situ): in F32 and unrounded, the gate over 4 and the hidden value over 25 the
+// products with 1/4 and with 1/25 rounded to F32, the gate's cap times the approximate reciprocal of one plus its
+// negated exponential (2 to the gate times -log2 e), times the hidden value's cap. ComfyUI's int8 linear takes it with
+// its product (comfy.ops.linear_input_act), where MOSS's module over BF16 weights rounds each step (moss_situ_value).
 __device__ __forceinline__ float moss_situ_halves_value(float hidden, float gate) {
-    const float gate_cap = 4.0f * comfy_kitchen_tanh(gate / 4.0f);
-    const float hidden_cap = 25.0f * comfy_kitchen_tanh(hidden / 25.0f);
-    return gate_cap / (1.0f + expf(-gate)) * hidden_cap;
+    const float gate_cap = __fmul_rn(comfy_kitchen_tanh(__fmul_rn(gate, 0.25f)), 4.0f);
+    const float hidden_cap = __fmul_rn(comfy_kitchen_tanh(__fmul_rn(hidden, 1.0f / 25.0f)), 25.0f);
+    const float sigmoid = comfy_kitchen_reciprocal(__fadd_rn(comfy_kitchen_exp2(__fmul_rn(gate, -__int_as_float(0x3fb8aa3b))), 1.0f));
+    return __fmul_rn(hidden_cap, __fmul_rn(gate_cap, sigmoid));
 }
 
 // moss_situ_halves_f32 is MOSS's SiTU of a gate-and-up product's halves (moss_situ_halves_value, tensor

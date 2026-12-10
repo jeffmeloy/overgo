@@ -17,7 +17,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
-	"overgo/internal/mediatest"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -291,15 +290,10 @@ func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
 			relative := math.Sqrt(differenceSquares / wantSquares)
 			t.Logf("projection %d parts from ComfyUI's product at %d of its %d x %d entries, at relative L2 %.3g (max abs %.3g, sha256=%s)", captured.Order, parted, rows, captured.OutFeatures, relative, maxAbsDiff, gotDigest)
 			if parted != 0 {
-				// Each projection is held to ComfyUI's product bit for bit, a parity that never holds where it parts, so no
-				// run records a pin of one: a projection that parts passes only on a numeric environment whose pin the
-				// record already holds (the feed down's on cublaslt-130800-sm89-114sm, whose SiTU, expm1f and expf under
-				// -use_fast_math, parts from comfy_kitchen's cu126 wheel on ~0.6% of its int8 quantization ties).
-				gap := fmt.Sprintf("parts at %d of its %d x %d entries, first at %d (%g against %g), at relative L2 %.3g (max abs %.3g)",
-					parted, rows, captured.OutFeatures, first, firstGot, want[first], relative, maxAbsDiff)
-				mediatest.HoldExactPin(t, comfyProjectionPin(captured.Order), gotDigest, func() mediatest.Parity {
-					return mediatest.Parity{Reference: "ComfyUI's product, bit for bit", Gap: gap}
-				})
+				// Each projection is ComfyUI's product bit for bit, and one that parts fails: the feed down's had parted on
+				// ~0.6% of its int8 quantization ties since its SiTU compiled to CUDA 13.4's expm1f (comfy_kitchen_expm1).
+				t.Errorf("projection %d parts from ComfyUI's product at %d of its %d x %d entries, first at %d (%g against %g), at relative L2 %.3g (max abs %.3g); want it bit for bit",
+					captured.Order, parted, rows, captured.OutFeatures, first, firstGot, want[first], relative, maxAbsDiff)
 			}
 		})
 	}

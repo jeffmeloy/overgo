@@ -72,7 +72,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	executor := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
 	testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, generator))
 	// Each case is held to the picture the coverage accepted for its request (mediatest.AcceptedOutput), its pixels bit
-	// for bit; a picture that parts from it passes only where the record pins it on the card's numeric environment.
+	// for bit, and a picture that parts from it fails with the gap.
 	for index, tc := range []struct{ input, accepted string }{
 		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1"},
 		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2"},
@@ -118,9 +118,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 				t.Fatal("frozen dimensions changed")
 			}
 			if gotDigest := mediatest.PixelDigest(t, image.Data); gotDigest != mediatest.PixelDigest(t, want) {
-				mediatest.HoldExactPin(t, fmt.Sprintf("sensenovarecipe/TestFrozenSenseNovaGeneration/case-%d", index+1), gotDigest, func() mediatest.Parity {
-					return mediatest.Parity{Reference: "the accepted picture " + tc.accepted + ", its pixels bit for bit", Gap: mediatest.PixelGap(t, image.Data, want)}
-				})
+				t.Errorf("the picture's pixels hash %s and part from the accepted picture %s's: %s", gotDigest, tc.accepted, mediatest.PixelGap(t, image.Data, want))
 			}
 			// The served picture records the preset it ran, which the scorecard reads its time with (image-presets).
 			if preset := media.PresetOf(image); !preset.Ran() || preset.Width != request.Width || preset.Height != request.Height || preset.Steps != request.Steps {

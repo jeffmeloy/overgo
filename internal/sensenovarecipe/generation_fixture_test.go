@@ -20,8 +20,9 @@ import (
 // record names and which stays untagged until it is measured again, builds with them beside the tagged suites.
 
 // senseNovaProductionPin is the exact pin (mediatest.ExactPinsPath) of the picture of the 256x256 2-step SenseNova
-// production request, the leadership oracle's, as its decoded pixels hash (senseNovaPicture). The production tests
-// hold no reference of their own to compare it with, so on an environment without its pin they fail, recording none.
+// production request, the leadership oracle's, as its decoded pixels hash (senseNovaPicture). A production test holds
+// the latent the picture decodes to upstream's native trajectory (holdProductionPicture), and a run records the pin
+// where that parity holds.
 const senseNovaProductionPin = "sensenovarecipe/production"
 
 // senseNovaPicture is the SHA-256 of the decoded RGBA pixels and dimensions

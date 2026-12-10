@@ -5,7 +5,10 @@ package adaptiveparity
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/gif"
@@ -22,6 +25,7 @@ import (
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/modeltest"
@@ -125,7 +129,8 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 		if _, err := store.Commit(t.Context(), artifact.Batch{Key: "test/own-edit/" + clip.Name, Contents: []artifact.Content{content}}); err != nil {
 			t.Fatal(err)
 		}
-		served := servedSquareMeans(t, serve(latentvideo.ReferenceEditRequest{Prompt: clip.Instruction, Seed: own.Seed, SourceArtifact: content.Descriptor.ID}), own.Square)
+		video := serve(latentvideo.ReferenceEditRequest{Prompt: clip.Instruction, Seed: own.Seed, SourceArtifact: content.Descriptor.ID})
+		served := servedSquareMeans(t, video, own.Square)
 		if len(served) != own.Frames || len(clip.Means) != own.Frames*len(served[0]) {
 			t.Fatalf("%s: the served edit is %d frames of %d square means, the model's own %d bytes for %d frames", clip.Name, len(served), len(served[0]), len(clip.Means), own.Frames)
 		}
@@ -141,6 +146,11 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 		if agreement < ownEditFloor {
 			t.Errorf("%s: the served edit agrees with the model's own code at %.2f dB over %d-pixel squares, below %d", clip.Name, agreement, own.Square, ownEditFloor)
 		}
+		digest := sha256.Sum256(video.Data)
+		mediatest.HoldExactPin(t, "adaptiveparity/TestServedEditMatchesTheModelsOwnEdit/"+clip.Name, hex.EncodeToString(digest[:]), func() mediatest.Parity {
+			return mediatest.Parity{Reference: "LiveEdit's own edit of the clip (fixtures/liveedit/own_edit.json), its square means",
+				Gap: fmt.Sprintf("%.2f dB over %d-pixel squares, its floor %d", agreement, own.Square, ownEditFloor), Holds: !t.Failed()}
+		})
 	}
 }
 

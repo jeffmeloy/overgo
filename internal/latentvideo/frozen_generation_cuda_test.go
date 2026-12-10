@@ -54,9 +54,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fixture := newFrozenVideoFixture(t, edit)
 			// Each case is held to the clip the coverage accepted for its request (mediatest.AcceptedOutput), bit for
-			// bit; a clip that parts from it passes only where the record pins it on the card's numeric environment
-			// (mediatest.HoldExactPin), as Wan's do on cublaslt-130800-sm89-114sm since 835d439d4's kernels
-			// (attention_flash_bf16_f32, BF16 GELU+bias, 3-axis RoPE) and its 81 frames decoded through cuDNN in FP16.
+			// bit, and a clip that parts from it fails with the gap.
 			cases := []struct {
 				inputs   []string
 				accepted string
@@ -175,9 +173,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						t.Fatalf("frozen lineage changed: %+v", result.Run)
 					}
 					if !bytes.Equal(video.Data, want) {
-						mediatest.HoldExactPin(t, fmt.Sprintf("latentvideo/TestFrozenLatentVideoGeneration/%s/case-%d", name, index+1), gotID, func() mediatest.Parity {
-							return mediatest.Parity{Reference: "the accepted clip " + tc.accepted + ", bit for bit", Gap: frozenClipGap(video.Data, want)}
-						})
+						t.Errorf("the clip hashes %s and parts from the accepted clip %s: %s", gotID, tc.accepted, frozenClipGap(video.Data, want))
 					}
 					// GIF encoding rejects non-finite floats before quantization.
 					after := make([]driver.ExecutionStats, len(libraries))

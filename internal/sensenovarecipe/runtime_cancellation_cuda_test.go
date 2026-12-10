@@ -12,7 +12,6 @@ import (
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
-	"overgo/internal/mediatest"
 	"overgo/internal/testcheck"
 )
 
@@ -26,11 +25,11 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
 	// The first request's picture is held to its pin, and each after a cancellation to the first's.
 	var wantPNG string
-	checkImage := func(t testing.TB, image latentimage.EncodedImage) {
+	checkImage := func(t testing.TB, image latentimage.EncodedImage, latent []float32) {
 		t.Helper()
 		hash := senseNovaPicture(t, image.Data)
 		if wantPNG == "" {
-			mediatest.HoldExactPin(t, senseNovaProductionPin, hash, mediatest.NoReference)
+			holdProductionPicture(t, latent, hash)
 			wantPNG = hash
 		}
 		if hash != wantPNG || image.Width != request.Width || image.Height != request.Height {
@@ -42,7 +41,7 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 		plan := testcheck.Must(generator.prepare(t.Context(), request))(t)
 		features := testcheck.Must(generator.integrate(t.Context(), plan))(t)
 		image := testcheck.Must(generator.decode(t.Context(), features))(t)
-		checkImage(t, image)
+		checkImage(t, image, features.patches)
 		return features
 	}
 	features := generate(t)
@@ -84,7 +83,7 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 		t.Fatal("decode ignored canceled request", err)
 	}
 	image := testcheck.Must(generator.decode(t.Context(), features))(t)
-	checkImage(t, image)
+	checkImage(t, image, features.patches)
 	if err := generator.Close(canceled); err != nil {
 		t.Fatal("close failed with canceled request context", err)
 	}

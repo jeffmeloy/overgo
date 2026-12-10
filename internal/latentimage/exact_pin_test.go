@@ -1,7 +1,6 @@
 package latentimage
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,19 +11,13 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// comfyProjectionPin is the name of the Turbo block's projection order in the exact pin record (mediatest.ExactPinsPath),
-// as TestAMOSSBlockIsHeldToComfyUIs holds it where it parts from ComfyUI's product.
-func comfyProjectionPin(order int) string {
-	return fmt.Sprintf("latentimage/TestAMOSSBlockIsHeldToComfyUIs/projection %d", order)
-}
-
 // TestAnExactPinIsKeyedByItsNumericEnvironment holds what latentimage keys by numeric environment to the one shared
 // environment (cublas.NumericEnvironment: the loaded cuBLASLt build, the GPU's architecture and its SM count):
 //   - its key keeps the values MOSS's upstream goldens are registered under, each of them resolving there
 //   - an environment no golden was recorded on, a registered one whose golden directory is absent, and one whose
 //     provenance is absent each fail, naming the key and the command that records the golden from upstream
-//   - the feed down projection's pin is found in the record on the environment it holds for, and on none that differs
-//     from it in its cuBLASLt build, its architecture or its SM count alone, where the test compares with ComfyUI again
+//   - a pin is found in a record on the environment it holds for, and on none that differs from it in its cuBLASLt
+//     build, its architecture or its SM count alone, where its test compares the output with its reference again
 func TestAnExactPinIsKeyedByItsNumericEnvironment(t *testing.T) {
 	t.Parallel()
 	recorded := cublas.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
@@ -65,18 +58,19 @@ func TestAnExactPinIsKeyedByItsNumericEnvironment(t *testing.T) {
 		}
 	}
 
-	pins := testcheck.Must(mediatest.ReadExactPins(testcheck.RepoRoot(t)))(t)
-	feedDown := comfyProjectionPin(3)
-	if _, found := pins.Lookup(feedDown, recorded); !found {
-		t.Errorf("the record holds no pin of %s on %s, the environment it was recorded on", feedDown, recorded.Key())
+	const conditioning = "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning"
+	pins := mediatest.ExactPins{Pins: []mediatest.ExactPin{{Case: conditioning, Environment: recorded.Key(), SHA256: strings.Repeat("a", 64),
+		Reference: "ComfyUI's encoder states", Gap: "within the encoder's tolerance", RecordedBy: "TestTheUltraEncoderDecodesItsWeightsOnTheCard"}}}
+	if _, found := pins.Lookup(conditioning, recorded); !found {
+		t.Errorf("the record holds no pin of %s on %s, the environment it was recorded on", conditioning, recorded.Key())
 	}
 	for _, other := range []cublas.NumericEnvironment{
 		{CuBLASLtVersion: 130900, GPUArch: "sm_89", SMCount: 114},
 		{CuBLASLtVersion: 130800, GPUArch: "sm_90", SMCount: 114},
 		{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 128},
 	} {
-		if pin, found := pins.Lookup(feedDown, other); found {
-			t.Errorf("the pin of %s recorded on %s is found on %s too", feedDown, pin.Environment, other.Key())
+		if pin, found := pins.Lookup(conditioning, other); found {
+			t.Errorf("the pin of %s recorded on %s is found on %s too", conditioning, pin.Environment, other.Key())
 		}
 	}
 }

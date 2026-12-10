@@ -123,6 +123,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		return err
 	})
 	testcheck.NoError(t, err)
+	var finalLatent string
 	for stepIndex, want := range oracle.Steps {
 		zFloor := 0.999
 		if stepIndex == 0 {
@@ -181,7 +182,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		if stepIndex == 0 {
 			checkAdaptiveValues(t, "next z", z, adaptive.Step0.NextZ)
 		}
-		checkGenerationSample(t, "next z native", z, want.NextZ, 0.998)
+		finalLatent = checkGenerationSample(t, "next z native", z, want.NextZ, nativeNextLatentFloor)
 		lifecycle = "cold-body"
 		if stepIndex > 0 {
 			lifecycle = "warm-body"
@@ -199,7 +200,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	// held its floor, or the run would not be here.
 	mediatest.HoldExactPin(t, "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal", hash, func() mediatest.Parity {
 		return mediatest.Parity{Reference: "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's " +
-			"(fixtures/sensenova/generation_body_adaptive.json)", Gap: "every probe within its floor, as logged above", Holds: !t.Failed()}
+			"(fixtures/sensenova/generation_body_adaptive.json)", Gap: "every probe within its floor, the final latent's " + finalLatent, Holds: !t.Failed()}
 	})
 	t.Logf("SenseNova terminal PNG: bytes=%d sha256=%s range=[%g,%g]",
 		len(generated.Data), hash, generated.Minimum, generated.Maximum)
@@ -207,7 +208,12 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	t.Logf("SenseNova neutral generation leadership: steps=%d wall=%.3fs peak=%.3fGiB", len(oracle.Steps), time.Since(started).Seconds(), float64(memory.PeakBytes)/(1<<30))
 }
 
-func checkGenerationSample(t *testing.T, name string, got []float32, want generationSample, floor float64) {
+// nativeNextLatentFloor is the cosine a step's next latent holds to upstream's native trajectory's at its probes.
+const nativeNextLatentFloor = 0.998
+
+// checkGenerationSample holds got to upstream's probes of it (want), their cosine at least floor and every value
+// finite, and says the cosine and the largest difference at a probe.
+func checkGenerationSample(t testing.TB, name string, got []float32, want generationSample, floor float64) string {
 	t.Helper()
 	if len(got) != want.Elements || len(want.Indices) != len(want.Values) || len(want.Indices) == 0 {
 		t.Fatalf("%s invalid elements/probes got=%d want=%d", name, len(got), want.Elements)
@@ -234,6 +240,7 @@ func checkGenerationSample(t *testing.T, name string, got []float32, want genera
 		}
 	}
 	t.Logf("%s probes=%d cosine=%.9f worst=%.3e", name, len(want.Indices), cosine, worst)
+	return fmt.Sprintf("%d probes at cosine %.9f, the largest difference %.3e", len(want.Indices), cosine, worst)
 }
 
 func checkGenerationSource(t *testing.T, oracle generationLeadershipOracle) {

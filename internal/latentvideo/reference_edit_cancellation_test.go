@@ -22,7 +22,7 @@ func TestLiveEditCancellationRecovery(t *testing.T) {
 		testcheck.NoError(t, worker.Do(t.Context(), func(state *device.State) error { libraries[index] = state.Driver; return nil }))
 	}
 	// generate runs the request whole and returns its latent's and decoded frames' digests; a run after a cancellation
-	// is held to the uncanceled run's, whose own are TestLiveEditDeviceRuntime's pins.
+	// is held to the uncanceled run's.
 	generate := func(t testing.TB) [2]string {
 		t.Helper()
 		var frames [][]float32

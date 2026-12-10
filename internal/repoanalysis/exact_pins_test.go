@@ -99,3 +99,20 @@ func TestNoPinOrAcceptedOutputIsCopied(t *testing.T) {
 		return nil
 	}))
 }
+
+// TestNoPinIsKeptByHand holds every pin of the record (docs/verification/exact-pins.json) to what only a run writes
+// where its output's parity with its reference holds (runWritten, mediatest.HoldExactPin): the run's name, the reference
+// and the gap measured. The record carried over the pins once kept in step by hand, marked recorded by hand at the
+// commit that took them (exact-pins-by-environment/hand-pins), two of them where their own test's parity did not hold
+// (MOSS's feed-down projection and Wan's cuDNN clip, 2026-12-05): a pin no run recorded holds an output to itself.
+func TestNoPinIsKeptByHand(t *testing.T) {
+	t.Parallel()
+	var record struct{ Pins []recordedPin }
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(checkoutRoot, exactPinsRecord)))(t), &record))
+	for _, pin := range record.Pins {
+		if !runWritten(pin) {
+			t.Errorf("%s: the pin of %s on %s was recorded %q, by no run of its test where its parity with its reference holds (mediatest.HoldExactPin): remove it, and the test's next run records its output where that parity holds",
+				exactPinsRecord, pin.Case, pin.Environment, pin.RecordedBy)
+		}
+	}
+}

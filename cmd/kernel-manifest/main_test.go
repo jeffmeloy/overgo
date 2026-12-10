@@ -115,13 +115,13 @@ func TestALayerNormRowNamesItsRounding(t *testing.T) {
 		"\tdiv.approx.ftz.f32 \t%f3, %f1, %f2;\n\t@%p1 sub.ftz.f32 \t%f4, %f5, %f3;\n\tfma.rn.ftz.f32 \t%f6, %f4, %f4, %f6;\n" +
 		"\tmul.wide.u32 \t%rd1, %r1, 4;\n\trcp.approx.ftz.f32 \t%f7, %f8;\n}\n" +
 		".visible .entry softmax_planted(\n)\n{\n\tsub.ftz.f32 \t%f1, %f2, %f3;\n}\n"
-	entries, unrounded := unroundedArithmetic([]byte(planted), roundedRows)
+	entries, unrounded := unroundedArithmetic([]byte(planted), roundedKernels)
 	want := []string{"layer_norm_planted: div.approx.ftz.f32 %f3, %f1, %f2", "layer_norm_planted: sub.ftz.f32 %f4, %f5, %f3"}
 	if entries != len([]string{"layer_norm_planted"}) || !slices.Equal(unrounded, want) {
 		t.Fatalf("the planted rows read as %d entries leaving %q unrounded; want the one row leaving %q", entries, unrounded, want)
 	}
 	compiled := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "internal", "cuda", "kernel", "ops_f32.ptx")))(t)
-	if entries, unrounded := unroundedArithmetic(compiled, roundedRows); entries == 0 || len(unrounded) != 0 {
+	if entries, unrounded := unroundedArithmetic(compiled, roundedKernels); entries == 0 || len(unrounded) != 0 {
 		t.Fatalf("ops_f32.ptx holds %d layer-norm rows, leaving %q unrounded", entries, unrounded)
 	}
 }

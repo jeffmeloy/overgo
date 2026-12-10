@@ -12,7 +12,6 @@ import (
 	"overgo/internal/cuda/driver"
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
-	"overgo/internal/mediatest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
@@ -31,6 +30,7 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 	_, _, generator := newProductionGenerationFixture(t)
 	var library *driver.Library
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
+	var latent []float32
 	generate := func(name string, owner *Generator, request GenerationRequest) string {
 		t.Helper()
 		var free, total uint64
@@ -47,6 +47,7 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 		plan := testcheck.Must(owner.prepare(t.Context(), request))(t)
 		features := testcheck.Must(owner.integrate(t.Context(), plan))(t)
 		image := testcheck.Must(owner.decode(t.Context(), features))(t)
+		latent = features.patches
 		wall := time.Since(started)
 		runtime.ReadMemStats(&after)
 		peak := testcheck.Must(processmeasure.SelfPeakWorkingSet())(t)
@@ -67,7 +68,7 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 		return digest
 	}
 	first := generate("native", generator, base)
-	mediatest.HoldExactPin(t, senseNovaProductionPin, first, mediatest.NoReference)
+	holdProductionPicture(t, latent, first)
 	wider := generate("changed", generator, changed)
 	idle := library.MemoryStats().CurrentBytes
 	if generate("native-repeat", generator, base) != first || generate("changed-repeat", generator, changed) != wider {

@@ -1,60 +1,36 @@
 {
   "pins": [
     {
-      "case": "latentimage/TestAMOSSBlockIsHeldToComfyUIs/projection 3",
+      "case": "adaptiveparity/TestServedEditMatchesTheModelsOwnEdit/B0Beq2uk74o-Scene-0166",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "165079dac49d36694cfb4075ab8ef272925b0fe3616662b645a11db9f82858a6",
-      "reference": "ComfyUI's product of the Turbo block's feed down projection (fixtures/comfy/moss-ultra/block.json), bit for bit",
-      "gap": "parts from it at relative L2 0.000153, on about 0.6% of its int8 quantization ties (nvcc 13.4's expm1f/expf under -use_fast_math against comfy_kitchen's cu126 wheel); projections 0 to 2 bit for bit",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
+      "sha256": "52e33e72b50e91f1671778d4276e8ed932ab0d175ab7eace1b034a7267986197",
+      "reference": "LiveEdit's own edit of the clip (fixtures/liveedit/own_edit.json), its square means",
+      "gap": "38.43 dB over 16-pixel squares, its floor 34",
+      "recorded_by": "TestServedEditMatchesTheModelsOwnEdit"
     },
     {
       "case": "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33",
-      "reference": "ComfyUI's MOSS Ultra encoder states, held in TestTheUltraEncoderConditionsAsComfyUIDoes and not in this test's run",
-      "gap": "within 1e-4 of ComfyUI's there; the card's decode of its int8 ConvRot weights held to the host's F32 stages bit for bit",
-      "recorded_by": "by hand at 89cf0f0e3, before this record"
-    },
-    {
-      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-1",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea",
-      "reference": "the accepted picture SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1 (docs/verification/image-video-coverage.json), its pixels bit for bit",
-      "gap": "differs from it; TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
-      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-2",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "bf1dca1b639b9d7d366c2d813a0f049e6b63d18afbdf3fdceb4093ae062d8ac8",
-      "reference": "the accepted picture SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2 (docs/verification/image-video-coverage.json), its pixels bit for bit",
-      "gap": "differs from it; TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
-    },
-    {
-      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-3",
-      "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "51aaa958f81782ebac805420b7c52d65bda85feb7ddebfc692d1539668fe0e82",
-      "reference": "the accepted picture SenseNova-U1-8B-MoT-Infographic-V3/image-gen/3 (docs/verification/image-video-coverage.json), its pixels bit for bit",
-      "gap": "differs from it; TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
+      "reference": "ComfyUI's MOSS Ultra encoder states of the workflow's prompt and negative prompt (fixtures/comfy/moss-ultra/encoder.json)",
+      "gap": "\"unwanted rendering artifacts, unintended distortion, accidental duplicate subjects, inconsistent perspective, unrequested text overlays, unwanted watermarks\"'s 33 tokens at relative L2 1.17e-06 of ComfyUI's, the lowest token at cosine 1.000000000; \"\"'s 10 tokens at relative L2 2.05e-06 of ComfyUI's, the lowest token at cosine 1.000000000",
+      "recorded_by": "TestTheUltraEncoderDecodesItsWeightsOnTheCard"
     },
     {
       "case": "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "bf007e0f7561e6610a2be6a401b8eb5c53b958c1d977c0a73eb1e4666e524410",
       "reference": "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's (fixtures/sensenova/generation_body_adaptive.json)",
-      "gap": "every probe within its floor: z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
+      "gap": "every probe within its floor, the final latent's 16 probes at cosine 0.998322693, the largest difference 1.172e-01",
+      "recorded_by": "TestSenseNovaGenerationLeadership"
     },
     {
       "case": "sensenovarecipe/production",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "cc3557afa2de38465a1cfda4caba03cf632053c11d071a5a095a178d47142c86",
-      "reference": "none in its run",
-      "gap": "TestSenseNovaSeededLatentMatchesOracle exact and TestSenseNovaGenerationLeadership's every native probe held on this environment (z cosine 1.000, layers 0.99987 to 0.99999, boundaries and velocities 0.9983 to 0.99997)",
-      "recorded_by": "by hand at 3f8a1c803, before this record"
+      "reference": "upstream SenseNova's native trajectory (fixtures/sensenova/generation_native_256.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.998297697, the largest difference 7.227e-02",
+      "recorded_by": "TestSenseNovaProductionImageGeneration"
     }
   ]
 }

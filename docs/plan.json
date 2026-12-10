@@ -55,6 +55,24 @@
       ]
     },
     {
+      "id": "norm-rounding",
+      "title": "Every normalization kernel names the rounding of each step",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The RMS-norm and group-norm kernels (and any other reduction the manifest finds) name the rounding of every step, written to the rounding each compiles to today (SASS identical), and the kernel manifest's rule covers them as it covers layer norm",
+          "verify": "go test ./cmd/kernel-manifest -count=1 -run '^TestANormRowNamesItsRounding$'",
+          "files": [
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json",
+            "cmd/kernel-manifest"
+          ],
+          "rationale": "Found with ocr-determinism (b59976308): the RMS-norm kernels, and possibly group norm, leave variance and epsilon to the driver's compiler, which chose a fused form for layer_norm_modulate's register path and moved Unlimited-OCR's projection and five Wan pins. Written to their current compiled rounding, verified by SASS identity, nothing moves now and no later rewrite can move them unseen."
+        }
+      ]
+    },
+    {
       "id": "store-pins",
       "title": "The live store is found by what a test opens, not by a substring: the rule reads each test's syntax for a store opened on the resolved data root, the 15 files it missed (two writing the live store) and the 10 liveStoreInputs keeps assert only what product code computes on fixture inputs, and liveStoreInputs empties (SQA-719)",
       "steps": [
@@ -171,12 +189,6 @@
           "title": "An error branch a change adds to a test fails the test, returns the error or tests it (errors.Is): one that returns, skips, continues or only says it is refused as a fallback",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestATestFailsOnTheErrorItAnswers$'",
           "rationale": "Split from checks-the-agent-cannot-weaken (2c9df0f29): a test's if err != nil that returns, skips, continues or only says the error passes the test on the failure it hides. The rule extends the error-branch reader in error_fallback_test.go, which another session has uncommitted work in; the delegate's version is on branch weaken in overgo-cache."
-        },
-        {
-          "id": "hand-pins",
-          "title": "The pins carried by hand prove parity or fail honestly: MOSS's feed-down projection and Wan's cuDNN clip, pinned where their parity did not hold, have their gap found and closed against their reference, and a test with no reference in its run gets one, so no pin in the record says by hand",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinIsKeptByHand$'",
-          "rationale": "The record carries the hand-made pins over, marked by hand. Two, MOSS's feed-down projection 3 and Wan's cuDNN clip, were pinned on 2026-12-05 where their tests' own parity did not hold, which the record now refuses; and Ultra's conditioning, LiveEdit's latent and frames, SenseNova's production picture and Wan's served clips have no reference in their own run, so no run can record them anew."
         },
         {
           "id": "executor-pins",

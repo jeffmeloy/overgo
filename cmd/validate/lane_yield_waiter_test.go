@@ -20,14 +20,14 @@ import (
 
 const laneWaiterHelperEnv = "OVERGO_LANE_WAITER_HELPER"
 
-// TestAHandoffKeepsTheRunningTestsResult holds a lane run that holds a turn to running its test to the end though
-// another process waits for the turn (long-runs-resume-by-case): the test that runs as the waiter comes ends and is kept
-// as it ended, the turn passes to the waiter between tests, and the next test runs after it, the lane finishing. The
-// running test had been stopped at once and left due (SQA-589), and run again from its start, four GPU judge tests on
-// 2026-12-06 among them.
+// TestAHandoffKeepsTheRunningTestsResult holds a lane run on the card, which holds the card's turn for each test
+// (Plan.HoldsCard), to running its test to the end though another process waits for the turn (long-runs-resume-by-case):
+// the test that runs as the waiter comes ends and is kept as it ended, the waiter takes the turn, and the lane runs its
+// next test and finishes. The running test had been stopped at once and left due (SQA-589), and run again from its
+// start, four GPU judge tests on 2026-12-06 among them.
 func TestAHandoffKeepsTheRunningTestsResult(t *testing.T) {
 	if turnName := os.Getenv(laneWaiterHelperEnv); turnName != "" {
-		release := testcheck.Must(processcontrol.TakeTurn(turnName, "waiting landing", io.Discard))(t)
+		release := testcheck.Must(processcontrol.TakeTurn(turnName, "a waiter for the card", io.Discard))(t)
 		testcheck.NoError(t, release())
 		return
 	}
@@ -105,24 +105,15 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	lanes := Plan{
 		Suites: []landing.CycleLane{{
 			Name:    "models",
-			Command: []string{"test", "-count=1"}, Packages: []string{"./slow", "./fast"},
+			Command: []string{"test", "-count=1"}, Packages: []string{"./slow", "./fast"}, Environment: []string{"OVERGO_CUDA_TEST=1"},
 		}},
 		LanesKept: t.TempDir(),
-		TakesTurns: func(purpose string, outer func(func() error) error, steps []func() error) error {
-			for index, step := range steps {
-				err := outer(func() error {
-					release, err := processcontrol.TakeTurn(turnName, fmt.Sprintf("%s, %d of %d", purpose, index+1, len(steps)), io.Discard)
-					if err != nil {
-						return err
-					}
-					ran := step()
-					return errors.Join(ran, processcontrol.YieldTurn(turnName, release))
-				})
-				if err != nil {
-					return err
-				}
+		HoldsCard: func(purpose string, work func() error) error {
+			release, err := processcontrol.TakeTurn(turnName, purpose, io.Discard)
+			if err != nil {
+				return err
 			}
-			return nil
+			return errors.Join(work(), release())
 		},
 	}
 

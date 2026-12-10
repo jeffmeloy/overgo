@@ -68,37 +68,3 @@ func watchTurnDir(_ string, onEvent func()) (func(), error) {
 		<-done
 	}), nil
 }
-
-// waitProcessExit waits until pid exits or done closes, using Linux pidfd_open
-// so any process can be watched without reaping child processes or polling.
-func waitProcessExit(pid uint32, done <-chan struct{}) {
-	const sysPidfdOpen = 434
-	fd, _, errno := syscall.Syscall(sysPidfdOpen, uintptr(pid), 0, 0)
-	if errno != 0 {
-		return
-	}
-	defer syscall.Close(int(fd))
-	stopRead, stopWrite, err := os.Pipe()
-	if err != nil {
-		return
-	}
-	defer stopRead.Close()
-	go func() {
-		<-done
-		_ = stopWrite.Close()
-	}()
-	pidFD, stopFD := int(fd), int(stopRead.Fd())
-	nfds := max(pidFD, stopFD) + 1
-	for {
-		var readSet syscall.FdSet
-		readSet.Bits[pidFD/64] |= 1 << (uint(pidFD) % 64)
-		readSet.Bits[stopFD/64] |= 1 << (uint(stopFD) % 64)
-		if _, err := syscall.Select(nfds, &readSet, nil, nil, nil); err != nil {
-			if errors.Is(err, syscall.EINTR) {
-				continue
-			}
-			return
-		}
-		return
-	}
-}

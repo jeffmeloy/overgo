@@ -71,9 +71,10 @@ func RequireProbe(t testing.TB) {
 	requireEnvironment(t, probeEnvironmentVariable, "long experiment probes")
 }
 
-// HoldCardAndTestTurn runs work while holding the device's whole-card turn and
-// the host's test turn, keeping model-timing tests decoupled from internal/landing.
-func HoldCardAndTestTurn(purpose string, work func() error) error {
+// HoldCardTurn runs work while holding the device's whole-card turn, keeping model-timing tests decoupled from
+// internal/landing. A timing holds the quiet machine alone around it (workflowclock.TimedQuietly), which keeps every
+// landing's tests off the machine while it times; the test turn it had also held is gone (no-test-turn, SQA-732).
+func HoldCardTurn(purpose string, work func() error) error {
 	cardName, err := driver.CardTurnOf(0)
 	if err != nil {
 		return err
@@ -82,10 +83,5 @@ func HoldCardAndTestTurn(purpose string, work func() error) error {
 	if err != nil {
 		return err
 	}
-	const testTurnName = "overgo-test-turn"
-	releaseTest, err := processcontrol.TakeTurn(testTurnName, purpose, os.Stderr)
-	if err != nil {
-		return errors.Join(err, releaseCard())
-	}
-	return errors.Join(work(), processcontrol.YieldTurn(testTurnName, releaseTest), releaseCard())
+	return errors.Join(work(), releaseCard())
 }

@@ -8,7 +8,7 @@ import (
 	"overgo/internal/plan"
 )
 
-// reportPreflightHolders logs any active measurement run, live card/test-turn/
+// reportPreflightHolders logs any active measurement run, live card and
 // quiet-machine holders, and which lanes and resources a full landing of this
 // change would wait on.
 func (l *landing) reportPreflightHolders() {
@@ -18,14 +18,14 @@ func (l *landing) reportPreflightHolders() {
 	holders := plan.ReadResourceHolders()
 	lines := holders.Lines()
 	if len(lines) == 0 {
-		fmt.Fprintf(l.Log, "land: holders: card, test turn, and quiet machine are free\n")
+		fmt.Fprintf(l.Log, "land: holders: card and quiet machine are free\n")
 	} else {
 		for _, line := range lines {
 			fmt.Fprintf(l.Log, "land: %s\n", line)
 		}
 	}
 	if l.planOnly() {
-		fmt.Fprintf(l.Log, "land: landing lanes: none (plan-only change; will not wait on card or test turn)\n")
+		fmt.Fprintf(l.Log, "land: landing lanes: none (plan-only change; will not wait on the card)\n")
 		return
 	}
 	hit, err := l.reachedLanes()
@@ -46,7 +46,7 @@ func (l *landing) reportPreflightHolders() {
 	if needsCard {
 		waits = append(waits, "card turn")
 	}
-	waits = append(waits, "test turn", "quiet machine")
+	waits = append(waits, "quiet machine")
 	cardNote := "no"
 	if needsCard {
 		cardNote = "the step's check"
@@ -55,9 +55,6 @@ func (l *landing) reportPreflightHolders() {
 	var contending []string
 	if needsCard && len(holders.CardHolders) > 0 {
 		contending = append(contending, "card ("+strings.Join(holders.CardHolders, "; ")+")")
-	}
-	if len(holders.TestTurnHolders) > 0 {
-		contending = append(contending, "test turn ("+strings.Join(holders.TestTurnHolders, "; ")+")")
 	}
 	if strings.HasPrefix(holders.QuietMachine, "exclusive") {
 		contending = append(contending, "quiet machine ("+holders.QuietMachine+")")

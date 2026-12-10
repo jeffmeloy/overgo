@@ -84,9 +84,6 @@ type Options struct {
 	// but the dispatched one are refused (plan.AdmitLanding). The landing command sets it from its environment; a
 	// fixture that tests something else leaves it off.
 	Dispatch *plan.DispatchRequest
-	// TestTurn names the test turn held for stage test; empty uses the repository's (TestTurnOf).
-	// Fixtures set a private turn so gate tests never contend with the host's live overgo-test-turn.
-	TestTurn string
 }
 
 type landing struct {
@@ -465,7 +462,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 // page-voice/hears-stop took three on 2026-11-28, a comment the rules wanted and then a catch the page's review
 // wanted). A failure of an earlier stage, a file that does not format or code that does not build, ends the dry run
 // there, since the stages after it would say only that. A commit attempt ends at its first failure as before: it
-// holds the machine's turns, and its change has passed a dry run.
+// holds the repository's commit turn, and its change has passed a dry run.
 var judgesAlone = []string{"rules", "form", "verify", "invariants"}
 
 // check is one stage of the gate; cheap says the preflight runs it.
@@ -491,7 +488,7 @@ func (l *landing) checks() []check {
 	}
 	onCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true}
-	test, lanes := check{name: "test", run: l.testInTurn}, check{name: "lanes", run: l.lanes}
+	test, lanes := check{name: "test", run: l.test}, check{name: "lanes", run: l.lanes}
 	if onCard {
 		return slices.Concat(early, []check{invariants, test, verify, lanes})
 	}
@@ -954,7 +951,11 @@ func (l *landing) vet(ctx context.Context) error {
 // open the live data root (dataroot's testReach), and the tagged ones run in the cycle's lanes after the commit. The
 // stage had run the tests a record named reading the real data only where the change edited their package, put the rest
 // off to a lane of the re-test of their own, and kept the record from notes four helpers wrote, which missed the
-// readers in nine packages (SQA-707).
+// readers in nine packages (SQA-707). It runs as its stage comes, in no turn of the machine: the commit turn runs one
+// landing at a time (holdTurn), build constraints keep its tests from the card and the live data, and the quiet machine
+// a landing holds shared keeps them from a timed cell. It had waited for a test turn a run of the lanes held for each
+// of its tests, 97.1 of the test stages' 186.8 minutes on 2026-12-09 behind single GPU model tests (no-test-turn,
+// SQA-732).
 func (l *landing) test(ctx context.Context) error {
 	output, err := l.goTestsWith(ctx, "test", nil, []string{"./..."})
 	if err != nil {

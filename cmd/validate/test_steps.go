@@ -19,8 +19,8 @@ type laneStep struct {
 }
 
 // testSteps are the steps a lane takes (lanes-yield): each of its packages' tests one at a time, as the lane lists and
-// runs them (landing.CycleLane's Tests and Run, the gate's list), so the card and the test turn pass to a waiting
-// commit or probe between tests; in the run at c79cfc121 one package held them 1 h 26 min. A test whose last result
+// runs them (landing.CycleLane's Tests and Run, the gate's list), so the card's turn is given up between tests; in the
+// run at c79cfc121 one package held it 1 h 26 min. A test whose last result
 // standing says still holds is left out (lanes-record), and standing is nil where every test runs: a pass that holds
 // is a pass the package holds, counted in left by the package's place, and a failure that holds fails again at the
 // inputs it failed at, named in failing (no-rerun-at-same-inputs: a test that failed was run again by every re-test,

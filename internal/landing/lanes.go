@@ -389,63 +389,6 @@ func (candidate lane) cycle(command []string) CycleLane {
 		Environment: candidate.environment, Packages: candidate.packages}
 }
 
-// testTurn names the machine's turn for the test runs that hold much of its memory, one at a time: a commit's test
-// stage (testInTurn) and each test of a cycle lane run test by test (CycleLane). A commit's tests hold at
-// most the commit free as they start (processcontrol jobBound), and beside the cycle's model tests that was 18.3 GiB,
-// so a commit was refused for memory while the lanes ran (lanes-turns, the owner's review of 2026-11-17). The turn is a
-// named mutex, which the system hands to a process already waiting as its holder gives it up, so a run of the lanes that
-// gives it up after each package and takes it again for the next lets a waiting commit's tests run first; a render
-// never takes it. A test names its own.
-var testTurn = func() string { return "overgo-test-turn" }
-
-// holdTurnEach runs each step in the turn named name for purpose, giving the turn up between steps, so a commit's tests
-// waiting for it run before the next step: the packages of a cycle lane, one by one. Each step takes the test turn
-// inside outer, which holds what the step needs beside it and is taken first (a lane on the card holds the card's
-// turn): a package that took the test turn and then waited 20 min 47 s for the card held the turn idle, and a commit's
-// tests, which do not use the card, waited the whole of it (lanes-card-order). It runs every step, and answers their
-// errors together; a turn it cannot take ends it, and so does a step that answers ErrNoMoreSteps, which takes no turn
-// for the steps after it.
-func holdTurnEach(name, purpose string, outer func(work func() error) error, steps []func() error) error {
-	var failed error
-	for index, step := range steps {
-		var taking, stopped error
-		failed = errors.Join(failed, outer(func() error {
-			// Reset per-attempt state so a whole-card rerun under ShareLaneTurn
-			// replaces an earlier shared-card failure's stop signal (SQA-621).
-			taking, stopped = nil, nil
-			release, err := processcontrol.TakeTurn(name, fmt.Sprintf("%s, %d of %d", purpose, index+1, len(steps)), os.Stderr)
-			if taking = err; err != nil {
-				return err
-			}
-			ran := step()
-			if errors.Is(ran, ErrNoMoreSteps) {
-				stopped, ran = ran, nil
-			}
-			return errors.Join(ran, processcontrol.YieldTurn(name, release))
-		}))
-		if taking != nil || stopped != nil {
-			return failed
-		}
-	}
-	return failed
-}
-
-// ErrNoMoreSteps is what a step of holdTurnEach answers when the steps after it are not to run: a run of the lanes
-// that yielded to a newer commit due takes no turn of the card or the machine for steps it will not run (SQA-438).
-var ErrNoMoreSteps = errors.New("no more steps")
-
-// testInTurn runs the commit's tests in the test turn, after any package of a cycle lane that holds it ends, so the
-// commit's tests have the machine's commit to themselves (testTurn).
-func (l *landing) testInTurn(ctx context.Context) error {
-	waiting := time.Now()
-	release, err := processcontrol.TakeTurn(cmp.Or(l.TestTurn, TestTurnOf(cmp.Or(l.trunk, l.Repo))), "the tests of "+l.Ref, l.Log)
-	if err != nil {
-		return err
-	}
-	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
-	return errors.Join(l.test(ctx), release())
-}
-
 // laneTurn names the turn a landing holds while its lanes that use the card run, and a measurement run while its
 // phases on the card run (HoldLaneTurn): the card's own turn (driver.CardTurnOf), which every context is created in, so
 // the processes of those lanes and phases ride on the holder's place, and a render beside them gives the card up once

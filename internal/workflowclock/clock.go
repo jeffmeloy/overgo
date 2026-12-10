@@ -122,7 +122,7 @@ func Append(ctx context.Context, repository, path string, source Source, timing 
 }
 
 // TimedQuietly runs timing exclusively on the quiet machine named (unless a parent already holds quietmachine.HeldEnvironment),
-// acquiring hold (card and test turns) inside the quiet hold so no wait is timed.
+// acquiring hold (the card's turn) inside the quiet hold so no wait is timed.
 func TimedQuietly(ctx context.Context, machine string, output io.Writer, hold func(work func() error) error, timing func() error) (waited time.Duration, err error) {
 	if os.Getenv(quietmachine.HeldEnvironment) != "" {
 		return 0, timing()

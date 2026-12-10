@@ -181,8 +181,8 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 	}
 
 	const purpose = "the three Wan conditioned workflows' timing (wan-workflow-clock)"
-	turns := func(work func() error) error {
-		return cudatest.HoldCardAndTestTurn(purpose, work)
+	card := func(work func() error) error {
+		return cudatest.HoldCardTurn(purpose, work)
 	}
 
 	work := func() error {
@@ -523,7 +523,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 
 	var waited time.Duration
 	if recordPath != "" {
-		waited = testcheck.Must(workflowclock.TimedQuietly(ctx, quietmachine.Name, os.Stderr, turns, work))(t)
+		waited = testcheck.Must(workflowclock.TimedQuietly(ctx, quietmachine.Name, os.Stderr, card, work))(t)
 		testcheck.NoError(t, workflowclock.Append(ctx, repository, recordPath, source, timing))
 		timing.Commit, timing.Changed, timing.Committed = source.Commit, source.Changed, source.Committed()
 	} else {

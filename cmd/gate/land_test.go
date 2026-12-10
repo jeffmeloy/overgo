@@ -53,7 +53,7 @@ func TestSmallGateLandsAChange(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	land := func(reference string, message []byte) (string, error) {
-		return landing.Run(t.Context(), landing.Options{Repo: repo, Ref: reference, Message: message, Log: io.Discard, TestTurn: "overgo-gate-fixtures-test-turn"})
+		return landing.Run(t.Context(), landing.Options{Repo: repo, Ref: reference, Message: message, Log: io.Discard})
 	}
 
 	// The change only adds a test file: a package rule must still see the

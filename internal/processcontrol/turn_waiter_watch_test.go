@@ -16,7 +16,7 @@ const waiterWatchHelperEnv = "OVERGO_TURN_WAITER_WATCH_HELPER"
 
 // TestWatchTurnWaitersNotifiesHolder holds WatchTurnWaiters to event-driven notification (SQA-589):
 // while a parent holds a named turn, WatchTurnWaiters fires as soon as a child process attempts
-// TakeTurn on that turn, and YieldTurn hands the turn over so the child takes it and exits cleanly.
+// TakeTurn on that turn, and once the holder gives the turn up the child takes it and exits cleanly.
 func TestWatchTurnWaitersNotifiesHolder(t *testing.T) {
 	if name := os.Getenv(waiterWatchHelperEnv); name != "" {
 		release := testcheck.Must(TakeTurn(name, "waiter helper", io.Discard))(t)
@@ -63,6 +63,6 @@ func TestWatchTurnWaitersNotifiesHolder(t *testing.T) {
 		t.Fatal("WatchTurnWaiters did not notify holder before context ended")
 	}
 	stop()
-	testcheck.NoError(t, YieldTurn(turnName, release))
+	testcheck.NoError(t, release())
 	testcheck.NoError(t, <-childDone)
 }

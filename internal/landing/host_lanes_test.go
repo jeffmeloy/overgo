@@ -35,7 +35,7 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	if !rides() || !strings.Contains(uncachedHeldTurns(), name) {
 		t.Errorf("a process starts in %q, want it to ride on the landing's card turn", uncachedHeldTurns())
 	}
-	// goTests must also inherit TurnEnvironment so nested cmd/gate tests can ride overgo-test-turn.
+	// goTests must also inherit TurnEnvironment so nested cmd/gate tests ride the landing's card turn.
 	fixture := newRowFixture(t, map[string]string{
 		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestRides(t *testing.T) {\n\tif !strings.Contains(os.Getenv(\"" + processcontrol.TurnEnvironment + "\"), \"" + name + "\") {\n\t\tt.Fatalf(\"missing inherited turn in %q\", os.Getenv(\"" + processcontrol.TurnEnvironment + "\"))\n\t}\n}\n",
 	})

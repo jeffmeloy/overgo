@@ -147,11 +147,11 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 	}()
 
 	const purpose = "the Wan T2V workflow's timing (wan-t2v-clock)"
-	turns := func(work func() error) error {
-		return cudatest.HoldCardAndTestTurn(purpose, work)
+	card := func(work func() error) error {
+		return cudatest.HoldCardTurn(purpose, work)
 	}
 
-	timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, turns, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
+	timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, card, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
 		specs := make([]workflowclock.SectionSpec, 0, len(cases))
 		for _, tc := range cases {
 			budget, ok := budgets[tc.variant]

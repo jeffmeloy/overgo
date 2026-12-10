@@ -324,11 +324,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			continue
 		}
 		fmt.Fprintf(output, "validate -run cycle lane %s\n", suite.Name)
-		// A lane runs in the test turn one test at a time (testSteps, landing.HoldTestTurnEachIn), and on the card in the
-		// card's turn for each, taken before the test turn, so a commit's tests and its lanes take the machine between them
-		// (lanes-turns) and a step waiting for the card holds no test turn (lanes-card-order): a commit beside the lanes
-		// was refused for memory, its lanes waited the models lane's hours, and a commit waited 81 min for a package that
-		// held the card (lanes-yield). The lane is judged by its packages, each once over its steps (laneVerdict).
+		// A lane runs one test at a time (testSteps, runSteps), and on the card in the card's turn for each, given up
+		// between its tests: a commit waited 81 min for a package that held the card (lanes-yield). A landing's tests wait
+		// on none of its steps: they run in no turn of the machine (no-test-turn, SQA-732). The lane is judged by its
+		// packages, each once over its steps (laneVerdict).
 		left, failing := lane.left, lane.failing
 		steps, orderErr := orderKept(lane.steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
 			return orderStepsNearestFirst(root, imports, steps, results)
@@ -348,7 +347,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(selected, suite.Environment)
-		tookTurn := false
+		ranStep := false
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
@@ -366,14 +365,14 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					for rest := index; rest < len(steps); rest++ {
 						verdicts[rest] = fmt.Errorf("%w %.12s", errYielded, yielded)
 					}
-					return landing.ErrNoMoreSteps
+					return errNoMoreSteps
 				}
-				tookTurn = true
+				ranStep = true
 				// A step runs as the gate's lane tests run (landing.RunLaneTest), a step of one test covered where its
 				// result is kept, so what it executed is kept beside it (retries-keep-passes). A step runs to its end
-				// though a commit waits for the turn, which passes to it between steps (TakesTurns): a test stopped for a
-				// waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06, so a handoff
-				// costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
+				// though another process waits for the card's turn, which passes to it between steps (HoldsCard): a test
+				// stopped for a waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06,
+				// so a handoff costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
 				options, ended := watchedRun(output)
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
 					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options})
@@ -387,7 +386,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					for rest := index; rest < len(steps); rest++ {
 						verdicts[rest] = fmt.Errorf("%w: %w", errNoEvents, err)
 					}
-					return landing.ErrNoMoreSteps
+					return errNoMoreSteps
 				}
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
@@ -423,7 +422,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 							failedFast = suite.Name
 						}
 					}
-					return landing.ErrNoMoreSteps
+					return errNoMoreSteps
 				}
 				failedFast = ""
 				return nil
@@ -441,11 +440,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				return selected.SharesMachine("the cycle lane "+suite.Name, func() error { return card(work) })
 			}
 		}
-		each := selected.TakesTurns
-		if each == nil {
-			each = inNoTurn
-		}
-		err := each("the cycle lane "+suite.Name, outer, runs)
+		err := runSteps(outer, runs)
 		flush()
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left, failing)
@@ -463,7 +458,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		} else {
 			record("cycle lane "+suite.Name, err)
 		}
-		// Every lane that finished or took a turn before yielding keeps its own
+		// Every lane that finished or ran a step before yielding keeps its own
 		// lane result (plan.LaneTest): a yielded lane writes Yielded: true (not
 		// Failed) so oldest-finished-first rotates it behind never-run lanes
 		// while status and -next distinguish a yield from a failure (SQA-608, SQA-618).
@@ -471,7 +466,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		switch {
 		case !laneIncomplete && !errors.Is(err, testevidence.ErrInapplicable):
 			keep(plan.TestResult{Failed: err != nil}, testKey("", suite.Name))
-		case laneIncomplete && tookTurn:
+		case laneIncomplete && ranStep:
 			keep(plan.TestResult{Yielded: true}, testKey("", suite.Name))
 		}
 	}
@@ -820,13 +815,21 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	return report, errors.Join(err, testevidence.RequiredPass(report, invocation.Packages, selected))
 }
 
-// inNoTurn runs each step inside outer and in no turn of the machine, as a test's lanes run (Plan.TakesTurns), and
-// answers their errors together; a step that answers landing.ErrNoMoreSteps ends it, as it ends landing.HoldTestTurnEachIn.
-func inNoTurn(_ string, outer func(work func() error) error, steps []func() error) error {
+// errNoMoreSteps is what a step of runSteps answers when the steps after it are not to run: a run of the lanes that
+// yielded to a newer commit due, or stopped at its first failure, takes no turn of the card and no side of the quiet
+// machine for steps it will not run (SQA-438).
+var errNoMoreSteps = errors.New("no more steps")
+
+// runSteps runs each step inside outer, which holds what the step needs beside it (the quiet machine's shared side, and
+// for a lane on the card the card's turn), so a waiter takes them between steps; it answers their errors together. A
+// step that answers errNoMoreSteps ends it, and the step's answer is outer's: a step outer runs again with the whole card
+// after a share of it was refused memory answers what the second run did, and the steps after it run where that passed
+// (SQA-621).
+func runSteps(outer func(work func() error) error, steps []func() error) error {
 	var failed error
 	for _, step := range steps {
 		ran := outer(step)
-		if errors.Is(ran, landing.ErrNoMoreSteps) {
+		if errors.Is(ran, errNoMoreSteps) {
 			break
 		}
 		failed = errors.Join(failed, ran)

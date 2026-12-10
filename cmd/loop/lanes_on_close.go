@@ -25,8 +25,8 @@ import (
 // open step names its commit the one the lanes run at next and starts a runner of them, which runs them in a checkout of
 // their own under the trunk's process state, so the working folder stays free, then again at the newest commit that
 // closed a row while they ran, until none is newer. A close while a run goes waits for it rather than end it: the lanes
-// take turns with each commit (lanes-turns), so a run can outlast the time between two closes, and a run each close
-// overtook would never end. Two of the five lanes had failed at 1ab2ac601, 66 commits after their last run, since
+// run beside each commit, whose tests wait on none of their steps (no-test-turn), so a run can outlast the time between
+// two closes, and a run each close overtook would never end. Two of the five lanes had failed at 1ab2ac601, 66 commits after their last run, since
 // nothing ran them while the plan held rows. A run runs only what the changes since each lane's last pass reach
 // (validate -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
 

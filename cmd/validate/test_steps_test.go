@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/landing"
-	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
@@ -20,9 +18,9 @@ import (
 
 // TestALanePackageRunsTestByTest holds a lane run package by package to running each package's tests one at a time
 // (lanes-yield): a fixture package of two tests is two steps of the lane, each its own go test process naming one test
-// with the lane's flags, so the turn the steps take (Plan.TakesTurns, landing.HoldTestTurnEachIn) passes to a waiting
-// commit between the tests. In the run at c79cfc121 one package held the card and the test turn 1 h 26 min, and a
-// commit waited 81 min.
+// with the lane's flags, so what the steps hold beside them (runSteps' outer: the quiet machine's shared side, and on
+// the card the card's turn) is given up between the tests. In the run at c79cfc121 one package held the card 1 h 26 min,
+// and a commit waited 81 min.
 func TestALanePackageRunsTestByTest(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -56,12 +54,9 @@ func TestTwo(t *testing.T) { record(t) }
 			Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./p"},
 			Environment: []string{"LANE_FIXTURE_RECORD=" + record},
 		}},
-		TakesTurns: func(_ string, outer func(func() error) error, each []func() error) error {
-			steps = len(each)
-			for _, step := range each {
-				testcheck.NoError(t, outer(step))
-			}
-			return nil
+		SharesMachine: func(_ string, work func() error) error {
+			steps++
+			return work()
 		},
 	}
 	var out bytes.Buffer
@@ -206,31 +201,6 @@ func TestLaterLane(t *testing.T) {
 		Suites: []landing.CycleLane{
 			{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./p"}, Environment: env},
 			{Name: "later", Command: []string{"test", "-count=1"}, Packages: []string{"./q"}, Environment: env},
-		},
-		// Use a dedicated test turn instead of the live machine-wide overgo-test-turn
-		// so concurrent background cycle lanes cannot pause this fixture test.
-		TakesTurns: func(purpose string, outer func(func() error) error, steps []func() error) error {
-			const turnName = "overgo-test-card-rerun"
-			var failed error
-			for index, step := range steps {
-				var taking, stopped error
-				failed = errors.Join(failed, outer(func() error {
-					taking, stopped = nil, nil
-					release, err := processcontrol.TakeTurn(turnName, fmt.Sprintf("%s, %d of %d", purpose, index+1, len(steps)), io.Discard)
-					if taking = err; err != nil {
-						return err
-					}
-					ran := step()
-					if errors.Is(ran, landing.ErrNoMoreSteps) {
-						stopped, ran = ran, nil
-					}
-					return errors.Join(ran, processcontrol.YieldTurn(turnName, release))
-				}))
-				if taking != nil || stopped != nil {
-					return failed
-				}
-			}
-			return failed
 		},
 		HoldsCard: func(_ string, work func() error) error {
 			err := work()

@@ -332,7 +332,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			if err != nil {
 				return err
 			}
-			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
+			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine}
 			if *reached {
 				if lanes.Standing, err = reachedStanding(ctx, *root, kept); err != nil {
 					return err
@@ -407,7 +407,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 	}
 	if *execute {
-		plan.LanesKept, plan.HoldsCard, plan.SharesMachine, plan.TakesTurns = trunk, landing.ShareLaneTurn, shareQuietMachine, landing.HoldTestTurnEachIn(*root)
+		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, landing.ShareLaneTurn, shareQuietMachine
 		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 	}
 	return clioptions.WritePrettyJSON(output, plan)

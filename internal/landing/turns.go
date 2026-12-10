@@ -39,21 +39,3 @@ func AttemptTurnsOf(dir string) string {
 func HoldAttemptTurn(dir, reference string, log io.Writer) (func() error, error) {
 	return processcontrol.TakeTurn(AttemptTurnsOf(dir)+strconv.Itoa(os.Getpid()), "the commit attempt of "+reference, log)
 }
-
-// TestTurnOf is the test turn (testTurn) of the repository the checkout at dir belongs to, the machine's own where git
-// names no repository there.
-func TestTurnOf(dir string) string {
-	if key := repositoryKey(dir); key != "" {
-		return testTurn() + "-" + key
-	}
-	return testTurn()
-}
-
-// HoldTestTurnEachIn runs each step in the test turn of the repository the checkout at dir belongs to (holdTurnEach),
-// as a run of that repository's lanes takes it (TestTurnOf).
-func HoldTestTurnEachIn(dir string) func(purpose string, outer func(work func() error) error, steps []func() error) error {
-	turn := TestTurnOf(dir)
-	return func(purpose string, outer func(work func() error) error, steps []func() error) error {
-		return holdTurnEach(turn, purpose, outer, steps)
-	}
-}

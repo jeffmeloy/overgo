@@ -8,15 +8,11 @@ import (
 	"overgo/internal/quietmachine"
 )
 
-// TestTurnName names the host-wide turn serializing full test runs across processes.
-const TestTurnName = "overgo-test-turn"
-
-// ResourceHolders reports the active cross-process holders of the graphics card,
-// test turn, and quiet machine at the moment of inspection.
+// ResourceHolders reports the active cross-process holders of the graphics card
+// and quiet machine at the moment of inspection.
 type ResourceHolders struct {
-	CardHolders     []string
-	TestTurnHolders []string
-	QuietMachine    string
+	CardHolders  []string
+	QuietMachine string
 }
 
 // SessionNotice holds the session-level operational context that both
@@ -42,14 +38,11 @@ func MeasurementRunNotice(root string) string {
 }
 
 // ReadResourceHolders inspects active cross-process holders of the graphics
-// card, test turn, and quiet machine without blocking.
+// card and quiet machine without blocking.
 func ReadResourceHolders() ResourceHolders {
 	var holders ResourceHolders
 	if card, err := processcontrol.TurnsHeld(processcontrol.CardTurnPrefix); err == nil {
 		holders.CardHolders = card
-	}
-	if testTurns, err := processcontrol.TurnsHeld(TestTurnName); err == nil {
-		holders.TestTurnHolders = testTurns
 	}
 	holders.QuietMachine = quietmachine.Status(quietmachine.Name)
 	return holders
@@ -89,14 +82,11 @@ func BuildSessionNotice(root string, dispatch Dispatch, document *Plan) SessionN
 	return notice
 }
 
-// Lines renders any active card, test-turn, or quiet-machine holder notices.
+// Lines renders any active card or quiet-machine holder notices.
 func (h ResourceHolders) Lines() []string {
 	var lines []string
 	if len(h.CardHolders) > 0 {
 		lines = append(lines, "card held by: "+strings.Join(h.CardHolders, "; "))
-	}
-	if len(h.TestTurnHolders) > 0 {
-		lines = append(lines, "test turn held by: "+strings.Join(h.TestTurnHolders, "; "))
 	}
 	if h.QuietMachine != "" {
 		lines = append(lines, "quiet machine: "+h.QuietMachine)

@@ -2,7 +2,6 @@ package patchtower
 
 import (
 	"fmt"
-	"io"
 	"math"
 
 	"overgo/internal/hostmath"
@@ -38,19 +37,11 @@ func MaterializeF32(src *safetensors.Source, name string, wantElements int) ([]f
 	if wantElements >= 0 && elements != wantElements {
 		return nil, fmt.Errorf("patch tower: tensor %s elements %d != %d (shape %v)", name, elements, wantElements, t.Shape)
 	}
-	reader, err := safetensors.F32Reader(t)
+	values, err := safetensors.ReadF32(t)
 	if err != nil {
 		return nil, fmt.Errorf("patch tower: %s: %w", name, err)
 	}
-	raw := make([]byte, elements*4)
-	if _, err := io.ReadFull(reader, raw); err != nil {
-		return nil, fmt.Errorf("patch tower: %s read: %w", name, err)
-	}
-	out := make([]float32, elements)
-	for i := range out {
-		out[i] = math.Float32frombits(uint32(raw[i*4]) | uint32(raw[i*4+1])<<8 | uint32(raw[i*4+2])<<16 | uint32(raw[i*4+3])<<24)
-	}
-	return out, nil
+	return values, nil
 }
 
 type PatchEmbedWeights struct {

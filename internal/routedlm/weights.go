@@ -1,13 +1,9 @@
 package routedlm
 
 import (
-	"encoding/binary"
 	"fmt"
-	"io"
-	"math"
 
 	"overgo/internal/safetensors"
-	"overgo/internal/tensor/dtype"
 )
 
 // Layer tensor suffixes: the single vocabulary every branch-routed loader
@@ -58,17 +54,9 @@ type BranchLayerWeights struct {
 	Q, K, V, O, Gate, Up, Down        BF16Matrix
 }
 
-type branchTensorStorage uint8
-
-const (
-	branchStorageF32 branchTensorStorage = iota + 1
-	branchStorageF16
-	branchStorageBF16
-)
-
+// branchTensorPlan is one checked tensor of a branch layer: F32, F16 or BF16, and BF16 where it is a matrix.
 type branchTensorPlan struct {
 	tensor   safetensors.Tensor
-	storage  branchTensorStorage
 	elements int
 }
 
@@ -145,20 +133,15 @@ func compileBranchTensor(src *safetensors.Source, name string, elements int, mat
 	if int(tensor.Elements()) != elements {
 		return branchTensorPlan{}, fmt.Errorf("routed lm branch plan: %s elements=%d want=%d", name, tensor.Elements(), elements)
 	}
-	storage := branchStorageF32
 	switch tensor.DType {
-	case "F32":
-	case "F16":
-		storage = branchStorageF16
-	case "BF16":
-		storage = branchStorageBF16
+	case "F32", "F16", "BF16":
 	default:
 		return branchTensorPlan{}, fmt.Errorf("routed lm branch plan: %s dtype=%s", name, tensor.DType)
 	}
-	if matrix && storage != branchStorageBF16 {
+	if matrix && tensor.DType != "BF16" {
 		return branchTensorPlan{}, fmt.Errorf("routed lm branch plan: %s matrix dtype=%s", name, tensor.DType)
 	}
-	return branchTensorPlan{tensor: tensor, storage: storage, elements: elements}, nil
+	return branchTensorPlan{tensor: tensor, elements: elements}, nil
 }
 
 func compileBranchSections(src *safetensors.Source, b BranchBinding, layer, branch int, suffixes []string, total int) ([]branchTensorPlan, error) {
@@ -197,7 +180,7 @@ func (p branchLayerPlan) load() (BranchLayerWeights, error) {
 		{p.gate, &weights.Gate}, {p.up, &weights.Up}, {p.down, &weights.Down},
 	}
 	for _, matrix := range matrices {
-		raw, readErr := matrix.plan.loadRaw(2)
+		raw, readErr := matrix.plan.loadRaw()
 		if readErr != nil {
 			return weights, readErr
 		}
@@ -231,8 +214,9 @@ func loadBranchSections(plans []branchTensorPlan) ([]float32, error) {
 	return out, nil
 }
 
-func (p branchTensorPlan) loadRaw(elementBytes int) ([]byte, error) {
-	raw := make([]byte, p.elements*elementBytes)
+// loadRaw reads a BF16 matrix's bytes as they are stored.
+func (p branchTensorPlan) loadRaw() ([]byte, error) {
+	raw := make([]byte, p.elements*2)
 	if _, err := p.tensor.ReadAt(raw, 0); err != nil {
 		return nil, fmt.Errorf("routed lm branch plan read: %w", err)
 	}
@@ -240,26 +224,11 @@ func (p branchTensorPlan) loadRaw(elementBytes int) ([]byte, error) {
 }
 
 func (p branchTensorPlan) loadVector() ([]float32, error) {
-	elementBytes := 4
-	if p.storage != branchStorageF32 {
-		elementBytes = 2
-	}
-	raw, err := p.loadRaw(elementBytes)
+	values, err := safetensors.ReadF32(p.tensor)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("routed lm branch plan read: %w", err)
 	}
-	out := make([]float32, p.elements)
-	for index := range out {
-		switch p.storage {
-		case branchStorageF32:
-			out[index] = math.Float32frombits(binary.LittleEndian.Uint32(raw[index*4:]))
-		case branchStorageF16:
-			out[index] = dtype.Float16ToFloat32(binary.LittleEndian.Uint16(raw[index*2:]))
-		case branchStorageBF16:
-			out[index] = dtype.BF16ToFloat32(binary.LittleEndian.Uint16(raw[index*2:]))
-		}
-	}
-	return out, nil
+	return values, nil
 }
 
 // LoadBranchLayerWeights loads one layer branch through the shared binding.
@@ -308,41 +277,42 @@ func LoadBranchLayerWeights(src *safetensors.Source, cfg Config, b BranchBinding
 }
 
 func materializeBF16(src *safetensors.Source, name string, in, out int) (BF16Matrix, error) {
-	raw, err := readBF16Raw(src, name, in, out)
+	t, err := bf16Tensor(src, name, in, out)
 	if err != nil {
 		return BF16Matrix{}, err
 	}
-	data := make([]uint16, in*out)
-	for i := range data {
-		data[i] = binary.LittleEndian.Uint16(raw[i*2:])
+	data, err := safetensors.ReadBF16(t)
+	if err != nil {
+		return BF16Matrix{}, fmt.Errorf("routed lm: %s read: %w", name, err)
 	}
 	return BF16Matrix{Data: data, In: in, Out: out}, nil
 }
 
 func materializeBF16Raw(src *safetensors.Source, name string, in, out int) (BF16Matrix, error) {
-	raw, err := readBF16Raw(src, name, in, out)
+	t, err := bf16Tensor(src, name, in, out)
 	if err != nil {
 		return BF16Matrix{}, err
+	}
+	raw := make([]byte, in*out*2)
+	if _, err := t.ReadAt(raw, 0); err != nil {
+		return BF16Matrix{}, fmt.Errorf("routed lm: %s read: %w", name, err)
 	}
 	return BF16Matrix{Raw: raw, In: in, Out: out}, nil
 }
 
-func readBF16Raw(src *safetensors.Source, name string, in, out int) ([]byte, error) {
+// bf16Tensor is src's BF16 tensor name of in*out elements.
+func bf16Tensor(src *safetensors.Source, name string, in, out int) (safetensors.Tensor, error) {
 	t, ok := src.Tensors[name]
 	if !ok {
-		return nil, fmt.Errorf("routed lm: missing tensor %s", name)
+		return safetensors.Tensor{}, fmt.Errorf("routed lm: missing tensor %s", name)
 	}
 	if t.DType != "BF16" {
-		return nil, fmt.Errorf("routed lm: tensor %s dtype %s, want BF16", name, t.DType)
+		return safetensors.Tensor{}, fmt.Errorf("routed lm: tensor %s dtype %s, want BF16", name, t.DType)
 	}
 	if int(t.Elements()) != in*out {
-		return nil, fmt.Errorf("routed lm: tensor %s elements %d != %dx%d (shape %v)", name, t.Elements(), out, in, t.Shape)
+		return safetensors.Tensor{}, fmt.Errorf("routed lm: tensor %s elements %d != %dx%d (shape %v)", name, t.Elements(), out, in, t.Shape)
 	}
-	raw := make([]byte, in*out*2)
-	if _, err := t.ReadAt(raw, 0); err != nil {
-		return nil, fmt.Errorf("routed lm: %s read: %w", name, err)
-	}
-	return raw, nil
+	return t, nil
 }
 
 func materializeVectorF32(src *safetensors.Source, name string, dim int) ([]float32, error) {
@@ -353,19 +323,11 @@ func materializeVectorF32(src *safetensors.Source, name string, dim int) ([]floa
 	if int(t.Elements()) != dim {
 		return nil, fmt.Errorf("routed lm: tensor %s elements %d != %d", name, t.Elements(), dim)
 	}
-	reader, err := safetensors.F32Reader(t)
+	values, err := safetensors.ReadF32(t)
 	if err != nil {
 		return nil, fmt.Errorf("routed lm: %s: %w", name, err)
 	}
-	raw := make([]byte, dim*4)
-	if _, err := io.ReadFull(reader, raw); err != nil {
-		return nil, fmt.Errorf("routed lm: %s read: %w", name, err)
-	}
-	out := make([]float32, dim)
-	for i := range out {
-		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
-	}
-	return out, nil
+	return values, nil
 }
 
 // materializeNormSectionsF32: 1-D norm sections concatenated in order;
@@ -451,44 +413,6 @@ func LoadLayerWeights(src *safetensors.Source, cfg Config, b BranchBinding, laye
 	return w, nil
 }
 
-// ReadTensorRowsF32: selected rows of a 2D BF16/F32 tensor as f32.
-func ReadTensorRowsF32(t safetensors.Tensor, rowWidth int, rows []int) ([]float32, error) {
-	if len(t.Shape) != 2 || int(t.Shape[1]) != rowWidth {
-		return nil, fmt.Errorf("routed lm rows: tensor %s shape %v, want [*,%d]", t.Name, t.Shape, rowWidth)
-	}
-	elemBytes := 0
-	switch t.DType {
-	case "BF16":
-		elemBytes = 2
-	case "F32":
-		elemBytes = 4
-	default:
-		return nil, fmt.Errorf("routed lm rows: tensor %s dtype %s unsupported", t.Name, t.DType)
-	}
-	rowBytes := rowWidth * elemBytes
-	out := make([]float32, len(rows)*rowWidth)
-	raw := make([]byte, rowBytes)
-	for i, row := range rows {
-		if row < 0 || row >= int(t.Shape[0]) {
-			return nil, fmt.Errorf("routed lm rows: row %d outside [0,%d)", row, t.Shape[0])
-		}
-		if _, err := t.ReadAt(raw, int64(row)*int64(rowBytes)); err != nil {
-			return nil, fmt.Errorf("routed lm rows: %s row %d: %w", t.Name, row, err)
-		}
-		dst := out[i*rowWidth : (i+1)*rowWidth]
-		if elemBytes == 2 {
-			for c := range dst {
-				dst[c] = math.Float32frombits(uint32(binary.LittleEndian.Uint16(raw[c*2:])) << 16)
-			}
-		} else {
-			for c := range dst {
-				dst[c] = math.Float32frombits(binary.LittleEndian.Uint32(raw[c*4:]))
-			}
-		}
-	}
-	return out, nil
-}
-
 // EmbeddingRows: token embedding rows by id.
 func EmbeddingRows(src *safetensors.Source, cfg Config, b BranchBinding, tokenIDs []int) ([]float32, error) {
 	t, ok := src.Tensors[b.EmbedName]
@@ -498,7 +422,7 @@ func EmbeddingRows(src *safetensors.Source, cfg Config, b BranchBinding, tokenID
 	if len(t.Shape) != 2 || int(t.Shape[0]) != cfg.VocabSize || int(t.Shape[1]) != cfg.HiddenSize {
 		return nil, fmt.Errorf("routed lm embed shape %v, want [%d,%d]", t.Shape, cfg.VocabSize, cfg.HiddenSize)
 	}
-	return ReadTensorRowsF32(t, cfg.HiddenSize, tokenIDs)
+	return safetensors.TensorRowsF32(t, cfg.HiddenSize, tokenIDs)
 }
 
 // TerminalWeights: per-branch final norms (f32; equal binding names load the

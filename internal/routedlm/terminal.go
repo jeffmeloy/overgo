@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"overgo/internal/hostmath"
+	"overgo/internal/safetensors"
 )
 
 // terminalScratchBytes: streamed head chunk size (row-multiple enforced).
@@ -100,7 +101,7 @@ func TerminalProbeValues(layerOutput []float32, cfg Config, terminal TerminalWei
 		}
 		hidden[i] = finalHidden[index]
 	}
-	weightRows, err := ReadTensorRowsF32(terminal.Head, cfg.HiddenSize, headRows)
+	weightRows, err := safetensors.TensorRowsF32(terminal.Head, cfg.HiddenSize, headRows)
 	if err != nil {
 		return nil, nil, err
 	}

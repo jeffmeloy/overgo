@@ -67,17 +67,22 @@ func ReadTensorRowsF32(directory, name string, rowWidth int, rows []int) ([]floa
 	return TensorRowsF32(tensor, rowWidth, rows)
 }
 
-// TensorRowsF32 reads the given rows of a BF16 or F32 matrix of rowWidth columns as F32, a row's values after another's.
+// TensorRowsF32 reads the given rows of a BF16, F16 or F32 matrix of rowWidth columns as F32, a row's values after
+// another's. It is the one row gather of a tensor: routedlm's embedding and head rows and latentvideo's text embedding
+// rows read through it (SQA-730).
 func TensorRowsF32(tensor Tensor, rowWidth int, rows []int) ([]float32, error) {
 	name := tensor.Name
 	_, width, shapeErr := MatrixShape(tensor)
 	if shapeErr != nil || rowWidth <= extent.FirstOffset || width != uint64(rowWidth) {
 		return nil, fmt.Errorf("safetensors: tensor %s shape %v, want [*,%d]", name, tensor.Shape, rowWidth)
 	}
-	elementBytes := extent.FirstOffset
+	elementBytes := binaryschema.Uint16Bytes
+	var half func(uint16) float32
 	switch tensor.DType {
 	case "BF16":
-		elementBytes = binaryschema.Uint16Bytes
+		half = dtype.BF16ToFloat32
+	case "F16":
+		half = dtype.Float16ToFloat32
 	case "F32":
 		elementBytes = binaryschema.Uint32Bytes
 	default:
@@ -95,8 +100,8 @@ func TensorRowsF32(tensor Tensor, rowWidth int, rows []int) ([]float32, error) {
 		}
 		destination := output[index*rowWidth : (index+extent.SingletonExtent)*rowWidth]
 		for column := range destination {
-			if elementBytes == binaryschema.Uint16Bytes {
-				destination[column] = dtype.BF16ToFloat32(binaryschema.LittleEndian.Uint16(buffer[column*binaryschema.Uint16Bytes:]))
+			if half != nil {
+				destination[column] = half(binaryschema.LittleEndian.Uint16(buffer[column*binaryschema.Uint16Bytes:]))
 			} else {
 				destination[column] = binaryschema.LittleEndian.Float32(buffer[column*binaryschema.Uint32Bytes:])
 			}

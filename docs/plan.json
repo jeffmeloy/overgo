@@ -36,24 +36,6 @@
       ]
     },
     {
-      "id": "safetensors-decoders",
-      "title": "One home for reading safetensors rows and tensors",
-      "steps": [
-        {
-          "id": "do",
-          "title": "safetensors.TensorRowsF32 reads F16 as well, and routedlm's, latentvideo's and patchtower's own row gathers and F32/BF16 decoders go to it and to safetensors.ReadF32 and ReadBF16, with their whole-tensor byte buffers",
-          "verify": "go test ./internal/safetensors ./internal/routedlm ./internal/latentvideo ./internal/patchtower -count=1",
-          "files": [
-            "internal/safetensors",
-            "internal/routedlm",
-            "internal/latentvideo/checkpoint_source.go",
-            "internal/patchtower/tower.go"
-          ],
-          "rationale": "SQA-730: three packages hold six copies of safetensors' row gather and decoders, about 140 lines, each allocating a whole tensor's bytes on load."
-        }
-      ]
-    },
-    {
       "id": "tests-prove-once",
       "title": "Every test proves something once, in the cheapest place that can prove it",
       "steps": [
@@ -214,23 +196,6 @@
           "depends_on": [
             "linux-baseline/complete"
           ]
-        }
-      ]
-    },
-    {
-      "id": "coverage-verify",
-      "title": "A coverage document's Verify command names a package the tree holds and a test it runs",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The coverage documents' Verify commands name the tests that hold each claim where they live now, or drop where the test went; a docs rule refuses a Verify command naming a package the tree lacks, a run's record (a training run's text) excepted, which keeps the command it ran",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryVerifyCommandNamesAPackageTheTreeHolds$'",
-          "files": [
-            "docs/verification/text-vision-coverage.json",
-            "docs/verification/image-video-coverage.json",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Found by the lead, 2026-12-09: 10 of text-vision-coverage.json's 18 Verify commands run go test ./cmd/compatibility, which the tree no longer holds, some with Windows data roots, and several name tests store-pins removed; image-video-coverage.json names it too. The docs rules pass them, reading only that a cited file exists."
         }
       ]
     },

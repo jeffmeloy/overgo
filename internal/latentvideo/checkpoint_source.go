@@ -344,42 +344,7 @@ func (c *safetensorsCheckpoint) ReadTensorRows(binding pytorchzip.TensorBinding,
 	if !ok {
 		return nil, fmt.Errorf("wan safetensors: missing tensor %s", binding.Meta.Name)
 	}
-	if len(t.Shape) != 2 || int(t.Shape[1]) != cols {
-		return nil, fmt.Errorf("wan safetensors: %s shape %v incompatible with cols=%d", binding.Meta.Name, t.Shape, cols)
-	}
-	elemBytes := int64(binaryschema.Uint16Bytes)
-	if t.DType == "F32" {
-		elemBytes = binaryschema.Uint32Bytes
-	}
-	rowBytes := int64(cols) * elemBytes
-	buf := make([]byte, rowBytes)
-	out := make([]float32, len(rows)*cols)
-	for i, row := range rows {
-		if row < 0 || uint64(row) >= t.Shape[0] {
-			return nil, fmt.Errorf("wan safetensors: row %d out of range [0,%d)", row, t.Shape[0])
-		}
-		if _, err := t.ReadAt(buf, int64(row)*rowBytes); err != nil {
-			return nil, err
-		}
-		dst := out[i*cols : (i+1)*cols]
-		switch t.DType {
-		case "F16":
-			for col := range cols {
-				dst[col] = dtype.Float16ToFloat32(binary.LittleEndian.Uint16(buf[col*binaryschema.Uint16Bytes:]))
-			}
-		case "BF16":
-			for col := range cols {
-				dst[col] = dtype.BF16ToFloat32(binary.LittleEndian.Uint16(buf[col*binaryschema.Uint16Bytes:]))
-			}
-		case "F32":
-			for col := range cols {
-				dst[col] = math.Float32frombits(binary.LittleEndian.Uint32(buf[col*binaryschema.Uint32Bytes:]))
-			}
-		default:
-			return nil, fmt.Errorf("wan safetensors: unsupported embedding row dtype %s", t.DType)
-		}
-	}
-	return out, nil
+	return safetensors.TensorRowsF32(t, cols, rows)
 }
 
 // loadEmbeddedSentencePieceTokenizer extracts the spiece_model U8 tensor from

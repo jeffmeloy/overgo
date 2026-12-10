@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -595,7 +596,7 @@ func measureCapability(repository, path string, task recipe.Task, capability med
 	ctx, stages := processmeasure.WithDeviceStages(capabilityruntime.FreshRun(ctx), driver.StagePeakBytes, driver.ResetStagePeakBytes)
 	clock := processmeasure.NewStopwatch()
 	output, attempt, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, request, userSize, stages)
-	if err = errors.Join(err, handoffAttempt(attempt.ID)); err != nil {
+	if err = errors.Join(err, handoffAttempt([]artifact.ID{attempt.ID})); err != nil {
 		return err
 	}
 	// Where the measured request's time and device memory went goes beside its
@@ -865,17 +866,21 @@ func registerModels(args []string) error {
 	return nil
 }
 
-// handoffAttempt preserves the public output while returning the exact published
-// observation to this command's parent. The parent owns this unique path until
-// child completion; exclusive creation refuses stale or repeated handoffs.
-func handoffAttempt(attempt artifact.ID) error {
+// handoffAttempt preserves the public output while returning every exact
+// published observation, in the order published, to this command's parent
+// (servingattempt.OutputEnvironment); an attempt that was not published is
+// left out, and none published hands off nothing. The parent owns this unique
+// path until child completion; exclusive creation refuses stale or repeated
+// handoffs.
+func handoffAttempt(attempts []artifact.ID) error {
 	path := os.Getenv(servingattempt.OutputEnvironment)
-	if path == "" || !attempt.Valid() {
+	published := slices.DeleteFunc(slices.Clone(attempts), func(attempt artifact.ID) bool { return !attempt.Valid() })
+	if path == "" || len(published) == 0 {
 		return nil
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, clioptions.PrivateFileMode)
 	if err != nil {
 		return fmt.Errorf("serving attempt handoff: %w", err)
 	}
-	return errors.Join(clioptions.WriteJSON(file, attempt), file.Close())
+	return errors.Join(clioptions.WriteJSON(file, published), file.Close())
 }

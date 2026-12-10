@@ -132,3 +132,93 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 		t.Fatalf("an empty attempt list recorded %d (%v), want none", recorded, err)
 	}
 }
+
+// TestTheObservationsAContendedMeasurementPublishedAfterItAreSetAside holds the repair of the measurements that handed
+// off their first attempt alone (SQA-739): an attempt set aside as measured beside other work gives its record to the
+// observations its measurement published after it on the model it loaded. They are the observations of its recipe,
+// introduced before the recipe's next load, that reused its session and started once it had ended: another recipe's
+// reading, a user's request served between them, a reading started before the attempt ended and the next measurement's
+// reading keep their timings. Every record is read before any is written: an attempt no record sets aside, a reading
+// that timed no load and a contended attempt whose measurement published nothing after it are each refused with nothing
+// written. A repeat records nothing new.
+func TestTheObservationsAContendedMeasurementPublishedAfterItAreSetAside(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	model := testutil.ArtifactID(t, artifact.KindModel, "measured-model")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "measured-environment")
+	measured := testutil.ArtifactID(t, artifact.KindRecipe, "measured-recipe")
+	other := testutil.ArtifactID(t, artifact.KindRecipe, "other-recipe")
+	if _, err := store.Commit(ctx, artifact.Batch{Key: "siblings/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: environment}, {ID: measured}, {ID: other}}}); err != nil {
+		t.Fatal(err)
+	}
+	took := time.Millisecond
+	clock := int64(0)
+	// attempt publishes a success of the recipe that took a millisecond and started at started: one that loaded the
+	// model, one timed again on the model it had loaded, or, neither, a request made on a model already served.
+	attempt := func(served artifact.ID, started int64, loaded, reused bool) artifact.ID {
+		t.Helper()
+		observation := runrecord.ServingObservation{
+			Model: model, Recipe: served, Environment: environment, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded,
+			StartedUnixNS: started, MeasuredNS: uint64(took), SessionReused: reused,
+		}
+		if loaded {
+			observation.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(took)}}
+		}
+		return testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t).ID
+	}
+	// next is when an attempt starts that begins once the one before it ended.
+	next := func() int64 {
+		clock += int64(took)
+		return clock
+	}
+	began := next()
+	contended := attempt(measured, began, true, false)
+	otherReading := attempt(other, next(), false, true)
+	first := attempt(measured, next(), false, true)
+	user := attempt(measured, next(), false, false)
+	before := attempt(measured, began, false, true)
+	second := attempt(measured, next(), false, true)
+	nextMeasurement := attempt(measured, next(), true, false)
+	nextReading := attempt(measured, next(), false, true)
+	lonely := attempt(other, next(), true, false)
+	competing := []string{"compile", "go"}
+	if recorded, err := SetAsideContended(ctx, store, []artifact.ID{contended, lonely}, competing); err != nil || recorded != 2 {
+		t.Fatalf("setting the measurements' first attempts aside recorded %d (%v), want both", recorded, err)
+	}
+	_, head := store.Head()
+	for _, refused := range []struct {
+		attempts []artifact.ID
+		want     string
+	}{
+		{[]artifact.ID{contended, nextMeasurement}, "no record says " + nextMeasurement.String() + " was measured beside other work"},
+		{[]artifact.ID{first}, first.String() + " timed no load"},
+		{[]artifact.ID{contended, lonely}, "no observation " + lonely.String() + "'s measurement published after it is found"},
+	} {
+		if aside, err := SetAsideSiblings(ctx, store, refused.attempts); err == nil || !strings.Contains(err.Error(), refused.want) || aside != nil {
+			t.Errorf("setting aside the siblings of %v answered %v (%v), want it refused: %s", refused.attempts, aside, err, refused.want)
+		}
+		if _, after := store.Head(); after != head {
+			t.Fatalf("a refused repair of %v moved the store from %d to %d, want nothing written", refused.attempts, head, after)
+		}
+	}
+	want := []ContendedSiblings{{Attempt: contended, Competing: competing, Observations: []artifact.ID{first, second}}}
+	for repeat := range 2 {
+		aside, err := SetAsideSiblings(ctx, store, []artifact.ID{contended})
+		if err != nil || !slices.EqualFunc(aside, want, func(got, want ContendedSiblings) bool {
+			return got.Attempt == want.Attempt && slices.Equal(got.Competing, want.Competing) && slices.Equal(got.Observations, want.Observations)
+		}) {
+			t.Fatalf("setting aside the siblings of %s answered %+v (%v), want %+v", contended, aside, err, want)
+		}
+		for _, id := range []artifact.ID{first, second, otherReading, user, before, nextMeasurement, nextReading} {
+			if aside, err := setAside(ctx, store, id); err != nil || aside != (id == first || id == second) {
+				t.Errorf("observation %s set aside = %t (%v), want %t", id, aside, err, id == first || id == second)
+			}
+		}
+		_, after := store.Head()
+		if repeat == 1 && after != head {
+			t.Fatalf("a repeated repair moved the store from %d to %d, want nothing new recorded", head, after)
+		}
+		head = after
+	}
+}

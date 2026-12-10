@@ -295,8 +295,12 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 				if !errors.Is(err, test.cause) || !slices.Equal(ran, []string{test.want}) || afterSequence == sequence {
 					t.Fatalf("measurement ran %q (%v), recorded attempt %v; want the verified request once, recorded", ran, err, afterSequence != sequence)
 				}
-				var id artifact.ID
-				testcheck.NoError(t, jsonfile.DecodeStrict(handoff, &id))
+				var handed []artifact.ID
+				testcheck.NoError(t, jsonfile.DecodeStrict(handoff, &handed))
+				if len(handed) != 1 {
+					t.Fatalf("the measurement handed off %v, want its one attempt", handed)
+				}
+				id := handed[0]
 				observation, err := runrecord.RequireServingObservation(t.Context(), reopened, id)
 				wantOutcome := runrecord.OutcomeSucceeded
 				if test.cause != nil {

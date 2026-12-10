@@ -36,20 +36,19 @@
       ]
     },
     {
-      "id": "contended-siblings",
-      "title": "Every observation a contended serving run made is set aside, not its first alone",
+      "id": "campaign-gap-kinds",
+      "title": "A publication files only the gaps the plan's campaign takes",
       "steps": [
         {
           "id": "do",
-          "title": "measureInference hands off every observation it published (cold, longer prompts, warm) and validate sets them all aside when the run was contended; the observations already leaked are set aside before the Linux baseline is published",
-          "verify": "go test ./cmd/recipe ./cmd/validate -count=1 -run '^(TestInferenceMeasurement|TestAContendedCellIsMeasuredOnceMoreAfterTheOthers)$'",
+          "title": "The loop's Propose files a scorecard gap as a row only where the campaign the plan serves takes its kind: a cell the next cycle measures anyway (unmeasured) is no row while a measurement step is open, and an evaluation to build or a training target (unscored, train) is reported to the campaign that builds them instead of filed into this one, by a declaration the plan holds, not a list in code",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestAPublicationFilesOnlyItsCampaignsGaps$'",
           "files": [
-            "cmd/recipe",
-            "cmd/validate",
-            "internal/servingattempt",
+            "cmd/loop",
+            "internal/plan",
             "internal/scorecard"
           ],
-          "rationale": "SQA-739: SetAsideContended excluded only the cold load of Qwen3.5-4B's and Unlimited-OCR's contended runs on 2026-12-10; their warm and longer-prompt observations reached the store and scorecard-20261210T062902Z."
+          "rationale": "The 01:29 publication on 2026-12-10 filed 16 rows into the cleanup campaign: three unmeasured-cell rows the baseline's own cycle covers, twelve held-out evaluations to build and a Qwen2.5-0.5B training target, which are dataset_upgrade_plan.json's (carried there as heldout-intake). Retired, each would be filed again by the next publication under a new dated id."
         }
       ]
     },
@@ -419,6 +418,21 @@
       ]
     },
     {
+      "id": "scorecard-regressed-a3d53b944629133d",
+      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 12547.0583 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 12547.0583 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a3d53b944629133d -target 12547.058252969267",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 11076.914 to 13610.3547 (+2533.44064, +22.9%, allowed 1470.14421; serving time to the whole output, the median of the newest measured attempts); 2 earlier readings...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
       "id": "linux-close",
       "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
       "steps": [
@@ -466,261 +480,6 @@
             "docs/plan.json"
           ],
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-a3d53b944629133d",
-      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 12547.0583 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 12547.0583 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a3d53b944629133d -target 12547.058252969267",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 11076.914 to 13610.3547 (+2533.44064, +22.9%, allowed 1470.14421; serving time to the whole output, the median of the newest measured attempts); 2 earlier readings...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unmeasured-forecast-20261210t062902z",
-      "title": "Measure forecast's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure forecast's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-forecast",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- timesfm-3.0-pytorch first-output: not measured since the previous scorecard: its newest reading is of 2026-12-08\n- timesfm-3.0-pytorch load-time: not measured since the previous scorecard: its newest reading is of 2026-12-08\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unmeasured-inference-20261210t062902z",
-      "title": "Measure inference's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure inference's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-inference",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.5-4B load-time: not measured since the previous scorecard: its newest reading is of 2026-12-08\n- Qwen3.5-4B peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-12-08\n- Qwen3.5-9B held-out-quality: no held-out evaluation of this recipe\n- Unlimited-OCR-bf16 load-time: not measured since the previous scorecard: its newest reading...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unmeasured-speech",
-      "title": "Measure speech's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure speech's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-speech",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- pocket-tts first-output: not measured since the previous scorecard: its newest reading is of 2026-12-08\n- pocket-tts load-time: not measured since the previous scorecard: its newest reading is of 2026-12-08\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-forecast-20261210t062902z",
-      "title": "Define the held-out evaluation that measures forecast quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures forecast quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-forecast",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- timesfm-2.5-200m-transformers held-out-quality: no held-out evaluation for forecast yet; proposed: a forecast objective over ETTh1 (github.com/zhouhaoyi/ETDataset, 2.6 MB), its held-out windows judged by train -route seriesforecast\n- timesfm-3.0-pytorch held-out-quality: no held-out evaluation for forecast yet; proposed: a forecast objective over ETTh1 (github.com/zhouhaoyi...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-generation-20261210t062902z",
-      "title": "Define the held-out evaluation that measures generation quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures generation quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-generation",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Fractale-350M-base held-out-quality: no held-out evaluation for generation yet; proposed: WikiText-2 test (Salesforce/wikitext wikitext-2-raw-v1, 0.7 MB) perplexity, as a sequence-scoring suite\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-image-embedding-20261210t062902z",
-      "title": "Define the held-out evaluation that measures image-embedding quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures image-embedding quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- webssl-dino300m-full2b-224 held-out-quality: no held-out evaluation for image-embedding yet; proposed: Imagenette 160 px (fast.ai imagenette2-160, 100 MB) k-nearest-neighbour accuracy from the model's own embeddings\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-image-gen-20261210t062902z",
-      "title": "Define the held-out evaluation that measures image-gen quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures image-gen quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-gen",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo held-out-quality: no held-out evaluation for image-gen yet; proposed: TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image by a local vision-language model\n- MOSS-Image-SFT-797fa8e678b4f held-out-quality: no held-out evaluation for image-gen yet; proposed: TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image b...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-projection-20261210t062902z",
-      "title": "Define the held-out evaluation that measures projection quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures projection quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-projection",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projection on\n- Qwen3.8-27B held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projectio...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-reconstruction",
-      "title": "Define the held-out evaluation that measures reconstruction quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures reconstruction quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- ViTXL_n08 held-out-quality: no held-out evaluation for reconstruction yet; proposed: held-out VidGen-1M frames and clips (on disk) through the autoencoder and back: the mean squared error, in eight-bit levels, of what comes out against what went in\n- Wan2.1_VAE.pth held-out-quality: no held-out evaluation for reconstruction yet; proposed: held-out VidGen-1M frames and clips...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-seq2seq-20261210t062902z",
-      "title": "Define the held-out evaluation that measures seq2seq quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures seq2seq quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- needle held-out-quality: no held-out evaluation for seq2seq yet; proposed: BFCL v3 simple (gorilla-llm/Berkeley-Function-Calling-Leaderboard, 0.3 MB) exact match of the parsed call\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-speech-20261210t062902z",
-      "title": "Define the held-out evaluation that measures speech quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures speech quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-speech",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- pocket-tts held-out-quality: no held-out evaluation for speech yet; proposed: LibriSpeech test-clean texts (on disk), synthesized then transcribed by a local speech recognizer: round-trip word error rate\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-tabular-20261210t062902z",
-      "title": "Define the held-out evaluation that measures tabular quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures tabular quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-tabular",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- tabfm-1.0.0-pytorch held-out-quality: no held-out evaluation for tabular yet; proposed: a table-prediction objective over BeyondArena credit-g (TabArena/BeyondArena, 0.2 MB), its held-out rows judged by train -route tabular\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-transcription",
-      "title": "Define the held-out evaluation that measures transcription quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures transcription quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-transcription",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- granite-speech-5.0-470m-turboctc held-out-quality: no held-out evaluation for transcription yet; proposed: LibriSpeech test-clean (on disk) word error rate, as evaluate's transcription report\n- nemotron-3.5-asr-streaming-0.6b held-out-quality: no held-out evaluation for transcription yet; proposed: LibriSpeech test-clean (on disk) word error rate, as evaluate's transcriptio...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-video-gen-20261210t062902z",
-      "title": "Define the held-out evaluation that measures video-gen quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures video-gen quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- LiveEdit held-out-quality: no held-out evaluation for this editor yet; proposed: held-out VidGen clips (on disk) changed by instruction, a local vision-language model asked whether each edited clip shows what it showed with the change made\n- Self-Forcing held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip ma...\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unscored-vqa-20261210t062902z",
-      "title": "Define the held-out evaluation that measures vqa quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures vqa quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Hy-Embodied-RxBrain-1.0 held-out-quality: no held-out evaluation for vqa yet; proposed: the image caption-matching set the store already scores a projection on, then A-OKVQA validation (HuggingFaceM4/A-OKVQA, 60 MB) multiple-choice accuracy\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-train-abf3e440cf2c66e0",
-      "title": "Train Qwen2.5-0.5B on objective.registered.text-text to a supported gain of 0.01",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Train Qwen2.5-0.5B on objective.registered.text-text to a supported gain of 0.01",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\nScorecard scorecard-20261210T062902Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     }

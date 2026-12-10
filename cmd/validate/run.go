@@ -508,18 +508,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
 		environment = cellEnvironment(sel.Validation, environment)
-		acquireCell := func() (artifact.ID, error) {
+		acquireCell := func() ([]artifact.ID, error) {
 			if sel.Validation == trainingProof {
-				return artifact.ID{}, acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
+				return nil, acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
 			}
 			if timedValidation(sel.Validation) && sel.Validation != projectionProof {
 				return acquireServing(ctx, output, root, name, args, environment...)
 			}
 			if benchmark(sel.ModelValidation) {
-				return artifact.ID{}, acquireEvaluation(ctx, output, root, name, args, environment...)
+				return nil, acquireEvaluation(ctx, output, root, name, args, environment...)
 			}
 			_, err := acquire(ctx, output, root, name, args, environment...)
-			return artifact.ID{}, err
+			return nil, err
 		}
 		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)
 		settle := func(err error) {
@@ -662,24 +662,26 @@ func preflightCells(ctx context.Context, output io.Writer, root, storeRoot strin
 	return nil
 }
 
-// measureCell excludes only the successful observation the admitted command
-// returns. Failed attempts stay counted, including when cancellation follows
-// publication. Training/projection cells produce no serving observation.
-func measureCell(ctx context.Context, output io.Writer, storeRoot string, store *overgodb.Store, measure timedMeasurement, acquireCell func() (artifact.ID, error)) (contended bool, err error) {
-	var attempt artifact.ID
+// measureCell excludes only the successful observations the admitted command
+// returns, every one it handed off: an inference measurement's longer prompts
+// and warm request beside its first (SQA-739). Failed attempts stay counted,
+// including when cancellation follows publication. Training/projection cells
+// produce no serving observation.
+func measureCell(ctx context.Context, output io.Writer, storeRoot string, store *overgodb.Store, measure timedMeasurement, acquireCell func() ([]artifact.ID, error)) (contended bool, err error) {
+	var attempts []artifact.ID
 	reading, err := measure(ctx, output, func() error {
 		var cause error
-		attempt, cause = acquireCell()
+		attempts, cause = acquireCell()
 		return cause
 	})
-	if len(reading.Competing) == 0 || store == nil || !attempt.Valid() {
+	if len(reading.Competing) == 0 || store == nil || len(attempts) == 0 {
 		return len(reading.Competing) != 0, err
 	}
 	writable, openErr := overgodb.Open(storeRoot)
 	if openErr != nil {
 		return true, errors.Join(err, openErr)
 	}
-	recorded, asideErr := scorecard.SetAsideContended(context.WithoutCancel(ctx), writable, []artifact.ID{attempt}, reading.Competing)
+	recorded, asideErr := scorecard.SetAsideContended(context.WithoutCancel(ctx), writable, attempts, reading.Competing)
 	fmt.Fprintf(output, "validate -run: set aside %d serving attempt(s) measured beside %s\n", recorded, strings.Join(reading.Competing, ", "))
 	return true, errors.Join(err, asideErr, writable.Close())
 }
@@ -900,31 +902,36 @@ func runCell(ctx context.Context, output io.Writer, root, name string, args []st
 }
 
 // acquireServing owns the producer's result file until actual child completion.
-// A failed command may still have published an attempt, so read its handoff
-// before returning the execution error. A successful command must name one.
-func acquireServing(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (attempt artifact.ID, err error) {
+// A failed command may still have published attempts, so read its handoff
+// before returning the execution error. A successful command must name at
+// least one, and each it names must be a serving observation: it returns every
+// one (servingattempt.OutputEnvironment).
+func acquireServing(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (attempts []artifact.ID, err error) {
 	scratch, err := os.MkdirTemp("", "overgo-validate-serving-")
 	if err != nil {
-		return attempt, err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	path := filepath.Join(scratch, "attempt.json")
 	environment = append(slices.Clone(environment), servingattempt.OutputEnvironment+"="+path)
 	err = runCell(ctx, output, root, name, args, environment...)
-	readErr := jsonfile.DecodeStrict(path, &attempt)
+	readErr := jsonfile.DecodeStrict(path, &attempts)
 	if errors.Is(readErr, os.ErrNotExist) && err != nil {
-		return attempt, err
+		return nil, err
 	}
 	if reason, said := servingattempt.NoLarger(path); errors.Is(readErr, os.ErrNotExist) && said {
-		return artifact.ID{}, fmt.Errorf("%w: %s", errNoLargerRequest, reason)
+		return nil, fmt.Errorf("%w: %s", errNoLargerRequest, reason)
 	}
-	if readErr == nil && attempt.Kind() != artifact.KindEvidence {
+	if readErr == nil && len(attempts) == 0 {
 		readErr = errors.New("producer named no serving observation")
 	}
-	if readErr != nil {
-		return artifact.ID{}, errors.Join(err, fmt.Errorf("serving attempt handoff: %w", readErr))
+	if readErr == nil && slices.ContainsFunc(attempts, func(attempt artifact.ID) bool { return attempt.Kind() != artifact.KindEvidence }) {
+		readErr = fmt.Errorf("producer named %v, not serving observations alone", attempts)
 	}
-	return attempt, err
+	if readErr != nil {
+		return nil, errors.Join(err, fmt.Errorf("serving attempt handoff: %w", readErr))
+	}
+	return attempts, err
 }
 
 // acquireTraining owns this invocation's scratch until actual child completion,

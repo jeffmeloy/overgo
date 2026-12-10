@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
@@ -19,6 +21,7 @@ import (
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard"
 	"overgo/internal/servingattempt"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -59,6 +62,10 @@ func TestOnlyTheCellsThatReadTimesTakeTheQuietMachine(t *testing.T) {
 // measured again. The run ends with two cells acquired, the one failure named and the fourth reported as measured
 // beside other work both times: the scorecard keeps its times, and it earns no credit in the cycle's credit file, so a
 // resumed cycle measures it again (contended-credit, SQA-481). The two quiet cells are credited.
+//
+// A contended measurement sets aside every observation its producer handed off, an inference measurement's longer
+// prompts and warm request beside its first (SQA-739), and none published around them; a producer's handoff names
+// serving observations alone.
 func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 	// The same fixture is the isolated producer for the result-file boundary.
 	if result := os.Getenv("OVERGO_TEST_SERVING_RESULT"); result != "" {
@@ -75,8 +82,11 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(path+".no-larger", []byte("the verification states no size of its own"), clioptions.PrivateFileMode))
 			return
 		}
-		id := testcheck.Must(artifact.ParseID(result))(t)
-		testcheck.NoError(t, jsonfile.Write(path, id, clioptions.PrivateFileMode))
+		var handed []artifact.ID
+		for named := range strings.SplitSeq(result, ",") {
+			handed = append(handed, testcheck.Must(artifact.ParseID(named))(t))
+		}
+		testcheck.NoError(t, jsonfile.Write(path, handed, clioptions.PrivateFileMode))
 		if os.Getenv("OVERGO_TEST_SERVING_FAILED") != "" {
 			t.Fatal("producer failed after publication")
 		}
@@ -156,52 +166,99 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		var before, actual, after artifact.ID
+		var before, after artifact.ID
+		var actual []artifact.ID
 		measured := func(_ context.Context, _ io.Writer, run func() error) (landing.Reading, error) {
 			before = publish(1)
 			err := run()
-			after = publish(3)
+			after = publish(4)
 			cancel()
 			return landing.Reading{Competing: busy}, errors.Join(err, ctx.Err())
 		}
-		contended, err := measureCell(ctx, io.Discard, root, store, measured, func() (artifact.ID, error) { actual = publish(2); return actual, nil })
+		// The producer hands off each observation it published: its first, and a reading timed again on its model.
+		contended, err := measureCell(ctx, io.Discard, root, store, measured, func() ([]artifact.ID, error) {
+			actual = []artifact.ID{publish(2), publish(3)}
+			return actual, nil
+		})
 		if !contended || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled measurement = %t, %v", contended, err)
 		}
 		testcheck.NoError(t, store.Refresh(t.Context()))
-		for _, id := range []artifact.ID{before, actual, after} {
+		for _, id := range append([]artifact.ID{before, after}, actual...) {
 			children, err := store.Children(t.Context(), id)
-			if err != nil || (len(children) != 0) != (id == actual) {
-				t.Errorf("attempt %s exclusion children=%v (%v), actual=%s", id, children, err, actual)
+			if err != nil || (len(children) != 0) != slices.Contains(actual, id) {
+				t.Errorf("attempt %s exclusion children=%v (%v), handed off %v", id, children, err, actual)
 			}
 		}
 	})
 
 	executable := testcheck.Must(os.Executable())(t)
-	id := testutil.ArtifactID(t, artifact.KindEvidence, "child observation")
+	handed := []artifact.ID{testutil.ArtifactID(t, artifact.KindEvidence, "child observation"), testutil.ArtifactID(t, artifact.KindEvidence, "child warm observation")}
 	// A producer that says its model states no size of its own hands back no attempt and is taken as measuring
 	// nothing, not as a lost handoff (user-size-inapplicable).
 	t.Run("handoff no-larger", func(t *testing.T) {
 		got, err := acquireServing(t.Context(), io.Discard, ".", executable, []string{"-test.run=^TestAContendedCellIsMeasuredOnceMoreAfterTheOthers$"}, "OVERGO_TEST_SERVING_RESULT=no-larger")
-		if got.Valid() || err == nil || !strings.Contains(err.Error(), "no larger request to measure: the verification states no size of its own") || strings.Contains(err.Error(), "handoff") {
+		if len(got) != 0 || err == nil || !strings.Contains(err.Error(), "no larger request to measure: the verification states no size of its own") || strings.Contains(err.Error(), "handoff") {
 			t.Fatalf("a producer with no larger request returned %s (%v), want no attempt and its reason", got, err)
 		}
 	})
-	for _, mode := range []string{"missing", "malformed", "success", "failed"} {
+	for _, mode := range []string{"missing", "malformed", "foreign", "success", "failed"} {
 		t.Run("handoff "+mode, func(t *testing.T) {
-			result := mode
-			if mode == "success" || mode == "failed" {
-				result = id.String()
+			result, want := mode, []artifact.ID(nil)
+			switch mode {
+			case "foreign":
+				result = handed[0].String() + "," + testutil.ArtifactID(t, artifact.KindModel, "not an observation").String()
+			case "success", "failed":
+				result = handed[0].String() + "," + handed[1].String()
+				want = handed
 			}
 			environment := []string{"OVERGO_TEST_SERVING_RESULT=" + result}
 			if mode == "failed" {
 				environment = append(environment, "OVERGO_TEST_SERVING_FAILED=1")
 			}
 			got, err := acquireServing(t.Context(), io.Discard, ".", executable, []string{"-test.run=^TestAContendedCellIsMeasuredOnceMoreAfterTheOthers$"}, environment...)
-			if (err == nil) != (mode == "success") || got.Valid() != (mode == "success" || mode == "failed") || got.Valid() && got != id {
-				t.Fatalf("%s producer returned %s (%v)", mode, got, err)
+			if (err == nil) != (mode == "success") || !slices.Equal(got, want) || mode == "foreign" && !strings.Contains(fmt.Sprint(err), "not serving observations alone") {
+				t.Fatalf("%s producer returned %v (%v), want %v", mode, got, err, want)
 			}
 		})
 	}
 
+}
+
+// TestTheRepairOfAContendedMeasurementSaysWhatItSetAside holds -set-aside-siblings to the store the command selects:
+// given a measurement's first attempt set aside as measured beside other work, it sets aside the reading the
+// measurement published after it, under the same work, and says so; what is no attempt is refused (SQA-739).
+func TestTheRepairOfAContendedMeasurementSaysWhatItSetAside(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	model := testutil.ArtifactID(t, artifact.KindModel, "measured")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "environment")
+	recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "recipe")
+	if _, err := store.Commit(ctx, artifact.Batch{Key: "authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: environment}, {ID: recipeID}}}); err != nil {
+		t.Fatal(err)
+	}
+	took := uint64(time.Millisecond)
+	first := testcheck.Must(runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
+		Model: model, Recipe: recipeID, Environment: environment, Task: recipe.TaskInference, StartedUnixNS: 1, MeasuredNS: took,
+		Outcome: runrecord.OutcomeSucceeded, Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: took}},
+	}))(t).ID
+	reading := testcheck.Must(runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
+		Model: model, Recipe: recipeID, Environment: environment, Task: recipe.TaskInference, StartedUnixNS: 1 + int64(took), MeasuredNS: took,
+		Outcome: runrecord.OutcomeSucceeded, SessionReused: true,
+	}))(t).ID
+	testcheck.Must(scorecard.SetAsideContended(ctx, store, []artifact.ID{first}, []string{"compile"}))(t)
+	testcheck.NoError(t, store.Close())
+	var said bytes.Buffer
+	want := first.String() + " was measured beside compile; set aside the 1 observation(s) its measurement published after it: [" + reading.String() + "]"
+	if err := runArgsIn(ctx, roots, []string{"-set-aside-siblings", first.String()}, &said); err != nil || !strings.Contains(said.String(), want) {
+		t.Fatalf("the repair answered %v and said %q, want it to say %q", err, said.String(), want)
+	}
+	reader := overgodbtest.OpenReadOnly(t, roots.Store)
+	if children, err := reader.Children(ctx, reading); err != nil || len(children) == 0 {
+		t.Fatalf("the reading the measurement published after its first has records %v (%v), want it set aside", children, err)
+	}
+	if err := runArgsIn(ctx, roots, []string{"-set-aside-siblings", "not-an-attempt"}, io.Discard); err == nil || !strings.Contains(err.Error(), "validate -set-aside-siblings") {
+		t.Fatalf("a repair of what is no attempt answered %v, want it refused", err)
+	}
 }

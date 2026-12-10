@@ -23,7 +23,12 @@ import (
 )
 
 // OutputEnvironment names an invocation-owned file that recipe measure writes
-// with its exact published serving observation identity, also on failure.
+// with the exact identities of every serving observation it published, also on
+// failure, as a list in the order it published them, the measured request's
+// first: an inference measurement's longer prompts and warm request follow it,
+// so the run that asked sets them all aside when it was measured beside other
+// work. A handoff of the first alone had left twelve contended readings live
+// (SQA-739).
 const OutputEnvironment = "OVERGO_SERVING_ATTEMPT_OUTPUT"
 
 // noLargerSuffix names the file beside OutputEnvironment's in which recipe measure says, in place of an attempt, why

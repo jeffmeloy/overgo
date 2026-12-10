@@ -60,8 +60,8 @@ func measureRunner(repository, path string, journey bool) error {
 	if journey {
 		return journeyInference(context.Background(), repository, path, open, os.Stdout)
 	}
-	result, attempt, err := measureInference(context.Background(), repository, path, open)
-	if err = errors.Join(err, handoffAttempt(attempt)); err != nil {
+	result, attempts, err := measureInference(context.Background(), repository, path, open)
+	if err = errors.Join(err, handoffAttempt(attempts)); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
@@ -136,14 +136,18 @@ func journeyInference(ctx context.Context, repository, path string, open func(co
 // context holds, each recorded as an attempt of its own (observeLengths). The
 // store is written only once the model is closed, so the writer never spans
 // model execution. Where the load's time went, and when the first token came,
-// goes beside the result on the other stream.
-func measureInference(ctx context.Context, repository, path string, open func(context.Context) (servedModel, error)) (evaluation.ExactResult, artifact.ID, error) {
+// goes beside the result on the other stream. It returns every attempt it
+// published, the measured request's first and then the rest in the order
+// published, so a run measured beside other work sets all of them aside: the
+// longer prompts and the warm request are read on the same loaded model, beside
+// the same work (SQA-739).
+func measureInference(ctx context.Context, repository, path string, open func(context.Context) (servedModel, error)) (evaluation.ExactResult, []artifact.ID, error) {
 	model, active, requests, err := measuredRequest(ctx, repository, path)
 	if err == nil {
 		err = clioptions.Ready()
 	}
 	if err != nil {
-		return evaluation.ExactResult{}, artifact.ID{}, err
+		return evaluation.ExactResult{}, nil, err
 	}
 	var lengths []runrecord.ServingObservation
 	var policy modelrecipe.RuntimePolicy
@@ -160,21 +164,21 @@ func measureInference(ctx context.Context, repository, path string, open func(co
 	cause = errors.Join(cause, prepared)
 	store, err := overgodb.Open(repository)
 	if err != nil {
-		return result, artifact.ID{}, errors.Join(cause, err)
+		return result, nil, errors.Join(cause, err)
 	}
-	var recorded runrecord.ServingObservation
-	for index, attempt := range append([]runrecord.ServingObservation{observation}, lengths...) {
+	var recorded []artifact.ID
+	for _, attempt := range append([]runrecord.ServingObservation{observation}, lengths...) {
 		attempt.Model, attempt.Recipe = model, active
 		if policy.ID.Valid() {
 			cause = errors.Join(cause, modelrecipe.BindServingPolicy(context.WithoutCancel(ctx), store, &attempt, policy))
 		}
 		published, recordErr := recordInference(context.WithoutCancel(ctx), store, attempt)
-		if index == 0 {
-			recorded = published
+		if published.ID.Valid() {
+			recorded = append(recorded, published.ID)
 		}
 		cause = errors.Join(cause, recordErr)
 	}
-	return result, recorded.ID, errors.Join(cause, store.Close())
+	return result, recorded, errors.Join(cause, store.Close())
 }
 
 // lengthTokens is how many tokens a longer prompt's request generates:

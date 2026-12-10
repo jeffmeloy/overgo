@@ -122,6 +122,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	diagnostic := flags.Bool("diagnostic", false, "with -smoke: inspect behavior without recording a run")
 	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: moss-transformer, sensenova or vqa")
 	testLane := flags.Bool("tests", false, "run the hermetic test lane over the packages after the flags (default ./...), in -root, and over ./... the whole-tree tests too: a failed, unfinished or unclassified skipped test refuses it")
+	siblings := flags.String("set-aside-siblings", "", "comma-separated serving attempts a run set aside as measured beside other work: set aside with each, under the work its record names, the longer-prompt and warm observations its measurement published after it on the model it loaded, which a run before SQA-739 left live; refuses an attempt no such record names or whose observations are not found, and a repeat records nothing new")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
 	command := clioptions.Command{
 		Name:     "validate",
@@ -141,6 +142,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			"-models, -media, -check-census and -check-census-binding read the store; -export-samples writes only under assets; -publish-census and -record-verification write the store; -accept-census reads it, and with -reason writes it and the binding file",
 			"-smoke loads each selected model on the device and, without -diagnostic, records its run at the checked-out commit into the store",
 			"-parity, -tests and -receipt take their arguments after the flags; -receipt alone writes the store",
+			"-set-aside-siblings writes the store: a record of a contended reading for each observation it sets aside",
 			"help opens no store and reads nothing",
 		},
 	}
@@ -217,6 +219,13 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			return declareTrade(ctx, store, *root, *declare, *bought, output)
 		}
 		return writeScorecard(ctx, store, *root, records, *publish, output)
+	}
+	if *siblings != "" {
+		roots, err := resolveRoots()
+		if err != nil {
+			return err
+		}
+		return setAsideSiblings(ctx, output, roots.Store, *siblings)
 	}
 	if *claims {
 		if err := publishedClaims(output, *root, *writeMatrices); err != nil || *writeMatrices {

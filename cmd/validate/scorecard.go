@@ -62,6 +62,29 @@ func refuseHandPublication(publish bool) error {
 	return nil
 }
 
+// setAsideSiblings sets aside in the store at storeRoot the observations the measurements of the named contended
+// attempts, comma-separated, published after them (scorecard.SetAsideSiblings), and says what each set aside.
+func setAsideSiblings(ctx context.Context, output io.Writer, storeRoot, named string) error {
+	var attempts []artifact.ID
+	for field := range strings.SplitSeq(named, ",") {
+		attempt, err := artifact.ParseID(strings.TrimSpace(field))
+		if err != nil {
+			return fmt.Errorf("validate -set-aside-siblings: %w", err)
+		}
+		attempts = append(attempts, attempt)
+	}
+	store, err := overgodb.Open(storeRoot)
+	if err != nil {
+		return err
+	}
+	aside, err := scorecard.SetAsideSiblings(ctx, store, attempts)
+	for _, siblings := range aside {
+		fmt.Fprintf(output, "validate -set-aside-siblings: %s was measured beside %s; set aside the %d observation(s) its measurement published after it: %v\n",
+			siblings.Attempt, strings.Join(siblings.Competing, ", "), len(siblings.Observations), siblings.Observations)
+	}
+	return errors.Join(err, store.Close())
+}
+
 // writeScorecard prints the scorecard as a table, one row per activated
 // model and task, then, when a served model declares an architecture, the
 // share of them a declaration alone supports, then every gap with the reason

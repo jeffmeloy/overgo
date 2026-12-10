@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/jsonfile"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -23,6 +25,7 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/servingattempt"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -181,6 +184,36 @@ func measuredFixture(t *testing.T) (directory, path string, model *servedFixture
 	return directory, path, model, candidate.Definition.ID, cases[0]
 }
 
+// TestInferenceMeasurement holds a measurement to handing its parent every attempt it published, as the parent reads
+// them (servingattempt.OutputEnvironment): the verified request's first, which loaded the model, then the longer
+// prompt's and the warm request's, timed again on the model it loaded, in the order the store introduced them. A run
+// measured beside other work sets aside what was handed off, and a measurement that handed off its first alone had left
+// its longer prompts and warm requests live in the scorecard (SQA-739).
+func TestInferenceMeasurement(t *testing.T) {
+	// Serial: the handoff file is named in the process environment, as the parent names it.
+	directory, path, model, _, _ := measuredFixture(t)
+	model.context = uint32(evaluation.PromptLengths[1] - 1)
+	handoff := filepath.Join(t.TempDir(), "attempts.json")
+	t.Setenv(servingattempt.OutputEnvironment, handoff)
+	_, attempts, err := measureInference(t.Context(), directory, path, func(context.Context) (servedModel, error) { return model, nil })
+	testcheck.NoError(t, errors.Join(err, handoffAttempt(attempts)))
+	observed := servingAttempts(t, directory)
+	slices.Reverse(observed)
+	published := make([]artifact.ID, len(observed))
+	for index, observation := range observed {
+		published[index] = observation.ID
+		loaded := slices.ContainsFunc(observation.Phases, func(phase runrecord.PhaseMetric) bool { return phase.Phase == runrecord.PhaseLoad })
+		if loaded != (index == 0) || observation.SessionReused == (index == 0) {
+			t.Fatalf("attempt %d of %d loaded %t and reused its session %t; want the first alone loaded and every other timed again on it", index+1, len(observed), loaded, observation.SessionReused)
+		}
+	}
+	var handed []artifact.ID
+	if err := jsonfile.DecodeStrict(handoff, &handed); err != nil || len(published) != 3 || !slices.Equal(handed, published) {
+		written, _ := os.ReadFile(handoff)
+		t.Fatalf("the measurement handed off %s (%v); want every attempt it published, the verified request's first: %v", written, err, published)
+	}
+}
+
 // TestInferenceMeasurementFillsTheServingCells holds one measurement of an
 // active inference recipe to the observation the scorecard's serving cells
 // read: the measurement runs the first case of the recipe's verification on
@@ -191,7 +224,7 @@ func TestInferenceMeasurementFillsTheServingCells(t *testing.T) {
 	ctx := t.Context()
 	directory, path, model, active, first := measuredFixture(t)
 	model.stall = time.Millisecond
-	result, attempt, err := measureInference(ctx, directory, path, func(context.Context) (servedModel, error) {
+	result, _, err := measureInference(ctx, directory, path, func(context.Context) (servedModel, error) {
 		tick(t, tick(t, 0))
 		return model, nil
 	})
@@ -202,7 +235,7 @@ func TestInferenceMeasurementFillsTheServingCells(t *testing.T) {
 	if len(observed) == 1 && observed[0].Policy != model.RuntimePolicy().ID {
 		t.Fatalf("the attempt ran under %v, and records %v", model.RuntimePolicy().ID, observed[0].Policy)
 	}
-	if len(observed) != 1 || observed[0].ID != attempt || observed[0].Recipe != active || observed[0].Outcome != runrecord.OutcomeSucceeded || observed[0].Usage.OutputTokens == 0 {
+	if len(observed) != 1 || observed[0].Recipe != active || observed[0].Outcome != runrecord.OutcomeSucceeded || observed[0].Usage.OutputTokens == 0 {
 		t.Fatalf("serving attempts = %+v; want one succeeded attempt of the recipe with output tokens", observed)
 	}
 	// The scorecard's serving cells read these facts: the load and decode
@@ -257,10 +290,10 @@ func TestInferenceMeasurementReadsLongerPrompts(t *testing.T) {
 	read := evaluation.PromptLengths[0]
 	verified := len(model.prompts)
 	model.context = uint32(evaluation.PromptLengths[1] - 1)
-	_, attempt, err := measureInference(t.Context(), directory, path, func(context.Context) (servedModel, error) { return model, nil })
+	_, _, err := measureInference(t.Context(), directory, path, func(context.Context) (servedModel, error) { return model, nil })
 	testcheck.NoError(t, err)
 	observed := servingAttempts(t, directory)
-	if len(observed) != 3 || observed[2].ID != attempt || len(model.prompts) != verified+5 {
+	if len(observed) != 3 || len(model.prompts) != verified+5 {
 		t.Fatalf("serving attempts = %+v after %d prompts; want the verified request's, one longer prompt's and the warm request's second reading", observed, len(model.prompts)-verified)
 	}
 	// The longer prompt's size is read once unmeasured before the measured prompt, each opened by its own line.

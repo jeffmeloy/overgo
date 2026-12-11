@@ -24,9 +24,28 @@
           "title": "Every CUDA evaluation campaign is bound to an environment that names the card's libraries, read before the campaign binds, so no judged, VQA or reconstruction answer is cached under a library-less environment",
           "verify": "go test ./cmd/evaluate ./internal/runrecord -count=1 -run '^TestEveryCUDACampaignNamesItsLibraries$'",
           "files": [
-            "cmd/evaluate",
-            "internal/runrecord",
-            "internal/latentvideo"
+            "cmd/evaluate/all.go",
+            "cmd/evaluate/capability.go",
+            "cmd/evaluate/capability_test.go",
+            "cmd/evaluate/composition.go",
+            "cmd/evaluate/embedding.go",
+            "cmd/evaluate/judged.go",
+            "cmd/evaluate/judge_environment_test.go",
+            "cmd/evaluate/projection.go",
+            "cmd/evaluate/reconstruction.go",
+            "cmd/evaluate/session.go",
+            "cmd/evaluate/speech.go",
+            "cmd/evaluate/vqa.go",
+            "docs/api_manifest.json",
+            "internal/devicelibraries/devicelibraries.go",
+            "internal/latentvideo/reconstruction_cuda.go",
+            "internal/latentvideo/vae_library.go",
+            "internal/mediacapability/bridged_reconstruction_test.go",
+            "internal/mediacapability/representation_reference_test.go",
+            "internal/mediacapability/video_source.go",
+            "internal/runrecord/environment.go",
+            "internal/runrecord/environment_libraries_test.go",
+            "internal/servingattempt/servingattempt.go"
           ],
           "rationale": "SQA-767. Lazy CUDA capability evaluators bind their campaigns before the card loads, so linux-rebaseline would publish library-less environments for the 10 image/video held-out evaluations and VQA, and CuBLASLt/CuDNN 0 for Wan VAE reconstruction, colliding with pre-upgrade environments and reusing their cached answers. Environment.Ran keeps a first partial reading."
         }
@@ -41,9 +60,12 @@
           "title": "A cycle's timed cells always reach their attempts: a resumed run keeps counting, a contended pass is taken again or fails the cell by name, and a contended training proof is set aside like a serving one",
           "verify": "go test ./cmd/validate ./internal/scorecard -count=1 -run '^TestATimedCellReachesItsAttempts$'",
           "files": [
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/trainingworkflow"
+            "cmd/validate/own_run_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/training_acquisition_test.go",
+            "internal/modelrecipetest/fixture.go",
+            "internal/scorecard/own_attempts_test.go",
+            "internal/scorecard/scorecard.go"
           ],
           "rationale": "SQA-766. Resuming a cycle at a newer commit resets OwnAttempts' held count, so measureYoung drops credited young cells short of 5; one contended pass sets the attempt aside and silently abandons the cell; acquireTraining returns no attempts, so contended training observations stay live. Each would leave baseline cells Unknown or contended."
         }
@@ -58,9 +80,12 @@
           "title": "Every test belongs to one lane: an unprefixed lane lists no test a prefixed sibling claims, and a result's inapplicability holds only for the lane that recorded it",
           "verify": "go test ./internal/landing -count=1 -run '^TestNoTestBelongsToTwoLanes$'",
           "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/audioparity"
+            "cmd/validate/test_reach_test.go",
+            "internal/landing/executed_reach.go",
+            "internal/landing/lanes.go",
+            "internal/landing/lanes_test.go",
+            "internal/landing/retest_lanes.go",
+            "internal/landing/tagged_tests.go"
           ],
           "rationale": "SQA-768. The models lane lists TestModelJourneyNativeASRMicrophone and runs it without OVERGO_MODEL_JOURNEY=1, recording it inapplicable under lane models; StillHolds then takes that record as current for model-journey, so the journey's coverage silently drops in re-tests and -lanes-passed-at."
         },
@@ -69,9 +94,13 @@
           "title": "A spawning or empty-reach test, and an inapplicable lane result, hold only on the machine they ran on: a driver, toolkit or cuDNN change owes them",
           "verify": "go test ./internal/landing -count=1 -run '^TestAMachineChangeOwesEveryLaneResult$'",
           "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/plan"
+            "cmd/validate/lane_runs_test.go",
+            "cmd/validate/records_once_test.go",
+            "cmd/validate/run.go",
+            "internal/landing/executed_reach.go",
+            "internal/landing/lane_reach.go",
+            "internal/landing/lane_reach_test.go",
+            "internal/landing/what_reruns_test.go"
           ],
           "rationale": "SQA-769. executedReach falls back to package reach for spawning and empty reaches without reading plan.MachineIdentity(), and inapplicable lane results keep no reach, so a driver, CUDA toolkit or cuDNN upgrade owes none of the 24 spawning tests (all 4 model journeys) or 4 inapplicable lane results."
         }

@@ -20,15 +20,6 @@
       "title": "A Linux baseline that holds only Linux numbers",
       "steps": [
         {
-          "id": "measure",
-          "title": "Measure on Linux, in a full cycle at HEAD, every cell the newest scorecard carries from Windows, so this machine's readings stand where the Windows ones did",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "one-environment was refused at the models lane: TestTheWanStudentHasItsOwnCells reads the live store, where Self-Forcing's user-size and held-out cells were measured only on Windows, so a scorecard of this machine's readings holds none. A full cycle at HEAD measures them here first (with cell-credit in, a failed cell keeps the others' credit); then one-environment lands and complete publishes the Linux-only record."
-        },
-        {
           "id": "complete",
           "title": "Measure on Linux the cells the newest scorecard carries from Windows, after the lead's rows measure its never-measured cells, and publish the first Linux-only scorecard as the baseline",
           "verify": "go run ./cmd/validate -scorecard",
@@ -39,6 +30,239 @@
           "depends_on": [
             "linux-baseline/one-environment"
           ]
+        }
+      ]
+    },
+    {
+      "id": "cell-credit-resumes",
+      "title": "A cycle retried on unchanged models resumes its credited cells and phases: a model directory's consumed digest is deterministic over every file in it, and the .git and .cache admin trees are skipped by one shared dataroot predicate at every walker over the data root",
+      "steps": [
+        {
+          "id": "admin-dirs",
+          "title": "One shared dataroot predicate names the admin trees (.git, .cache), and every walker over the data root skips them: the data digest and its read test, the inventory and cell-credit walks, the test-store linker, the served-model publisher and the dataset inventory",
+          "verify": "go test ./internal/dataroot ./internal/plan -count=1 -run '^TestAdminTreesAreNotData$'",
+          "files": [
+            "internal/dataroot",
+            "internal/plan",
+            "cmd/validate",
+            "internal/overgodbtest",
+            "internal/mosstrain",
+            "internal/dataset"
+          ],
+          "rationale": "SQA-752. SQA-518 skipped .git in cell_credit.go alone, by a local constant, and missed .cache. Five walkers traverse the admin trees: overgodbtest.linkDir hard-links .git/lfs and .cache/huggingface into test scratch, plan.DataDigest hashes 3,913 admin files (29.5% of models/), and mosstrain.PublishServed copies them into published models. Make the skip one predicate in dataroot and migrate every walker in the same change. cell-credit-resumes/deterministic needs it."
+        },
+        {
+          "id": "deterministic",
+          "title": "consumedFiles hashes a model directory deterministically: every non-admin file under it counts (the declared manifest components against their expected digests, the rest as found), and no input yields a random nonce, so an unchanged directory keeps its cell key and cycle obligations across invocations",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAnUnchangedModelDirectoryKeepsItsCredit$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-755. consumedFiles returns rand.Text() for a directory holding any file outside manifest.Components (all 23 non-view directory capability models) and for an empty location, so obligationsDigest changes per call: cycle_state.json phases never resume and cycle_credit.json cells never credit on retry. Remove every rand.Text() return in cell_credit.go; an unjudgeable file is an error naming it. Lands after linux-baseline/measure."
+        },
+        {
+          "id": "data-it-reads",
+          "title": "A cell's credit is keyed on the data it reads, never the whole data root: each cell names the data-root inputs its command opens (through the one declaration it opens them by), the cycle's own writes into the data root (upscale-reading.json, training-command.json) leave an unchanged file untouched, and a cell's newest end replaces its superseded ones, so a cleared failure is not failed forever",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestACellsCreditOutlivesUnrelatedDataWrites$'",
+          "rationale": "SQA-757. cellCode keys every cell on the whole-root data digest, frozen once per run, while cells write the root mid-cycle (upscale-reading.json with a wall-clock date; training-command.json into models/ and checkpoints/): all 109+ credited cells of linux6, 4 lane summaries and 9 GPU tests go stale. A cell's key names only the data it reads, declared where it opens it; a cell's write that changes nothing is no write; a cell's newer end replaces its older one."
+        }
+      ]
+    },
+    {
+      "id": "retest-verdicts",
+      "title": "The re-test's record is exact and durable: steps a fail-fast stop left unrun are not counted as broken, every finished lane and every long test pass is on disk as it ends, and loop -status shows the running re-test and measurement",
+      "steps": [
+        {
+          "id": "unrun-not-broke",
+          "title": "A lane stopped fail-fast marks its remaining steps as stopped after the failure, which laneVerdict leaves out, so the error names the failing test and no 'did not run' lines push it out of the diagnostic tail",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestStepsAfterTheFailureAreNotBroken$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-747. executeRun returns errNoMoreSteps on failedFast while every later step keeps its pre-filled errNotRun, and laneVerdict counts those as broken. Live lanes.log holds 5,812 'go test ... did not run' lines. They overflow runValidate's DiagnosticTailBytes and evict the real failure from lanes_run.json. The yield and no-events branches already mark their steps. Give the fail-fast branch the same treatment, and sweep the errNotRun, errNoMoreSteps and laneVerdict callers."
+        },
+        {
+          "id": "flush-each-verdict",
+          "title": "A lane's verdict is flushed as it is kept, and a package's test passes are flushed whenever the unflushed test wall outgrows what writing them costs, so a crash loses no finished lane and at most one flush's worth of passes",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAFinishedLaneIsOnDiskAtOnce$'",
+          "files": [
+            "cmd/validate"
+          ],
+          "rationale": "SQA-748. flush() runs before keep(..., testKey(\"\", suite.Name)), so each lane's verdict waits for the next lane's whole package (81 min for model-journey). Per-test passes flush only at package ends, which held 59 latentimage GPU passes (81 min) and 68+ latentvideo passes in RAM. Keep SQA-711's batching for millisecond tests. Derive the per-package cadence from the measured write cost, with no hand-picked interval."
+        },
+        {
+          "id": "status-shows-runs",
+          "title": "loop -status shows a running or yielded re-test (commit, start, pid, elapsed, or the yield reason) and the active or most recent measurement run, through the one home plan.MeasurementRunNotice",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestStatusShowsTheRunningRetestAndMeasurement$'",
+          "files": [
+            "cmd/loop"
+          ],
+          "rationale": "SQA-754. A 6h26m active re-test and a 90m+ GPU measurement were invisible to loop -status. Seeing them took ps, lanes.log or plan -next. status.json carries the same."
+        }
+      ]
+    },
+    {
+      "id": "measurement-setup-once",
+      "title": "A cycle spends its setup once: unchanged weights are stat-validated through OvergoDB's memo wherever a cell's inputs are judged, and each measuring tool is built once per run",
+      "steps": [
+        {
+          "id": "memo-weights",
+          "title": "consumedFiles and cmd/recipe judge unchanged weights through discovery's stat-validated memo (the Claimer path FromGGUFClaimedContext already takes), so the preflight and the cells re-hash nothing that has not changed",
+          "verify": "go test ./cmd/validate ./cmd/recipe ./internal/modelartifact -count=1 -run '^TestUnchangedWeightsAreNotRehashed$'",
+          "files": [
+            "cmd/validate",
+            "cmd/recipe",
+            "internal/modelartifact",
+            "internal/mediacapability",
+            "internal/discovery"
+          ],
+          "rationale": "SQA-756, first half. catalog-memo memoized discovery.RegisteredCatalog alone. consumedFiles re-hashes 230.95 GB in 3m24s of dry run, and cmd/recipe re-hashes about 550 GB in its 8m16s preflight and again in the cells. Thread the one memo through FromHFPathContext and FromFiles; no second cache. With this in place, cell-credit-resumes/deterministic costs no extra hashing."
+        },
+        {
+          "id": "tools-once",
+          "title": "validate -run builds each measuring tool (recipe, evaluate, train, longform, validate) once per run into a run-scoped folder with the run's ldflags, and loop -improve builds cmd/validate once per cycle",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestEachToolIsBuiltOncePerRun$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-756, second half. executeMeasured runs 'go run -ldflags=...' for each cell, and improve.go rebuilds cmd/validate up to 6 times per cycle. Together with the re-hashing, fc0a24612 spent 11m40s before its first cell."
+        }
+      ]
+    },
+    {
+      "id": "reach-records",
+      "title": "test_passes.json and test_reach.json hold what each test truly depended on: tests barred from real data record no data reads, a directory only stat'd during traversal holds by existence, spawning is judged by real calls, and records of deleted tests and retired lanes are pruned",
+      "steps": [
+        {
+          "id": "no-data-reads",
+          "title": "Passes of tests that cannot open the live data root (every build outside the cycle tags: host, webui, cuda) record empty reads and no whole-root data digest, and the dead OVERGO_DATA_DIGEST plumbing is deleted",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAPassBarredFromDataReadsNone$'",
+          "files": [
+            "internal/landing",
+            "internal/dataroot",
+            "internal/plan"
+          ],
+          "rationale": "SQA-744. 5,730 host and 172 TestWebUIBrowser* passes, plus 3 spawning cuda tests, are keyed on the whole-root DataDigest although dataroot.RealDataTests = false bars them from it. Any write under OVERGO_DATA_ROOT re-runs all 172 browser tests (2m20s on a3c70fd54's one-line rename). The write-only OVERGO_DATA_DIGEST still walks the whole root on every landing. Derive eligibility from the cycle tags, and delete the constant and its exports with their tests."
+        },
+        {
+          "id": "stat-is-not-listing",
+          "title": "A directory a test only stat'd holds as long as it is still a directory; only a directory it opened or listed records its listing digest; and modeltest stats only the registered models a test asks for",
+          "verify": "go test ./internal/landing ./internal/plan ./internal/modeltest -count=1 -run '^TestAStatOnlyDirectoryHoldsByExistence$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/modeltest"
+          ],
+          "rationale": "SQA-745. dataReads hashes the full os.ReadDir listing of every directory in the logged paths, including ones that were only stat'd. modeltest.registeredLocations stats every registered model before filtering. As a result 318 of 462 real-model tests (69%) depend on the models/ listing, and 150 depend on 35+ unrelated model directories, so any model change re-runs multi-hour GPU suites. Use Go's own test-cache semantics: a stat holds by existence, an open holds by content."
+        },
+        {
+          "id": "spawn-calls",
+          "title": "plan.TestSpawns matches calls, not names: methods are keyed by receiver and only call expressions and function values count, and the two ffmpeg runs go through processcontrol, so only tests that start module code are judged as spawning",
+          "verify": "go test ./internal/plan -count=1 -run '^TestANameLikeASpawningMethodDoesNotSpawn$'",
+          "files": [
+            "internal/plan",
+            "internal/server",
+            "cmd/generate",
+            "internal/audioparity"
+          ],
+          "rationale": "SQA-746. Identifier matching marks 6 internal/audioparity tests as spawning through (*audioMeasurementFixture).profile. Raw exec.Command(ffmpeg) keeps TestE4BMediaResourceRecovery (132.3s), TestE4BHTTPModalities (27.8s) and TestDecodeVideoFileFFmpeg spawning. Nine models tests (208.8s) lose both executed reach and per-file reads. Once this lands, re-count selection-cleanup/real-children against the true spawning set (about 24)."
+        },
+        {
+          "id": "prune-records",
+          "title": "Recording passes and reaches drops entries for tests no longer in the checkout, for retired lane keys, and for function names no reach refers to, and FailingTests ignores a failure whose test is gone",
+          "verify": "go test ./internal/plan ./internal/landing -count=1 -run '^TestADeletedTestLeavesTheRecords$'",
+          "files": [
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "SQA-749. test_passes.json holds 578 dead entries (2.31 MB, 17.3%). test_reach.json holds 54 ghost tests with 339 orphan function keys. Six zombie failed:true entries from Nov 29 to Dec 3 defeat FailingTests' fast path, forcing a git rev-parse, a full data-root walk and a 9.7 MB parse on every plan -next, loop -status and loop -land."
+        }
+      ]
+    },
+    {
+      "id": "test-cache-hits",
+      "title": "Go's own test cache hits for cmd/validate, internal/processcontrol and cmd/gate on landings that do not touch them: no test keys the cache on a per-landing environment value, and a fixture module is never mistaken for the tree",
+      "steps": [
+        {
+          "id": "turns-held",
+          "title": "Tests set the process-coordination variables (OVERGO_TURNS_HELD, OVERGO_QUIET_MACHINE_HELD) through one envsetting helper that logs no getenv, and suitetest.OwnReads refuses any read of them alongside the tree identity",
+          "verify": "go test ./internal/suitetest ./internal/envsetting -count=1 -run '^TestOwnReadsRefusesTheTurnEnvironment$'",
+          "files": [
+            "internal/envsetting",
+            "internal/suitetest",
+            "internal/processcontrol",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-750, a recurrence of SQA-609. t.Setenv calls os.LookupEnv, which logs getenv OVERGO_TURNS_HELD into -test.testlogfile. Every landing writes its own pid there, so cmd/validate (11-19s, often the critical path of small landings) and processcontrol miss the cache on every landing. Make the guard refuse it, so the class cannot recur."
+        },
+        {
+          "id": "fixture-module",
+          "title": "processcontrol.treeRead takes a go.mod as the tree only when it declares the binary's own main module, and cmd/gate's tests run under suitetest.OwnReads",
+          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAFixtureModuleIsNotTheTree$'",
+          "files": [
+            "internal/processcontrol",
+            "cmd/gate"
+          ],
+          "rationale": "SQA-751. cmd/gate's preflight_holders_test t.Chdir's into a TempDir fixture holding 'module fixture'. treeRead takes that go.mod as the tree, reads OVERGO_TREE_IDENTITY, and cmd/gate (4-6s) misses the cache on every Go landing. Sweep the 24 t.Chdir/os.Chdir test sites for other fixtures."
+        }
+      ]
+    },
+    {
+      "id": "timing-off-the-lanes",
+      "title": "Cycle lanes run no test whose only output is a wall-clock time: timing probes are benchmarks or wait for a probe request, superseded probes are deleted, and the calibrated-number rule sees through closures",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Cycle lanes run no test whose only output is a wall-clock time: timing probes are benchmarks or wait for a probe request, superseded probes are deleted, and the calibrated-number rule sees through closures",
+          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoLaneTestOnlyTimes$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/diffusionimage",
+            "internal/oscillatorimage",
+            "internal/seq2seq",
+            "internal/seriesforecast",
+            "internal/speechsynth",
+            "internal/tabularicl"
+          ],
+          "rationale": "SQA-753. Twelve wall-clock tests (9 log-only probes, 3 speed assertions on an un-quiet lane) and ownSizeReading cost 26m45s per models lane run (31.3% of latentvideo's 72.3 min at fc0a24612). TestNoTestAssertsACalibratedNumber misses closure-returned durations. Keep the three Wan workflow clocks runnable on demand for attention_plan.json's wan-baseline (benchmarks or cudatest.RequireProbe); delete superseded rung 5-7 probes."
+        }
+      ]
+    },
+    {
+      "id": "parallel-host-suites",
+      "title": "The host suites on every shared landing's critical path run their independent work at once through Go's own primitives: overgodb builds its crash binary once for its three crash suites, trainingworkflow's code commit is injected rather than a package global so its tests run in parallel, and agentloop's generated sessions run as parallel subtests",
+      "steps": [
+        {
+          "id": "crash-binary-once",
+          "title": "internal/overgodb writes its crash overlay and compiles the crashpoints test binary once, and its three crash suites run that binary in parallel; the scale contract builds its 512-commit corpus once",
+          "verify": "go test ./internal/overgodb -count=1 -run '^(TestEveryDurableOperationIsACrashPoint|TestEveryDurableOperationCanFail|TestGeneratedStoreLifecycles|TestScaleContract.*)$'",
+          "files": [
+            "internal/overgodb"
+          ],
+          "rationale": "SQA-758. internal/overgodb (130-151 s) builds the -tags crashpoints overlay binary three times in series and builds two 512-commit scale corpora with serial fsyncs; scale_fixture_test.go's own TestMain cleanup runs outside suitetest.OwnReads. Expected: one build, about 41-52 s wall."
+        },
+        {
+          "id": "injected-commit",
+          "title": "trainingworkflow takes its executable code commit as an injected dependency, not a mutable package global, so the eight test files that stub it run in parallel",
+          "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestTwoCommitsObserveAtOnce$'",
+          "files": [
+            "internal/trainingworkflow"
+          ],
+          "rationale": "SQA-758. executableCodeCommit (bootstrap_recipe.go, session_observation.go) is a package variable that 8 test files swap through stubExecutableCodeCommit, which forbids t.Parallel: the suite takes 58-84 s on every shared landing."
+        },
+        {
+          "id": "parallel-seeds",
+          "title": "agentloop's generated agent sessions run each seed as a parallel subtest",
+          "verify": "go test ./internal/agentloop -count=1 -run '^TestGeneratedAgentSessions$'",
+          "files": [
+            "internal/agentloop"
+          ],
+          "rationale": "SQA-758. TestGeneratedAgentSessions (20-38 s) runs its independent seeds in one serial loop."
         }
       ]
     },
@@ -351,6 +575,111 @@
             "docs/plan.json"
           ],
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-021710dc29e74c6c",
+      "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-021710dc29e74c6c -target 9.76223488e+09",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 9.76223488e+09 to 9.90502464e+09 (+142789760, +1.5%, allowed 500000; serving peak device memory at a fresh pr...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-36ee9f9a4d7d9193",
+      "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-36ee9f9a4d7d9193 -target 1.1022672384e+10",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 1.10226724e+10 to 1.10835418e+10 (+60869376, +0.6%, allowed 5000000; serving peak device memory at a fresh p...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-c4f1fd8d622d53db",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-T2V-1.3B (243.9s vs 229.2s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-T2V-1.3B (243.9s vs 229.2s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-T2V-1.3B time to the whole output, at the size a person asks for (t2v-81f): 243918.8 ms exceeds ComfyUI 0.46.0 reference 229230.0 ms (1.06x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-b0ddd9ea088b10d1",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-InP (121.1s vs 103.5s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-InP (121.1s vs 103.5s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-InP time to the whole output, at the size a person asks for (inp-published): 121101.3 ms exceeds ComfyUI 0.46.0 reference 103501.2 ms (1.17x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-95a1458f33562efd",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Control (197.8s vs 169.8s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Control (197.8s vs 169.8s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Control time to the whole output, at the size a person asks for (control-published): 197796.8 ms exceeds ComfyUI 0.46.0 reference 169796.4 ms (1.16x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-108d091433a50343",
+      "title": "Match ComfyUI 0.46.0 peak memory on Wan2.1-Fun-1.3B-Control (15.27 GiB vs 14.74 GiB)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 peak memory on Wan2.1-Fun-1.3B-Control (15.27 GiB vs 14.74 GiB)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Control peak device memory, at the size a person asks for (control-published): 15.27 GiB exceeds ComfyUI 0.46.0 reference 14.74 GiB (1.04x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-5ad1d9790565248f",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Camera (112.7s vs 93.2s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Camera (112.7s vs 93.2s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Camera time to the whole output, at the size a person asks for (camera-zoom-in): 112722.8 ms exceeds ComfyUI 0.46.0 reference 93239.2 ms (1.21x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     }

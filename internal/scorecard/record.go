@@ -39,13 +39,14 @@ const (
 	recordMode          fs.FileMode = 0o644
 )
 
-// Record is one published scorecard: the publishing commit and every row.
+// Record is one scorecard, as Build reads it or as published: the publishing commit and every row.
 // A cell's producing CodeCommit is separate; publication does not prove currency.
 // Name is the file it was read from.
 type Record struct {
 	Commit string `json:"commit"`
-	// Machine is the machine the record was published on; none on a record published before records named theirs,
-	// whose cells came from any machine the store's readings were taken on.
+	// Machine is the machine the record's readings were taken on, and it was published on; none on a record published
+	// before records named theirs, whose cells came from any machine the store's readings were taken on, and which is
+	// compared with no workflow reference (WorkflowReference.Machine).
 	Machine runrecord.Machine `json:"machine,omitzero"`
 	Rows    []Row             `json:"rows"`
 	Name    string            `json:"-"`

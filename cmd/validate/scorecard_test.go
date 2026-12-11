@@ -170,6 +170,29 @@ func TestOpenGapRefusesAKeyThatNamesNoGap(t *testing.T) {
 	}
 }
 
+// TestAReferenceGapOfAnotherMachineIsNotJudgedHere holds a reference row's verifier, and the scorecard, to the machine
+// they run on (references-by-machine). The key of the row the Linux baseline's publication filed for Wan2.1-T2V-1.3B's
+// wall time against ComfyUI 0.46.0's, measured on Windows, is refused here as not judged, rather than read as closed
+// because no reading here is compared with it; and the scorecard says no reference stands on this machine.
+func TestAReferenceGapOfAnotherMachineIsNotJudgedHere(t *testing.T) {
+	t.Parallel()
+	roots := scorecardFixture(t)
+	here := testcheck.Must(runrecord.ThisMachine())(t)
+	const filedOnLinux = "scorecard-reference-c4f1fd8d622d53db"
+	var output bytes.Buffer
+	err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", filedOnLinux}, &output)
+	if err == nil || !strings.Contains(err.Error(), "is not judged here") || strings.Contains(output.String(), "closed") {
+		t.Fatalf("the verifier of %s on %s = (%v, %q), want it refused as not judged here", filedOnLinux, here, err, output.String())
+	}
+	output.Reset()
+	if err := runArgsIn(t.Context(), roots, []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
+		t.Fatalf("scorecard without a published record = %v, want failure naming no published scorecard", err)
+	}
+	if want := "- Wan2.1-T2V-1.3B video-gen: no reference stands on " + here.String(); !strings.Contains(output.String(), want) {
+		t.Fatalf("the scorecard on %s does not say %q:\n%s", here, want, output.String())
+	}
+}
+
 // scorecardFixture publishes a store, in a directory of its own, whose
 // scorecard has a served forecast model and an image model nobody served.
 // Served attempts give the forecast model its time to first output (the

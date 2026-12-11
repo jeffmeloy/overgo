@@ -5,6 +5,11 @@
       "task": "video-gen",
       "variant": "t2v-81f",
       "reference": "ComfyUI 0.46.0",
+      "machine": {
+        "host": "AI",
+        "os": "windows",
+        "arch": "amd64"
+      },
       "warm_ms": 229230.02,
       "peak_card_bytes": 13543333082
     },
@@ -13,6 +18,11 @@
       "task": "video-gen",
       "variant": "inp-published",
       "reference": "ComfyUI 0.46.0",
+      "machine": {
+        "host": "AI",
+        "os": "windows",
+        "arch": "amd64"
+      },
       "warm_ms": 103501.23,
       "peak_card_bytes": 14760142042
     },
@@ -21,6 +31,11 @@
       "task": "video-gen",
       "variant": "control-published",
       "reference": "ComfyUI 0.46.0",
+      "machine": {
+        "host": "AI",
+        "os": "windows",
+        "arch": "amd64"
+      },
       "warm_ms": 169796.36,
       "peak_card_bytes": 15829628122
     },
@@ -29,6 +44,11 @@
       "task": "video-gen",
       "variant": "camera-zoom-in",
       "reference": "ComfyUI 0.46.0",
+      "machine": {
+        "host": "AI",
+        "os": "windows",
+        "arch": "amd64"
+      },
       "warm_ms": 93239.18,
       "peak_card_bytes": 14814713778
     }

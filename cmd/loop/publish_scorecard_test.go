@@ -14,6 +14,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -98,6 +99,48 @@ func TestPublishingByHandKeepsTheRunRecord(t *testing.T) {
 		if !read || record.Commit != cycle.Commit || !record.Started.Equal(cycle.Started) || !record.Ended.Equal(cycle.Ended) ||
 			len(record.Phases) != len(cycle.Phases) || record.Filed != cycle.Filed+1 {
 			t.Fatalf("%s record reads %+v (kept %t) after a publication by hand; want the cycle %+v with the row it filed counted", kept, record, read, cycle)
+		}
+	}
+}
+
+// TestAPublicationFilesNoReferenceRowOfAnotherMachine holds the loop's filing of a published scorecard's gaps to the
+// machine each workflow reference was measured on (references-by-machine): the publication of the Linux baseline on
+// 2026-12-10 filed five rows comparing its Wan2.1 times with ComfyUI 0.46.0's, measured on Windows, and each
+// publication filed them again. A record of another machine, or of none it names, whose Wan readings far exceed every
+// reference's time and memory, files no row; the same record of the machine the references were measured on files
+// a row of each reading.
+func TestAPublicationFilesNoReferenceRowOfAnotherMachine(t *testing.T) {
+	t.Parallel()
+	const beyondAnyReference = 1e15
+	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-reference-elsewhere")
+	var rows []scorecard.Row
+	for _, name := range []string{"Wan2.1-T2V-1.3B", "Wan2.1-Fun-1.3B-InP", "Wan2.1-Fun-1.3B-Control", "Wan2.1-Fun-1.3B-Camera"} {
+		row := scoredRow(t, source, name, recipe.TaskVideoGen, 1, 0, scorecard.Cell{Value: 1, Source: source})
+		row.Warm = []scorecard.Cell{
+			{Value: beyondAnyReference, Unit: "ms", Direction: runrecord.DirectionMinimize, Source: source, Contract: scorecard.Contract{Metric: "time to the whole output, at the size a person asks for"}},
+			{Value: beyondAnyReference, Unit: "bytes", Direction: runrecord.DirectionMinimize, Source: source, Contract: scorecard.Contract{Metric: "peak device memory, at the size a person asks for"}},
+		}
+		rows = append(rows, row)
+	}
+	windows := runrecord.Machine{Host: "AI", OS: "windows", Arch: "amd64"}
+	for _, machine := range []runrecord.Machine{{Host: "overgo-test-elsewhere", OS: "linux", Arch: "amd64"}, {}, windows} {
+		repository := t.TempDir()
+		gitFixture(t, repository, "init", "-q", "-b", "master")
+		gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
+		head := gitFixture(t, repository, "rev-parse", "HEAD")
+		records := filepath.Join(t.TempDir(), "scorecards")
+		testcheck.Must(scorecard.Publish(records, time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: head, Machine: machine, Rows: rows}))(t)
+		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), records: records, run: &runRecorder{root: repository}}
+		testcheck.NoError(t, world.file(head))
+		filed := testcheck.Must(plan.Load(world.plan))(t).Items
+		want := 0
+		if machine == windows {
+			for _, row := range rows {
+				want += len(row.Warm)
+			}
+		}
+		if len(filed) != want {
+			t.Errorf("a record of %+v whose Wan readings exceed every reference filed %d rows (%+v), want %d", machine, len(filed), filed, want)
 		}
 	}
 }

@@ -91,12 +91,12 @@ func loadMediaSampleSelection(ctx context.Context, root string, store *overgodb.
 // attempt the scorecard's first-output cell names as its source, so the
 // exported sample is an output of what the cell reads (mediaReportScope).
 func measuredSampleSelection(ctx context.Context, store *overgodb.Store) (*mediaSampleSelection, error) {
-	rows, err := scorecard.Build(ctx, store)
+	built, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return nil, err
 	}
 	selection := &mediaSampleSelection{runs: map[artifact.ID]bool{}}
-	for _, row := range rows {
+	for _, row := range built.Rows {
 		source := row.Cells[metric.FirstOutput].Source
 		if !slices.Contains(mediaTasks, row.Task) || !source.Valid() {
 			continue

@@ -257,21 +257,31 @@ tokens over decode time on a request again on the loaded model.
 
 ### ComfyUI workflow reference parity
 
-Overgo's warm user-size wall time and peak device memory are measured on Linux
-(`948e194a4`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB) and compared against
-official Wan 2.1 1.3B workflow recordings (`ComfyUI 0.46.0`, measured on Windows
-11 on the same RTX 4090 D hardware and declared in
-[workflow_references.json](internal/scorecard/workflow_references.json));
-functional frame-floor parity is held in
+Overgo's warm user-size wall time and peak device memory are compared with an
+external workflow reference only on the machine the reference was measured on:
+each reference in
+[workflow_references.json](internal/scorecard/workflow_references.json) names
+its machine (host, operating system and architecture, as a run's environment
+names one), and a scorecard compares only the readings of its own machine with
+it, saying so where no reference stands on its machine. The official Wan 2.1
+1.3B workflow recordings (`ComfyUI 0.46.0`) were measured on Windows 11 (`AI`,
+on the same Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB), so no Linux reading is
+compared with them; functional frame-floor parity is held in
 [path_comparisons.json](internal/scorecard/path_comparisons.json):
 
 <!-- workflow-parity: go run ./cmd/validate -readme writes it from the newest scorecard record and internal/scorecard/workflow_references.json -->
-| Model | Workflow | Reference | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |
-| --- | --- | --- | --- | --- | --- | --- |
-| Wan2.1-T2V-1.3B | `t2v-81f` | ComfyUI 0.46.0 | 244.5 s (1.07x) | 229.2 s | 9.6 GiB (0.76x) | 12.6 GiB |
-| Wan2.1-Fun-1.3B-InP | `inp-published` | ComfyUI 0.46.0 | 120.7 s (1.17x) | 103.5 s | 12.7 GiB (0.92x) | 13.7 GiB |
-| Wan2.1-Fun-1.3B-Control | `control-published` | ComfyUI 0.46.0 | 197.8 s (1.16x) | 169.8 s | 15.3 GiB (1.04x) | 14.7 GiB |
-| Wan2.1-Fun-1.3B-Camera | `camera-zoom-in` | ComfyUI 0.46.0 | 112.4 s (1.21x) | 93.2 s | 13.4 GiB (0.97x) | 13.8 GiB |
+| Model | Workflow | Reference | Measured on | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Wan2.1-T2V-1.3B | `t2v-81f` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 229.2 s | — | 12.6 GiB |
+| Wan2.1-Fun-1.3B-InP | `inp-published` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 103.5 s | — | 13.7 GiB |
+| Wan2.1-Fun-1.3B-Control | `control-published` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 169.8 s | — | 14.7 GiB |
+| Wan2.1-Fun-1.3B-Camera | `camera-zoom-in` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 93.2 s | — | 13.8 GiB |
+
+Workflow references:
+- Wan2.1-T2V-1.3B video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (t2v-81f) was measured on AI (windows/amd64).
+- Wan2.1-Fun-1.3B-InP video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (inp-published) was measured on AI (windows/amd64).
+- Wan2.1-Fun-1.3B-Control video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (control-published) was measured on AI (windows/amd64).
+- Wan2.1-Fun-1.3B-Camera video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (camera-zoom-in) was measured on AI (windows/amd64).
 <!-- end of the workflow-parity -->
 
 Strata, on the same PC and model (measured on Windows 11, Ryzen 9 9950X + RTX

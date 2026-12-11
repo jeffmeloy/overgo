@@ -540,36 +540,44 @@ func lengthPeakMetric(length int) string { return "peak device memory, " + fresh
 // lengthFirstMetric is the measure of a row's first output at a longer prompt, its prompt processing there.
 func lengthFirstMetric(length int) string { return "time to prefill, " + freshPrompt(length) }
 
-// Build reads the scorecard from the store as this machine measured it (runrecord.ThisMachine): one row for every
-// activation the capability catalog lists, across every task, each cell read from the readings taken here alone.
-func Build(ctx context.Context, store *overgodb.Store) ([]Row, error) {
+// Build reads the scorecard from the store as this machine measured it (runrecord.ThisMachine), a record of no commit
+// yet naming that machine: one row for every activation the capability catalog lists, across every task, each cell
+// read from the readings taken here alone. The record names its machine, so what compares its readings with what a
+// machine measured (Record.Gaps against a workflow reference) reads them as this machine's.
+func Build(ctx context.Context, store *overgodb.Store) (Record, error) {
 	// The registered weights this pass hashes persist, so the next build answers from stat checks, as
 	// the capability census does, instead of reading every model's bytes again: about 21 of the
 	// 26 seconds of a build on the real store, 2026-10-05.
 	entries, truncated, err := discovery.CapabilityCatalog(ctx, store, catalogLimit, nil)
 	if err != nil {
-		return nil, err
+		return Record{}, err
 	}
 	return build(ctx, store, entries, truncated)
 }
 
 // BuildOver is Build over a memo the caller keeps: a request reads the scorecard and writes nothing to the store.
-func BuildOver(ctx context.Context, store *overgodb.Store, memo *discovery.Memo) ([]Row, error) {
+func BuildOver(ctx context.Context, store *overgodb.Store, memo *discovery.Memo) (Record, error) {
 	entries, truncated, err := discovery.CapabilityCatalog(ctx, store, catalogLimit, memo)
 	if err != nil {
-		return nil, err
+		return Record{}, err
 	}
 	return build(ctx, store, entries, truncated)
 }
 
-func build(ctx context.Context, store *overgodb.Store, entries []discovery.CatalogEntry, truncated bool) ([]Row, error) {
+func build(ctx context.Context, store *overgodb.Store, entries []discovery.CatalogEntry, truncated bool) (Record, error) {
 	if truncated {
-		return nil, fmt.Errorf("scorecard: the activation listing was truncated at %d", catalogLimit)
+		return Record{}, fmt.Errorf("scorecard: the activation listing was truncated at %d", catalogLimit)
 	}
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
-		return nil, err
+		return Record{}, err
 	}
+	rows, err := machineRows(ctx, store, entries, machine)
+	return Record{Machine: machine, Rows: rows}, err
+}
+
+// machineRows are the scorecard's rows of entries, each cell read from the readings machine took alone (environmentsOf).
+func machineRows(ctx context.Context, store *overgodb.Store, entries []discovery.CatalogEntry, machine runrecord.Machine) ([]Row, error) {
 	environments, err := environmentsOf(ctx, store, machine)
 	if err != nil {
 		return nil, err

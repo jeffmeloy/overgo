@@ -95,7 +95,7 @@ func setAsideSiblings(ctx context.Context, output io.Writer, storeRoot, named st
 // and a held-out quality whose evaluation the measurement run publishing it says
 // failed as the gap it is.
 func writeScorecard(ctx context.Context, store *overgodb.Store, root, records string, publish bool, output io.Writer) error {
-	rows, err := scorecard.Build(ctx, store)
+	current, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return err
 	}
@@ -107,31 +107,26 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 	}
 	if len(previous) != 0 {
 		if since, ok := previous[len(previous)-1].Published(); ok {
-			rows = scorecard.Record{Rows: rows}.Carry(since).Rows
+			current = current.Carry(since)
 		}
 	}
-	if rows, err = markUnchosen(ctx, store, root, rows); err != nil {
+	if current.Rows, err = markUnchosen(ctx, store, root, current.Rows); err != nil {
 		return err
 	}
-	if rows, err = withoutFailedEvaluations(ctx, rows); err != nil {
+	if current.Rows, err = withoutFailedEvaluations(ctx, current.Rows); err != nil {
 		return err
 	}
-	if err := printScorecard(ctx, rows, root, output); err != nil {
+	if err := printScorecard(ctx, current, root, output); err != nil {
 		return err
 	}
 	if !publish {
 		return scorecard.CheckPublishedCoversSurface(ctx, root, records)
 	}
-	commit, err := revParse(ctx, root, "HEAD")
-	if err != nil {
+	// The record names the machine it was read on (scorecard.Build), which a later run on that machine compares with
+	// (reachedFrom).
+	if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
 		return err
 	}
-	// The record names the machine it was published on, which a later run on that machine compares with (reachedFrom).
-	machine, err := runrecord.ThisMachine()
-	if err != nil {
-		return err
-	}
-	current := scorecard.Record{Commit: commit, Machine: machine, Rows: rows}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {
 		return err
@@ -181,11 +176,11 @@ func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record
 // row carries in its title, the name of the file the catalog finds it by, or its identity; and, when validation is
 // given, whether it is a cell of that validation, the one a decline's metric is read from.
 func modelNamed(ctx context.Context, store *overgodb.Store, name, validation string) (func(ModelValidation) bool, error) {
-	rows, err := scorecard.Build(ctx, store)
+	built, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return nil, err
 	}
-	return namedIn(rows, name, validation), nil
+	return namedIn(built.Rows, name, validation), nil
 }
 
 // namedIn is the cells the name answers to, among the scorecard's rows: a row's name, a weights file's or an identity.
@@ -224,13 +219,13 @@ func chosenModels(ctx context.Context, store *overgodb.Store, root string, regis
 	if err != nil || !listed {
 		return nil, false, err
 	}
-	rows, err := scorecard.Build(ctx, store)
+	built, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return nil, false, err
 	}
 	var named []func(ModelValidation) bool
 	for _, name := range names {
-		each := namedIn(rows, name, "")
+		each := namedIn(built.Rows, name, "")
 		if !slices.ContainsFunc(registered, each) {
 			return nil, false, fmt.Errorf("%s names %q, which no registered model answers to", measuredModelsFile, name)
 		}
@@ -354,16 +349,21 @@ func openGap(ctx context.Context, store *overgodb.Store, root, records, key stri
 	if !scorecard.KnownGapKey(key) {
 		return fmt.Errorf("%q names no gap: a gap key is scorecard, a kind of gap and a task, or the decline of one cell, as the row the loop proposed carries it", key)
 	}
-	rows, err := scorecard.Build(ctx, store)
+	current, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return err
 	}
+	// A reference gap is judged only on a machine one of its references was measured on: elsewhere it is never filed,
+	// and would read as closed (references-by-machine).
+	if err := current.JudgesReference(key); err != nil {
+		return err
+	}
 	// The rows are read as the scorecard publishes them, a model the list leaves out marked so (markUnchosen).
-	if rows, err = markUnchosen(ctx, store, root, rows); err != nil {
+	if current.Rows, err = markUnchosen(ctx, store, root, current.Rows); err != nil {
 		return err
 	}
 	if target != nil {
-		restored, found := scorecard.Restored(rows, key, *target)
+		restored, found := scorecard.Restored(current.Rows, key, *target)
 		switch {
 		case !found:
 			return fmt.Errorf("%s is open: no cell of the scorecard is measured on the contract it named", key)
@@ -377,7 +377,7 @@ func openGap(ctx context.Context, store *overgodb.Store, root, records, key stri
 	if err != nil {
 		return err
 	}
-	gaps := scorecard.Record{Rows: rows}.Gaps(scorecard.Reference(append(published, scorecard.Record{})))
+	gaps := current.Gaps(scorecard.Reference(append(published, scorecard.Record{})))
 	if at := slices.IndexFunc(gaps, func(gap scorecard.Gap) bool { return gap.Key == key || slices.Contains(gap.Aliases, key) }); at >= 0 {
 		return fmt.Errorf("%s is open:\n%s", key, gaps[at].Detail)
 	}
@@ -392,11 +392,11 @@ func declareTrade(ctx context.Context, store *overgodb.Store, root, key, bought 
 	if strings.TrimSpace(bought) == "" {
 		return errors.New("-declare needs -bought: what the worsening bought, and the change that declares it")
 	}
-	rows, err := scorecard.Build(ctx, store)
+	current, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return err
 	}
-	trade, err := scorecard.Declare(rows, key, bought)
+	trade, err := scorecard.Declare(current.Rows, key, bought)
 	if err != nil {
 		return err
 	}
@@ -486,8 +486,11 @@ func promptText(cell scorecard.Cell) string {
 	return fmt.Sprintf(" at a %d-token prompt", cell.Prompt)
 }
 
-// printScorecard writes the table, the declaration share and the gaps.
-func printScorecard(ctx context.Context, rows []scorecard.Row, root string, output io.Writer) error {
+// printScorecard writes the record's table, the declaration share, the gaps and the notes beneath them: among them, each
+// workflow reference none of the record's readings is compared with, since no reference of its model and task stands
+// on the record's machine (scorecard.Record.WorkflowReferenceNotes).
+func printScorecard(ctx context.Context, record scorecard.Record, root string, output io.Writer) error {
+	rows := record.Rows
 	share := ""
 	if slices.ContainsFunc(rows, func(row scorecard.Row) bool { return row.Architecture != "" }) {
 		packages, err := inferencesurface.Packages(ctx, root)
@@ -554,7 +557,7 @@ func printScorecard(ctx context.Context, rows []scorecard.Row, root string, outp
 	if err != nil {
 		return err
 	}
-	text += choiceProtocols(rows, samples) + wordCounting(rows) + standing + useStanding(rows, uses)
+	text += choiceProtocols(rows, samples) + wordCounting(rows) + standing + useStanding(rows, uses) + record.WorkflowReferenceNotes()
 	if len(inapplicable) != 0 {
 		text += "\nNot applicable:\n" + strings.Join(inapplicable, "\n") + "\n"
 	}

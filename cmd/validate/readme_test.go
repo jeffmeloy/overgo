@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
@@ -97,7 +98,9 @@ func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
 // TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard verifies that
 // -readme writes both the at-a-glance highlights summary and the ComfyUI
 // workflow reference parity table from the newest scorecard record and refuses
-// hand-edited figures under -check.
+// hand-edited figures under -check. The record is of the machine the ComfyUI
+// references were measured on, Windows, so its reading is compared with them;
+// one of another machine is compared with none, and the table says so.
 func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -121,8 +124,9 @@ func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 		row.Cells[column] = scorecard.Cell{Reason: "a fixture measures nothing"}
 	}
 	row.Cells[metric.Failures] = scorecard.Cell{Value: 0, Source: source}
+	referenceMachine := runrecord.Machine{Host: "AI", OS: "windows", Arch: "amd64"}
 	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Date(2026, time.December, 6, 17, 0, 0, 0, time.UTC), scorecard.Record{
-		Commit: strings.Repeat("a", 40), Rows: []scorecard.Row{row},
+		Commit: strings.Repeat("a", 40), Machine: referenceMachine, Rows: []scorecard.Row{row},
 	}))(t)
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
 	written := string(testcheck.Must(os.ReadFile(readme))(t))
@@ -136,6 +140,15 @@ func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(readme, []byte(edited), readmeMode))
 	if err := runArgsIn(t.Context(), roots, []string{"-root", root, "-readme", "-check"}, io.Discard); err == nil {
 		t.Fatal("-readme -check admitted a hand-edited workflow parity figure")
+	}
+	elsewhere := runrecord.Machine{Host: "overgo-test-elsewhere", OS: "linux", Arch: "amd64"}
+	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Date(2026, time.December, 10, 17, 0, 0, 0, time.UTC), scorecard.Record{
+		Commit: strings.Repeat("b", 40), Machine: elsewhere, Rows: []scorecard.Row{row},
+	}))(t)
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
+	written = string(testcheck.Must(os.ReadFile(readme))(t))
+	if strings.Contains(written, "200.1 s") || !strings.Contains(written, "no reference stands on "+elsewhere.String()) {
+		t.Fatalf("README after -readme from a record of %s compares its reading with a reference measured on %s, or does not say none stands on its machine:\n%s", elsewhere, referenceMachine, written)
 	}
 }
 

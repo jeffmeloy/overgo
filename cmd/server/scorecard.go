@@ -14,12 +14,12 @@ import (
 // memo, writing nothing, each row's cells
 // in the order a user meets them.
 func serverScorecard(ctx context.Context, store *overgodb.Store, memo *discovery.Memo) ([]llamaserver.ScorecardRow, error) {
-	rows, err := scorecard.BuildOver(ctx, store, memo)
+	built, err := scorecard.BuildOver(ctx, store, memo)
 	if err != nil {
 		return nil, err
 	}
-	shown := make([]llamaserver.ScorecardRow, 0, len(rows))
-	for _, row := range rows {
+	shown := make([]llamaserver.ScorecardRow, 0, len(built.Rows))
+	for _, row := range built.Rows {
 		cells := make([]llamaserver.ScorecardCell, 0, len(metric.Columns))
 		for _, name := range metric.Columns {
 			cell, found := row.Cells[name]

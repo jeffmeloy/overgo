@@ -94,7 +94,7 @@ func TestTwoJudgesAgreementIsACell(t *testing.T) {
 				State:        modelrecipe.ModelState{Verification: modelrecipe.StateNotVerified},
 				Capabilities: []discovery.Capability{{Task: recipe.TaskGeneration, Recipe: definition.ID}}})
 		}
-		rows := testcheck.Must(build(ctx, store, entries, false))(t)
+		rows := testcheck.Must(build(ctx, store, entries, false))(t).Rows
 		testcheck.NoError(t, store.Close())
 		if len(rows) != 2 || rows[0].Name != "first-judge" || rows[1].Name != "second-judge" {
 			t.Fatalf("the scorecard holds %d rows, want the two judges'", len(rows))

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"overgo/internal/recipe"
@@ -14,24 +15,33 @@ import (
 	"overgo/internal/strictjson"
 )
 
-// workflowReferencesJSON holds external reference ceilings recorded on this
-// machine for user-size workflows (such as ComfyUI 0.46.0 on the four official
-// Wan 2.1 1.3B workflows). Every entry is checked against the underlying
-// fixture recordings by workflow_references_test.go so the two never drift.
+// workflowReferencesJSON holds external reference ceilings for user-size workflows (such as ComfyUI 0.46.0 on the four
+// official Wan 2.1 1.3B workflows), each naming the machine it was measured on. Every entry is checked against the
+// underlying fixture recordings by workflow_references_test.go so the two never drift.
 //
 //go:embed workflow_references.json
 var workflowReferencesJSON []byte
 
-// WorkflowReference is one declared external reference for a served model and
-// task at user size: the warm whole-output wall time in milliseconds and peak
-// device memory in bytes recorded by Reference on Variant.
+// WorkflowReference is one declared external reference for a served model and task at user size: the warm
+// whole-output wall time in milliseconds and peak device memory in bytes recorded by Reference on Variant, on Machine.
+// workflow_references.json lists them under "references", each with these fields:
+//   - model, task and variant: the served model, its task and the workflow the reference ran;
+//   - reference: what ran it, such as ComfyUI 0.46.0;
+//   - machine: {host, os, arch}, the machine it was measured on, as a run's environment names one (runrecord.Machine);
+//   - warm_ms and peak_card_bytes: its warm wall time and its peak device memory.
 type WorkflowReference struct {
-	Model         string      `json:"model"`
-	Task          recipe.Task `json:"task"`
-	Variant       string      `json:"variant"`
-	Reference     string      `json:"reference"`
-	WarmMs        float64     `json:"warm_ms"`
-	PeakCardBytes uint64      `json:"peak_card_bytes"`
+	Model     string      `json:"model"`
+	Task      recipe.Task `json:"task"`
+	Variant   string      `json:"variant"`
+	Reference string      `json:"reference"`
+	// Machine is the machine the reference was measured on. A reading is compared with it only in a record of that
+	// machine (Record.Machine), since a time or a peak another machine took is no bar for this one's: the publication of
+	// the Linux baseline on 2026-12-10 filed five rows comparing Linux times with ComfyUI's on Windows, whose references
+	// named no machine (references-by-machine). A reference that names none is compared with nothing, and the scorecard
+	// says so (Record.WorkflowReferenceNotes).
+	Machine       runrecord.Machine `json:"machine,omitzero"`
+	WarmMs        float64           `json:"warm_ms"`
+	PeakCardBytes uint64            `json:"peak_card_bytes"`
 }
 
 // workflowReferenceKeyPrefix begins the key of a gap filed when a user-size
@@ -45,7 +55,13 @@ func (ref WorkflowReference) key(metricName string) string {
 	return workflowReferenceKeyPrefix + hex.EncodeToString(sum[:])[:regressionDigits]
 }
 
-// parseWorkflowReferences reads and validates a workflow references document.
+// standsOn says the reference is compared with the readings of a record of machine: both name one, and the same.
+func (ref WorkflowReference) standsOn(machine runrecord.Machine) bool {
+	return machine != (runrecord.Machine{}) && ref.Machine == machine
+}
+
+// parseWorkflowReferences reads and validates a workflow references document: each reference complete, a machine it
+// names named whole, and one reference of a model and task on each machine.
 func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 	var document struct {
 		References []WorkflowReference `json:"references"`
@@ -53,15 +69,21 @@ func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 	if err := strictjson.DecodeBytes(data, &document); err != nil {
 		return nil, fmt.Errorf("scorecard: workflow references: %w", err)
 	}
-	seen := map[string]bool{}
+	type slot struct {
+		model   string
+		task    recipe.Task
+		machine runrecord.Machine
+	}
+	blank := func(text string) bool { return strings.TrimSpace(text) == "" }
+	seen := map[slot]bool{}
 	for _, ref := range document.References {
-		pair := ref.Model + "\n" + string(ref.Task)
-		if strings.TrimSpace(ref.Model) == "" || !ref.Task.Valid() || strings.TrimSpace(ref.Variant) == "" ||
-			strings.TrimSpace(ref.Reference) == "" || !(ref.WarmMs > 0) || math.IsInf(ref.WarmMs, 0) ||
-			ref.PeakCardBytes == 0 || seen[pair] {
+		at := slot{ref.Model, ref.Task, ref.Machine}
+		partial := ref.Machine != (runrecord.Machine{}) && (blank(ref.Machine.Host) || blank(ref.Machine.OS) || blank(ref.Machine.Arch))
+		if blank(ref.Model) || !ref.Task.Valid() || blank(ref.Variant) || blank(ref.Reference) || partial ||
+			!(ref.WarmMs > 0) || math.IsInf(ref.WarmMs, 0) || ref.PeakCardBytes == 0 || seen[at] {
 			return nil, fmt.Errorf("scorecard: workflow reference for %q %s is repeated or incomplete", ref.Model, ref.Task)
 		}
-		seen[pair] = true
+		seen[at] = true
 	}
 	return document.References, nil
 }
@@ -75,11 +97,15 @@ var declaredWorkflowReferences = func() []WorkflowReference {
 	return refs
 }()
 
-// workflowReferenceGaps files one gap per user-size wall time or peak device
-// memory cell that exceeds its declared external reference ceiling.
+// workflowReferenceGaps files one gap per user-size wall time or peak device memory cell that exceeds the declared
+// external reference ceiling standing on the record's machine; a reference of another machine, or one of a record or
+// a reference that names none, files nothing (workflowReferenceNotes says so).
 func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap {
 	var gaps []Gap
 	for _, ref := range references {
+		if !ref.standsOn(record.Machine) {
+			continue
+		}
 		for _, row := range record.Rows {
 			if row.Name != ref.Model || row.Task != ref.Task {
 				continue
@@ -96,8 +122,8 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 							Kind:   metric.Reference,
 							Target: ref.WarmMs,
 							Title:  fmt.Sprintf("Match %s wall time on %s (%.1fs vs %.1fs)", ref.Reference, ref.Model, cell.Value/1000, ref.WarmMs/1000),
-							Detail: fmt.Sprintf("- %s %s (%s): %.1f ms exceeds %s reference %.1f ms (%.2fx)\n",
-								ref.Model, userSizeTimeMetric, ref.Variant, cell.Value, ref.Reference, ref.WarmMs, cell.Value/ref.WarmMs),
+							Detail: fmt.Sprintf("- %s %s (%s): %.1f ms exceeds %s reference %.1f ms (%.2fx) on %s\n",
+								ref.Model, userSizeTimeMetric, ref.Variant, cell.Value, ref.Reference, ref.WarmMs, cell.Value/ref.WarmMs, ref.Machine),
 						})
 					}
 				case userSizeMemoryMetric:
@@ -108,8 +134,8 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 							Kind:   metric.Reference,
 							Target: limit,
 							Title:  fmt.Sprintf("Match %s peak memory on %s (%.2f GiB vs %.2f GiB)", ref.Reference, ref.Model, cell.Value/bytesPerGiB, limit/bytesPerGiB),
-							Detail: fmt.Sprintf("- %s %s (%s): %.2f GiB exceeds %s reference %.2f GiB (%.2fx)\n",
-								ref.Model, userSizeMemoryMetric, ref.Variant, cell.Value/bytesPerGiB, ref.Reference, limit/bytesPerGiB, cell.Value/limit),
+							Detail: fmt.Sprintf("- %s %s (%s): %.2f GiB exceeds %s reference %.2f GiB (%.2fx) on %s\n",
+								ref.Model, userSizeMemoryMetric, ref.Variant, cell.Value/bytesPerGiB, ref.Reference, limit/bytesPerGiB, cell.Value/limit, ref.Machine),
 						})
 					}
 				}
@@ -119,16 +145,81 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 	return gaps
 }
 
-// WorkflowParityTable renders a Markdown comparison table between each declared
-// external workflow reference (workflow_references.json, such as ComfyUI 0.46.0
-// on the four official Wan 2.1 1.3B workflows) and this record's measured warm
-// user-size wall time and peak device memory.
+// WorkflowReferenceNotes is the scorecard's note of each declared workflow reference none of the record's readings is
+// compared with (workflowReferenceNotes), empty when each model and task with a reference has one on its machine.
+func (record Record) WorkflowReferenceNotes() string {
+	return record.workflowReferenceNotes(declaredWorkflowReferences)
+}
+
+// workflowReferenceNotes says, of each model and task the references hold none of which stands on the record's
+// machine, that no reference stands there, so none of its readings is compared with one, and where each was measured:
+// on another machine, or on none it names. A record that names no machine has no reference standing on it.
+func (record Record) workflowReferenceNotes(references []WorkflowReference) string {
+	here := "the machine this record does not name"
+	if record.Machine != (runrecord.Machine{}) {
+		here = record.Machine.String()
+	}
+	var lines strings.Builder
+	for _, ref := range references {
+		if slices.ContainsFunc(references, func(other WorkflowReference) bool {
+			return other.Model == ref.Model && other.Task == ref.Task && other.standsOn(record.Machine)
+		}) {
+			continue
+		}
+		fmt.Fprintf(&lines, "- %s %s: no reference stands on %s, so none of its readings is compared with one; %s's (%s) %s.\n",
+			ref.Model, ref.Task, here, ref.Reference, ref.Variant, ref.measuredOn())
+	}
+	if lines.Len() == 0 {
+		return ""
+	}
+	return "\nWorkflow references:\n" + lines.String()
+}
+
+// measuredOn says where the reference was measured: on the machine it names, or on none it names.
+func (ref WorkflowReference) measuredOn() string {
+	if ref.Machine == (runrecord.Machine{}) {
+		return "names no machine it was measured on"
+	}
+	return "was measured on " + ref.Machine.String()
+}
+
+// JudgesReference refuses the key of a reference gap (workflowReferenceKeyPrefix) the record can never file: no
+// declared reference's gap has it, or none that does stands on the record's machine. Gaps holds no such key whatever
+// the record's readings, so a verifier reading the key from them would find it closed for ever. Any other key it
+// leaves to Gaps.
+func (record Record) JudgesReference(key string) error {
+	if !strings.HasPrefix(key, workflowReferenceKeyPrefix) {
+		return nil
+	}
+	var keyed []WorkflowReference
+	for _, ref := range declaredWorkflowReferences {
+		if ref.key(userSizeTimeMetric) == key || ref.key(userSizeMemoryMetric) == key {
+			keyed = append(keyed, ref)
+		}
+	}
+	if len(keyed) == 0 {
+		return fmt.Errorf("%s names no declared workflow reference", key)
+	}
+	if slices.ContainsFunc(keyed, func(ref WorkflowReference) bool { return ref.standsOn(record.Machine) }) {
+		return nil
+	}
+	return fmt.Errorf("%s is not judged here:\n%s", key, record.workflowReferenceNotes(keyed))
+}
+
+// WorkflowParityTable renders a Markdown comparison table between each declared external workflow reference
+// (workflow_references.json, such as ComfyUI 0.46.0 on the four official Wan 2.1 1.3B workflows), with the machine it
+// was measured on, and this record's measured warm user-size wall time and peak device memory where the reference
+// stands on the record's machine; beneath it, the note of each the record's readings are compared with none of
+// (workflowReferenceNotes).
 func (record Record) WorkflowParityTable() string {
 	var lines strings.Builder
 	for _, ref := range declaredWorkflowReferences {
-		warmTime, warmMem := unreadSpeed, unreadSpeed
+		warmTime, warmMem, measuredOn := unreadSpeed, unreadSpeed, unreadSpeed
+		if ref.Machine != (runrecord.Machine{}) {
+			measuredOn = ref.Machine.String()
+		}
 		for _, row := range record.Rows {
-			if row.Name != ref.Model || row.Task != ref.Task || row.Stale != "" {
+			if !ref.standsOn(record.Machine) || row.Name != ref.Model || row.Task != ref.Task || row.Stale != "" {
 				continue
 			}
 			for _, cell := range row.Warm {
@@ -144,12 +235,12 @@ func (record Record) WorkflowParityTable() string {
 				}
 			}
 		}
-		fmt.Fprintf(&lines, "| %s | `%s` | %s | %s | %.1f s | %s | %.1f GiB |\n",
-			ref.Model, ref.Variant, ref.Reference, warmTime, ref.WarmMs/1000, warmMem, float64(ref.PeakCardBytes)/bytesPerGiB)
+		fmt.Fprintf(&lines, "| %s | `%s` | %s | %s | %s | %.1f s | %s | %.1f GiB |\n",
+			ref.Model, ref.Variant, ref.Reference, measuredOn, warmTime, ref.WarmMs/1000, warmMem, float64(ref.PeakCardBytes)/bytesPerGiB)
 	}
 	if lines.Len() == 0 {
 		return ""
 	}
-	return "| Model | Workflow | Reference | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
-		"| --- | --- | --- | --- | --- | --- | --- |\n" + lines.String()
+	return "| Model | Workflow | Reference | Measured on | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
+		"| --- | --- | --- | --- | --- | --- | --- | --- |\n" + lines.String() + record.workflowReferenceNotes(declaredWorkflowReferences)
 }

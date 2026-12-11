@@ -16,6 +16,39 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "lazy-package-state",
+      "title": "No production package's state runs code as it initializes: every package variable is plain data, a constant or a value made at its first use, judged over every production package, so an edit owes only the tests that read what it changed",
+      "steps": [
+        {
+          "id": "processcontrol",
+          "title": "processcontrol reads nothing as it starts: treeRead judges a go command by the nearest go.mod above its own directory against the binary's build info, and one shared reader (gomodule) names a checkout's module for processcontrol, plan, landing and the inference surface",
+          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'",
+          "files": [
+            "cmd/validate/run.go",
+            "internal/inferencesurface/identity.go",
+            "internal/inferencesurface/surface.go",
+            "internal/inferencesurface/surface_wholetree_test.go",
+            "internal/landing/executed_reach.go",
+            "internal/landing/lane_reach.go",
+            "internal/landing/lanes.go",
+            "internal/landing/lazy_package_state_wholetree_test.go",
+            "internal/landing/rewrites.go",
+            "internal/landing/startup.go",
+            "internal/plan/records_prune.go",
+            "internal/processcontrol/module_child.go",
+            "internal/gomodule/gomodule.go"
+          ],
+          "rationale": "SQA-759. cac421021 added var startingDirectory = os.Getwd() to processcontrol (150 importers): packageLevel reach then owed all 172 browser tests, 494 cuda tests, the model journeys and ~421 models-lane GPU tests (~6 h). The fix reads nothing at start; plan.ModulePath and inferencesurface.modulePath fold into gomodule."
+        },
+        {
+          "id": "whole-tree",
+          "title": "The lazy-state rule judges every production package under cmd/ and internal/, not a hand-kept list, and the 153 effectful package initializers it finds (127 eager JSON codecs and contracts among them) become values made at their first use",
+          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'",
+          "rationale": "SQA-759. TestAnEditToAPackagesStateOwesOnlyItsReaders guarded 14 hand-listed packages; 44 others hold 153 effectful var initializers, the 9 highest-fan-in packages among them, so artifact/document_codec.go sits in the startup reach of 171 of 172 browser tests and every GPU test. Derive the packages, migrate every site in the change."
+        }
+      ]
+    },
+    {
       "id": "one-training-machinery",
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [

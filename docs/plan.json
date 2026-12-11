@@ -52,9 +52,34 @@
           "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestEveryAllowanceIsDerivedForItsColumn$'",
           "files": [
-            "internal/scorecard"
+            "cmd/loop/set_aside_reference_test.go",
+            "internal/scorecard/allowance_test.go",
+            "internal/scorecard/recipe_change_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/record_test.go",
+            "internal/scorecard/reference_test.go",
+            "internal/scorecard/scorecard.go",
+            "internal/scorecard/served_table.go",
+            "internal/scorecard/set_aside_reference_test.go"
           ],
           "rationale": "Found by the Qwen3.5-4B study. A memory cell's \"allowed 500000\" is the display floor, half a unit of the 4th printed digit (printedDigits, record.go:646-661), applied because the cell had under fewestReadings (5) readings and borrowed its column's median share. The 8x, 3, 5 and 9 constants (record.go:350-375) were derived by a replay over timing columns and are applied to memory unchanged."
+        }
+      ]
+    },
+    {
+      "id": "close-judgeable",
+      "title": "linux-close can judge every cell against the re-measured baseline: a young cell's allowance comes from evidence of its own, never borrowed and never from print precision",
+      "steps": [
+        {
+          "id": "do",
+          "title": "linux-close can judge every cell against the re-measured baseline: a young cell's allowance comes from evidence of its own, never borrowed and never from print precision",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestAYoungCellIsJudgedByItsOwnRun$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/recipe",
+            "cmd/validate"
+          ],
+          "rationale": "scorecard-allowances judges a cell only from five readings of its own under its environment. After linux-rebaseline gives device cells new environment ids, a cell has one reading at the baseline and one at linux-close/measure, so every device cell would read Unknown and the close could judge nothing. Decide and build one: a cell's allowance from the spread of its repeated attempts within one run, if a run takes several, or enough cycles before the close."
         }
       ]
     },

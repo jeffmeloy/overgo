@@ -24,9 +24,14 @@
           "title": "A yielded run keeps each lane's last pass, and loop -status and status.json name, per lane, the tests owed and the commit of its oldest standing pass",
           "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAYieldKeepsTheLanesLastPass$'",
           "files": [
-            "internal/plan",
-            "cmd/validate",
-            "cmd/loop"
+            "cmd/loop/lane_declared_test.go",
+            "cmd/loop/lane_last_pass_test.go",
+            "cmd/loop/lanes_run_test.go",
+            "cmd/loop/status.go",
+            "cmd/validate/lane_last_pass_test.go",
+            "cmd/validate/lane_reach.go",
+            "cmd/validate/run.go",
+            "internal/plan/test_passes.go"
           ],
           "rationale": "SQA-763. Writing Yielded overwrites plan.LaneTest, so status drops last_passed; retest_owes prints a placeholder with no counts. 494 of 494 cuda tests last passed before d782f0f47 and ea332b321, 421 models tests at fc0a24612 (over 7 h), and nothing said so."
         },

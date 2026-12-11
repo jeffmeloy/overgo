@@ -16,6 +16,22 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "projector-test-home",
+      "title": "gemma4convert's published-projector test lives where the projector directory opener is linked",
+      "steps": [
+        {
+          "id": "do",
+          "title": "gemma4convert's published-projector test lives where the projector directory opener is linked",
+          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoTestImportsAboveItsLayer$'",
+          "files": [
+            "internal/gemma4convert/published_projector_model_test.go",
+            "internal/hfconvert/published_projector_model_test.go"
+          ],
+          "rationale": "narrow-test-closures (d9f321da6) moved projector_view_test.go, the one test file that linked hfconvert into gemma4convert's external tests, so TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory found no projector directory opener and failed the models lane at f13d4e3e0, holding linux-rebaseline. It moves beside the opener's registration, in hfconvert, which imports gemma4convert."
+        }
+      ]
+    },
+    {
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [
@@ -75,6 +91,24 @@
             "docs"
           ],
           "rationale": "The first stage of server-split (e47b40ffb in overgo-split, 432 files): the types the web UI layer shares with the runtimes move beneath them (modelapi, devicestats, evidenceindex; devicelibraries names, dynlib loads), so capabilityruntime and eight packages' test binaries link no CUDA (cmd/release, cmd/sbom, agentloop, envsetting, inferencesurface, modelartifact, modelswap, remoterelay). Lands after the rows in flight, whose files it overlaps."
+        }
+      ]
+    },
+    {
+      "id": "explicit-directory-openers",
+      "title": "Opening a model directory as GGUF takes its opener from the caller, never from whatever package an import happened to link",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Opening a model directory as GGUF takes its opener from the caller, never from whatever package an import happened to link",
+          "verify": "go test ./internal/gguf -count=1 -run '^TestADirectoryOpensOnlyThroughTheOpenerItsCallerGives$'",
+          "files": [
+            "internal/gguf",
+            "internal/hfconvert",
+            "internal/projector",
+            "internal/discovery"
+          ],
+          "rationale": "hfconvert's init registers gguf's directory and projector-directory openers, so whether gguf.Open reads a folder depends on which packages a binary links. A test move dropped that import and a models-lane test failed at runtime (projector-test-home); the server-split study found the same registration at the root of discovery's coupling."
         }
       ]
     },

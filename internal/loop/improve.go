@@ -15,11 +15,12 @@ type ImprovementWorld interface {
 	// Measure runs the scorecard at the main checkout's HEAD, in a checkout
 	// apart from it so rows land while it runs, and returns the record it
 	// published and the reference its cells are compared with (the scorecard
-	// package's Reference, read with the store's judgement of the earlier
-	// readings), nil when there is none or the store cannot judge them, whose
-	// error it returns. A failed validation returns
-	// its error beside the published record, whose finished cells stand; a run
-	// that published nothing returns no record.
+	// package's Reference), both read with the store's judgement of the
+	// published readings (the scorecard package's History): no reference when
+	// no record is earlier, and neither when the store cannot judge them, whose
+	// error it returns. A failed validation returns its error beside the
+	// published record, whose finished cells stand; a run that published
+	// nothing returns no record.
 	Measure() (published, reference *scorecard.Record, err error)
 	// Propose writes the gaps the plan does not hold as rows and reports how
 	// many it added.

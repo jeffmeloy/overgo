@@ -73,8 +73,9 @@ type ScorecardHistory struct {
 }
 
 // ScorecardHistoryReader reads what moved between the two newest published
-// scorecards; nil until two are published.
-type ScorecardHistoryReader func() (*ScorecardHistory, error)
+// scorecards, as the store the handler holds judges their readings; nil until
+// two are published. It opens no store of its own.
+type ScorecardHistoryReader func(context.Context, *overgodb.Store) (*ScorecardHistory, error)
 
 // scorecardResponse is the scorecard as the Library tab reads it, with what
 // moved since the previous published one when there is one.
@@ -103,7 +104,7 @@ func (h *Handler) scorecardView(response http.ResponseWriter, request *http.Requ
 	answer := scorecardResponse{Rows: append([]ScorecardRow{}, rows...)}
 	if h.config.ScorecardHistory != nil {
 		// A published record that cannot be read costs the history its answer, never the scorecard its rows.
-		if answer.History, err = h.config.ScorecardHistory(); err != nil {
+		if answer.History, err = h.config.ScorecardHistory(request.Context(), h.repository); err != nil {
 			answer.History = &ScorecardHistory{Moves: []ScorecardMove{}, Unavailable: err.Error()}
 		}
 	}

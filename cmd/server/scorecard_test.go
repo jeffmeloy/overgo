@@ -13,6 +13,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	llamaserver "overgo/internal/server"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -51,12 +52,15 @@ func TestShownCellCarriesWhatTheScorecardKnows(t *testing.T) {
 
 // TestScorecardHistoryReadsPublishedRecords: the launcher's history reader
 // has nothing until two scorecards are published beside the store, then
-// gives what moved between the newest two, a faster throughput as better,
-// and refuses a record the scorecard refuses rather than reading around it.
+// gives what moved between the newest two, as the store it is handed judges
+// them, a faster throughput as better, and refuses a record the scorecard
+// refuses rather than reading around it.
 func TestScorecardHistoryReadsPublishedRecords(t *testing.T) {
 	t.Parallel()
 	storeRoot := filepath.Join(t.TempDir(), "overgodb-store")
-	read := scorecardHistory(storeRoot)
+	store := overgodbtest.Create(t, storeRoot)
+	reader := scorecardHistory(storeRoot)
+	read := func() (*llamaserver.ScorecardHistory, error) { return reader(t.Context(), store) }
 	model := testutil.ArtifactID(t, artifact.KindModel, "alpha")
 	evidence := testutil.ArtifactID(t, artifact.KindEvidence, "measured")
 	published := time.Date(2026, time.September, 29, 10, 0, 0, 0, time.UTC)

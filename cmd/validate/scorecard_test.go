@@ -98,7 +98,8 @@ func TestScorecardHasNoUnexplainedCell(t *testing.T) {
 	var output bytes.Buffer
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &output))
 	records := scorecard.Directory(roots.Store)
-	published, err := scorecard.Records(records)
+	history, err := publishedHistory(t.Context(), roots.Store)
+	published := history.Records()
 	if err != nil || len(published) != 1 || len(published[0].Rows) == 0 {
 		t.Fatalf("published records = %+v, %v; want the fixture's one scorecard", published, err)
 	}
@@ -122,7 +123,7 @@ func TestScorecardHasNoUnexplainedCell(t *testing.T) {
 			t.Fatalf("a record with %s published", name)
 		}
 		testcheck.NoError(t, jsonfile.Write(filepath.Join(records, "scorecard-unexplained.json"), record, 0o644))
-		if _, err := scorecard.Records(records); err == nil {
+		if _, err := publishedHistory(t.Context(), roots.Store); err == nil {
 			t.Fatalf("a record with %s was read as one to judge", name)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -71,6 +72,7 @@ func TestCycleRunsWhatPromotionCompares(t *testing.T) {
 	t.Parallel()
 	root, promoted := fixtureRepository(t)
 	store := filepath.Join(t.TempDir(), "overgodb-store")
+	overgodbtest.Create(t, store)
 	model, source := testutil.ArtifactID(t, artifact.KindModel, "compared"), testutil.ArtifactID(t, artifact.KindEvidence, "compared")
 	chat, raw := evaluation.PromptingChatTemplate.Label(), evaluation.PromptingRawCompletion.Label()
 	cells := map[metric.Name]scorecard.Cell{}

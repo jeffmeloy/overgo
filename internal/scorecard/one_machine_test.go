@@ -75,7 +75,7 @@ func TestAScorecardReadsOneMachinesReadings(t *testing.T) {
 
 	directory := t.TempDir()
 	testcheck.Must(Publish(directory, time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC), Record{Commit: strings.Repeat("a", 40), Machine: machine}))(t)
-	published := testcheck.Must(Records(directory))(t)
+	published := testcheck.Must(readRecords(directory))(t)
 	if len(published) != 1 || published[0].Machine != machine {
 		t.Fatalf("published %+v, want one record naming %s", published, machine)
 	}

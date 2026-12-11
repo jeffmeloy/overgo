@@ -213,7 +213,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if err != nil {
 			return err
 		}
-		return writeReadme(ctx, *root, scorecard.Directory(roots.Store), *readmeCheck, output)
+		store, err := overgodb.OpenReadOnly(roots.Store)
+		if err != nil {
+			return err
+		}
+		return errors.Join(writeReadme(ctx, store, *root, scorecard.Directory(roots.Store), *readmeCheck, output), store.Close())
 	}
 	if *scorecardView {
 		roots, err := resolveRoots()

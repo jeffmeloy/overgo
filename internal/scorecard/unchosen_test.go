@@ -45,7 +45,7 @@ func TestACarriedReadingOutsideTheSelectionIsNoGap(t *testing.T) {
 	document["rows"].([]any)[0].(map[string]any)["unchosen"] = true
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(document))(t), 0o600))
 
-	records := testcheck.Must(Records(directory))(t)
+	records := testcheck.Must(readRecords(directory))(t)
 	if len(records) != 1 {
 		t.Fatalf("read %d records, want the one published", len(records))
 	}

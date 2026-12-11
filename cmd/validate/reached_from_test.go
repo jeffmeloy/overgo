@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -26,6 +27,7 @@ func TestARunIsComparedWithAnEarlierCommitsRecord(t *testing.T) {
 	t.Parallel()
 	root, head := fixtureRepository(t)
 	store, at := t.TempDir(), time.Date(2026, time.November, 28, 3, 0, 0, 0, time.UTC)
+	overgodbtest.Create(t, store)
 	here := testcheck.Must(runrecord.ThisMachine())(t)
 	before := strings.Repeat("b", 40)
 	testcheck.Must(scorecard.Publish(scorecard.Directory(store), at.Add(-2*time.Hour), scorecard.Record{Commit: before, Machine: runrecord.Machine{Host: "AI", OS: "windows", Arch: "amd64"}}))(t)

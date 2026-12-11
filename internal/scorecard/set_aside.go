@@ -2,7 +2,6 @@ package scorecard
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
 
@@ -37,33 +36,47 @@ func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool,
 }
 
 // History is the published records as a comparison of a cell with its earlier readings reads them (Reference,
-// Earlier): each serving reading whose attempt the store has set aside (setAside) is taken out of the record that
+// Earlier, Moves): each serving reading whose attempt the store has set aside (setAside) is taken out of the record that
 // holds it, as Build leaves the attempt out of every record it reads after. A record keeps what its cells read when it
 // was published, and the store may set an attempt aside after: d0d0199's Qwen3.5-4B peak memory at 4096 and 16384
 // tokens, read beside other work and left live by SQA-739, was set aside after its record was published, stood as the
 // baseline of two false declines, and would have widened the 4096 tokens' allowance to 571 MB for as long as the cell's
-// window held it (set-aside-references). Outside the package only ReadHistory makes one, so no comparison reads a
-// published reading the store has not judged.
+// window held it (set-aside-references). Outside the package only ReadHistory makes one, and the published records
+// reach a caller only through one, so no caller reads or compares a published reading the store has not judged.
 type History struct{ records []Record }
 
-// ReadHistory is the records, oldest first with the one judged last, as the store at root judges their serving
-// readings now (History). The store opens read-only, and only when a record names the attempt a serving reading was
-// read from, since an open replays the whole store; one that cannot be opened then is an error, so no reading is
-// compared unjudged.
-func ReadHistory(ctx context.Context, root string, records []Record) (History, error) {
-	if !slices.ContainsFunc(records, func(record Record) bool {
-		return slices.ContainsFunc(record.Rows, func(row Row) bool {
-			return slices.ContainsFunc(slices.Concat(slices.Collect(maps.Values(row.Cells)), row.Lengths, row.Warm), servingReading)
-		})
-	}) {
-		return History{records: records}, nil
-	}
-	store, err := overgodb.OpenReadOnly(root)
+// ReadHistory is the records published in directory, oldest first, as the store judges their serving readings now
+// (History). It judges with the store its caller holds, refreshed first, and opens none: the web UI's history reads the
+// store its server holds, so a page opens and replays no store (SQA-764), and a caller that holds none opens it once.
+func ReadHistory(ctx context.Context, store *overgodb.Store, directory string) (History, error) {
+	published, err := readRecords(directory)
 	if err != nil {
 		return History{}, err
 	}
-	history, err := judgedHistory(ctx, store, records)
-	return history, errors.Join(err, store.Close())
+	if err := store.Refresh(ctx); err != nil {
+		return History{}, err
+	}
+	return judgedHistory(ctx, store, published)
+}
+
+// Then is the history with current as its newest record: a record built from the store now (Build), which reads no
+// attempt the store has set aside, and not yet published, or an empty one, beside which every published record is
+// earlier.
+func (history History) Then(current Record) History {
+	return History{records: append(slices.Clip(history.records), current)}
+}
+
+// Newest is the history's newest record, false where it holds none.
+func (history History) Newest() (Record, bool) {
+	if len(history.records) == 0 {
+		return Record{}, false
+	}
+	return history.records[len(history.records)-1], true
+}
+
+// Records are the history's records, oldest first, each as the store judged it.
+func (history History) Records() []Record {
+	return slices.Clone(history.records)
 }
 
 // servingReading says a cell is a serving reading that names the attempt it was read from, which the store may set aside.

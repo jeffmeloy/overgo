@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -61,18 +62,19 @@ var readmeParts = []readmePart{
 }
 
 // writeReadme writes the README beneath root's written parts, each between its two marker lines, from the newest
-// scorecard record in records and the training specifications beneath root. With check it writes nothing and refuses a
-// README any part of which is not what they give, so a hand-typed figure, a cold one among them, cannot stand in it. A
-// README holding none of the parts is refused.
-func writeReadme(ctx context.Context, root, records string, check bool, output io.Writer) error {
-	published, err := scorecard.Records(records)
+// scorecard record in records, as the store judges its readings now (scorecard.ReadHistory), and the training
+// specifications beneath root: a reading the store set aside after its record was published is no figure of the
+// README's (SQA-764). With check it writes nothing and refuses a README any part of which is not what they give, so a
+// hand-typed figure, a cold one among them, cannot stand in it. A README holding none of the parts is refused.
+func writeReadme(ctx context.Context, store *overgodb.Store, root, records string, check bool, output io.Writer) error {
+	history, err := scorecard.ReadHistory(ctx, store, records)
 	if err != nil {
 		return err
 	}
-	if len(published) == 0 {
+	newest, published := history.Newest()
+	if !published {
 		return fmt.Errorf("validate: no scorecard record in %s to write the README's tables from", records)
 	}
-	newest := published[len(published)-1]
 	// In a git checkout whose newest record names a commit, refuse to write or
 	// approve README tables from a record whose re-measured readings do not
 	// cover HEAD's measured surface (SQA-645).

@@ -94,21 +94,25 @@ func setAsideSiblings(ctx context.Context, output io.Writer, storeRoot, named st
 // and a held-out quality whose evaluation the measurement run publishing it says
 // failed as the gap it is. The records are those published beside the store at
 // storeRoot, whose earlier readings the store judges (scorecard.ReadHistory)
-// before the record is published.
+// before the record is published: a publication whose moves could not be read
+// would fail after it, and the loop files no gap of a publication that failed
+// (publishThenFile).
 func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot string, publish bool, output io.Writer) error {
 	records := scorecard.Directory(storeRoot)
+	var published scorecard.History
+	if publish {
+		var err error
+		if published, err = scorecard.ReadHistory(ctx, store, records); err != nil {
+			return err
+		}
+	}
 	current, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return err
 	}
-	var previous []scorecard.Record
-	if publish {
-		if previous, err = scorecard.Records(records); err != nil {
-			return err
-		}
-	}
-	if len(previous) != 0 {
-		if since, ok := previous[len(previous)-1].Published(); ok {
+	previous, earlier := published.Newest()
+	if earlier {
+		if since, ok := previous.Published(); ok {
 			current = current.Carry(since)
 		}
 	}
@@ -129,21 +133,15 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
 		return err
 	}
-	// The earlier readings are judged before the record is published: a publication whose moves could not be read
-	// would fail after it, and the loop files no gap of a publication that failed (publishThenFile).
-	history, err := scorecard.ReadHistory(ctx, storeRoot, append(previous, current))
-	if err != nil {
-		return err
-	}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {
 		return err
 	}
-	if len(previous) == 0 {
+	if !earlier {
 		_, err = fmt.Fprintf(output, "\nPublished %s, the first record: nothing to compare with.\n", path)
 		return err
 	}
-	if moved := scorecardMoves(*scorecard.Earlier(history), current); len(moved) != 0 {
+	if moved := scorecardMoves(*scorecard.Earlier(published.Then(current)), current); len(moved) != 0 {
 		_, err = fmt.Fprintf(output, "\nPublished %s. Since the previous record:\n%s\n", path, strings.Join(moved, "\n"))
 		return err
 	}
@@ -164,20 +162,33 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record, error) {
 	checkedOut, _ := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	head := strings.TrimSpace(string(checkedOut))
-	published, err := scorecard.Records(scorecard.Directory(storeRoot))
-	if err != nil {
-		return nil, err
-	}
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
 		return nil, err
 	}
+	history, err := publishedHistory(ctx, storeRoot)
+	if err != nil {
+		return nil, err
+	}
+	published := history.Records()
 	for index := len(published) - 1; index >= 0; index-- {
 		if published[index].Machine == machine && (head == "" || published[index].Commit != head) {
 			return &published[index], nil
 		}
 	}
 	return nil, nil
+}
+
+// publishedHistory is the records published beside the store at storeRoot as the store judges them now
+// (scorecard.ReadHistory), read over one read-only open of it: a cell whose only reading the store set aside after its
+// record was published is read by no record, so a run measures it again (SQA-764).
+func publishedHistory(ctx context.Context, storeRoot string) (scorecard.History, error) {
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return scorecard.History{}, err
+	}
+	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
+	return history, errors.Join(err, store.Close())
 }
 
 // modelNamed answers whether a cell is of the model name names: by the name its scorecard row shows, which a decline's
@@ -383,15 +394,11 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 		_, err = fmt.Fprintf(output, "%s is closed.\n", key)
 		return err
 	}
-	published, err := scorecard.Records(scorecard.Directory(storeRoot))
+	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
 	if err != nil {
 		return err
 	}
-	history, err := scorecard.ReadHistory(ctx, storeRoot, append(published, scorecard.Record{}))
-	if err != nil {
-		return err
-	}
-	gaps := current.Gaps(scorecard.Reference(history))
+	gaps := current.Gaps(scorecard.Reference(history.Then(scorecard.Record{})))
 	if at := slices.IndexFunc(gaps, func(gap scorecard.Gap) bool { return gap.Key == key || slices.Contains(gap.Aliases, key) }); at >= 0 {
 		return fmt.Errorf("%s is open:\n%s", key, gaps[at].Detail)
 	}

@@ -39,7 +39,7 @@ func TestTwoSuitesAreNeverOneMove(t *testing.T) {
 	}
 	before := Record{Commit: "a", Rows: []Row{row(quality(0.75, "store/bbh"))}}
 
-	moved := Moves(before, Record{Commit: "b", Rows: []Row{row(quality(0.60, "store/mmlu-pro"), quality(0.75, "store/bbh"))}})
+	moved := Moves(History{records: []Record{before, {Commit: "b", Rows: []Row{row(quality(0.60, "store/mmlu-pro"), quality(0.75, "store/bbh"))}}}})
 	if len(moved) != 1 || moved[0].Column != metric.Quality || moved[0].Kind != moveUnknown || moved[0].Advantage() != 0 {
 		t.Fatalf("a headline on another suite, with the first suite held beside it, moved as %+v; want the one move unknown, no gain and no loss", moved)
 	}
@@ -47,10 +47,10 @@ func TestTwoSuitesAreNeverOneMove(t *testing.T) {
 		t.Fatalf("the move's reason is %q, want both suites named", reason)
 	}
 
-	if same := Moves(before, Record{Commit: "b", Rows: []Row{row(quality(0.60, "store/bbh"))}}); len(same) != 1 || same[0].Kind != moveChanged || same[0].Advantage() >= 0 {
+	if same := Moves(History{records: []Record{before, {Commit: "b", Rows: []Row{row(quality(0.60, "store/bbh"))}}}}); len(same) != 1 || same[0].Kind != moveChanged || same[0].Advantage() >= 0 {
 		t.Fatalf("the same headline suite at a lower value moved as %+v, want one change for the worse", same)
 	}
-	if gone := Moves(before, Record{Commit: "b", Rows: []Row{row(quality(0.60, "store/mmlu-pro"))}}); len(gone) != 1 || gone[0].Kind != moveUnknown {
+	if gone := Moves(History{records: []Record{before, {Commit: "b", Rows: []Row{row(quality(0.60, "store/mmlu-pro"))}}}}); len(gone) != 1 || gone[0].Kind != moveUnknown {
 		t.Fatalf("a first suite that is no longer measured moved as %+v, want it unknown", gone)
 	}
 }

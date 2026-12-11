@@ -67,7 +67,7 @@ func TestAPublishedScorecardHoldsOneEnvironment(t *testing.T) {
 	var output bytes.Buffer
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
 	directory := scorecard.Directory(roots.Store)
-	published := testcheck.Must(scorecard.Records(directory))(t)
+	published := testcheck.Must(publishedHistory(ctx, roots.Store))(t).Records()
 	if len(published) != 1 {
 		t.Fatalf("published %d records, want one", len(published))
 	}

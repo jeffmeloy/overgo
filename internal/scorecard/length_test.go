@@ -85,7 +85,7 @@ func TestALongerPromptIsTimedAsItsLengthAlone(t *testing.T) {
 	if restored, found := Restored(record(300).Rows, key, 300); !restored || !found {
 		t.Fatalf("a 4K first output back at 300 ms = (restored %t, found %t), want restored", restored, found)
 	}
-	moves := Moves(history[0], slower)
+	moves := Moves(History{records: []Record{history[0], slower}})
 	if len(moves) != 1 || moves[0].Prompt != short || moves[0].Kind != moveChanged || moves[0].Before != 300 || moves[0].After != 600 {
 		t.Fatalf("moves = %+v, want the 4K first output's alone, from 300 to 600 ms", moves)
 	}

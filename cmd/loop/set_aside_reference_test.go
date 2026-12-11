@@ -13,7 +13,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
+	"overgo/internal/runrecordtest"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
@@ -36,18 +36,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	model := testutil.ArtifactID(t, artifact.KindModel, "loop-set-aside-model")
 	environment := testutil.ArtifactID(t, artifact.KindEvidence, "loop-set-aside-environment")
 	served := testutil.ArtifactID(t, artifact.KindRecipe, "loop-set-aside-recipe")
-	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "set-aside/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: environment}, {ID: served}}}))(t)
-	started := int64(0)
-	attempt := func(of artifact.ID) artifact.ID {
-		t.Helper()
-		started++
-		observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{
-			Model: of, Recipe: served, Environment: environment, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded,
-			StartedUnixNS: started, MeasuredNS: uint64(time.Millisecond), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Millisecond)}},
-		}))(t)
-		testcheck.Must(store.Commit(ctx, testcheck.Must(observation.Batch("set-aside/"+observation.ID.String()))(t)))(t)
-		return observation.ID
-	}
+	attempt := runrecordtest.ServingAttempts(t, store, served, environment, model)
 	const quiet, contended, larger, prompt = 9905024640, 9762234880, 10105024640, 4096
 	lengthMetric := fmt.Sprintf("peak device memory, a fresh prompt of %d tokens, its size read once before on the loaded model", prompt)
 	peak := func(value float64, source artifact.ID, metricName string, at int) scorecard.Cell {

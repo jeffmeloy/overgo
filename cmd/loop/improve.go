@@ -25,6 +25,7 @@ import (
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
@@ -284,14 +285,15 @@ func improvementFor(ctx context.Context, store string) improvement {
 // cells-resume-by-inputs): it had continued at the commit it began at, so a fix that landed since was not measured,
 // and its cells were credited by that commit alone. Rows land in root while it runs: the claims it records bind the
 // commit the cycle checkout holds. A failed validation returns its error beside the record; a run that published
-// nothing at the commit returns none.
+// nothing at the commit returns none, and so does one whose records the store cannot judge, whose error it returns: an
+// unjudged record is compared with nothing (SQA-764).
 //
 // The run holds the lanes as a close's runner does (holdingTheLanes) from before it reads HEAD: it had read HEAD and then
 // waited 3 h 19 min on a runner's lanes, measuring a commit superseded while it waited (SQA-693). A signal that ends the
 // run while it waits ends the wait, and nothing is measured (SQA-736).
 func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	var commit string
-	var before []scorecard.Record
+	before := 0
 	announced := false
 	measured := holdingTheLanes(w.ctx, w.root, os.Stdout, func() error {
 		head, err := gitauthority.Query(w.ctx, w.root, "rev-parse", "HEAD")
@@ -300,7 +302,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 		}
 		commit = strings.TrimSpace(string(head))
 		w.run.begin(commit)
-		before, _ = scorecard.Records(w.records)
+		before, _ = scorecard.PublishedCount(w.records)
 		return w.inCycle(commit, func(checkout string) error {
 			return w.measure(checkout, func() error { announced = true; return w.file(commit) })
 		})
@@ -308,27 +310,32 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	if commit == "" {
 		return nil, nil, measured
 	}
-	records, err := scorecard.Records(w.records)
+	history, err := w.history()
+	newest, published := history.Newest()
 	// The cycle answers with a record only it published: one it wrote, or the publication of its interrupted run it
 	// credited, which it announces (own-record, SQA-474). The newest record at the cycle's commit had answered whoever
 	// published it, so a cycle whose lane failed at a commit an earlier cycle published filed that one's gaps and ran
 	// the fill, which removed its own state and credit.
-	ours := announced || len(records) > len(before)
-	if err != nil || !ours || len(records) == 0 || records[len(records)-1].Commit != commit {
-		// A run that published nothing ends here: no fill follows it.
+	ours := announced || len(history.Records()) > before
+	if err != nil || !ours || !published || newest.Commit != commit {
+		// A run that published nothing, or whose record cannot be judged, ends here: no fill follows it.
 		w.run.end()
 		return nil, nil, errors.Join(measured, err)
 	}
-	reference, err := w.reference(records)
-	return &records[len(records)-1], reference, errors.Join(measured, err)
+	return &newest, scorecard.Reference(history), measured
 }
 
-// reference is what the newest of the published records is compared with (scorecard.Reference), each earlier reading
-// as the store judges it now (scorecard.ReadHistory): one it has set aside since its record was published is none. A
-// store that cannot be read gives no reference, and the error says why.
-func (w improvement) reference(records []scorecard.Record) (*scorecard.Record, error) {
-	history, err := scorecard.ReadHistory(w.ctx, w.store, records)
-	return scorecard.Reference(history), err
+// history is the published records as the store judges them now (scorecard.ReadHistory), each earlier reading the
+// newest is compared with (scorecard.Reference) among them: one the store has set aside since its record was published
+// is none. The loop holds no store, so it opens it read-only once for the read; a store that cannot be read gives no
+// history, and the error says why.
+func (w improvement) history() (scorecard.History, error) {
+	store, err := overgodb.OpenReadOnly(w.store)
+	if err != nil {
+		return scorecard.History{}, err
+	}
+	history, err := scorecard.ReadHistory(w.ctx, store, w.records)
+	return history, errors.Join(err, store.Close())
 }
 
 // unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle
@@ -348,16 +355,12 @@ func (w improvement) unfinished() (bool, error) {
 // its publication loses nothing it found, and the proposals after it find those
 // rows held already.
 func (w improvement) file(commit string) error {
-	records, err := scorecard.Records(w.records)
-	if err != nil || len(records) == 0 || records[len(records)-1].Commit != commit {
+	history, err := w.history()
+	newest, published := history.Newest()
+	if err != nil || !published || newest.Commit != commit {
 		return err
 	}
-	published := records[len(records)-1]
-	reference, err := w.reference(records)
-	if err != nil {
-		return err
-	}
-	_, err = w.Propose(published, published.Gaps(reference))
+	_, err = w.Propose(newest, newest.Gaps(scorecard.Reference(history)))
 	return err
 }
 

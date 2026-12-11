@@ -30,7 +30,7 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 	var output bytes.Buffer
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &output))
 	directory := scorecard.Directory(roots.Store)
-	measured := testcheck.Must(scorecard.Records(directory))(t)
+	measured := testcheck.Must(publishedHistory(t.Context(), roots.Store))(t).Records()
 	if len(measured) != 1 {
 		t.Fatalf("published %d records, want the store's one", len(measured))
 	}
@@ -51,8 +51,9 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 		earlier.Rows[at].Cells[metric.FirstOutput] = cell
 		testcheck.Must(scorecard.Publish(directory, published.Add(-time.Duration(len(readings)-index)*time.Hour), earlier))(t)
 	}
-	records := testcheck.Must(scorecard.Records(directory))(t)
-	gaps := slices.DeleteFunc(records[len(records)-1].Gaps(scorecard.Reference(testcheck.Must(scorecard.ReadHistory(t.Context(), roots.Store, records))(t))), func(gap scorecard.Gap) bool { return gap.Kind != metric.Regressed })
+	history := testcheck.Must(publishedHistory(t.Context(), roots.Store))(t)
+	newest, _ := history.Newest()
+	gaps := slices.DeleteFunc(newest.Gaps(scorecard.Reference(history)), func(gap scorecard.Gap) bool { return gap.Kind != metric.Regressed })
 	if len(gaps) != 1 || !gaps[0].Restore || gaps[0].Target >= now {
 		t.Fatalf("the publication's declines = %+v, want the forecast first output's, to be restored below %g ms", gaps, now)
 	}

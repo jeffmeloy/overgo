@@ -11,6 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -36,7 +37,7 @@ func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 	}
 	root := t.TempDir()
 	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	overgodbtest.Create(t, roots.Store)
 	records := scorecard.Directory(roots.Store)
 	readme := filepath.Join(root, readmeFile)
 	run := func(args ...string) error {
@@ -70,7 +71,7 @@ func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 	}
 	publish(1, rows...)
 	testcheck.NoError(t, run("-readme"))
-	newest := testcheck.Must(scorecard.Records(records))(t)[0].Name
+	newest := testcheck.Must(publishedHistory(t.Context(), roots.Store))(t).Records()[0].Name
 	table := "Read from the record `" + strings.TrimSuffix(newest, ".json") + "`.\n\n" +
 		"| Model | Modality | Input → output | Held-out quality | Peak device memory |\n| --- | --- | --- | --- | --- |\n" +
 		"| Qwen3.5-9B (Q8_0) | text | text → text | — | 9.0 GiB |\n" +

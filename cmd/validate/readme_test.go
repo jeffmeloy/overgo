@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -28,7 +29,7 @@ func TestTheReadmeTableIsWrittenFromTheScorecard(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	overgodbtest.Create(t, roots.Store)
 	records := scorecard.Directory(roots.Store)
 	readme := filepath.Join(root, readmeFile)
 	run := func(args ...string) error {
@@ -51,7 +52,7 @@ func TestTheReadmeTableIsWrittenFromTheScorecard(t *testing.T) {
 		t.Fatal("-readme -check passed a hand-typed speed table")
 	}
 	testcheck.NoError(t, run("-readme"))
-	all := testcheck.Must(scorecard.Records(records))(t)
+	all := testcheck.Must(publishedHistory(t.Context(), roots.Store))(t).Records()
 	want := opening + readmeSpeedBegin + "\n" + all[len(all)-1].SpeedTable() + readmeSpeedEnd + closing
 	if got := string(testcheck.Must(os.ReadFile(readme))(t)); got != want {
 		t.Fatalf("the README after -readme =\n%s\nwant\n%s", got, want)
@@ -78,7 +79,7 @@ func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	overgodbtest.Create(t, roots.Store)
 	readme := filepath.Join(root, readmeFile)
 	testcheck.NoError(t, os.WriteFile(readme, []byte(readmeSpeedBegin+"\n"+readmeSpeedEnd+"\n"), readmeMode))
 	row := scorecard.Row{Name: "Wan", Task: recipe.TaskVideoGen, Cells: map[metric.Name]scorecard.Cell{}}
@@ -105,7 +106,7 @@ func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	overgodbtest.Create(t, roots.Store)
 	readme := filepath.Join(root, readmeFile)
 	content := "# Overgo\n\n" +
 		readmeSummaryBegin + "\nstale\n" + readmeSummaryEnd + "\n\n" +
@@ -188,7 +189,7 @@ func TestTheReadmeRefusesAStalePublishedScorecard(t *testing.T) {
 	c2 := runGit("rev-parse", "HEAD")
 
 	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	overgodbtest.Create(t, roots.Store)
 	records := scorecard.Directory(roots.Store)
 	src := testutil.ArtifactID(t, artifact.KindEvidence, "wan-reading")
 	makeRow := func(commit string) scorecard.Row {

@@ -31,11 +31,13 @@ func TestWebUIBrowserWhatGotBetter(t *testing.T) {
 			config.ScorecardHistory = read
 		}))
 	}
-	moved := serve(func() (*ScorecardHistory, error) { return testScorecardHistory(), nil })
+	moved := serve(func(context.Context, *overgodb.Store) (*ScorecardHistory, error) { return testScorecardHistory(), nil })
 	defer moved.Close()
-	first := serve(func() (*ScorecardHistory, error) { return nil, nil })
+	first := serve(func(context.Context, *overgodb.Store) (*ScorecardHistory, error) { return nil, nil })
 	defer first.Close()
-	unreadable := serve(func() (*ScorecardHistory, error) { return nil, errors.New("scorecard-x.json: unknown field") })
+	unreadable := serve(func(context.Context, *overgodb.Store) (*ScorecardHistory, error) {
+		return nil, errors.New("scorecard-x.json: unknown field")
+	})
 	defer unreadable.Close()
 	ctx, browser, check, settle := openBrowserLeg(t, moved.URL+"/#library")
 	defer browser.Close()

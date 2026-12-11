@@ -273,7 +273,7 @@ func TestTrainedBelowBaseIsAGap(t *testing.T) {
 	if _, err := Publish(directory, published.Add(time.Hour), Record{Commit: "b", Rows: []Row{below, zero}}); err != nil {
 		t.Fatal(err)
 	}
-	records := testcheck.Must(Records(directory))(t)
+	records := testcheck.Must(readRecords(directory))(t)
 	if len(records) != 2 || filepath.Base(path) != records[0].Name {
 		t.Fatalf("read %d records, want the older one first", len(records))
 	}

@@ -45,29 +45,31 @@ func shownCell(name metric.Name, cell scorecard.Cell) llamaserver.ScorecardCell 
 		Measure: cell.Contract.Metric, Direction: string(cell.Direction), Base: cell.Base, Prompt: cell.Prompt}
 }
 
-// comparedRecords are the published scorecards a history compares: the
-// previous and the newest.
-const comparedRecords = 2
-
-// scorecardHistory reads what moved between the two newest scorecards
-// published beside the store at storeRoot, as the scorecard package compares
-// them; there is none until two are published or without a store.
+// scorecardHistory reads what moved to the newest scorecard published beside the store at storeRoot since the one
+// before it, as the scorecard package compares them (scorecard.Moves) and as the store the server holds judges their
+// readings now (scorecard.ReadHistory): a reading set aside since its record was published is no move. The history
+// page reads the store the handler holds, so a request opens and replays no store. There is none until two are
+// published or without a store.
 func scorecardHistory(storeRoot string) llamaserver.ScorecardHistoryReader {
 	if storeRoot == "" {
 		return nil
 	}
-	return func() (*llamaserver.ScorecardHistory, error) {
-		records, err := scorecard.Records(scorecard.Directory(storeRoot))
-		if err != nil || len(records) < comparedRecords {
+	return func(ctx context.Context, store *overgodb.Store) (*llamaserver.ScorecardHistory, error) {
+		history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
+		if err != nil {
 			return nil, err
 		}
-		previous, current := records[len(records)-comparedRecords], records[len(records)-1]
-		history := &llamaserver.ScorecardHistory{Previous: previous.Commit, Current: current.Commit, Moves: []llamaserver.ScorecardMove{}}
-		for _, move := range scorecard.Moves(previous, current) {
-			history.Moves = append(history.Moves, llamaserver.ScorecardMove{Name: move.Name, Task: move.Task, Kind: moveKind(move), Metric: string(move.Column),
+		previous := scorecard.Earlier(history)
+		if previous == nil {
+			return nil, nil
+		}
+		current, _ := history.Newest()
+		shown := &llamaserver.ScorecardHistory{Previous: previous.Commit, Current: current.Commit, Moves: []llamaserver.ScorecardMove{}}
+		for _, move := range scorecard.Moves(history) {
+			shown.Moves = append(shown.Moves, llamaserver.ScorecardMove{Name: move.Name, Task: move.Task, Kind: moveKind(move), Metric: string(move.Column),
 				Before: move.Before, After: move.After, Unit: move.Unit, Reason: move.Reason, Prompt: move.Prompt})
 		}
-		return history, nil
+		return shown, nil
 	}
 }
 

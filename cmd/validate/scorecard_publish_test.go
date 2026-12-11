@@ -1,12 +1,14 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
@@ -22,7 +24,9 @@ import (
 // share a name.
 func TestScheduledScorecardPublishesDeltas(t *testing.T) {
 	t.Parallel()
-	directory := t.TempDir()
+	storeRoot := filepath.Join(t.TempDir(), "overgodb-store")
+	overgodbtest.Create(t, storeRoot)
+	directory := scorecard.Directory(storeRoot)
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "scorecard-deltas")
 	comparison := testutil.ArtifactID(t, artifact.KindProfile, "benchmark-execution")
 	decode := scorecard.Contract{Metric: "decode rate, median", Origin: "benchmark", Comparison: comparison}
@@ -58,7 +62,8 @@ func TestScheduledScorecardPublishesDeltas(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	records, err := scorecard.Records(directory)
+	history, err := publishedHistory(t.Context(), storeRoot)
+	records := history.Records()
 	if err != nil || len(records) != 2 || records[0].Commit != "a" || records[1].Commit != "b" {
 		t.Fatalf("records = %+v, %v; want the two publishes, oldest first", records, err)
 	}

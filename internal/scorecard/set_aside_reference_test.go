@@ -6,12 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
+	"overgo/internal/runrecordtest"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -26,25 +25,13 @@ import (
 func TestASetAsideReadingIsNoReference(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Open(t, root)
+	store := overgodbtest.Open(t, t.TempDir())
 	model := testutil.ArtifactID(t, artifact.KindModel, "set-aside-model")
 	steady := testutil.ArtifactID(t, artifact.KindModel, "steady-model")
 	environment := testutil.ArtifactID(t, artifact.KindEvidence, "set-aside-environment")
 	served := testutil.ArtifactID(t, artifact.KindRecipe, "set-aside-recipe")
-	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "set-aside/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: steady}, {ID: environment}, {ID: served}}}))(t)
-	started := int64(0)
 	// attempt commits a serving attempt of the model that succeeded and timed its load, newer than every one before it.
-	attempt := func(of artifact.ID) artifact.ID {
-		t.Helper()
-		started++
-		observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{
-			Model: of, Recipe: served, Environment: environment, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded,
-			StartedUnixNS: started, MeasuredNS: uint64(time.Millisecond), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Millisecond)}},
-		}))(t)
-		testcheck.Must(store.Commit(ctx, testcheck.Must(observation.Batch("set-aside/"+observation.ID.String()))(t)))(t)
-		return observation.ID
-	}
+	attempt := runrecordtest.ServingAttempts(t, store, served, environment, model, steady)
 	const quiet, contended, steadyPeak, prompt = 9905024640, 9762234880, 5000000000, 4096
 	// rows are a record's two rows: the model's peak memory, a gap where own is zero, and its peak at the prompt, each
 	// read from an attempt of its own, and the steady model's peak.
@@ -79,7 +66,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	_, next := rows(quiet, quiet)
 	current := Record{Commit: "next", Rows: next}
 
-	history := testcheck.Must(ReadHistory(ctx, root, append(slices.Clone(records), current)))(t)
+	history := testcheck.Must(judgedHistory(ctx, store, append(slices.Clone(records), current)))(t)
 	if published := records[len(records)-1].Rows[0].Cells[metric.PeakMemory]; published.Value != contended {
 		t.Fatalf("judging the records changed the published record's reading to %+v, want it as published", published)
 	}

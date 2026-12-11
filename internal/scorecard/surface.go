@@ -86,7 +86,7 @@ func touchesSurface(root, file string, closure map[string]bool) bool {
 // earlier record whose published window held Cell.Newest) that touch what a
 // cycle measures, and reports that oldest covering commit (SQA-645).
 func LandingsThatMovedTheSurface(ctx context.Context, root, records string, closure map[string]bool) (last string, moved int, err error) {
-	published, err := Records(records)
+	published, err := readRecords(records)
 	if err != nil || len(published) == 0 {
 		return "", 0, err
 	}
@@ -190,7 +190,7 @@ func carriedCommit(earlier []Record, newestUnixNS int64) string {
 // what a cycle measures at root's HEAD, failing when no record is published or when commits
 // since that record's commit touched the measured surface.
 func CheckPublishedCoversSurface(ctx context.Context, root, records string) error {
-	published, err := Records(records)
+	published, err := readRecords(records)
 	if err != nil {
 		return err
 	}

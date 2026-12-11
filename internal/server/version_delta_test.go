@@ -46,7 +46,8 @@ func TestScorecardMoveKeepsAZeroMeasure(t *testing.T) {
 
 // TestWhatGotBetterBetweenVersions: the scorecard route carries what moved
 // between the two newest published scorecards when the launcher reads them,
-// and no history before two are published or without the reader.
+// judged by the store the handler holds, and no history before two are
+// published or without the reader.
 func TestWhatGotBetterBetweenVersions(t *testing.T) {
 	t.Parallel()
 	store := overgodbtest.Open(t, t.TempDir())
@@ -63,17 +64,25 @@ func TestWhatGotBetterBetweenVersions(t *testing.T) {
 		}
 		return decoded
 	}
-	if got := read(func() (*ScorecardHistory, error) { return testScorecardHistory(), nil }); !reflect.DeepEqual(got.History, testScorecardHistory()) {
+	// The reader judges with the store the handler holds, and opens none of its own.
+	if got := read(func(_ context.Context, held *overgodb.Store) (*ScorecardHistory, error) {
+		if held != store {
+			t.Errorf("the history reader was handed %p, want the handler's store %p", held, store)
+		}
+		return testScorecardHistory(), nil
+	}); !reflect.DeepEqual(got.History, testScorecardHistory()) {
 		t.Fatalf("history = %+v", got.History)
 	}
-	if got := read(func() (*ScorecardHistory, error) { return nil, nil }); got.History != nil {
+	if got := read(func(context.Context, *overgodb.Store) (*ScorecardHistory, error) { return nil, nil }); got.History != nil {
 		t.Fatalf("one published scorecard carried history %+v", got.History)
 	}
 	if got := read(nil); got.History != nil {
 		t.Fatalf("a server without the history reader carried %+v", got.History)
 	}
 	// A published record that cannot be read costs the history, not the scorecard.
-	got := read(func() (*ScorecardHistory, error) { return nil, errors.New("scorecard-x.json: unknown field") })
+	got := read(func(context.Context, *overgodb.Store) (*ScorecardHistory, error) {
+		return nil, errors.New("scorecard-x.json: unknown field")
+	})
 	if got.History == nil || got.History.Unavailable != "scorecard-x.json: unknown field" || len(got.History.Moves) != 0 || got.Rows == nil {
 		t.Fatalf("an unreadable record answered %+v", got)
 	}

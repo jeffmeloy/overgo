@@ -66,22 +66,34 @@ var columnDirections = map[metric.Name]runrecord.Direction{
 	metric.SetupSteps:  runrecord.DirectionMinimize,
 }
 
-// Moves lists what moved from the previous record to the current, through
-// the comparison the cycle files declines by: rows pair by model and task, a cell
-// both records measure moves only where they measured it on one contract,
-// and one they measured on different contracts is Unknown, never better or
-// worse. Rows come in the current record's order, their cells in column
-// order and then each longer prompt's first output, then the gone rows.
-func Moves(previous, current Record) []Move {
+// Moves lists what moved to the history's newest record since the record before it, as the store judges both (History),
+// through the comparison the cycle files declines by: rows pair by model and task, each cell is compared with its newest
+// earlier reading on a contract it measures (Earlier), so a reading the store set aside since its record was published
+// is no baseline and the cell is compared with the reading before it, a cell both measure moves only where they
+// measured it on one contract, and one they measured on different contracts is Unknown, never better or worse. A row
+// is added or removed by the record before the newest alone: one gone before it moved before it. Rows come in the
+// newest record's order, their cells in column order and then each longer prompt's first output, then the gone rows.
+// None until two records are published.
+func Moves(history History) []Move {
+	earlier := Earlier(history)
+	if earlier == nil {
+		return nil
+	}
+	previous, current := history.records[len(history.records)-2], history.records[len(history.records)-1]
+	held := func(row Row) bool {
+		return slices.ContainsFunc(previous.Rows, func(one Row) bool { return one.Model == row.Model && one.Task == row.Task })
+	}
 	var moves []Move
-	for _, pair := range current.Pairs(previous) {
+	for _, pair := range current.Pairs(*earlier) {
 		row := cmp.Or(pair.After, pair.Before)
-		if pair.Before == nil || pair.After == nil {
-			kind := moveAdded
-			if pair.After == nil {
-				kind = moveRemoved
-			}
-			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: kind})
+		switch {
+		case pair.After == nil && held(*pair.Before):
+			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: moveRemoved})
+			continue
+		case pair.After == nil:
+			continue
+		case pair.Before == nil || predecessor(previous.Rows, *pair.After) < 0:
+			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: moveAdded})
 			continue
 		}
 		for _, column := range metric.Columns {

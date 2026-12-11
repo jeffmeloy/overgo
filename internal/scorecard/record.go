@@ -71,10 +71,41 @@ func Publish(directory string, published time.Time, record Record) (string, erro
 	return path, jsonfile.Write(path, record, recordMode)
 }
 
-// Records reads every published record, oldest first; an absent directory
-// has none. A record with an unexplained cell is refused, so nothing is
-// judged or proposed from it.
-func Records(directory string) ([]Record, error) {
+// readRecords reads every record published in directory, oldest first, as published: a serving reading the store has
+// set aside since stands in it. Outside the package they reach a caller only judged, as a History (ReadHistory); the
+// web UI's history, the README and the record a run reaches its cells from had read them raw, so a reading set aside
+// after its record was published stood as a move, a measured figure and a cell read already (SQA-764). Inside it the
+// surface check reads them raw too (LandingsThatMovedTheSurface): it reads only the commits the newest record's readings
+// were measured at, and a reading set aside since can only add one to count the moves from, so it errs toward
+// measuring again. A record with an unexplained cell is refused, so nothing is judged or proposed from it.
+func readRecords(directory string) ([]Record, error) {
+	names, err := recordNames(directory)
+	if err != nil {
+		return nil, err
+	}
+	var records []Record
+	for _, name := range names {
+		record := Record{Name: name}
+		if err := jsonfile.DecodeStrict(filepath.Join(directory, name), &record); err != nil {
+			return nil, err
+		}
+		if err := record.explained(); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		records = append(records, record)
+	}
+	return records, nil
+}
+
+// PublishedCount is how many records are published in directory, counted by the names Publish gives them: a cycle
+// reads it to tell a record published while it ran, and it holds no reading to compare (History).
+func PublishedCount(directory string) (int, error) {
+	names, err := recordNames(directory)
+	return len(names), err
+}
+
+// recordNames are the names of the records published in directory, oldest first; an absent directory has none.
+func recordNames(directory string) ([]string, error) {
 	entries, err := os.ReadDir(directory)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -82,21 +113,13 @@ func Records(directory string) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	var records []Record
+	var names []string
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), recordPrefix) || !strings.HasSuffix(entry.Name(), recordSuffix) {
-			continue
+		if strings.HasPrefix(entry.Name(), recordPrefix) && strings.HasSuffix(entry.Name(), recordSuffix) {
+			names = append(names, entry.Name())
 		}
-		record := Record{Name: entry.Name()}
-		if err := jsonfile.DecodeStrict(filepath.Join(directory, entry.Name()), &record); err != nil {
-			return nil, err
-		}
-		if err := record.explained(); err != nil {
-			return nil, fmt.Errorf("%s: %w", entry.Name(), err)
-		}
-		records = append(records, record)
 	}
-	return records, nil
+	return names, nil
 }
 
 // Published is when the record was published, read from the name Publish

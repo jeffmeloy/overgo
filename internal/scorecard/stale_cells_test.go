@@ -38,7 +38,7 @@ func TestACellNotMeasuredThisRunSaysSo(t *testing.T) {
 	if _, err := Publish(directory, published, Record{Commit: "a", Rows: []Row{explained}}); err != nil {
 		t.Fatal(err)
 	}
-	records, err := Records(directory)
+	records, err := readRecords(directory)
 	if err != nil || len(records) != 1 {
 		t.Fatalf("read %d records (%v), want the one published", len(records), err)
 	}

@@ -64,7 +64,7 @@ func TestPeakMemoryIsReadAtEachPromptLength(t *testing.T) {
 	if len(filed) != 1 || filed[0].Key != key || filed[0].Target != 5*gib {
 		t.Fatalf("declines of a 16K peak from 5 to 8 GiB = %+v, want the one, with 5 GiB as its target", filed)
 	}
-	moves := Moves(history[0], larger)
+	moves := Moves(History{records: []Record{history[0], larger}})
 	if len(moves) != 1 || moves[0].Prompt != long || moves[0].Column != metric.PeakMemory || moves[0].Before != 5*gib || moves[0].After != 8*gib {
 		t.Fatalf("moves = %+v, want the 16K peak's alone, from 5 to 8 GiB", moves)
 	}

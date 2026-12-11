@@ -60,14 +60,14 @@ func TestServingEnvironmentChangeIsUnknown(t *testing.T) {
 		}
 		return Row{Model: model, Name: "served", Task: recipe.TaskInference, Cells: cells}
 	}
-	moves := Moves(Record{Commit: "a", Rows: []Row{row(cell(40, process))}}, Record{Commit: "b", Rows: []Row{row(cell(45, device))}})
+	moves := Moves(History{records: []Record{{Commit: "a", Rows: []Row{row(cell(40, process))}}, {Commit: "b", Rows: []Row{row(cell(45, device))}}}})
 	if len(moves) != 1 || moves[0].Kind != moveUnknown {
 		t.Fatalf("moves = %+v, want the one throughput move read as unknown, not changed", moves)
 	}
 }
 
-// TestMovesBetweenRecords compares two published records through the
-// promotion's comparison: a value that changed on one contract, a cell that
+// TestMovesBetweenRecords compares a history of two published records through
+// the promotion's comparison: a value that changed on one contract, a cell that
 // gained or lost its measure, a cell measured on another contract (Unknown,
 // never better or worse), a row that came and one that went; a rising
 // throughput improved and a rising cost did not, a held-out quality by its
@@ -111,7 +111,7 @@ func TestMovesBetweenRecords(t *testing.T) {
 		row(twin, "same name", map[metric.Name]Cell{metric.Throughput: cell(metric.Throughput, 10, "tok/s")}),
 		row(model("beta"), "same name", map[metric.Name]Cell{metric.Throughput: cell(metric.Throughput, 30, "tok/s")}),
 	}}
-	moves := Moves(before, after)
+	moves := Moves(History{records: []Record{before, after}})
 	var got []string
 	for _, move := range moves {
 		got = append(got, move.Name+" "+string(move.Column)+" "+string(move.Kind))
@@ -127,7 +127,43 @@ func TestMovesBetweenRecords(t *testing.T) {
 	if moves[3].Reason == "" || moves[3].Advantage() != 0 {
 		t.Fatalf("a cell measured on another contract moved as better or worse: %+v", moves[3])
 	}
-	if none := Moves(after, after); len(none) != 0 {
+	if none := Moves(History{records: []Record{after, after}}); len(none) != 0 {
 		t.Fatalf("a record moved against itself: %+v", none)
+	}
+}
+
+// TestMovesCompareEachCellWithItsEarlierReading holds the moves of a history of three records to the newest record and
+// the one before it: a cell is compared with its newest earlier reading, so one the store set aside in the record
+// before the newest (judgedHistory) is compared with the reading before that and has not moved; a row the record
+// before the newest held and the newest does not was removed, one it did not hold was added, though an older record
+// held it, and a row gone before it moved before it, not now.
+func TestMovesCompareEachCellWithItsEarlierReading(t *testing.T) {
+	t.Parallel()
+	model := func(name string) artifact.ID { return testutil.ArtifactID(t, artifact.KindModel, name) }
+	row := func(id artifact.ID, name string, throughput Cell) Row {
+		cells := map[metric.Name]Cell{metric.Throughput: throughput}
+		for _, column := range metric.Columns {
+			if _, found := cells[column]; !found {
+				cells[column] = Cell{Reason: "no record measures it"}
+			}
+		}
+		return Row{Model: id, Name: name, Task: recipe.TaskInference, Cells: cells}
+	}
+	rate := func(value float64) Cell {
+		return Cell{Value: value, Unit: "tok/s", Contract: Contract{Metric: string(metric.Throughput), Origin: originServing}}
+	}
+	aside := Cell{Reason: "set aside since it was published"}
+	alpha, gone, back, left := model("alpha"), model("gone long ago"), model("back again"), model("left now")
+	history := History{records: []Record{
+		{Commit: "a", Rows: []Row{row(alpha, "alpha", rate(40)), row(gone, "gone long ago", rate(9)), row(back, "back again", rate(20))}},
+		{Commit: "b", Rows: []Row{row(alpha, "alpha", aside), row(left, "left now", rate(30))}},
+		{Commit: "c", Rows: []Row{row(alpha, "alpha", rate(40)), row(back, "back again", rate(25))}},
+	}}
+	var got []string
+	for _, move := range Moves(history) {
+		got = append(got, move.Name+" "+string(move.Column)+" "+string(move.Kind))
+	}
+	if want := []string{"back again  added", "left now  removed"}; !slices.Equal(got, want) {
+		t.Fatalf("moves = %q, want %q", got, want)
 	}
 }

@@ -69,9 +69,26 @@
           "title": "A serving cell's environment names the GPU driver, CUDA and cuBLAS it ran on, so 'the same environment' a comparison requires catches a driver or library change",
           "verify": "go test ./internal/runrecord -count=1 -run '^TestAServingEnvironmentNamesItsLibraries$'",
           "files": [
-            "internal/runrecord",
-            "cmd/recipe",
-            "internal/scorecard"
+            "cmd/benchmark/main.go",
+            "cmd/evaluate/capability.go",
+            "cmd/validate/parity_vqa_recipe_activate_test.go",
+            "docs/api_manifest.json",
+            "internal/cuda/cublas/cublas_cuda.go",
+            "internal/cuda/cublas/numeric_environment.go",
+            "internal/cuda/driver/driver_cuda.go",
+            "internal/devicelibraries/devicelibraries.go",
+            "internal/devicelibraries/devicelibraries_test.go",
+            "internal/latentimage/exact_pin_test.go",
+            "internal/latentimage/moss_env.go",
+            "internal/mediatest/exact_pins.go",
+            "internal/mediatest/exact_pins_test.go",
+            "internal/plan/executed_reach.go",
+            "internal/runrecord/device_budget_test.go",
+            "internal/runrecord/environment.go",
+            "internal/runrecord/environment_libraries_test.go",
+            "internal/runrecord/record_test.go",
+            "internal/server/transcription_workspace.go",
+            "internal/trainingworkflow/session_observation.go"
           ],
           "rationale": "Environment e97d8405, under which every Linux serving cell is judged, holds only linux, amd64, device process, backend go, driver process, runtime go1.27.4: no NVIDIA driver, CUDA or cuBLAS. A driver or library upgrade would be compared as the same environment. The exact pins already key on cublas.NumericEnvironment; the serving record should name the same."
         }
@@ -89,6 +106,18 @@
             "internal/scorecard"
           ],
           "rationale": "Found by the Qwen3.5-4B study. A memory cell's \"allowed 500000\" is the display floor, half a unit of the 4th printed digit (printedDigits, record.go:646-661), applied because the cell had under fewestReadings (5) readings and borrowed its column's median share. The 8x, 3, 5 and 9 constants (record.go:350-375) were derived by a replay over timing columns and are applied to memory unchanged."
+        }
+      ]
+    },
+    {
+      "id": "linux-rebaseline",
+      "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
+      "steps": [
+        {
+          "id": "measure",
+          "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",
+          "verify": "go run ./cmd/validate -scorecard",
+          "rationale": "environment-names-libraries gives every device cell a new environment id, so none compares with scorecard-20261211T004147Z's e97d8405 readings, and linux-close could judge nothing equal or better. Run after the scorecard-correctness rows, before any row that changes what serving runs (draft-probe-release, the card block), so their effects are measured against it. pacman.log shows driver and CUDA unchanged since 2026-11-29."
         }
       ]
     },
@@ -165,6 +194,56 @@
             "cmd/server"
           ],
           "rationale": "SQA-761. internal/server (25,150 production lines, 48,470 test) imports 47 internal packages directly and 117 of 229 transitively, so all 172 browser tests sit in the blast radius of unrelated backend, CUDA and training edits, and its test binary relinks on most landings."
+        }
+      ]
+    },
+    {
+      "id": "libraries-everywhere",
+      "title": "Every result that depends on the card's libraries names them where it is judged or reused, and one component publishes a serving environment",
+      "steps": [
+        {
+          "id": "exact-verifications",
+          "title": "cmd/recipe's exact verification names the libraries before it looks up a retained verification, so one made under other libraries is not reused",
+          "verify": "go test ./cmd/recipe -count=1 -run '^TestAVerificationUnderOtherLibrariesIsNotReused$'",
+          "files": [
+            "cmd/recipe",
+            "internal/devicelibraries"
+          ],
+          "rationale": "bindExactPlan names its environment before the deferred runtime loads, so a retained exact verification from before a driver or cuBLAS upgrade is reused (environment-names-libraries follow-up 1)."
+        },
+        {
+          "id": "named-after-load",
+          "title": "Every environment a device result is kept under is named after the work loaded the card: cmd/evaluate's projection sessions and internal/server's handler among them",
+          "verify": "go test ./cmd/evaluate ./internal/server -count=1 -run '^TestAnEnvironmentIsNamedAfterTheCardLoads$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/server",
+            "internal/runrecord"
+          ],
+          "rationale": "Follow-ups 2 and 3: a projection judge's environment is bound into its campaign before its weights load, and the server handler's is named at creation, so a host-only startup model serving a card model later names no libraries."
+        },
+        {
+          "id": "credit-on-toolkit",
+          "title": "A cell's credit and a test pass's machine identity name the CUDA toolkit and cuDNN as well as the driver, so a library-only upgrade re-measures what ran on it",
+          "verify": "go test ./internal/plan ./internal/devicelibraries -count=1 -run '^TestALibraryUpgradeOwesWhatRanOnIt$'",
+          "files": [
+            "internal/plan",
+            "internal/devicelibraries",
+            "internal/cuda/cudnn",
+            "internal/inferencesurface"
+          ],
+          "rationale": "Follow-ups 4 and 5: plan.MachineIdentity names the driver and GPU but not the toolkit, so a cuBLAS-only upgrade keeps every credit; the cudnn package binds no cudnnGetVersion though inferencesurface lists cuDNN among a device result's dependencies."
+        },
+        {
+          "id": "one-serving-publisher",
+          "title": "One component publishes a serving environment, used by cmd/recipe, servingattempt and internal/server",
+          "verify": "go test ./internal/servingattempt -count=1 -run '^TestOneHomePublishesTheServingEnvironment$'",
+          "files": [
+            "cmd/recipe",
+            "internal/servingattempt",
+            "internal/server"
+          ],
+          "rationale": "Follow-up 6: recordInference, servingattempt.RecordWholeOutput and the server's publishServingEnvironment are three copies of one mechanism."
         }
       ]
     },

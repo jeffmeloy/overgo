@@ -121,12 +121,7 @@ func publishTranscriptionEnvironment(ctx context.Context, store artifact.Reposit
 	if err != nil {
 		return environment, err
 	}
-	batch, err := environment.Batch("transcription/environment/" + environment.ID.String())
-	if err != nil {
-		return environment, err
-	}
-	_, err = artifact.Publish(ctx, store, batch)
-	return environment, err
+	return environment, environment.Publish(ctx, store, "transcription")
 }
 
 // Close drains and releases the recipe's resident model and mutable buffers.

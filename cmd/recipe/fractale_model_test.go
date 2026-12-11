@@ -16,6 +16,7 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/thoughtbank"
 )
@@ -47,7 +48,7 @@ func TestFractaleRecipeActivation(t *testing.T) {
 	}
 	verification := testcheck.Must(modelintake.PublishVerification(
 		ctx, store, definition, "0123456789abcdef0123456789abcdef01234567", time.Millisecond,
-		"host", "go", "real Fractale generation matched adaptive_new reference",
+		testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t), "real Fractale generation matched adaptive_new reference",
 	))(t)
 	testcheck.NoError(t, modelrecipe.ActivateCapability(
 		ctx, store, definition, verification, recipe.EvidenceParity, "real checkpoint completion matched",

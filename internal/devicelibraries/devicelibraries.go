@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -44,11 +45,17 @@ type Libraries struct {
 	CUDA int `json:"cuda"`
 	// Numeric is the numeric environment of each card the work ran on, ordered by Key.
 	Numeric []NumericEnvironment `json:"numeric"`
+	// CuDNN is the version of the cuDNN build the work loaded (cudnnGetVersion), 91300 for 9.13.0; none where it
+	// loaded none, as only a convolution loads it, so a result that ran no convolution keeps its identity when cuDNN
+	// changes, and one that did is another environment's after a cuDNN upgrade (libraries-everywhere/credit-on-toolkit).
+	CuDNN int `json:"cudnn,omitzero"`
 }
 
 // IsZero reports whether the libraries are none, as a process that made no context on a card names: a record leaves
 // them out (omitzero), so its identity is the one it had before records named libraries.
-func (l Libraries) IsZero() bool { return l.Driver == "" && l.CUDA == 0 && len(l.Numeric) == 0 }
+func (l Libraries) IsZero() bool {
+	return l.Driver == "" && l.CUDA == 0 && len(l.Numeric) == 0 && l.CuDNN == 0
+}
 
 // Valid reports whether the libraries are none, or name a CUDA version and each card's environment once, in Key order,
 // in text a record can hold.
@@ -56,7 +63,7 @@ func (l Libraries) Valid() bool {
 	if l.IsZero() {
 		return true
 	}
-	if l.CUDA <= 0 || len(l.Numeric) == 0 || strings.ContainsAny(l.Driver, "\x00\r\n") {
+	if l.CUDA <= 0 || len(l.Numeric) == 0 || l.CuDNN < 0 || strings.ContainsAny(l.Driver, "\x00\r\n") {
 		return false
 	}
 	for index, numeric := range l.Numeric {
@@ -82,12 +89,47 @@ func DriverReport() string {
 	return ""
 }
 
+// Files describes each of libraries, the device libraries a process may load, as a change to it shows: its place, size
+// and time, at every one of directories a loader may take it from, each searched once by the directory it is (on Arch
+// /usr/lib64 is /usr/lib). A driver, cuBLAS or cuDNN upgrade changes what it says, and nothing is loaded to say it, so it
+// is how a host process names the libraries without loading the card: the identity an answer is kept under
+// (internal/inferencesurface) and the machine a test pass or a cell's measurement holds on (plan.MachineIdentity) read
+// it (libraries-everywhere/credit-on-toolkit).
+func Files(libraries []string, directories ...string) string {
+	var facts strings.Builder
+	var searched []string
+	for _, directory := range directories {
+		if real, err := filepath.EvalSymlinks(directory); err == nil {
+			directory = real
+		}
+		if !slices.Contains(searched, directory) {
+			searched = append(searched, directory)
+		}
+	}
+	for _, library := range libraries {
+		for _, directory := range searched {
+			path := filepath.Join(directory, library)
+			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+				fmt.Fprintf(&facts, "library %s %s %d %d\n", library, path, info.Size(), info.ModTime().UnixNano())
+			}
+		}
+	}
+	return facts.String()
+}
+
 // Card is a card a process made a context on, read where it made it: the driver it made it through, the CUDA version
 // that driver's library serves, and the card's compute capability and multiprocessor count.
 type Card struct {
 	Driver                   string
 	CUDA                     int
 	Major, Minor, Processors int
+}
+
+// Libraries are the libraries work on the card alone runs on under the cuBLASLt build cuBLASLt: what Loaded names once
+// a process has made a context on the card and loaded that build, so a run named before its card loads, from a reading
+// of the card that makes no context (cublas.CardLibraries), names what its load records.
+func (card Card) Libraries(cuBLASLt int) Libraries {
+	return onCards(card.Driver, card.CUDA, cuBLASLt, 0, []shape{{card.Major, card.Minor, card.Processors}})
 }
 
 // process is what this process's device work has run on so far: the driver its newest context was made through and
@@ -99,6 +141,7 @@ type process struct {
 	cuda     int
 	shapes   []shape
 	cuBLASLt int
+	cuDNN    int
 	// loading counts the loads begun in the background (Loading) that have not ended.
 	loading sync.WaitGroup
 }
@@ -124,12 +167,17 @@ func (p *process) ranOn(card Card) {
 
 // LoadedCuBLASLt records the version of the cuBLASLt build the process loaded, as the library answers it
 // (cublasLtGetVersion). A process loads one: each open of it by the same names finds the one already loaded.
-func LoadedCuBLASLt(version int) { ran.loadedCuBLASLt(version) }
+func LoadedCuBLASLt(version int) { ran.loadedBuild(&ran.cuBLASLt, version) }
 
-func (p *process) loadedCuBLASLt(version int) {
+// LoadedCuDNN records the version of the cuDNN build the process loaded, as the library answers it (cudnnGetVersion).
+// A process loads one: each open of it by the same names finds the one already loaded.
+func LoadedCuDNN(version int) { ran.loadedBuild(&ran.cuDNN, version) }
+
+// loadedBuild records version as the build of a library the process loaded, held in build, one of the record's.
+func (p *process) loadedBuild(build *int, version int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.cuBLASLt = version
+	*build = version
 }
 
 // Loading marks a load of a device library the process began in the background, and done ends it. Loaded waits for
@@ -148,12 +196,19 @@ func (p *process) loaded() Libraries {
 	p.loading.Wait()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.shapes) == 0 {
+	return onCards(p.driver, p.cuda, p.cuBLASLt, p.cuDNN, p.shapes)
+}
+
+// onCards is what work through driver, whose library serves CUDA version cuda, runs on over cards of shapes under the
+// cuBLASLt build cuBLASLt and the cuDNN build cuDNN: none where it ran on no card, whatever it loaded, since no result of
+// its depends on a library then.
+func onCards(driver string, cuda, cuBLASLt, cuDNN int, shapes []shape) Libraries {
+	if len(shapes) == 0 {
 		return Libraries{}
 	}
-	libraries := Libraries{Driver: p.driver, CUDA: p.cuda}
-	for _, card := range p.shapes {
-		libraries.Numeric = append(libraries.Numeric, Numeric(p.cuBLASLt, card.major, card.minor, card.processors))
+	libraries := Libraries{Driver: driver, CUDA: cuda, CuDNN: cuDNN}
+	for _, card := range shapes {
+		libraries.Numeric = append(libraries.Numeric, Numeric(cuBLASLt, card.major, card.minor, card.processors))
 	}
 	slices.SortFunc(libraries.Numeric, func(a, b NumericEnvironment) int { return cmp.Compare(a.Key(), b.Key()) })
 	return libraries

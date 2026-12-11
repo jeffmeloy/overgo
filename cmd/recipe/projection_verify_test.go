@@ -207,7 +207,7 @@ func testExactTerminalReplay(t *testing.T) {
 			}
 			if outcome == "missing ledger" {
 				report := testutil.ArtifactID(t, artifact.KindEvaluation, "absent report")
-				if _, err := modelintake.PublishVerification(t.Context(), store, definition, revision, 1, "cuda:0", "cuda",
+				if _, err := modelintake.PublishVerification(t.Context(), store, definition, revision, 1, environment,
 					"contract=exact;plan="+plan.Identity().String()+";report="+report.String()+";cases=1"); err != nil {
 					t.Fatal(err)
 				}
@@ -257,7 +257,7 @@ func testExactTerminalReplay(t *testing.T) {
 			if err != nil || again.Gate.ID != retained.Gate.ID || again.Run.ID != retained.Run.ID || replayReport != report {
 				t.Fatal("terminal identity changed", err)
 			}
-			if _, err := modelintake.PublishFailure(t.Context(), store, definition, revision, 1, "cuda:0", "cuda",
+			if _, err := modelintake.PublishFailure(t.Context(), store, definition, revision, 1, environment,
 				"contract=exact; plan="+plan.Identity().String()+";report="+report.String()+"; contradictory result", "exact-mismatch"); err != nil {
 				t.Fatal(err)
 			}

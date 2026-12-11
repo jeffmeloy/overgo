@@ -219,7 +219,7 @@ func TestE4BHTTPModalities(t *testing.T) {
 		writer := overgodbtest.Create(t, storeRoot)
 		testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, writer, projectionCandidate))
 		evidence := fmt.Sprintf("contract=e4b-http-modalities;oracle_sha256=%x;model_definition=%s;cases=18", sha256.Sum256(oracleBytes), identity.Definition)
-		proof := testcheck.Must(modelintake.PublishVerification(ctx, writer, projectionCandidate.Definition, revision, time.Since(started), "cuda:0", "cuda", evidence))(t)
+		proof := testcheck.Must(modelintake.PublishVerification(ctx, writer, projectionCandidate.Definition, revision, time.Since(started), testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t), evidence))(t)
 		active, found, err := modelrecipe.ActiveRecord(ctx, writer, projectionCandidate.Definition.Model, recipe.TaskProjection)
 		testcheck.NoError(t, err)
 		if !found || active.Definition.ID != projectionCandidate.Definition.ID {

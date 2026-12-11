@@ -462,7 +462,7 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 			total = 0
 		}
 		var err error
-		if card, err = l.card(device); err != nil {
+		if card, err = l.Card(device); err != nil {
 			return "", err
 		}
 		return l.DeviceUUID(device)
@@ -497,9 +497,11 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 	return created, nil
 }
 
-// card is device as the process's device work runs on it (devicelibraries.Card): the driver, read from its own report,
-// the CUDA version this driver library serves, and the card's compute capability and multiprocessor count.
-func (l *Library) card(device Device) (devicelibraries.Card, error) {
+// Card is device as the process's device work runs on it (devicelibraries.Card): the driver, read from its own report,
+// the CUDA version this driver library serves, and the card's compute capability and multiprocessor count. It needs no
+// context: ContextCreate records the card it reads here (devicelibraries.RanOn), and a run named before its card loads
+// names the same reading (cublas.CardLibraries).
+func (l *Library) Card(device Device) (devicelibraries.Card, error) {
 	version, err := l.DriverVersion()
 	if err != nil {
 		return devicelibraries.Card{}, err

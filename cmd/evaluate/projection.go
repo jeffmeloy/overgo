@@ -13,6 +13,8 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/cublas"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/media"
@@ -356,13 +358,32 @@ func openProjectionInto(ctx context.Context, store, answers *overgodb.Store, val
 	if err != nil {
 		return nil, err
 	}
+	runtime := lazyProjection(ctx, store, value.Repository, request.Path, request.Projector, request.MediaRoot, value.Device, read)
+	return judgeSession(store, answers, value, read, runtime, cublas.CardLibraries)
+}
+
+// judgeSession binds the campaign of the judge that runtime opens on the card value.Device at the first question put to
+// it (lazyProjection), answering as read says, under the environment of that card: named before the judge opens, as
+// its answers are looked up under it before anything is asked, so it names the libraries a reading of the card gives
+// (libraries; cublas.CardLibraries), the ones the judge's load runs on. It had named what the process had loaded,
+// nothing, so a judge's answers and runs were kept under an environment no driver or cuBLAS upgrade changed
+// (libraries-everywhere/named-after-load).
+func judgeSession(store, answers *overgodb.Store, value manifest, read answerer, runtime projectionRuntime,
+	libraries func(ordinal int) (devicelibraries.Libraries, error),
+) (*projectionSession, error) {
 	identity := read.program
 	identity.Recipe, identity.RecipeVersion = read.projection.Definition.ID, read.projection.Definition.Version
 	environment, err := cudaEnvironment(value.Device)
 	if err != nil {
 		return nil, err
 	}
-	runtime := lazyProjection(ctx, store, value.Repository, request.Path, request.Projector, request.MediaRoot, value.Device, read)
+	card, err := libraries(value.Device)
+	if err != nil {
+		return nil, fmt.Errorf("evaluate: the libraries of the card the judge opens on: %w", err)
+	}
+	if environment, err = environment.On(card); err != nil {
+		return nil, err
+	}
 	campaign, err := evaluation.NewIsolatedCampaign(answers, runtime, identity, environment, value.CodeCommit)
 	if err != nil {
 		return nil, err

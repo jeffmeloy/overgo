@@ -228,7 +228,7 @@ func TestCapabilityVerificationActivatesCandidate(t *testing.T) {
 	}
 	verification := testcheck.Must(modelintake.PublishVerification(
 		ctx, store, definition, "0123456789abcdef0123456789abcdef01234567", time.Millisecond,
-		"host", "go", "fixture output validated",
+		testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t), "fixture output validated",
 	))(t)
 	verified := testcheck.Must(runrecord.VerifyGateRun(ctx, store, definition.ID, verification.Gate, verification.Run))(t)
 	if verified.Gate.Recipe != definition.ID || verified.Run.Recipe != definition.ID {
@@ -631,7 +631,7 @@ func activateMeasured(t *testing.T, directory string, task recipe.Task, inventor
 	var accepted modelrecipe.Verification
 	for _, input := range runs {
 		accepted = testcheck.Must(modelintake.PublishMeasuredVerification(ctx, store, definition,
-			"0123456789abcdef0123456789abcdef01234567", time.Millisecond, "host", "go", "fixture output validated",
+			"0123456789abcdef0123456789abcdef01234567", time.Millisecond, testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t), "fixture output validated",
 			capabilityruntime.Measured{Input: input}))(t)
 	}
 	testcheck.NoError(t, modelrecipe.ActivateCapability(ctx, store, definition, accepted, recipe.EvidenceVerified, "fixture candidate execution"))

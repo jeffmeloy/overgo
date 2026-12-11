@@ -34,7 +34,7 @@ func reverifyRecorded(repository, path string, override modelintake.SessionOverr
 	if err != nil {
 		return errors.Join(err, store.Close())
 	}
-	runtime := &deferredExactRuntime{open: func(ctx context.Context) (exactRuntime, error) {
+	runtime := &deferredExactRuntime{libraries: cardLibraries, open: func(ctx context.Context) (exactRuntime, error) {
 		return openExactCandidate(ctx, store, path, candidate)
 	}}
 	verification, err := reverifyOn(ctx, store, candidate.Inventory.Manifest.ID, candidate.Definition, revision, candidate.Resolved.Document.ID, runtime)

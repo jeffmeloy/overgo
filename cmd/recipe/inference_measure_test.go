@@ -176,7 +176,7 @@ func measuredFixture(t *testing.T) (directory, path string, model *servedFixture
 	}))(t)
 	model = &servedFixture{t: t}
 	report := testcheck.Must(evaluation.EvaluateExactSharded(ctx, store, model, exact, plan, nil))(t)
-	verification := testcheck.Must(modelintake.PublishVerification(ctx, store, candidate.Definition, revision, time.Millisecond, "cuda:0", "cuda",
+	verification := testcheck.Must(modelintake.PublishVerification(ctx, store, candidate.Definition, revision, time.Millisecond, testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t),
 		fmt.Sprintf("contract=exact;plan=%s;report=%s;cases=%d", plan.Identity(), report, len(cases))))(t)
 	testcheck.NoError(t, modelrecipe.ActivateCapability(ctx, store, candidate.Definition, verification, recipe.EvidenceVerified, "recorded and replayed"))
 	testcheck.NoError(t, store.Close())

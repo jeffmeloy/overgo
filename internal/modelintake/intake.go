@@ -121,16 +121,21 @@ func RecordExactSuite(ctx context.Context, generator evaluation.Generator, sourc
 }
 
 // PublishVerification records a successful candidate execution as gate and
-// run evidence bound to the recipe, the code revision and the environment.
+// run evidence bound to the recipe, the code revision and the environment
+// the execution ran in. The caller names the environment where its work's
+// libraries are known: after its card loaded (runrecord.CurrentEnvironment),
+// or before it from a reading of the card (runrecord.Environment.On), so a
+// verification looked up under that environment finds the one recorded.
 func PublishVerification(
 	ctx context.Context,
 	store artifact.Repository,
 	definition recipe.Definition,
 	revision string,
 	wall time.Duration,
-	device, backend, evidence string,
+	environment runrecord.Environment,
+	evidence string,
 ) (modelrecipe.Verification, error) {
-	return PublishMeasuredVerification(ctx, store, definition, revision, wall, device, backend, evidence, capabilityruntime.Measured{})
+	return PublishMeasuredVerification(ctx, store, definition, revision, wall, environment, evidence, capabilityruntime.Measured{})
 }
 
 // PublishMeasuredVerification records a successful candidate execution
@@ -144,10 +149,11 @@ func PublishMeasuredVerification(
 	definition recipe.Definition,
 	revision string,
 	wall time.Duration,
-	device, backend, evidence string,
+	environment runrecord.Environment,
+	evidence string,
 	measured capabilityruntime.Measured,
 ) (modelrecipe.Verification, error) {
-	return publishResult(ctx, store, definition, revision, wall, device, backend, evidence, runrecord.OutcomeSucceeded, "", measured)
+	return publishResult(ctx, store, definition, revision, wall, environment, evidence, runrecord.OutcomeSucceeded, "", measured)
 }
 
 // PublishFailure records a failed candidate execution with its failure.
@@ -157,9 +163,10 @@ func PublishFailure(
 	definition recipe.Definition,
 	revision string,
 	wall time.Duration,
-	device, backend, evidence, failure string,
+	environment runrecord.Environment,
+	evidence, failure string,
 ) (modelrecipe.Verification, error) {
-	return publishResult(ctx, store, definition, revision, wall, device, backend, evidence, runrecord.OutcomeFailed, failure, capabilityruntime.Measured{})
+	return publishResult(ctx, store, definition, revision, wall, environment, evidence, runrecord.OutcomeFailed, failure, capabilityruntime.Measured{})
 }
 
 // nodePhase maps recipe node identifiers onto the run phase vocabulary;
@@ -187,7 +194,8 @@ func publishResult(
 	definition recipe.Definition,
 	revision string,
 	wall time.Duration,
-	device, backend, evidence string,
+	environment runrecord.Environment,
+	evidence string,
 	outcome runrecord.Outcome,
 	failure string,
 	measured capabilityruntime.Measured,
@@ -199,9 +207,8 @@ func publishResult(
 		}
 		inputs = []artifact.ID{measured.Input.Descriptor.ID}
 	}
-	environment, err := runrecord.CurrentEnvironment(device, backend)
-	if err != nil {
-		return modelrecipe.Verification{}, err
+	if err := environment.ValidateIdentity(); err != nil {
+		return modelrecipe.Verification{}, fmt.Errorf("capability verification environment: %w", err)
 	}
 	duration := uint64(max(wall.Nanoseconds(), 1))
 	stepOutcome := runrecord.StepSucceeded

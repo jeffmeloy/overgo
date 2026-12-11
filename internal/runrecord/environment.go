@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"runtime"
 	"sync"
 
@@ -107,9 +108,17 @@ func (e Environment) Ran() (Environment, error) {
 	if !e.Libraries.IsZero() {
 		return e, nil
 	}
-	if e.Libraries = devicelibraries.Loaded(); e.Libraries.IsZero() {
+	return e.On(devicelibraries.Loaded())
+}
+
+// On is the environment of work that runs on libraries: one named before its card loads names the libraries a reading
+// of the card gives (cublas.CardLibraries), so a result it looks up or keeps before the load is under the environment
+// the load runs in. None leaves the environment as it is.
+func (e Environment) On(libraries devicelibraries.Libraries) (Environment, error) {
+	if libraries.IsZero() || reflect.DeepEqual(e.Libraries, libraries) {
 		return e, nil
 	}
+	e.Libraries = libraries
 	return NewEnvironment(e)
 }
 
@@ -135,6 +144,18 @@ func (e Environment) Content() (artifact.Content, error) {
 
 func (e Environment) Batch(key string) (artifact.Batch, error) {
 	return environmentCodec().Batch(key, e, nil, nil)
+}
+
+// Publish records the environment in store, keyed by what is run under it (purpose, such as serving), where every
+// record that cites it reads it. An identical environment published before is already the stored fact, so publishing
+// it again, as a restart on the same machine does, changes nothing and refuses nothing.
+func (e Environment) Publish(ctx context.Context, store artifact.Repository, purpose string) error {
+	batch, err := e.Batch(purpose + "/environment/" + e.ID.String())
+	if err != nil {
+		return err
+	}
+	_, err = artifact.Publish(ctx, store, batch)
+	return err
 }
 
 func canonicalizeEnvironment(environment *Environment) error {

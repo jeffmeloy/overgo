@@ -80,7 +80,12 @@ func validateGeneration(ctx context.Context, store *overgodb.Store, reporter ope
 	var measured capabilityruntime.Measured
 	device, backend := runrecord.RecipeDevice(definition)
 	fail := func(cause error) (operation.Completion, error) {
-		verification, err := modelintake.PublishFailure(context.WithoutCancel(ctx), store, definition, revision, time.Since(started), device, backend, "functional generation validation failed: "+cause.Error(), "generation-validation-failed")
+		// Named as it fails, the environment names the libraries the candidate's card loaded before.
+		environment, err := runrecord.CurrentEnvironment(device, backend)
+		if err != nil {
+			return operation.Completion{}, errors.Join(cause, err)
+		}
+		verification, err := modelintake.PublishFailure(context.WithoutCancel(ctx), store, definition, revision, time.Since(started), environment, "functional generation validation failed: "+cause.Error(), "generation-validation-failed")
 		return operation.Completion{Run: verification.Run}, errors.Join(cause, err)
 	}
 	for pass, stage := range stages[:generationValidationRuns] {
@@ -124,7 +129,12 @@ func validateGeneration(ctx context.Context, store *overgodb.Store, reporter ope
 		return fail(err)
 	}
 	reporter.Progress(generationValidationRuns, &total)
-	verification, err := modelintake.PublishMeasuredVerification(ctx, store, definition, revision, time.Since(started), device, backend, "functional image validation: two fresh requests decode and retain identical PNG output; model quality is evaluated separately", measured)
+	// Named once the candidate has run, the environment names the libraries its card loaded.
+	environment, err := runrecord.CurrentEnvironment(device, backend)
+	if err != nil {
+		return fail(err)
+	}
+	verification, err := modelintake.PublishMeasuredVerification(ctx, store, definition, revision, time.Since(started), environment, "functional image validation: two fresh requests decode and retain identical PNG output; model quality is evaluated separately", measured)
 	if err != nil {
 		return fail(err)
 	}

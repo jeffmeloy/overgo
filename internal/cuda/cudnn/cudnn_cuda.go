@@ -11,6 +11,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/dynlib"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
 )
 
@@ -102,6 +103,7 @@ type Library struct {
 	destroyConvolution *dynlib.Proc
 	workspaceSize      *dynlib.Proc
 	forward            *dynlib.Proc
+	version            *dynlib.Proc
 }
 
 // Open loads cuDNN where it is found (load) and makes a context in the
@@ -126,10 +128,13 @@ func Open(stream driver.Stream) (lib *Library, err error) {
 		{Name: "cudnnDestroyConvolutionDescriptor", Proc: &lib.destroyConvolution},
 		{Name: "cudnnGetConvolutionForwardWorkspaceSize", Proc: &lib.workspaceSize},
 		{Name: "cudnnConvolutionForward", Proc: &lib.forward},
+		{Name: "cudnnGetVersion", Proc: &lib.version},
 	}
 	if lib.dll, err = load(bindings); err != nil {
 		return nil, err
 	}
+	// The build the process loaded is the one its convolutions run on: the library's own answer names it.
+	devicelibraries.LoadedCuDNN(int(lib.version.Call()))
 	var pinned runtime.Pinner
 	pinned.Pin(lib)
 	defer pinned.Unpin()

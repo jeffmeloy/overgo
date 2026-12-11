@@ -52,8 +52,7 @@ func openSpeechEvaluation(ctx context.Context, repository string, count int, mem
 		return nil, err
 	}
 	e := &speechEvaluation{store: store, reader: reader, commit: commit, environment: environment, memory: memory}
-	batch, err := environment.Batch("speech-evaluation/environment/" + environment.ID.String())
-	if err := e.publish(ctx, batch, err); err != nil {
+	if err := environment.Publish(ctx, store, "speech-evaluation"); err != nil {
 		e.close()
 		return nil, err
 	}

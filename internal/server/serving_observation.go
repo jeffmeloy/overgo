@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log"
 	"time"
 
 	"overgo/internal/artifact"
@@ -21,30 +22,8 @@ func openServingRepository(config Config) (*overgodb.Store, runrecord.Environmen
 	if repository == nil {
 		return nil, runrecord.Environment{}, nil
 	}
-	var err error
-	environment := config.Environment
-	if !environment.ID.Valid() {
-		environment, err = runrecord.CurrentEnvironment("process", "go")
-	} else {
-		err = environment.ValidateIdentity()
-	}
-	if err == nil {
-		err = publishServingEnvironment(context.Background(), repository, environment)
-	}
+	environment, err := servingattempt.Environment(context.Background(), repository, config.Environment)
 	return repository, environment, err
-}
-
-// publishServingEnvironment records the environment serving runs under. An
-// identical environment from an earlier serving session is already the
-// stored fact; a restart on the same machine must serve, not refuse on the
-// no-op batch.
-func publishServingEnvironment(ctx context.Context, repository artifact.Repository, environment runrecord.Environment) error {
-	batch, err := environment.Batch("serving/environment/" + environment.ID.String())
-	if err != nil {
-		return err
-	}
-	_, err = artifact.Publish(ctx, repository, batch)
-	return err
 }
 
 func (h *Handler) servingIdentity(task recipe.Task) (artifact.ID, artifact.ID, bool) {
@@ -70,7 +49,16 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 	}
 	h.servingEvents.mu.Lock()
 	defer h.servingEvents.mu.Unlock()
-	observation.Environment = h.environment.ID
+	// Named as the attempt is recorded, once its work has run: a handler made over a host-only startup model names no
+	// libraries as it is made, and the card model a workspace serves later loads on libraries its attempts name
+	// (libraries-everywhere/named-after-load).
+	environment, err := servingattempt.Environment(context.WithoutCancel(ctx), h.repository, h.environment)
+	if err != nil {
+		h.observationErrors.Add(1)
+		log.Printf("server: the environment of a %s attempt: %v", observation.Task, err)
+		return artifact.ID{}
+	}
+	observation.Environment = environment.ID
 	if observer, ok := h.generator.(interface {
 		RealizedResidency() recipe.RealizedResidency
 	}); ok {

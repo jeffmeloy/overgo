@@ -373,11 +373,16 @@ func validateDraft(ctx context.Context, repository *overgodb.Store, path, draftP
 		}
 	}
 	evidence := fmt.Sprintf("contract=draft-acceptance;floor=%g;drafted=%d;kept=%d;prompts=%d", draftAcceptanceFloor, drafted, kept, len(prompts))
+	// Named once the draft has run, the environment names the libraries its card loaded.
+	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
+	if err != nil {
+		return artifact.ID{}, false, err
+	}
 	if drafted == 0 || float64(kept) < draftAcceptanceFloor*float64(drafted) {
-		failure, err := modelintake.PublishFailure(ctx, repository, draft.Definition, revision, time.Since(started), "cuda:0", "cuda", evidence, "draft-acceptance")
+		failure, err := modelintake.PublishFailure(ctx, repository, draft.Definition, revision, time.Since(started), environment, evidence, "draft-acceptance")
 		return failure.Gate, false, err
 	}
-	verification, err := modelintake.PublishVerification(ctx, repository, draft.Definition, revision, time.Since(started), "cuda:0", "cuda", evidence)
+	verification, err := modelintake.PublishVerification(ctx, repository, draft.Definition, revision, time.Since(started), environment, evidence)
 	if err != nil {
 		return artifact.ID{}, false, err
 	}
@@ -450,14 +455,14 @@ func validate(ctx context.Context, repository *overgodb.Store, reporter operatio
 	progress("publish")
 	if replayErr != nil {
 		evidence := "contract=exact; plan=" + evaluationPlan.Identity().String() + "; " + strings.ReplaceAll(replayErr.Error(), "\n", " ")
-		verification, publishErr := modelintake.PublishFailure(ctx, repository, candidate.Definition, revision, time.Since(started), "cuda:0", "cuda", evidence, "exact-mismatch")
+		verification, publishErr := modelintake.PublishFailure(ctx, repository, candidate.Definition, revision, time.Since(started), environment, evidence, "exact-mismatch")
 		if publishErr != nil {
 			return operation.Completion{}, errors.Join(replayErr, publishErr)
 		}
 		return operation.Completion{Run: verification.Run, Outputs: []artifact.ID{verification.Gate}}, replayErr
 	}
 	evidence := fmt.Sprintf("contract=exact;plan=%s;report=%s;cases=%d", evaluationPlan.Identity(), reportID, len(suite.Cases))
-	verification, err := modelintake.PublishVerification(ctx, repository, candidate.Definition, revision, time.Since(started), "cuda:0", "cuda", evidence)
+	verification, err := modelintake.PublishVerification(ctx, repository, candidate.Definition, revision, time.Since(started), environment, evidence)
 	if err != nil {
 		return operation.Completion{}, err
 	}

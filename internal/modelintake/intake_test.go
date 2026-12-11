@@ -74,18 +74,19 @@ func TestMeasuredVerificationRequestBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	const revision = "0123456789abcdef0123456789abcdef01234567"
+	environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
 	var inputs []artifact.Content
 	var records []modelrecipe.Verification
 	for _, text := range []string{"first request", "second request"} {
 		input := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.verification-request-fixture.v1"), text))(t)
 		measured := capabilityruntime.Measured{Input: input}
-		verified := testcheck.Must(PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, "host", "go", "fixture execution", measured))(t)
+		verified := testcheck.Must(PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, environment, "fixture execution", measured))(t)
 		bound, err := runrecord.VerifyGateRun(ctx, store, definition.ID, verified.Gate, verified.Run)
 		if err != nil || !slices.Equal(bound.Run.Inputs, []artifact.ID{input.Descriptor.ID}) {
 			t.Fatalf("request lost from verifier run: %+v: %v", bound.Run.Inputs, err)
 		}
 		head, sequence := store.Head()
-		replayed, err := PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, "host", "go", "fixture execution", measured)
+		replayed, err := PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, environment, "fixture execution", measured)
 		after, afterSequence := store.Head()
 		if err != nil || replayed != verified || head != after || sequence != afterSequence {
 			t.Fatalf("replay repeated publication: %+v versus %+v: %v", replayed, verified, err)
@@ -102,13 +103,13 @@ func TestMeasuredVerificationRequestBinding(t *testing.T) {
 		{Descriptor: artifact.Descriptor{Schema: "missing identity"}}, {Data: []byte{}},
 	} {
 		head, sequence := store.Head()
-		_, err := PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, "host", "go", "fixture execution", capabilityruntime.Measured{Input: bad})
+		_, err := PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, environment, "fixture execution", capabilityruntime.Measured{Input: bad})
 		after, afterSequence := store.Head()
 		if err == nil || head != after || sequence != afterSequence {
 			t.Fatalf("invalid request admitted or partially published: %v", err)
 		}
 	}
-	legacy := testcheck.Must(PublishVerification(ctx, store, definition, revision, time.Millisecond, "host", "go", "fixture execution"))(t)
+	legacy := testcheck.Must(PublishVerification(ctx, store, definition, revision, time.Millisecond, environment, "fixture execution"))(t)
 	legacyRun, err := runrecord.RequireExactRun(ctx, store, legacy.Run)
 	if err != nil || len(legacyRun.Inputs) != 0 {
 		t.Fatalf("legacy publication invented a request: %v", err)

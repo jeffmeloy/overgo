@@ -366,9 +366,13 @@ func verifyCapability(repository, path string, task recipe.Task, capability medi
 	if envelope, ok := output.(capabilityruntime.Measured); ok {
 		measured = envelope
 	}
-	device, backend := runrecord.RecipeDevice(definition)
+	// Named once the candidate has run, the environment names the libraries its card loaded.
+	environment, err := runrecord.CurrentEnvironment(runrecord.RecipeDevice(definition))
+	if err != nil {
+		return err
+	}
 	verification, err := modelintake.PublishMeasuredVerification(
-		ctx, store, definition, revision, time.Since(started), device, backend, "candidate output validated", measured,
+		ctx, store, definition, revision, time.Since(started), environment, "candidate output validated", measured,
 	)
 	if err != nil {
 		return err

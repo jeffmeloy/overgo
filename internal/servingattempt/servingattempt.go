@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/finding"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -90,21 +91,8 @@ const failureCode = "generation_failed"
 // cancelled, any other error as a failure. The published observation is returned
 // even when parking its failure as a finding fails.
 func RecordWholeOutput(ctx context.Context, store artifact.Repository, attempt WholeOutput) (runrecord.ServingObservation, error) {
-	environment, err := runrecord.CurrentEnvironment("process", "go")
-	if err != nil {
-		return runrecord.ServingObservation{}, err
-	}
-	batch, err := environment.Batch("serving/environment/" + environment.ID.String())
-	if err != nil {
-		return runrecord.ServingObservation{}, err
-	}
-	// The environment of an earlier attempt on this machine is already the
-	// stored fact.
-	if _, err := artifact.Publish(ctx, store, batch); err != nil {
-		return runrecord.ServingObservation{}, err
-	}
 	observation := runrecord.ServingObservation{
-		Version: artifact.InitialDocumentVersion, Model: attempt.Model, Recipe: attempt.Recipe, Environment: environment.ID,
+		Version: artifact.InitialDocumentVersion, Model: attempt.Model, Recipe: attempt.Recipe,
 		Run: attempt.Run, Task: attempt.Task, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: attempt.Started.UnixNano(),
 		MeasuredNS: uint64(max(attempt.Wall, 0)), Resources: runrecord.ServingResources{PeakDeviceBytes: attempt.PeakDeviceBytes},
 		Usage: runrecord.ServingUsage{OutputTokens: attempt.OutputTokens}, UserSize: attempt.UserSize, Preset: attempt.Preset, Encoding: attempt.Encoding, Stages: attempt.Stages,
@@ -129,6 +117,30 @@ func RecordWholeOutput(ctx context.Context, store artifact.Repository, attempt W
 	return Record(ctx, store, observation)
 }
 
+// Environment is the one home of the environment a serving attempt is recorded under where its run binds none: the
+// recorder's own, under, or the process's (device process, backend go) where under is none, named as the attempt is
+// recorded, once its work has run, with the device libraries the process has run on by then (devicelibraries.Loaded),
+// and published in store. The server, its workspaces and the recipe command's run and measure verbs record through
+// it, so an attempt names the card libraries its work loaded wherever it was served. An identical environment from an
+// earlier attempt or serving session is already the stored fact: a restart on the same machine records, it does not
+// refuse the batch that changes nothing.
+func Environment(ctx context.Context, store artifact.Repository, under runrecord.Environment) (runrecord.Environment, error) {
+	environment := under
+	var err error
+	if under.ID.Valid() {
+		err = under.ValidateIdentity()
+	} else {
+		environment, err = runrecord.CurrentEnvironment("process", "go")
+	}
+	if err != nil {
+		return environment, err
+	}
+	if environment, err = environment.On(devicelibraries.Loaded()); err != nil {
+		return environment, err
+	}
+	return environment, environment.Publish(ctx, store, "serving")
+}
+
 // Record publishes one serving observation, the attempt the scorecard's
 // failure rate counts, and parks a failed one as an open finding that cites
 // it and its recipe: a failure a user met becomes the loop's work beside the
@@ -136,10 +148,18 @@ func RecordWholeOutput(ctx context.Context, store artifact.Repository, attempt W
 // finding could not be parked. An attempt whose run is bound to an
 // environment is recorded under that one, where the work was done, and not
 // the recorder's own, where it was only watched from; an attempt with no
-// run, a run that cannot be read or one that names none keeps the recorder's.
+// run, a run that cannot be read or one that names none keeps the recorder's,
+// and one that names no recorder's is recorded under the process's, named
+// and published here (Environment).
 func Record(ctx context.Context, store artifact.Repository, observation runrecord.ServingObservation) (runrecord.ServingObservation, error) {
 	if run, err := runrecord.RequireRun(ctx, store, observation.Run); err == nil && run.Environment.Valid() {
 		observation.Environment = run.Environment
+	} else if !observation.Environment.Valid() {
+		environment, err := Environment(ctx, store, runrecord.Environment{})
+		if err != nil {
+			return runrecord.ServingObservation{}, err
+		}
+		observation.Environment = environment.ID
 	}
 	// A store that cannot say leaves the attempt without a state: a record of what ran stands without one.
 	if state, err := modelrecipe.ReadRecipeState(ctx, store, observation.Model, observation.Recipe); err == nil {

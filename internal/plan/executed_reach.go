@@ -16,7 +16,10 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/cuda/dynlib"
+	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
+	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
 )
 
@@ -434,8 +437,12 @@ func startsModuleCode(call *ast.CallExpr) bool {
 }
 
 // MachineIdentity names the machine a pass ran on as its tests see it: the GPU driver's version and each GPU's model,
-// read from the driver's own report; empty where the machine has none, and a pass then holds only on a machine that
-// has none either.
+// read from the driver's own report, and the device libraries a process there may load, the driver's, cuBLAS's and
+// cuDNN's, as a change to each shows (devicelibraries.Files) where the CUDA libraries load from (the toolkit's
+// directories under CUDA_PATH and CUDA_HOME, and the libraries beside overgo's data); empty where the machine has none,
+// and a pass then holds only on a machine that has none either. A cell's credit names it too (cmd/validate), so a
+// toolkit upgrade alone re-measures what ran on it: it had named the driver and the cards only, and every cell kept
+// its credit through a cuBLAS or cuDNN upgrade (libraries-everywhere/credit-on-toolkit). Nothing is loaded to read it.
 func MachineIdentity() string {
 	var identity []string
 	if report := devicelibraries.DriverReport(); report != "" {
@@ -454,6 +461,13 @@ func MachineIdentity() string {
 			}
 		}
 		_ = file.Close()
+	}
+	directories := dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
+	if roots, err := dataroot.Resolve(); err == nil {
+		directories = append(directories, roots.Libraries())
+	}
+	for library := range strings.Lines(devicelibraries.Files(dynlib.IdentityLibraries(), directories...)) {
+		identity = append(identity, strings.TrimSpace(library))
 	}
 	return strings.Join(identity, "; ")
 }

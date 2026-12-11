@@ -173,7 +173,7 @@ func measureInference(ctx context.Context, repository, path string, open func(co
 		if policy.ID.Valid() {
 			cause = errors.Join(cause, modelrecipe.BindServingPolicy(context.WithoutCancel(ctx), store, &attempt, policy))
 		}
-		published, recordErr := recordInference(context.WithoutCancel(ctx), store, attempt)
+		published, recordErr := servingattempt.Record(context.WithoutCancel(ctx), store, attempt)
 		if published.ID.Valid() {
 			recorded = append(recorded, published.ID)
 		}
@@ -518,25 +518,4 @@ func (generation *observedGeneration) sample(ctx context.Context, stage runrecor
 		Stage: stage, ElapsedNS: generation.walls.Elapsed(generation.clock),
 		DeviceCurrentBytes: stats.CurrentBytes, DevicePeakBytes: stats.PeakBytes, DeviceAllocations: stats.Allocations,
 	})
-}
-
-// recordInference publishes the attempt under the environment it ran in, the
-// one the server's attempts run under, through the owner that also parks a
-// failed attempt as a finding.
-func recordInference(ctx context.Context, store artifact.Repository, observation runrecord.ServingObservation) (runrecord.ServingObservation, error) {
-	environment, err := runrecord.CurrentEnvironment("process", "go")
-	if err != nil {
-		return runrecord.ServingObservation{}, err
-	}
-	batch, err := environment.Batch("serving/environment/" + environment.ID.String())
-	if err != nil {
-		return runrecord.ServingObservation{}, err
-	}
-	// The environment of an earlier attempt on this machine is already the
-	// stored fact.
-	if _, err := artifact.Publish(ctx, store, batch); err != nil {
-		return runrecord.ServingObservation{}, err
-	}
-	observation.Environment = environment.ID
-	return servingattempt.Record(ctx, store, observation)
 }

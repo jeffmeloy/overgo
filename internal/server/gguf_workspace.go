@@ -309,11 +309,7 @@ func (workspace *GGUFWorkspace) hostEnvironment(ctx context.Context) (runrecord.
 	if err != nil {
 		return runrecord.Environment{}, err
 	}
-	batch, err := environment.Batch("gguf/environment/" + environment.ID.String())
-	if err == nil {
-		_, err = artifact.Publish(ctx, workspace.store, batch)
-	}
-	if err != nil {
+	if err := environment.Publish(ctx, workspace.store, "gguf"); err != nil {
 		return runrecord.Environment{}, err
 	}
 	workspace.environment = environment

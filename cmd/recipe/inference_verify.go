@@ -21,7 +21,10 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/clioptions"
+	"overgo/internal/cuda/cublas"
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/media"
@@ -75,7 +78,7 @@ func verifyInference(
 	if protocol {
 		_, err = acceptProtocol(ctx, store, candidate.Definition, candidate.Resolved.Document.ID, revision, input, open)
 	} else {
-		_, err = verifyExactRuntime(ctx, store, candidate.Definition, revision, suite, exactPlan, candidate.Resolved.Document.ID, &deferredExactRuntime{open: open})
+		_, err = verifyExactRuntime(ctx, store, candidate.Definition, revision, suite, exactPlan, candidate.Resolved.Document.ID, &deferredExactRuntime{open: open, libraries: cardLibraries})
 	}
 	return err
 }
@@ -352,7 +355,7 @@ func verifyProjection(repository, path, projectorPath, input string,
 	if err := requireProjectionCoverage(suite, projection.Capabilities()); err != nil {
 		return errors.Join(err, projection.Close())
 	}
-	runtime := &deferredExactRuntime{release: projection.Close, open: func(ctx context.Context) (exactRuntime, error) {
+	runtime := &deferredExactRuntime{release: projection.Close, libraries: cardLibraries, open: func(ctx context.Context) (exactRuntime, error) {
 		runner, err := openExactCandidate(ctx, store, path, candidate)
 		if err != nil {
 			return nil, err
@@ -380,8 +383,36 @@ type exactRuntime interface {
 type deferredExactRuntime struct {
 	open    func(context.Context) (exactRuntime, error)
 	release func() error
-	runtime exactRuntime
-	closed  bool
+	// libraries reads the device libraries the runtime's card runs on without loading it (cublas.CardLibraries); nil
+	// for a runtime that loads no card, whose environment names the libraries the process has run on so far.
+	libraries func() (devicelibraries.Libraries, error)
+	runtime   exactRuntime
+	closed    bool
+}
+
+// cardLibraries reads the libraries of the card an exact runtime loads on, the default device, as its environment
+// names it (cuda:0).
+func cardLibraries() (devicelibraries.Libraries, error) {
+	return cublas.CardLibraries(device.DefaultOrdinal())
+}
+
+// environment is the environment the runtime's work runs in, named before it loads: work on the CUDA device, with the
+// libraries a reading of its card gives. The plan bound to it, the retained verification looked up under it and the
+// verification published under it then name the libraries the work runs on, so one made before a driver or cuBLAS
+// upgrade is not reused after it (libraries-everywhere/exact-verifications).
+func (runtime *deferredExactRuntime) environment() (runrecord.Environment, error) {
+	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
+	if err != nil {
+		return environment, err
+	}
+	if runtime.libraries == nil {
+		return environment, nil
+	}
+	libraries, err := runtime.libraries()
+	if err != nil {
+		return environment, fmt.Errorf("recipe: the libraries of the card the verification runs on: %w", err)
+	}
+	return environment.On(libraries)
 }
 
 // Generate acquires the language runtime once for missing case execution.
@@ -427,15 +458,11 @@ func (runtime *deferredExactRuntime) Close() error {
 	return nil
 }
 
-// bindExactPlan binds an exact plan to the candidate recipe, its model's definition, the code and this machine's
-// environment, carried into the plan's authority batch (SQA-543).
+// bindExactPlan binds an exact plan to the candidate recipe, its model's definition, the code and the environment its
+// work runs in, carried into the plan's authority batch (SQA-543).
 func bindExactPlan(definition recipe.Definition, revision string,
-	exactPlan evaluation.ExactPlan, modelDefinition artifact.ID,
-) (evaluation.Plan, runrecord.Environment, error) {
-	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
-	if err != nil {
-		return evaluation.Plan{}, environment, err
-	}
+	exactPlan evaluation.ExactPlan, modelDefinition artifact.ID, environment runrecord.Environment,
+) (evaluation.Plan, error) {
 	evaluationPlan, err := evaluation.BindExact(exactPlan, evaluation.ExactAuthorities{
 		ModelDefinition: modelDefinition,
 		RuntimeRecipe:   definition.ID,
@@ -444,9 +471,9 @@ func bindExactPlan(definition recipe.Definition, revision string,
 		Execution:       evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 	})
 	if err != nil {
-		return evaluation.Plan{}, environment, fmt.Errorf("recipe: bind exact evaluation: %w", err)
+		return evaluation.Plan{}, fmt.Errorf("recipe: bind exact evaluation: %w", err)
 	}
-	return evaluationPlan, environment, nil
+	return evaluationPlan, nil
 }
 
 // verifyExactRuntime shares real execution, failure publication and release for
@@ -456,7 +483,15 @@ func bindExactPlan(definition recipe.Definition, revision string,
 func verifyExactRuntime(ctx context.Context, store *overgodb.Store, definition recipe.Definition, revision string,
 	suite evaluation.ExactSuite, exactPlan evaluation.ExactPlan, modelDefinition artifact.ID, runtime *deferredExactRuntime,
 ) (modelrecipe.Verification, error) {
-	evaluationPlan, environment, err := bindExactPlan(definition, revision, exactPlan, modelDefinition)
+	// A preflight ends here, before the card is read for the environment (clioptions.Ready).
+	if err := clioptions.Ready(); err != nil {
+		return modelrecipe.Verification{}, errors.Join(err, runtime.Close())
+	}
+	environment, err := runtime.environment()
+	if err != nil {
+		return modelrecipe.Verification{}, errors.Join(err, runtime.Close())
+	}
+	evaluationPlan, err := bindExactPlan(definition, revision, exactPlan, modelDefinition, environment)
 	if err != nil {
 		return modelrecipe.Verification{}, errors.Join(err, runtime.Close())
 	}
@@ -497,7 +532,7 @@ func verifyExactRuntime(ctx context.Context, store *overgodb.Store, definition r
 		}
 		verification, publishErr := modelintake.PublishFailure(
 			ctx, store, definition, revision, time.Since(started),
-			"cuda:0", "cuda", "contract=exact; "+evidence, "exact-mismatch",
+			environment, "contract=exact; "+evidence, "exact-mismatch",
 		)
 		if publishErr != nil {
 			return modelrecipe.Verification{}, errors.Join(failure, publishErr)
@@ -514,7 +549,7 @@ func verifyExactRuntime(ctx context.Context, store *overgodb.Store, definition r
 	}
 	evidence := fmt.Sprintf("contract=exact;plan=%s;report=%s;cases=%d", evaluationPlan.Identity(), reportID, len(suite.Cases))
 	verification, err := modelintake.PublishVerification(
-		ctx, store, definition, revision, time.Since(started), "cuda:0", "cuda", evidence,
+		ctx, store, definition, revision, time.Since(started), environment, evidence,
 	)
 	if err != nil {
 		return modelrecipe.Verification{}, err
@@ -573,9 +608,13 @@ func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recip
 			failure = errors.Join(failure, fmt.Errorf("recipe: protocol case %s answered %q, finishing %q", test.Name, test.Answer, test.Finish))
 		}
 	}
+	// Named once the runtime has served, the environment names the libraries its card loaded: the plan and the
+	// verification are kept under it.
+	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
+	failure = errors.Join(failure, err)
 	var planID, reportID artifact.ID
 	if failure == nil {
-		planID, reportID, failure = bindProtocolExact(ctx, store, definition, modelDefinition, revision, runtime, cases)
+		planID, reportID, failure = bindProtocolExact(ctx, store, definition, modelDefinition, revision, runtime, cases, environment)
 	}
 	failure = errors.Join(failure, handler.Close(), runtime.Close())
 	if held := driver.ProcessCurrentBytes(); held != 0 {
@@ -586,7 +625,7 @@ func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recip
 	result := map[string]any{"recipe_id": definition.ID.String(), "observation_id": observation.Descriptor.ID.String(), "cases": cases}
 	var verification modelrecipe.Verification
 	if failure == nil {
-		verification, failure = modelintake.PublishMeasuredVerification(ctx, store, definition, revision, time.Since(started), "cuda:0", "cuda",
+		verification, failure = modelintake.PublishMeasuredVerification(ctx, store, definition, revision, time.Since(started), environment,
 			fmt.Sprintf("contract=protocol;observation=%s;cases=%d;plan=%s;report=%s; every case answered as expected through the serving handlers, the runtime closed and the process held no device bytes after", observation.Descriptor.ID, len(cases), planID, reportID),
 			capabilityruntime.Measured{Input: observation})
 		result["gate_id"], result["run_id"] = verification.Gate.String(), verification.Run.String()
@@ -601,7 +640,7 @@ const protocolChatRoute = "/v1/chat/completions"
 // conversation formatted as the served model formats a chat under that case's token budget, and evaluates the
 // suite it makes on the same runtime: the plan and report recipe measure replays.
 func bindProtocolExact(ctx context.Context, store *overgodb.Store, definition recipe.Definition, modelDefinition artifact.ID,
-	revision string, runtime exactRuntime, cases []protocolCase,
+	revision string, runtime exactRuntime, cases []protocolCase, environment runrecord.Environment,
 ) (plan, report artifact.ID, err error) {
 	formatter, ok := runtime.(interface {
 		FormatChatWithOptions([]inference.ChatMessage, inference.ChatFormatOptions) (string, error)
@@ -637,7 +676,7 @@ func bindProtocolExact(ctx context.Context, store *overgodb.Store, definition re
 		if err != nil {
 			return plan, report, err
 		}
-		evaluationPlan, _, err := bindExactPlan(definition, revision, exactPlan, modelDefinition)
+		evaluationPlan, err := bindExactPlan(definition, revision, exactPlan, modelDefinition, environment)
 		if err != nil {
 			return plan, report, err
 		}

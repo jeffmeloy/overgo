@@ -20,6 +20,7 @@ import (
 
 	"overgo/internal/cuda/dynlib"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/gomodule"
 	"overgo/internal/processcontrol"
 )
@@ -197,31 +198,13 @@ func settingValues(lookup func(string) string, names []string) string {
 	return facts.String()
 }
 
-// libraryFacts describes each library as a change to it shows, its place, size and time, at every place a loader may
-// take it from: beside the executable, the directories the CUDA libraries are loaded from (dynlib.ToolkitSearchDirs,
+// libraryFacts describes each library as a change to it shows (devicelibraries.Files), its place, size and time, at
+// every place a loader may take it from: beside the executable, the directories the CUDA libraries are loaded from (dynlib.ToolkitSearchDirs,
 // as internal/cuda/cublas and internal/cuda/cudnn search them), and beside, the directory of libraries beside overgo's
 // data. It had searched Windows's system directory and CUDA_PATH's bin, and found none of the four on Linux (SQA-706).
 func libraryFacts(lookup func(string) string, executable, beside string) string {
-	var facts strings.Builder
-	var directories []string
-	// A directory is searched once, by the directory it is: on Arch /usr/lib64 is /usr/lib.
-	for _, directory := range append(append([]string{filepath.Dir(executable)}, dynlib.ToolkitSearchDirs(lookup("CUDA_PATH"), lookup("CUDA_HOME"))...), beside) {
-		if real, err := filepath.EvalSymlinks(directory); err == nil {
-			directory = real
-		}
-		if !slices.Contains(directories, directory) {
-			directories = append(directories, directory)
-		}
-	}
-	for _, library := range libraries() {
-		for _, directory := range directories {
-			path := filepath.Join(directory, library)
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
-				fmt.Fprintf(&facts, "library %s %s %d %d\n", library, path, info.Size(), info.ModTime().UnixNano())
-			}
-		}
-	}
-	return facts.String()
+	directories := append([]string{filepath.Dir(executable)}, dynlib.ToolkitSearchDirs(lookup("CUDA_PATH"), lookup("CUDA_HOME"))...)
+	return devicelibraries.Files(libraries(), append(directories, beside)...)
 }
 
 // identities counts the tree at root: for each package of the module the

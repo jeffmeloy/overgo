@@ -28,6 +28,52 @@
       ]
     },
     {
+      "id": "references-by-machine",
+      "title": "A workflow reference is compared only on the machine it was measured on",
+      "steps": [
+        {
+          "id": "do",
+          "title": "internal/scorecard/workflow_references.json names the machine (and numeric environment) each ComfyUI reference was measured on; the scorecard compares a cell with a reference of its own machine only, and says no reference stands on this machine otherwise, so no row is filed from another machine's time; the 2026-12-04 references are marked as Windows'",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestAReferenceFromAnotherMachineIsComparedWithNothing$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/loop"
+          ],
+          "rationale": "The five scorecard-reference rows (Wan2.1 T2V, InP, Control, Camera wall times and Control peak memory, 1.04x to 1.21x) compare Linux times with ComfyUI 0.46.0 references recorded on Windows on 2026-12-04 (835d439d4), which name no machine; retired here, they were refiled at each publication. Matching ComfyUI on this machine is attention_plan.json's wan-baseline, which measures the reference here first."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-021710dc29e74c6c",
+      "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-021710dc29e74c6c -target 9.76223488e+09",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 9.76223488e+09 to 9.90502464e+09 (+142789760, +1.5%, allowed 500000; serving peak device memory at a fresh pr...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-36ee9f9a4d7d9193",
+      "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-36ee9f9a4d7d9193 -target 1.1022672384e+10",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 1.10226724e+10 to 1.10835418e+10 (+60869376, +0.6%, allowed 5000000; serving peak device memory at a fresh p...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
       "id": "one-training-machinery",
       "title": "Every training proof runs through one machinery, for every model and modality",
       "steps": [
@@ -258,22 +304,6 @@
       ]
     },
     {
-      "id": "references-by-machine",
-      "title": "A workflow reference is compared only on the machine it was measured on",
-      "steps": [
-        {
-          "id": "do",
-          "title": "internal/scorecard/workflow_references.json names the machine (and numeric environment) each ComfyUI reference was measured on; the scorecard compares a cell with a reference of its own machine only, and says no reference stands on this machine otherwise, so no row is filed from another machine's time; the 2026-12-04 references are marked as Windows'",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestAReferenceFromAnotherMachineIsComparedWithNothing$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/loop"
-          ],
-          "rationale": "The five scorecard-reference rows (Wan2.1 T2V, InP, Control, Camera wall times and Control peak memory, 1.04x to 1.21x) compare Linux times with ComfyUI 0.46.0 references recorded on Windows on 2026-12-04 (835d439d4), which name no machine; retired here, they were refiled at each publication. Matching ComfyUI on this machine is attention_plan.json's wan-baseline, which measures the reference here first."
-        }
-      ]
-    },
-    {
       "id": "linux-close",
       "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
       "steps": [
@@ -321,111 +351,6 @@
             "docs/plan.json"
           ],
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-021710dc29e74c6c",
-      "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-021710dc29e74c6c -target 9.76223488e+09",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 9.76223488e+09 to 9.90502464e+09 (+142789760, +1.5%, allowed 500000; serving peak device memory at a fresh pr...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-36ee9f9a4d7d9193",
-      "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-36ee9f9a4d7d9193 -target 1.1022672384e+10",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 1.10226724e+10 to 1.10835418e+10 (+60869376, +0.6%, allowed 5000000; serving peak device memory at a fresh p...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-reference-c4f1fd8d622d53db",
-      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-T2V-1.3B (243.9s vs 229.2s)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-T2V-1.3B (243.9s vs 229.2s)",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-T2V-1.3B time to the whole output, at the size a person asks for (t2v-81f): 243918.8 ms exceeds ComfyUI 0.46.0 reference 229230.0 ms (1.06x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-reference-b0ddd9ea088b10d1",
-      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-InP (121.1s vs 103.5s)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-InP (121.1s vs 103.5s)",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-Fun-1.3B-InP time to the whole output, at the size a person asks for (inp-published): 121101.3 ms exceeds ComfyUI 0.46.0 reference 103501.2 ms (1.17x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-reference-95a1458f33562efd",
-      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Control (197.8s vs 169.8s)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Control (197.8s vs 169.8s)",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-Fun-1.3B-Control time to the whole output, at the size a person asks for (control-published): 197796.8 ms exceeds ComfyUI 0.46.0 reference 169796.4 ms (1.16x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-reference-108d091433a50343",
-      "title": "Match ComfyUI 0.46.0 peak memory on Wan2.1-Fun-1.3B-Control (15.27 GiB vs 14.74 GiB)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Match ComfyUI 0.46.0 peak memory on Wan2.1-Fun-1.3B-Control (15.27 GiB vs 14.74 GiB)",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-Fun-1.3B-Control peak device memory, at the size a person asks for (control-published): 15.27 GiB exceeds ComfyUI 0.46.0 reference 14.74 GiB (1.04x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-reference-5ad1d9790565248f",
-      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Camera (112.7s vs 93.2s)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Camera (112.7s vs 93.2s)",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-Fun-1.3B-Camera time to the whole output, at the size a person asks for (camera-zoom-in): 112722.8 ms exceeds ComfyUI 0.46.0 reference 93239.2 ms (1.21x)\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     }

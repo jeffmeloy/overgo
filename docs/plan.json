@@ -67,11 +67,34 @@
         {
           "id": "do",
           "title": "A reading the store has set aside (contended, a gate's record) is no reference: every comparison of a cell with its earlier readings reads the store's set-aside records, so a leaked reading neither stands as a baseline nor widens an allowance",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestASetAsideReadingIsNoReference$'",
+          "verify": "go test ./internal/scorecard ./cmd/loop ./cmd/validate -count=1 -run '^TestASetAsideReadingIsNoReference$'",
           "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "cmd/loop"
+            "cmd/loop/improve.go",
+            "cmd/loop/set_aside_reference_test.go",
+            "cmd/validate/decline_owner_test.go",
+            "cmd/validate/main.go",
+            "cmd/validate/scorecard.go",
+            "cmd/validate/set_aside_reference_test.go",
+            "internal/loop/improve.go",
+            "internal/scorecard/busy_attempt_test.go",
+            "internal/scorecard/decline_owner_test.go",
+            "internal/scorecard/decline_sequences_test.go",
+            "internal/scorecard/judge_agreement_test.go",
+            "internal/scorecard/judge_calibration_test.go",
+            "internal/scorecard/length_peak_test.go",
+            "internal/scorecard/length_test.go",
+            "internal/scorecard/preset_reference_test.go",
+            "internal/scorecard/quality_level_test.go",
+            "internal/scorecard/recipe_change_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/record_test.go",
+            "internal/scorecard/reference_newest_test.go",
+            "internal/scorecard/reference_test.go",
+            "internal/scorecard/scorecard.go",
+            "internal/scorecard/set_aside.go",
+            "internal/scorecard/set_aside_reference_test.go",
+            "internal/scorecard/spread_test.go",
+            "internal/scorecard/succession_test.go"
           ],
           "rationale": "scorecard.Records feeds Reference (cmd/loop/improve.go:311-347, cmd/validate/scorecard.go:104/159/376) from the published files alone, never the store's later set-aside records (setAside, scorecard.go:1319). d0d0199's contended Qwen3.5-4B reading, leaked by SQA-739, filed two false regressions; at the next publication it would widen that cell's allowance to ~571 MB at 4096 tokens for up to nine scorecards."
         }

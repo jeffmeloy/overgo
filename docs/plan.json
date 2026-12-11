@@ -16,22 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "projector-test-home",
-      "title": "gemma4convert's published-projector test lives where the projector directory opener is linked",
-      "steps": [
-        {
-          "id": "do",
-          "title": "gemma4convert's published-projector test lives where the projector directory opener is linked",
-          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoTestImportsAboveItsLayer$'",
-          "files": [
-            "internal/gemma4convert/published_projector_model_test.go",
-            "internal/hfconvert/published_projector_model_test.go"
-          ],
-          "rationale": "narrow-test-closures (d9f321da6) moved projector_view_test.go, the one test file that linked hfconvert into gemma4convert's external tests, so TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory found no projector directory opener and failed the models lane at f13d4e3e0, holding linux-rebaseline. It moves beside the opener's registration, in hfconvert, which imports gemma4convert."
-        }
-      ]
-    },
-    {
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [

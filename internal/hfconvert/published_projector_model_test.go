@@ -1,7 +1,6 @@
 //go:build modeltest
 
-// Package gemma4convert_test holds a published Gemma 4 projector to the files it is read from.
-package gemma4convert_test
+package hfconvert_test
 
 import (
 	"image"
@@ -18,7 +17,7 @@ import (
 const publishedGemma = "gemma-4-12B-it"
 
 // TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory: gemma-4-12B-it's media projector opens from the checkpoint as
-// published, by the names its model.safetensors gives its embedder (model.vision_embedder.*,
+// published, through the projector directory opener this package registers, by the names its model.safetensors gives its embedder (model.vision_embedder.*,
 // model.embed_vision.embedding_projection), which the converter's mapping did not name, so neither the view nor
 // convert-gemma4 opened it (2026-11-09). Its spec is the checkpoint's: a 16-pixel patch pooled by 3, 3840 wide, 1120
 // positions; it embeds a picture on the host, and nothing is written beside the checkpoint.

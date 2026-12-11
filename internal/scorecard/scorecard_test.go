@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -261,7 +262,7 @@ func TestPeakMemoryReadsASampledZero(t *testing.T) {
 	host := summaries[recipes["host"]]
 	want := Cell{Unit: "bytes", Label: "0 bytes: runs on the host", Source: observed["host"], Environment: host.environment,
 		Contract: Contract{Metric: "peak device memory", Origin: originServing, Scope: recipes["host"]}}
-	if cell := peakMemoryCell(none, false, host); !cell.Measured() || cell != want {
+	if cell := peakMemoryCell(none, false, host); !cell.Measured() || !reflect.DeepEqual(cell, want) {
 		t.Fatalf("peak-memory cell of an attempt that sampled a device holding nothing = %+v, want the measured zero %+v", cell, want)
 	}
 	if cell := firstOutputCell(recipe.TaskForecast, none, false, host); cell.Value != milliseconds(wall) {
@@ -278,7 +279,7 @@ func TestPeakMemoryReadsASampledZero(t *testing.T) {
 			t.Fatalf("peak-memory cell of samples that held memory = %+v, want the attempt's %d-byte peak, a benchmark beside it or not", cell, peak)
 		}
 	}
-	if cell := peakMemoryCell(benchmarked, true, host); cell != want {
+	if cell := peakMemoryCell(benchmarked, true, host); !reflect.DeepEqual(cell, want) {
 		t.Fatalf("peak-memory cell of a measured zero beside a benchmark = %+v, want the attempt's zero", cell)
 	}
 	if cell := peakMemoryCell(benchmarked, true, summaries[recipes["unsampled"]]); cell.Value != 2*peak || cell.Contract.Origin != originBenchmark {

@@ -73,6 +73,12 @@ type Cell struct {
 	// is allowed is its reference's, from the cell's earlier readings (Reference). Zero where one
 	// attempt measured it.
 	Spread float64 `json:"spread,omitzero"`
+	// Repeats are what a serving timing's or peak memory's newest attempts read under its environment, runtime policy
+	// and preset, newest first, referenceWindow at most: its own repeats of the work, the median of whose newest
+	// recentAttempts the timing is. A cell whose records hold fewer readings than judge it is judged by them, where they
+	// are fewestReadings or more (Reference), so a cell a run measured that often is judged from that run on. None for
+	// every other cell.
+	Repeats []float64 `json:"repeats,omitempty"`
 	// Cases is how many cases a held-out quality rests on: a suite's cases, a
 	// held-out verdict's records, a transcription report's utterances. Zero
 	// where no record counts them.
@@ -876,7 +882,8 @@ type servingSummary struct {
 	preset media.Preset
 	stages []processmeasure.Part
 	// window is the measured attempt and, after it, the next older ones that timed their load under its
-	// environment and policy, recentAttempts at most: an attempt under another is no repeat of it.
+	// environment and policy, referenceWindow at most: an attempt under another is no repeat of it. A timing is read
+	// from its newest recentAttempts (recent), and every one of them is the cell's own repeats (Cell.Repeats).
 	window []servingSample
 	// lengths reads, by each of evaluation.PromptLengths, the successes whose prompt was of about that
 	// length: the newest, under whose environment its window is, and the next older ones under it.
@@ -966,11 +973,12 @@ const (
 )
 
 // servingSample is one measured attempt, when it started and what each of its timings took, the times in
-// milliseconds.
+// milliseconds, and the most device memory it held, in bytes.
 type servingSample struct {
 	attempt artifact.ID
 	started int64
 	took    [timingCount]float64
+	peak    float64
 	// rate, of a reading at a longer prompt, is the prompt tokens it read uncached per second of its prefill, and tokens
 	// how many it read so.
 	rate, tokens float64
@@ -985,17 +993,36 @@ func median(values []float64) float64 {
 	return tensorstats.Quantile(values, half)
 }
 
-// timed is the cell of one timing, read from the summary's window: the median of what its attempts
+// recent are the window's newest recentAttempts, which a timing is the median of.
+func (summary *servingSummary) recent() []servingSample {
+	return summary.window[:min(len(summary.window), recentAttempts)]
+}
+
+// repeats are what read gives of each attempt of the window that read it, newest first (Cell.Repeats): a zero sampled
+// nothing.
+func (summary *servingSummary) repeats(read func(servingSample) float64) []float64 {
+	var values []float64
+	for _, sample := range summary.window {
+		if value := read(sample); value > 0 {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
+// timed is the cell of one timing, read from the summary's recent attempts: the median of what they
 // took, and as its spread their median distance from it over it, so one attempt far from the others,
 // taken beside other work, neither stands as the cell nor widens what a later reading is allowed. It
-// reports false where the measured attempt did not take the timing.
+// carries what each attempt of the window took as its repeats. It reports false where the measured
+// attempt did not take the timing.
 func (summary *servingSummary) timed(timing int, unit, metric, label string) (Cell, bool) {
 	// An older attempt's value never stands in for one the measured attempt did not take.
 	if summary == nil || len(summary.window) == 0 || summary.window[0].took[timing] <= 0 {
 		return Cell{}, false
 	}
+	recent := summary.recent()
 	var values []float64
-	for _, sample := range summary.window {
+	for _, sample := range recent {
 		if taken := sample.took[timing]; taken > 0 {
 			values = append(values, taken)
 		}
@@ -1003,18 +1030,28 @@ func (summary *servingSummary) timed(timing int, unit, metric, label string) (Ce
 	middle := median(values)
 	// The cell names the attempt whose value the median is. The median of two lies midway and is
 	// neither's: the cell then names the newer, the measured attempt, which the memory cell reads.
-	named := max(slices.IndexFunc(summary.window, func(sample servingSample) bool { return sample.took[timing] == middle }), 0)
-	cell := summary.cell(summary.window[named].attempt, middle, unit, metric, label)
+	named := max(slices.IndexFunc(recent, func(sample servingSample) bool { return sample.took[timing] == middle }), 0)
+	cell := summary.cell(recent[named].attempt, middle, unit, metric, label)
 	cell.Newest = summary.window[0].started
 	for index, taken := range values {
 		values[index] = math.Abs(taken - middle)
 	}
 	cell.Spread = median(values) / middle
+	cell.Repeats = summary.repeats(func(sample servingSample) float64 { return sample.took[timing] })
 	return cell, true
 }
 
+// peakCell is the cell of the device memory the window's newest attempt held, which it read as peak, with what each
+// attempt of the window held as its repeats.
+func (summary *servingSummary) peakCell(peak uint64, metric, label string) Cell {
+	cell := summary.cell(summary.measured, float64(peak), "bytes", metric, label)
+	cell.Newest = summary.window[0].started
+	cell.Repeats = summary.repeats(func(sample servingSample) float64 { return sample.peak })
+	return cell
+}
+
 // readLength adds a success at a longer prompt to its length's window: the newest opens it under its
-// environment, and the next older ones under that environment join it, recentAttempts at most. A length
+// environment, and the next older ones under that environment join it, referenceWindow at most. A length
 // is read from its prompt alone, so a success that timed no prefill is no first output and is passed. Its
 // memory is the newest's peak.
 func (summary *servingSummary) readLength(length int, observation runrecord.ServingObservation) {
@@ -1032,10 +1069,10 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 		read = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, peakDeviceBytes: observedPeak(observation)}
 		summary.lengths[length] = read
 	}
-	if len(read.window) >= recentAttempts || !read.repeatedBy(observation) {
+	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
 		return
 	}
-	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS}
+	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS, peak: float64(observedPeak(observation))}
 	sample.took[timingFirstOutput] = milliseconds(observation.Hardware[at].ElapsedNS)
 	// The work a prefill did is the tokens it read and no cache answered, not its prompt's length bucket (SQA-336).
 	if uncached := observation.Usage.InputTokens - min(observation.Usage.CachedTokens, observation.Usage.InputTokens); uncached > 0 {
@@ -1046,14 +1083,14 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 }
 
 // readWarm adds a success timed again on its loaded model to the warm window: the newest opens it under its
-// environment, and the next older ones under that environment join it, recentAttempts at most. Its first output is
+// environment, and the next older ones under that environment join it, referenceWindow at most. Its first output is
 // its prompt's read through the cache, and its rate its decode's.
 func (summary *servingSummary) readWarm(observation runrecord.ServingObservation) {
 	if summary.warm == nil {
 		summary.warm = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy}
 	}
 	read := summary.warm
-	if len(read.window) >= recentAttempts || !read.repeatedBy(observation) {
+	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
 		return
 	}
 	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS}
@@ -1088,10 +1125,10 @@ func (summary *servingSummary) readUserSize(observation runrecord.ServingObserva
 		}
 	}
 	read := summary.userSize
-	if len(read.window) >= recentAttempts || !read.repeatedBy(observation) || observation.Preset != read.preset {
+	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) || observation.Preset != read.preset {
 		return
 	}
-	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS}
+	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS, peak: float64(observation.Resources.PeakDeviceBytes)}
 	sample.took[timingWholeOutput] = milliseconds(observation.MeasuredNS)
 	read.window = append(read.window, sample)
 }
@@ -1116,9 +1153,7 @@ func userSizeCells(observed *servingSummary) []Cell {
 	}
 	cells := []Cell{cell}
 	if read.peakDeviceBytes != 0 {
-		memory := read.cell(read.measured, float64(read.peakDeviceBytes), "bytes", userSizeMemoryMetric, "serving "+userSizeMemoryMetric+", the newest attempt")
-		memory.Newest = read.window[0].started
-		cells = append(cells, memory)
+		cells = append(cells, read.peakCell(read.peakDeviceBytes, userSizeMemoryMetric, "serving "+userSizeMemoryMetric+", the newest attempt"))
 	}
 	return cells
 }
@@ -1133,7 +1168,7 @@ func lengthCells(task recipe.Task, observed *servingSummary) []Cell {
 		at, read := freshPrompt(length), observed.lengths[length]
 		if cell, measured := read.timed(timingFirstOutput, "ms", lengthFirstMetric(length), "serving time to prefill "+at+", the median of the newest attempts"); measured {
 			var rates, tokens []float64
-			for _, sample := range read.window {
+			for _, sample := range read.recent() {
 				if sample.rate > 0 {
 					rates, tokens = append(rates, sample.rate), append(tokens, sample.tokens)
 				}
@@ -1144,8 +1179,8 @@ func lengthCells(task recipe.Task, observed *servingSummary) []Cell {
 			cell.Prompt = length
 			cells = append(cells, cell)
 			if read.peakDeviceBytes != 0 {
-				memory := read.cell(read.measured, float64(read.peakDeviceBytes), "bytes", lengthPeakMetric(length), "serving peak device memory at "+at+", the newest attempt")
-				memory.Newest, memory.Prompt = read.window[0].started, length
+				memory := read.peakCell(read.peakDeviceBytes, lengthPeakMetric(length), "serving peak device memory at "+at+", the newest attempt")
+				memory.Prompt = length
 				cells = append(cells, memory)
 			}
 		}
@@ -1185,7 +1220,9 @@ func (summary *servingSummary) cell(source artifact.ID, value float64, unit, met
 // reads the median of that attempt and the next older ones that timed their
 // load under its environment, recentAttempts in all, so one attempt taken
 // beside other work is not the cell; a step in a timing then shows once
-// most of them are past it, one measurement run late. A cancelled attempt
+// most of them are past it, one measurement run late. The next older ones
+// under it, referenceWindow in all, are the cell's repeats (Cell.Repeats),
+// which judge it while its records are too few to. A cancelled attempt
 // counts as neither success nor failure and contributes no samples: the
 // server records both a user's cancel and its own deadline that way. An
 // observation a gate result depends on is a validation run's measurement,
@@ -1248,11 +1285,11 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		}
 		// Past the attempt that timed its load, an older success is read only for the timings the
 		// medians are of, and for nothing once the window is full.
-		if observation.Outcome != runrecord.OutcomeSucceeded || summary.loaded && len(summary.window) >= recentAttempts {
+		if observation.Outcome != runrecord.OutcomeSucceeded || summary.loaded && len(summary.window) >= referenceWindow {
 			return nil
 		}
 		measured := servingSummary{measured: observation.ID, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, preset: observation.Preset, lengths: summary.lengths, warm: summary.warm, userSize: summary.userSize}
-		timings := servingSample{attempt: observation.ID, started: observation.StartedUnixNS}
+		timings := servingSample{attempt: observation.ID, started: observation.StartedUnixNS, peak: float64(observedPeak(observation))}
 		for _, sample := range observation.Hardware {
 			if sample.Stage == runrecord.ServingHardwarePrefill {
 				timings.took[timingFirstOutput] = milliseconds(sample.ElapsedNS)
@@ -1289,6 +1326,35 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		return nil
 	})
 	return summaries, err
+}
+
+// OwnAttempts reads the store's serving attempts on this machine as a scorecard reads them (servingByRecipe) and says,
+// of a recipe's measured attempts or of those at the size a person asks for, how many its cells hold of their own
+// (Cell.Repeats) and whether that many judge them while their records are too few to (Reference). A measurement run
+// asks it once a pass, so it measures again each cell a run has measured fewer times than judge it.
+func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifact.ID, userSize bool) (held int, judged bool), error) {
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return nil, err
+	}
+	environments, err := environmentsOf(ctx, store, machine)
+	if err != nil {
+		return nil, err
+	}
+	summaries, err := servingByRecipe(ctx, store, environments)
+	if err != nil {
+		return nil, err
+	}
+	return func(recipe artifact.ID, userSize bool) (int, bool) {
+		summary := summaries[recipe]
+		if summary != nil && userSize {
+			summary = summary.userSize
+		}
+		if summary == nil {
+			return 0, false
+		}
+		return len(summary.window), len(summary.window) >= fewestReadings
+	}, nil
 }
 
 // unverifiedAside reports an attempt made while nothing stood behind its model, which a recipe activated since must not
@@ -1773,9 +1839,7 @@ func loadCell(benchmark evaluation.BenchmarkSummary, benchmarked bool, observed 
 
 func peakMemoryCell(benchmark evaluation.BenchmarkSummary, benchmarked bool, observed *servingSummary) Cell {
 	if observed != nil && observed.peakDeviceBytes != 0 {
-		cell := observed.cell(observed.measured, float64(observed.peakDeviceBytes), "bytes", "peak device memory", "serving peak device memory, the newest measured attempt")
-		cell.Newest = observed.window[0].started
-		return cell
+		return observed.peakCell(observed.peakDeviceBytes, "peak device memory", "serving peak device memory, the newest measured attempt")
 	}
 	if observed != nil && observed.deviceSampled {
 		// Sampled at an attempt's finish and never above zero: the model

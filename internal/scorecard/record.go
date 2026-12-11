@@ -184,10 +184,12 @@ func (record Record) explained() error {
 // declines is judged against where the cell stood before them, not against the
 // reading before the last. What a later reading is allowed is noiseMultiple times the
 // median distance between consecutive readings, which a step among them does not
-// widen. Fewer than fewestReadings say neither: such a cell holds its newest value and is
-// Unknown, never holding, and allowed nothing another cell's readings or the scorecard's
-// printed digits say (fewestReadings). A decline it makes is filed once it has five
-// readings, where two of three consecutive ones held the level it fell from. A level
+// widen. Fewer than fewestReadings say neither, and a cell whose records hold fewer is
+// judged the same way by its own attempts (Cell.Repeats), the newest referenceWindow a
+// measurement read under its environment, runtime policy and preset, so a run that measured
+// a cell fewestReadings times or more judges it from that run on. One with fewer of those
+// too holds its newest value and is Unknown, never holding, and allowed nothing another
+// cell's readings or the scorecard's printed digits say (fewestReadings). A level
 // leaves with the window, so a decline that stands is a decline until then. A held-out
 // quality repeats to the digit, so it has no noise to take a median over: it is judged
 // against the best of the same newest readings (held), allowed no more than its logits
@@ -237,15 +239,23 @@ func Reference(history History) *Record {
 // judged is a reference's measured cell of a repeated column with what it
 // holds and how far a later reading may move from it (Reference), from the
 // readings the earlier records' rows of its model and task, or of a model it
-// took the place of, hold of it, each read by read.
+// took the place of, hold of it, each read by read, or, where those are too
+// few, from the cell's own attempts (Cell.Repeats).
 func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(Row) Cell) Cell {
 	var readings []float64
 	for _, one := range readingsOf(earlier, row, cell, read, func(reading Cell) bool { return reading.Value != 0 }) {
 		readings = append(readings, one.Value)
 	}
 	if len(readings) < fewestReadings {
-		cell.unjudged = fmt.Sprintf("%d earlier readings on its contract, fewer than the %d that say what it holds and how far it moves", len(readings), fewestReadings)
-		return cell
+		if len(cell.Repeats) < fewestReadings {
+			cell.unjudged = fmt.Sprintf("%d earlier readings on its contract and %d attempts of its own, each fewer than the %d that say what it holds and how far it moves",
+				len(readings), len(cell.Repeats), fewestReadings)
+			return cell
+		}
+		// A reading of a record is the median of attempts, and an attempt is no reading of one: the cell is judged by
+		// its attempts alone, oldest first as readings are.
+		readings = slices.Clone(cell.Repeats)
+		slices.Reverse(readings)
 	}
 	direction := cmp.Or(cell.Direction, columnDirections[column])
 	moves := make([]float64, len(readings)-1)
@@ -339,10 +349,11 @@ var repeated = []metric.Name{metric.FirstOutput, metric.Throughput, metric.Load,
 // level where one or two file 8 and 5 more with none fewer back; and a window of thirteen
 // files 17 more readings than nine, one of five 7 fewer with 2 fewer back.
 //
-// A cell with fewer than fewestReadings readings of its own is Unknown in every repeated
-// column. The rule before it allowed such a cell the median share its column's
-// judged cells were allowed, or half a unit of the fourth digit the scorecard prints where
-// that was more. It filed 35 declines of young cells in the 58 records; 20 were of cells
+// A cell with fewer than fewestReadings readings of its own records is judged by its own
+// attempts (Cell.Repeats), where it holds fewestReadings of them, and is Unknown in every
+// repeated column otherwise. A rule before it allowed such a cell the median share its
+// column's judged cells were allowed, or half a unit of the fourth digit the scorecard prints
+// where that was more. It filed 35 declines of young cells in the 58 records; 20 were of cells
 // that later had five readings of their own, and 17 of those 20 moved by less than those
 // readings allow, where 18 of the 150 declines judged by a cell's own readings did:
 // Qwen3.8 Flash Next's first output went from 1128 to 1742 ms against a borrowed 352 ms,
@@ -350,6 +361,19 @@ var repeated = []metric.Name{metric.FirstOutput, metric.Throughput, metric.Load,
 // young cells were allowed only the printed digit: the 500000 and 5000000 bytes that filed
 // Qwen3.5-4B's quiet peaks at 4096 and 16384 tokens in scorecard-20261211T004147Z against
 // a newest reading taken beside other work.
+//
+// Records alone are slow to judge a young cell, and every device cell is young once its
+// environment names the driver, CUDA and cuBLASLt it ran on: a record's reading is the median
+// of a cell's three newest attempts, so a record often repeats the reading before it, and the
+// 8 records under e97d8405 held 734 distinct readings in 1191, after which 71 of its 194 cells
+// had five. A cell's attempts judge it as its readings do. Over the 38 records under
+// cbe69d62, the 2111 comparisons both judge, a cell's newest attempts allow a median 1.0
+// times what its readings allow (quartiles 1.0 and 1.44 where its readings allow more than
+// nothing), and allow nothing in 358 of the 368 where its readings allow nothing; in its 509
+// comparisons its readings were too few for, its attempts file 24 declines, 2 of the 17 with
+// a later reading back at target by it, where its readings' 152 had 43 of 136 back. A
+// measurement run measures a young cell again after its other cells until it holds five
+// (OwnAttempts), so a cell judges from the run that first measured it under its environment.
 const (
 	// referenceWindow is how many of a cell's newest distinct readings judge it: wide
 	// enough that eight small declines in a row are judged against the first, and

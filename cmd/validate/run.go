@@ -194,7 +194,10 @@ func runScopeOf(background, cellsOnly, lanesOnly, preflight bool) (runScope, err
 // other work has the serving attempts it wrote set aside, so the scorecard
 // reads no time from them, and is measured once more after the other cells,
 // when that work may have ended. A cell measured beside other work both times
-// keeps the times the scorecard had for it.
+// keeps the times the scorecard had for it. A timed cell whose cells hold fewer
+// attempts of their own under the environment it ran in than judge them, as every
+// one does the first time its environment is measured, is measured again after the
+// other cells, a pass at a time, until they hold enough (measureYoung).
 func executeRun(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, plan Plan, scope runScope) error {
 	return executeMeasured(ctx, output, root, storeRoot, store, plan, scope, landing.Measuring)
 }
@@ -525,28 +528,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if cells, err = failedFirst(cells, credit); err != nil {
 		return err
 	}
-	// again holds the second measurement of each timed cell whose first was taken beside other work.
+	// again holds the second measurement of each timed cell whose first was taken beside other work, and young each
+	// timed cell measured that may hold too few attempts of its own to be judged (measureYoung).
 	var again []func()
+	var young []youngCell
 	for index, sel := range cells {
 		name, args, environment, err := cellCommand(sel.ModelValidation, storeRoot)
 		if err != nil {
 			unbound = append(unbound, fmt.Sprintf("%s %s: %v", displayName(sel.ModelValidation), sel.Validation, err))
 			continue
-		}
-		passed, _, err := credit.standing(sel.ModelValidation)
-		if err != nil {
-			failed = append(failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
-			continue
-		}
-		if passed {
-			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: a run of this cycle measured it under the inputs it has now, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
-			acquired++
-			acquiredOf[sel.Model]++
-			continue
-		}
-		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
-		if sel.Withheld != "" {
-			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
 		}
 		environment = cellEnvironment(sel.Validation, environment)
 		acquireCell := func() ([]artifact.ID, error) {
@@ -570,6 +560,30 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			return nil, err
 		}
 		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)
+		measureTimed := func() (bool, error) { return measureCell(ctx, output, storeRoot, store, measure, acquireCell) }
+		// A timed cell measured, or credited by a run of this cycle that measured it, may be too young to judge, unless it
+		// is a projection proof, which records no serving attempt for a cell of its own to read.
+		measured := func() {
+			if timedValidation(sel.Validation) && sel.Validation != projectionProof {
+				young = append(young, youngCell{subject: subject, recipe: sel.Recipe, userSize: sel.Validation == videoUserSize || sel.Validation == imageUserSize, measure: measureTimed})
+			}
+		}
+		passed, _, err := credit.standing(sel.ModelValidation)
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
+			continue
+		}
+		if passed {
+			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: a run of this cycle measured it under the inputs it has now, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
+			acquired++
+			acquiredOf[sel.Model]++
+			measured()
+			continue
+		}
+		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
+		if sel.Withheld != "" {
+			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
+		}
 		settle := func(err error) {
 			broke := record(subject, err)
 			if broke {
@@ -590,14 +604,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			settle(err)
 			continue
 		}
-		contended, err := measureCell(ctx, output, storeRoot, store, measure, acquireCell)
+		contended, err := measureTimed()
 		if !contended || err != nil {
 			settle(err)
+			if err == nil {
+				measured()
+			}
 			continue
 		}
 		again = append(again, func() {
 			fmt.Fprintf(output, "validate -run again: %s, measured beside other work the first time\n", subject)
-			contended, err := measureCell(ctx, output, storeRoot, store, measure, acquireCell)
+			contended, err := measureTimed()
 			if contended && err == nil {
 				fmt.Fprintf(output, "validate -run: %s was measured beside other work both times, and the scorecard keeps the times it had\n", subject)
 				// No usable timing was taken: the cell earns no credit and counts toward no trained model's one
@@ -605,10 +622,16 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				err = errMeasuredBesideWork
 			}
 			settle(err)
+			if err == nil {
+				measured()
+			}
 		})
 	}
 	for _, measureAgain := range again {
 		measureAgain()
+	}
+	if err := measureYoung(ctx, output, store, young, func(subject string, err error) { record(subject, err) }); err != nil {
+		failed = append(failed, fmt.Sprintf("the cells too young to judge were not measured again: %v", err))
 	}
 	if err := markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf)); err != nil {
 		failed = append(failed, fmt.Sprintf("a trained model's one measurement was not recorded: %v", err))
@@ -804,6 +827,58 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 		return fmt.Errorf("%w: %s", errProtocolCannotServe, refusal)
 	}
 	return err
+}
+
+// youngCell is a timed cell a run measured: the recipe its attempts are recorded under, whether they are at the size a
+// person asks for, and how it is measured again (measureYoung), with how many attempts of its own its cells held when
+// it last was.
+type youngCell struct {
+	subject  string
+	recipe   artifact.ID
+	userSize bool
+	measure  func() (contended bool, err error)
+	held     int
+}
+
+// measureYoung measures again, after the run's other cells, each timed cell whose cells hold fewer attempts of their own
+// under the environment they ran in than judge them (scorecard.OwnAttempts), one pass over them at a time, until each
+// holds enough: a cell first measured under an environment, as every device cell is once its environment names the
+// libraries it ran on, is judged from the run that measured it so (scorecard.Reference). Each pass reads the store once
+// and each attempt of a cell is taken after the run's other measurements, never straight after its own last: of the
+// store's attempts to 2026-12-11, two of a recipe taken under ten minutes apart moved by a median 1.9% of its load and
+// 15.5% of a whole output, where two taken ten minutes to two hours apart moved by 6.6% and 3.5%, as two in separate
+// runs did (4.9% to 6.8% and 4.7% to 5.4%), so attempts taken back to back would judge a cell by a noise its later runs
+// do not keep. A cell is measured again only while its count grows: one whose attempts no cell of its own reads, one
+// set aside as measured beside other work and one whose measurement failed are measured no more, and a failure is
+// recorded with its subject. A run with no store measures nothing again.
+func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, cells []youngCell, record func(subject string, err error)) error {
+	for len(cells) > 0 && store != nil && ctx.Err() == nil {
+		if err := store.Refresh(ctx); err != nil {
+			return err
+		}
+		own, err := scorecard.OwnAttempts(ctx, store)
+		if err != nil {
+			return err
+		}
+		var pass []youngCell
+		for _, cell := range cells {
+			held, judged := own(cell.recipe, cell.userSize)
+			if !judged && held > cell.held {
+				cell.held = held
+				pass = append(pass, cell)
+			}
+		}
+		for _, cell := range pass {
+			fmt.Fprintf(output, "validate -run again: %s, whose cells hold %d attempts of their own under this environment, too few to judge them\n", cell.subject, cell.held)
+			if contended, err := cell.measure(); err != nil {
+				record(cell.subject+", measured again", err)
+			} else if contended {
+				fmt.Fprintf(output, "validate -run: %s was measured again beside other work, and its cells keep the attempts they had\n", cell.subject)
+			}
+		}
+		cells = pass
+	}
+	return nil
 }
 
 // errMeasuredBesideWork marks a timed cell measured beside other work both times: no usable timing was taken, the

@@ -2,7 +2,6 @@ package scorecard
 
 import (
 	"math"
-	"strings"
 	"testing"
 	"time"
 
@@ -162,8 +161,10 @@ func TestOneBusyAttemptCannotMaskADecline(t *testing.T) {
 		}
 		recurring = append(recurring, Record{Rows: []Row{measuredFixture(stepped, map[metric.Name]Cell{metric.FirstOutput: cell})}})
 	}
-	if cell := Reference(History{records: append(recurring, Record{})}).Rows[0].Cells[metric.FirstOutput]; !strings.Contains(cell.unjudged, "4 earlier readings") {
-		t.Errorf("recurring median reference = %+v, want unknown for four source/value readings", cell)
+	// Its five publications are four distinct readings, too few to judge it, and the five attempts its newest cell
+	// carries judge it instead: 110, 90, 100, 50 and 150 ms step by a median 35, and 90 is the best level three hold.
+	if cell := Reference(History{records: append(recurring, Record{})}).Rows[0].Cells[metric.FirstOutput]; cell.unjudged != "" || cell.Value != 90 || cell.allowed != noiseMultiple*35 {
+		t.Errorf("recurring median reference = %+v, want its four source/value readings passed for its five attempts: 90 allowing %v", cell, noiseMultiple*35)
 	}
 
 	// A step that stays: the first slow attempt is one of three, the second moves the median.

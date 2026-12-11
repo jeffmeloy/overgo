@@ -103,15 +103,16 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 	}
 }
 
-// TestServingTimingsReadTheMedianOfTheNewestMeasuredAttempts holds the memory
-// cell to one attempt, the newest success that timed its model's load, as
-// the cycle measures a recipe, and the timing cells to the median of the
-// newest three such attempts, with how far those stand from it as their
-// spread. Two such attempts read midway between them and name the newer, so
-// the older and slower of two still counts for half the cell. A request
-// served from a resident session, which times no load, does not stand in
-// for the measurement where it is the newest, and joins no median where it
-// lies between two measured attempts, as a page's requests lie between two
+// TestServingTimingsReadTheMedianOfTheNewestMeasuredAttempts holds the
+// memory cell to one attempt, the newest success that timed its model's
+// load, as the cycle measures a recipe, and the timing cells to the median
+// of the newest such attempts that ran its code, its run's (these name none,
+// so they are one run's), with how far those stand from it as their spread.
+// Two such attempts read midway between them and name the newer, so the
+// older and slower of two still counts for half the cell. A request served
+// from a resident session, which times no load, does not stand in for the
+// measurement where it is the newest, and joins no median where it lies
+// between two measured attempts, as a page's requests lie between two
 // measurement runs. A timing the newest measured attempt did not take is not
 // read from an older one, and one an older attempt did not take is no
 // reading of zero beside the newer's. A stale benchmark record is read only

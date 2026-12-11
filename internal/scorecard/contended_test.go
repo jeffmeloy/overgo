@@ -20,7 +20,9 @@ import (
 // Unrelated observations arrive before admission, during work and after it.
 // A measured observation declared bare before quiet evidence is filled later;
 // its original descriptor order must not hide it. Replaying the exclusions is
-// idempotent, and an empty identity list records nothing.
+// idempotent, and an empty identity list records nothing. The quiet attempts are
+// an earlier run's and the contended ones this run's, whose reading they are
+// until they are set aside, and then its one quiet attempt is.
 func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -30,6 +32,8 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 	served := testutil.ArtifactID(t, artifact.KindRecipe, "contended-recipe")
 	other := testutil.ArtifactID(t, artifact.KindRecipe, "unrelated-recipe")
 	producer := served
+	// code is what the attempts committed now ran: the earlier run's, then this one's.
+	code := strings.Repeat("e", 40)
 	if _, err := store.Commit(ctx, artifact.Batch{Key: "contended/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: environment}, {ID: served}, {ID: other}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +47,7 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 		t.Helper()
 		started++
 		observation := runrecord.ServingObservation{
-			Model: model, Recipe: producer, Environment: environment, Task: recipe.TaskInference,
+			Model: model, Recipe: producer, Environment: environment, Task: recipe.TaskInference, CodeCommit: code,
 			Outcome: runrecord.OutcomeFailed, Failure: "device-lost", StartedUnixNS: started, MeasuredNS: millisecond,
 		}
 		if prefill != 0 {
@@ -77,12 +81,13 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 	deferContent = false
 	quiet := []artifact.ID{attempt(100), attempt(100), attempt(100)}
 	waiting := attempt(100)
+	code = strings.Repeat("a", 40)
 	slow := attempt(900)
 	concurrent := attempt(100)
 	slower := attempt(950)
 	failed := attempt(0)
 	if cell, failures := read(); cell.Value != 900 || failures != 1 {
-		t.Fatalf("before anything is set aside the cell reads %v ms with %d failures, want 900, the median of 950, 900 and 100, and the one failure", cell.Value, failures)
+		t.Fatalf("before anything is set aside the cell reads %v ms with %d failures, want 900, the median of this run's 950, 900 and 100, and the one failure", cell.Value, failures)
 	}
 
 	producer = other
@@ -102,7 +107,7 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 	}
 	cell, failures := read()
 	if cell.Value != 100 || failures != 1 {
-		t.Fatalf("with the contended attempts set aside the cell reads %v ms with %d failures, want 100 from the quiet attempts and the failure still counted", cell.Value, failures)
+		t.Fatalf("with the contended attempts set aside the cell reads %v ms with %d failures, want 100 from this run's quiet attempt and the failure still counted", cell.Value, failures)
 	}
 	if named := cell.Source; named == slower || !slices.Contains(quiet, named) {
 		t.Fatalf("the cell names the attempt %s, want one of the quiet attempts %v", named, quiet)

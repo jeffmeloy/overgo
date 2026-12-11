@@ -33,32 +33,6 @@
       ]
     },
     {
-      "id": "close-judgeable",
-      "title": "linux-close can judge every cell against the re-measured baseline: a young cell's allowance comes from evidence of its own, never borrowed and never from print precision",
-      "steps": [
-        {
-          "id": "own-run-readings",
-          "title": "A timing reading is the median of the attempts its own run took: every cycle measures each timed cell at least recentAttempts times, as passes after the run's other cells, so a reading names the code it measured and a step between two cycles shows in the later one",
-          "verify": "go test ./internal/scorecard ./cmd/validate -count=1 -run '^TestAReadingIsItsOwnRunsMedian$'",
-          "files": [
-            "cmd/validate/own_run_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/young_cells_test.go",
-            "internal/scorecard/busy_attempt_test.go",
-            "internal/scorecard/contended_test.go",
-            "internal/scorecard/own_run_test.go",
-            "internal/scorecard/record.go",
-            "internal/scorecard/scorecard.go",
-            "internal/scorecard/scorecard_test.go",
-            "internal/scorecard/speed_table.go",
-            "internal/scorecard/spread_test.go",
-            "internal/scorecard/young_cell_test.go"
-          ],
-          "rationale": "close-judgeable/do lets a young cell be judged from its own repeated attempts. A timing reading is still the median of the three newest attempts across runs, so at linux-close one new attempt sits beside two baseline ones, and a real slowdown since the baseline cannot show in one cycle. A reading must be the code it measures: the median of attempts its own run took. That also spaces a lone young cell's repeats a full pass apart. About +73 min a cycle."
-        }
-      ]
-    },
-    {
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [

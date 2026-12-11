@@ -21,10 +21,10 @@ import (
 // environment names the driver, CUDA and cuBLASLt it ran on, to the attempts its own run took of it. The run that
 // re-measures the baseline measures a recipe five times, each a measurement as cmd/recipe takes one: the request its
 // verification ran on a fresh load, a fresh prompt of about 4K tokens on the loaded model and the warm request. The close
-// measures it once. The baseline is then one record and the close another, so the cell's records hold one reading
-// before the close, and its five attempts say what it holds and how far it moves, as five readings would:
-//   - a load of 1450 ms after five of 1405 to 1430 ms holds, the median of its three newest, 1424, within the 148 ms
-//     eight times their median step allows beyond the best level they held, 1412;
+// measures it once, at other code. The baseline is then one record and the close another, so the cell's records hold
+// one reading before the close, and its five attempts say what it holds and how far it moves, as five readings would:
+//   - a load of 1450 ms, the close's one attempt, after five of 1405 to 1430 ms holds within the 148 ms eight times
+//     their median step allows beyond the best level they held, 1412;
 //   - a peak memory 508 bytes above five that repeat to the byte is a decline allowed 0, and the 4K prompt's, back at
 //     its bytes, holds;
 //   - the warm request's first output and decode rate, and the 4K prompt's first output, hold within their attempts' steps;
@@ -32,8 +32,8 @@ import (
 //     allow nothing, as they were before.
 //
 // A recipe its run measured once has one attempt of its own and is Unknown, saying so, never borrowing another cell's
-// allowance. A step that stays is a decline once two of the three attempts a reading is the median of are past it, one
-// run late: two runs at 1600 ms after the close are filed against what the six attempts allow.
+// allowance. A step that stays is a decline in the run that took it, whose attempts its reading is the median of: a run
+// at 1600 ms after the close is filed against what the six attempts allow.
 func TestAYoungCellIsJudgedByItsOwnRun(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -49,7 +49,9 @@ func TestAYoungCellIsJudgedByItsOwnRun(t *testing.T) {
 	const peak, peak4K, warmTokens = 5650920832, 6000000000, 128
 	ms := func(value float64) uint64 { return uint64(value * float64(time.Millisecond)) }
 	started := int64(0)
-	// measure commits one measurement of a recipe, oldest first: its request on a fresh load, a 4K prompt and the warm
+	// code is the code the run measuring now ran.
+	code := strings.Repeat("b", 40)
+	// measure commits one measurement of a recipe at code, oldest first: its request on a fresh load, a 4K prompt and the warm
 	// request on the model it loaded, each a serving attempt as cmd/recipe records it.
 	measure := func(recipeID artifact.ID, load, first4K, warmFirst, warmDecode float64, peakBytes uint64) {
 		t.Helper()
@@ -68,7 +70,7 @@ func TestAYoungCellIsJudgedByItsOwnRun(t *testing.T) {
 			Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: ms(warmFirst)}},
 		}} {
 			started++
-			attempt.Model, attempt.Recipe, attempt.Environment, attempt.Task = model, recipeID, named, recipe.TaskInference
+			attempt.Model, attempt.Recipe, attempt.Environment, attempt.Task, attempt.CodeCommit = model, recipeID, named, recipe.TaskInference, code
 			attempt.Outcome, attempt.StartedUnixNS = runrecord.OutcomeSucceeded, started
 			observation := testcheck.Must(runrecord.NewServingObservation(attempt))(t)
 			if _, err := store.Commit(ctx, testcheck.Must(observation.Batch("young/"+observation.ID.String()))(t)); err != nil {
@@ -116,6 +118,7 @@ func TestAYoungCellIsJudgedByItsOwnRun(t *testing.T) {
 		measure(served, attempt.load, attempt.first4K, attempt.warmFirst, attempt.warmDecode, peak)
 	}
 	baseline := published(served)
+	code = strings.Repeat("c", 40)
 	measure(served, 1450, 320, 41, 2005, peak+508)
 	closed := published(served)
 	judged := verdicts(baseline, closed)
@@ -136,8 +139,10 @@ func TestAYoungCellIsJudgedByItsOwnRun(t *testing.T) {
 	}
 
 	// A recipe its run measured once is judged by nothing, and says it has one attempt of its own.
+	code = strings.Repeat("b", 40)
 	measure(once, 1412, 300, 40, 2000, peak)
 	onceBaseline := published(once)
+	code = strings.Repeat("c", 40)
 	measure(once, 1450, 320, 41, 2005, peak)
 	for name, compared := range verdicts(onceBaseline, published(once)) {
 		repeated := !strings.Contains("failed share of attempts accuracy transitions", name)
@@ -146,14 +151,10 @@ func TestAYoungCellIsJudgedByItsOwnRun(t *testing.T) {
 		}
 	}
 
-	// A step that stays: two runs at 1600 ms after the close. The first leaves the median at 1450, the second moves it.
+	// A step that stays: a run at 1600 ms after the close, at other code, is its own reading.
+	code = strings.Repeat("d", 40)
 	measure(served, 1600, 302, 40, 2000, peak+508)
-	slower := published(served)
-	if got := verdicts(baseline, closed, slower)["load phase"]; got.Verdict != holding {
-		t.Errorf("one run at 1600 ms after the close = %q (%s), want %q: one slow attempt of three is not yet a step", got.Verdict, got.Why, holding)
-	}
-	measure(served, 1600, 302, 40, 2000, peak+508)
-	if got := verdicts(baseline, closed, slower, published(served))["load phase"]; got.Verdict != regressed {
-		t.Errorf("a second run at 1600 ms after the close = %q (%s), want %q: a step that stays is a decline, one run late", got.Verdict, got.Why, regressed)
+	if got := verdicts(baseline, closed, published(served))["load phase"]; got.Verdict != regressed || !strings.Contains(got.Why, "1412 to 1600") {
+		t.Errorf("a run at 1600 ms after the close = %q (%s), want %q from 1412: a step that stays is a decline in the run that took it", got.Verdict, got.Why, regressed)
 	}
 }

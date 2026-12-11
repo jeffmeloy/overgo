@@ -372,6 +372,18 @@ var repeated = []metric.Name{metric.FirstOutput, metric.Throughput, metric.Load,
 // level where one or two file 8 and 5 more with none fewer back; and a window of thirteen
 // files 17 more readings than nine, one of five 7 fewer with 2 fewer back.
 //
+// Those readings were medians of a cell's three newest attempts, two of them the run before's,
+// so consecutive readings shared attempts and stepped by less than a reading moves. A reading is
+// now the median of the attempts its own run took (servingSummary.run), three of a short timing,
+// and no two share an attempt. Replayed at the same 1614 points of the store's attempts to
+// 2026-12-11, each reading judged by its own earlier readings and each decline it files by the
+// median of the next three attempts, which no reading judged shares: at eight times the noise,
+// readings of three a run file 104 declines with 37 back at target, 23 in 1000 comparisons, where
+// the newest three across runs filed 189 with 84 back, 52 in 1000. From two to twelve times,
+// 41% to 47% of the declines own-run readings file are back, so no multiple parts the two
+// better than eight, and it stays. Readings of one attempt a run, as a training session's and a
+// request's at a person's size are (runAttempts), file 114 with 56 back at eight times.
+//
 // A cell with fewer than fewestReadings readings of its own records is judged by its own
 // attempts (Cell.Repeats), where it holds fewestReadings of them, and is Unknown in every
 // repeated column otherwise. A rule before it allowed such a cell the median share its
@@ -386,9 +398,9 @@ var repeated = []metric.Name{metric.FirstOutput, metric.Throughput, metric.Load,
 // a newest reading taken beside other work.
 //
 // Records alone are slow to judge a young cell, and every device cell is young once its
-// environment names the driver, CUDA and cuBLASLt it ran on: a record's reading is the median
-// of a cell's three newest attempts, so a record often repeats the reading before it, and the
-// 8 records under e97d8405 held 734 distinct readings in 1191, after which 71 of its 194 cells
+// environment names the driver, CUDA and cuBLASLt it ran on: a record's reading was then the
+// median of a cell's three newest attempts, so a record often repeated the reading before it, and
+// the 8 records under e97d8405 held 734 distinct readings in 1191, after which 71 of its 194 cells
 // had five. A cell's attempts judge it as its readings do. Over the 38 records under
 // cbe69d62, the 2111 comparisons both judge, a cell's newest attempts allow a median 1.0
 // times what its readings allow (quartiles 1.0 and 1.44 where its readings allow more than
@@ -397,6 +409,9 @@ var repeated = []metric.Name{metric.FirstOutput, metric.Throughput, metric.Load,
 // a later reading back at target by it, where its readings' 152 had 43 of 136 back. A
 // measurement run measures a young cell again after its other cells until it holds five
 // (OwnAttempts), so a cell judges from the run that first measured it under its environment.
+// Its attempts span runs, not only the newest: a repeat of the same work under the same
+// environment, policy and preset says how far an attempt moves whatever code it ran, and two
+// attempts taken under ten minutes apart moved by less than two taken a run apart.
 const (
 	// referenceWindow is how many of a cell's newest distinct readings judge it: wide
 	// enough that eight small declines in a row are judged against the first, and

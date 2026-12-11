@@ -194,10 +194,11 @@ func runScopeOf(background, cellsOnly, lanesOnly, preflight bool) (runScope, err
 // other work has the serving attempts it wrote set aside, so the scorecard
 // reads no time from them, and is measured once more after the other cells,
 // when that work may have ended. A cell measured beside other work both times
-// keeps the times the scorecard had for it. A timed cell whose cells hold fewer
-// attempts of their own under the environment it ran in than judge them, as every
-// one does the first time its environment is measured, is measured again after the
-// other cells, a pass at a time, until they hold enough (measureYoung).
+// keeps the times the scorecard had for it. Every timed cell is measured again
+// after the other cells, a pass at a time, until the run has taken as many
+// attempts of it as its reading is the median of, and its cells hold as many of
+// their own under the environment it ran in as judge them, which none does the
+// first time its environment is measured (measureYoung).
 func executeRun(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, plan Plan, scope runScope) error {
 	return executeMeasured(ctx, output, root, storeRoot, store, plan, scope, landing.Measuring)
 }
@@ -556,7 +557,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		return err
 	}
 	// again holds the second measurement of each timed cell whose first was taken beside other work, and young each
-	// timed cell measured that may hold too few attempts of its own to be judged (measureYoung).
+	// timed cell measured, which the run measures again until it has taken enough attempts of it (measureYoung).
 	var again []func()
 	var young []youngCell
 	for index, sel := range cells {
@@ -588,8 +589,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)
 		measureTimed := func() (bool, error) { return measureCell(ctx, output, storeRoot, store, measure, acquireCell) }
-		// A timed cell measured, or credited by a run of this cycle that measured it, may be too young to judge, unless it
-		// is a projection proof, which records no serving attempt for a cell of its own to read.
+		// A timed cell measured, or credited by a run of this cycle that measured it, is measured again until the run holds
+		// enough attempts of it, unless it is a projection proof, which records no serving attempt for a cell of its own to
+		// read.
 		measured := func() {
 			if timedValidation(sel.Validation) && sel.Validation != projectionProof {
 				young = append(young, youngCell{subject: subject, recipe: sel.Recipe, userSize: sel.Validation == videoUserSize || sel.Validation == imageUserSize, measure: measureTimed})
@@ -658,7 +660,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		measureAgain()
 	}
 	if err := measureYoung(ctx, output, store, young, func(subject string, err error) { record(subject, err) }); err != nil {
-		failed = append(failed, fmt.Sprintf("the cells too young to judge were not measured again: %v", err))
+		failed = append(failed, fmt.Sprintf("the timed cells were not measured again: %v", err))
 	}
 	if err := markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf)); err != nil {
 		failed = append(failed, fmt.Sprintf("a trained model's one measurement was not recorded: %v", err))
@@ -856,9 +858,9 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 	return err
 }
 
-// youngCell is a timed cell a run measured: the recipe its attempts are recorded under, whether they are at the size a
-// person asks for, and how it is measured again (measureYoung), with how many attempts of its own its cells held when
-// it last was.
+// youngCell is a timed cell a run measured, young in the run until the run has taken enough attempts of it: the recipe
+// its attempts are recorded under, whether they are at the size a person asks for, and how it is measured again
+// (measureYoung), with how many attempts of it the run had taken when it last was.
 type youngCell struct {
 	subject  string
 	recipe   artifact.ID
@@ -867,17 +869,19 @@ type youngCell struct {
 	held     int
 }
 
-// measureYoung measures again, after the run's other cells, each timed cell whose cells hold fewer attempts of their own
-// under the environment they ran in than judge them (scorecard.OwnAttempts), one pass over them at a time, until each
-// holds enough: a cell first measured under an environment, as every device cell is once its environment names the
-// libraries it ran on, is judged from the run that measured it so (scorecard.Reference). Each pass reads the store once
-// and each attempt of a cell is taken after the run's other measurements, never straight after its own last: of the
-// store's attempts to 2026-12-11, two of a recipe taken under ten minutes apart moved by a median 1.9% of its load and
-// 15.5% of a whole output, where two taken ten minutes to two hours apart moved by 6.6% and 3.5%, as two in separate
-// runs did (4.9% to 6.8% and 4.7% to 5.4%), so attempts taken back to back would judge a cell by a noise its later runs
-// do not keep. A cell is measured again only while its count grows: one whose attempts no cell of its own reads, one
-// set aside as measured beside other work and one whose measurement failed are measured no more, and a failure is
-// recorded with its subject. A run with no store measures nothing again.
+// measureYoung measures again, after the run's other cells, each timed cell the run has taken too few attempts of
+// (scorecard.OwnAttempts), one pass over them at a time, until each holds enough: as many as its reading is the median
+// of, three of a short timing and one of a training session or of a request at a person's size, so a reading is of the
+// code its run ran and a step between two runs shows in the later one; and five attempts of its own under the
+// environment it ran in, which judge it, so a cell first measured under an environment, as every device cell is once
+// its environment names the libraries it ran on, is judged from the run that measured it so (scorecard.Reference).
+// Each pass reads the store once and each attempt of a cell is taken after the run's other measurements, never
+// straight after its own last: of the store's attempts to 2026-12-11, two of a recipe taken under ten minutes apart
+// moved by a median 1.9% of its load and 15.5% of a whole output, where two taken ten minutes to two hours apart moved
+// by 6.6% and 3.5%, as two in separate runs did (4.9% to 6.8% and 4.7% to 5.4%), so attempts taken back to back would
+// read and judge a cell by a noise its later runs do not keep. A cell is measured again only while its count grows: one
+// whose attempts no cell of its own reads, one set aside as measured beside other work and one whose measurement
+// failed are measured no more, and a failure is recorded with its subject. A run with no store measures nothing again.
 func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, cells []youngCell, record func(subject string, err error)) error {
 	for len(cells) > 0 && store != nil && ctx.Err() == nil {
 		if err := store.Refresh(ctx); err != nil {
@@ -896,7 +900,7 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 			}
 		}
 		for _, cell := range pass {
-			fmt.Fprintf(output, "validate -run again: %s, whose cells hold %d attempts of their own under this environment, too few to judge them\n", cell.subject, cell.held)
+			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, cell.held)
 			if contended, err := cell.measure(); err != nil {
 				record(cell.subject+", measured again", err)
 			} else if contended {

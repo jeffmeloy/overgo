@@ -3,6 +3,7 @@ package scorecard
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,12 +18,13 @@ import (
 )
 
 // TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt holds a serving timing's decline to what was
-// measured before the candidate existed. A recipe with four attempts that timed their load reads the
-// median of the newest three and how far they stand from it (the oldest reads in neither): attempts of
-// 16, 23 and 49 ms publish 23 ms with a spread of 7/23, and attempts of 100, 100 and 160 ms publish
-// 100 ms with none, the one slow attempt moving neither. That spread is stated beside the reading and
-// judges nothing: what a later reading is allowed is its reference's, taken from the cell's earlier
-// readings, and never the candidate's own spread nor the reference's published one. The rows that hold
+// measured before the candidate existed. A recipe whose run took three attempts that timed their load,
+// after one an earlier run took, reads the median of its run's three and how far they stand from it (the
+// earlier run's reads in neither): attempts of 16, 23 and 49 ms publish 23 ms with a spread of 7/23, and
+// attempts of 100, 100 and 160 ms publish 100 ms with none, the one slow attempt moving neither. That
+// spread is stated beside the reading and judges nothing: what a later reading is allowed is its
+// reference's, taken from the cell's earlier readings, and never the candidate's own spread nor the
+// reference's published one. The rows that hold
 // that set their spreads and allowances by hand: a cell at 160 ms that carries a spread of a half is a
 // decline from a stable 100, a 9 ms operation at 30 ms is a decline whatever spread either cell
 // publishes and holds only once its reference's readings allow that much, and a decline is restored
@@ -41,13 +43,16 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	const millisecond = uint64(time.Millisecond)
-	// Committed oldest first. Four attempts of the noisy recipe loaded their model; the oldest read 9 ms.
-	// Three of the stepped recipe did, and the newest is the slow one.
+	// Committed oldest first. Four attempts of the noisy recipe loaded their model; the oldest, an earlier
+	// run's, read 9 ms. Three of the stepped recipe did, and the newest is the slow one.
 	for served, prefills := range map[artifact.ID][]uint64{noisy: {9, 16, 23, 49}, stepped: {100, 100, 160}} {
 		for index, prefill := range prefills {
-			started := int64(index + 1)
+			started, code := int64(index+1), strings.Repeat("a", 40)
+			if served == noisy && index == 0 {
+				code = strings.Repeat("e", 40)
+			}
 			observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{
-				Model: model, Recipe: served, Environment: environment, Task: recipe.TaskInference,
+				Model: model, Recipe: served, Environment: environment, Task: recipe.TaskInference, CodeCommit: code,
 				Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: started, MeasuredNS: prefill * millisecond,
 				Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: prefill * millisecond}},
 				Phases:   []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: millisecond}},

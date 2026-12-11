@@ -1,5 +1,5 @@
 {
-  "campaign": "Overgo’s unified plan covers Linux reliability, attention, dataset qualification and model composition. The detailed specifications, shared protocols, priority order and decision criteria are in /home/ai/Projects/overgo_plans/plan.json, matched by item/step. This live file owns dispatch. First reconcile the running cycle, fix the three SQA-777 failures and publish a comparable library-bound Linux baseline before changing serving. Cut repeated validation and waits, preserve exact scope and report code, test, flag and selector size, refusals, re-test coverage and landing cost against the cleanup baselines. Resolve new measured failures before repeating expensive work. Only the two external combine_sharegpt reference tasks may overlap cleanup from the later campaigns. After linux-close/close, profile the four Linux Wan workflows and pursue independent offline dataset parity. Bind final qualification to the actual producing kernels. Prove the dataset handoff before composition. Compare both pilots, demonstrate two-site MOSS interventions and localized image and clip replay, then audit two qualified choices, fallback and the best fixed recipe through normal serving. Conditional rows require their stated evidence. If a trigger is unresolved, continue independent work. Retire an inapplicable branch with the recorded reason and review its dependents. Optional experiments require an explicit scope decision. A negative experiment can satisfy only its declared experimental exit. Deployment, downloads, training and remote publication retain their separate approvals.",
+  "campaign": "Preserve valid cycle credit and publish a comparable Linux baseline before serving changes. Prioritize measurement progress, safe host dispatch, metadata-only landings, clean candidate scope and incremental verification. Use existing loop status, stage times and refusal records to decide which recurring delays justify work. Review portable test selection near Linux close. During cleanup, correct and pin the external combine_sharegpt reference. After linux-close/close, profile Wan and start the Go dataset port from bind/crosswalk. Qualify on the final kernels, prove the release handoff, compare both composition pilots and audit two qualified choices, fallback, image and clip replay against the best fixed recipe. This plan owns dispatch. Detailed experiment contracts are in /home/ai/Projects/overgo_plans/plan.json. The Go reader contracts and real slice now belong to bind, and the tag decision belongs to linux-close. Check each conditional experiment against its evidence before execution. Retire inapplicable work with reasons. Revisit automation only if repeated manual decisions cause observed failures or delays. Optional studies, activation, downloads, training and external publication retain separate authorization.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -26,7 +26,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "SQA-777. Audit no-load repeats, failed aliases and exclusions against the actual cycle. Preserve only matching evidence. Require a full publication under comparable driver, CUDA and cuBLASLt identities at HEAD before changing serving. Preserve this baseline for linux-close/measure.",
+          "rationale": "SQA-777. The cancelled cells phase did not publish a baseline. Reconcile existing attempts and credit under their exact code, data, recipe and library identities. Recheck no-load cells, failed repeats and set-aside medians. Resume from the earliest unmet phase through the loop, preserving valid credit. Require a complete comparable Linux publication before serving changes. A cancellation or stale publication earns no new credit.",
           "depends_on": [
             "measurement-integrity/attempts",
             "measurement-integrity/repeat-credit",
@@ -51,7 +51,7 @@
             "cmd/loop/status.go",
             "internal/plan/session_notice.go"
           ],
-          "rationale": "SQA-776. Record current cell and start time, completed, total and failed counts and repeat progress at phase transitions. Use MeasurementRun.Report for -status and -next. Check resume, contention, cancellation and completion. A repeat must never double-count a cell. Avoid new subprocesses, store scans or per-token writes."
+          "rationale": "SQA-776. Show completed, total, failed and current cells, start time and eligible repeat counts through MeasurementRun.Report in -status and -next. Distinguish a stalled repeat from productive work. Reconcile cancellation and resume with durable credit, clear terminal activity and prevent double-counting. Check transitions without extra processes, store scans or per-token writes."
         }
       ]
     },
@@ -69,7 +69,7 @@
             "cmd/loop/trigger.go",
             "internal/runrecord"
           ],
-          "rationale": "SQA-774. Share full-scorecard detection between the loop and NeedsTheCard. With a live hold, dispatch eligible host work ahead of a measurement. Test gap reads, cycle tags and release of the hold. A publication read alone must never acquire a device lease or enable CUDA tests."
+          "rationale": "SQA-774. Use one full-scorecard predicate in the loop and plan. Distinguish required device work from reading a publication. Test free, held and released states with host, gap, cycle-tag and full measurement rows. During a hold select safe, independent host or reference work, preserve dependency and stop checks, and avoid relaunching an active cell. Release must restore the highest eligible priority. A read needs no CUDA flag."
         },
         {
           "id": "plan-only",
@@ -80,20 +80,46 @@
             "internal/landing/quiet_test.go",
             "internal/landing/scope_test.go"
           ],
-          "rationale": "SQA-774. Determine scope and retained checks before waiting. Allow a proven metadata-only edit through during a timed cell. Refuse empty and invalid changes promptly. Keep any competing build, verifier or unknown work behind the quiet lock. Preserve scope, hooks, the landing turn and red re-test checks."
+          "rationale": "SQA-774. Determine scope and retained checks before waiting. A metadata edit with no competing work can finish during a timed cell. Reject empty and invalid changes promptly. Keep builds, verifiers and unknown work behind the quiet lock when they may contend. Preserve hooks, scope, space, turn and red re-test checks. Exercise a plan edit that retains a real verifier as a negative control."
         },
         {
           "id": "candidate-scope",
-          "title": "Land a clean candidate without a separate file-list commit",
+          "title": "Land one clean worktree diff within the declared scope without a preparatory file-list commit",
           "verify": "go test -count=1 ./internal/landing -run '^(TestCleanCandidateCommitsOnlyItsDiff|TestWorktreeCandidateIsIntegratedOntoTheTrunk|TestALandingCommitsOnlyItsStepsFiles|TestWideningAStepsFilesLandsInTheSameCommit)$'",
           "files": [
             "internal/landing/turn.go",
             "internal/landing/scope.go",
             "internal/landing/integrate_test.go",
-            "internal/landing/scope_test.go",
-            "cmd/loop"
+            "internal/landing/scope_test.go"
           ],
-          "rationale": "SQA-775. Preserve unrelated dirty files byte-for-byte. Reuse clean candidate integration and same-commit scope changes. Compare both rename paths, deletions and generated outputs with the actual base and current trunk. Reject conflicts and out-of-scope edits. Prove a scoped candidate needs no preparatory file-list commit and compare refusal counts and landed cost."
+          "rationale": "SQA-775. Reconcile the 11 unrelated trunk edits with their owning work before overlapping changes. Preserve them intact. Exercise the existing integrate and commitScope paths on one clean worktree candidate with a directory-scoped step. Check both sides of a rename, reject out-of-scope paths and leave unrelated edits untouched. Use same-commit scope changes where supported. Fix only gaps the single-candidate test exposes."
+        }
+      ]
+    },
+    {
+      "id": "reference-ready",
+      "title": "Correct and pin the external combine_sharegpt reference during Linux cleanup",
+      "steps": [
+        {
+          "id": "bind-calibrations",
+          "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
+          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/calibration/test_threshold_rule.py::test_changed_inputs_cannot_reuse_stale_calibration",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Add a regression at the shared threshold resolver for matching and changed inputs and a refused or skipped producer. Assert both stage output and export evidence. Record the fixing commit. Only the reference repository changes during cleanup."
+        },
+        {
+          "id": "pin",
+          "title": "Pin the corrected Linux reference and select fixtures by capability",
+          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_golden_check.py \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_qualification_pin.py",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Verify the corrected commit, SPEC.md digest and complete tracked golden inventory together offline. Compare carried slices by path, digest and semantics. Bind the configuration and fixture hashes used for final parity.",
+          "depends_on": [
+            "reference-ready/bind-calibrations"
+          ]
         }
       ]
     },
@@ -104,13 +130,13 @@
         {
           "id": "do",
           "title": "A measured cell keeps its credit until code its own run executed changes, so a fix re-measures only the cells it reached",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestACellKeepsItsCreditWhenCodeItNeverRanChanges$'",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestACellKeepsItsCreditWhenCodeItNeverRanChanges$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestACellsCreditFollowsWhatItRunsAndReads|TestCellCreditSurvivesAKilledRun|TestBenchmarkDoesNotReuseUnknownExecution)$'",
           "files": [
             "cmd/validate",
             "internal/gosource",
             "internal/landing"
           ],
-          "rationale": "cellCode keys a cell by its binary's whole build identity, so any landing in a linked package voids every cell: the re-baseline restarted whole after two one-test fixes. Key it by what the cell executed, recorded by real-children's per-process coverage on an untimed attempt (a covered build is never timed), with the same reach home the lanes use. An unrecorded cell falls back to build identity.",
+          "rationale": "A linked package change can currently invalidate a whole cycle. Bind credit to executed code from untimed coverage plus actual inputs, data, recipe and environment. Keep timed binaries uninstrumented. Demonstrate unrelated edits keep credit, affected and failed cells rerun and missing reach falls back to build identity. Compare against full selection on the same changes and record time saved net of capture costs.",
           "depends_on": [
             "selection-cleanup/real-children",
             "measurement-integrity/attempts",
@@ -144,21 +170,9 @@
             "internal/plan",
             "internal/processcontrol"
           ],
-          "rationale": "Note: Gated on evidence: one-rule-selects running cleanly on real landings, and test_reach.json covering the lanes' tests (259 at bec0ef78f). Package reach goes from the re-test then; spawning tests first get the coverage of what they start (GOCOVERDIR).",
+          "rationale": "Compare the existing broad selection with executed reach on real changes before narrowing. Include child processes, non-Go reads, changed data and environment, and unknown reach. A missed affected test blocks adoption. Run the conservative scope on incomplete evidence. Remove redundant selection only with complete lane coverage and measured savings including instrumentation cost.",
           "depends_on": [
             "selection-cleanup/real-children"
-          ]
-        },
-        {
-          "id": "tags-decision",
-          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags.",
-          "depends_on": [
-            "selection-cleanup/do"
           ]
         }
       ]
@@ -426,12 +440,12 @@
         {
           "id": "executor-pins",
           "title": "The executor's exact output pins (q1PinnedOutputs, moePinnedOutputs) live in the pin record keyed by the numeric environment, recorded where their parity with the host reference holds",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$'",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestPinReuseRequiresMatchingNumericalInputs$'",
           "files": [
             "internal/repoanalysis",
             "internal/cuda/executor"
           ],
-          "rationale": "Found by the delegate that built the record (2026-12-09): internal/cuda/executor keeps two more tables of exact GPU output pins, q1PinnedOutputs and moePinnedOutputs, keyed only by a comment saying compute capability 8.9, outside the record and its environment key."
+          "rationale": "Move q1PinnedOutputs and moePinnedOutputs into the existing parity record keyed by the numeric environment. Prove an unrelated change reuses exact matched evidence while changed kernel code, numeric policy, library, reference or input invalidates affected comparisons. Recheck unknown provenance conservatively. Never copy accepted outputs or relax bounds to retain a pin."
         }
       ]
     },
@@ -542,34 +556,50 @@
       "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
       "steps": [
         {
+          "id": "tags-decision",
+          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags.",
+          "depends_on": [
+            "selection-cleanup/do",
+            "synthetic-plumbing/do"
+          ]
+        },
+        {
           "id": "measure",
           "title": "Run the full Linux measurement and publish the Linux scorecard",
           "verify": "go run ./cmd/validate -scorecard",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Compare the completed cleanup against linux-rebaseline/measure in the same environment. Reconcile newly filed gaps, refresh any affected readings, and report wait time, repeat work, scope refusals and progress during device holds.",
+          "rationale": "Compare with linux-rebaseline/measure in the same environment. Resolve new gaps and refresh affected evidence. Use existing loop status and landing records for stage time, waits, first-pass rate and refusals. Check repeated work against actual changes to inputs. Investigate regressions before closing. Reuse results only when their identities and contracts match.",
           "depends_on": [
-            "no-magic-numbers/derive-or-decide",
-            "no-magic-numbers/derived-tolerances",
-            "selection-cleanup/tags-decision",
-            "cell-credit-by-executed-code/do",
-            "runtime-types-apart/do",
-            "explicit-directory-openers/do",
-            "one-diagnostic-tail/do",
-            "park-tests-consolidated/do",
-            "synthetic-plumbing/do",
-            "park-served-model/runner-release",
-            "draft-probe-release/do",
-            "store-pins/mixed",
-            "exact-pins-by-environment/test-fallbacks",
-            "implicit-invariants/rest-of-tree",
-            "scorecard-uncompared-inference-20261207t042856z/do",
-            "review-regressions/tool-names",
             "landing-throughput/dispatch",
             "landing-throughput/plan-only",
             "landing-throughput/candidate-scope",
             "measurement-integrity/progress",
+            "cell-credit-by-executed-code/do",
+            "selection-cleanup/do",
+            "exact-pins-by-environment/test-fallbacks",
+            "review-regressions/stream",
+            "review-regressions/sampler",
+            "review-regressions/tool-names",
+            "runtime-types-apart/do",
+            "explicit-directory-openers/do",
+            "one-diagnostic-tail/do",
+            "park-tests-consolidated/do",
+            "park-served-model/runner-release",
+            "draft-probe-release/do",
+            "synthetic-plumbing/do",
+            "store-pins/mixed",
+            "no-magic-numbers/derive-or-decide",
+            "no-magic-numbers/derived-tolerances",
+            "implicit-invariants/rest-of-tree",
+            "linux-close/tags-decision",
+            "scorecard-uncompared-inference-20261207t042856z/do",
             "delete-dead-code/dead-code",
             "working-folders-in-data-root/do",
             "live-visibility-and-hygiene/status-shows-owed-retests",
@@ -602,7 +632,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "SQA-779. Reconcile every cleanup finding, campaign gap and closing metric before Go capability landings. Audit against 189885c1a and the cleanup baseline. Check remote reachability and backups rather than relying on one branch’s ahead count. Keep automated checkpoints disabled unless explicitly authorized. Record publication separately from the technical verdict.",
+          "rationale": "SQA-779. Reconcile findings, coverage and scorecard gaps before capability landings. Use existing status and landing data to identify recurring costs, including instrumentation. Keep unknowns explicit and report the largest remaining avoidable delay. Preserve the size audit against 189885c1a and cleanup start. Check backup reachability. External publication requires explicit authorization.",
           "depends_on": [
             "linux-close/measure"
           ]
@@ -628,28 +658,19 @@
       ]
     },
     {
-      "id": "reference-ready",
-      "title": "Correct, pin and bind what the port takes from the reference",
+      "id": "bind",
+      "title": "Bind the reference to Overgo owners, identities and evidence",
       "steps": [
         {
-          "id": "bind-calibrations",
-          "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
-          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/calibration/test_threshold_rule.py::test_changed_inputs_cannot_reuse_stale_calibration",
+          "id": "crosswalk",
+          "title": "Assign each contract a Go owner and a fixture comparison",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestEveryImportedStageHasAnOwnerAndComparisonFixture$'",
           "files": [
-            "docs/plan.json"
+            "internal/dataset"
           ],
-          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Add a regression at the shared threshold resolver for matching and changed inputs and a refused or skipped producer. Assert both stage output and export evidence. Record the fixing commit. Only the reference repository changes during cleanup."
-        },
-        {
-          "id": "pin",
-          "title": "Pin the corrected Linux reference and select fixtures by capability",
-          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_golden_check.py \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_qualification_pin.py",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Verify the corrected commit, SPEC.md digest and complete tracked golden inventory together offline. Compare carried slices by path, digest and semantics. Bind the configuration and fixture hashes used for final parity.",
+          "rationale": "SQA-779. Map the importer, scorer, artifact store and evaluation boundaries at the Linux closing commit. Bind each in-scope stage to an owner, identified fixture and exact or numerical comparison or reviewed difference. Recheck changed owners and kernel identities before live qualification.",
           "depends_on": [
-            "reference-ready/bind-calibrations"
+            "linux-close/close"
           ]
         },
         {
@@ -675,24 +696,6 @@
           "depends_on": [
             "bind/crosswalk"
           ]
-        }
-      ]
-    },
-    {
-      "id": "bind",
-      "title": "Bind the reference to Overgo owners, identities and evidence",
-      "steps": [
-        {
-          "id": "crosswalk",
-          "title": "Assign each contract a Go owner and a fixture comparison",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestEveryImportedStageHasAnOwnerAndComparisonFixture$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "SQA-779. Map the importer, scorer, artifact store and evaluation boundaries at the Linux closing commit. Bind each in-scope stage to an owner, identified fixture and exact or numerical comparison or reviewed difference. Recheck changed owners and kernel identities before live qualification.",
-          "depends_on": [
-            "linux-close/close"
-          ]
         },
         {
           "id": "identity",
@@ -713,7 +716,7 @@
           "files": [
             "internal/runrecord"
           ],
-          "rationale": "An interrupted ingest and clean rebuild agree on output identities, exclusions and counts. Retrying an unchanged publication reuses its completed artifacts. The fixture retains input positions, turn order and media order.",
+          "rationale": "An interrupted ingest and clean rebuild agree on output identities, exclusions and counts. Retrying an unchanged publication reuses its completed artifacts. The fixture retains input positions, turn order and media order. Compare partial invalidation against a clean rebuild. Change one source, template or calibration input at a time. Reuse only untouched artifacts and verify all dependent stage receipts change. Unknown input provenance requires recomputation.",
           "depends_on": [
             "intake/reader"
           ]
@@ -759,7 +762,7 @@
           "rationale": "Golden m1 sources ingest with accepted, repaired and quarantined counts equal to the reference and records equal under the mapping.",
           "depends_on": [
             "bind/identity",
-            "reference-ready/reader-contracts"
+            "bind/reader-contracts"
           ]
         },
         {
@@ -825,7 +828,7 @@
           ],
           "rationale": "Deliver the small import-to-SFT proof with reviewed fixture identities. Reconcile any early fixture with the corrected pin before final parity. The ordinary importer and SFT reader agree on the fixture's admitted rows and exclusions, including the mapping into the derived inventory. A rerun resolves identical artifacts.",
           "depends_on": [
-            "reference-ready/reader-contracts",
+            "bind/reader-contracts",
             "intake/publication",
             "eligibility/exact-overlap",
             "bind/conformance"
@@ -1091,7 +1094,7 @@
           ],
           "rationale": "The M6 canonical rows and group assignments agree under the declared mapping. The normal Go readers load the projected formats with verified context boundaries and held-out view bindings.",
           "depends_on": [
-            "reference-ready/reader-contracts",
+            "bind/reader-contracts",
             "rewrite-export/deslop",
             "intake/publication",
             "eligibility/splits"
@@ -1133,10 +1136,10 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Use the pinned reference and the final image, text and scoring paths. Require general-inference/cache-aware-decode when a selected role reaches it. Reject stale vectors and unqualified routes. Produce an inspectable mixed-slice receipt with protected development and audit views.",
+          "rationale": "Use the pinned reference and the final image, text and scoring paths. Require general-inference/cache-aware-decode when a selected role reaches it. Reject stale vectors and unqualified routes. Produce an inspectable mixed-slice receipt with protected development and audit views. Change one binding and compare incremental requalification to a full run. Preserve unaffected receipts only for identical contracts. Report invalidation causes and avoided work.",
           "depends_on": [
             "rewrite-export/parity-run",
-            "reference-ready/real-slice",
+            "bind/real-slice",
             "eligibility/qwen3-vl-serving",
             "general-inference/image-and-encoder",
             "general-inference/language-prefill"
@@ -1258,7 +1261,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Either pilot can run and verify its own immutable capture with the shared mechanism.",
+          "rationale": "Either pilot can run and verify its own immutable capture with the shared mechanism. Reuse matching paired captures across fits. A changed upstream graph, dataset split, recipe, kernel, environment or intervention must invalidate dependent fits, audits and routing evidence. Prove equivalence to a fresh capture and keep sealed families independent.",
           "depends_on": [
             "composition-admission/bind"
           ]

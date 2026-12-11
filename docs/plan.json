@@ -73,8 +73,14 @@
           "title": "validate -run builds each measuring tool (recipe, evaluate, train, longform, validate) once per run into a run-scoped folder with the run's ldflags, and loop -improve builds cmd/validate once per cycle",
           "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestEachToolIsBuiltOncePerRun$'",
           "files": [
-            "cmd/validate",
-            "cmd/loop"
+            "cmd/loop/improve.go",
+            "cmd/loop/validate_builds_test.go",
+            "cmd/validate/main.go",
+            "cmd/validate/protocol_refusal_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/tool_builds_test.go",
+            "cmd/validate/trained.go",
+            "internal/gosource/binaries.go"
           ],
           "rationale": "SQA-756, second half. executeMeasured runs 'go run -ldflags=...' for each cell, and improve.go rebuilds cmd/validate up to 6 times per cycle. Together with the re-hashing, fc0a24612 spent 11m40s before its first cell."
         }

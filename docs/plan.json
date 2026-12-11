@@ -22,7 +22,7 @@
         {
           "id": "admin-dirs",
           "title": "One shared dataroot predicate names the admin trees (.git, .cache), and every walker over the data root skips them: the data digest and its read test, the inventory and cell-credit walks, the test-store linker, the served-model publisher and the dataset inventory",
-          "verify": "go test ./internal/dataroot ./internal/plan -count=1 -run '^TestAdminTreesAreNotData$'",
+          "verify": "go test ./internal/dataroot ./internal/plan ./internal/overgodbtest ./internal/mosstrain ./internal/dataset ./cmd/validate -count=1 -run '^TestAdminTreesAreNotData$'",
           "files": [
             "internal/dataroot",
             "internal/plan",
@@ -123,16 +123,18 @@
           "title": "Passes of tests that cannot open the live data root (every build outside the cycle tags: host, webui, cuda) record empty reads and no whole-root data digest, and the dead OVERGO_DATA_DIGEST plumbing is deleted",
           "verify": "go test ./internal/landing -count=1 -run '^TestAPassBarredFromDataReadsNone$'",
           "files": [
-            "internal/landing",
+            "cmd/validate",
             "internal/dataroot",
-            "internal/plan"
+            "internal/landing",
+            "internal/plan",
+            "internal/runrecord"
           ],
           "rationale": "SQA-744. 5,730 host and 172 TestWebUIBrowser* passes, plus 3 spawning cuda tests, are keyed on the whole-root DataDigest although dataroot.RealDataTests = false bars them from it. Any write under OVERGO_DATA_ROOT re-runs all 172 browser tests (2m20s on a3c70fd54's one-line rename). The write-only OVERGO_DATA_DIGEST still walks the whole root on every landing. Derive eligibility from the cycle tags, and delete the constant and its exports with their tests."
         },
         {
           "id": "stat-is-not-listing",
           "title": "A directory a test only stat'd holds as long as it is still a directory; only a directory it opened or listed records its listing digest; and modeltest stats only the registered models a test asks for",
-          "verify": "go test ./internal/landing ./internal/plan ./internal/modeltest -count=1 -run '^TestAStatOnlyDirectoryHoldsByExistence$'",
+          "verify": "go test ./internal/landing ./internal/plan ./internal/modeltest -count=1 -run '^(TestAStatOnlyDirectoryHoldsByExistence|TestATestStatsOnlyTheModelItNames)$'",
           "files": [
             "internal/landing",
             "internal/plan",
@@ -145,10 +147,11 @@
           "title": "plan.TestSpawns matches calls, not names: methods are keyed by receiver and only call expressions and function values count, and the two ffmpeg runs go through processcontrol, so only tests that start module code are judged as spawning",
           "verify": "go test ./internal/plan -count=1 -run '^TestANameLikeASpawningMethodDoesNotSpawn$'",
           "files": [
-            "internal/plan",
-            "internal/server",
             "cmd/generate",
-            "internal/audioparity"
+            "cmd/gguf",
+            "internal/gguf",
+            "internal/plan",
+            "internal/server"
           ],
           "rationale": "SQA-746. Identifier matching marks 6 internal/audioparity tests as spawning through (*audioMeasurementFixture).profile. Raw exec.Command(ffmpeg) keeps TestE4BMediaResourceRecovery (132.3s), TestE4BHTTPModalities (27.8s) and TestDecodeVideoFileFFmpeg spawning. Nine models tests (208.8s) lose both executed reach and per-file reads. Once this lands, re-count selection-cleanup/real-children against the true spawning set (about 24)."
         },
@@ -157,8 +160,10 @@
           "title": "Recording passes and reaches drops entries for tests no longer in the checkout, for retired lane keys, and for function names no reach refers to, and FailingTests ignores a failure whose test is gone",
           "verify": "go test ./internal/plan ./internal/landing -count=1 -run '^TestADeletedTestLeavesTheRecords$'",
           "files": [
-            "internal/plan",
-            "internal/landing"
+            "cmd/loop",
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan"
           ],
           "rationale": "SQA-749. test_passes.json holds 578 dead entries (2.31 MB, 17.3%). test_reach.json holds 54 ghost tests with 339 orphan function keys. Six zombie failed:true entries from Nov 29 to Dec 3 defeat FailingTests' fast path, forcing a git rev-parse, a full data-root walk and a 9.7 MB parse on every plan -next, loop -status and loop -land."
         }
@@ -171,12 +176,14 @@
         {
           "id": "turns-held",
           "title": "Tests set the process-coordination variables (OVERGO_TURNS_HELD, OVERGO_QUIET_MACHINE_HELD) through one envsetting helper that logs no getenv, and suitetest.OwnReads refuses any read of them alongside the tree identity",
-          "verify": "go test ./internal/suitetest ./internal/envsetting -count=1 -run '^TestOwnReadsRefusesTheTurnEnvironment$'",
+          "verify": "go test ./internal/suitetest ./internal/testcheck -count=1 -run '^(TestOwnReadsRefusesTheTurnEnvironment|TestSetenvUnloggedPutsTheSettingBack)$'",
           "files": [
-            "internal/envsetting",
-            "internal/suitetest",
+            "cmd/validate",
+            "internal/landing",
             "internal/processcontrol",
-            "cmd/validate"
+            "internal/repoanalysis",
+            "internal/suitetest",
+            "internal/testcheck"
           ],
           "rationale": "SQA-750, a recurrence of SQA-609. t.Setenv calls os.LookupEnv, which logs getenv OVERGO_TURNS_HELD into -test.testlogfile. Every landing writes its own pid there, so cmd/validate (11-19s, often the critical path of small landings) and processcontrol miss the cache on every landing. Make the guard refuse it, so the class cannot recur."
         },
@@ -185,8 +192,9 @@
           "title": "processcontrol.treeRead takes a go.mod as the tree only when it declares the binary's own main module, and cmd/gate's tests run under suitetest.OwnReads",
           "verify": "go test ./internal/processcontrol -count=1 -run '^TestAFixtureModuleIsNotTheTree$'",
           "files": [
-            "internal/processcontrol",
-            "cmd/gate"
+            "cmd/gate",
+            "internal/landing",
+            "internal/processcontrol"
           ],
           "rationale": "SQA-751. cmd/gate's preflight_holders_test t.Chdir's into a TempDir fixture holding 'module fixture'. treeRead takes that go.mod as the tree, reads OVERGO_TREE_IDENTITY, and cmd/gate (4-6s) misses the cache on every Go landing. Sweep the 24 t.Chdir/os.Chdir test sites for other fixtures."
         }
@@ -199,7 +207,7 @@
         {
           "id": "do",
           "title": "Cycle lanes run no test whose only output is a wall-clock time: timing probes are benchmarks or wait for a probe request, superseded probes are deleted, and the calibrated-number rule sees through closures",
-          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoLaneTestOnlyTimes$'",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsACalibratedNumber$'",
           "files": [
             "internal/repoanalysis",
             "internal/latentimage",
@@ -209,7 +217,10 @@
             "internal/seq2seq",
             "internal/seriesforecast",
             "internal/speechsynth",
-            "internal/tabularicl"
+            "internal/tabularicl",
+            "internal/mosstrain",
+            "internal/projector",
+            "internal/sampling"
           ],
           "rationale": "SQA-753. Twelve wall-clock tests (9 log-only probes, 3 speed assertions on an un-quiet lane) and ownSizeReading cost 26m45s per models lane run (31.3% of latentvideo's 72.3 min at fc0a24612). TestNoTestAssertsACalibratedNumber misses closure-returned durations. Keep the three Wan workflow clocks runnable on demand for attention_plan.json's wan-baseline (benchmarks or cudatest.RequireProbe); delete superseded rung 5-7 probes."
         }

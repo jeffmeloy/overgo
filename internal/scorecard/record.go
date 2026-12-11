@@ -804,20 +804,21 @@ func (c Cell) bar(direction runrecord.Direction) float64 {
 // record no longer has, is Unknown and reported by Moves, never filed), each
 // held-out quality that is not applicable because its task's held-out
 // evaluation is only proposed, and each trained model's held-out quality
-// that fell below its base model's on the verdict that judged them. A decline a
-// change declared as its trade (DeclaredTrades) is filed only when the cell is
-// worse than the level it was accepted at by more than its readings allow, and
-// then to be restored to that level.
+// that fell below its base model's on the verdict that judged them. No list of
+// exceptions turns a decline off: each environment is judged only against its own
+// earlier readings, so a level a change once bought is the baseline its later
+// readings hold, and a decline past what that baseline allows is filed, to be
+// fixed or to wait on the owner's answer in the plan.
 func (record Record) Gaps(reference *Record) []Gap {
 	return slices.Concat(
-		record.gaps(reference, declaredTrades),
+		record.gaps(reference),
 		record.trainingGaps(declaredTargets),
 		record.workflowReferenceGaps(declaredWorkflowReferences),
 	)
 }
 
-// gaps is Gaps under the trades given.
-func (record Record) gaps(reference *Record, trades []Trade) []Gap {
+// gaps is Gaps of the record's own cells, against reference.
+func (record Record) gaps(reference *Record) []Gap {
 	var before Record
 	if reference != nil {
 		before = *reference
@@ -844,19 +845,11 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 					direction := cmp.Or(comparison.Now.Direction, columnDirections[column])
 					target := comparison.Then.bar(direction)
 					own, inherited := regressionKeys(*row, column, comparison.Now)
-					why := comparison.Why
-					if trade, declared := accepted(trades, append(slices.Clone(own), inherited...)); declared {
-						if !worse(direction, comparison.Now.Value, trade.Level, comparison.Then.allowed) {
-							continue
-						}
-						target = Cell{Value: trade.Level, allowed: comparison.Then.allowed}.bar(direction)
-						why += fmt.Sprintf("; worse than the %.9g %s it was declared at for %s", trade.Level, trade.Unit, trade.Bought)
-					}
 					decline := Gap{
 						Key: own[0], Aliases: append(own[1:], inherited...),
 						Kind: metric.Regressed, Restore: true, Target: target,
 						Title:  fmt.Sprintf("Restore %s %s %s to %.9g %s", row.Name, row.Task, column, target, comparison.Then.Unit),
-						Detail: fmt.Sprintf("- %s %s, %+v: %s\n", row.Name, column, comparison.Now.Contract, why),
+						Detail: fmt.Sprintf("- %s %s, %+v: %s\n", row.Name, column, comparison.Now.Contract, comparison.Why),
 					}
 					if column == metric.Quality {
 						decline.quality = &comparison

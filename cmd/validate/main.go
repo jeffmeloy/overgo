@@ -107,14 +107,12 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
 	draftOf := flags.String("draft", "", "a model GGUF the library has activated: register the draft layer GGUF beside it, replay the library's validation prompts speculatively through it, and activate it when the trunk keeps its share of the drafts; records nothing of the model's own")
-	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish, -gap or -declare, fails while no published scorecard covers what a cycle measures at -root")
+	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish or -gap, fails while no published scorecard covers what a cycle measures at -root")
 	readme := flags.Bool("readme", false, "write the README's written parts, each between its two marker lines: the served-model table and the speed table from the newest scorecard record beside the store, and the training line from the training specifications and that record; reads them alone and runs nothing")
 	readmeCheck := flags.Bool("check", false, "with -readme: write nothing, and fail when any written part of the README is not what the record and the specifications give")
 	publish := flags.Bool("publish", false, "with -scorecard: write it as the newest record in the scorecards directory beside the store and list what moved since the previous record")
 	gap := flags.String("gap", "", "with -scorecard: fail while the gap this key names is open on the scorecard the store holds, compared with the measurements published before it; the verifier of the row the loop proposed for it")
 	target := flags.Float64("target", math.NaN(), "with -gap, for the key of a decline: the value its cell is to be restored to, which the row carries from the cycle that found the decline")
-	declare := flags.String("declare", "", "with -scorecard and -bought: declare the decline this key names a trade, accepted at the value its cell holds now, into "+scorecard.DeclaredTradesFile+" beneath -root; the scorecard files it again only past that level")
-	bought := flags.String("bought", "", "with -declare: what the worsening bought, and the change that declares it")
 	passedSince := flags.String("passed-since", "", "answer from the passes the lanes and the landings keep whether each test named after the flags, <package>.<Test>, last passed at this commit or one descending from it: a step whose evidence is the slow tests' asks this, never their log (passes-query)")
 	lanesPassed := flags.String("lanes-passed-at", "", "answer from the lanes' records the trunk keeps whether one whole slow run passed at this commit: every cycle lane's last pass, and every package's of a lane run package by package, is of it; a run cut to what changed passes no package it cut (slow-whole)")
 	testReads := flags.String("reads", "", "run the tests of this package (./dir) once, with no kept pass, and say what their test binary read and how often the trunk's last commits moved each input outside the package, which reruns it under go test's cache (observed-inputs/measure)")
@@ -235,9 +233,6 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 				restoreTo = target
 			}
 			return openGap(ctx, store, *root, records, *gap, restoreTo, output)
-		}
-		if *declare != "" {
-			return declareTrade(ctx, store, *root, *declare, *bought, output)
 		}
 		return writeScorecard(ctx, store, *root, records, *publish, output)
 	}

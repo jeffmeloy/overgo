@@ -169,35 +169,6 @@
       ]
     },
     {
-      "id": "retire-declared-trades",
-      "title": "A decline is fixed or waits on the owner by name, never declared away",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete the declared-trades file and the -declare path: judged only against its own environment's earlier record, a past trade's accepted level is already the baseline, and a new decline beyond what its baseline cell allows is fixed or waits on the owner",
-          "verify": "go test ./internal/scorecard ./cmd/validate -count=1 -run '^TestADeclineIsFixedOrWaitsOnTheOwner$'",
-          "files": [
-            "cmd/loop/declared_trade_test.go",
-            "cmd/loop/trigger.go",
-            "cmd/validate/decline_owner_test.go",
-            "cmd/validate/main.go",
-            "cmd/validate/scorecard.go",
-            "internal/scorecard/declared_trades.go",
-            "internal/scorecard/declared_trades.json",
-            "internal/scorecard/declared_trades_test.go",
-            "internal/scorecard/decline_owner_test.go",
-            "internal/scorecard/quality_level_test.go",
-            "internal/scorecard/record.go",
-            "skill.md"
-          ],
-          "rationale": "internal/scorecard/declared_trades.json still holds 12 accepted declines (peak memory for six models, load time for four, one throughput, Pocket TTS held-out quality) and cmd/validate -declare writes more. Against a Linux-only baseline those levels are the baseline, so the file only switches a check off. Winning the memory back is the attention campaign's.",
-          "depends_on": [
-            "linux-baseline/complete"
-          ]
-        }
-      ]
-    },
-    {
       "id": "selection-cleanup",
       "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
       "steps": [

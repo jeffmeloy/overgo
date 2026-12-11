@@ -55,9 +55,9 @@ func TestASlowQualityDeclineIsFiledAgainstItsLevel(t *testing.T) {
 	if len(kept) != 2 || len(dropped) != 0 {
 		t.Fatalf("six cases gone from the level: kept %+v and dropped %q, want both qualities filed", kept, dropped)
 	}
-	// A quality states no unit of its own, and the trades file refuses a trade with none.
-	if trade, err := Declare(records[last].Rows, kept[0].Key, "what it bought"); err != nil || trade.Unit != shareMetric {
-		t.Fatalf("the decline declared as a trade reads %+v (%v)", trade, err)
+	// The row filed for the decline finds its cell by the key and reads it not yet back at its target.
+	if restored, found := Restored(records[last].Rows, kept[0].Key, kept[0].Target); !found || restored {
+		t.Fatalf("the decline's verifier reads its cell found %v and restored %v, want it found and not restored", found, restored)
 	}
 	for _, gap := range kept {
 		if !strings.Contains(gap.Detail, "6 of the 40 cases") || gap.Target != records[0].Rows[0].Cells[metric.Quality].Value {

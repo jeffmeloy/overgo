@@ -222,7 +222,7 @@
         {
           "id": "tests-at-their-layer",
           "title": "Each test that exercises a higher layer lives in that layer's package, so no package's external tests import above it",
-          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoTestImportsAboveItsLayer$'",
+          "verify": "go test -tags wholetree ./internal/repoanalysis ./internal/sampling -count=1 -run '^(TestNoTestImportsAboveItsLayer|TestERSDETakesItsStepsInOrder)$'",
           "files": [
             "compatibility.json",
             "docs/COMPATIBILITY.md",

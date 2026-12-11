@@ -16,24 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-baseline",
-      "title": "A Linux baseline that holds only Linux numbers",
-      "steps": [
-        {
-          "id": "complete",
-          "title": "Measure on Linux the cells the newest scorecard carries from Windows, after the lead's rows measure its never-measured cells, and publish the first Linux-only scorecard as the baseline",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Of the newest scorecard's 406 cells, 173 were never measured (the lead's four scorecard rows) and 57 came from Windows. 'Equal or better' at the close is judged against this Linux-only scorecard, measured on the same host and environment record as linux-close/measure.",
-          "depends_on": [
-            "linux-baseline/one-environment"
-          ]
-        }
-      ]
-    },
-    {
       "id": "cell-credit-resumes",
       "title": "A cycle retried on unchanged models resumes its credited cells and phases: a model directory's consumed digest is deterministic over every file in it, and the .git and .cache admin trees are skipped by one shared dataroot predicate at every walker over the data root",
       "steps": [

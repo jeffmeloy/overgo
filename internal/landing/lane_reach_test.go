@@ -75,10 +75,10 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 		"func TestFails(t *testing.T) { t.Fatal(\"broken\") }\n")
 	l := &landing{Options: Options{Repo: root, Log: io.Discard}, scratch: t.TempDir()}
 	lane := CycleLane{Command: []string{"test", "-json", "-count=1"}}
-	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestDoubles", "TestNothing"}); err != nil {
+	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestDoubles", "TestNothing"}, nil); err != nil {
 		t.Fatalf("the lane's passing tests failed: %v", err)
 	}
-	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestFails"}); err == nil || !strings.Contains(err.Error(), "TestFails") {
+	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestFails"}, nil); err == nil || !strings.Contains(err.Error(), "TestFails") {
 		t.Fatalf("a failing test passed its lane (%v); want it refused by name", err)
 	}
 	kept := t.TempDir()

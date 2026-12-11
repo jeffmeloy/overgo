@@ -32,6 +32,7 @@ import (
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestModelJourneyFirstRun drives the front page end to end against a
@@ -65,7 +66,7 @@ func TestModelJourneyFirstRun(t *testing.T) {
 		t.Fatal("first-run journey requires an isolated store before publishing browser fixtures")
 	}
 	modelName := journey.model
-	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	// Leg 13's remote model: fake loopback provider declared in the lane
 	// store before the proxy child opens it; key in this environment (child
 	// inherits); retired after the journey.

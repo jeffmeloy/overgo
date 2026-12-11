@@ -12,6 +12,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // trainingEvidenceObservation is one DPO step as the trainer's trace records it.
@@ -82,7 +83,7 @@ func TestWebUIBrowserTrainingEvidence(t *testing.T) {
 	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	browser := testcheck.Must(webuilane.Open(ctx, path, server.URL))(t)
 	defer browser.Close()
 	check := func(expression string) { t.Helper(); assertBrowserPredicate(t, ctx, browser, expression) }

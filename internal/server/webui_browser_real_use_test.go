@@ -20,6 +20,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestModelJourneyThePageWithRealModels uses each function the page plan built once, from the page, with real
@@ -54,7 +55,7 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	front := httptest.NewServer(proxy)
 	defer front.Close()
 	ctx := t.Context()
-	browser := testcheck.Must(webuilane.Open(ctx, testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t), front.URL+"/"))(t)
+	browser := testcheck.Must(webuilane.Open(ctx, testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t), front.URL+"/"))(t)
 	defer browser.Close()
 	testcheck.NoError(t, browser.SetViewport(ctx, webuilane.ScreenViewports[0].Width, webuilane.ScreenViewports[0].Height))
 	check := func(expression string) { t.Helper(); assertBrowserPredicate(t, ctx, browser, expression) }

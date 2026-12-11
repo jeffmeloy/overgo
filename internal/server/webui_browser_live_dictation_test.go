@@ -18,8 +18,7 @@ import (
 // the draft are the page's own, and the server's side of the live route is held by
 // TestLiveTranscriptionTakesAChunkARequest.
 func TestWebUIBrowserDictationShowsWordsAsSpoken(t *testing.T) {
-	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
-	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
+	t.Parallel()
 	requireWebUILane(t, "the live-dictation leg uses Chromium through cmd/webui-lane")
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	handler := testcheck.Must(New(Config{Repository: fixture.store, RuntimePolicy: testRuntimePolicy(), Workflows: fixture.workspace}, &fakeGenerator{}))(t)

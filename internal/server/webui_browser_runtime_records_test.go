@@ -17,6 +17,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestWebUIBrowserRuntimeRecords drives the runtime tab over the records it
@@ -85,7 +86,7 @@ func TestWebUIBrowserRuntimeRecords(t *testing.T) {
 
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	browser := testcheck.Must(webuilane.Open(ctx, path, server.URL))(t)
 	defer browser.Close()
 	check := func(expression string) { t.Helper(); assertBrowserPredicate(t, ctx, browser, expression) }

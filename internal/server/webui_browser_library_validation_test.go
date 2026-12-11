@@ -23,6 +23,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 const laneHubRepository = "lane/validated"
@@ -116,7 +117,7 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 	}
 	front := httptest.NewServer(proxy)
 	defer front.Close()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	browser := testcheck.Must(webuilane.Open(ctx, path, front.URL+"/"))(t)
 	defer browser.Close()
 	testcheck.NoError(t, browser.SetViewport(ctx, webuilane.ScreenViewports[0].Width, webuilane.ScreenViewports[0].Height))

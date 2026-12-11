@@ -78,24 +78,19 @@ func TestDeclaredBudgetEndsAWaitThePageNeverAnswers(t *testing.T) {
 	}
 }
 
-// TestBrowserWaitFailureCarriesBrowserOutput proves that a failed browser wait
-// surfaces the bounded newest tail of Chromium's stdout/stderr so codec or
-// renderer stalls diagnose themselves immediately.
+// TestBrowserWaitFailureCarriesBrowserOutput proves that a failed browser wait surfaces the newest tail of what the
+// browser the page started wrote (chromium.Process.Output), so codec or renderer stalls diagnose themselves
+// immediately.
 func TestBrowserWaitFailureCarriesBrowserOutput(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		socket, send := pageSide(t)
 		socket.budget = 5 * time.Second
 		send(`{"method":"Runtime.bindingCalled","params":{"name":"` + pageStateBinding + `","payload":"readyState complete","executionContextId":1}}`)
-		output := &browserOutput{}
-		_, _ = output.Write([]byte(strings.Repeat("x", browserOutputTailBytes+128)))
-		_, _ = output.Write([]byte("\nERROR:media_recorder_encoder: h264 flush stalled\n"))
+		output := func() string { return "ERROR:media_recorder_encoder: h264 flush stalled" }
 		err := (&Browser{socket: socket, output: output}).Eventually(t.Context(), "false")
 		if err == nil || !strings.Contains(err.Error(), "h264 flush stalled") {
 			t.Fatalf("wait failure = %v, want browser output tail", err)
-		}
-		if len(output.String()) > browserOutputTailBytes {
-			t.Fatalf("browser output retained %d bytes, want <= %d", len(output.String()), browserOutputTailBytes)
 		}
 	})
 }

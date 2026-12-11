@@ -16,6 +16,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // Controlled microphone streams exercise the real browser recorder and native
@@ -38,7 +39,7 @@ func TestModelJourneyNativeASRMicrophone(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(policyPath, policyBytes, 0600))
 	_, front := f.proxy(t)
 	browserURL := front.URL
-	executable := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	executable := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	for index, name := range []string{"granite", "nemotron"} {
 		t.Run(name, func(t *testing.T) {
 			want := strings.TrimSpace(f.transcribe(t, front, index))

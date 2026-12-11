@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestFailedLoadsKeepTheNewestFew holds what a socket keeps of the browser's
@@ -85,7 +86,7 @@ addEventListener("load", () => setTimeout(() => { loaded = true; show(); }));
 		}
 	}))
 	defer server.Close()
-	executable, err := FindBrowser(os.Getenv("OVERGO_BROWSER"))
+	executable, err := chromium.Find(os.Getenv("OVERGO_BROWSER"))
 	testcheck.NoError(t, err)
 	browser := testcheck.Must(Open(t.Context(), executable, server.URL))(t)
 	defer browser.Close()

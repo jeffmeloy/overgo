@@ -19,7 +19,7 @@ func TestTheWebUILaneRunsItsParallelTestsTogether(t *testing.T) {
 	var mu sync.Mutex
 	var started, ended []string
 	both := make(chan struct{})
-	sideBySide(t.Context(), []string{"TestPageA", "TestAlone", "TestPageB"}, []string{"TestPageA", "TestPageB"}, 2, func(test string) {
+	sideBySide(t.Context(), []string{"TestPageA", "TestAlone", "TestPageB"}, []string{"TestPageA", "TestPageB"}, 2, func(test string, _ int) {
 		mu.Lock()
 		started = append(started, test)
 		if test == "TestAlone" && (len(ended) != 2 || len(started) != 3) {

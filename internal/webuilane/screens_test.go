@@ -4,15 +4,17 @@ import (
 	"os"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/webuilane/chromium"
 	"strings"
 	"testing"
 )
 
 func TestWebUIBrowserCaptureWaitsForTransition(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
 		testskip.NotApplicable(t, "capture settling runs through cmd/webui-lane")
 	}
-	path := testcheck.Must(FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	ctx := t.Context()
 	html := `<style>body{margin:0;background:rgb(0,0,0);color:rgb(255,255,255);transition:background-color 1s linear}body.light{background:rgb(255,255,255);color:rgb(0,0,0)}@keyframes pulse{to{opacity:.5}}.spinner{animation:pulse 1s infinite}.paused{animation:pulse 1s paused}</style><body><span class="spinner"></span><span class="paused"></span><p>Readable after the theme transition.</p></body>`
 	browser := testcheck.Must(Open(ctx, path, "data:text/html,"+strings.ReplaceAll(html, " ", "%20")))(t)
@@ -31,10 +33,11 @@ func TestWebUIBrowserCaptureWaitsForTransition(t *testing.T) {
 // its placeholder and a label on a role-less element; the same page with
 // those faults absent audits clean, and the screenshot is a PNG.
 func TestWebUIBrowserLayoutAudit(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
 		testskip.NotApplicable(t, "the layout audit runs through cmd/webui-lane")
 	}
-	browserPath := testcheck.Must(FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	// A data URL ends at a "#", so the colours are written as rgb().
 	faulty := `<body style="margin:0;background:rgb(255,255,255);color:rgb(0,0,0)">` +
 		`<div style="width:3000px;height:10px"></div>` +
@@ -122,7 +125,7 @@ func TestWebUIBrowserPromisePredicateHolds(t *testing.T) {
 	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
 		testskip.NotApplicable(t, "predicate waits run through cmd/webui-lane")
 	}
-	path := testcheck.Must(FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	ctx := t.Context()
 	browser := testcheck.Must(Open(ctx, path, "data:text/html,<body></body>"))(t)
 	defer browser.Close()

@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestWebUIBrowserWaitDeadline holds a leg's waits, in a real browser, to the owner's rule that no clock of the lane's
@@ -22,7 +23,7 @@ func TestWebUIBrowserWaitDeadline(t *testing.T) {
 	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
 		testskip.NotApplicable(t, "waits on a real page run through cmd/webui-lane")
 	}
-	path, err := FindBrowser(os.Getenv("OVERGO_BROWSER"))
+	path, err := chromium.Find(os.Getenv("OVERGO_BROWSER"))
 	testcheck.NoError(t, err)
 	ctx := t.Context()
 	const shown = "a page that is alive and shows this"

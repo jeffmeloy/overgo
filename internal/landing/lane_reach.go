@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"overgo/internal/dataroot"
 	"overgo/internal/gomodule"
@@ -151,8 +152,9 @@ type laneRun struct {
 // (GOMAXPROCS), and the rest one at a time after them: the web UI lane had run its 168 browser tests one after another,
 // 6 min 49 s to 8 min 4 s on 8 of 11 code landings (SQA-714). A test that declared itself inapplicable here neither
 // passes nor fails the lane; the first other failure refuses it, by the tests that failed, and ends the tests beside it,
-// whose ending is no failure of theirs.
-func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (laneRun, error) {
+// whose ending is no failure of theirs. Where the lane's tests share a runtime, each test is handed the one of the place
+// it runs in (laneRuntimes); a runtime that cannot start fails the lane as a test does.
+func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string, runtimes *laneRuntimes) (laneRun, error) {
 	module := gomodule.Declared(l.stageRoot())
 	known, err := plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
 	if err != nil {
@@ -169,11 +171,15 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 		ran     laneRun
 		failure error
 	)
-	one := func(test string) {
+	one := func(test string, place int) {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)
-		tested, err := RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test,
-			Environment: l.commandEnvironment(l.stageRoot(), environment), Spawns: plan.StillSpawns(l.stageRoot(), pkg, known[key]),
-			Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, run.Name)}})
+		handed, err := runtimes.at(ctx, place)
+		var tested LaneTestRun
+		if err == nil {
+			tested, err = RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test,
+				Environment: l.commandEnvironment(l.stageRoot(), append(slices.Clone(environment), handed...)), Spawns: plan.StillSpawns(l.stageRoot(), pkg, known[key]),
+				Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, run.Name)}})
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
@@ -202,22 +208,78 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 }
 
 // sideBySide runs each of tests by run: those parallel names width at a time, in their order, and then the rest one at a
-// time, starting none once ctx ends.
-func sideBySide(ctx context.Context, tests, parallel []string, width int, run func(test string)) {
-	slots := make(chan struct{}, width)
+// time, starting none once ctx ends. Each runs in one of width places, which no two tests hold at once, and run is told
+// which; the tests one at a time run in the first.
+func sideBySide(ctx context.Context, tests, parallel []string, width int, run func(test string, place int)) {
+	places := make(chan int, width)
+	for place := range width {
+		places <- place
+	}
 	var group sync.WaitGroup
 	for _, test := range tests {
 		if slices.Contains(parallel, test) && ctx.Err() == nil {
-			slots <- struct{}{}
-			group.Go(func() { defer func() { <-slots }(); run(test) })
+			place := <-places
+			group.Go(func() { defer func() { places <- place }(); run(test, place) })
 		}
 	}
 	group.Wait()
 	for _, test := range tests {
 		if !slices.Contains(parallel, test) && ctx.Err() == nil {
-			run(test)
+			run(test, 0)
 		}
 	}
+}
+
+// laneRuntimes are the runtimes a run of a lane whose tests share one (lane.shared) starts: one for each place its tests
+// run side by side in (sideBySide), started as a test first runs there and kept for every test that runs there after it,
+// in each of the run's packages. A runtime so serves one test at a time, as one a test started for itself did: one
+// browser serving 32 pages at once ran the webui lane in 171 s against 154 s, its main thread busy throughout, where
+// one for each place starts 32 browsers in place of 184 (SQA-760). None, for a lane whose tests share nothing.
+type laneRuntimes struct {
+	start   func(context.Context) (laneRuntime, error)
+	mu      sync.Mutex
+	started map[int]laneRuntime
+}
+
+// at is the environment that hands the test running in place the runtime of that place, which it starts where none
+// runs there yet; nothing where the lane's tests share none.
+func (runtimes *laneRuntimes) at(ctx context.Context, place int) ([]string, error) {
+	if runtimes == nil {
+		return nil, nil
+	}
+	runtimes.mu.Lock()
+	held, running := runtimes.started[place]
+	runtimes.mu.Unlock()
+	// A place is held by one test at a time, so no other starts its runtime meanwhile, and places start theirs at once.
+	if !running {
+		started, err := runtimes.start(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("the runtime the lane's tests share: %w", err)
+		}
+		runtimes.mu.Lock()
+		runtimes.started[place] = started
+		runtimes.mu.Unlock()
+		held = started
+	}
+	return []string{held.Environment()}, nil
+}
+
+// end ends every runtime the run started, and says in log, for a run that failed, what each wrote.
+func (runtimes *laneRuntimes) end(failed bool, log io.Writer, name string) error {
+	if runtimes == nil {
+		return nil
+	}
+	runtimes.mu.Lock()
+	defer runtimes.mu.Unlock()
+	var ended error
+	for place, started := range runtimes.started {
+		if output := started.Output(); failed && output != "" {
+			fmt.Fprintf(log, "land: lane %s's shared runtime in place %d wrote: %s\n", name, place, output)
+		}
+		ended = errors.Join(ended, started.Close())
+	}
+	runtimes.started = nil
+	return ended
 }
 
 // parallelTests are the tests of the package directory pkg, in the checkout at root, that run in parallel

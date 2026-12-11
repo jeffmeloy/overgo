@@ -9,6 +9,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestWebUIBrowserRunNotice finishes two short fine-tunes, the first with the page in
@@ -24,7 +25,7 @@ func TestWebUIBrowserRunNotice(t *testing.T) {
 	handler := newTestHandlerForRepository(t, fixture.store, &fakeGenerator{}, func(config *Config) { config.Workflows = fixture.workspace })
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	ctx := t.Context()
 	browser := testcheck.Must(webuilane.Open(ctx, path, server.URL))(t)
 	defer browser.Close()

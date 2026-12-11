@@ -163,9 +163,11 @@ func appendPageOpen(ctx context.Context, repository, path string, source pageSou
 // recorded and never held here: a later step holds the bytes once it has changed them, and the time is this machine's.
 //
 // With OVERGO_WEBUI_LOAD_RECORD naming a record, a measurement whose checks held is appended to it as one line with
-// the commit the checkout held, the paths changed from it, and whether the page was that commit's alone.
+// the commit the checkout held, the paths changed from it, and whether the page was that commit's alone. It runs beside
+// the other browser tests, since what it holds no test beside it moves; a run that records it names it alone (-run), so
+// nothing beside it lengthens the time it records.
 func TestWebUIBrowserPageOpenIsMeasured(t *testing.T) {
-	// Serial: it records how long a page open took, which a test running beside it would lengthen.
+	t.Parallel()
 	requireWebUILane(t, "the page-open measurement uses Chromium through cmd/webui-lane")
 	repository := filepath.Join("..", "..")
 	record := os.Getenv(pageOpenRecordEnvironment)

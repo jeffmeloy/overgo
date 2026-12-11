@@ -14,8 +14,7 @@ import (
 )
 
 func TestWebUIBrowserMediaCapture(t *testing.T) {
-	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
-	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
+	t.Parallel()
 	requireWebUILane(t, "media capture runs through cmd/webui-lane")
 	store := overgodbtest.Open(t, t.TempDir())
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Capture fixture"}}))

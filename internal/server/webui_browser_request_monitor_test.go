@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // requestMonitorTokenDelay makes a generated token take long enough for the monitor to measure a rate.
@@ -24,7 +25,7 @@ func TestWebUIBrowserRequestMonitor(t *testing.T) {
 	defer handler.Close()
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	ctx := t.Context()
 	// The page opens at the view's own address, which a reload or a bookmark does: it lands on the view, not on the first tab.
 	browser := testcheck.Must(webuilane.Open(ctx, path, server.URL+"/#requests"))(t)

@@ -8,6 +8,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 func TestWebUIBrowserTurnLimit(t *testing.T) {
@@ -17,7 +18,7 @@ func TestWebUIBrowserTurnLimit(t *testing.T) {
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Partial answer", " continued"}}))
 	server := httptest.NewServer(handler)
 	defer func() { _ = handler.Close(); server.Close() }()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	browser := testcheck.Must(webuilane.Open(t.Context(), path, server.URL))(t)
 	defer browser.Close()
 	settle := func(predicate string) {

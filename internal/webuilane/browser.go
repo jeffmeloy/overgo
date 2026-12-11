@@ -18,13 +18,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"overgo/internal/clioptions"
-	"overgo/internal/processcontrol"
+	"overgo/internal/webuilane/chromium"
 )
 
 const (
@@ -44,67 +44,29 @@ const (
 	webSocketPong            byte = 0xA
 	webSocketLength16             = 126
 	webSocketLength64             = 127
-	browserOutputTailBytes        = 8 * 1024
 )
 
-// browserOutput retains the newest bytes written to the Chromium process's
-// stdout and stderr behind a mutex so a failed browser wait can surface codec,
-// GPU, or renderer diagnostics without racing the child's output pipes.
-type browserOutput struct {
-	mu   sync.Mutex
-	data []byte
-}
-
-// Write appends p to the bounded tail of browser stdout and stderr.
-func (o *browserOutput) Write(p []byte) (int, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.data = append(o.data, p...)
-	if len(o.data) > browserOutputTailBytes {
-		o.data = append(o.data[:0], o.data[len(o.data)-browserOutputTailBytes:]...)
-	}
-	return len(p), nil
-}
-
-// String returns the trimmed newest tail of browser output.
-func (o *browserOutput) String() string {
-	if o == nil {
-		return ""
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return strings.TrimSpace(string(o.data))
-}
-
-// Browser is one isolated Chromium target controlled through its DevTools socket.
+// Browser is one page a test drives, in a browser context of its own: its cookies, storage, cache and downloads are its
+// own. It opens in the browser its run hands it (chromium.HandedEnvironment), or in one it starts for itself and ends
+// with it, where none is handed to it.
 type Browser struct {
-	supervised *processcontrol.Supervised
-	wait       context.Context
-	profile    string
-	socket     *webSocket
-	output     *browserOutput
+	// own is the browser the page started for itself, none where its run handed it one.
+	own  *chromium.Process
+	wait context.Context
+	// profile is the page's own temporary folder, which its downloads go to.
+	profile string
+	// control is the browser-wide socket the page's context was made through and is disposed through; context names it.
+	control *webSocket
+	context string
+	socket  *webSocket
+	// output is the newest of what the browser wrote, where the page started its own; a browser a run hands its tests
+	// keeps its own, which the run's log shows where the run fails (chromium.Process.Output).
+	output func() string
 }
 
-// FindBrowser resolves an explicit path or an installed Chromium browser.
-func FindBrowser(explicit string) (string, error) {
-	if explicit != "" {
-		path, err := filepath.Abs(explicit)
-		if err == nil {
-			if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
-				return path, nil
-			}
-		}
-		return "", errors.New("webui lane: explicit browser executable is unavailable")
-	}
-	for _, name := range []string{"chrome", "chromium", "msedge"} {
-		if path, err := processcontrol.LookPath(name); err == nil {
-			return path, nil
-		}
-	}
-	return "", errors.New("webui lane: Chrome, Chromium, or Edge is required")
-}
-
-// Open launches an isolated headless browser and opens one real page target.
+// Open opens one real page at pageURL in a browser context of its own (CDP Target.createBrowserContext), in the browser
+// its run hands it (chromium.HandedEnvironment); a test run alone, handed none, starts executable for the page and ends
+// it with the page.
 func Open(ctx context.Context, executable, pageURL string) (*Browser, error) {
 	if ctx == nil || executable == "" || pageURL == "" {
 		return nil, errors.New("webui lane: browser, URL, and context are required")
@@ -117,56 +79,62 @@ func Open(ctx context.Context, executable, pageURL string) (*Browser, error) {
 			return nil, errors.Join(fmt.Errorf("webui lane: %s is %q, want how long a wait for the page's answer may take", WaitBudgetEnvironment, declared), err)
 		}
 	}
-	profile, err := os.MkdirTemp("", "overgo-webui-lane-")
-	if err != nil {
-		return nil, err
+	browser := &Browser{wait: ctx}
+	endpoint := os.Getenv(chromium.HandedEnvironment)
+	if endpoint == "" {
+		own, err := chromium.Start(ctx, executable)
+		if err != nil {
+			return nil, err
+		}
+		browser.own, browser.output, endpoint = own, own.Output, own.Endpoint()
 	}
-	// Chromium also uses its default directory for intermediate downloads.
-	// CDP's destination override alone does not isolate those files.
-	downloads := filepath.Join(profile, "downloads")
-	preferences, err := json.Marshal(map[string]any{
-		"download": map[string]any{"default_directory": downloads, "prompt_for_download": false},
-		"savefile": map[string]any{"default_directory": downloads},
-	})
-	if err != nil {
-		return nil, errors.Join(err, removeProfile(profile))
-	}
-	if err := os.MkdirAll(filepath.Join(profile, "Default"), clioptions.OutputDirectoryMode); err != nil {
-		return nil, errors.Join(err, removeProfile(profile))
-	}
-	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), preferences, clioptions.PrivateFileMode); err != nil {
-		return nil, errors.Join(err, removeProfile(profile))
-	}
-	output := &browserOutput{}
-	// The browser announces its debugging endpoint on its own output; the
-	// announcement, not a poll of the profile directory, is the signal.
-	announced := processcontrol.WatchLine(output, devToolsAnnouncement)
-	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
-		Path: executable,
-		Args: []string{
-			"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-			"--disable-background-networking", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
-			"--user-data-dir=" + profile, "about:blank",
-		},
-		Stdout: announced,
-		Stderr: announced,
-	})
-	if err != nil {
-		return nil, errors.Join(err, removeProfile(profile))
-	}
-	browser := &Browser{supervised: supervised, wait: ctx, profile: profile, output: output}
-	port, err := waitDevToolsPort(ctx, announced, supervised)
-	if err != nil {
-		closeErr := browser.Close()
-		return nil, errors.Join(fmt.Errorf("webui lane: browser debugging endpoint: %w: %s", err, output.String()), closeErr)
-	}
-	target, err := createTarget(ctx, port, "about:blank")
-	if err != nil {
+	if err := browser.open(ctx, endpoint, pageURL, budget); err != nil {
 		return nil, errors.Join(err, browser.Close())
 	}
-	browser.socket, err = dialWebSocket(ctx, target)
+	return browser, nil
+}
+
+// open makes the page's context and target in the browser at endpoint, readies the page's socket and loads pageURL.
+func (browser *Browser) open(ctx context.Context, endpoint, pageURL string, budget time.Duration) error {
+	profile, err := chromium.TemporaryFolder()
 	if err != nil {
-		return nil, errors.Join(err, browser.Close())
+		return err
+	}
+	browser.profile = profile
+	if browser.control, err = dialWebSocket(ctx, endpoint); err != nil {
+		return err
+	}
+	var line struct {
+		Arguments []string `json:"arguments"`
+	}
+	if err := browser.control.call(ctx, "Browser.getBrowserCommandLine", nil, &line); err != nil {
+		return fmt.Errorf("webui lane: the browser at %s does not say what it runs with: %w", endpoint, err)
+	}
+	if missing := slices.DeleteFunc(chromium.Switches(), func(switched string) bool { return slices.Contains(line.Arguments, switched) }); len(missing) > 0 {
+		return fmt.Errorf("webui lane: the browser at %s runs without %s, which every browser the lane drives runs with (chromium.Start)", endpoint, strings.Join(missing, " "))
+	}
+	// The context goes with the socket it was made through, so a test's process that ends without closing its page
+	// leaves nothing of its own in a browser its run shares.
+	var made struct {
+		BrowserContextID string `json:"browserContextId"`
+	}
+	if err := browser.control.call(ctx, "Target.createBrowserContext", map[string]any{"disposeOnDetach": true}, &made); err != nil {
+		return err
+	}
+	browser.context = made.BrowserContextID
+	var target struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := browser.control.call(ctx, "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": browser.context}, &target); err != nil {
+		return err
+	}
+	page, err := url.Parse(endpoint)
+	if err != nil {
+		return err
+	}
+	page.Path = "/devtools/page/" + target.TargetID
+	if browser.socket, err = dialWebSocket(ctx, page.String()); err != nil {
+		return err
 	}
 	browser.socket.budget = budget
 	// Inspector reports the renderer's crash or the target's detach, and Page
@@ -174,36 +142,44 @@ func Open(ctx context.Context, executable, pageURL string) (*Browser, error) {
 	// reports each load that failed, with the browser's reason for it.
 	for _, domain := range []string{"Runtime.enable", "Inspector.enable", "Page.enable", "Log.enable"} {
 		if err := browser.Call(ctx, domain, nil, nil); err != nil {
-			return nil, errors.Join(err, browser.Close())
+			return err
 		}
+	}
+	// A page beside others in one browser is not the one window the browser focuses; it is told it has the focus, as a
+	// page alone in its browser has, so focus, blur and the keyboard reach it as they reach a person's page.
+	if err := browser.Call(ctx, "Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}, nil); err != nil {
+		return err
 	}
 	// Every document the target loads keeps, from before its own scripts run, what it is still doing, by which a wait
 	// that cannot come true ends once the page is idle (idleScript).
 	if err := browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": idleScript}, nil); err != nil {
-		return nil, errors.Join(err, browser.Close())
+		return err
 	}
 	// Every document the target loads gets the binding a wait reports the
 	// page's state through.
 	if err := browser.Call(ctx, "Runtime.addBinding", map[string]any{"name": pageStateBinding}, nil); err != nil {
-		return nil, errors.Join(err, browser.Close())
+		return err
 	}
-	// Downloads belong to this run and leave with its temporary profile;
-	// the browser reports each download's progress as events.
-	if err := browser.Call(ctx, "Browser.setDownloadBehavior", map[string]any{
-		"behavior": "allow", "downloadPath": downloads, "eventsEnabled": true,
-	}, nil); err != nil {
-		return nil, errors.Join(err, browser.Close())
+	// Downloads belong to this page and leave with its temporary folder.
+	if err := browser.DownloadTo(ctx, filepath.Join(profile, "downloads")); err != nil {
+		return err
 	}
 	if err := browser.Call(ctx, "Page.navigate", map[string]any{"url": pageURL}, nil); err != nil {
-		return nil, errors.Join(err, browser.Close())
+		return err
 	}
-	if err := browser.Eventually(ctx, `document.readyState === "complete"`); err != nil {
-		return nil, errors.Join(err, browser.Close())
-	}
-	return browser, nil
+	return browser.Eventually(ctx, `document.readyState === "complete"`)
 }
 
-// Close terminates the browser and removes only its verified temporary profile.
+// DownloadTo sends the downloads of the page's context to directory, and the browser reports each one's progress to the
+// page's socket as events (AwaitDownload).
+func (browser *Browser) DownloadTo(ctx context.Context, directory string) error {
+	return browser.Call(ctx, "Browser.setDownloadBehavior", map[string]any{
+		"behavior": "allow", "browserContextId": browser.context, "downloadPath": directory, "eventsEnabled": true,
+	}, nil)
+}
+
+// Close disposes of the page's context, with its target, ends the browser where the page started its own, and removes
+// only the page's verified temporary folder; a second close does nothing.
 func (browser *Browser) Close() error {
 	if browser == nil {
 		return nil
@@ -211,16 +187,17 @@ func (browser *Browser) Close() error {
 	if browser.socket != nil {
 		_ = browser.socket.close()
 	}
-	var stopErr, waitErr error
-	if browser.supervised != nil {
-		select {
-		case <-browser.supervised.Done():
-		default:
-			stopErr = browser.supervised.Terminate()
+	var disposed error
+	if browser.control != nil {
+		if browser.context != "" {
+			disposed = browser.control.call(context.WithoutCancel(browser.wait), "Target.disposeBrowserContext", map[string]any{"browserContextId": browser.context}, nil)
 		}
-		_, waitErr = browser.supervised.Wait(context.WithoutCancel(browser.wait))
+		_ = browser.control.close()
 	}
-	return errors.Join(stopErr, waitErr, removeProfile(browser.profile))
+	ended := browser.own.Close()
+	removed := chromium.RemoveTemporary(browser.profile)
+	browser.socket, browser.control, browser.context, browser.own, browser.profile = nil, nil, "", nil, ""
+	return errors.Join(disposed, ended, removed)
 }
 
 // Call invokes one DevTools method.
@@ -342,7 +319,8 @@ const pageShown = `
 // Eventually waits for a JavaScript predicate: the page re-checks it on each
 // of its own animation frames and answers once it holds, so the wait follows
 // the page's clock under the caller's context; a check a navigation
-// interrupts is asked again of the new document. A wait that ends without
+// interrupts is asked again of the new document, and so is one a page reads
+// idle while a frame of it still loads. A wait that ends without
 // its predicate carries what the page last reported: its ready state, its
 // panels' text and the last error the workspace recorded. Under a limit the
 // user set (WaitBudgetEnvironment) a predicate the page has not made true
@@ -361,6 +339,13 @@ func (browser *Browser) Eventually(ctx context.Context, expression string) error
 		}
 		var idle struct{ Idle string }
 		if err == nil && json.Unmarshal(answer, &idle) == nil && idle.Idle != "" {
+			// A frame the browser still loads is a navigation the page started, whose end its own work does not count: a
+			// document that has asked to be replaced (location.reload) reads idle until the new one comes, and the wait
+			// asks again rather than end on it (2026-12-10: TestWebUIBrowserAgentSwitchMidTurn's wait after a reload, in a
+			// run of the lane).
+			if browser.socket.framesLoading() {
+				continue
+			}
 			return fmt.Errorf("webui lane: the page is idle and the predicate does not hold, so it cannot come true: %s%s", idle.Idle, browser.loadsFailed())
 		}
 		switch cause := context.Cause(ctx); {
@@ -387,7 +372,7 @@ func (browser *Browser) loadsFailed() string {
 }
 
 // withPageState adds to a wait's failure what the page last reported and any
-// recent output written by the browser process.
+// recent output written by the browser process, where the page started its own.
 func (browser *Browser) withPageState(err error) error {
 	if browser == nil || browser.socket == nil {
 		return err
@@ -395,7 +380,10 @@ func (browser *Browser) withPageState(err error) error {
 	browser.socket.mu.Lock()
 	reported := cmp.Or(browser.socket.pageState, "nothing")
 	browser.socket.mu.Unlock()
-	if tail := browser.output.String(); tail != "" {
+	if browser.output == nil {
+		return fmt.Errorf("%w; the page last reported %s", err, reported)
+	}
+	if tail := browser.output(); tail != "" {
 		return fmt.Errorf("%w; the page last reported %s; browser output: %s", err, reported, tail)
 	}
 	return fmt.Errorf("%w; the page last reported %s", err, reported)
@@ -488,13 +476,14 @@ func navigationInterrupted(err error) bool {
 		strings.Contains(text, "Inspected target navigated or closed")
 }
 
-// AwaitDownload waits until the browser reports the named download complete.
+// AwaitDownload waits until the browser reports the named download complete, and fails once it reports it canceled.
 func (browser *Browser) AwaitDownload(ctx context.Context, filename string) error {
 	if browser == nil || browser.socket == nil {
 		return errors.New("webui lane: browser socket is unavailable")
 	}
 	var guid string
-	return browser.socket.awaitEvent(ctx, func(method string, params json.RawMessage) bool {
+	canceled := false
+	err := browser.socket.awaitEvent(ctx, func(method string, params json.RawMessage) bool {
 		var event struct {
 			GUID              string `json:"guid"`
 			SuggestedFilename string `json:"suggestedFilename"`
@@ -509,10 +498,18 @@ func (browser *Browser) AwaitDownload(ctx context.Context, filename string) erro
 				guid = event.GUID
 			}
 		case "Browser.downloadProgress":
-			return guid != "" && event.GUID == guid && event.State == "completed"
+			if guid == "" || event.GUID != guid {
+				return false
+			}
+			canceled = event.State == "canceled"
+			return canceled || event.State == "completed"
 		}
 		return false
 	})
+	if err == nil && canceled {
+		return fmt.Errorf("webui lane: the browser canceled the download of %s", filename)
+	}
+	return err
 }
 
 // SetViewport drives the responsive layout through the browser's emulation owner.
@@ -523,65 +520,6 @@ func (browser *Browser) SetViewport(ctx context.Context, width, height int) erro
 	return browser.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
 		"width": width, "height": height, "deviceScaleFactor": float64(width) / float64(width), "mobile": false,
 	}, nil)
-}
-
-// devToolsAnnouncement prefixes the line a Chromium browser writes once
-// its debugging endpoint listens; the address follows it.
-const devToolsAnnouncement = "DevTools listening on ws://"
-
-// waitDevToolsPort reads the port from the browser's announcement, or
-// reports the browser's exit or the caller's cancellation.
-func waitDevToolsPort(ctx context.Context, announced *processcontrol.LineWatch, supervised *processcontrol.Supervised) (int, error) {
-	select {
-	case line := <-announced.Line():
-		address, _, _ := strings.Cut(line, "/")
-		_, portText, _ := strings.Cut(address, ":")
-		port, err := strconv.Atoi(strings.TrimSpace(portText))
-		if err != nil || port <= 0 {
-			return 0, fmt.Errorf("browser announced an unusable DevTools address %q", line)
-		}
-		return port, nil
-	case <-supervised.Done():
-		return 0, errors.New("browser exited before publishing DevTools port")
-	case <-ctx.Done():
-		return 0, ctx.Err()
-	}
-}
-
-func createTarget(ctx context.Context, port int, pageURL string) (string, error) {
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/new?%s", port, url.QueryEscape(pageURL))
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, nil)
-	if err != nil {
-		return "", err
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	var target struct {
-		WebSocket string `json:"webSocketDebuggerUrl"`
-	}
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("webui lane: create browser target returned %s", response.Status)
-	}
-	if err := json.NewDecoder(response.Body).Decode(&target); err != nil || target.WebSocket == "" {
-		return "", errors.Join(errors.New("webui lane: browser target omitted DevTools socket"), err)
-	}
-	return target.WebSocket, nil
-}
-
-func removeProfile(profile string) error {
-	if profile == "" {
-		return nil
-	}
-	temporary, err := filepath.Abs(os.TempDir())
-	resolved, resolveErr := filepath.Abs(profile)
-	if err != nil || resolveErr != nil || filepath.Dir(resolved) != temporary ||
-		!strings.HasPrefix(filepath.Base(resolved), "overgo-webui-lane-") {
-		return errors.New("webui lane: cleanup path is not an owned temporary profile")
-	}
-	return os.RemoveAll(resolved)
 }
 
 type webSocket struct {
@@ -598,6 +536,8 @@ type webSocket struct {
 	// the newest last and no more than failedLoadsKept: the address and the
 	// browser's reason, which the page itself is never told.
 	failedLoads []string
+	// loading are the page's frames the browser says still load (Page.frameStartedLoading until frameStoppedLoading).
+	loading map[string]bool
 	// budget bounds each wait for the page's answer; zero waits as long as
 	// the caller does.
 	budget time.Duration
@@ -759,17 +699,40 @@ func (socket *webSocket) cancelReads(ctx context.Context) (context.Context, func
 // a few, and a page that fails every request does not grow the list.
 const failedLoadsKept = 8
 
-// retainEvent keeps an event the waits observe later, the state the page
-// last reported through its binding, and each load the browser logged as
-// failed.
+// retainEvent keeps an event the waits observe later, and notes what any other says of the page (note).
 func (socket *webSocket) retainEvent(event cdpEvent) {
+	if strings.HasPrefix(event.Method, retainedEventPrefix) {
+		socket.events = append(socket.events, event)
+		return
+	}
+	socket.note(event)
+}
+
+// framesLoading says a frame of the page still loads, as the browser last said.
+func (socket *webSocket) framesLoading() bool {
+	socket.mu.Lock()
+	defer socket.mu.Unlock()
+	return len(socket.loading) > 0
+}
+
+// note keeps what an event says of the page: the state it last reported through its binding, each load the browser
+// logged as failed, and which of its frames still load.
+func (socket *webSocket) note(event cdpEvent) {
 	var called struct{ Payload string }
 	var logged struct {
 		Entry struct{ Source, Level, Text, URL string }
 	}
+	var frame struct {
+		FrameID string `json:"frameId"`
+	}
 	switch {
-	case strings.HasPrefix(event.Method, retainedEventPrefix):
-		socket.events = append(socket.events, event)
+	case event.Method == "Page.frameStartedLoading" && json.Unmarshal(event.Params, &frame) == nil:
+		if socket.loading == nil {
+			socket.loading = map[string]bool{}
+		}
+		socket.loading[frame.FrameID] = true
+	case (event.Method == "Page.frameStoppedLoading" || event.Method == "Page.frameDetached") && json.Unmarshal(event.Params, &frame) == nil:
+		delete(socket.loading, frame.FrameID)
 	case event.Method == "Runtime.bindingCalled" && json.Unmarshal(event.Params, &called) == nil:
 		socket.pageState = called.Payload
 	case event.Method == "Log.entryAdded" && json.Unmarshal(event.Params, &logged) == nil && logged.Entry.Source == "network" && logged.Entry.Level == "error":
@@ -804,6 +767,7 @@ func (socket *webSocket) awaitEvent(ctx context.Context, observe func(method str
 		if err := targetEnded(event); err != nil {
 			return err
 		}
+		socket.note(event)
 		if observe(event.Method, event.Params) {
 			return nil
 		}

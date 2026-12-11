@@ -104,7 +104,7 @@ func TestWebUIBrowserReliability(t *testing.T) {
   })()`)
 	testcheck.NoError(t, browser.Eventually(ctx, `document.querySelector('#protected-image').naturalWidth===1 && document.querySelector('#protected-image').src.startsWith('blob:')`))
 	downloadDirectory := t.TempDir()
-	testcheck.NoError(t, browser.Call(ctx, "Browser.setDownloadBehavior", map[string]any{"behavior": "allow", "downloadPath": downloadDirectory, "eventsEnabled": true}, nil))
+	testcheck.NoError(t, browser.DownloadTo(ctx, downloadDirectory))
 	assertBrowserPredicate(t, ctx, browser, `(() => {const link=overgo.el('a',{href:'/artifacts/content?id=gui-test-image',download:'preview.png',text:'download'});document.body.append(link);link.click();return true;})()`)
 	testcheck.NoError(t, browser.Eventually(ctx, `document.querySelector('#protected-image').complete`))
 	// The browser requests the payload again for the download, with the same key.

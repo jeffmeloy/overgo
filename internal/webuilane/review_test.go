@@ -17,6 +17,7 @@ import (
 // with a placeholder is named, a button with text is named, and the rest
 // count once each.
 func TestReviewMeasures(t *testing.T) {
+	t.Parallel()
 	source := `const a = fetch("/x").catch(() => null);
 const b = fetch("/y").catch(() => null) /* reviewed: the count route refuses for a relay */;
 const c = load().catch(() => {});

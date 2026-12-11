@@ -8,19 +8,19 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 	"strconv"
 	"testing"
 )
 
 func TestWebUIBrowserMicrophoneFormat(t *testing.T) {
-	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
-	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
+	t.Parallel()
 	requireWebUILane(t, "microphone format runs through cmd/webui-lane")
 	store := overgodbtest.Open(t, t.TempDir())
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Capture fixture"}}))
 	front := httptest.NewServer(handler)
 	defer front.Close()
-	executable := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	executable := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	ctx := t.Context()
 	browser := testcheck.Must(webuilane.Open(ctx, executable, front.URL))(t)
 	defer browser.Close()

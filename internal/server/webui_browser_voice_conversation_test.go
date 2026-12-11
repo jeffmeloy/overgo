@@ -18,8 +18,7 @@ import (
 // the turn such a model ends with no press is held beside this one (page-voice/hears-stop). The sound is a synthetic source and the transcription's answer is given here; a reading is held open
 // here where the test stops it.
 func TestWebUIBrowserAVoiceConversationTakesTurns(t *testing.T) {
-	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
-	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
+	t.Parallel()
 	requireWebUILane(t, "the voice-turns leg uses Chromium through cmd/webui-lane")
 	media, workspace, _, _ := nativeMediaProtocolFixture(t)
 	workspace.capabilities[1].Controls = []workflowControl{{Name: "text", Type: workflowControlText, Required: true}}

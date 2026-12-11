@@ -12,6 +12,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestWebUIBrowserTypeset measures the workbench's type against the scale the
@@ -34,7 +35,7 @@ func TestWebUIBrowserTypeset(t *testing.T) {
 	}
 	slices.Sort(scale)
 	encodedScale, _ := json.Marshal(scale)
-	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	repository := overgodbtest.Open(t, t.TempDir())
 	reply := strings.Repeat("A reply long enough to fill several lines of the conversation, so the reading measure decides its width. ", 8)
 	handler := newTestHandlerForRepository(t, repository, screensGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{pieces: []string{reply}}), path: writeTensorFixture(t)})

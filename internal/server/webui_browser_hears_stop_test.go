@@ -27,8 +27,7 @@ import (
 // With voice turns off a dictation asks the model nothing and ends at the press, its words left in the draft. The
 // sound is a synthetic source, and what the model answers of each second is given here.
 func TestWebUIBrowserAVoiceTurnEndsWhenTheSpeakerStops(t *testing.T) {
-	// Serial: it records live media in real time, whose rendering browsers run beside it starve (SQA-714: the capture's
-	// oscillator recorded no waveform with the web UI lane's parallel tests beside it).
+	t.Parallel()
 	requireWebUILane(t, "the hears-stop leg uses Chromium through cmd/webui-lane")
 	media, workspace, _, _ := nativeMediaProtocolFixture(t)
 	store := media.config.Repository

@@ -21,18 +21,19 @@ import (
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 func TestWebUIBrowserAcceptance(t *testing.T) {
 	t.Parallel()
 	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
-		if _, err := webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")); err != nil {
+		if _, err := chromium.Find(os.Getenv("OVERGO_BROWSER")); err != nil {
 			t.Fatalf("browser acceptance prerequisite is absent; run go run ./cmd/webui-lane: %v", err)
 		}
 		// A skip, not a pass: a verify naming this test outside the lane runner is vacuous evidence.
 		testskip.NotApplicable(t, "browser acceptance runs through cmd/webui-lane")
 	}
-	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
 	running, blocked := publishBrowserLaneOperations(t, handler)
 	httpServer := httptest.NewServer(handler)
@@ -328,7 +329,7 @@ func requireWebUILane(t *testing.T, reason string) {
 // connections the page keeps open.
 func openBrowserLeg(t *testing.T, url string) (context.Context, *webuilane.Browser, func(expression string), func(expression string)) {
 	t.Helper()
-	path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	ctx := t.Context()
 	browser := testcheck.Must(webuilane.Open(ctx, path, url))(t)
 	check := func(expression string) { t.Helper(); assertBrowserPredicate(t, ctx, browser, expression) }
@@ -345,10 +346,11 @@ func openBrowserLeg(t *testing.T, url string) (context.Context, *webuilane.Brows
 // and the layout holds without horizontal overflow at desktop, tablet and
 // phone widths.
 func TestWebUIBrowserFrontPage(t *testing.T) {
+	// Serial: it sets the process environment's OVERGO_FRONT_PAGE_TEST_KEY, the key of the hosted provider the picker lists.
 	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
 		testskip.NotApplicable(t, "browser acceptance runs through cmd/webui-lane")
 	}
-	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	// A declared hosted model gives the picker a row (its key set, so the
 	// row serves); the generator holds every turn open until released, so
 	// a running turn is there for the Escape key to stop.

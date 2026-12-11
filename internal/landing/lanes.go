@@ -32,6 +32,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/runrecord"
+	"overgo/internal/webuilane/chromium"
 )
 
 // lane is one check that drives real hardware or a browser. It runs when the
@@ -58,6 +59,22 @@ type lane struct {
 	// both: the card lanes held 325 of a day's 479 gate minutes (landings-leave-the-card, 2026-12-08), and models-host's
 	// stress suites ran before 9 of 13 landings though no commit was to run them (SQA-702).
 	gateOnly bool
+	// shared starts a runtime the lane's tests share, which each test's process is handed by the environment entry it
+	// gives: a run of the lane starts one for each place its tests run side by side in, and ends them once its tests have
+	// ended (laneRuntimes). None where the tests share nothing.
+	shared func(ctx context.Context) (laneRuntime, error)
+}
+
+// laneRuntime is a heavy runtime a lane's tests share in a run of the lane, where each had started its own: the webui
+// lane's headless browser (chromium.Lane), in which each test opens its pages in a browser context of its own
+// (SQA-760: up to 172 browser tests had each started and ended a browser, 144-166 s of a landing's lanes).
+type laneRuntime interface {
+	// Environment is the entry that hands the runtime to a test's process.
+	Environment() string
+	// Output is the newest of what the runtime wrote, which the landing's log shows where the run failed.
+	Output() string
+	// Close ends the runtime.
+	Close() error
 }
 
 // reach is what a change reaches a lane by: the first changed path that
@@ -92,6 +109,14 @@ func hostLanes() []lane {
 			gateOnly:    true,
 			// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.
 			testPrefix: clioptions.BrowserTestPrefix,
+			// A headless browser serves the run's tests, each in a browser context of its own (webuilane.Open).
+			shared: func(ctx context.Context) (laneRuntime, error) {
+				browser, err := chromium.Lane(ctx)
+				if err != nil {
+					return nil, err
+				}
+				return browser, nil
+			},
 		},
 		{
 			// The CUDA suites that build their own inputs: the device packages,
@@ -814,15 +839,7 @@ func (l *landing) lanes(ctx context.Context) error {
 		if err != nil {
 			return laneRun{}, err
 		}
-		var ran laneRun
-		for _, pkg := range ordered {
-			pkgRun, pkgErr := l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, item.pkgTests[pkg])
-			ran.passed = append(ran.passed, pkgRun.passed...)
-			if pkgErr != nil {
-				return ran, pkgErr
-			}
-		}
-		return ran, nil
+		return l.laneRun(ctx, candidate, environment, ordered, item.pkgTests)
 	})
 	if err != nil {
 		return err
@@ -833,6 +850,26 @@ func (l *landing) lanes(ctx context.Context) error {
 	}
 	l.details["lanes"] = describeLanes(discovery, passed, skipped)
 	return nil
+}
+
+// laneRun runs the tests pkgTests names of the lane's packages, in their order, the lane's command's way (laneTestRuns)
+// with -failfast, under environment, and ends at the first package that fails. A lane whose tests share a runtime
+// (lane.shared) hands each test the one of the place it runs in (laneRuntimes), and ends them all once its tests have
+// ended, the run failed, cancelled or interrupted alike; where the run failed, the landing's log shows what each wrote.
+func (l *landing) laneRun(ctx context.Context, candidate lane, environment, packages []string, pkgTests map[string][]string) (ran laneRun, failed error) {
+	var runtimes *laneRuntimes
+	if candidate.shared != nil {
+		runtimes = &laneRuntimes{start: candidate.shared, started: map[int]laneRuntime{}}
+		defer func() { failed = errors.Join(failed, runtimes.end(failed != nil, l.Log, candidate.name)) }()
+	}
+	for _, pkg := range packages {
+		pkgRun, err := l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), environment, pkg, pkgTests[pkg], runtimes)
+		ran.passed = append(ran.passed, pkgRun.passed...)
+		if err != nil {
+			return ran, err
+		}
+	}
+	return ran, nil
 }
 
 // runLanes runs the reached lanes one after another and says how each passed lane ended; the first to fail refuses the

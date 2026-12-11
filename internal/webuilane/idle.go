@@ -10,7 +10,8 @@ package webuilane
 // read, a blob's bytes, a picture it encodes or decodes, a recording until it stops, an audio context's resumption, an
 // animation that ends until it has, a picture or a clip loading, a
 // frame it asked for until the frame runs, a sound it plays until the sound ends, a worklet it made until the worklet
-// is disconnected, or a run it follows (overgo.awaiting). The activity stream, open for the page's life, is no work. The work an interval
+// is disconnected, or a run it follows (overgo.awaiting), an operation a request of its own was accepted for (202) among
+// them until the page hears it ended. The activity stream, open for the page's life, is no work. The work an interval
 // starts, synchronously in its handler, is polling: it does not make the page busy, but a wait does not end while it
 // is in flight, and it ends only once every interval has fired since the page last was busy, so a poll's answer is
 // read before the page is called idle. The wait keeps the native timers (__laneIdle.native) for its own loop.
@@ -58,10 +59,17 @@ const idleScript = `(() => {
     return native.fetch(input, init).then((response) => {
       // A status that carries no body (204, 304) is passed on as it came, its work done.
       if (!response.body || [101, 103, 204, 205, 304].includes(response.status)) { release(); return response; }
-      // A copy of the body is read to its end, so a streamed answer counts until it ends.
+      // A copy of the body is read to its end, so a streamed answer counts until it ends. An answer that accepted the
+      // request for later (202) and names the operation that carries it out is kept, and that operation is followed
+      // before the request's count ends (followed), so no turn between the two reads the page idle.
       const [kept, counted] = response.body.tee();
       const reader = counted.getReader();
-      const drain = () => reader.read().then(({ done }) => (done ? release() : drain()), release);
+      const accepted = response.status === 202 ? [] : null;
+      const drain = () => reader.read().then(({ done, value }) => {
+        if (!done) { if (accepted) accepted.push(value); return drain(); }
+        if (accepted) followed(accepted);
+        release();
+      }, release);
       drain();
       const answer = new Response(kept, { status: response.status, statusText: response.statusText, headers: response.headers });
       Object.defineProperty(answer, "url", { value: response.url });
@@ -82,6 +90,22 @@ const idleScript = `(() => {
       }
       return answer;
     }, (err) => { release(); throw err; });
+  };
+  // followed follows the operation an accepted request's answer names, as the page's own follower does
+  // (overgo.waitOperation), which counts it among the runs the page awaits (overgo.awaiting) until the page hears it
+  // ended, or that it waits on a person's decision, which the page's work cannot bring. A page that starts an operation
+  // and only shows it had been called idle while the operation ran: the Library's validation, whose end the page shows
+  // (2026-12-10, TestWebUIBrowserMOSSGeneration at the gate). A page without the follower follows none.
+  const followed = (chunks) => {
+    const overgo = window.overgo;
+    if (!overgo || typeof overgo.waitOperation !== "function") return;
+    const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+    chunks.reduce((at, chunk) => { bytes.set(chunk, at); return at + chunk.length; }, 0);
+    let answer = null;
+    try { answer = JSON.parse(new TextDecoder().decode(bytes)); } catch (_) { return; }
+    if (!answer || typeof answer.operation !== "string" || !answer.operation) return;
+    const waiting = new AbortController();
+    overgo.waitOperation(answer.operation, (status) => { if (status && status.state === "blocked") waiting.abort(); }, waiting.signal).catch(() => {});
   };
   // counted wraps a method whose work ends when its promise settles.
   const counted = (owner, name) => {

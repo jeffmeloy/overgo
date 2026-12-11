@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestWebUIBrowserAQueuedHashIsThePagesWork holds the idle script to a hash the page has not yet heard of: set, its
@@ -26,7 +27,7 @@ func TestWebUIBrowserAQueuedHashIsThePagesWork(t *testing.T) {
 		_, _ = w.Write([]byte(`<body><div id="panels">tabs</div></body>`))
 	}))
 	defer server.Close()
-	browser := testcheck.Must(Open(ctx, testcheck.Must(FindBrowser(os.Getenv("OVERGO_BROWSER")))(t), server.URL+"/"))(t)
+	browser := testcheck.Must(Open(ctx, testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t), server.URL+"/"))(t)
 	defer browser.Close()
 	var queued bool
 	testcheck.NoError(t, browser.Evaluate(ctx, `(() => { location.hash = "chat"; return window.__laneIdle.busy(); })()`, &queued))

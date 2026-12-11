@@ -7,6 +7,7 @@ import (
 	"os"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,7 @@ func TestWebUIBrowserAudioInput(t *testing.T) {
 			}))
 			defer server.Close()
 			defer release()
-			path := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+			path := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 			ctx := t.Context()
 			browser := testcheck.Must(webuilane.Open(ctx, path, "about:blank"))(t)
 			defer browser.Close()

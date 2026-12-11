@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/webuilane/chromium"
 )
 
 // TestWebUIBrowserWaitEndsWhenTheShellFailed holds a wait to the page's own terminal
@@ -27,7 +28,7 @@ func TestWebUIBrowserWaitEndsWhenTheShellFailed(t *testing.T) {
 		_, _ = w.Write([]byte(`<!doctype html><div id="panels"></div><script>addEventListener("load", () => setTimeout(() => { document.getElementById("panels").innerHTML = "<p>Could not load the workspace modules.</p><button>Reload the page</button>"; }));</script>`))
 	}))
 	defer server.Close()
-	executable, err := FindBrowser(os.Getenv("OVERGO_BROWSER"))
+	executable, err := chromium.Find(os.Getenv("OVERGO_BROWSER"))
 	testcheck.NoError(t, err)
 	browser := testcheck.Must(Open(t.Context(), executable, server.URL))(t)
 	defer browser.Close()

@@ -13,6 +13,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // standaloneEvaluationFixture answers the evaluation workspace with two
@@ -40,7 +41,7 @@ func (fixture *standaloneEvaluationFixture) CompareEvaluations(_ context.Context
 func TestWebUIBrowserStandaloneTabs(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the standalone tabs leg uses Chromium through cmd/webui-lane")
-	path, err := webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER"))
+	path, err := chromium.Find(os.Getenv("OVERGO_BROWSER"))
 	testcheck.NoError(t, err)
 	ctx := t.Context()
 	// page serves handler, opens it at hash and answers the page's predicates.

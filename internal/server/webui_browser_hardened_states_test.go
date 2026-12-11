@@ -12,6 +12,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // hardenedStatesFilter holds, fails or inflates the page's data reads
@@ -50,7 +51,7 @@ const hardenedStatesFilter = `(() => {
 func TestWebUIBrowserHardenedStates(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "hardened states run through cmd/webui-lane")
-	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	repository := overgodbtest.Open(t, t.TempDir())
 	handler := newTestHandlerForRepository(t, repository, screensGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{}), path: writeTensorFixture(t)})
 	defer handler.Close()

@@ -10,6 +10,7 @@ import (
 	"overgo/internal/remoteprovider"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
+	"overgo/internal/webuilane/chromium"
 )
 
 // screensGenerator serves the recipe fixture from a model file that exists.
@@ -31,8 +32,9 @@ func (g screensGenerator) ModelProperties() inference.ModelProperties {
 // layout audit holds at zero, and so does every tab's mount (no error
 // banner in its panel, no page error).
 func TestWebUIBrowserScreens(t *testing.T) {
+	// Serial: it sets the process environment's OVERGO_SCREENS_TEST_KEY, the key of the hosted provider the picker lists.
 	requireWebUILane(t, "browser screens run through cmd/webui-lane")
-	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
+	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	t.Setenv("OVERGO_SCREENS_TEST_KEY", "screens-key")
 	handler := screensHandler(t)
 	defer handler.Close()

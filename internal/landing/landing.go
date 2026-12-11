@@ -997,11 +997,11 @@ func (l *landing) test(ctx context.Context) error {
 // what, and how a landing and the plan are shaped. A preflight runs them as a
 // stage of their own, a change that breaks one refused in minutes; a landing
 // runs them once, in its test stage with every other package (invariants).
-// internal/testutil is among them for the rule its test holds over other suites' test files
-// (TestSuitesRunInParallel): met only in a landing's test stage, it refused a commit after that commit had waited for
-// the machine's test turn (2026-11-25, page-baseline/load). internal/webuilane is among them for the rules its tests
-// hold over the page's scripts and stylesheet.
-var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/testutil", "./internal/webuilane"}
+// internal/repoanalysis holds the rule over other suites' test files (TestSuitesRunInParallel), which had stood in
+// internal/testutil, among them for it alone: met only in a landing's test stage, it refused a commit after that commit
+// had waited for the machine's test turn (2026-11-25, page-baseline/load). internal/webuilane is among them for the
+// rules its tests hold over the page's scripts and stylesheet.
+var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/webuilane"}
 
 // invariants runs the whole-tree tests (WholeTreeRun), which the test stage's ./... does not build, in a tree that has
 // the invariant packages: a tree without them, a fixture's, has no invariant to hold. A preflight, which has no test

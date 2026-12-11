@@ -121,7 +121,7 @@ func isNamed(expression ast.Expr, name string) bool {
 }
 
 // ParallelSuite is a directory whose tests run in parallel: Go runs a suite's parallel tests only after every serial
-// one, so each serial test adds its whole time to the suite's wall (internal/testutil TestSuitesRunInParallel).
+// one, so each serial test adds its whole time to the suite's wall (TestSuitesRunInParallel).
 type ParallelSuite struct {
 	// Directory is the suite's, from the repository's root.
 	Directory string
@@ -144,6 +144,9 @@ var ParallelSuites = []ParallelSuite{
 	// The slowest host suites of the gate's test stage, serial until SQA-709: trainingworkflow 133-187 s.
 	{Directory: "internal/trainingworkflow"},
 	{Directory: "internal/loratrain"},
+	// The browser tests of the page's own transport, which the webui lane runs side by side with internal/server's
+	// (SQA-760).
+	{Directory: "internal/webuilane"},
 }
 
 // processGlobal marks a test body that changes state the whole test process shares, which Go allows only in a serial

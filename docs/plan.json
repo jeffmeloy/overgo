@@ -16,6 +16,87 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "lane-runtimes-shared",
+      "title": "A lane run starts each heavy runtime once: the webui lane's browser tests share one headless Chromium, each in a browser context of its own, and run side by side; a cuda package's due tests run in one test binary on one CUDA context, each test's reach still its own",
+      "steps": [
+        {
+          "id": "browser-contexts",
+          "title": "The webui lane runs one headless Chromium per lane run and gives each browser test a browser context of its own (CDP Target.createBrowserContext / disposeBrowserContext), so no test starts a browser",
+          "verify": "go test ./internal/webuilane -count=1 -run '^TestBrowserTestsShareOneBrowserInContextsOfTheirOwn$'",
+          "files": [
+            "internal/webuilane",
+            "internal/landing",
+            "internal/server"
+          ],
+          "rationale": "SQA-760 (owner: consolidate and prioritize). Up to 172 browser tests each boot and tear down a headless Chromium and a temp profile; the webui lane took 144-166 s of the last four code landings, up to 84% of a landing's wall, and a browser flake refused 1bb1fd105's first try."
+        },
+        {
+          "id": "serial-browser-tests",
+          "title": "Every browser test that mutates no shared process state runs in parallel, so the lane's side-by-side runs end without a serial tail",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSuitesRunInParallel$'",
+          "files": [
+            "internal/server",
+            "internal/webuilane",
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-760. 18 TestWebUIBrowser* tests (15 in internal/server, 3 in internal/webuilane) run serially at the tail of sideBySide. Each kept serial names the shared state it mutates."
+        },
+        {
+          "id": "cuda-one-binary",
+          "title": "A cuda package's due lane tests run in one invocation of its test binary on one CUDA context, each test's executed reach still kept apart (coverage counters written and cleared between tests), falling back to a process per test only where reach cannot be kept apart",
+          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestAPackagesDueCudaTestsRunInOneBinary$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/cudatest"
+          ],
+          "rationale": "SQA-760. The cuda lane runs 494 tests one process each through RunLaneTest, paying a cold CUDA driver and context start for 0.3-1.5 s tests (~13.5 min of the card). runtime/coverage can write and clear counters per test inside one process, which keeps per-test executed reach."
+        }
+      ]
+    },
+    {
+      "id": "server-blast-radius",
+      "title": "The web UI's tests build a small binary of their own, and the records that make up for monolithic packages are compact: internal/server's HTTP and WebUI protocol layer depends on narrow interfaces, its runtime wiring lives apart, and test_passes.json and test_reach.json intern what they repeat",
+      "steps": [
+        {
+          "id": "records-compact",
+          "title": "test_passes.json interns its repeated file paths and digests into one table, as test_reach.json does its functions, and reading test_reach.json does not expand its whole function index into strings for every read",
+          "verify": "go test ./internal/plan -count=1 -run '^TestTheRecordsHoldEachPathOnce$'",
+          "files": [
+            "internal/plan",
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-761 (owner: consolidate and prioritize). test_passes.json (6.75 MB) repeats 37,802 inline path/digest entries over 13,351 unique paths, and test_reach.json (8.84 MB) is expanded into full string slices on every ReadTestReach; each landing and flush parses and rewrites ~15.6 MB."
+        },
+        {
+          "id": "server-split",
+          "title": "internal/server's HTTP and WebUI protocol layer depends only on narrow interfaces and request and response types; the concrete runtime, CUDA, training and media wiring lives in a package of its own, so the browser tests' binary stays cached across backend edits",
+          "verify": "go test ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",
+          "files": [
+            "internal/server",
+            "cmd/server"
+          ],
+          "rationale": "SQA-761. internal/server (25,150 production lines, 48,470 test) imports 47 internal packages directly and 117 of 229 transitively, so all 172 browser tests sit in the blast radius of unrelated backend, CUDA and training edits, and its test binary relinks on most landings."
+        }
+      ]
+    },
+    {
+      "id": "park-served-model",
+      "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
+          "verify": "go test ./internal/server -count=1 -run '^TestARunThatFitsAloneParksTheServedModel$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "SQA-762. resident_fit.go:95-105 computes that a device training run fits alone, yet admitDeviceRun (generation_workspace.go:618) refuses whenever it cannot sit beside the served model, so the card's capacity needs a manual unload. Owner's call taken by the lead's standing licence (proceed with recommendations): park and restore automatically, the parked state shown in the UI, no opt-in toggle."
+        }
+      ]
+    },
+    {
       "id": "set-aside-references",
       "title": "A reading the store has set aside (contended, a gate's record) is no reference: every comparison of a cell with its earlier readings reads the store's set-aside records, so a leaked reading neither stands as a baseline nor widens an allowance",
       "steps": [

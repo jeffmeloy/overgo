@@ -18,6 +18,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
@@ -203,6 +204,15 @@ type timedMeasurement func(ctx context.Context, output io.Writer, run func() err
 
 // executeMeasured is executeRun with the measurement its timed cells run under.
 func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, selected Plan, scope runScope, measure timedMeasurement) error {
+	// The run builds each tool its cells start once (runToolsKey), into a folder of its own that goes as the run
+	// returns, a run a signal ended among them (processcontrol.SignalContext ends its context).
+	var tools gosource.Binaries
+	defer func() {
+		if err := tools.Remove(); err != nil {
+			fmt.Fprintf(output, "validate -run: the run's tools are not removed: %v\n", err)
+		}
+	}()
+	ctx = context.WithValue(ctx, runToolsKey{}, &tools)
 	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
 		if scratch := store.DataRoots().Scratch(); scratch != "" {
 			cleanStaleScratch(scratch)
@@ -872,16 +882,40 @@ func runSteps(outer func(work func() error) error, steps []func() error) error {
 	return failed
 }
 
-// linkedRun gives a command this one starts with go run the execution
-// identities this one was linked with: both are built from one tree, and a
-// plain go run would hold none and give again nothing a process before it
-// answered. Any other command is left as it is, a go test above all: a test's
-// build keeps no answer beyond its process.
+// linkedRun gives a command this one starts with go run the link flags linked, which its tool is built with (runTool):
+// the execution identities this one was linked with, as both are built from one tree, and a plain go run would hold
+// none and give again nothing a process before it answered. Any other command is left as it is, a go test above all: a
+// test's build keeps no answer beyond its process.
 func linkedRun(name string, args []string, linked string) []string {
 	if linked == "" || name != "go" || len(args) == 0 || args[0] != "run" {
 		return args
 	}
 	return slices.Insert(slices.Clone(args), 1, "-ldflags="+linked)
+}
+
+// runToolsKey is the key a run's context keeps its tools under, a *gosource.Binaries: each go run of a tool a command of
+// the run starts through runCell runs as the binary the tools build of the tool once for the run (runTool). The
+// preflight and the cells had started go run for every cell, which loaded the module, hashed its sources and checked or
+// linked the tool again each time, for five tools (SQA-756).
+type runToolsKey struct{}
+
+// runTool is the binary tools build of the tool a go run's arguments run, from the checkout at root, and the
+// arguments the binary is given. The cell's command stays the go run it names, which its credit keys by the build
+// identity of the package commandBuild names (cellCode), so a credit earned under go run stands for the binary, built
+// from that package in the same checkout and as go run builds it: under the flags the command gives go run, linked with
+// this command's execution identities (linkedRun), with no version control stamp, which a binary holding one reads for
+// the commit it runs where go run's reads the checkout's (runrecord.ExecutableCodeCommit, capabilityruntime's
+// codeScope), and without the symbol table and debug information, which go run's leaves out. A go run whose package
+// commandBuild cannot name is refused, as its credit is.
+func runTool(ctx context.Context, tools *gosource.Binaries, root string, args []string) (string, []string, error) {
+	command := linkedRun("go", args, strings.TrimSpace("-s -w "+inferencesurface.Linked()))
+	named := commandBuild(command)
+	if named == nil {
+		return "", nil, fmt.Errorf("go %s names no package of the module to build", strings.Join(args, " "))
+	}
+	at := slices.Index(command, named[len(named)-1])
+	binary, err := tools.Binary(ctx, root, nil, slices.Concat([]string{"-buildvcs=false"}, command[1:at+1])...)
+	return binary, command[at+1:], err
 }
 
 // mergeEnvironment merges extra into base, replacing OVERGO_DATA_ROOT cleanly
@@ -900,12 +934,23 @@ func mergeEnvironment(base, extra []string) []string {
 
 // runCell executes one re-acquisition command at the repository root through the
 // process owner, with environment added to this process's; the invoked
-// producer guards its own device admission. A command that fails is answered by the
+// producer guards its own device admission. A go run of a tool runs as the binary the
+// run ctx is the context of builds of it once (runToolsKey), or, started outside a run,
+// as one built for this command alone. A command that fails is answered by the
 // error it ended on (clioptions.CommandCause), which it writes to a file of its own:
 // its standard error whole had led with a producer's preamble, which the run's record
 // kept for the cause (SQA-695).
 func runCell(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (err error) {
-	args = linkedRun(name, args, inferencesurface.Linked())
+	if name == "go" && len(args) > 0 && args[0] == "run" {
+		tools, held := ctx.Value(runToolsKey{}).(*gosource.Binaries)
+		if !held {
+			tools = &gosource.Binaries{}
+			defer func() { err = errors.Join(err, tools.Remove()) }()
+		}
+		if name, args, err = runTool(ctx, tools, root, args); err != nil {
+			return err
+		}
+	}
 	errorFile, err := os.CreateTemp("", "overgo-validate-cell-*.error")
 	if err != nil {
 		return err

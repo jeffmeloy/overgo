@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
+	"overgo/internal/gosource"
 	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -34,8 +35,10 @@ func admitTrained(ctx context.Context, output io.Writer, root, repository string
 	if err != nil {
 		return err
 	}
-	steps.ready(ctx, output, models)
-	return nil
+	// Each model's steps start the same tools, built once for them all, as a run's cells do (runToolsKey).
+	var tools gosource.Binaries
+	steps.ready(context.WithValue(ctx, runToolsKey{}, &tools), output, models)
+	return tools.Remove()
 }
 
 // ready onboards the models no activation names, and gives each model the benchmark its guard needs. One admitted already

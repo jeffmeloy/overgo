@@ -34,6 +34,7 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
@@ -181,7 +182,9 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if err != nil {
 			return err
 		}
-		return steps.onboard(ctx, output, *onboardPath)
+		// The steps build each tool they start once, as a run's cells do (runToolsKey).
+		var tools gosource.Binaries
+		return errors.Join(steps.onboard(context.WithValue(ctx, runToolsKey{}, &tools), output, *onboardPath), tools.Remove())
 	}
 	if *draftOf != "" {
 		return validateDraft(ctx, output, *draftOf)

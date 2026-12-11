@@ -125,6 +125,12 @@ Every change and every failure is judged through these five.
   harness carries its own bug and maintenance tail, so a cleanup item or finding earns its place by
   deleting complexity or fixing a concrete failure, not by inventing abstractions for an operator
   nobody runs.
+- Apply a strict cost-vs-complexity filter to every finding and every active plan row before work
+  lands: verify the real time, memory or reliability gain first; prefer deleting code, coupling or
+  state over adding wrappers, stateful heuristics or bespoke runners; check each proposed fix for
+  hidden hot-path latency or coverage-exactness regressions (such as replaying a store per request,
+  running `go list` inside a status check, or breaking `sync.OnceValue` reach across shared test
+  processes); and stop before cosmetic churn once structural debt and real bug classes are closed.
 
 **Failures traced to manual causes**
 - Every failure in the window (a refusal, a rerun, a regression, an incident) is traced to its cause.
@@ -198,10 +204,14 @@ with later plans brought up to date at each close.
 ## 8. The review
 
 **Scope.** What changed since the last review: commits, uncommitted work, the plan and its status, the
-window's records, and whether a campaign started or closed. Whenever a review uncovers a defect or
-negative pattern (or a recent fix exposes a hidden assumption), sweep the rest of the codebase for
-sibling and analogous instances that could have slipped through earlier or become newly exposed, so
-the finding captures the full class rather than one site at a time.
+window's records, and whether a campaign started or closed. Audit both the verification/landing
+machinery and the core product packages, and review `docs/plan.json` ordering and remaining rows with
+the same measured cost-vs-complexity bar so sequencing bugs (such as running a multi-hour baseline
+before environment-identity or leak fixes), over-engineered steps and diminishing-returns churn are
+caught before work lands. Whenever a review uncovers a defect or negative pattern (or a recent fix
+exposes a hidden assumption), sweep the rest of the codebase for sibling and analogous instances that
+could have slipped through earlier or become newly exposed, so the finding captures the full class
+rather than one site at a time.
 
 **Order of attention.**
 1. Coverage: the last commit each group of tests ran on, in landings and in background runs, against

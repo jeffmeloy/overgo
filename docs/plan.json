@@ -68,11 +68,26 @@
           "title": "linux-close can judge every cell against the re-measured baseline: a young cell's allowance comes from evidence of its own, never borrowed and never from print precision",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestAYoungCellIsJudgedByItsOwnRun$'",
           "files": [
-            "internal/scorecard",
-            "cmd/recipe",
-            "cmd/validate"
+            "cmd/validate/run.go",
+            "cmd/validate/young_cells_test.go",
+            "internal/scorecard/busy_attempt_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/reference_test.go",
+            "internal/scorecard/scorecard.go",
+            "internal/scorecard/scorecard_test.go",
+            "internal/scorecard/young_cell_test.go"
           ],
           "rationale": "scorecard-allowances judges a cell only from five readings of its own under its environment. After linux-rebaseline gives device cells new environment ids, a cell has one reading at the baseline and one at linux-close/measure, so every device cell would read Unknown and the close could judge nothing. Decide and build one: a cell's allowance from the spread of its repeated attempts within one run, if a run takes several, or enough cycles before the close."
+        },
+        {
+          "id": "own-run-readings",
+          "title": "A timing reading is the median of the attempts its own run took: every cycle measures each timed cell at least recentAttempts times, as passes after the run's other cells, so a reading names the code it measured and a step between two cycles shows in the later one",
+          "verify": "go test ./internal/scorecard ./cmd/validate -count=1 -run '^TestAReadingIsItsOwnRunsMedian$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "close-judgeable/do lets a young cell be judged from its own repeated attempts. A timing reading is still the median of the three newest attempts across runs, so at linux-close one new attempt sits beside two baseline ones, and a real slowdown since the baseline cannot show in one cycle. A reading must be the code it measures: the median of attempts its own run took. That also spaces a lone young cell's repeats a full pass apart. About +73 min a cycle."
         }
       ]
     },

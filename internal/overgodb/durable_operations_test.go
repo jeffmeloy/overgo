@@ -2,7 +2,10 @@ package overgodb
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -12,7 +15,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
@@ -30,7 +35,7 @@ const crashpointsTag = "crashpoints"
 // production code; a durable call the rewrite misses fails the harness, since the recorded operations then do not
 // rebuild the tree the workload left. It also holds an append to streaming its frame as three writes and a flush.
 func TestEveryDurableOperationIsACrashPoint(t *testing.T) {
-	// Serial: it runs the package's tests again in a go test of its own, which compiles the package under an overlay.
+	t.Parallel()
 	runCrashHarness(t, "TestCrashStatesKeepTheStoresPromises", "TestLogAppendStreamsFrame")
 }
 
@@ -39,7 +44,7 @@ func TestEveryDurableOperationIsACrashPoint(t *testing.T) {
 // A part-way append leaves the head and catalog as they were and its blob uncommitted, every surface refusing until a
 // reopen, and a refused flush replays the whole uncertain commit.
 func TestEveryDurableOperationCanFail(t *testing.T) {
-	// Serial: it runs the package's tests again in a go test of its own, which compiles the package under an overlay.
+	t.Parallel()
 	runCrashHarness(t, "TestRefusedOperationsKeepTheStoresPromises", "TestAppendFaultClosesEveryStoreSurfaceUntilReopen",
 		"TestSyncFaultReplaysCompleteUncertainCommit")
 }
@@ -48,17 +53,25 @@ func TestEveryDurableOperationCanFail(t *testing.T) {
 // and stale heads across two writers and a reader, holds every handle to a small reference of keys, contents and head,
 // and holds a sample of the states a kill leaves in each to the store's promises.
 func TestGeneratedStoreLifecycles(t *testing.T) {
-	// Serial: it runs the package's tests again in a go test of its own, which compiles the package under an overlay.
+	t.Parallel()
 	runCrashHarness(t, "TestLifecyclesKeepTheStoresPromises")
 }
 
-// runCrashHarness runs tests of the crash harness in a go test of their own, over the overlay crashOverlay writes, and
-// fails unless each of them ran and passed.
+// runCrashHarness runs tests of the crash harness in a process of their own, through the binary crashHarness builds,
+// and fails unless each of them ran and passed. Each run has its own process, and so its own recorder registry, so the
+// tests that call it run at once, as go test runs each package's binary: in the package's folder, with the time left
+// to the test that runs it.
 func runCrashHarness(t *testing.T, harnesses ...string) {
 	t.Helper()
-	overlay := crashOverlay(t)
-	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"test", "-count=1", "-tags", crashpointsTag, "-overlay", overlay,
-		"-run", "^(" + strings.Join(harnesses, "|") + ")$", "-v", "."}})
+	binary, err := crashHarness()
+	if err != nil {
+		t.Fatalf("the crash harness does not build: %v", err)
+	}
+	args := []string{"-test.run=^(" + strings.Join(harnesses, "|") + ")$", "-test.v", "-test.paniconexit0"}
+	if deadline, bounded := t.Deadline(); bounded {
+		args = append(args, "-test.timeout="+time.Until(deadline).String())
+	}
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: binary, Args: args, Dir: testcheck.Must(os.Getwd())(t)})
 	if err != nil {
 		t.Fatalf("the crash harness fails: %v\n%s", err, output)
 	}
@@ -78,13 +91,42 @@ func runCrashHarness(t *testing.T, harnesses ...string) {
 	}
 }
 
-// crashOverlay writes, under a directory of the test's, each production file of the package whose durable calls it
-// rewrites, and the go test overlay that puts them in place of the originals, and returns the overlay's path.
-func crashOverlay(t *testing.T) string {
-	t.Helper()
-	directory := testcheck.Must(os.Getwd())(t)
-	entries := testcheck.Must(os.ReadDir(directory))(t)
-	out := t.TempDir()
+// crashHarness is the package's test binary built under crashpointsTag over the overlay crashOverlay writes, built once
+// a process into the suite's folder (suiteFolder) for every test that runs the harness: each go test of its own had
+// checked, vetted and linked the package again for each of them, one after another.
+var crashHarness = sync.OnceValues(func() (string, error) {
+	directory, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	folder, err := suiteFolder()
+	if err != nil {
+		return "", err
+	}
+	out := filepath.Join(folder, "crash")
+	if err := os.Mkdir(out, storeDirectoryMode); err != nil {
+		return "", err
+	}
+	overlay, err := crashOverlay(directory, out)
+	if err != nil {
+		return "", err
+	}
+	binary := filepath.Join(out, "overgodb.crash.test")
+	output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{Path: "go", Dir: directory,
+		Args: []string{"test", "-c", "-o", binary, "-tags", crashpointsTag, "-overlay", overlay, "."}})
+	if err != nil {
+		return "", fmt.Errorf("%w\n%s", err, output)
+	}
+	return binary, nil
+})
+
+// crashOverlay writes, into out, each production file of the package in directory whose durable calls it rewrites, and
+// the go test overlay that puts them in place of the originals, and returns the overlay's path.
+func crashOverlay(directory, out string) (string, error) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return "", err
+	}
 	replace := map[string]string{}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -92,24 +134,33 @@ func crashOverlay(t *testing.T) string {
 			continue
 		}
 		files := token.NewFileSet()
-		file := testcheck.Must(parser.ParseFile(files, filepath.Join(directory, name), nil, parser.ParseComments))(t)
+		file, err := parser.ParseFile(files, filepath.Join(directory, name), nil, parser.ParseComments)
+		if err != nil {
+			return "", err
+		}
 		if !rewriteDurableCalls(file) {
 			continue
 		}
 		dropUnusedImports(file)
 		var text bytes.Buffer
-		testcheck.NoError(t, format.Node(&text, files, file))
+		if err := format.Node(&text, files, file); err != nil {
+			return "", err
+		}
 		rewritten := filepath.Join(out, name)
-		testcheck.NoError(t, os.WriteFile(rewritten, text.Bytes(), storeFileMode))
+		if err := os.WriteFile(rewritten, text.Bytes(), storeFileMode); err != nil {
+			return "", err
+		}
 		replace[filepath.Join(directory, name)] = rewritten
 	}
 	if len(replace) == 0 {
-		t.Fatal("no production file of the package makes a durable call")
+		return "", errors.New("no production file of the package makes a durable call")
 	}
-	document := testcheck.Must(json.Marshal(map[string]any{"Replace": replace}))(t)
+	document, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		return "", err
+	}
 	overlay := filepath.Join(out, "overlay.json")
-	testcheck.NoError(t, os.WriteFile(overlay, document, storeFileMode))
-	return overlay
+	return overlay, os.WriteFile(overlay, document, storeFileMode)
 }
 
 // The calls the rewrite sends through the recorder: the os and fsatomic functions that change the namespace, each by

@@ -37,13 +37,13 @@ import (
 func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
 	// The run names a code revision, as one from a clean tree does, so that
 	// it verifies its recipe whatever state this tree is in.
-	stubExecutableCodeCommit(t, strings.Repeat("d4", 20))
+	ctx := atCodeRevision(t.Context(), strings.Repeat("d4", 20), nil)
 	root, request := orderedRewardFixture(t, "c", "d")
 	handoff := filepath.Join(root, "steps.json")
 	t.Setenv(rewardStepsEnvironment, handoff)
 	request.Host, request.Device, request.Observations = false, hostWeightedStep, request.Repository.(artifact.Repository)
 	request.Steps, request.OutputDirectory = 1, filepath.Join(root, "first")
-	result := testcheck.Must(Execute(t.Context(), request))(t)
+	result := testcheck.Must(Execute(ctx, request))(t)
 	var handed []trainingprogram.GRPOObservation
 	if err := jsonfile.DecodeStrict(handoff, &handed); err != nil || len(handed) != 1 || !reflect.DeepEqual(handed, result.GRPO) {
 		t.Fatalf("the file the run's starter named holds %+v (%v); want the one step the run returned, %+v", handed, err, result.GRPO)
@@ -52,7 +52,7 @@ func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
 		t.Fatalf("the run that handed its steps over = observation %s, checkpoint %s; want its session recorded and its checkpoint published", result.Observation, result.Checkpoint.ID())
 	}
 	request.OutputDirectory = filepath.Join(root, "second")
-	if _, err := Execute(t.Context(), request); err == nil || !strings.Contains(err.Error(), "reward steps handoff") {
+	if _, err := Execute(ctx, request); err == nil || !strings.Contains(err.Error(), "reward steps handoff") {
 		t.Fatalf("a second run naming the same file = %v; want it refused, the file being another run's", err)
 	}
 	var kept []trainingprogram.GRPOObservation
@@ -65,7 +65,7 @@ func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
 	t.Setenv(rewardStepsEnvironment, unwritten)
 	failed := request
 	failed.ObjectiveScale, failed.OutputDirectory = 1, filepath.Join(root, "failed")
-	if _, err := Execute(t.Context(), failed); err == nil {
+	if _, err := Execute(ctx, failed); err == nil {
 		t.Fatal("a reward session with an objective scale ran; want it refused")
 	}
 	if _, err := os.Stat(unwritten); !os.IsNotExist(err) {

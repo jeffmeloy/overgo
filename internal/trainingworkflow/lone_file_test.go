@@ -1,6 +1,7 @@
 package trainingworkflow
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -30,8 +31,8 @@ import (
 // what a run binds from the file, the model has no active training recipe, and a run after it
 // finds nothing to retire.
 func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
-	// Serial: it replaces how a run names its code revision.
-	ctx := t.Context()
+	t.Parallel()
+	ctx := atCodeRevision(t.Context(), strings.Repeat("c0", 20), nil)
 	roots, store := overgodbtest.DataRoot(t)
 	root := roots.Models
 	shard := func(directory, file, tensor string, value float32) string {
@@ -43,7 +44,6 @@ func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
 	}
 	first := shard("model", "model-00001-of-00002.safetensors", "first", 1)
 
-	stubExecutableCodeCommit(t, strings.Repeat("c0", 20))
 	lone := testcheck.Must(identifyAndRecordWeights(ctx, store, first))(t)
 	recipeID := testcheck.Must(BootstrapRecipe(ctx, store, first, []byte("the text a run reads"), TokenContract))(t)
 	observer := testcheck.Must(NewObserver(store, true))(t)
@@ -74,16 +74,13 @@ func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
 	}
 
 	// run is a run over the first file: it binds the whole model, whatever it retires.
-	run := func() {
+	run := func(ctx context.Context) {
 		t.Helper()
 		if bound, err := identifyAndRecordWeights(ctx, store, first); err != nil || bound != whole {
 			t.Fatalf("a run over the first file bound %s (%v), want %s", bound, err, whole)
 		}
 	}
-	prior := executableCodeCommit
-	executableCodeCommit = func(string) (string, error) { return "", errors.New("the tree has uncommitted changes") }
-	run()
-	executableCodeCommit = prior
+	run(atCodeRevision(ctx, "", errors.New("the tree has uncommitted changes")))
 	if _, bound := active(); !bound {
 		t.Fatal("a run from a tree whose revision cannot be named retired the activation, and no claim is recorded from such a tree")
 	}
@@ -94,13 +91,13 @@ func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
 	if again, err := identifyAndRecordWeights(ctx, store, copied); err != nil || again != lone {
 		t.Fatalf("the file's copy, alone in its directory, is bound as %s (%v), want the file's own model %s", again, err, lone)
 	}
-	run()
+	run(ctx)
 	if _, bound := active(); !bound {
 		t.Fatal("the activation was retired while a live file of its model is still bound as that model")
 	}
 	testcheck.NoError(t, os.Remove(copied))
 
-	run()
+	run(ctx)
 	if id, bound := active(); bound {
 		t.Fatalf("after a run over the file the lone file's model still has the active training recipe %s", id)
 	}
@@ -112,5 +109,5 @@ func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
 		t.Fatalf("a run under the retired recipe answered %v, want it refused", err)
 	}
 	// A run after it finds nothing to retire.
-	run()
+	run(ctx)
 }

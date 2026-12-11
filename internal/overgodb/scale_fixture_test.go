@@ -2,7 +2,6 @@ package overgodb
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -14,30 +13,23 @@ import (
 )
 
 var scaleCorpusBuilds, scaleCorpusCopies atomic.Int64
-var scaleFixtureRoot string
+
+// scaleFixture is the scale corpus built once a process into the suite's folder (suiteFolder), which every test that
+// needs the corpus copies (copyScaleCorpus) and TestStoreScaleContract holds a fresh build to.
 var scaleFixture = sync.OnceValues(func() (scaleCorpus, error) {
-	var err error
-	scaleFixtureRoot, err = os.MkdirTemp("", "overgo-scale-corpus-")
+	folder, err := suiteFolder()
 	if err != nil {
 		return scaleCorpus{}, err
 	}
-	return buildScaleCorpus(context.Background(), scaleFixtureRoot)
+	root := filepath.Join(folder, "scale-corpus")
+	if err := os.Mkdir(root, storeDirectoryMode); err != nil {
+		return scaleCorpus{}, err
+	}
+	return buildScaleCorpus(context.Background(), root)
 })
 
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if scaleFixtureRoot != "" {
-		if err := os.RemoveAll(scaleFixtureRoot); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			code = 1
-		}
-	}
-	fmt.Printf("scale corpus: builds=%d copies=%d\n", scaleCorpusBuilds.Load(), scaleCorpusCopies.Load())
-	os.Exit(code)
-}
-
-// The process owns one closed source; each test owns a byte copy. Fresh builds
-// remain in TestStoreScaleContract to measure commits and test determinism.
+// The process owns one closed source; each test owns a byte copy. A fresh build
+// remains in TestStoreScaleContract to measure commits and test determinism.
 func copyScaleCorpus(t *testing.T, root string) (artifact.CommitID, string, uint64) {
 	t.Helper()
 	fixture := testcheck.Must(scaleFixture())(t)
@@ -51,7 +43,8 @@ func TestSharedScaleCorpusIsolation(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	head, _, size := copyScaleCorpus(t, first)
 	otherHead, _, otherSize := copyScaleCorpus(t, second)
-	before := drillTreeHash(t, scaleFixtureRoot)
+	source := testcheck.Must(scaleFixture())(t).root
+	before := drillTreeHash(t, source)
 	if head != otherHead || size != otherSize || drillTreeHash(t, first) != before || drillTreeHash(t, second) != before {
 		t.Fatal("fixture copies changed the deterministic corpus")
 	}
@@ -76,7 +69,7 @@ func TestSharedScaleCorpusIsolation(t *testing.T) {
 	if current, _ := reader.Head(); current != head || !reader.SnapshotReplay().Loaded {
 		t.Fatal("private corruption or write reached a sibling")
 	}
-	if drillTreeHash(t, scaleFixtureRoot) != before || drillTreeHash(t, second) != before {
+	if drillTreeHash(t, source) != before || drillTreeHash(t, second) != before {
 		t.Fatal("private mutation changed the source or sibling bytes")
 	}
 }

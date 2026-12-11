@@ -24,7 +24,7 @@ var turboFloors = map[string]goldenFloor{
 
 // turboSection is a Turbo section's request as its recording asks it at 1024 x 576: its prompts, sampler, sharpening
 // (textSection) and the adapters its LoRA loader stacks, each switched on at its strength, in the loader's order.
-func turboSection(t *testing.T, recording comfySection, sampler, positive, negative, sharpen, loader string) Request {
+func turboSection(t testing.TB, recording comfySection, sampler, positive, negative, sharpen, loader string) Request {
 	t.Helper()
 	request := textSection(t, recording, sampler, positive, negative, sharpen)
 	request.Adapters = loaderAdapters(t, recording, loader)
@@ -33,7 +33,7 @@ func turboSection(t *testing.T, recording comfySection, sampler, positive, negat
 
 // loaderAdapters are the adapters a section's LoRA loader stacks, each switched on at its strength, in the loader's
 // order.
-func loaderAdapters(t *testing.T, recording comfySection, loader string) *[]AppliedAdapter {
+func loaderAdapters(t testing.TB, recording comfySection, loader string) *[]AppliedAdapter {
 	t.Helper()
 	slots := recording.inputs(loader)
 	var adapters []AppliedAdapter
@@ -76,7 +76,7 @@ func mirroredPicture(t *testing.T, request Request) Request {
 // picture 147, drawn from noise and so held against other noise.
 var turboCases = []goldenCase{
 	{name: "text to image Turbo", run: "real-1", slug: "text-to-image-turbo", sampler: "331", finished: "147", control: reseeded,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["675.megapixels"] != 0.5625 || recording.Set["104.value"] != realPrompt || len(recording.Texts["27"]) != 1 || recording.Texts["27"][0] != realPrompt {
 				t.Fatalf("the recording set %v and used the prompt %v; want the canvas at 1024 x 576 and the real prompt", recording.Set, recording.Texts["27"])
@@ -84,7 +84,7 @@ var turboCases = []goldenCase{
 			return turboSection(t, recording, "331", "27", "325", "336", "341")
 		}},
 	{name: "image to image Turbo", run: "pass-1", slug: "image-to-image-turbo", sampler: "198", finished: "344", control: mirroredPicture,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["8.image"] != "overgo-recorder-input.png" || recording.Set["685.megapixels"] != 0.5625 {
 				t.Fatalf("the recording set %v; want the recorder's picture at 1024 x 576", recording.Set)
@@ -94,7 +94,7 @@ var turboCases = []goldenCase{
 			return request
 		}},
 	{name: "depth control Turbo", run: "pass-1", slug: "depth-control-turbo", sampler: "48", finished: "364", control: mirroredPicture,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			estimator, control := recording.inputs("366:41"), recording.inputs("366:46")
 			if recording.Set["215.image"] != "overgo-recorder-input.png" || recording.Set["695.megapixels"] != 0.5625 || estimator["resolution"] != float64(depthResolution) {

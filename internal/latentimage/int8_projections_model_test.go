@@ -14,22 +14,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/graphruntime"
-	"overgo/internal/media"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/torchrng"
-)
-
-// bf16Multiplies is what a MOSS pass at 2368 x 1344 spent in its BF16 matrix multiplies (moss-speed/do, Nsight
-// Systems), and int8Multiplies what the int8 ConvRot products may spend (moss-int8): ComfyUI's whole pass takes 0.555 s.
-const (
-	bf16Multiplies = 760 * time.Millisecond
-	int8Multiplies = 450 * time.Millisecond
 )
 
 // int8LayerCapture is comfy_kitchen's CUDA int8_linear product over the workflow's own projections, as
@@ -55,9 +46,9 @@ type int8LayerCapture struct {
 // TestMOSSMultipliesInEightBitsAsComfyKitchen holds MOSS's sampling on the MOSS Ultra workflow's int8 ConvRot file to
 // multiplying its joint projections as ComfyUI does (samplingInt8, moss-int8): the projections it binds from the file
 // multiply the capture's seeded input to comfy_kitchen's CUDA product, bit for bit, over layer 0's four and layer 41's
-// qkv and feed-forward output (fixtures/comfy/moss-ultra/int8_linear.json; a fused qkv as its q, k and v thirds); a
-// pass at the sections' own size saves at least what brings its multiplies from bf16Multiplies to int8Multiplies. The
-// sections drawn with int8 projections are held to their floors by TestUltraSectionsHoldTheirGoldenFloors, which draws
+// qkv and feed-forward output (fixtures/comfy/moss-ultra/int8_linear.json; a fused qkv as its q, k and v thirds). How
+// fast a pass runs with them is a measurement, not a check: a pass held to saving what brings its multiplies from 760 ms
+// to 450 ms, on a lane that shares the machine, went (SQA-753). The sections drawn with int8 projections are held to their floors by TestUltraSectionsHoldTheirGoldenFloors, which draws
 // the served path. A section's agreement with int8 projections against BF16's is no check (int8-section-noise): a
 // difference at F32's rounding moves a six-step latent to about 30 dB from itself, which moves its agreement with a
 // recording near 15.6 dB by about 0.2 dB, and at d0eaf0f9a image to image at denoise 0.6 kept 15.58 dB with int8
@@ -65,8 +56,7 @@ type int8LayerCapture struct {
 // a fault in the int8 path is told at the product, held to comfy_kitchen bit for bit (holdInt8Layers).
 func TestMOSSMultipliesInEightBitsAsComfyKitchen(t *testing.T) {
 	root := ultraModelRoot(t)
-	t.Run("layers", func(t *testing.T) { holdInt8Layers(t, filepath.Join(root, "transformer")) })
-	t.Run("pass", func(t *testing.T) { holdInt8Pass(t, root) })
+	holdInt8Layers(t, filepath.Join(root, "transformer"))
 }
 
 // holdInt8Layers multiplies the capture's seeded input by each captured projection as sampling binds it from the
@@ -129,54 +119,6 @@ func holdInt8Layers(t *testing.T, transformer string) {
 		if digest := bf16Bits(product); digest != captured.ProductSHA256 || len(differ) > 0 {
 			t.Errorf("%s: the product's BF16 bits read %s, comfy_kitchen's %s; rows %v differ", captured.Case, digest, captured.ProductSHA256, differ)
 		}
-	}
-}
-
-// holdInt8Pass samples the own-size text section's request at guidance 1 from one generator at 2 and 6 steps with the
-// BF16 and the int8 projections, a pass being the difference over four steps, and holds the int8 pass to saving at
-// least bf16Multiplies less int8Multiplies.
-func holdInt8Pass(t *testing.T, root string) {
-	ctx := t.Context()
-	profile := testcheck.Must(ResolveProfile(root))(t)
-	recording := readComfySection(t, "own-size", "text-to-image")
-	request := textSection(t, recording, "598", "436", "592", "599")
-	request.Width, request.Height, request.Canvas = 0, 0, &media.Canvas{Aspect: "16:9", Megapixels: 3, Multiple: 32}
-	request = testcheck.Must(request.Sized(CatalogIn(root)))(t)
-	one := float32(1)
-	request.GuidanceScale = &one
-	served := samplingInt8
-	t.Cleanup(func() { samplingInt8 = served })
-	asking := func(steps int) Request {
-		asked := request
-		asked.Steps = steps
-		return asked
-	}
-	generator, loaded := testcheck.Must(LoadGenerator(ctx, root, profile, asking(2)))(t), true
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
-	sample := func(steps int, int8 bool) time.Duration {
-		t.Helper()
-		samplingInt8 = int8
-		asked := asking(steps)
-		if !loaded {
-			testcheck.NoError(t, generator.Reset(ctx, asked))
-		}
-		loaded = false
-		session := testcheck.Must(generator.prepare(ctx, asked))(t)
-		start := time.Now()
-		testcheck.Must(generator.integrate(ctx, session))(t)
-		wall := time.Since(start)
-		testcheck.Must(generator.decode(ctx, session))(t)
-		return wall
-	}
-	sample(2, false)
-	bf16 := (sample(6, false) - sample(2, false)) / 4
-	sample(2, true)
-	int8 := (sample(6, true) - sample(2, true)) / 4
-	t.Logf("a conditional pass at %dx%d: %v with BF16 projections, %v with int8; the multiplies took %v in BF16",
-		request.Width, request.Height, bf16.Round(time.Millisecond), int8.Round(time.Millisecond), bf16Multiplies)
-	if saved := bf16 - int8; saved < bf16Multiplies-int8Multiplies {
-		t.Errorf("with int8 projections a pass saves %v of %v; want at least %v, its multiplies at most %v",
-			saved.Round(time.Millisecond), bf16.Round(time.Millisecond), bf16Multiplies-int8Multiplies, int8Multiplies)
 	}
 }
 

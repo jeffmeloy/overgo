@@ -345,10 +345,10 @@ func (f *recipeLifecycle) commit(batch artifact.Batch, err error) {
 
 // session is what a training run does around the training itself: it is
 // admitted, asks for the recipe's authority, records how it ended, and on
-// success verifies the recipe.
+// success verifies the recipe, as a run of code at a named revision does.
 func (f *recipeLifecycle) session(index int, outcome error) {
 	f.t.Helper()
-	ctx, id := f.t.Context(), f.recipes[index].ID
+	ctx, id := atCodeRevision(f.t.Context(), strings.Repeat("e1", 20), nil), f.recipes[index].ID
 	observer, err := NewObserver(f.store, true)
 	if err != nil {
 		f.t.Fatal(err)
@@ -662,10 +662,10 @@ func lifecycleSequences() []lifecycleSequence {
 // reinstatement, a rollback and a release use, and after every step the store
 // is held to a reference that keeps eligibility and selection apart.
 func TestSelectionNeverRestoresEligibility(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
-	stubExecutableCodeCommit(t, strings.Repeat("e1", 20))
+	t.Parallel()
 	for _, sequence := range lifecycleSequences() {
 		t.Run(sequence.name, func(t *testing.T) {
+			t.Parallel()
 			if difference := lifecycleDifference(t, newLifecycleModel(sound), sequence.steps); difference != "" {
 				t.Fatal(difference)
 			}
@@ -682,8 +682,7 @@ func TestSelectionNeverRestoresEligibility(t *testing.T) {
 // failure no sequence tells apart is one the retirement lost. The first
 // failure is the one this rule was written against, which no test caught.
 func TestEveryRetiredLifecycleFailureIsStillCaught(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
-	stubExecutableCodeCommit(t, strings.Repeat("e1", 20))
+	t.Parallel()
 	sequences := lifecycleSequences()
 	for _, failure := range []struct{ fault, caughtBy string }{
 		{faultSelectionRestore, "no test: SQA-099"},
@@ -697,21 +696,20 @@ func TestEveryRetiredLifecycleFailureIsStillCaught(t *testing.T) {
 		{faultReleaseKeeps, "TestRetireActiveCapabilityRequiresFailedEvidence: a release removes the retired recipe's slot"},
 		{faultReleaseAlways, "TestRetireActiveCapabilityRequiresFailedEvidence: a slot is released once; TestReleaseRetiredAliasRefusesActiveRecipe: an active slot stays bound"},
 	} {
-		caught := ""
-		for _, sequence := range sequences {
-			if caught = lifecycleDifference(t, newLifecycleModel(failure.fault), sequence.steps); caught != "" {
-				t.Logf("%s: %s: %s", failure.fault, sequence.name, caught)
-				break
+		t.Run(failure.fault, func(t *testing.T) {
+			t.Parallel()
+			for _, sequence := range sequences {
+				if caught := lifecycleDifference(t, newLifecycleModel(failure.fault), sequence.steps); caught != "" {
+					t.Logf("%s: %s", sequence.name, caught)
+					return
+				}
 			}
-		}
-		if caught == "" {
 			t.Errorf("no sequence fails when %s, the failure once caught by %s", failure.fault, failure.caughtBy)
-		}
+		})
 	}
 }
 
 func TestObserverReportsActualActivation(t *testing.T) {
-	stubExecutableCodeCommit(t, strings.Repeat("e1", 20))
 	lifecycle := newRecipeLifecycle(t)
 	defer lifecycle.close()
 	for _, step := range []struct {

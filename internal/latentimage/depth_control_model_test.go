@@ -93,7 +93,7 @@ func TestDepthControlMeetsItsSectionFloor(t *testing.T) {
 // depthControlSection is the depth section's request as its recording asks it, at 1024 x 576 from the recorder's
 // picture, and the depth map it reads, a PNG of overgo's Depth Anything V2 map at the section's resolution, made on the
 // host before the request.
-func depthControlSection(t *testing.T, recording comfySection) (Request, []byte) {
+func depthControlSection(t testing.TB, recording comfySection) (Request, []byte) {
 	t.Helper()
 	request := depthControlRequest(t, recording)
 	const width, height = 1024, 576
@@ -117,7 +117,7 @@ func depthControlSection(t *testing.T, recording comfySection) (Request, []byte)
 // depthControlRequest is the depth section's request as ComfyUI's run asked it, at 1024 x 576 from the recorder's
 // picture, its depth map estimated as the request is drawn (612:438 at depthResolution), its adapters its loader's and
 // its finishing's sharpening.
-func depthControlRequest(t *testing.T, recording comfySection) Request {
+func depthControlRequest(t testing.TB, recording comfySection) Request {
 	t.Helper()
 	sampler, control, estimator := recording.inputs(depthControlSampler), recording.inputs(depthControlNode), recording.inputs(depthControlEstimator)
 	if recording.Set["513.image"] != "overgo-recorder-input.png" || recording.Set["690.megapixels"] != 0.5625 || sampler["sampler_name"] != "er_sde" ||

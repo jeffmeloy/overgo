@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -106,12 +108,20 @@ func scaleContent(ordinal int) []byte {
 // its population. Replay wall, commit latency, snapshot and journal
 // size, resident population, and content-to-metadata ratio are
 // measurements, reported in the log for the campaign to compare
-// against, never thresholds.
+// against, never thresholds. The fresh build it measures is held to
+// the process's shared corpus (scaleFixture), built at the same time
+// as it when no other test has built it yet.
 func TestStoreScaleContract(t *testing.T) {
 	t.Parallel()
-	rootA, rootB := t.TempDir(), t.TempDir()
-	first := testcheck.Must(buildScaleCorpus(t.Context(), rootA))(t)
-	second := testcheck.Must(buildScaleCorpus(t.Context(), rootB))(t)
+	rootA := t.TempDir()
+	var first scaleCorpus
+	var building sync.WaitGroup
+	var freshErr error
+	building.Go(func() { first, freshErr = buildScaleCorpus(t.Context(), rootA) })
+	second, sharedErr := scaleFixture()
+	building.Wait()
+	testcheck.NoError(t, errors.Join(freshErr, sharedErr))
+	rootB := second.root
 	headA, snapshotPath, latencies, contentBytes := first.head, first.snapshot, first.latencies, first.contentBytes
 	if headA != second.head {
 		t.Fatalf("corpus is not deterministic: head %s != %s", headA, second.head)

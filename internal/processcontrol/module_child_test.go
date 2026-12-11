@@ -102,3 +102,33 @@ func TestAGoCommandOnItsOwnPackageKeysNoTree(t *testing.T) {
 		}
 	}
 }
+
+// TestAFixtureModuleIsNotTheTree holds a go command a test starts after changing to a module of its own making
+// (t.Chdir), a fixture's, to reading no tree and none of the fixture's files (SQA-751): cmd/gate's preflight test ran
+// its fixture landing in a t.TempDir() holding "module fixture", treeRead took the fixture's go.mod for the module this
+// process runs in, and the test read the tree's identity, so cmd/gate's suite ran again at every Go landing. The module
+// this process started in is still the tree, and its package still the test's own, where the command names them.
+func TestAFixtureModuleIsNotTheTree(t *testing.T) {
+	started := testcheck.Must(os.Getwd())(t)
+	fixture := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(fixture, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o600))
+	t.Chdir(fixture)
+	for _, command := range []struct {
+		directory string
+		args      []string
+		whole     bool
+		own       string
+	}{
+		{"", []string{"test", "./..."}, false, ""},
+		{"", []string{"list", "-m", "all"}, false, ""},
+		{"", []string{"test", "-count=1", "."}, false, ""},
+		{fixture, []string{"build", "./..."}, false, ""},
+		{"", []string{"-C", started, "list", "./..."}, true, ""},
+		{filepath.Join(started, "..", ".."), []string{"vet", "./..."}, true, ""},
+		{started, []string{"test", "-run", "^TestA$", "."}, false, started},
+	} {
+		if whole, own := treeRead("go", command.directory, command.args); whole != command.whole || own != command.own {
+			t.Errorf("go %v in %q, run from a fixture module, reads the tree %t and keys on the package in %q; want %t and %q", command.args, command.directory, whole, own, command.whole, command.own)
+		}
+	}
+}

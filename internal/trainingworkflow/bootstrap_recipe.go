@@ -274,7 +274,7 @@ func retireLoneFile(ctx context.Context, store *overgodb.Store, modelPath string
 	if _, active, err := artifact.ResolveAlias(ctx, store, modelrecipe.ActiveAliasPrefix(recipe.TaskTraining)+lone.String()); err != nil || !active {
 		return err
 	}
-	revision, err := executableCodeCommit(".")
+	revision, err := executableCodeCommit(ctx)
 	if err != nil {
 		fmt.Printf("the training activation of %s, which a run over %s no longer binds, is not retired: %v\n", lone, modelPath, err)
 		return nil

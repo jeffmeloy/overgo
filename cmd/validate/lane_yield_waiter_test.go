@@ -31,8 +31,9 @@ func TestAHandoffKeepsTheRunningTestsResult(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
-	// The test holds no turn its starter held for it (TurnEnvironment), which reads empty as unset.
-	t.Setenv(processcontrol.TurnEnvironment, "")
+	// The test holds no turn its starter held for it (TurnEnvironment), which reads empty as unset; set unread, as a
+	// read of it keys go test's cache on the landing that ran the suite (SQA-750).
+	testcheck.SetenvUnlogged(t, processcontrol.TurnEnvironment, "")
 	root, head := fixtureRepository(t)
 	noopStop := testcheck.Must(processcontrol.WatchTurnWaiters(func() {}))(t)
 	noopStop()

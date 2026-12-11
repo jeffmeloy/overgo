@@ -20,7 +20,7 @@ import (
 	"overgo/internal/testutil"
 )
 
-func loadPNGImage(t *testing.T, path string) image.Image {
+func loadPNGImage(t testing.TB, path string) image.Image {
 	t.Helper()
 	f := testcheck.Must(os.Open(path))(t)
 	defer f.Close()

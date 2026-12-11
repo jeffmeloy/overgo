@@ -10,10 +10,9 @@ import (
 )
 
 func TestBoundedTrainingEvidencePreservesFacts(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
-	stubExecutableCodeCommit(t, strings.Repeat("ef", 20))
+	t.Parallel()
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
-	result := testcheck.Must(Execute(t.Context(), Request{
+	result := testcheck.Must(Execute(atCodeRevision(t.Context(), strings.Repeat("ef", 20), nil), Request{
 		Repository: store, Observations: store, Recipe: recipeID,
 		ModelDirectory: model, DatasetPath: dataset,
 		OutputDirectory: filepath.Join(root, "bounded-evidence"), Steps: 2, Host: true,
@@ -39,15 +38,15 @@ func TestBoundedTrainingEvidencePreservesFacts(t *testing.T) {
 }
 
 func TestTrainingEvidenceJournalAmplificationBound(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
-	stubExecutableCodeCommit(t, strings.Repeat("fa", 20))
+	t.Parallel()
+	ctx := atCodeRevision(t.Context(), strings.Repeat("fa", 20), nil)
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
 	request := Request{
 		Repository: store, Observations: store, Recipe: recipeID,
 		ModelDirectory: model, DatasetPath: dataset, Steps: 1, Host: true,
 		OutputDirectory: filepath.Join(root, "warm-evidence"),
 	}
-	if _, err := Execute(t.Context(), request); err != nil {
+	if _, err := Execute(ctx, request); err != nil {
 		t.Fatal(err)
 	}
 	// A run commits its checkpoint record, its session evidence and its
@@ -56,7 +55,7 @@ func TestTrainingEvidenceJournalAmplificationBound(t *testing.T) {
 		t.Helper()
 		_, before := store.Head()
 		request.Steps, request.OutputDirectory = steps, filepath.Join(root, output)
-		result := testcheck.Must(Execute(t.Context(), request))(t)
+		result := testcheck.Must(Execute(ctx, request))(t)
 		_, after := store.Head()
 		return result, after - before
 	}

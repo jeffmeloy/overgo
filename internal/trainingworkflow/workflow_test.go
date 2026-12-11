@@ -1,12 +1,14 @@
 package trainingworkflow
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -57,19 +59,19 @@ func TestTrainingWorkflowExactResumeMatrix(t *testing.T) {
 }
 
 func TestMoETrainingPublishesRouterObservationsWithoutChangingNumerics(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
+	t.Parallel()
 	executableCommit := strings.Repeat("ab", 20)
-	stubExecutableCodeCommit(t, executableCommit)
+	ctx := atCodeRevision(t.Context(), executableCommit, nil)
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
 	base := Request{
 		Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset,
 		Steps: 1, Host: true,
 	}
 	base.OutputDirectory = filepath.Join(root, "without-observation")
-	want := testcheck.Must(Execute(t.Context(), base))(t)
+	want := testcheck.Must(Execute(ctx, base))(t)
 	base.OutputDirectory = filepath.Join(root, "with-observation")
 	base.Observations = store
-	got := testcheck.Must(Execute(t.Context(), base))(t)
+	got := testcheck.Must(Execute(ctx, base))(t)
 	if !reflect.DeepEqual(got.Losses, want.Losses) || got.Checkpoint.ID() != want.Checkpoint.ID() {
 		t.Fatalf("instrumented numerics differ: losses=%v/%v checkpoints=%s/%s", got.Losses, want.Losses, got.Checkpoint.ID(), want.Checkpoint.ID())
 	}
@@ -106,8 +108,8 @@ func TestMoETrainingPublishesRouterObservationsWithoutChangingNumerics(t *testin
 }
 
 func TestRouterObservationCoverageAndRetentionFailClosed(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
-	stubExecutableCodeCommit(t, strings.Repeat("cd", 20))
+	t.Parallel()
+	ctx := atCodeRevision(t.Context(), strings.Repeat("cd", 20), nil)
 	incomplete := testcheck.Must(newRouterObservationCollector(0, 1, []int{1, 3}))(t)
 	observation := densecausal.MoERouterObservation{
 		Layer: 1, Rows: 1, Experts: 2, TopK: 1,
@@ -133,9 +135,9 @@ func TestRouterObservationCoverageAndRetentionFailClosed(t *testing.T) {
 		Steps: 1, Host: true, Observations: store,
 	}
 	request.OutputDirectory = filepath.Join(root, "first-retained")
-	first := testcheck.Must(Execute(t.Context(), request))(t)
+	first := testcheck.Must(Execute(ctx, request))(t)
 	request.OutputDirectory = filepath.Join(root, "second-retained")
-	second := testcheck.Must(Execute(t.Context(), request))(t)
+	second := testcheck.Must(Execute(ctx, request))(t)
 	if !first.RouterObservationCoverage.Valid() || !second.RouterObservationCoverage.Valid() ||
 		first.RouterObservationCoverage == second.RouterObservationCoverage {
 		t.Fatalf("coverage heads = %s/%s", first.RouterObservationCoverage, second.RouterObservationCoverage)
@@ -172,11 +174,58 @@ func TestTrainingRequestCannotOverrideExecutableCodeRevision(t *testing.T) {
 	}
 }
 
-func stubExecutableCodeCommit(t *testing.T, commit string) {
-	t.Helper()
-	prior := executableCodeCommit
-	executableCodeCommit = func(string) (string, error) { return commit, nil }
-	t.Cleanup(func() { executableCodeCommit = prior })
+// TestTwoCommitsObserveAtOnce holds the code revision a run binds to the run's own: two workflows that execute different
+// revisions, observed at once, each verify their recipe at the revision it executes and neither at the other's. The
+// revision had been a package variable a test replaced, so every test that named one ran alone.
+func TestTwoCommitsObserveAtOnce(t *testing.T) {
+	t.Parallel()
+	commits := []string{strings.Repeat("a1", 20), strings.Repeat("b2", 20)}
+	lifecycles := make([]*recipeLifecycle, len(commits))
+	for index := range commits {
+		lifecycles[index] = newRecipeLifecycle(t)
+		t.Cleanup(lifecycles[index].close)
+	}
+	// observe is a training session of the lifecycle's first recipe, at commit: admitted, finished and verified.
+	observe := func(lifecycle *recipeLifecycle, commit string) error {
+		ctx, id := atCodeRevision(t.Context(), commit, nil), lifecycle.recipes[0].ID
+		observer, err := NewObserver(lifecycle.store, true)
+		if err != nil {
+			return err
+		}
+		if err := observer.Admit(ctx, lifecycle.model, id); err != nil {
+			return err
+		}
+		observation, err := observer.Finish(ctx, lifecycle.model, id, nil, 1)
+		if err != nil {
+			return err
+		}
+		return observer.Verify(ctx, id, observation)
+	}
+	observed := make([]error, len(commits))
+	var sessions sync.WaitGroup
+	for index, commit := range commits {
+		sessions.Go(func() { observed[index] = observe(lifecycles[index], commit) })
+	}
+	sessions.Wait()
+	for index, commit := range commits {
+		testcheck.NoError(t, observed[index])
+		lifecycle := lifecycles[index]
+		activation, found, err := modelrecipe.ActiveRecord(t.Context(), lifecycle.store, lifecycle.model, recipe.TaskTraining)
+		if err != nil || !found || activation.Definition.ID != lifecycle.recipes[0].ID {
+			t.Fatalf("workflow %d activation = (%s, found %t, %v), want %s active", index, activation.Definition.ID, found, err, lifecycle.recipes[0].ID)
+		}
+		verified := testcheck.Must(runrecord.VerifyEvidence(t.Context(), lifecycle.store, activation.Definition.ID, activation.Event.Evidence))(t)
+		if verified.Gate.CodeCommit != commit || verified.Run.CodeCommit != commit {
+			t.Errorf("workflow %d verified at gate %s, run %s; want the revision it executed, %s", index, verified.Gate.CodeCommit, verified.Run.CodeCommit, commit)
+		}
+	}
+}
+
+// atCodeRevision is ctx with the workflows run under it executing code at commit, as an executable built from a clean
+// tree at it does, or code whose revision cannot be named, for unnamed's reason, when that is given
+// (executableCodeCommit). Each test's workflows execute their own revision, so tests at different ones run at once.
+func atCodeRevision(ctx context.Context, commit string, unnamed error) context.Context {
+	return context.WithValue(ctx, codeRevisionKey{}, func() (string, error) { return commit, unnamed })
 }
 
 func moeWorkflowFixture(t *testing.T) (string, string, string, *overgodb.Store, artifact.ID) {
@@ -283,11 +332,10 @@ func testTokenResume(t *testing.T) {
 // and run. That identity is all the claim reads of the checkpoint, so nothing
 // stands at the proof's output, and the store holds the checkpoint's document
 // and names no place for it. The same session not run as a proof trains the
-// same checkpoint and publishes it at its output, as before. A verification
-// binds a named code revision, which this test sets as a package variable, so
-// it runs alone.
+// same checkpoint and publishes it at its output, as before. The proof hands
+// its producer the verification through the process's environment, so it runs
+// alone.
 func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) {
-	stubExecutableCodeCommit(t, strings.Repeat("f1", 20))
 	resultPath := filepath.Join(t.TempDir(), "verification.json")
 	t.Setenv(VerificationOutputEnvironment, resultPath)
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
@@ -298,7 +346,7 @@ func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) 
 	writeModel(t, model, weights, shapes)
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcd"), 0o600))
 	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
-	ctx := t.Context()
+	ctx := atCodeRevision(t.Context(), strings.Repeat("f1", 20), nil)
 	request := Request{
 		Repository: store, Recipe: recipeID, Observations: store, ModelDirectory: model, DatasetPath: dataset,
 		OutputDirectory: filepath.Join(roots.Checkpoints, "proof"), Steps: 2, Host: true, Proof: true,

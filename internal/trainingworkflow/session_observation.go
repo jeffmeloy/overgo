@@ -318,7 +318,7 @@ func (o *Observer) Verify(ctx context.Context, recipeID artifact.ID, evidence ..
 	if err != nil {
 		return err
 	}
-	revision, err := executableCodeCommit(".")
+	revision, err := executableCodeCommit(ctx)
 	if err != nil {
 		fmt.Printf("training recipe %s not verified: %v\n", recipeID, err)
 		return nil
@@ -380,7 +380,7 @@ func (o *Observer) publishRouterTrainingEvidence(
 	if result.Checkpoint.ID().Kind() != artifact.KindCheckpoint {
 		return runrecord.ServingObservation{}, nil, artifact.ID{}, fmt.Errorf("router evidence requires a committed checkpoint")
 	}
-	codeCommit, err := executableCodeCommit(".")
+	codeCommit, err := executableCodeCommit(ctx)
 	if err != nil {
 		return runrecord.ServingObservation{}, nil, artifact.ID{}, err
 	}
@@ -478,7 +478,19 @@ func (o *Observer) publishRouterTrainingEvidence(
 	return published, []artifact.ID{chunk.ID}, coverage.ID, nil
 }
 
-var executableCodeCommit = runrecord.ExecutableCodeCommit
+// codeRevisionKey keys, in a run's context, the code revision the run executes in place of the executable's own: a
+// test's, so that workflows at different revisions run at once. The key is the package's own, so no caller outside it
+// names the revision a run binds (TestTrainingRequestCannotOverrideExecutableCodeRevision).
+type codeRevisionKey struct{}
+
+// executableCodeCommit is the commit the run under ctx executes: the one the executable was built from
+// (runrecord.ExecutableCodeCommit), unless ctx names another (codeRevisionKey).
+func executableCodeCommit(ctx context.Context) (string, error) {
+	if revision, named := ctx.Value(codeRevisionKey{}).(func() (string, error)); named {
+		return revision()
+	}
+	return runrecord.ExecutableCodeCommit(".")
+}
 
 func trainingRouterObservation(
 	raw routerStepObservation,

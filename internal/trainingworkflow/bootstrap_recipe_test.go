@@ -2,6 +2,7 @@ package trainingworkflow
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/build"
@@ -88,7 +89,7 @@ func TestBootstrapRecordsModelLocation(t *testing.T) {
 // production file of the package imports the test fixture that once
 // supplied a fabricated verification.
 func TestBootstrapVerifiesWithARealRun(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
+	t.Parallel()
 	sources := testcheck.Must(build.ImportDir(".", 0))(t)
 	if slices.Contains(sources.Imports, "overgo/internal/modelrecipetest") {
 		t.Fatal("production training workflow imports the modelrecipetest fixture")
@@ -112,7 +113,7 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 	if state := status(); state != recipe.StatusCandidate {
 		t.Fatalf("bootstrapped recipe is %q, want a candidate no run has verified", state)
 	}
-	train := func(output string) Result {
+	train := func(ctx context.Context, output string) Result {
 		t.Helper()
 		result := testcheck.Must(Execute(ctx, Request{
 			Repository: store, Recipe: recipeID, Observations: store,
@@ -121,16 +122,12 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 		}))(t)
 		return result
 	}
-	prior := executableCodeCommit
-	executableCodeCommit = func(string) (string, error) { return "", errors.New("the executable names no code revision") }
-	t.Cleanup(func() { executableCodeCommit = prior })
-	train("unnamed")
+	train(atCodeRevision(ctx, "", errors.New("the executable names no code revision")), "unnamed")
 	if state := status(); state != recipe.StatusCandidate {
 		t.Fatalf("a run at no named revision left the recipe %q, want it a candidate", state)
 	}
 	for index, commit := range []string{strings.Repeat("c0", 20), strings.Repeat("d1", 20)} {
-		stubExecutableCodeCommit(t, commit)
-		result := train(fmt.Sprintf("run-%d", index))
+		result := train(atCodeRevision(ctx, commit, nil), fmt.Sprintf("run-%d", index))
 		activation, found, err := modelrecipe.ActiveRecord(ctx, store, modelID, recipe.TaskTraining)
 		if err != nil || !found || activation.Definition.ID != recipeID {
 			t.Fatalf("run %d activation = (%s, found %t, %v), want %s active", index, activation.Definition.ID, found, err, recipeID)

@@ -17,10 +17,12 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// heldSuites are the suites held to reading their own packages: the commit tool's and the driver's, and each whose
-// tests read the whole tree until its whole-tree tests were built apart and its fixtures given modules of their own
-// (SQA-721).
-var heldSuites = []string{"./internal/landing", "./cmd/loop", "./cmd/validate", "./cmd/overgodb", "./internal/inferencesurface", "./internal/testevidence"}
+// heldSuites are the suites held to reading their own packages: the commit tool's and the driver's, each whose tests
+// read the whole tree until its whole-tree tests were built apart and its fixtures given modules of their own
+// (SQA-721), processcontrol's, two of whose tests read the turns a landing holds (SQA-750), and the gate's, whose
+// fixture landing read the tree's identity (SQA-751).
+var heldSuites = []string{"./internal/landing", "./cmd/loop", "./cmd/validate", "./cmd/overgodb", "./internal/inferencesurface", "./internal/testevidence",
+	"./internal/processcontrol", "./cmd/gate"}
 
 // TestTheLoopsSuitesReadOnlyTheirOwnPackages holds each held suite (heldSuites), as the test stage builds it, to ending
 // its run through suitetest.OwnReads, which fails a run whose own test log names a file of the module outside the

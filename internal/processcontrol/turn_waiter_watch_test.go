@@ -23,7 +23,7 @@ func TestWatchTurnWaitersNotifiesHolder(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
-	t.Setenv(TurnEnvironment, "")
+	testcheck.SetenvUnlogged(t, TurnEnvironment, "")
 	const turnName = "overgo-test-waiter-watch"
 	release := testcheck.Must(TakeTurn(turnName, "holder", io.Discard))(t)
 	defer func() { _ = release() }()

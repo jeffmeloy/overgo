@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/safetensors"
@@ -18,16 +17,13 @@ import (
 )
 
 // comfySection is a recorded run of a MOSS Ultra section in ComfyUI (comfy-recorder): the inputs set over its request,
-// the sigmas each sampler ran, its nodes' texts, its saved files, and its request's nodes' inputs; and the run's time,
-// the card's peak and each sampler's progress stamps, its step and the microseconds since the run began.
+// the sigmas each sampler ran, its nodes' texts, its saved files, and its request's nodes' inputs; and the run's time.
 type comfySection struct {
-	Set           map[string]any          `json:"set"`
-	Sigmas        map[string][]float64    `json:"sigmas"`
-	Texts         map[string][]string     `json:"texts"`
-	Milliseconds  int64                   `json:"milliseconds"`
-	PeakCardBytes uint64                  `json:"peak_card_bytes"`
-	Progress      map[string][]comfyStamp `json:"progress"`
-	Files         []struct {
+	Set          map[string]any       `json:"set"`
+	Sigmas       map[string][]float64 `json:"sigmas"`
+	Texts        map[string][]string  `json:"texts"`
+	Milliseconds int64                `json:"milliseconds"`
+	Files        []struct {
 		Node   string `json:"node"`
 		Name   string `json:"name"`
 		SHA256 string `json:"sha256"`
@@ -60,7 +56,7 @@ func readComfySectionFile(t *testing.T, recording string) comfySection {
 }
 
 // readComfySection reads the recording of section (its slug) from run, and its section's request.
-func readComfySection(t *testing.T, run, slug string) comfySection {
+func readComfySection(t testing.TB, run, slug string) comfySection {
 	t.Helper()
 	repo := testcheck.RepoRoot(t)
 	var section comfySection
@@ -77,13 +73,6 @@ func readComfySection(t *testing.T, run, slug string) comfySection {
 	}
 	section.folder = filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra", run, slug)
 	return section
-}
-
-// stepTime is the time sampler node took per completed step as the recording stamps it (comfyStepTime), a span it
-// cannot read failing the test.
-func (s comfySection) stepTime(t *testing.T, node string) time.Duration {
-	t.Helper()
-	return testcheck.Must(comfyStepTime(s.Progress[node]))(t)
 }
 
 // inputs are a node's inputs as the section's request gives them.
@@ -113,7 +102,7 @@ func (s comfySection) latent(t *testing.T, node string) []float32 {
 }
 
 // ultraPictureBytes is the picture the recorder gave the image sections, by its SHA-256.
-func ultraPictureBytes(t *testing.T) []byte {
+func ultraPictureBytes(t testing.TB) []byte {
 	t.Helper()
 	path := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra", "overgo-recorder-input.png")
 	picture := testcheck.Must(os.ReadFile(path))(t)

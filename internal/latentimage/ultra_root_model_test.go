@@ -31,7 +31,7 @@ var ultraAdapters = []string{"adapters/8-steps-dmd2-lora.safetensors", "adapters
 // ultraModelRoot is a MOSS model root of the Ultra workflow's files, hard-linked from the import (moss_ultra_import.json
 // pins each, as the test confirms), its adapters under adapters/, beside MOSS-Image-SFT's pipeline index, scheduler,
 // configs and tokenizer, which the Ultra files share: what overgo reads as the workflow's MOSS.
-func ultraModelRoot(t *testing.T) string {
+func ultraModelRoot(t testing.TB) string {
 	t.Helper()
 	repo := testcheck.RepoRoot(t)
 	var recipe struct {
@@ -64,7 +64,7 @@ func ultraModelRoot(t *testing.T) string {
 
 // ultraDepth gives a root its depth folder (depthDirectory), the Depth Anything V2 Small checkpoint its depth sections
 // estimate a picture's depth with, hard-linked from the model store.
-func ultraDepth(t *testing.T, root string) {
+func ultraDepth(t testing.TB, root string) {
 	t.Helper()
 	overgodbtest.StageFile(t, filepath.Join(root, depthDirectory, depthCheckpoint), filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint))
 }

@@ -3,12 +3,32 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 )
+
+// goneLooked are the repository paths requireGone looked for, which the suite's TestMain names among what its tests
+// read (suitetest.OwnReads): a test's result depends on its paths' absence, which go test keeps the suite's pass under,
+// so the pass stands while they stay deleted.
+var goneLooked struct {
+	sync.Mutex
+	paths []string
+}
+
+// goneDependencies are the paths requireGone looked for (goneLooked).
+func goneDependencies() []string {
+	goneLooked.Lock()
+	defer goneLooked.Unlock()
+	return slices.Clone(goneLooked.paths)
+}
 
 // requireGone fails for each repository path that still exists.
 func requireGone(t *testing.T, paths ...string) {
 	t.Helper()
+	goneLooked.Lock()
+	goneLooked.paths = append(goneLooked.paths, paths...)
+	goneLooked.Unlock()
 	for _, path := range paths {
 		if _, err := os.Stat(filepath.Join("..", "..", filepath.FromSlash(path))); !os.IsNotExist(err) {
 			t.Errorf("%s still exists (%v)", path, err)

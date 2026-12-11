@@ -13,16 +13,18 @@ import (
 	"strings"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testevidence"
 )
 
 // OwnReads ends a held suite's run, as its TestMain ends it with what m.Run returned (code): it returns code, or 1
 // where the run's own test log names a file of the module outside the suite's package folder, other than the go.mod
-// files above it that finding the module looks for and the suite's dependencies, or names the tree's identity read
-// (envsetting.TreeIdentity), each said on standard error. go test asks a run for its log (-test.testlogfile) where it
-// may keep the run's pass and keeps the pass under what the log names, so a suite that reads other packages' files, or
-// starts go on the module's packages and with it reads the identity every commit changes, runs again after every edit
-// there: an edit anywhere ran 18 to 20 suites again, cmd/validate's for 54 to 84 s (SQA-721). A failed end keeps no
+// files above it that finding the module looks for and the suite's dependencies, or names a read of a setting every
+// landing gives a value of its own (perLanding), each said on standard error. go test asks a run for its log
+// (-test.testlogfile) where it may keep the run's pass and keeps the pass under what the log names, so a suite that reads
+// other packages' files, or starts go on the module's packages and with it reads the identity every commit changes,
+// runs again after every edit there: an edit anywhere ran 18 to 20 suites again, cmd/validate's for 54 to 84 s
+// (SQA-721); and one that reads the turns a landing holds runs again at every landing (SQA-750). A failed end keeps no
 // pass, so the next run is read again. A run with no log (-count=1, a binary run by hand) is not read, nor a whole-tree
 // build's (wholeTreeBuild), whose tests read the tree by design. dependencies are the files the suite's tests read
 // because their results depend on them, from the module's root with forward slashes, one ending in "/" naming
@@ -66,13 +68,27 @@ func held(code int, reads testevidence.Reads, root, directory string, dependenci
 	return code
 }
 
+// perLanding are the settings every landing gives a value of its own, each with what it is said as, which a held suite
+// reads not at all: go test keeps a pass under the value each setting its log names held where go test was started, so
+// a suite that read one ran again at every landing. The tree's identity (envsetting.TreeIdentity) is read by a test
+// that starts go on the module's packages (SQA-721); the turns a landing holds (processcontrol.TurnEnvironment) name
+// the landing's own process, and t.Setenv reads them where a test sets them, which testcheck.SetenvUnlogged does
+// without (SQA-750: cmd/validate's suite and processcontrol's had run again at every landing). The quiet machine's
+// hold (quietmachine.HeldEnvironment) is no such setting: every command a landing runs is given it held.
+var perLanding = []struct{ name, said string }{
+	{envsetting.TreeIdentity, "the tree's identity"},
+	{processcontrol.TurnEnvironment, "the turns held"},
+}
+
 // outside are the files of the module at root that reads names opened or looked at outside directory, from the root
-// with forward slashes, less the go.mod files on the way up to the root and dependencies, and the tree's identity
-// where reads names it read, sorted.
+// with forward slashes, less the go.mod files on the way up to the root and dependencies, and each setting every
+// landing gives a value of its own (perLanding) where reads names it read, sorted.
 func outside(reads testevidence.Reads, root, directory string, dependencies []string) []string {
 	var named []string
-	if _, read := reads.Environment[envsetting.TreeIdentity]; read {
-		named = append(named, "the tree's identity "+envsetting.TreeIdentity)
+	for _, setting := range perLanding {
+		if _, read := reads.Environment[setting.name]; read {
+			named = append(named, setting.said+" "+setting.name)
+		}
 	}
 	within := func(name, folder string) bool {
 		relative, err := filepath.Rel(folder, filepath.Clean(name))

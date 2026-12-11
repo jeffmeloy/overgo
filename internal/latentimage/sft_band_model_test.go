@@ -47,14 +47,14 @@ func sftModelRoot(t *testing.T) string {
 // depth Turbo section, moss-control and DMD2 together, waits for moss-eight-step.
 var sftTurboCases = []goldenCase{
 	{name: "text to image, Turbo", run: "pass-1", slug: "text-to-image-turbo", sampler: "331", finished: "147",
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			request := textSection(t, recording, "331", "27", "325", "336")
 			request.Adapter = sftTurboAdapter
 			return request
 		}},
 	{name: "image to image, Turbo", run: "pass-1", slug: "image-to-image-turbo", sampler: "198", finished: "344",
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["8.image"] != "overgo-recorder-input.png" {
 				t.Fatalf("the recording set %v; want the recorder's picture", recording.Set)
@@ -106,7 +106,7 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 }
 
 // ultraPicture64 is the recorder's picture as a request carries it, in base64.
-func ultraPicture64(t *testing.T) string {
+func ultraPicture64(t testing.TB) string {
 	t.Helper()
 	return base64.StdEncoding.EncodeToString(ultraPictureBytes(t))
 }

@@ -87,7 +87,7 @@ func gatedVariables(syntax *ast.File) []string {
 }
 
 // setVariables are the environment variables a file sets: a string that opens "NAME=", a name joined to "=" (a literal
-// or a constant of the file), or a Setenv call's first argument.
+// or a constant of the file), a Setenv call's first argument, or the name testcheck.SetenvUnlogged sets.
 func setVariables(syntax *ast.File) map[string]bool {
 	constants := fileConstants(syntax)
 	named := func(expression ast.Expr) string {
@@ -114,6 +114,8 @@ func setVariables(syntax *ast.File) map[string]bool {
 		case *ast.CallExpr:
 			if selector, ok := value.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "Setenv" && len(value.Args) > 0 {
 				set[named(value.Args[0])] = true
+			} else if ok && selector.Sel.Name == "SetenvUnlogged" && len(value.Args) > 1 {
+				set[named(value.Args[1])] = true
 			}
 		}
 		return true

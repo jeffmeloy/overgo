@@ -237,16 +237,15 @@ func agentSession(t *testing.T, seed uint64) (string, []string) {
 // broken by the tool or cancelled in flight, with a restore at any point, and holds every session, operation by
 // operation, to a small reference of its steps, its inspection and its grant: a granted write runs the tool once, a
 // write with no live grant is refused and runs nothing, and a broken write leaves its receipt failed or completed.
+// Each seed is a subtest of its own, on a world of its own (newAgentWorld), so the seeds run at once.
 func TestGeneratedAgentSessions(t *testing.T) {
 	t.Parallel()
-	broken := 0
 	for seed := range uint64(agentSessionSeeds) {
-		if failure, trace := agentSession(t, seed+1); failure != "" {
-			broken++
-			t.Errorf("seed %d: %s after %s", seed+1, failure, strings.Join(trace, "; "))
-		}
-	}
-	if broken != 0 {
-		t.Errorf("%d of %d sessions broke the reference", broken, agentSessionSeeds)
+		t.Run(fmt.Sprintf("seed-%d", seed+1), func(t *testing.T) {
+			t.Parallel()
+			if failure, trace := agentSession(t, seed+1); failure != "" {
+				t.Errorf("%s after %s", failure, strings.Join(trace, "; "))
+			}
+		})
 	}
 }

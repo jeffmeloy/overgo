@@ -147,7 +147,7 @@ func decibels(got, want []float32) (float64, error) {
 
 // denoiseSection is the image to image section's request as the denoise run's recording asks it: at a denoise below 1,
 // 1024 x 576, from the recorder's picture.
-func denoiseSection(t *testing.T, recording comfySection) Request {
+func denoiseSection(t testing.TB, recording comfySection) Request {
 	t.Helper()
 	sampler := recording.inputs(imageToImageSampler)
 	denoise, given := recording.Set[imageToImageSampler+".denoise"].(float64)

@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -21,6 +22,14 @@ const statisticsImport = "overgo/internal/tensorstats"
 
 // measuredClock are the time package's functions that measure a duration.
 var measuredClock = []string{"Since", "Until"}
+
+// stopwatchImport is the package whose stopwatch measures a wall (processmeasure.NewStopwatch, read by its Elapsed),
+// and workflowClockImport the package that times a workflow's sections (internal/workflowclock): a value either gives
+// is a measured duration.
+const (
+	stopwatchImport     = "overgo/internal/processmeasure"
+	workflowClockImport = "overgo/internal/workflowclock"
+)
 
 // testFailures are the methods of a test's handle that fail it.
 var testFailures = []string{"Error", "Errorf", "Fatal", "Fatalf", "Fail", "FailNow"}
@@ -51,6 +60,9 @@ type carriers map[string]map[string]bool
 // wholeValue is the part that names a value as a whole.
 const wholeValue = ""
 
+// resultPart is the part that names the result in place index of a function of several results.
+func resultPart(index int) string { return "#" + strconv.Itoa(index) }
+
 // add records that part of name's value carries a reading, and says whether that is new.
 func (held carriers) add(name, part string) bool {
 	if name == "" || name == "_" || held[name][part] {
@@ -80,12 +92,15 @@ type calibratedPackage struct {
 	levels           map[string]bool
 }
 
-// calibratedFile is one test file of a package and the names it imports the statistics and time packages by.
+// calibratedFile is one test file of a package and the names it imports the statistics, time, stopwatch and workflow
+// clock packages by.
 type calibratedFile struct {
-	file       gosyntax.File
-	syntax     *ast.File
-	statistics string
-	clock      string
+	file          gosyntax.File
+	syntax        *ast.File
+	statistics    string
+	clock         string
+	stopwatch     string
+	workflowClock string
 }
 
 // calibratedNumbers finds every check in the snapshot's test files that fails a test on a calibrated number. A
@@ -93,12 +108,46 @@ type calibratedFile struct {
 // it or assigned under a condition on it; a check against it is refused unless every comparison of it in the check is
 // against a level the package's production code declares, where the test proves the code applies its own level to the
 // inputs the test scripted (internal/scorecard's decline test against pairedTail). A test of the statistics package
-// itself calls its functions unqualified and reads none. A measured duration is time.Since's or time.Until's, and what
-// is computed from it, returned with it, or held in a field of a value with it; a check that orders two measured
-// durations, or compares their ratio or difference, is refused. Two durations equal or not are an accounting, the
+// itself calls its functions unqualified and reads none. A measured duration is time.Since's or time.Until's, a
+// processmeasure stopwatch's or the workflow clock's, and what is computed from it, returned with it, by a function of
+// the package or a local closure (in its place among several results), or held in a field of a value with it; a check
+// that orders two measured durations, or compares their ratio or difference, is refused. Two durations equal or not are an accounting, the
 // parts of a wall summing to it, and a duration against a fixed budget is no ratio, left to the owner's answer to
 // no-budget-tests (288778cdc).
 func calibratedNumbers(snapshot gosyntax.Snapshot) ([]calibratedNumber, error) {
+	packages, tests, err := readCalibrated(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	var found []calibratedNumber
+	for directory, files := range tests {
+		held := packages[directory]
+		for _, file := range files {
+			for _, function := range fileFunctions(file.syntax) {
+				scope := held.read(file, function)
+				ast.Inspect(function.Body, func(node ast.Node) bool {
+					check, isIf := node.(*ast.IfStmt)
+					if !isIf || !failsTheTest(check) {
+						return true
+					}
+					if measured := scope.calibrated(check.Cond); measured != "" {
+						found = append(found, calibratedNumber{file: file.file.Path, function: function.Name.Name, line: file.file.Line(check.Pos()), measured: measured})
+					}
+					return true
+				})
+			}
+		}
+	}
+	slices.SortFunc(found, func(left, right calibratedNumber) int {
+		return strings.Compare(fmt.Sprintf("%s:%09d", left.file, left.line), fmt.Sprintf("%s:%09d", right.file, right.line))
+	})
+	return found, nil
+}
+
+// readCalibrated reads what every package of the snapshot's tests reads (calibratedPackage), each settled over all its
+// test files until nothing new is found, and the test files of each package, by directory: what TestNoTestAssertsACalibratedNumber
+// reads a test's readings by.
+func readCalibrated(snapshot gosyntax.Snapshot) (map[string]*calibratedPackage, map[string][]calibratedFile, error) {
 	packages := map[string]*calibratedPackage{}
 	tests := map[string][]calibratedFile{}
 	for _, file := range snapshot.Files {
@@ -107,7 +156,7 @@ func calibratedNumbers(snapshot gosyntax.Snapshot) ([]calibratedNumber, error) {
 		}
 		syntax, err := file.Syntax()
 		if err != nil {
-			return nil, fmt.Errorf("calibrated numbers: parse %s: %w", file.Path, err)
+			return nil, nil, fmt.Errorf("calibrated numbers: parse %s: %w", file.Path, err)
 		}
 		directory := path.Dir(file.Path)
 		held := packages[directory]
@@ -131,9 +180,9 @@ func calibratedNumbers(snapshot gosyntax.Snapshot) ([]calibratedNumber, error) {
 			continue
 		}
 		tests[directory] = append(tests[directory], calibratedFile{file: file, syntax: syntax,
-			statistics: importedAs(syntax, statisticsImport), clock: importedAs(syntax, "time")})
+			statistics: importedAs(syntax, statisticsImport), clock: importedAs(syntax, "time"),
+			stopwatch: importedAs(syntax, stopwatchImport), workflowClock: importedAs(syntax, workflowClockImport)})
 	}
-	var found []calibratedNumber
 	for directory, files := range tests {
 		held := packages[directory]
 		for before := -1; before != held.size(); {
@@ -144,26 +193,8 @@ func calibratedNumbers(snapshot gosyntax.Snapshot) ([]calibratedNumber, error) {
 				}
 			}
 		}
-		for _, file := range files {
-			for _, function := range fileFunctions(file.syntax) {
-				scope := held.read(file, function)
-				ast.Inspect(function.Body, func(node ast.Node) bool {
-					check, isIf := node.(*ast.IfStmt)
-					if !isIf || !failsTheTest(check) {
-						return true
-					}
-					if measured := scope.calibrated(check.Cond); measured != "" {
-						found = append(found, calibratedNumber{file: file.file.Path, function: function.Name.Name, line: file.file.Line(check.Pos()), measured: measured})
-					}
-					return true
-				})
-			}
-		}
 	}
-	slices.SortFunc(found, func(left, right calibratedNumber) int {
-		return strings.Compare(fmt.Sprintf("%s:%09d", left.file, left.line), fmt.Sprintf("%s:%09d", right.file, right.line))
-	})
-	return found, nil
+	return packages, tests, nil
 }
 
 // fileFunctions are the functions a file declares with a body.
@@ -179,15 +210,29 @@ func fileFunctions(syntax *ast.File) []*ast.FuncDecl {
 
 // importedAs is the name a file imports the package at importPath by, empty where it does not import it.
 func importedAs(syntax *ast.File, importPath string) string {
-	for _, spec := range syntax.Imports {
-		if imported, err := strconv.Unquote(spec.Path.Value); err == nil && imported == importPath {
-			if spec.Name != nil {
-				return spec.Name.Name
-			}
-			return path.Base(importPath)
+	for name, imported := range importNames(syntax) {
+		if imported == importPath {
+			return name
 		}
 	}
 	return ""
+}
+
+// importNames names each package a file imports by the name the file calls it.
+func importNames(syntax *ast.File) map[string]string {
+	names := map[string]string{}
+	for _, spec := range syntax.Imports {
+		imported, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := path.Base(imported)
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		names[name] = imported
+	}
+	return names
 }
 
 // size is how many parts of the package's functions and types carry a reading, which grows until every test file is
@@ -201,21 +246,71 @@ func (held *calibratedPackage) size() int {
 }
 
 // calibratedScope is what one function of a test file reads: the parts of its local names' values that carry a
-// reading, by reading, within the package's.
+// reading, by reading, within the package's; and the parts of what each of its local closures returns that carry one,
+// by the name the closure is assigned to (named).
 type calibratedScope struct {
-	held   *calibratedPackage
-	file   calibratedFile
-	locals [readings]carriers
+	held     *calibratedPackage
+	file     calibratedFile
+	locals   [readings]carriers
+	closures [readings]carriers
+	named    map[*ast.FuncLit]string
+	closure  map[string]bool
+}
+
+// closureNames names each closure a function assigns to a local name, by that name.
+func closureNames(body *ast.BlockStmt) map[*ast.FuncLit]string {
+	named := map[*ast.FuncLit]string{}
+	name := func(targets []*ast.Ident, values []ast.Expr) {
+		if len(targets) != len(values) {
+			return
+		}
+		for index, value := range values {
+			if closure, isClosure := ast.Unparen(value).(*ast.FuncLit); isClosure {
+				named[closure] = targets[index].Name
+			}
+		}
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch statement := node.(type) {
+		case *ast.AssignStmt:
+			var targets []*ast.Ident
+			for _, target := range statement.Lhs {
+				if local, isIdent := target.(*ast.Ident); isIdent {
+					targets = append(targets, local)
+				}
+			}
+			if len(targets) == len(statement.Lhs) {
+				name(targets, statement.Rhs)
+			}
+		case *ast.ValueSpec:
+			name(statement.Names, statement.Values)
+		}
+		return true
+	})
+	return named
+}
+
+// returned are the parts of what a call of name returns that carry a reading of the kind given: a local closure's, by
+// the name it is assigned to, or else the package's function's of that name.
+func (scope *calibratedScope) returned(name string, kind reading) map[string]bool {
+	if scope.closure[name] {
+		return scope.closures[kind][name]
+	}
+	return scope.held.functions[kind][name]
 }
 
 // read follows the readings through one function, its closures among it, until its names carry nothing new, adding
 // to the package the parts of the function's result that carry a reading and the fields of the package's own types a
-// value is built with one in. A closure's return is the closure's, not the function's; a name declared of a type whose
-// fields carry a reading carries them.
+// value is built with one in. A closure's return is the closure's, not the function's: what a closure assigned to a
+// local name returns is what a call of that name gives (SQA-753: a sampling closure's wall, set against another's, had
+// read as nothing measured); a name declared of a type whose fields carry a reading carries them.
 func (held *calibratedPackage) read(file calibratedFile, function *ast.FuncDecl) *calibratedScope {
-	scope := &calibratedScope{held: held, file: file}
+	scope := &calibratedScope{held: held, file: file, named: closureNames(function.Body), closure: map[string]bool{}}
+	for _, name := range scope.named {
+		scope.closure[name] = true
+	}
 	for at := range readings {
-		scope.locals[at] = carriers{}
+		scope.locals[at], scope.closures[at] = carriers{}, carriers{}
 	}
 	for changed := true; changed; {
 		changed = false
@@ -230,6 +325,13 @@ func (held *calibratedPackage) read(file calibratedFile, function *ast.FuncDecl)
 						parts = scope.parts(values[index], reading(at))
 					case len(values) == 1:
 						parts = scope.parts(values[0], reading(at))
+						// A call of several results gives each target the result in its place.
+						if _, isCall := ast.Unparen(values[0]).(*ast.CallExpr); isCall && !parts[wholeValue] {
+							parts = map[string]bool{}
+							if scope.parts(values[0], reading(at))[resultPart(index)] {
+								parts[wholeValue] = true
+							}
+						}
 					}
 					if governed[at] {
 						parts = map[string]bool{wholeValue: true}
@@ -240,12 +342,13 @@ func (held *calibratedPackage) read(file calibratedFile, function *ast.FuncDecl)
 				}
 			}
 		}
-		var walk func(node ast.Node, governed [readings]bool, closure bool)
-		walk = func(node ast.Node, governed [readings]bool, closure bool) {
+		// walk reads node inside the closure named, "" being the function's own body and "_" a closure no name holds.
+		var walk func(node ast.Node, governed [readings]bool, closure string)
+		walk = func(node ast.Node, governed [readings]bool, closure string) {
 			ast.Inspect(node, func(inner ast.Node) bool {
 				switch statement := inner.(type) {
 				case *ast.FuncLit:
-					walk(statement.Body, governed, true)
+					walk(statement.Body, governed, cmp.Or(scope.named[statement], "_"))
 					return false
 				case *ast.AssignStmt:
 					carry(statement.Lhs, statement.Rhs, governed)
@@ -289,10 +392,18 @@ func (held *calibratedPackage) read(file calibratedFile, function *ast.FuncDecl)
 					}
 				case *ast.ReturnStmt:
 					for at := range readings {
-						for _, result := range statement.Results {
-							for part := range scope.parts(result, reading(at)) {
-								if !closure && function.Recv == nil {
+						for index, result := range statement.Results {
+							parts := scope.parts(result, reading(at))
+							// Of several results each carries by its place: a closure's bytes copied beside its wall.
+							if len(statement.Results) > 1 && len(parts) > 0 {
+								parts = map[string]bool{resultPart(index): true}
+							}
+							for part := range parts {
+								switch {
+								case closure == "" && function.Recv == nil:
 									changed = held.functions[at].add(function.Name.Name, part) || changed
+								case closure != "":
+									changed = scope.closures[at].add(closure, part) || changed
 								}
 							}
 						}
@@ -323,7 +434,7 @@ func (held *calibratedPackage) read(file calibratedFile, function *ast.FuncDecl)
 				return true
 			})
 		}
-		walk(function.Body, [readings]bool{}, false)
+		walk(function.Body, [readings]bool{}, "")
 	}
 	return scope
 }
@@ -367,8 +478,8 @@ func (scope *calibratedScope) parts(expression ast.Expr, kind reading) map[strin
 			return parts
 		}
 	case *ast.CallExpr:
-		if called, isIdent := value.Fun.(*ast.Ident); isIdent && len(scope.held.functions[kind][called.Name]) > 0 && !scope.makes(value, kind) {
-			parts := maps.Clone(scope.held.functions[kind][called.Name])
+		if called, isIdent := value.Fun.(*ast.Ident); isIdent && len(scope.returned(called.Name, kind)) > 0 && !scope.makes(value, kind) {
+			parts := maps.Clone(scope.returned(called.Name, kind))
 			if slices.ContainsFunc(value.Args, func(argument ast.Expr) bool { return scope.carries(argument, kind) }) {
 				parts[wholeValue] = true
 			}
@@ -402,11 +513,16 @@ func (scope *calibratedScope) carries(expression ast.Expr, kind reading) bool {
 		if scope.makes(value, kind) {
 			return true
 		}
-		if called, isIdent := value.Fun.(*ast.Ident); isIdent && scope.held.functions[kind][called.Name][wholeValue] {
+		// A function a call gives is called with what it was given: testcheck.Must(clock.Elapsed())(t) is the wall.
+		if given, isCall := ast.Unparen(value.Fun).(*ast.CallExpr); isCall && scope.carries(given, kind) {
 			return true
 		}
-		// A method's name is no field: its receiver and arguments are read.
-		if selector, isSelector := value.Fun.(*ast.SelectorExpr); isSelector && scope.carries(selector.X, kind) {
+		if called, isIdent := value.Fun.(*ast.Ident); isIdent && scope.returned(called.Name, kind)[wholeValue] {
+			return true
+		}
+		// A method's name is no field: its receiver and arguments are read, and a receiver a part of which carries a
+		// reading gives it to what the method computes (a sampling's step, the median between its completed steps).
+		if selector, isSelector := value.Fun.(*ast.SelectorExpr); isSelector && (scope.carries(selector.X, kind) || len(scope.parts(selector.X, kind)) > 0) {
 			return true
 		}
 		return slices.ContainsFunc(value.Args, func(argument ast.Expr) bool { return scope.carries(argument, kind) })
@@ -433,7 +549,8 @@ func (scope *calibratedScope) carries(expression ast.Expr, kind reading) bool {
 	return false
 }
 
-// makes is whether a call makes a reading of the kind given: a statistics function's or a measured duration.
+// makes is whether a call makes a reading of the kind given: a statistics function's or a measured duration, time's
+// (measuredClock), a stopwatch, whose Elapsed is one, or the workflow clock's.
 func (scope *calibratedScope) makes(call *ast.CallExpr, kind reading) bool {
 	function, isSelector := call.Fun.(*ast.SelectorExpr)
 	if !isSelector {
@@ -446,7 +563,9 @@ func (scope *calibratedScope) makes(call *ast.CallExpr, kind reading) bool {
 	case kind == statistic:
 		return scope.file.statistics != "" && owner.Name == scope.file.statistics
 	case kind == duration:
-		return scope.file.clock != "" && owner.Name == scope.file.clock && slices.Contains(measuredClock, function.Sel.Name)
+		return scope.file.clock != "" && owner.Name == scope.file.clock && slices.Contains(measuredClock, function.Sel.Name) ||
+			scope.file.stopwatch != "" && owner.Name == scope.file.stopwatch && function.Sel.Name == "NewStopwatch" ||
+			scope.file.workflowClock != "" && owner.Name == scope.file.workflowClock
 	}
 	return false
 }
@@ -523,7 +642,9 @@ func failsTheTest(check *ast.IfStmt) bool {
 // decline judged against its own earlier readings by their noise (cmd/evaluate -build-judge-calibration, a judge's
 // held-out cells; internal/latentvideo's upscale reading, read by cmd/evaluate -read-upscale-levels). Its fixture pins
 // the syntax: a tail against a level the test declares, a tail that picks a value the test then checks, and two timed
-// arms set against each other are refused; a tail against a level the package's production code declares, which proves
+// arms set against each other, and walls a local closure returns, a stopwatch read or the workflow clock gave set
+// against each other (SQA-753: two MOSS speed tests had wrapped their samplings in closures the rule did not read
+// through) are refused; a tail against a level the package's production code declares, which proves
 // the code applies its own level, a duration against a fixed budget, the owner's no-budget-tests, and durations that
 // must add up, an accounting, are not.
 func TestNoTestAssertsACalibratedNumber(t *testing.T) {
@@ -535,7 +656,9 @@ func TestNoTestAssertsACalibratedNumber(t *testing.T) {
 import (
 	"time"
 
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensorstats"
+	"overgo/internal/workflowclock"
 )
 
 const testLevel = 0.05
@@ -585,6 +708,42 @@ func TestArms(t *testing.T) {
 		t.Errorf("unaccounted")
 	}
 }
+
+func TestSampled(t *testing.T) {
+	sample := func(steps int) drawn {
+		clock := processmeasure.NewStopwatch()
+		run(steps)
+		return drawn{wall: time.Duration(testcheck.Must(clock.Elapsed())(t)), latent: latent()}
+	}
+	native := (sample(6).wall - sample(2).wall) / 4
+	registers := (sample(6).wall - sample(2).wall) / 4
+	if saved := native - registers; float64(saved) < 0.22*float64(native) {
+		t.Errorf("saved too little")
+	}
+	two, six := sample(2), sample(6)
+	if six.step() > two.step() {
+		t.Errorf("slower")
+	}
+	if len(six.latent) != len(two.latent) {
+		t.Errorf("unequal")
+	}
+	copied := func() (uint64, time.Duration) {
+		started := time.Now()
+		return placed(), time.Since(started)
+	}
+	moved, movedWall := copied()
+	again, againWall := copied()
+	if again*4 >= moved {
+		t.Errorf("copied")
+	}
+	if againWall > movedWall {
+		t.Errorf("slower")
+	}
+	timing, _, _ := workflowclock.MeasureAndAppend(sections)
+	if timing.Runs[0].Milliseconds > timing.Runs[1].Milliseconds {
+		t.Errorf("pass-1 slower")
+	}
+}
 `,
 	}
 	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(func() map[string][]byte {
@@ -598,8 +757,10 @@ func TestArms(t *testing.T) {
 	for _, number := range testcheck.Must(calibratedNumbers(snapshot))(t) {
 		lines = append(lines, number.line)
 	}
-	if want := []int{13, 29, 42, 46}; !slices.Equal(lines, want) {
-		t.Fatalf("the fixture's calibrated numbers stand at lines %v, want %v: the tail against the test's level, the level a tail picked, and the two timed arms by comparison and by ratio", lines, want)
+	if want := []int{15, 31, 44, 48, 67, 71, 86, 90}; !slices.Equal(lines, want) {
+		t.Fatalf("the fixture's calibrated numbers stand at lines %v, want %v: the tail against the test's level, the level a tail picked, the two timed arms by comparison and by ratio, "+
+			"the walls a local closure returns, by difference, by a method of what it returns and by its place among several results (not the bytes beside them), "+
+			"and the workflow clock's passes against each other", lines, want)
 	}
 	var refused []string
 	for _, number := range testcheck.Must(calibratedNumbers(testcheck.Must(liveTree())(t)))(t) {

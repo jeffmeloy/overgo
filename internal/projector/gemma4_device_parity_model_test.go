@@ -7,14 +7,14 @@ import (
 	"math"
 	"os"
 	"testing"
-	"time"
 
 	"overgo/internal/testcheck"
 )
 
 // TestGemma4RealDeviceHostParity: real 12B mmproj GGUF, device projector
-// forward == host oracle. Bit-exact where achievable; reports max abs diff,
-// forward ms, and peak device MiB. Gated on the card's lane and on this machine holding the real projector and image
+// forward == host oracle. Bit-exact where achievable; reports max abs diff and
+// peak device MiB. How fast the forward runs is a measurement, not a check: the
+// 31 forwards it ran only to log their wall went (SQA-753). Gated on the card's lane and on this machine holding the real projector and image
 // (realProjectorFile).
 func TestGemma4RealDeviceHostParity(t *testing.T) {
 	projectorPath, imagePath := realProjectorFile(t, gemma4Projector), realProjectorFile(t, "gemma4_mm_image.png")
@@ -74,22 +74,6 @@ func TestGemma4RealDeviceHostParity(t *testing.T) {
 		t.Fatalf("device==host maxAbsDiff %.4f exceeds 2x golden band (%.3f)", maxAbs, deviceHostBound)
 	}
 
-	// Timing: warm the graph, then average forward wall time.
-	if _, err := cuda.EncodeImage(ctx, input); err != nil {
-		t.Fatal(err)
-	}
-	const iters = 30
-	start := time.Now()
-	for range iters {
-		if _, err := cuda.EncodeImage(ctx, input); err != nil {
-			t.Fatal(err)
-		}
-	}
-	perForwardMs := float64(time.Since(start).Microseconds()) / float64(iters) / 1000.0
-
 	stats := testcheck.Must(cuda.cuda.worker.MemoryStats(ctx))(t)
-	peakMiB := float64(stats.PeakBytes) / (1024 * 1024)
-	currentMiB := float64(stats.CurrentBytes) / (1024 * 1024)
-	t.Logf("device projector forward: %.3f ms/forward (%d iters) peak=%.1f MiB current=%.1f MiB",
-		perForwardMs, iters, peakMiB, currentMiB)
+	t.Logf("device projector: peak=%.1f MiB current=%.1f MiB", float64(stats.PeakBytes)/(1024*1024), float64(stats.CurrentBytes)/(1024*1024))
 }

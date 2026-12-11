@@ -29,7 +29,7 @@ type wanRecordingReceipt struct {
 	} `json:"files"`
 }
 
-func readWanTemplateNegativePrompt(t *testing.T, path string) string {
+func readWanTemplateNegativePrompt(t testing.TB, path string) string {
 	t.Helper()
 	raw := testcheck.Must(os.ReadFile(path))(t)
 	var wf struct {

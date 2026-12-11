@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 // TestAProcessThatOutlivesItsStarterRidesNothingItHolds holds a detached process's environment to nothing that says
@@ -18,7 +20,7 @@ func TestAProcessThatOutlivesItsStarterRidesNothingItHolds(t *testing.T) {
 	if got := detachedEnvironment(given); !slices.Equal(got, []string{"PATH=/bin", "OVERGO_BACKGROUND=" + AttemptTurnPrefix}) {
 		t.Fatalf("a detached process is given %q; want every setting but what its starter holds", got)
 	}
-	t.Setenv(TurnEnvironment, fmt.Sprintf(`{"overgo-test-turn-gone":%d}`, 1<<30))
+	testcheck.SetenvUnlogged(t, TurnEnvironment, fmt.Sprintf(`{"overgo-test-turn-gone":%d}`, 1<<30))
 	t.Setenv("OVERGO_QUIET_MACHINE_HELD", "1")
 	for _, setting := range detachedEnvironment(nil) {
 		if strings.HasPrefix(setting, TurnEnvironment+"=") || strings.HasPrefix(setting, "OVERGO_QUIET_MACHINE_HELD=") {

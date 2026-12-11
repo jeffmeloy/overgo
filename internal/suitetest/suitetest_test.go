@@ -2,11 +2,15 @@ package suitetest
 
 import (
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 )
 
@@ -48,5 +52,53 @@ func TestASuiteIsHeldToItsOwnPackage(t *testing.T) {
 	}
 	if code := held(2, reads, root, directory, dependencies, io.Discard); code != 2 {
 		t.Errorf("a failed suite that read outside its package ended %d, want its own 2", code)
+	}
+}
+
+// turnsSetter names, to the run of TestOwnReadsRefusesTheTurnEnvironment its parent starts, how it sets the turns held.
+const turnsSetter = "OVERGO_TEST_SUITETEST_TURNS_SETTER"
+
+// TestOwnReadsRefusesTheTurnEnvironment holds a held suite's end (OwnReads) to refusing a read of the turns a landing
+// holds (processcontrol.TurnEnvironment) its test log names (SQA-750): each landing names its own process there, and
+// go test keeps a pass under the value a read setting held where go test started, so cmd/validate's suite, which set
+// them through t.Setenv, ran again at every landing. A run of this test that sets them through t.Setenv, which reads
+// them (os.LookupEnv), is refused by its own log; one that sets them through testcheck.SetenvUnlogged logs no read of
+// them and passes.
+func TestOwnReadsRefusesTheTurnEnvironment(t *testing.T) {
+	const turns = `{"overgo-commit-attempt:1:2":2}`
+	switch os.Getenv(turnsSetter) {
+	case "t.Setenv":
+		t.Setenv(processcontrol.TurnEnvironment, turns)
+		return
+	case "testcheck.SetenvUnlogged":
+		testcheck.SetenvUnlogged(t, processcontrol.TurnEnvironment, turns)
+		if value, _ := syscall.Getenv(processcontrol.TurnEnvironment); value != turns {
+			t.Fatalf("the turns held read %q once set; want %q", value, turns)
+		}
+		return
+	}
+	t.Parallel()
+	self := testcheck.Must(os.Executable())(t)
+	root := t.TempDir()
+	directory := filepath.Join(root, "internal", "held")
+	for setter, refused := range map[string]bool{"t.Setenv": true, "testcheck.SetenvUnlogged": false} {
+		logged := filepath.Join(t.TempDir(), "test.log")
+		if out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: self,
+			Args: []string{"-test.run=^TestOwnReadsRefusesTheTurnEnvironment$", "-test.testlogfile=" + logged},
+			Env:  append(os.Environ(), turnsSetter+"="+setter)}); err != nil {
+			t.Fatalf("the run that sets the turns through %s: %v\n%s", setter, err, out)
+		}
+		reads := testcheck.Must(testevidence.LoggedReads(logged, directory))(t)
+		if _, read := reads.Environment[processcontrol.TurnEnvironment]; read != refused {
+			t.Errorf("the log of a run that sets the turns through %s names their read %t; want %t", setter, read, refused)
+		}
+		var said strings.Builder
+		code := held(0, reads, root, directory, nil, &said)
+		if refused && (code != 1 || !strings.Contains(said.String(), "read the turns held "+processcontrol.TurnEnvironment+",")) {
+			t.Errorf("a passing suite whose log names the turns held read, set through %s, ended %d, saying %q; want 1, the turns named", setter, code, said.String())
+		}
+		if !refused && (code != 0 || said.Len() != 0) {
+			t.Errorf("a passing suite that set the turns through %s ended %d, saying %q; want 0 and nothing said", setter, code, said.String())
+		}
 	}
 }

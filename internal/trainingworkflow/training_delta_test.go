@@ -14,11 +14,10 @@ import (
 )
 
 func TestTrainingEvidenceDeltaIsSummaryOnly(t *testing.T) {
-	// Serial: it stubs the executable's code commit (stubExecutableCodeCommit), a package variable.
-	stubExecutableCodeCommit(t, strings.Repeat("bc", 20))
+	t.Parallel()
 	root, model, dataset, store, recipeID := moeWorkflowFixture(t)
 	anchorHead, anchorSequence := store.Head()
-	result := testcheck.Must(Execute(t.Context(), Request{
+	result := testcheck.Must(Execute(atCodeRevision(t.Context(), strings.Repeat("bc", 20), nil), Request{
 		Repository: store, Observations: store, Recipe: recipeID,
 		ModelDirectory: model, DatasetPath: dataset,
 		OutputDirectory: filepath.Join(root, "delta-evidence"), Steps: 2, Host: true,

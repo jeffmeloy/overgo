@@ -13,10 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
-	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/media"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -61,7 +58,7 @@ type goldenFloor struct{ latent, picture float64 }
 type goldenCase struct {
 	name, run, slug   string
 	sampler, finished string
-	request           func(t *testing.T, recording comfySection) Request
+	request           func(t testing.TB, recording comfySection) Request
 	control           func(t *testing.T, request Request) Request
 }
 
@@ -73,7 +70,7 @@ func reseeded(_ *testing.T, request Request) Request {
 
 // textSection is a text to image section's request as its recording asks it at 1024 x 576: the prompts its preview
 // nodes show, its sampler's guidance, steps and seed on ER-SDE and bong_tangent, and its finishing's sharpening.
-func textSection(t *testing.T, recording comfySection, sampler, positive, negative, sharpen string) Request {
+func textSection(t testing.TB, recording comfySection, sampler, positive, negative, sharpen string) Request {
 	t.Helper()
 	inputs := recording.inputs(sampler)
 	if inputs["sampler_name"] != "er_sde" || inputs["scheduler"] != sampling.ScheduleBongTangent || len(recording.Texts[positive]) != 1 || len(recording.Texts[negative]) != 1 {
@@ -92,7 +89,7 @@ func textSection(t *testing.T, recording comfySection, sampler, positive, negati
 // (moss-real-prompt).
 var goldenCases = []goldenCase{
 	{name: "text to image", run: "real-1", slug: "text-to-image", sampler: "598", finished: "482", control: reseeded,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["670.megapixels"] != 0.5625 || recording.Set["459.value"] != realPrompt || len(recording.Texts["436"]) != 1 || recording.Texts["436"][0] != realPrompt {
 				t.Fatalf("the recording set %v and used the prompt %v; want the canvas at 1024 x 576 and the real prompt", recording.Set, recording.Texts["436"])
@@ -100,7 +97,7 @@ var goldenCases = []goldenCase{
 			return textSection(t, recording, "598", "436", "592", "599")
 		}},
 	{name: "prompt mode 2", run: "mode-2", slug: "text-to-image", sampler: "598", finished: "482", control: reseeded,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["483.value"] != float64(2) {
 				t.Fatalf("the recording set %v; want prompt mode 2", recording.Set)
@@ -109,7 +106,7 @@ var goldenCases = []goldenCase{
 			return textSection(t, recording, "598", "436", "592", "599")
 		}},
 	{name: "prompt mode 3", run: "builder-1", slug: "text-to-image", sampler: "598", finished: "482", control: reseeded,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			builder := recording.inputs("450")
 			field := func(name string) string { value, _ := builder[name].(string); return value }
@@ -129,14 +126,14 @@ var goldenCases = []goldenCase{
 			return request
 		}},
 	{name: "image to image at denoise 0.6", run: "denoise", slug: "image-to-image", sampler: imageToImageSampler, finished: "604", control: mirroredPicture,
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			request := denoiseSection(t, recording)
 			request.Sharpen = textSection(t, recording, imageToImageSampler, "585", "586", "603").Sharpen
 			return request
 		}},
 	{name: "depth control", run: "pass-1", slug: "depth-control", sampler: depthControlSampler, finished: "610",
-		request: func(t *testing.T, recording comfySection) Request {
+		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			request, _ := depthControlSection(t, recording)
 			return request
@@ -174,7 +171,6 @@ func TestUltraSectionsHoldTheirGoldenFloors(t *testing.T) {
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	holdGoldenFloors(t, root, profile, goldenCases, goldenFloors)
-	t.Run("own size", func(t *testing.T) { ownSizeReading(t, root, profile) })
 }
 
 // undeclaredFloors names each case that declares no floor.
@@ -253,67 +249,6 @@ func readGoldenCase(t *testing.T, root string, profile Profile, golden goldenCas
 	t.Logf("%s: the final latent keeps %.2f dB, the finished picture %.2f dB over %d-pixel squares; with its input changed the latent keeps %.2f dB",
 		golden.name, reading.latent, reading.picture, pictureSquare, reading.control)
 	return reading
-}
-
-// ownSizeReading reads the workflow's text to image section at its own size (the own-size recording: its canvas 16:9
-// at 3 megapixels in multiples of 32, as ResolutionSelector 670 sizes it) on the card ComfyUI drew it on: overgo's time
-// per step, read between samplings of 2 and 6 steps, its time from the prompt to the picture and the card's memory in
-// use at most, total less free as ComfyUI's recorder reads it as the draw starts and the most its allocations rose by
-// after it, beside ComfyUI's (the sampler's progress stamps, the run's milliseconds and the card's peak). A reading, not
-// a floor.
-func ownSizeReading(t *testing.T, root string, profile Profile) {
-	ctx := t.Context()
-	recording := readComfySection(t, "own-size", "text-to-image")
-	canvas := recording.inputs("670")
-	if len(recording.Set) != 0 || canvas["megapixels"] != float64(3) || canvas["multiple"] != float64(32) || canvas["aspect_ratio"] != "16:9 (Widescreen)" {
-		t.Fatalf("the recording set %v over a canvas of %v; want the workflow's own 16:9 at 3 megapixels", recording.Set, canvas)
-	}
-	request := textSection(t, recording, "598", "436", "592", "599")
-	request.Width, request.Height, request.Canvas = 0, 0, &media.Canvas{Aspect: "16:9", Megapixels: 3, Multiple: 32}
-	// ComfyUI's step is read before the generator loads, so a recording that cannot give one costs no draw (SQA-477).
-	comfyStep := recording.stepTime(t, "598")
-	generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
-	// The card's use is read as ComfyUI's recorder reads it, its total less its free memory (comfy-reference's await,
-	// from ComfyUI's /system_stats), as the drawing starts, and its peak as that and the most the process's allocations
-	// rose by after it (driver.StagePeakBytes): the process's allocations alone, read beside ComfyUI's whole card, had
-	// left out what the card's context and the card's other users hold (SQA-388), and total less free read only at a
-	// stage's end misses the sampling's peak inside it.
-	var before uint64
-	driver.ResetStagePeakBytes()
-	allocated := driver.StagePeakBytes()
-	testcheck.NoError(t, generator.rotary.runtime.Do(ctx, func(state *device.State) error {
-		free, total, err := state.Driver.MemInfo()
-		before = total - free
-		return err
-	}))
-	start := time.Now()
-	session := testcheck.Must(generator.prepare(ctx, request))(t)
-	testcheck.Must(generator.integrate(ctx, session))(t)
-	picture := testcheck.Must(generator.decode(ctx, session))(t)
-	total, used := time.Since(start), before+driver.StagePeakBytes()-allocated
-	// A step is read as TestWhereAMossStepsTimeGoes reads it, between samplings of 2 and 6 steps, so the request's own
-	// part, its weights' upload among it, is not charged to its steps (SQA-388: a whole sampling over its steps had read
-	// 33.4 s of setup into 5.30 s a step).
-	sampled := func(steps int) time.Duration {
-		t.Helper()
-		asked := testcheck.Must(request.Sized(CatalogIn(root)))(t)
-		asked.Steps = steps
-		testcheck.NoError(t, generator.Reset(ctx, asked))
-		session := testcheck.Must(generator.prepare(ctx, asked))(t)
-		from := time.Now()
-		testcheck.Must(generator.integrate(ctx, session))(t)
-		wall := time.Since(from)
-		testcheck.Must(generator.decode(ctx, session))(t)
-		return wall
-	}
-	step := (sampled(6) - sampled(2)) / 4
-	if picture.Width == 0 || step <= 0 {
-		t.Fatalf("overgo drew %dx%d and read a step of %v; want a picture and a step", picture.Width, picture.Height, step)
-	}
-	t.Logf("at %dx%d: overgo %v a step, %v from the prompt to the picture, %.2f GiB of the card in use at most; ComfyUI %v a step, %v, %.2f GiB",
-		picture.Width, picture.Height, step.Round(time.Millisecond), total.Round(time.Millisecond), float64(used)/(1<<30),
-		comfyStep, time.Duration(recording.Milliseconds)*time.Millisecond, float64(recording.PeakCardBytes)/(1<<30))
 }
 
 // picture is the PNG the recorder saved of node, by the SHA-256 the recording names.

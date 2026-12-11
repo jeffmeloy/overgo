@@ -66,18 +66,26 @@ func runsModuleCode(path, directory string, args []string) bool {
 // other command, so a coverage profile names it when, and only when, its process started one (plan's spawnStarters).
 func moduleChild(path string, args ...string) *exec.Cmd { return exec.Command(path, args...) }
 
+// startingDirectory is the working directory this process started in, read as the package starts, before any test
+// changes it (t.Chdir): a test binary starts in its package's folder, inside the module it was built from.
+var startingDirectory, startingDirectoryErr = os.Getwd()
+
 // treeRead says what of the module a go command started with args in directory loads: whole where it loads packages of
 // the module this process runs in (a verb that loads them, goVerbsLoadingPackages, run in a directory under the
-// module's root, the nearest go.mod above this process's working directory, where a test binary runs, its -C directory
-// read as go reads it), and own, the directory, where the one package it loads is the starting test's own, in its
-// working directory (ownPackageOnly). A working directory that cannot be read is taken as the module's.
+// module's root, the nearest go.mod above the directory this process started in (startingDirectory), where a test
+// binary starts, its -C directory read as go reads it, from the working directory where relative), and own, the
+// directory, where the one package it loads is the starting test's own, in the directory it started in
+// (ownPackageOnly). A module a test made and changed to, a fixture's, is not the module this process runs in: taken for
+// it, cmd/gate's preflight test read the tree's identity at every landing (SQA-751). A working directory that cannot
+// be read is taken as the module's.
 func treeRead(path, directory string, args []string) (whole bool, own string) {
 	verb, named := GoVerb(args)
 	if filepath.Base(path) != "go" || !named || !slices.Contains(goVerbsLoadingPackages, verb) {
 		return false, ""
 	}
 	working, err := os.Getwd()
-	root := working
+	unread := err != nil || startingDirectoryErr != nil
+	root := startingDirectory
 	for root != filepath.Dir(root) {
 		if _, statErr := os.Stat(filepath.Join(root, "go.mod")); statErr == nil {
 			break
@@ -94,12 +102,12 @@ func treeRead(path, directory string, args []string) (whole bool, own string) {
 	if !filepath.IsAbs(directory) {
 		directory = filepath.Join(working, directory)
 	}
-	if err == nil && filepath.Clean(directory) == working && ownPackageOnly(verb, args) {
-		return false, working
+	if !unread && filepath.Clean(directory) == startingDirectory && ownPackageOnly(verb, args) {
+		return false, startingDirectory
 	}
 	relative, relErr := filepath.Rel(root, directory)
 	_, rooted := os.Stat(filepath.Join(root, "go.mod"))
-	return err != nil || rooted == nil && relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)), ""
+	return unread || rooted == nil && relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)), ""
 }
 
 // goFlagsWithValue are the go flags, the build's and go test's, whose value is the next argument where no "=" joins it.

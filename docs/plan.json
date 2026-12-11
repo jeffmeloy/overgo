@@ -87,8 +87,24 @@
           "title": "cmd/recipe's exact verification names the libraries before it looks up a retained verification, so one made under other libraries is not reused",
           "verify": "go test ./cmd/recipe -count=1 -run '^TestAVerificationUnderOtherLibrariesIsNotReused$'",
           "files": [
-            "cmd/recipe",
-            "internal/devicelibraries"
+            "cmd/recipe/exact_libraries_test.go",
+            "cmd/recipe/fractale_model_test.go",
+            "cmd/recipe/inference_measure_test.go",
+            "cmd/recipe/inference_verify.go",
+            "cmd/recipe/main.go",
+            "cmd/recipe/main_test.go",
+            "cmd/recipe/projection_verify_test.go",
+            "cmd/recipe/reverify.go",
+            "docs/api_manifest.json",
+            "internal/cuda/cublas/numeric_environment.go",
+            "internal/cuda/driver/driver_cuda.go",
+            "internal/devicelibraries/devicelibraries.go",
+            "internal/libraryintake/generation.go",
+            "internal/libraryintake/intake.go",
+            "internal/modelintake/intake.go",
+            "internal/modelintake/intake_test.go",
+            "internal/runrecord/environment.go",
+            "internal/server/e4b_modalities_test.go"
           ],
           "rationale": "bindExactPlan names its environment before the deferred runtime loads, so a retained exact verification from before a driver or cuBLAS upgrade is reused (environment-names-libraries follow-up 1)."
         },
@@ -97,9 +113,10 @@
           "title": "Every environment a device result is kept under is named after the work loaded the card: cmd/evaluate's projection sessions and internal/server's handler among them",
           "verify": "go test ./cmd/evaluate ./internal/server -count=1 -run '^TestAnEnvironmentIsNamedAfterTheCardLoads$'",
           "files": [
-            "cmd/evaluate",
-            "internal/server",
-            "internal/runrecord"
+            "cmd/evaluate/judge_environment_test.go",
+            "cmd/evaluate/projection.go",
+            "internal/server/environment_after_load_test.go",
+            "internal/server/serving_observation.go"
           ],
           "rationale": "Follow-ups 2 and 3: a projection judge's environment is bound into its campaign before its weights load, and the server handler's is named at creation, so a host-only startup model serving a card model later names no libraries."
         },
@@ -108,10 +125,12 @@
           "title": "A cell's credit and a test pass's machine identity name the CUDA toolkit and cuDNN as well as the driver, so a library-only upgrade re-measures what ran on it",
           "verify": "go test ./internal/plan ./internal/devicelibraries -count=1 -run '^TestALibraryUpgradeOwesWhatRanOnIt$'",
           "files": [
-            "internal/plan",
-            "internal/devicelibraries",
-            "internal/cuda/cudnn",
-            "internal/inferencesurface"
+            "internal/cuda/cudnn/cudnn_cuda.go",
+            "internal/devicelibraries/devicelibraries.go",
+            "internal/devicelibraries/devicelibraries_test.go",
+            "internal/inferencesurface/identity.go",
+            "internal/plan/executed_reach.go",
+            "internal/plan/toolkit_identity_test.go"
           ],
           "rationale": "Follow-ups 4 and 5: plan.MachineIdentity names the driver and GPU but not the toolkit, so a cuBLAS-only upgrade keeps every credit; the cudnn package binds no cudnnGetVersion though inferencesurface lists cuDNN among a device result's dependencies."
         },
@@ -120,9 +139,15 @@
           "title": "One component publishes a serving environment, used by cmd/recipe, servingattempt and internal/server",
           "verify": "go test ./internal/servingattempt -count=1 -run '^TestOneHomePublishesTheServingEnvironment$'",
           "files": [
-            "cmd/recipe",
-            "internal/servingattempt",
-            "internal/server"
+            "cmd/evaluate/speech_execution.go",
+            "cmd/recipe/inference_measure.go",
+            "docs/api_manifest.json",
+            "internal/runrecord/environment.go",
+            "internal/server/gguf_workspace.go",
+            "internal/server/serving_observation.go",
+            "internal/server/transcription_workspace.go",
+            "internal/servingattempt/environment_home_test.go",
+            "internal/servingattempt/servingattempt.go"
           ],
           "rationale": "Follow-up 6: recordInference, servingattempt.RecordWholeOutput and the server's publishServingEnvironment are three copies of one mechanism."
         }

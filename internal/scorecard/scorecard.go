@@ -1293,9 +1293,6 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 	return summaries, err
 }
 
-// setAside reports whether a record that takes a serving attempt out of the
-// scorecard's reading depends on the artifact. A gate result does, since its
-// run measured the attempt, and so does the record of a contended reading.
 // unverifiedAside reports an attempt made while nothing stood behind its model, which a recipe activated since must not
 // read as its own. The verification that activated the recipe stays: its attempts ran before they could be anything else,
 // and they are what its cells read. proofs remembers the run that verified each recipe read so far.
@@ -1315,26 +1312,6 @@ func unverifiedAside(ctx context.Context, store *overgodb.Store, observation run
 		proofs[observation.Recipe] = proof
 	}
 	return !observation.Run.Valid() || observation.Run != proof, nil
-}
-
-func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
-	children, err := store.Children(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	for _, edge := range children {
-		if edge.Relation != artifact.RelationDependsOn {
-			continue
-		}
-		child, found, err := store.Artifact(ctx, edge.Child)
-		if err != nil {
-			return false, err
-		}
-		if found && (child.Schema == runrecord.GateSchema || child.Schema == contendedSchema) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func gap(reason string) Cell { return Cell{Reason: reason} }

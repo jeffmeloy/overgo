@@ -35,7 +35,7 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 		for _, value := range append(slices.Clone(readings), newest) {
 			records = append(records, Record{Commit: "measured", Rows: []Row{row(value)}})
 		}
-		return slices.DeleteFunc(records[len(records)-1].Gaps(Reference(records)), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+		return slices.DeleteFunc(records[len(records)-1].Gaps(Reference(History{records: records})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	}
 	plain := []float64{22.70e9, 22.73e9, 22.71e9, 22.72e9, 22.70e9, 22.73e9}
 	filed := declines(plain, accepted)

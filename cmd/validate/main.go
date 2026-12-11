@@ -226,15 +226,14 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			return err
 		}
 		defer store.Close()
-		records := scorecard.Directory(storeRoot)
 		if *gap != "" {
 			var restoreTo *float64
 			if !math.IsNaN(*target) {
 				restoreTo = target
 			}
-			return openGap(ctx, store, *root, records, *gap, restoreTo, output)
+			return openGap(ctx, store, *root, storeRoot, *gap, restoreTo, output)
 		}
-		return writeScorecard(ctx, store, *root, records, *publish, output)
+		return writeScorecard(ctx, store, *root, storeRoot, *publish, output)
 	}
 	if *siblings != "" {
 		roots, err := resolveRoots()

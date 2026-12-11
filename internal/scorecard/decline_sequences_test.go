@@ -71,7 +71,7 @@ func TestGeneratedSlowQualityDecline(t *testing.T) {
 	testcheck.NoError(t, store.Close())
 	filed := 0
 	for reading := 1; reading < readings; reading++ {
-		kept, dropped := Supported(ctx, root, records[reading].Gaps(Reference(records[:reading+1])))
+		kept, dropped := Supported(ctx, root, records[reading].Gaps(Reference(History{records: records[:reading+1]})))
 		lost := uint64(reading * perReading)
 		tail := tensorstats.ExactPairedBinary(lost, 0, cases-lost).Tail
 		quality := 0

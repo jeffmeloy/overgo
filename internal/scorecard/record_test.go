@@ -341,7 +341,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 	current := Record{Commit: "c", Rows: []Row{measuredFixture(model, map[metric.Name]Cell{metric.Throughput: measured(25), metric.Load: measured(8)})}}
 	records := []Record{older, incomplete, current}
 
-	reference := Earlier(records)
+	reference := Earlier(History{records: records})
 	if reference == nil || reference.Commit != "b" {
 		t.Fatalf("reference = %+v, want the newest earlier record's", reference)
 	}
@@ -351,7 +351,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 	if incomplete.Rows[0].Cells[metric.Throughput].Measured() {
 		t.Fatal("building the reference filled the incomplete record's own cell")
 	}
-	if Earlier(records[:1]) != nil || Earlier(nil) != nil || Reference(records[:1]) != nil || Reference(nil) != nil {
+	if Earlier(History{records: records[:1]}) != nil || Earlier(History{}) != nil || Reference(History{records: records[:1]}) != nil || Reference(History{}) != nil {
 		t.Fatal("a record with none before it has a reference")
 	}
 
@@ -378,7 +378,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 		}
 	}
 	for _, middle := range []Record{{Commit: "absent"}, {Commit: "incompatible", Rows: []Row{measuredFixture(model, map[metric.Name]Cell{metric.Throughput: {Value: 1, Contract: Contract{Metric: "other"}}})}}} {
-		prior := Earlier([]Record{older, middle, current})
+		prior := Earlier(History{records: []Record{older, middle, current}})
 		if len(prior.Rows) != 1 || prior.Rows[0].Cells[metric.Throughput].Value != 40 {
 			t.Errorf("reference through %s = %+v, want the older compatible throughput", middle.Commit, prior)
 		}
@@ -387,7 +387,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 	older.Rows[0].Heldout = []Cell{quality}
 	quality.Value = 80
 	current.Rows[0].Heldout = []Cell{quality}
-	prior := Earlier([]Record{older, incomplete, current})
+	prior := Earlier(History{records: []Record{older, incomplete, current}})
 	if compared := (Pair{Before: &prior.Rows[0], After: &current.Rows[0]}).Compare(metric.Quality); len(compared) != 1 || compared[0].Verdict != regressed || compared[0].Then.Value != 90 {
 		t.Errorf("older non-headline quality = %+v, want its decline from 90", compared)
 	}
@@ -401,7 +401,7 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 	incomplete.Rows[0].Cells[metric.Quality] = newHeadline
 	newHeadline.Value = 40
 	current.Rows[0].Cells[metric.Quality] = newHeadline
-	prior = Earlier([]Record{older, incomplete, current})
+	prior = Earlier(History{records: []Record{older, incomplete, current}})
 	if headline := prior.Rows[0].Cells[metric.Quality]; headline.Contract != newHeadline.Contract || headline.Value != 50 || len(prior.Rows[0].Measured(metric.Quality)) != 2 {
 		t.Errorf("headline changed by older secondary contract: %+v", prior.Rows[0])
 	}

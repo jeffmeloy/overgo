@@ -83,7 +83,7 @@ func TestAJudgeCalibrationIsAScorecardCell(t *testing.T) {
 		declines bool
 	}{{lower: 3, declines: true}, {lower: pictures, declines: false}} {
 		records := []Record{{Commit: "a", Rows: []Row{first}}, {Commit: "b", Rows: []Row{row(later.lower)}}}
-		kept, dropped := Supported(ctx, root, records[1].Gaps(Reference(records)))
+		kept, dropped := Supported(ctx, root, records[1].Gaps(Reference(History{records: records})))
 		filed := 0
 		for _, gap := range kept {
 			if gap.quality != nil && gap.quality.Now.Version != nil && gap.Key == regressionKey(records[1].Rows[0], metric.Quality, gap.quality.Now) {

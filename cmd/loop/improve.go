@@ -319,7 +319,16 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 		w.run.end()
 		return nil, nil, errors.Join(measured, err)
 	}
-	return &records[len(records)-1], scorecard.Reference(records), measured
+	reference, err := w.reference(records)
+	return &records[len(records)-1], reference, errors.Join(measured, err)
+}
+
+// reference is what the newest of the published records is compared with (scorecard.Reference), each earlier reading
+// as the store judges it now (scorecard.ReadHistory): one it has set aside since its record was published is none. A
+// store that cannot be read gives no reference, and the error says why.
+func (w improvement) reference(records []scorecard.Record) (*scorecard.Record, error) {
+	history, err := scorecard.ReadHistory(w.ctx, w.store, records)
+	return scorecard.Reference(history), err
 }
 
 // unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle
@@ -344,7 +353,11 @@ func (w improvement) file(commit string) error {
 		return err
 	}
 	published := records[len(records)-1]
-	_, err = w.Propose(published, published.Gaps(scorecard.Reference(records)))
+	reference, err := w.reference(records)
+	if err != nil {
+		return err
+	}
+	_, err = w.Propose(published, published.Gaps(reference))
 	return err
 }
 

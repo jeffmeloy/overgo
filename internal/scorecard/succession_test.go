@@ -65,7 +65,7 @@ func TestAReconvertedModelKeepsItsDeclines(t *testing.T) {
 		records = append(records, Record{Commit: "converted", Rows: []Row{row(converted, value)}})
 	}
 	declines := func(records []Record) []Gap {
-		return slices.DeleteFunc(records[len(records)-1].Gaps(Reference(records)), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+		return slices.DeleteFunc(records[len(records)-1].Gaps(Reference(History{records: records})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	}
 	open := declines(append(slices.Clone(records), Record{Commit: "declined", Rows: []Row{row(converted, 30)}}))
 	if len(open) != 1 || open[0].Target <= 30 {

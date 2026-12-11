@@ -147,7 +147,7 @@ func TestTwoJudgesAgreementIsACell(t *testing.T) {
 		}
 		records := []Record{{Commit: "a", Rows: []Row{namedRow, later.then}}, {Commit: "b", Rows: []Row{later.named, later.now}}}
 		key := regressionKey(later.now, metric.Quality, now)
-		gaps := slices.DeleteFunc(records[1].Gaps(Reference(records)), func(gap Gap) bool { return gap.Key != key })
+		gaps := slices.DeleteFunc(records[1].Gaps(Reference(History{records: records})), func(gap Gap) bool { return gap.Key != key })
 		if (len(gaps) == 1) != later.filed {
 			t.Errorf("%s: read at %v after %v, the agreement filed %d declines, want a decline %t", later.name, now.Value, later.then.Heldout, len(gaps), later.filed)
 			continue

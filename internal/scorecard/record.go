@@ -170,9 +170,10 @@ func (record Record) explained() error {
 	return nil
 }
 
-// Reference is what the newest record's cells are judged against: its earlier
+// Reference is what the cells of the history's newest record are judged against: its earlier
 // measurements (Earlier), with each cell of a column that a repeat of the same work
-// reads differently replaced by what the cell's own readings say of it.
+// reads differently replaced by what the cell's own readings say of it. A reading the
+// store has set aside since its record was published is none of them (History).
 //
 // A cell's readings are the values the earlier records hold for it on its contract (a
 // serving cell's under any of its model's recipes), environment and direction, each
@@ -191,12 +192,12 @@ func (record Record) explained() error {
 // until then. A held-out quality repeats to the digit, so it has no noise to take a median
 // over: it is judged against the best of the same newest readings (held). Nil when no record
 // is earlier.
-func Reference(records []Record) *Record {
-	reference := Earlier(records)
+func Reference(history History) *Record {
+	reference := Earlier(history)
 	if reference == nil {
 		return nil
 	}
-	earlier := records[:len(records)-1]
+	earlier := history.records[:len(history.records)-1]
 	for _, row := range reference.Rows {
 		for _, column := range repeated {
 			if cell := row.Cells[column]; cell.Measured() {
@@ -378,8 +379,10 @@ const (
 // value, retaining the newest measured fallback when none is compatible. It keeps
 // historical rows, held-out contracts and longer prompts' first outputs absent from
 // the previous record so lost current measurements remain Unknown. It never fills a
-// current value. Nil when no record is earlier.
-func Earlier(records []Record) *Record {
+// current value, and a reading the store has set aside is no measurement (History).
+// Nil when no record is earlier.
+func Earlier(history History) *Record {
+	records := history.records
 	if len(records) <= 1 {
 		return nil
 	}

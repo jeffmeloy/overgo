@@ -47,7 +47,7 @@ func TestScorecardUsesCompatibleFixedReferencesAndMetricSpecificEvidence(t *test
 	}
 	// judged is how the newest of records compares with the reference the records before it give.
 	judged := func(column metric.Name, records []Record) (declines []Gap, compared []Comparison) {
-		newest, reference := records[len(records)-1], Reference(records)
+		newest, reference := records[len(records)-1], Reference(History{records: records})
 		for _, pair := range newest.Pairs(*reference) {
 			compared = append(compared, pair.Compare(column)...)
 		}

@@ -45,13 +45,13 @@ func TestASlowQualityDeclineIsFiledAgainstItsLevel(t *testing.T) {
 		return Supported(ctx, root, gaps)
 	}
 	last := len(records) - 1
-	if kept, dropped := declines(records[last], Earlier(records)); len(kept) != 0 || !strings.Contains(dropped[0], "1 of the 40 cases") {
+	if kept, dropped := declines(records[last], Earlier(History{records: records})); len(kept) != 0 || !strings.Contains(dropped[0], "1 of the 40 cases") {
 		t.Fatalf("one case against the reading before it: kept %+v and dropped %q, want it dropped", kept, dropped)
 	}
-	if kept, dropped := declines(records[last-1], Reference(records[:last])); len(kept) != 0 || !strings.Contains(dropped[0], "5 of the 40 cases") {
+	if kept, dropped := declines(records[last-1], Reference(History{records: records[:last]})); len(kept) != 0 || !strings.Contains(dropped[0], "5 of the 40 cases") {
 		t.Fatalf("five cases gone from the level: kept %+v and dropped %q, want them dropped", kept, dropped)
 	}
-	kept, dropped := declines(records[last], Reference(records))
+	kept, dropped := declines(records[last], Reference(History{records: records}))
 	if len(kept) != 2 || len(dropped) != 0 {
 		t.Fatalf("six cases gone from the level: kept %+v and dropped %q, want both qualities filed", kept, dropped)
 	}
@@ -87,7 +87,7 @@ func TestAPerfectZeroIsAQualitysLevel(t *testing.T) {
 			Model: model, Name: "speech", Task: recipe.TaskSpeech, Cells: cells, Heldout: []Cell{read("store/second", value)},
 		}}})
 	}
-	reference := Reference(records)
+	reference := Reference(History{records: records})
 	headline := reference.Rows[0].Cells[metric.Quality]
 	if headline.Value != 0 || headline.Source != records[0].Rows[0].Cells[metric.Quality].Source {
 		t.Fatalf("the headline's level is %+v, want the zero it read first", headline)

@@ -114,7 +114,7 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 	fell, stayed := rate(80, 60.0/280), rate(80, 60.0/260)
 	declines := func(records ...Record) []Gap {
 		newest := records[len(records)-1]
-		return slices.DeleteFunc(newest.Gaps(Reference(records)), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+		return slices.DeleteFunc(newest.Gaps(Reference(History{records: records})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	}
 	key := regressionKey(fell.Rows[0], metric.Throughput, fell.Rows[0].Cells[metric.Throughput])
 	if filed := declines(append(slices.Clone(history), fell)...); len(filed) != 1 || filed[0].Key != key || filed[0].Target != 100 || !filed[0].Restore {

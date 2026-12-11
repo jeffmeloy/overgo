@@ -34,7 +34,7 @@ func TestAReferenceReadsAMeasureOnce(t *testing.T) {
 			Cells: map[metric.Name]Cell{metric.Throughput: reading(fmt.Sprint("own ", index), value, warm)},
 		}}})
 	}
-	reference := Reference(records)
+	reference := Reference(History{records: records})
 	if reference == nil {
 		t.Fatal("six records after the first have no reference")
 	}

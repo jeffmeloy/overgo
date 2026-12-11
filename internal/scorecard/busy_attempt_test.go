@@ -129,7 +129,7 @@ func TestOneBusyAttemptCannotMaskADecline(t *testing.T) {
 	}
 	// The five distinct readings are 8.96, 12.665, 16.37, 23.03 and 30.51 ms: the level is 12.665, the
 	// best three in a row held, and eight times their median step of 5.1825 ms is allowed beyond it.
-	against := Reference(append(readings, Record{})).Rows[0].Cells[metric.FirstOutput]
+	against := Reference(History{records: append(readings, Record{})}).Rows[0].Cells[metric.FirstOutput]
 	if !near(against.Value, (8.96+16.37)/2) || !near(against.allowed, noiseMultiple*(3.705+6.66)/2) {
 		t.Errorf("the noisy operation's reference = %v allowing %v, want its best level 12.665 allowing eight times the 5.1825 its readings step by", against.Value, against.allowed)
 	}
@@ -162,7 +162,7 @@ func TestOneBusyAttemptCannotMaskADecline(t *testing.T) {
 		}
 		recurring = append(recurring, Record{Rows: []Row{measuredFixture(stepped, map[metric.Name]Cell{metric.FirstOutput: cell})}})
 	}
-	if cell := Reference(append(recurring, Record{})).Rows[0].Cells[metric.FirstOutput]; !strings.Contains(cell.unjudged, "4 earlier readings") {
+	if cell := Reference(History{records: append(recurring, Record{})}).Rows[0].Cells[metric.FirstOutput]; !strings.Contains(cell.unjudged, "4 earlier readings") {
 		t.Errorf("recurring median reference = %+v, want unknown for four source/value readings", cell)
 	}
 

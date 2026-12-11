@@ -28,7 +28,7 @@ func TestATimingAtAnotherRequestJudgesNoDecline(t *testing.T) {
 	}
 	declines := func(records []Record) int {
 		count := 0
-		for _, pair := range records[len(records)-1].Pairs(*Reference(records)) {
+		for _, pair := range records[len(records)-1].Pairs(*Reference(History{records: records})) {
 			for _, comparison := range pair.Compare(metric.FirstOutput) {
 				if comparison.Verdict == regressed {
 					count++

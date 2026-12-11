@@ -92,14 +92,17 @@ func setAsideSiblings(ctx context.Context, output io.Writer, storeRoot, named st
 // with its newest reading, marked carried and dated (scorecard.Record.Carry), a
 // row whose model the measured models list leaves out marked so (markUnchosen),
 // and a held-out quality whose evaluation the measurement run publishing it says
-// failed as the gap it is.
-func writeScorecard(ctx context.Context, store *overgodb.Store, root, records string, publish bool, output io.Writer) error {
+// failed as the gap it is. The records are those published beside the store at
+// storeRoot, whose earlier readings the store judges (scorecard.ReadHistory)
+// before the record is published.
+func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot string, publish bool, output io.Writer) error {
+	records := scorecard.Directory(storeRoot)
 	current, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return err
 	}
 	var previous []scorecard.Record
-	if publish && records != "" {
+	if publish {
 		if previous, err = scorecard.Records(records); err != nil {
 			return err
 		}
@@ -126,6 +129,12 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 	if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
 		return err
 	}
+	// The earlier readings are judged before the record is published: a publication whose moves could not be read
+	// would fail after it, and the loop files no gap of a publication that failed (publishThenFile).
+	history, err := scorecard.ReadHistory(ctx, storeRoot, append(previous, current))
+	if err != nil {
+		return err
+	}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {
 		return err
@@ -134,7 +143,7 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 		_, err = fmt.Fprintf(output, "\nPublished %s, the first record: nothing to compare with.\n", path)
 		return err
 	}
-	if moved := scorecardMoves(*scorecard.Earlier(append(previous, current)), current); len(moved) != 0 {
+	if moved := scorecardMoves(*scorecard.Earlier(history), current); len(moved) != 0 {
 		_, err = fmt.Fprintf(output, "\nPublished %s. Since the previous record:\n%s\n", path, strings.Join(moved, "\n"))
 		return err
 	}
@@ -343,8 +352,10 @@ func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string
 // target is the value it is to be restored to, which the row carries from the
 // cycle that first found the decline; the gap is closed when the cell is back at
 // it. A key that names no gap the
-// scorecard can propose fails too: it would read as closed for ever.
-func openGap(ctx context.Context, store *overgodb.Store, root, records, key string, target *float64, output io.Writer) error {
+// scorecard can propose fails too: it would read as closed for ever. The
+// measurements are those published beside the store at storeRoot, as the store
+// judges them now (scorecard.ReadHistory).
+func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key string, target *float64, output io.Writer) error {
 	if !scorecard.KnownGapKey(key) {
 		return fmt.Errorf("%q names no gap: a gap key is scorecard, a kind of gap and a task, or the decline of one cell, as the row the loop proposed carries it", key)
 	}
@@ -372,11 +383,15 @@ func openGap(ctx context.Context, store *overgodb.Store, root, records, key stri
 		_, err = fmt.Fprintf(output, "%s is closed.\n", key)
 		return err
 	}
-	published, err := scorecard.Records(records)
+	published, err := scorecard.Records(scorecard.Directory(storeRoot))
 	if err != nil {
 		return err
 	}
-	gaps := current.Gaps(scorecard.Reference(append(published, scorecard.Record{})))
+	history, err := scorecard.ReadHistory(ctx, storeRoot, append(published, scorecard.Record{}))
+	if err != nil {
+		return err
+	}
+	gaps := current.Gaps(scorecard.Reference(history))
 	if at := slices.IndexFunc(gaps, func(gap scorecard.Gap) bool { return gap.Key == key || slices.Contains(gap.Aliases, key) }); at >= 0 {
 		return fmt.Errorf("%s is open:\n%s", key, gaps[at].Detail)
 	}

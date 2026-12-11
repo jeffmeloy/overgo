@@ -73,13 +73,13 @@ func TestALongerPromptIsTimedAsItsLengthAlone(t *testing.T) {
 	slower := record(600)
 	records := append(slices.Clone(history), slower)
 	key := regressionKey(slower.Rows[0], metric.FirstOutput, slower.Rows[0].Lengths[0])
-	filed := slices.DeleteFunc(slower.Gaps(Reference(records)), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+	filed := slices.DeleteFunc(slower.Gaps(Reference(History{records: records})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	if len(filed) != 1 || filed[0].Key != key || filed[0].Target != 300 {
 		t.Fatalf("declines of a 4K first output from 300 to 600 ms = %+v, want the one, with 300 as its target", filed)
 	}
 	// Readings that move by about 12 ms allow eight times that: 350 ms after them is no decline.
 	noisy := []Record{record(300), record(310), record(290), record(305), record(295), record(350)}
-	if filed := slices.DeleteFunc(noisy[len(noisy)-1].Gaps(Reference(noisy)), func(gap Gap) bool { return gap.Kind != metric.Regressed }); len(filed) != 0 {
+	if filed := slices.DeleteFunc(noisy[len(noisy)-1].Gaps(Reference(History{records: noisy})), func(gap Gap) bool { return gap.Kind != metric.Regressed }); len(filed) != 0 {
 		t.Fatalf("declines of a 4K first output at 350 ms after readings of 290 to 310 = %+v, want none: its readings allow it", filed)
 	}
 	if restored, found := Restored(record(300).Rows, key, 300); !restored || !found {

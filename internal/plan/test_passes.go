@@ -3,6 +3,7 @@ package plan
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"overgo/internal/authoritylock"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
+	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
 )
 
@@ -34,8 +36,27 @@ type TestResult struct {
 	Wall time.Duration `json:"wall_ns,omitzero"`
 	// Reads are the paths of the data root the test read, each by what its pass holds it by (DataReadDigest): where kept,
 	// the pass holds while they do, and the digest of the whole data root (DataDigest) is not read; where not, it is.
-	// One new checkpoint had owed every kept pass, 6,136 of 6,392 keyed on one digest (reads-key-real-data).
+	// One new checkpoint had owed every kept pass, 6,136 of 6,392 keyed on one digest (reads-key-real-data). A test built
+	// without the cycle's tags keeps them empty, kept as "reads":{} (DataHeld).
 	Reads map[string]string `json:"reads,omitzero"`
+}
+
+// BarredFromData says a test built with tags, go's -tags list, cannot open the live data root: one built without the
+// cycle's tags (runrecord.CycleTagged, dataroot.RealDataTests). It reads none of the data, whatever processes it starts,
+// so its result keeps empty reads, which no write under the data root reaches (DataHeld, SQA-744).
+func BarredFromData(tags string) bool { return !runrecord.CycleTagged(tags) }
+
+// DataHeld is what a run built with tags holds its tests' results to of the data root where it does not know what each
+// read (SQA-744): a run of tests barred from the data (BarredFromData) keeps empty reads and no digest of the whole root,
+// which is not read for it; one of tests that read the data keeps that digest, which digest reads. The gate's 5,730
+// host passes and the web UI lane's 172 browser tests had been held to the whole root, and reference images written
+// there ran all the browser tests again, 2 min 20 s of a 3 min 36 s gate.
+func DataHeld(tags string, digest func() (string, error)) (reads map[string]string, dataDigest string, err error) {
+	if BarredFromData(tags) {
+		return map[string]string{}, "", nil
+	}
+	dataDigest, err = digest()
+	return nil, dataDigest, err
 }
 
 // Passed says the result is a pass: it neither failed, yielded nor declared itself inapplicable.
@@ -61,22 +82,14 @@ func ReadTestResults(root string) (map[string]TestResult, error) {
 	return kept, nil
 }
 
-// RecordTestResults keeps result as the last result of each test named (PassedTest) at root, as each ends, so a run
-// cut short or yielded keeps what it ran (single-source/claim-record, lanes-record), except over a result kept at a
-// commit result's descends from, on the same data (ancestorOf). Concurrent writers (a landing and a background lane)
-// serialize read-merge-write under the state directory lock (SQA-573).
-func RecordTestResults(root string, result TestResult, tests ...string) error {
-	each := make(map[string]TestResult, len(tests))
-	for _, test := range tests {
-		each[test] = result
-	}
-	return RecordEachTestResult(root, each)
-}
-
-// RecordEachTestResult keeps each test's result at root in one reading and one writing of the record, as
-// RecordTestResults keeps one: a run keeps a package's results so as the package ends, where it had rewritten the
-// whole record after each test (SQA-711).
-func RecordEachTestResult(root string, each map[string]TestResult) (err error) {
+// RecordEachTestResult keeps each test's result as its last (PassedTest) at root, in one reading and one writing of the
+// record, as a run's tests end, so a run cut short or yielded keeps what it ran (single-source/claim-record,
+// lanes-record), except over a result kept at a commit the result's descends from, on the same data (ancestorOf). A run
+// keeps a package's results so as the package ends, where it had rewritten the whole record after each test (SQA-711),
+// and concurrent writers (a landing and a background lane) serialize read-merge-write under the state directory lock
+// (SQA-573). The record it writes holds no test the checkout at root no longer holds, and, where lanes names the lanes
+// the re-test runs (landing.RetestLaneNames), no lane kept whole that is none of them (pruneRecords).
+func RecordEachTestResult(root string, each map[string]TestResult, lanes ...string) (err error) {
 	if len(each) == 0 {
 		return nil
 	}
@@ -91,16 +104,23 @@ func RecordEachTestResult(root string, each map[string]TestResult) (err error) {
 	}
 	older := ancestorOf(root)
 	for test, result := range each {
-		if kept, recorded := results[test]; recorded && kept.DataDigest == result.DataDigest && older(result.Commit, kept.Commit) {
+		if kept, recorded := results[test]; recorded && sameData(kept, result) && older(result.Commit, kept.Commit) {
 			continue
 		}
 		results[test] = result
 	}
+	pruneRecords(root, lanes, results)
 	path, err := processlock.TestResults.Place(root)
 	if err != nil {
 		return err
 	}
 	return jsonfile.Write(path, results, runRecordMode)
+}
+
+// sameData says two results of a test were held to the same data: the same digest of the whole data root and the same
+// reads, a result that kept none of either reading none.
+func sameData(a, b TestResult) bool {
+	return a.DataDigest == b.DataDigest && maps.Equal(a.Reads, b.Reads)
 }
 
 // ancestorOf answers whether one commit of the repository at root is a strict ancestor of another, asking git once a

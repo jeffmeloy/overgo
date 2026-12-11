@@ -26,7 +26,7 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	laneTurn = func() (string, error) { return name, nil }
 	t.Cleanup(func() { laneTurn = turn })
 	rides := func() bool {
-		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}, "OVERGO_DATA_DIGEST=sha256:fixture"))(t), func(variable string) bool {
+		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}))(t), func(variable string) bool {
 			return strings.HasPrefix(variable, processcontrol.TurnEnvironment+"=") && strings.Contains(variable, name)
 		})
 	}

@@ -59,7 +59,7 @@ type campaignSizeStatus struct {
 }
 
 // laneStanding is a cycle lane as the status says it, from the results its tests keep wherever they ran
-// (plan.RecordTestResults, lanes-record): how many passed, failed, or yielded, and the newest.
+// (plan.RecordEachTestResult, lanes-record): how many passed, failed, or yielded, and the newest.
 type laneStanding struct {
 	Lane       string          `json:"lane"`
 	Passed     int             `json:"passed"`

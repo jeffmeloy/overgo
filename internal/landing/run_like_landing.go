@@ -13,7 +13,6 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
-	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
@@ -44,10 +43,10 @@ type RunLikeReport struct {
 }
 
 // RunLikeLanding runs go test over opts.Packages (defaulting to ./...) in the
-// landing's own stable environment (TMPDIR, PATH, driver identity, external
-// data digest, and OVERGO_CUDA_TEST=1 when opts.Card is true) without
-// -failfast, recording every top-level pass and failure in test_passes.json
-// (tools-not-hands/run-like-a-landing).
+// landing's own stable environment (TMPDIR, PATH, driver identity, and
+// OVERGO_CUDA_TEST=1 when opts.Card is true) without -failfast, recording every
+// top-level pass and failure in test_passes.json, held to the data as its
+// build tags say (plan.DataHeld) (tools-not-hands/run-like-a-landing).
 func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
@@ -64,13 +63,13 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 			break
 		}
 	}
-	digest, err := plan.CurrentDataDigest()
+	// The data a run's results are held to is read as it starts, and none for a run built without the cycle's tags.
+	reads, digest, err := plan.DataHeld(opts.Tags, plan.CurrentDataDigest)
 	if err != nil {
 		return RunLikeReport{}, err
 	}
 	env = append(env,
 		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
-		dataroot.DataDigestEnvironment+"="+digest,
 		quietmachine.HeldEnvironment+"=1",
 	)
 	if opts.Card {
@@ -110,19 +109,17 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 		if err != nil {
 			return ran, err
 		}
-		kept, ended := cmp.Or(trunk, repo), time.Now()
+		kept, ended, each := cmp.Or(trunk, repo), time.Now(), map[string]plan.TestResult{}
 		for _, outcome := range []struct {
 			failed bool
 			tests  []string
 		}{{false, passed}, {true, failed}} {
-			if len(outcome.tests) == 0 {
-				continue
+			for _, test := range outcome.tests {
+				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: ended}
 			}
-			if err := plan.RecordTestResults(kept, plan.TestResult{Commit: ran.Commit, DataDigest: digest, Failed: outcome.failed, Ended: ended}, outcome.tests...); err != nil {
-				recordErr = errors.Join(recordErr, err)
-				continue
-			}
-			ran.Recorded += len(outcome.tests)
+		}
+		if recordErr = plan.RecordEachTestResult(kept, each, RetestLaneNames()...); recordErr == nil {
+			ran.Recorded = len(each)
 		}
 	}
 	if runErr != nil {

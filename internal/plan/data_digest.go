@@ -126,12 +126,31 @@ func IsDataRead(base, path string) bool {
 	return slices.Contains(trees, top) || slices.Contains(files, relative)
 }
 
-// DataReadDigest is what a pass that read path, absolute, holds it by: a file by its size and time, as DataDigest holds
-// the whole root, so a check reads none of its content; a folder by its listing, each entry by its name, size and time;
-// "absent" where nothing is there; and the error where the path cannot be read, which no kept digest equals. A file's
-// content had been hashed, and each new process hashed again what it read, hundreds of gigabytes of models a run
-// (SQA-718).
-func DataReadDigest(path string) string {
+// DataReadDigest is what a pass that opened path, absolute, holds it by: a file by its size and time, as DataDigest
+// holds the whole root, so a check reads none of its content; a folder, which the test listed, by its listing, each
+// entry by its name, size and time; "absent" where nothing is there; and the error where the path cannot be read, which
+// no kept digest equals. A file's content had been hashed, and each new process hashed again what it read, hundreds of
+// gigabytes of models a run (SQA-718). A path the test only looked at is held by LookedReadDigest.
+func DataReadDigest(path string) string { return readDigest(path, true) }
+
+// LookedDirectory is what a pass holds a folder by that its test only looked at (stat, lstat), never opening or listing
+// it: that it is a folder, whatever it holds, as go test's cache keys a test on a folder's listing only where the test
+// opened it (SQA-745: the models folder, stat'd on the way to one model's files, had been held by its listing, and 318
+// of 462 real-model tests were owed a rerun by any model added beside theirs).
+const LookedDirectory = "dir"
+
+// LookedReadDigest is what a pass that only looked at path, absolute, holds it by: a folder as one (LookedDirectory),
+// and a file, an absent path or an unreadable one as DataReadDigest holds it.
+func LookedReadDigest(path string) string { return readDigest(path, false) }
+
+// HeldReadDigest is path's digest now, read as the pass that kept held read it: a folder it only looked at as one
+// (LookedReadDigest), and any other path as it was opened (DataReadDigest), so a folder kept by its listing, as a pass
+// kept before SQA-745 did, holds by it still.
+func HeldReadDigest(path, held string) string { return readDigest(path, held != LookedDirectory) }
+
+// readDigest is what a pass holds path by, a folder by its listing where the test listed it and as a folder where it
+// only looked at it.
+func readDigest(path string, listed bool) string {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "absent"
@@ -141,6 +160,9 @@ func DataReadDigest(path string) string {
 	}
 	if !info.IsDir() {
 		return fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())
+	}
+	if !listed {
+		return LookedDirectory
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {

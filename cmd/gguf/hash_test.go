@@ -3,12 +3,12 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -72,9 +72,7 @@ func TestExecuteMatchesPinnedLlamaCPPGGUFHash(t *testing.T) {
 	if err != nil || code != exitSuccess {
 		t.Fatalf("Go code/error = %d/%v", code, err)
 	}
-	command := exec.Command(oracle, "--all", "--uuid", path)
-	command.Dir = filepath.Dir(oracle)
-	want, err := command.CombinedOutput()
+	want, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: oracle, Args: []string{"--all", "--uuid", path}, Dir: filepath.Dir(oracle)})
 	if err != nil {
 		t.Fatalf("pinned oracle: %v\n%s", err, want)
 	}

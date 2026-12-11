@@ -464,7 +464,7 @@ func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
 	gitFixture(t, repository, "add", "-A")
 	gitFixture(t, repository, "commit", "-q", "-m", "failed")
 	key := plan.PassedTest("overgo/internal/pkg", "TestStaleFail")
-	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: gitFixture(t, repository, "rev-parse", "HEAD"), Failed: true, Ended: time.Now()}, key))
+	testcheck.NoError(t, plan.RecordEachTestResult(repository, map[string]plan.TestResult{key: plan.TestResult{Commit: gitFixture(t, repository, "rev-parse", "HEAD"), Failed: true, Ended: time.Now()}}))
 	dryRun := errors.New("the dry run started")
 	measure := func() error {
 		return measureScorecard(t.Context(), repository, filepath.Join(t.TempDir(), "store"), nil, nil, repository, func(context.Context, io.Writer, string, string, []string, ...string) error {

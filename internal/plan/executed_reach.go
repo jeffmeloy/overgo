@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -211,8 +212,8 @@ func StillSpawns(root, pkg string, kept ExecutedReach) bool {
 }
 
 // TestSpawns says the test named in the package directory pkg of the checkout at root starts, by its own body or a
-// function of its package's test files it reaches by name, a process running the module's own Go code that its
-// coverage cannot see (startsModuleCode). A process it starts through processcontrol is read from its run's coverage
+// function of its package's test files it calls or takes as a value, a process running the module's own Go code that
+// its coverage cannot see (startsModuleCode). A process it starts through processcontrol is read from its run's coverage
 // instead (spawnStarters), and one that runs git, ffmpeg or a browser starts none of the module's code.
 func TestSpawns(root, pkg, test string) bool {
 	graph := packageCalls(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./"))))
@@ -221,26 +222,48 @@ func TestSpawns(root, pkg, test string) bool {
 	}
 	reached, pending := map[string]bool{test: true}, []string{test}
 	for len(pending) > 0 {
-		name := pending[len(pending)-1]
+		key := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if graph.spawning[name] {
+		if graph.spawning[key] {
 			return true
 		}
-		for _, next := range graph.names[name] {
-			if graph.declared[next] && !reached[next] {
-				reached[next], pending = true, append(pending, next)
+		for _, next := range graph.calls[key] {
+			for _, callee := range graph.callees(next) {
+				if !reached[callee] {
+					reached[callee], pending = true, append(pending, callee)
+				}
 			}
 		}
 	}
 	return false
 }
 
-// callGraph is what a package directory's test files declare: each function, the names its body uses, and whether it
-// starts the module's code itself (startsModuleCode); unreadable where a file does not parse.
+// callGraph is what a package directory's test files declare: each function by its key (a function by its name, a
+// method by its receiver's type and its name), the functions its body calls or takes as a value, and whether it starts
+// the module's code itself (startsModuleCode); unreadable where a file does not parse. A body's every identifier had
+// been taken for a call, so a variable or field named as a method that starts a process, an audio fixture's profile,
+// marked six tests of internal/audioparity that start none (SQA-746).
 type callGraph struct {
 	declared, spawning map[string]bool
-	names              map[string][]string
-	unreadable         bool
+	// methods are the keys of the methods declared under each name, which a call through a selector reaches whatever
+	// its receiver, whose type is not read.
+	methods map[string][]string
+	// calls are, by each function's key, the functions its body calls or takes as a value: a function by its name, and
+	// a method by its name after a dot, the methods of every receiver declaring it (callees).
+	calls      map[string][]string
+	unreadable bool
+}
+
+// callees are the declared functions a call named so reaches (calls): a function by its name, and every method of the
+// name a selector called.
+func (graph callGraph) callees(called string) []string {
+	if method, selected := strings.CutPrefix(called, "."); selected {
+		return graph.methods[method]
+	}
+	if graph.declared[called] {
+		return []string{called}
+	}
+	return nil
 }
 
 // packageCalls is the call graph of the test files in dir, parsed once while none of them changes: a lane of 266 tests
@@ -256,33 +279,112 @@ func packageCalls(dir string) callGraph {
 	if kept, found := parsedPackages.Load(stamp.String()); found {
 		return kept.(callGraph)
 	}
-	graph := callGraph{declared: map[string]bool{}, spawning: map[string]bool{}, names: map[string][]string{}}
-	for _, path := range files {
-		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	graph := callGraph{declared: map[string]bool{}, spawning: map[string]bool{}, methods: map[string][]string{}, calls: map[string][]string{}}
+	for _, file := range files {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
 		if err != nil {
 			graph.unreadable = true
 			break
+		}
+		imports := map[string]bool{}
+		for _, spec := range parsed.Imports {
+			imported, _ := strconv.Unquote(spec.Path.Value)
+			if spec.Name != nil {
+				imported = spec.Name.Name
+			}
+			imports[path.Base(imported)] = true
 		}
 		for _, declaration := range parsed.Decls {
 			function, isFunction := declaration.(*ast.FuncDecl)
 			if !isFunction || function.Body == nil {
 				continue
 			}
-			name := function.Name.Name
-			graph.declared[name] = true
-			ast.Inspect(function.Body, func(node ast.Node) bool {
-				switch value := node.(type) {
-				case *ast.CallExpr:
-					graph.spawning[name] = graph.spawning[name] || startsModuleCode(value)
-				case *ast.Ident:
-					graph.names[name] = append(graph.names[name], value.Name)
-				}
-				return true
-			})
+			_, key, _ := strings.Cut(FunctionKey("", function), " ")
+			graph.declared[key] = true
+			if function.Recv != nil {
+				graph.methods[function.Name.Name] = append(graph.methods[function.Name.Name], key)
+			}
+			graph.spawning[key], graph.calls[key] = bodyCalls(function, imports)
 		}
 	}
 	parsedPackages.Store(stamp.String(), graph)
 	return graph
+}
+
+// bodyCalls reads function's body: whether it starts the module's code itself (startsModuleCode), and what it calls or
+// takes as a value (callGraph.calls): a function it calls by its name or names as a value, and a method it calls
+// through a selector, one of a package its file imports aside. A name the function declares itself, a variable, a
+// parameter or a closure, is its own and no function of the package; a selector it does not call, a field or a method
+// value, a struct literal's field names and a struct's fields reach none.
+func bodyCalls(function *ast.FuncDecl, imports map[string]bool) (spawns bool, calls []string) {
+	own := map[string]bool{}
+	declare := func(names ...*ast.Ident) {
+		for _, name := range names {
+			own[name.Name] = true
+		}
+	}
+	fields := func(list *ast.FieldList) {
+		if list != nil {
+			for _, field := range list.List {
+				declare(field.Names...)
+			}
+		}
+	}
+	fields(function.Recv)
+	fields(function.Type.Params)
+	fields(function.Type.Results)
+	// What is not a value: a selector's name, a struct literal's field names, and the names declared.
+	named := map[*ast.Ident]bool{}
+	ast.Inspect(function.Body, func(node ast.Node) bool {
+		switch value := node.(type) {
+		case *ast.FuncLit:
+			fields(value.Type.Params)
+			fields(value.Type.Results)
+		case *ast.AssignStmt:
+			if value.Tok == token.DEFINE {
+				for _, left := range value.Lhs {
+					if identifier, isIdentifier := left.(*ast.Ident); isIdentifier {
+						declare(identifier)
+					}
+				}
+			}
+		case *ast.RangeStmt:
+			if value.Tok == token.DEFINE {
+				for _, left := range []ast.Expr{value.Key, value.Value} {
+					if identifier, isIdentifier := left.(*ast.Ident); isIdentifier {
+						declare(identifier)
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			declare(value.Names...)
+		case *ast.SelectorExpr:
+			named[value.Sel] = true
+		case *ast.KeyValueExpr:
+			if identifier, isIdentifier := value.Key.(*ast.Ident); isIdentifier {
+				named[identifier] = true
+			}
+		case *ast.Field:
+			for _, name := range value.Names {
+				named[name] = true
+			}
+		case *ast.CallExpr:
+			spawns = spawns || startsModuleCode(value)
+			if selector, isSelector := value.Fun.(*ast.SelectorExpr); isSelector {
+				if base, isIdentifier := selector.X.(*ast.Ident); !isIdentifier || !imports[base.Name] || own[base.Name] {
+					calls = append(calls, "."+selector.Sel.Name)
+				}
+			}
+		}
+		return true
+	})
+	ast.Inspect(function.Body, func(node ast.Node) bool {
+		if identifier, isIdentifier := node.(*ast.Ident); isIdentifier && !named[identifier] && !own[identifier.Name] {
+			calls = append(calls, identifier.Name)
+		}
+		return true
+	})
+	return spawns, calls
 }
 
 // parsedPackages holds each package directory's call graph by its test files' names, sizes and times (packageCalls).

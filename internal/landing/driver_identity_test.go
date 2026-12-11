@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
@@ -20,12 +19,9 @@ func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 	t.Parallel()
 	identity := driver.IdentityEnvironment + "=" + driver.LibraryIdentity()
 	for _, candidate := range lanes {
-		env := testcheck.Must(laneEnvironment(candidate, "OVERGO_DATA_DIGEST=sha256:fixture"))(t)
+		env := testcheck.Must(laneEnvironment(candidate))(t)
 		if !slices.Contains(env, identity) {
 			t.Errorf("the %s lane runs without %s", candidate.name, identity)
-		}
-		if !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, dataroot.DataDigestEnvironment+"=") }) {
-			t.Errorf("the %s lane runs without %s", candidate.name, dataroot.DataDigestEnvironment)
 		}
 	}
 	repo := t.TempDir()

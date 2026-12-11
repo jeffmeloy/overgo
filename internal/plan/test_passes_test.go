@@ -2,19 +2,23 @@ package plan
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
-// TestRecordTestResultsSerializesConcurrentWriters verifies SQA-573: concurrent
+// TestRecordEachTestResultSerializesConcurrentWriters verifies SQA-573: concurrent
 // writers (e.g., a landing and a background cycle lane) serialize their
 // read-merge-write under the state directory lock so no recorded pass is lost.
-func TestRecordTestResultsSerializesConcurrentWriters(t *testing.T) {
+func TestRecordEachTestResultSerializesConcurrentWriters(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	const writers, perWriter = 16, 8
@@ -27,7 +31,7 @@ func TestRecordTestResultsSerializesConcurrentWriters(t *testing.T) {
 			<-start
 			for item := range perWriter {
 				key := PassedTest("overgo/internal/p", fmt.Sprintf("TestW%02dI%02d", writer, item))
-				if err := RecordTestResults(root, TestResult{Commit: "abc", Ended: now}, key); err != nil {
+				if err := RecordEachTestResult(root, map[string]TestResult{key: TestResult{Commit: "abc", Ended: now}}); err != nil {
 					errs <- err
 				}
 			}
@@ -37,7 +41,7 @@ func TestRecordTestResultsSerializesConcurrentWriters(t *testing.T) {
 	group.Wait()
 	close(errs)
 	for err := range errs {
-		t.Fatalf("concurrent RecordTestResults error: %v", err)
+		t.Fatalf("concurrent RecordEachTestResult error: %v", err)
 	}
 	results := testcheck.Must(ReadTestResults(root))(t)
 	if len(results) != writers*perWriter {
@@ -61,7 +65,7 @@ func TestAnUnreadableRecordFailsLoud(t *testing.T) {
 	if _, err := ReadTestReach(root); err == nil {
 		t.Error("a malformed test_reach.json read without an error")
 	}
-	if err := RecordTestResults(root, TestResult{Commit: "abc"}, PassedTest("overgo/internal/p", "TestOne")); err == nil {
+	if err := RecordEachTestResult(root, map[string]TestResult{PassedTest("overgo/internal/p", "TestOne"): TestResult{Commit: "abc"}}); err == nil {
 		t.Error("a result was recorded over a malformed test_passes.json")
 	}
 	if err := RecordTestReaches(root, map[string]ExecutedReach{PassedTest("overgo/internal/p", "TestOne"): ExecutedReach{Commit: "abc"}}); err == nil {
@@ -75,5 +79,47 @@ func TestAnUnreadableRecordFailsLoud(t *testing.T) {
 	other := t.TempDir()
 	if kept, err := ReadTestResults(other); err != nil || len(kept) != 0 {
 		t.Errorf("no record kept reads %v, %v; want none and no error", kept, err)
+	}
+}
+
+// TestADeletedTestLeavesTheRecords holds the records of results and reaches to the tests the checkout holds (SQA-749):
+// once a test is deleted from its package's files, or its package is gone, the next result or reach kept drops it, and
+// the table of function keys drops each function only its reach executed; a test still declared, under any build
+// constraint, and one of a package outside the checkout's module stay. The records had kept every deleted test for ever,
+// 491 keys and 2.31 MB of test_passes.json and 54 tests of test_reach.json.
+func TestADeletedTestLeavesTheRecords(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestKept(t *testing.T) {}\n\nfunc TestDeleted(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "p/elsewhere_windows_test.go", "package p\n\nimport \"testing\"\n\nfunc TestElsewhere(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "gone/gone_test.go", "package gone\n\nimport \"testing\"\n\nfunc TestGone(t *testing.T) {}\n")
+	kept, deleted, elsewhere := PassedTest("fixture/p", "TestKept"), PassedTest("fixture/p", "TestDeleted"), PassedTest("fixture/p", "TestElsewhere")
+	gone, outside := PassedTest("fixture/gone", "TestGone"), PassedTest("overgo/internal/p", "TestOutside")
+	passed := TestResult{Commit: "c", Ended: time.Now()}
+	testcheck.NoError(t, RecordEachTestResult(root, map[string]TestResult{kept: passed, deleted: passed, elsewhere: passed, gone: passed, outside: passed}))
+	testcheck.NoError(t, RecordTestReaches(root, map[string]ExecutedReach{
+		kept:    {Commit: "c", Machine: "m", Functions: []string{"p/p.go Kept", "p/p.go Shared"}},
+		deleted: {Commit: "c", Machine: "m", Functions: []string{"p/p.go Deleted", "p/p.go Shared"}},
+		gone:    {Commit: "c", Machine: "m", Functions: []string{"gone/gone.go Gone"}},
+	}))
+	testcheck.WriteTextFile(t, root, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestKept(t *testing.T) {}\n")
+	testcheck.NoError(t, os.RemoveAll(filepath.Join(root, "gone")))
+	testcheck.NoError(t, RecordEachTestResult(root, map[string]TestResult{kept: TestResult{Commit: "d", Ended: time.Now()}}))
+	testcheck.NoError(t, RecordTestReaches(root, map[string]ExecutedReach{kept: {Commit: "d", Machine: "m", Functions: []string{"p/p.go Kept", "p/p.go Shared"}}}))
+	results := testcheck.Must(ReadTestResults(root))(t)
+	for test, want := range map[string]bool{kept: true, elsewhere: true, outside: true, deleted: false, gone: false} {
+		if _, held := results[test]; held != want {
+			t.Errorf("test_passes.json holds %s: %t; want %t", test, held, want)
+		}
+	}
+	var reaches testReaches
+	_, err := jsonfile.DecodeKept(processlock.TestReach.Path(root), &reaches)
+	testcheck.NoError(t, err)
+	if _, held := reaches.Tests[kept]; !held || len(reaches.Tests) != 1 || !slices.Equal(slices.Sorted(slices.Values(reaches.Functions)), []string{"p/p.go Kept", "p/p.go Shared"}) {
+		t.Errorf("test_reach.json holds %v with the functions %v; want %s alone, with its own two functions", slices.Collect(maps.Keys(reaches.Tests)), reaches.Functions, kept)
+	}
+	if functions := testcheck.Must(ReadTestReach(root))(t)[kept].Functions; !slices.Equal(slices.Sorted(slices.Values(functions)), []string{"p/p.go Kept", "p/p.go Shared"}) {
+		t.Errorf("%s reads its functions as %v after the table was compacted", kept, functions)
 	}
 }

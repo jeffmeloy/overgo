@@ -31,7 +31,8 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	model := filepath.Join(data, "models", "m.bin")
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(model), 0o700))
 	testcheck.NoError(t, os.WriteFile(model, []byte("weights"), 0o600))
-	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Packages: []string{"./p"}}
+	// A lane of tests that read the data, built with the cycle's tags: one built without them reads none (SQA-744).
+	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Tags: CycleTags, Packages: []string{"./p"}}
 	// The tests of one run share its scratch, which holds the binary they share.
 	scratch := t.TempDir()
 	run := func(test string) LaneTestRun {
@@ -86,7 +87,8 @@ func TestALaneTestsChildSaysOnlyWhatItSays(t *testing.T) {
 			"func TestMain(m *testing.M) {\n\tif os.Getenv(\"FIXTURE_CHILD\") == \"1\" {\n\t\t_ = A()\n\t\tos.Exit(3)\n\t}\n\tos.Exit(m.Run())\n}\n\n" +
 			"func TestSpawnsItself(t *testing.T) {\n\tif said := q.Again(); said != \"\" {\n\t\tt.Fatalf(\"the child said %q; want nothing on its standard error\", said)\n\t}\n}\n",
 	})
-	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Packages: []string{"./p"}}
+	// A lane of tests that read the data, built with the cycle's tags: one built without them reads none (SQA-744).
+	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Tags: CycleTags, Packages: []string{"./p"}}
 	ran := testcheck.Must(RunLaneTest(t.Context(), LaneTest{Root: repo, Module: "fixture", Scratch: t.TempDir(), Lane: lane, Package: "./p", Test: "TestSpawnsItself",
 		Environment: append(os.Environ(), "GOFLAGS=")}))(t)
 	if failures := testevidence.Failures(ran.Report); failures != "" {

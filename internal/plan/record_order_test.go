@@ -20,12 +20,12 @@ func TestAnOlderCommitNeverOverwritesANewerRecord(t *testing.T) {
 	newer := git(t, repository, "rev-parse", "HEAD")
 	test, now := PassedTest("overgo/internal/x", "TestX"), time.Now()
 
-	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: newer, DataDigest: "d", Ended: now}, test))
-	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: older, DataDigest: "d", Failed: true, Ended: now}, test))
+	testcheck.NoError(t, RecordEachTestResult(repository, map[string]TestResult{test: TestResult{Commit: newer, DataDigest: "d", Ended: now}}))
+	testcheck.NoError(t, RecordEachTestResult(repository, map[string]TestResult{test: TestResult{Commit: older, DataDigest: "d", Failed: true, Ended: now}}))
 	if kept := testcheck.Must(ReadTestResults(repository))(t)[test]; kept.Commit != newer || kept.Failed {
 		t.Fatalf("an older failure overwrote the newer pass: %+v", kept)
 	}
-	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: older, DataDigest: "other", Ended: now}, test))
+	testcheck.NoError(t, RecordEachTestResult(repository, map[string]TestResult{test: TestResult{Commit: older, DataDigest: "other", Ended: now}}))
 	if kept := testcheck.Must(ReadTestResults(repository))(t)[test]; kept.Commit != older || kept.DataDigest != "other" {
 		t.Fatalf("a result on other data did not write: %+v", kept)
 	}

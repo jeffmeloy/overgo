@@ -26,7 +26,7 @@ func TestTheMatrixReadsEachClaimTestsLastPass(t *testing.T) {
 		{ID: "other", EvidenceTier: tierContract, Summary: "Other works.", Evidence: []evidence{source, other}},
 	}, testModels())
 	passed := commitFixture(t, root, "claims")
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: passed, Ended: time.Now()}, plan.PassedTest("overgo/feature", "TestFeature")))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.PassedTest("overgo/feature", "TestFeature"): plan.TestResult{Commit: passed, Ended: time.Now()}}))
 	standing := func() string {
 		var out bytes.Buffer
 		testcheck.NoError(t, claimStandings(t.Context(), &out, root))

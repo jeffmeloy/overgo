@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -287,7 +288,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
-	keep, flushResults, err := resultKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
+	var running []string
+	for _, suite := range suites {
+		running = append(running, suite.Name)
+	}
+	keep, flushResults, err := resultKeeper(ctx, output, root, selected.LanesKept, running)
 	if err != nil {
 		return err
 	}
@@ -481,11 +486,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// Failed) so oldest-finished-first rotates it behind never-run lanes
 		// while status and -next distinguish a yield from a failure (SQA-608, SQA-618).
 		laneIncomplete := yielded != "" || unfinished(err) || slices.ContainsFunc(verdicts, unfinished)
+		// The lane's record is held to the data as its tests' are: a lane whose tests cannot read it reads none
+		// (plan.BarredFromData, SQA-744).
+		var laneReads map[string]string
+		if plan.BarredFromData(suite.Tags) {
+			laneReads = map[string]string{}
+		}
 		switch {
 		case !laneIncomplete && !errors.Is(err, testevidence.ErrInapplicable):
-			keep(plan.TestResult{Failed: err != nil}, testKey("", suite.Name))
+			keep(plan.TestResult{Failed: err != nil, Reads: laneReads}, testKey("", suite.Name))
 		case laneIncomplete && ranStep:
-			keep(plan.TestResult{Yielded: true}, testKey("", suite.Name))
+			keep(plan.TestResult{Yielded: true, Reads: laneReads}, testKey("", suite.Name))
 		}
 		// The lane's results are written as it ends, its own verdict with them: written before it, the verdict of the
 		// model-journey lane, which passed at 08:59, waited in memory until the next lane's first package ended at
@@ -1006,15 +1017,17 @@ func displayName(cell ModelValidation) string {
 	return cell.Model.String()
 }
 
-// resultKeeper keeps a run's lane tests' results as each ends (plan.RecordTestResults), at the commit root holds, which
+// resultKeeper keeps a run's lane tests' results as each ends (plan.RecordEachTestResult), at the commit root holds, which
 // may be a worktree of the trunk's, in the state of the checkout kept, so a run cut short or yielded keeps what it ran
-// (lanes-record); it keeps nothing where none is kept, no lane runs, or the checkout holds uncommitted changes, whose
-// results are no commit's (gitauthority.CleanHead).
-func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
+// (lanes-record); it keeps nothing where none is kept, no lane runs (lanes, the names of those the run runs), or the
+// checkout holds uncommitted changes, whose results are no commit's (gitauthority.CleanHead). A lane kept whole that is
+// neither one the re-test runs nor one this run runs is retired, and the record drops it (SQA-749).
+func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes []string) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
 	none := func(plan.TestResult, ...string) {}
-	if kept == "" || !lanes {
+	if kept == "" || len(lanes) == 0 {
 		return none, func() {}, nil
 	}
+	live := slices.Concat(landing.RetestLaneNames(), lanes)
 	commit, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
 		return nil, nil, err
@@ -1023,10 +1036,9 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 		fmt.Fprintf(output, "validate -run: the checkout holds uncommitted changes, so no result is kept as %.12s's\n", commit)
 		return none, func() {}, nil
 	}
-	dataDigest, err := plan.CurrentDataDigest()
-	if err != nil {
-		return nil, nil, err
-	}
+	// The whole data root is walked for a result that kept no reads alone, once a run: a lane whose tests cannot read the
+	// data keeps empty reads (landing.RunLaneTest), and walked none of it (SQA-744).
+	dataDigest := sync.OnceValues(plan.CurrentDataDigest)
 	// failed are the tests whose kept result is a failure: a run that clears one keeps it at once, so no end of the run,
 	// a kill among them, leaves a cleared failure kept, which the next run would order first (SQA-723).
 	before, err := plan.ReadTestResults(kept)
@@ -1041,13 +1053,21 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	// kept outgrow the writing (recordCadence).
 	pending := map[string]plan.TestResult{}
 	flush = func() {
-		if err := plan.RecordEachTestResult(kept, pending); err != nil {
+		if err := plan.RecordEachTestResult(kept, pending, live...); err != nil {
 			fmt.Fprintf(output, "validate -run: the results of %d tests are not kept: %v\n", len(pending), err)
 		}
 		clear(pending)
 	}
 	keep = func(outcome plan.TestResult, tests ...string) {
-		outcome.Commit, outcome.DataDigest, outcome.Ended = commit, dataDigest, time.Now()
+		outcome.Commit, outcome.Ended = commit, time.Now()
+		if len(tests) > 0 && outcome.Reads == nil {
+			digest, err := dataDigest()
+			if err != nil {
+				fmt.Fprintf(output, "validate -run: the results of %s are not kept: the data root's digest: %v\n", strings.Join(tests, ", "), err)
+				return
+			}
+			outcome.DataDigest = digest
+		}
 		cleared := false
 		for _, test := range tests {
 			pending[test] = outcome
@@ -1115,7 +1135,7 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 	if err != nil {
 		return keptReaches{}, err
 	}
-	return keptReaches{module: landing.ModulePath(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
+	return keptReaches{module: plan.ModulePath(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
 }
 
 // keep keeps what the test of pkg executed, as its run says, at the run's commit; nothing where nothing is kept.

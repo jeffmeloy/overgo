@@ -137,8 +137,8 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 		"func TestApp(t *testing.T) { _ = lib.Used() }\n\nfunc TestElsewhere(t *testing.T) { _ = lib.Used() }\n")
 	ran := commit(lib("1", "2"))
 	digest, passed, skips := testcheck.Must(plan.CurrentDataDigest())(t), testKey("./internal/app", "TestApp"), testKey("./internal/app", "TestElsewhere")
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest}, passed))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}, skips))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{passed: plan.TestResult{Commit: ran, DataDigest: digest}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{skips: plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}}))
 	for _, key := range []string{passed, skips} {
 		testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key: plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"internal/lib/lib.go Used"}}}))
 	}

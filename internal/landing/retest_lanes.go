@@ -2,6 +2,7 @@ package landing
 
 import (
 	"fmt"
+	"slices"
 )
 
 // RetestLanes are the lanes the re-test runs at a commit, each package alone and test by test, and each test the one
@@ -13,10 +14,7 @@ import (
 // with what earlier commits owed and reread by the runner, and seven findings lived there).
 func RetestLanes(root string) ([]CycleLane, error) {
 	var listed []CycleLane
-	for _, candidate := range lanes {
-		if candidate.gateOnly {
-			continue
-		}
+	for _, candidate := range retestLanes() {
 		if candidate.find != nil {
 			packages, err := candidate.find(root)
 			if err != nil {
@@ -27,4 +25,20 @@ func RetestLanes(root string) ([]CycleLane, error) {
 		listed = append(listed, candidate.cycle(retestRun))
 	}
 	return listed, nil
+}
+
+// retestLanes are the lanes of the table the re-test runs: every one but the gate's alone (gateOnly).
+func retestLanes() []lane {
+	return slices.DeleteFunc(slices.Clone(lanes), func(candidate lane) bool { return candidate.gateOnly })
+}
+
+// RetestLaneNames are the names of the lanes the re-test runs (RetestLanes), read from the table without finding their
+// packages: the records keep a run of each whole under its name (plan.LaneTest), and a lane kept whole under another
+// name is retired, which recording results drops (plan.RecordEachTestResult, SQA-749).
+func RetestLaneNames() []string {
+	var names []string
+	for _, candidate := range retestLanes() {
+		names = append(names, candidate.name)
+	}
+	return names
 }

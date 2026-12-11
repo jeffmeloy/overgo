@@ -49,7 +49,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			if head {
 				commit = at.head
 			}
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: commit, Lane: lane, Failed: true, Ended: time.Now()}, key))
+			testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{key: plan.TestResult{Commit: commit, Lane: lane, Failed: true, Ended: time.Now()}}))
 			if reach != nil {
 				kept := *reach
 				kept.Commit = commit
@@ -67,7 +67,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		red                  bool
 	}{
 		{"no failure", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.base, Lane: "models", Ended: time.Now()}, key))
+			testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{key: plan.TestResult{Commit: at.base, Lane: "models", Ended: time.Now()}}))
 		}, false},
 		{"failed at the trunk's HEAD", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedIn("models", true, nil), true},
 		{"failed before, what it ran unknown, its lane unreached", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedAt(nil), true},
@@ -87,10 +87,10 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		}, false},
 		{"failed, then passed", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
 			failedAt(nil)(t, root, at)
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.head, Lane: "models", Ended: time.Now()}, key))
+			testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{key: plan.TestResult{Commit: at.head, Lane: "models", Ended: time.Now()}}))
 		}, false},
 		{"a run that failed no test", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.head, Failed: true, Ended: time.Now()}, plan.LaneTest("models")))
+			testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("models"): plan.TestResult{Commit: at.head, Failed: true, Ended: time.Now()}}))
 		}, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -133,5 +133,49 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			fix := &landing{Options: Options{Repo: root, Ref: "fix/do", Log: &bytes.Buffer{}}, paths: []string{"shared/shared.go"}, details: map[string]string{}}
 			testcheck.NoError(t, fix.checkRedRetest(t.Context()))
 		})
+	}
+}
+
+// TestADeletedTestLeavesTheRecords holds the trunk's records to the tests and lanes it still has (SQA-749): a failure
+// kept for a test since deleted, from its package's files or with its package, fails nothing, so the trunk reads green;
+// and a landing's record of its passes drops it, with what it executed, and the lanes kept whole that the re-test no
+// longer runs, a retired lane's and one kept with a package, keeping the lane it runs. Six deleted tests' failures had
+// kept every reading of the trunk's red off its fast path, and 87 retired lane keys stayed in test_passes.json.
+func TestADeletedTestLeavesTheRecords(t *testing.T) {
+	// Serial: it names the lanes the re-test runs, the fixture's.
+	previous := lanes
+	t.Cleanup(func() { lanes = previous })
+	lanes = []lane{{name: "models", tags: CycleTags, command: []string{"test", "-json"}, packages: []string{"./internal/p"}}}
+	source := func(answer string) string { return "package p\n\nfunc a() string { return \"" + answer + "\" }\n" }
+	// The module is overgo's, whose import paths name a failing test's package (moduleRelativePackage).
+	fixture := newCheckedFixture(t, map[string]string{
+		"go.mod":               "module overgo\n\ngo 1.26\n",
+		"internal/p/p.go":      source("base"),
+		"internal/p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestKept(t *testing.T) { _ = a() }\n",
+	}, shippedCheck)
+	head := fixture.git("rev-parse", "HEAD")
+	deleted, gone := plan.PassedTest("overgo/internal/p", "TestDeleted"), plan.PassedTest("overgo/internal/gone", "TestGone")
+	live, retired, perPackage := plan.LaneTest("models"), plan.LaneTest("real-data"), plan.LaneTest("models")+" ./internal/p"
+	failure := plan.TestResult{Commit: head, Lane: "models", Failed: true, Ended: time.Now(), Reads: map[string]string{}}
+	testcheck.NoError(t, plan.RecordEachTestResult(fixture.repo, map[string]plan.TestResult{deleted: failure, gone: failure,
+		live: {Commit: head, Ended: time.Now()}, retired: {Commit: head, Ended: time.Now()}, perPackage: {Commit: head, Ended: time.Now()}}))
+	testcheck.NoError(t, plan.RecordTestReaches(fixture.repo, map[string]plan.ExecutedReach{deleted: {Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"internal/p/p.go a"}}}))
+	if failing := testcheck.Must(FailingTests(t.Context(), fixture.repo))(t); len(failing) != 0 {
+		t.Errorf("the trunk is red with %v, tests it no longer has", failing)
+	}
+	fixture.write("internal/p/p.go", source("shipped"))
+	var said strings.Builder
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
+		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")}); err != nil {
+		t.Fatalf("the landing was refused: %v\n%s", err, said.String())
+	}
+	results := testcheck.Must(plan.ReadTestResults(fixture.repo))(t)
+	for key, want := range map[string]bool{plan.PassedTest("overgo/internal/p", "TestKept"): true, live: true, deleted: false, gone: false, retired: false, perPackage: false} {
+		if _, held := results[key]; held != want {
+			t.Errorf("after a landing test_passes.json holds %s: %t; want %t", key, held, want)
+		}
+	}
+	if _, held := testcheck.Must(plan.ReadTestReach(fixture.repo))(t)[deleted]; held {
+		t.Errorf("after a landing test_reach.json holds %s, deleted", deleted)
 	}
 }

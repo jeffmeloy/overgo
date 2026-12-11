@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/plan"
 	"overgo/internal/repoanalysis"
 )
 
@@ -31,7 +32,7 @@ const testcheckPackage = "internal/testcheck"
 // program cannot write. On 2026-11-28 both forms were written by hand, refused by a dry run minutes later and written
 // again; a file the stage rewrites is the stage's write, as one gofmt rewrites is.
 func (l *landing) rewriteTests() error {
-	module := ModulePath(l.Repo)
+	module := plan.ModulePath(l.Repo)
 	_, missing := os.Stat(filepath.Join(l.Repo, filepath.FromSlash(testcheckPackage)))
 	for _, name := range l.paths {
 		if !strings.HasSuffix(name, "_test.go") || slices.Contains(strings.Split(name, "/"), "testdata") {
@@ -65,20 +66,6 @@ func (l *landing) rewriteTests() error {
 		}
 	}
 	return nil
-}
-
-// ModulePath is the module the checkout at root declares, empty where it declares none.
-func ModulePath(root string) string {
-	declared, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
-	for line := range strings.Lines(string(declared)) {
-		if module, found := strings.CutPrefix(strings.TrimSpace(line), "module "); found {
-			return strings.TrimSpace(module)
-		}
-	}
-	return ""
 }
 
 type textWrite struct {

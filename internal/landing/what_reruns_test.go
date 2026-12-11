@@ -113,11 +113,11 @@ func TestWhatAChangeReruns(t *testing.T) {
 	digest, machine := testcheck.Must(plan.CurrentDataDigest())(t), plan.MachineIdentity()
 	keep := func(lane, data string, tests ...string) {
 		t.Helper()
-		keys := make([]string, len(tests))
-		for index, test := range tests {
-			keys[index] = key(test)
+		each := map[string]plan.TestResult{}
+		for _, test := range tests {
+			each[key(test)] = plan.TestResult{Commit: base, Lane: lane, DataDigest: data, Ended: time.Now()}
 		}
-		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: base, Lane: lane, DataDigest: data, Ended: time.Now()}, keys...))
+		testcheck.NoError(t, plan.RecordEachTestResult(root, each))
 	}
 	keep("cuda", digest, "TestOne", "TestTwo", "TestSpawns", "TestParent")
 	keep("models", digest, "TestFirst", "TestSecond")

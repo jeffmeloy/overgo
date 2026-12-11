@@ -17,10 +17,6 @@ import (
 // Env names the single base directory holding all overgo data roots.
 const Env = "OVERGO_DATA_ROOT"
 
-// DataDigestEnvironment names the external data fingerprint set by test lanes
-// so Go's test cache keys cached real-model passes on external data changes (SQA-640).
-const DataDigestEnvironment = "OVERGO_DATA_DIGEST"
-
 // Roots holds the fixed role directories under one OVERGO_DATA_ROOT folder.
 type Roots struct {
 	Store       string `json:"store"`
@@ -102,9 +98,10 @@ func OpenBase(base string) (Roots, error) {
 
 // Resolve reads OVERGO_DATA_ROOT and returns its validated fixed role layout,
 // failing when OVERGO_DATA_ROOT is unset or names a folder without a store. It
-// had read DataDigestEnvironment so Go's test cache keyed a cached real-model
-// pass on the data (SQA-640); no test go caches reads the live data now
-// (testReach), and the cycle's lanes, whose tests do, run with -count=1.
+// had read a digest of the data so Go's test cache keyed a cached real-model
+// pass on it (SQA-640); no test go caches reads the live data now (testReach),
+// and the cycle's lanes, whose tests do, run with -count=1, so the digest went
+// with its last writers (SQA-744).
 func Resolve() (Roots, error) {
 	base := strings.TrimSpace(envsetting.Neutral(Env, "says where overgo's data is: the libraries found there are counted as libraries"))
 	return OpenBase(base)

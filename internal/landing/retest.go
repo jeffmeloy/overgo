@@ -26,15 +26,18 @@ const deferredRetestMarker = "deferred to post-commit re-test"
 // says again whether it fails; a run that recorded no failed test leaves none:
 // trunk is red only while a test fails (red-from-records, the owner's "why red if no failure"). It is the one reader of
 // the failures kept: the measurement's refusal and the plan's dispatch read them through it, where each had read the
-// raw records and named a failure a fix had since owed a rerun (SQA-694).
+// raw records and named a failure a fix had since owed a rerun (SQA-694). A test the checkout no longer holds fails
+// nothing (plan.HeldTests): six deleted tests' failures had kept every reading off the fast path, to the one rule and a
+// walk of the data root (SQA-749).
 func FailingTests(ctx context.Context, root string) ([]string, error) {
 	results, err := plan.ReadTestResults(root)
 	if err != nil {
 		return nil, err
 	}
+	held := plan.HeldTests(root)
 	var failed []string
 	for key, result := range results {
-		if result.Failed && !result.Yielded && !strings.HasPrefix(key, plan.LaneTest("")) {
+		if result.Failed && !result.Yielded && !strings.HasPrefix(key, plan.LaneTest("")) && held(key) {
 			failed = append(failed, key)
 		}
 	}

@@ -3,11 +3,11 @@
 package main
 
 import (
-	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/media"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -18,11 +18,11 @@ func TestDecodeVideoFileFFmpeg(t *testing.T) {
 		t.Fatal(err.Error())
 	}
 	path := filepath.Join(t.TempDir(), "input.mkv")
-	command := exec.Command(
-		ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-		"-i", "testsrc=size=16x16:rate=4:duration=1", "-c:v", "ffv1", path,
-	)
-	if output, err := command.CombinedOutput(); err != nil {
+	// FFmpeg runs through processcontrol, which tells a program that is none of the module's code from one that is
+	// (SQA-746: run raw, its unnamed path read as a child running the module, and the test kept no reach).
+	if output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: ffmpeg, Args: []string{
+		"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=16x16:rate=4:duration=1", "-c:v", "ffv1", path,
+	}}); err != nil {
 		t.Fatalf("create test video: %v: %s", err, output)
 	}
 	frames := testcheck.Must(media.DecodeVideoFile(t.Context(), path, ffmpeg, 2, 3))(t)

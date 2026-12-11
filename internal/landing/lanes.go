@@ -23,7 +23,6 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
-	"overgo/internal/dataroot"
 	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
@@ -355,7 +354,9 @@ func lanesOf(repo string) ([]lane, error) {
 
 // laneEnvironment is the environment a lane's command runs in: the gate's own stable test environment, what the lane
 // adds, the CUDA driver the host runs, and keys, the settings read once a landing that key cached passes on what go
-// test's cache does not see (the external data's digest, the tree's commands' identity).
+// test's cache does not see (the tree's commands' identity). The external data's digest had been one, which no test
+// read since the lanes' tests that read the data run with -count=1, and it walked the whole data root at every landing
+// (SQA-744).
 func laneEnvironment(candidate lane, keys ...string) ([]string, error) {
 	base, err := stableTestEnvironment(nil)
 	if err != nil {
@@ -674,7 +675,7 @@ func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
 // runs nothing. It replaces the static reach of changed symbols, which ran every test that could name one.
 func (l *landing) reachedTests(candidate lane, packages []string, current func(lane, pkg, key string) bool) (map[string][]string, error) {
 	root := l.stageRoot()
-	module := ModulePath(root)
+	module := plan.ModulePath(root)
 	selected := map[string][]string{}
 	for _, pkg := range packages {
 		tests, err := candidate.cycle(nil).Tests(root, pkg)
@@ -748,16 +749,11 @@ func (l *landing) lanes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The data root is walked once a landing: every lane package had walked it again (SQA-690).
-	digest, err := plan.CurrentDataDigest()
-	if err != nil {
-		return err
-	}
 	tree, err := l.treeIdentity(ctx)
 	if err != nil {
 		return err
 	}
-	keys := []string{dataroot.DataDigestEnvironment + "=" + digest, envsetting.TreeIdentity + "=" + tree}
+	keys := []string{envsetting.TreeIdentity + "=" + tree}
 	var reached []lane
 	byName := map[string]resolvedLane{}
 	for _, item := range resolved {
@@ -825,7 +821,7 @@ func (l *landing) runLanes(ctx context.Context, reached []lane, run func(context
 			return entries, fmt.Errorf("lane %s: %w", candidate.name, err)
 		}
 		entries[candidate.name] = describeLane(candidate.name, wall, ran)
-		l.passed = append(l.passed, ran.passed...)
+		l.keepPassed(candidate.tags, ran.passed...)
 	}
 	return entries, nil
 }

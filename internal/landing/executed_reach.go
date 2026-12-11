@@ -340,7 +340,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		}
 	}
 	if len(named) > 0 {
-		packageLevel, err := changes.nameUsers(tree, ModulePath(root), named, packages)
+		packageLevel, err := changes.nameUsers(tree, plan.ModulePath(root), named, packages)
 		if err != nil {
 			return codeChanges{}, err
 		}
@@ -1270,13 +1270,15 @@ func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes code
 
 // StillHolds says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
 // still says what the test does, a pass or a failure alike: one whose commit's changes, as diff reads them, reach neither
-// the package nor, for a lane run whole, the lane (the package reach of every lane, discovered once), and whose recorded
-// external data digest matches dataDigest when dataDigest is non-empty (SQA-315, SQA-631). A test with no result, a
-// yield, a changed external data root, and a commit whose changes diff cannot read never hold (lanes-record). Where judge
+// the package nor, for a lane run whole, the lane (the package reach of every lane, discovered once), and whose data
+// holds: each path it kept as read holds as it did, none for a test that cannot read the data (plan.DataHeld), and one
+// that kept no reads holds where its recorded external data digest matches dataDigest's when that is non-empty (SQA-315,
+// SQA-631), read only for such a result (SQA-744). A test with no result, a yield, a changed external data root, a data
+// root whose digest cannot be read, and a commit whose changes diff cannot read never hold (lanes-record). Where judge
 // answers for a test (what its run executed, retries-keep-passes), its answer replaces package reach for the code, and
 // the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
-func StillHolds(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
+func StillHolds(root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
 	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
 	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
 	// reach again for every commit a pass was kept at).
@@ -1350,13 +1352,18 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 		reached[at] = decided
 		return decided
 	}
-	// Each data path is read once a check: a lane's passes share the models they read.
-	digests := map[string]string{}
-	dataRead := func(path string) string {
-		digest, read := digests[path]
+	// Each data path is read once a check, as it was read: a lane's passes share the models they read.
+	type dataPath struct {
+		path   string
+		looked bool
+	}
+	digests := map[dataPath]string{}
+	dataRead := func(path, held string) string {
+		at := dataPath{path, held == plan.LookedDirectory}
+		digest, read := digests[at]
 		if !read {
-			digest = plan.DataReadDigest(path)
-			digests[path] = digest
+			digest = plan.HeldReadDigest(path, held)
+			digests[at] = digest
 		}
 		return digest
 	}
@@ -1365,15 +1372,15 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 		if !held || result.Yielded || result.Commit == "" {
 			return false
 		}
-		// A pass that kept what it read of the data holds while each path holds as it did; one that kept nothing holds
-		// while the whole data root does (reads-key-real-data).
+		// A pass that kept what it read of the data holds while each path holds as it did, one that read none whatever
+		// the data; one that kept nothing holds while the whole data root does (reads-key-real-data).
 		if result.Reads != nil {
 			for path, held := range result.Reads {
-				if dataRead(path) != held {
+				if dataRead(path, held) != held {
 					return false
 				}
 			}
-		} else if dataDigest != "" && result.DataDigest != dataDigest {
+		} else if digest, err := dataDigest(); err != nil || digest != "" && result.DataDigest != digest {
 			return false
 		}
 		if judge != nil && pkg != "" {
@@ -1467,16 +1474,13 @@ func holdingAt(ctx context.Context, root, at, kept string, results map[string]pl
 // resultsHolding is the one rule whatever a result says (holdingAt): whether the result kept under key, a pass or a
 // failure, still says what the test does at the commit at of the checkout at root.
 func resultsHolding(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) bool, error) {
-	digest, err := plan.CurrentDataDigest()
-	if err != nil {
-		return nil, err
-	}
 	changes := changesAt(newTreeAt(ctx, root, at))
 	judge, err := executedReach(changes, kept)
 	if err != nil {
 		return nil, err
 	}
-	holds := StillHolds(root, results, digest, func(base string) ([]string, error) {
+	// The whole data root is walked once, and only where a result asks for it: one that kept no reads (StillHolds).
+	holds := StillHolds(root, results, sync.OnceValues(plan.CurrentDataDigest), func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
 	}, judge, readers)

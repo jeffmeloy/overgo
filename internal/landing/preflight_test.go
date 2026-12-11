@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,7 +69,7 @@ func TestALandingRunsEachSuiteOnce(t *testing.T) {
 			testcheck.NoError(t, l.test(t.Context()))
 		}
 		ran := map[string]int{}
-		for _, passed := range l.passed {
+		for _, passed := range slices.Concat(slices.Collect(maps.Values(l.passed))...) {
 			ran[passed]++
 		}
 		if ran[held] != 1 || ran[whole] != 1 {

@@ -81,61 +81,6 @@
       ]
     },
     {
-      "id": "reach-records",
-      "title": "test_passes.json and test_reach.json hold what each test truly depended on: tests barred from real data record no data reads, a directory only stat'd during traversal holds by existence, spawning is judged by real calls, and records of deleted tests and retired lanes are pruned",
-      "steps": [
-        {
-          "id": "no-data-reads",
-          "title": "Passes of tests that cannot open the live data root (every build outside the cycle tags: host, webui, cuda) record empty reads and no whole-root data digest, and the dead OVERGO_DATA_DIGEST plumbing is deleted",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAPassBarredFromDataReadsNone$'",
-          "files": [
-            "cmd/validate",
-            "internal/dataroot",
-            "internal/landing",
-            "internal/plan",
-            "internal/runrecord"
-          ],
-          "rationale": "SQA-744. 5,730 host and 172 TestWebUIBrowser* passes, plus 3 spawning cuda tests, are keyed on the whole-root DataDigest although dataroot.RealDataTests = false bars them from it. Any write under OVERGO_DATA_ROOT re-runs all 172 browser tests (2m20s on a3c70fd54's one-line rename). The write-only OVERGO_DATA_DIGEST still walks the whole root on every landing. Derive eligibility from the cycle tags, and delete the constant and its exports with their tests."
-        },
-        {
-          "id": "stat-is-not-listing",
-          "title": "A directory a test only stat'd holds as long as it is still a directory; only a directory it opened or listed records its listing digest; and modeltest stats only the registered models a test asks for",
-          "verify": "go test ./internal/landing ./internal/modeltest -count=1 -run '^(TestAStatOnlyDirectoryHoldsByExistence|TestATestStatsOnlyTheModelItNames)$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "internal/modeltest"
-          ],
-          "rationale": "SQA-745. dataReads hashes the full os.ReadDir listing of every directory in the logged paths, including ones that were only stat'd. modeltest.registeredLocations stats every registered model before filtering. As a result 318 of 462 real-model tests (69%) depend on the models/ listing, and 150 depend on 35+ unrelated model directories, so any model change re-runs multi-hour GPU suites. Use Go's own test-cache semantics: a stat holds by existence, an open holds by content."
-        },
-        {
-          "id": "spawn-calls",
-          "title": "plan.TestSpawns matches calls, not names: methods are keyed by receiver and only call expressions and function values count, and the two ffmpeg runs go through processcontrol, so only tests that start module code are judged as spawning",
-          "verify": "go test ./internal/plan -count=1 -run '^TestANameLikeASpawningMethodDoesNotSpawn$'",
-          "files": [
-            "cmd/generate",
-            "cmd/gguf",
-            "internal/gguf",
-            "internal/plan",
-            "internal/server"
-          ],
-          "rationale": "SQA-746. Identifier matching marks 6 internal/audioparity tests as spawning through (*audioMeasurementFixture).profile. Raw exec.Command(ffmpeg) keeps TestE4BMediaResourceRecovery (132.3s), TestE4BHTTPModalities (27.8s) and TestDecodeVideoFileFFmpeg spawning. Nine models tests (208.8s) lose both executed reach and per-file reads. Once this lands, re-count selection-cleanup/real-children against the true spawning set (about 24)."
-        },
-        {
-          "id": "prune-records",
-          "title": "Recording passes and reaches drops entries for tests no longer in the checkout, for retired lane keys, and for function names no reach refers to, and FailingTests ignores a failure whose test is gone",
-          "verify": "go test ./internal/plan ./internal/landing -count=1 -run '^TestADeletedTestLeavesTheRecords$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "SQA-749. test_passes.json holds 578 dead entries (2.31 MB, 17.3%). test_reach.json holds 54 ghost tests with 339 orphan function keys. Six zombie failed:true entries from Nov 29 to Dec 3 defeat FailingTests' fast path, forcing a git rev-parse, a full data-root walk and a 9.7 MB parse on every plan -next, loop -status and loop -land."
-        }
-      ]
-    },
-    {
       "id": "test-cache-hits",
       "title": "Go's own test cache hits for cmd/validate, internal/processcontrol and cmd/gate on landings that do not touch them: no test keys the cache on a per-landing environment value, and a fixture module is never mistaken for the tree",
       "steps": [

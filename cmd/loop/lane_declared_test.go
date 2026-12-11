@@ -18,10 +18,10 @@ func TestTheStatusReadsTheDeclaredLanesAlone(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	newest := time.Now()
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c1", Ended: newest.Add(-time.Hour)}, plan.LaneTest("model-journey")))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c2", Ended: newest}, "overgo/internal/inference TestA", "overgo/cmd/loop TestB"))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c2", Failed: true, Ended: newest}, "overgo/internal/latentimage TestC"))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c2", Ended: newest}, plan.LaneTest("passes")))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("model-journey"): plan.TestResult{Commit: "c1", Ended: newest.Add(-time.Hour)}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{"overgo/internal/inference TestA": {Commit: "c2", Ended: newest}, "overgo/cmd/loop TestB": {Commit: "c2", Ended: newest}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{"overgo/internal/latentimage TestC": plan.TestResult{Commit: "c2", Failed: true, Ended: newest}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("passes"): plan.TestResult{Commit: "c2", Ended: newest}}))
 	said := map[string]string{}
 	for _, standing := range testcheck.Must(laneStandings(root))(t) {
 		said[standing.Lane] = standing.String()
@@ -42,8 +42,8 @@ func TestLaneStandingsReadsLaneOwnRecordOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	now := time.Now()
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "gate1", Ended: now}, "overgo/internal/inference TestFast"))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "lane1", Failed: true, Ended: now.Add(-time.Hour)}, plan.LaneTest("models")))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{"overgo/internal/inference TestFast": plan.TestResult{Commit: "gate1", Ended: now}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("models"): plan.TestResult{Commit: "lane1", Failed: true, Ended: now.Add(-time.Hour)}}))
 	said := map[string]string{}
 	for _, standing := range testcheck.Must(laneStandings(root))(t) {
 		said[standing.Lane] = standing.String()
@@ -59,8 +59,8 @@ func TestLaneStatusDistinguishesYieldedFromFailed(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	now := time.Now()
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "yield1", Yielded: true, Ended: now}, plan.LaneTest("models")))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "fail1", Failed: true, Ended: now}, plan.LaneTest("model-journey")))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("models"): plan.TestResult{Commit: "yield1", Yielded: true, Ended: now}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("model-journey"): plan.TestResult{Commit: "fail1", Failed: true, Ended: now}}))
 	said := map[string]string{}
 	for _, standing := range testcheck.Must(laneStandings(root))(t) {
 		said[standing.Lane] = standing.String()

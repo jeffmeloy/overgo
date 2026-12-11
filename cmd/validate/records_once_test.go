@@ -21,7 +21,7 @@ func TestTheReTestWritesItsRecordsOncePerPackage(t *testing.T) {
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
 	commitFixture(t, root, "the module")
 	kept := t.TempDir()
-	keep, flush, err := resultKeeper(t.Context(), io.Discard, root, kept, true)
+	keep, flush, err := resultKeeper(t.Context(), io.Discard, root, kept, []string{"cuda"})
 	testcheck.NoError(t, err)
 	reaches := testcheck.Must(reachKeeper(t.Context(), io.Discard, root, kept, true))(t)
 	keep(plan.TestResult{Lane: "cuda", Wall: time.Second}, testKey("./internal/card", "TestOne"), testKey("./internal/card", "TestTwo"))
@@ -54,7 +54,7 @@ func TestAClearedFailureIsKeptAtOnce(t *testing.T) {
 	kept := t.TempDir()
 	failing, passing := testKey("./internal/card", "TestOne"), testKey("./internal/card", "TestTwo")
 	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{failing: {Lane: "cuda", Failed: true, Ended: time.Now()}}))
-	keep, _, err := resultKeeper(t.Context(), io.Discard, root, kept, true)
+	keep, _, err := resultKeeper(t.Context(), io.Discard, root, kept, []string{"cuda"})
 	testcheck.NoError(t, err)
 	keep(plan.TestResult{Lane: "cuda"}, passing)
 	if results := testcheck.Must(plan.ReadTestResults(kept))(t); results[passing].Lane != "" {

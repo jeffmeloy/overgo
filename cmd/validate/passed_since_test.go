@@ -38,7 +38,7 @@ func TestASlowRunMissingARequiredTestDidNotPass(t *testing.T) {
 }
 
 // TestATestsPassSinceACommitIsReadFromTheKeptPasses holds -passed-since to the results kept per test
-// (plan.RecordTestResults): a test whose last pass is at the commit named or after it answers, one whose last pass is
+// (plan.RecordEachTestResult): a test whose last pass is at the commit named or after it answers, one whose last pass is
 // before it, whose last result failed, or that has none kept is named in the error, and a name that is not
 // <package>.<Test> is refused.
 func TestATestsPassSinceACommitIsReadFromTheKeptPasses(t *testing.T) {

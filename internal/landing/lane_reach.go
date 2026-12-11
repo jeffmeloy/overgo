@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
-	"maps"
 	"os"
 	"overgo/internal/dataroot"
 	"path/filepath"
@@ -46,8 +44,9 @@ type LaneTestRun struct {
 	Reach    plan.ExecutedReach
 	ReachErr error
 	// Reads are the paths of the data root the test opened or looked at, each by what its pass holds it by, as its
-	// binary's test log says; nil where the run kept no log (landing-speed/reads-key-real-data), or its log could not be
-	// read (ReadsErr).
+	// binary's test log says; none, an empty map, for a test its lane builds without the cycle's tags, which cannot open
+	// the live data root (plan.DataHeld); nil where the run kept no log (landing-speed/reads-key-real-data), or its log
+	// could not be read (ReadsErr).
 	Reads    map[string]string
 	ReadsErr error
 }
@@ -72,9 +71,12 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	options.DiagnosticBytes = cmp.Or(options.DiagnosticBytes, clioptions.DiagnosticTailBytes)
 	command := processcontrol.Command{Path: "go", Args: covered.Arguments, Dir: test.Root, Env: test.Environment}
 	// The package's test binary, built once, runs the test where go test's arguments allow it (binaryRun), and its test
-	// log says what it read.
+	// log says what it read, where it can read the data: a test built without the cycle's tags read none of it, whatever
+	// processes it started (SQA-744: the cuda lane's spawning tests had kept no reads, and were held to the whole data
+	// root).
+	barred := plan.BarredFromData(test.Lane.Tags)
 	testLog := ""
-	if test.Reads && test.Scratch != "" && test.Test != "" {
+	if test.Reads && !barred && test.Scratch != "" && test.Test != "" {
 		made, err := os.CreateTemp(test.Scratch, "overgo-test-*.log")
 		if err != nil {
 			return LaneTestRun{ReachErr: err}, err
@@ -98,23 +100,14 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		selected = func(name string) bool { return name == test.Test }
 	}
 	ran := LaneTestRun{Report: report, ReachErr: errors.New("no module is covered")}
-	base := os.Getenv(dataroot.Env)
-	if test.Environment != nil {
-		base = envLookup(test.Environment, dataroot.Env)
-	}
-	// An untagged test may not read the live data root's files (dataroot.Admit, SQA-725): its reads are not kept.
-	if err := dataroot.Admit(base); err != nil {
-		ran.ReadsErr, base = err, ""
-	}
 	if test.Module != "" && test.Test != "" {
 		ran.Reach, ran.ReachErr = covered.Reach()
 	}
-	// A test that starts a process keeps no reads: what its processes read is in no log, so its pass is held by the
-	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone).
-	spawns := test.Spawns || ran.Reach.Spawns || ran.ReachErr != nil && plan.TestSpawns(test.Root, test.Package, test.Test)
-	if built && testLog != "" && base != "" && !spawns {
-		// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.
-		ran.Reads, ran.ReadsErr = dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
+	if test.Reads && barred {
+		ran.Reads = map[string]string{}
+	}
+	if built && testLog != "" {
+		ran.Reads, ran.ReadsErr = logReads(test, ran, testLog)
 	}
 	verdict := testevidence.RequiredPass(report, []string{test.Package}, selected)
 	if err != nil && errors.Is(verdict, testevidence.ErrInapplicable) {
@@ -122,6 +115,26 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		verdict = nil
 	}
 	return ran, errors.Join(err, verdict)
+}
+
+// logReads are what a test that can read the data read of it, as its test log says (dataReads), for the run ran: none,
+// nil, where the data root is not the test's to read, or the test started a process.
+func logReads(test LaneTest, ran LaneTestRun, testLog string) (map[string]string, error) {
+	base := os.Getenv(dataroot.Env)
+	if test.Environment != nil {
+		base = envLookup(test.Environment, dataroot.Env)
+	}
+	// An untagged test may not read the live data root's files (dataroot.Admit, SQA-725): its reads are not kept.
+	if err := dataroot.Admit(base); err != nil || base == "" {
+		return nil, err
+	}
+	// A test that starts a process keeps no reads: what its processes read is in no log, so its pass is held by the
+	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone).
+	if test.Spawns || ran.Reach.Spawns || ran.ReachErr != nil && plan.TestSpawns(test.Root, test.Package, test.Test) {
+		return nil, nil
+	}
+	// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.
+	return dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
 }
 
 // laneRun is what a lane's run passed: the tests, by the keys their results are kept under (plan.PassedTest).
@@ -139,7 +152,7 @@ type laneRun struct {
 // passes nor fails the lane; the first other failure refuses it, by the tests that failed, and ends the tests beside it,
 // whose ending is no failure of theirs.
 func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (laneRun, error) {
-	module := ModulePath(l.stageRoot())
+	module := plan.ModulePath(l.stageRoot())
 	known, err := plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
 	if err != nil {
 		return laneRun{}, err
@@ -253,18 +266,22 @@ func (l *landing) recordReaches(root, landed string) error {
 }
 
 // dataReads are the paths of the data root at base a test's binary opened or looked at, as its test log says, read from
-// the package's folder, each by what its pass holds it by (plan.DataReadDigest).
+// the package's folder, each by what its pass holds it by: what it opened by what it read (plan.DataReadDigest), a
+// folder by its listing, and what it only looked at by that look (plan.LookedReadDigest), a folder as one (SQA-745).
 func dataReads(base, packageDir, testLog string) (map[string]string, error) {
 	logged, err := testevidence.LoggedReads(testLog, packageDir)
 	if err != nil {
 		return nil, fmt.Errorf("the test's log of what it read: %w", err)
 	}
 	reads := map[string]string{}
-	for _, paths := range []iter.Seq[string]{maps.Keys(logged.Opened), maps.Keys(logged.Looked)} {
-		for path := range paths {
-			if plan.IsDataRead(base, path) {
-				reads[path] = plan.DataReadDigest(path)
-			}
+	for path := range logged.Opened {
+		if plan.IsDataRead(base, path) {
+			reads[path] = plan.DataReadDigest(path)
+		}
+	}
+	for path := range logged.Looked {
+		if _, opened := reads[path]; !opened && plan.IsDataRead(base, path) {
+			reads[path] = plan.LookedReadDigest(path)
 		}
 	}
 	return reads, nil

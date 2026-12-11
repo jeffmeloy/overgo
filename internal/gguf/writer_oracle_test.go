@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"path/filepath"
@@ -56,9 +56,7 @@ func TestWriterAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
 		err = closeErr
 	}
 	testcheck.NoError(t, err)
-	command := exec.Command(oracle, "--sha256", path)
-	command.Dir = filepath.Dir(oracle)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: oracle, Args: []string{"--sha256", path}, Dir: filepath.Dir(oracle)})
 	if err != nil {
 		t.Fatalf("pinned llama-gguf-hash rejected writer output: %v\n%s", err, output)
 	}
@@ -100,9 +98,7 @@ func TestQuantizerOutputAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "quantizer-oracle.gguf")
 	testcheck.NoError(t, os.WriteFile(path, outputData.Bytes(), 0o644))
-	command := exec.Command(oracle, "--sha256", path)
-	command.Dir = filepath.Dir(oracle)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: oracle, Args: []string{"--sha256", path}, Dir: filepath.Dir(oracle)})
 	if err != nil {
 		t.Fatalf("pinned llama-gguf-hash rejected quantizer output: %v\n%s", err, output)
 	}
@@ -144,9 +140,7 @@ func TestSplitWriterAcceptedByPinnedLlamaCPPMerge(t *testing.T) {
 	testcheck.NoError(t, err)
 	first := formatSplitPath(prefix, 0, 3)
 	mergedPath := filepath.Join(directory, "upstream-merged.gguf")
-	command := exec.Command(oracle, "--merge", first, mergedPath)
-	command.Dir = filepath.Dir(oracle)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: oracle, Args: []string{"--merge", first, mergedPath}, Dir: filepath.Dir(oracle)})
 	if err != nil {
 		t.Fatalf("pinned llama-gguf-split rejected Go shards: %v\n%s", err, output)
 	}

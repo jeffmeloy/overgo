@@ -116,8 +116,9 @@ type landing struct {
 	// trailers are the scorecard slices' commit trailers, one per slice
 	// that measured or failed.
 	trailers []string
-	// passed are the tests the stages passed (plan.PassedTest), kept once the change lands.
-	passed []string
+	// passed are the tests the stages passed (plan.PassedTest), by the build tags of the run that passed them, which say
+	// what each is held to of the data (plan.DataHeld), kept once the change lands.
+	passed map[string][]string
 	// reaches are what each lane test the stages passed executed (laneTestRuns), recorded once the change lands.
 	reaches map[string]plan.ExecutedReach
 	reachMu sync.Mutex
@@ -444,11 +445,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
-		digest, kept := plan.CurrentDataDigest()
-		if kept == nil {
-			kept = plan.RecordTestResults(cmp.Or(l.trunk, l.Repo), plan.TestResult{Commit: landed, DataDigest: digest, Ended: time.Now()}, l.passed...)
-		}
-		if kept != nil {
+		if kept := l.recordPasses(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: the passes of %s's tests are not kept: %v\n", l.Ref, kept)
 		}
 		if kept := l.recordReaches(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
@@ -456,6 +453,33 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 	}
 	return landed, err
+}
+
+// recordPasses records, at root, each test the stages passed as passing at landed, the commit the change landed as, held
+// to the data as its run's build tags say (plan.DataHeld): the gate builds none with the cycle's tags, so none reads the
+// data root, and the whole root's digest, read for a run that does, is read for none (SQA-744). The record drops the
+// tests the landed checkout no longer holds and the lanes the re-test no longer runs (RetestLaneNames, SQA-749).
+func (l *landing) recordPasses(root, landed string) error {
+	digest, ended := sync.OnceValues(plan.CurrentDataDigest), time.Now()
+	each := map[string]plan.TestResult{}
+	for tags, tests := range l.passed {
+		reads, data, err := plan.DataHeld(tags, digest)
+		if err != nil {
+			return err
+		}
+		for _, test := range tests {
+			each[test] = plan.TestResult{Commit: landed, DataDigest: data, Reads: reads, Ended: ended}
+		}
+	}
+	return plan.RecordEachTestResult(root, each, RetestLaneNames()...)
+}
+
+// keepPassed keeps the tests a run built with tags passed (passed).
+func (l *landing) keepPassed(tags string, tests ...string) {
+	if l.passed == nil {
+		l.passed = map[string][]string{}
+	}
+	l.passed[tags] = append(l.passed[tags], tests...)
 }
 
 // judgesAlone are the stages that each judge the change by itself: the style and growth rules, the form of the step's
@@ -1072,10 +1096,23 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 			return "", testFailure(output, err)
 		}
 		outputs.WriteString(output)
-		l.passed = append(l.passed, passedTests(output)...)
+		l.keepPassed(buildTags(arguments), passedTests(output)...)
 	}
 	l.details[stage] = ranPackages(outputs.String())
 	return outputs.String(), nil
+}
+
+// buildTags are the build tags go test's arguments name (-tags), none where they name none.
+func buildTags(arguments []string) string {
+	for index, argument := range arguments {
+		if tags, named := strings.CutPrefix(argument, "-tags="); named {
+			return tags
+		}
+		if argument == "-tags" && index+1 < len(arguments) {
+			return arguments[index+1]
+		}
+	}
+	return ""
 }
 
 // treeIdentity is the identity of what a go command loads from the stage root, by its bytes, read once a landing: the

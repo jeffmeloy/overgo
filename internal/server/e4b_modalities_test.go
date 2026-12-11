@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +30,7 @@ import (
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -266,9 +266,11 @@ func prepareE4BServingCases(t *testing.T, ctx context.Context, corpusDirectory s
 	// FFV1 keeps both native-reference frames lossless; use the actual encoded
 	// video route, including decode and ordering, instead of injecting projections.
 	ffmpeg := testcheck.Must(media.ResolveFFmpeg(""))(t)
-	command := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-f", "image2pipe", "-framerate", "1", "-i", "pipe:0", "-frames:v", "2", "-c:v", "ffv1", "-f", "matroska", "pipe:1")
-	command.Stdin = bytes.NewReader(append(slices.Clone(imageBytes), second.Bytes()...))
-	videoBytes, err := command.Output()
+	// FFmpeg runs through processcontrol, which tells a program that is none of the module's code from one that is
+	// (SQA-746: run raw, its unnamed path read as a child running the module, and the test kept no reach).
+	videoBytes, err := processcontrol.Output(ctx, processcontrol.Command{Path: ffmpeg,
+		Args:  []string{"-v", "error", "-f", "image2pipe", "-framerate", "1", "-i", "pipe:0", "-frames:v", "2", "-c:v", "ffv1", "-f", "matroska", "pipe:1"},
+		Stdin: bytes.NewReader(append(slices.Clone(imageBytes), second.Bytes()...))})
 	if err != nil {
 		t.Fatalf("lossless video fixture: %v", err)
 	}

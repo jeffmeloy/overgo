@@ -73,7 +73,7 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 	key := func(directory, test string) string { return plan.PassedTest("fixture/"+directory, test) }
 	for directory, tests := range executed {
 		for test, function := range tests {
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}, key(directory, test)))
+			testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{key(directory, test): plan.TestResult{Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}}))
 			testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{
 				key(directory, test): {Functions: []string{function}, Commit: base, Machine: machine}}))
 		}

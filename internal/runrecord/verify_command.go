@@ -145,7 +145,6 @@ const CycleTags = "modeltest,integration"
 // BuildsCycleTags reports whether any go test segment in c passes a build tag
 // from CycleTags (SQA-620).
 func (c VerifyCommand) BuildsCycleTags() bool {
-	cycle := strings.Split(CycleTags, ",")
 	for _, segment := range c.Segments {
 		if segment.Kind != SegmentGoTest {
 			continue
@@ -155,17 +154,22 @@ func (c VerifyCommand) BuildsCycleTags() bool {
 			if !ok {
 				raw, ok = strings.CutPrefix(flag, "--tags=")
 			}
-			if !ok {
-				continue
-			}
-			for _, tag := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-				if slices.Contains(cycle, tag) {
-					return true
-				}
+			if ok && CycleTagged(raw) {
+				return true
 			}
 		}
 	}
 	return false
+}
+
+// CycleTagged says a build with tags, go's -tags list, builds a tag of CycleTags: only such a test binary reads the real
+// data (dataroot.RealDataTests), and one built without them cannot open the live data root. A verifier's check and a
+// run that keeps its tests' results ask it alike (SQA-744).
+func CycleTagged(tags string) bool {
+	cycle := strings.Split(CycleTags, ",")
+	return slices.ContainsFunc(strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }), func(tag string) bool {
+		return slices.Contains(cycle, tag)
+	})
 }
 
 // Short reports whether any go test invocation runs in short mode.

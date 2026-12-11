@@ -43,7 +43,7 @@ func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	root, kept := retestFixture(t)
 	head := strings.TrimSpace(string(testcheck.Must(gitauthority.Query(t.Context(), root, "rev-parse", "HEAD"))(t)))
 	failure := plan.TestResult{Commit: head, Lane: "cuda", DataDigest: testcheck.Must(plan.CurrentDataDigest())(t), Failed: true, Ended: time.Now()}
-	testcheck.NoError(t, plan.RecordTestResults(kept, failure, testKey("./internal/card", "TestPutOff")))
+	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{testKey("./internal/card", "TestPutOff"): failure}))
 	run := func() (string, error) {
 		lanes := Plan{LanesKept: kept, Standing: testcheck.Must(reachedStanding(t.Context(), root, kept))(t)}
 		for _, lane := range testcheck.Must(cycleSuites(root, kept))(t) {
@@ -80,6 +80,6 @@ func retestFixture(t *testing.T) (root, kept string) {
 		"func TestRan(t *testing.T) { _ = Value() }\n\nfunc TestPutOff(t *testing.T) { _ = Value() }\n")
 	head := commitFixture(t, root, "the fixture's packages")
 	kept = t.TempDir()
-	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: head, DataDigest: testcheck.Must(plan.CurrentDataDigest())(t)}, testKey("./internal/card", "TestRan")))
+	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{testKey("./internal/card", "TestRan"): plan.TestResult{Commit: head, DataDigest: testcheck.Must(plan.CurrentDataDigest())(t)}}))
 	return root, kept
 }

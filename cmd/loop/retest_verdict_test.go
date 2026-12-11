@@ -54,7 +54,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 
 	// Verify status laneStandings records LastPassed when a lane passed.
 	now := time.Now()
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Ended: now}, plan.LaneTest("models")))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("models"): plan.TestResult{Commit: second, Ended: now}}))
 	found := false
 	for _, s := range testcheck.Must(laneStandings(root))(t) {
 		if s.Lane == "models" {

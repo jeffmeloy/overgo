@@ -60,8 +60,8 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	check("an empty plan without a measurement row", plan.Dispatch{Complete: true}, false)
 
 	head := git("rev-parse", "HEAD")
-	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: true, Ended: time.Now()}, plan.LaneTest("models")))
-	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: false, Ended: time.Now()}, plan.LaneTest("models")))
+	testcheck.NoError(t, plan.RecordEachTestResult(repository, map[string]plan.TestResult{plan.LaneTest("models"): plan.TestResult{Commit: head, Failed: true, Ended: time.Now()}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(repository, map[string]plan.TestResult{plan.LaneTest("models"): plan.TestResult{Commit: head, Failed: false, Ended: time.Now()}}))
 	check("a measurement row once lanes are green again", closing, true)
 
 	testcheck.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, processlock.CycleState.Name()), `{"key":"`+head+`","lanes":true}`)

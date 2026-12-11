@@ -98,7 +98,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	return errors.Join(lanesPassedAt(output, tree, lanes, at, current), remove())
 }
 
-// lanesPassedAt answers, from the results the lanes keep (plan.RecordTestResults), whether the slow tests passed at commit
+// lanesPassedAt answers, from the results the lanes keep (plan.RecordEachTestResult), whether the slow tests passed at commit
 // (slow-whole): each lane's tests, as the lane lists each of its packages' in the checkout of the commit at tree, passed
 // and current there. It says each lane's answer on output, and is an error naming every lane that does not pass.
 func lanesPassedAt(output io.Writer, tree string, lanes []landing.CycleLane, commit string, current func(lane, pkg, key string) bool) error {
@@ -134,7 +134,7 @@ func lanesPassedAt(output io.Writer, tree string, lanes []landing.CycleLane, com
 	return nil
 }
 
-// testsPassedSince answers, from the results the lanes and the landings keep (plan.RecordTestResults), whether each test
+// testsPassedSince answers, from the results the lanes and the landings keep (plan.RecordEachTestResult), whether each test
 // named <package>.<Test> last passed at commit or at one descending from it (since): it says each test's last result
 // on output, and is an error naming the tests with no pass since, so a step whose evidence is the slow tests' asks the
 // tool that keeps their records (passes-query). flash-bound-read/read's check had been an awk over the lanes' log, which

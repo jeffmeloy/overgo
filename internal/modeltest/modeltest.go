@@ -40,8 +40,12 @@ func Directory(t testing.TB, name string) string {
 	return directory
 }
 
-// registeredDirectory finds the location named name at or above any
-// registered model's recorded location, or reports none.
+// registeredDirectory finds the location named name at or above any present
+// registered model's recorded location, or reports none. Only a location
+// under that name is looked at, so a test that names one model reads none of
+// the others (SQA-745: every registered model had been looked at, and 150
+// real-model tests were owed a rerun by an edit to any of 35 models they
+// never used).
 func registeredDirectory(ctx context.Context, storePath, name string) (string, error) {
 	locations, err := registeredLocations(ctx, storePath)
 	if err != nil {
@@ -49,9 +53,13 @@ func registeredDirectory(ctx context.Context, storePath, name string) (string, e
 	}
 	for _, location := range locations {
 		for directory := location; directory != filepath.Dir(directory); directory = filepath.Dir(directory) {
-			if filepath.Base(directory) == name {
+			if filepath.Base(directory) != name {
+				continue
+			}
+			if _, statErr := os.Stat(location); statErr == nil {
 				return directory, nil
 			}
+			break
 		}
 	}
 	return "", nil
@@ -64,7 +72,9 @@ var (
 
 // registeredLocations reads every registered model's recorded locations once
 // per process: the registrations do not change under a running test binary,
-// and opening the store for each test would cost seconds apiece.
+// and opening the store for each test would cost seconds apiece. It looks at
+// none of them: a caller looks at those it asks for alone, and a location
+// that is not there is no candidate (registeredDirectory, smallestGGUF).
 func registeredLocations(ctx context.Context, storePath string) ([]string, error) {
 	locationsMutex.Lock()
 	defer locationsMutex.Unlock()
@@ -90,7 +100,7 @@ func registeredLocations(ctx context.Context, storePath string) ([]string, error
 			return nil, err
 		}
 		for _, location := range recorded {
-			if _, statErr := os.Stat(location.Value); statErr == nil {
+			if location.Kind == artifact.LocationFile || location.Kind == artifact.LocationDirectory {
 				locations = append(locations, location.Value)
 			}
 		}

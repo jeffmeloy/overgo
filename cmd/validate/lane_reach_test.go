@@ -41,6 +41,11 @@ func laneReachFixture(t *testing.T) string {
 	return root
 }
 
+// dataAt is a data root whose digest is digest, as the one rule reads it (landing.StillHolds).
+func dataAt(digest string) func() (string, error) {
+	return func() (string, error) { return digest, nil }
+}
+
 // TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged holds a close's run of the
 // lanes to each test's own last result and external data identity
 // (lanes-record, SQA-631): a result of the models lane kept at a commit since
@@ -61,7 +66,7 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 		testKey("./internal/latentimage", "TestUnreadable"): {Commit: "pruned", DataDigest: digest},
 		testKey("", "model-journey"):                        {Commit: "plan-only", DataDigest: digest},
 	}
-	current := landing.StillHolds(root, results, digest, func(base string) ([]string, error) {
+	current := landing.StillHolds(root, results, dataAt(digest), func(base string) ([]string, error) {
 		switch base {
 		case "plan-only":
 			return []string{"docs/plan.json"}, nil
@@ -82,7 +87,7 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 		t.Error("model-journey, passed at a commit since which only the plan changed with matching data digest, is run again; want it left out")
 	}
 	// Changing external data invalidates the whole-lane pass even with no code diff.
-	stale := landing.StillHolds(root, results, "sha256:changed", func(string) ([]string, error) {
+	stale := landing.StillHolds(root, results, dataAt("sha256:changed"), func(string) ([]string, error) {
 		return []string{"docs/plan.json"}, nil
 	}, nil, nil)
 	if stale("model-journey", "", testKey("", "model-journey")) {
@@ -106,7 +111,7 @@ func TestARepositoryDataFileReachesTheLanesThatReadIt(t *testing.T) {
 		testKey("./internal/mediacapability", "TestCap"), testKey("", "model-journey")} {
 		results[kept] = plan.TestResult{Commit: "before"}
 	}
-	current := landing.StillHolds(root, results, "", since, nil, nil)
+	current := landing.StillHolds(root, results, dataAt(""), since, nil, nil)
 	for _, check := range []struct {
 		pkg, test string
 		current   bool
@@ -139,7 +144,7 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	current := func(deleted string) bool {
 		t.Helper()
 		since := func(string) ([]string, error) { return []string{deleted}, nil }
-		return landing.StillHolds(root, map[string]plan.TestResult{key: {Commit: "before"}}, "", since, nil, nil)("models", "./internal/seq2seq", key)
+		return landing.StillHolds(root, map[string]plan.TestResult{key: {Commit: "before"}}, dataAt(""), since, nil, nil)("models", "./internal/seq2seq", key)
 	}
 	if current("fixtures/needle_upstream_calls.json") {
 		t.Error("seq2seq's pass, its fixture deleted since while its test names it, is current; want it run again")

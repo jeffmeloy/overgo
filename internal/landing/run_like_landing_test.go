@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -18,8 +17,7 @@ import (
 
 // TestARunLikeALandingRecordsWhatItRan verifies tools-not-hands/run-like-a-landing:
 // RunLikeLanding runs tests in the landing's stable environment (TMPDIR,
-// driver identity, OVERGO_DATA_DIGEST, and OVERGO_CUDA_TEST=1 when Card is
-// set), continues past the first failure without -failfast, and records both
+// driver identity, and OVERGO_CUDA_TEST=1 when Card is set), continues past the first failure without -failfast, and records both
 // passing and failing results in test_passes.json under the commit it ran; and
 // that a checkout holding uncommitted changes keeps nothing of what it ran,
 // saying why, as its results kept under HEAD would read as HEAD's (SQA-684).
@@ -39,9 +37,6 @@ import (
 func TestFirstFails(t *testing.T) {
 	if os.Getenv("` + driver.IdentityEnvironment + `") == "" {
 		t.Fatal("missing driver identity")
-	}
-	if _, ok := os.LookupEnv("` + dataroot.DataDigestEnvironment + `"); !ok {
-		t.Fatal("missing data digest env")
 	}
 	if os.Getenv("OVERGO_CUDA_TEST") != "1" {
 		t.Fatal("missing OVERGO_CUDA_TEST=1")

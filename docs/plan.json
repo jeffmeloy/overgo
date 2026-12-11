@@ -28,32 +28,52 @@
       ]
     },
     {
-      "id": "scorecard-regressed-021710dc29e74c6c",
-      "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
+      "id": "set-aside-references",
+      "title": "A reading the store has set aside (contended, a gate's record) is no reference: every comparison of a cell with its earlier readings reads the store's set-aside records, so a leaked reading neither stands as a baseline nor widens an allowance",
       "steps": [
         {
           "id": "do",
-          "title": "Restore Qwen3.5-4B inference peak-device-memory to 9.76223488e+09 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-021710dc29e74c6c -target 9.76223488e+09",
+          "title": "A reading the store has set aside (contended, a gate's record) is no reference: every comparison of a cell with its earlier readings reads the store's set-aside records, so a leaked reading neither stands as a baseline nor widens an allowance",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestASetAsideReadingIsNoReference$'",
           "files": [
-            "docs/plan.json"
+            "internal/scorecard",
+            "cmd/validate",
+            "cmd/loop"
           ],
-          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 9.76223488e+09 to 9.90502464e+09 (+142789760, +1.5%, allowed 500000; serving peak device memory at a fresh pr...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "scorecard.Records feeds Reference (cmd/loop/improve.go:311-347, cmd/validate/scorecard.go:104/159/376) from the published files alone, never the store's later set-aside records (setAside, scorecard.go:1319). d0d0199's contended Qwen3.5-4B reading, leaked by SQA-739, filed two false regressions; at the next publication it would widen that cell's allowance to ~571 MB at 4096 tokens for up to nine scorecards."
         }
       ]
     },
     {
-      "id": "scorecard-regressed-36ee9f9a4d7d9193",
-      "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
+      "id": "draft-probe-release",
+      "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
       "steps": [
         {
           "id": "do",
-          "title": "Restore Qwen3.5-4B inference peak-device-memory to 1.10226724e+10 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-36ee9f9a4d7d9193 -target 1.1022672384e+10",
+          "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
+          "verify": "go test ./internal/inference -count=1 -run '^TestARefusedDraftLeavesNothingOnTheDevice$'",
           "files": [
-            "docs/plan.json"
+            "internal/inference",
+            "internal/modelcli"
           ],
-          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 1.10226724e+10 to 1.10835418e+10 (+60869376, +0.6%, allowed 5000000; serving peak device memory at a fresh p...\nScorecard scorecard-20261211T004147Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "After judgeServedDrafts (modelcli/draft_verdict.go:88) refuses drafting, the drafted probe's ~149 MB in 9 allocations (nextn_device_speculation.go:116-145) stays for the runner's life on Qwen3.5-4B, whose verdict is always refused. A first open reads 9905024640 B at 4096 tokens, a second 9762234880: releasing it makes every open the lower one."
+        }
+      ]
+    },
+    {
+      "id": "environment-names-libraries",
+      "title": "A serving cell's environment names the GPU driver, CUDA and cuBLAS it ran on, so 'the same environment' a comparison requires catches a driver or library change",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A serving cell's environment names the GPU driver, CUDA and cuBLAS it ran on, so 'the same environment' a comparison requires catches a driver or library change",
+          "verify": "go test ./internal/runrecord -count=1 -run '^TestAServingEnvironmentNamesItsLibraries$'",
+          "files": [
+            "internal/runrecord",
+            "cmd/recipe",
+            "internal/scorecard"
+          ],
+          "rationale": "Environment e97d8405, under which every Linux serving cell is judged, holds only linux, amd64, device process, backend go, driver process, runtime go1.27.4: no NVIDIA driver, CUDA or cuBLAS. A driver or library upgrade would be compared as the same environment. The exact pins already key on cublas.NumericEnvironment; the serving record should name the same."
         }
       ]
     },
@@ -269,6 +289,15 @@
             "no-magic-numbers/census",
             "exact-pins-by-environment/do"
           ]
+        },
+        {
+          "id": "scorecard-allowances",
+          "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestEveryAllowanceIsDerivedForItsColumn$'",
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "Found by the Qwen3.5-4B study. A memory cell's \"allowed 500000\" is the display floor, half a unit of the 4th printed digit (printedDigits, record.go:646-661), applied because the cell had under fewestReadings (5) readings and borrowed its column's median share. The 8x, 3, 5 and 9 constants (record.go:350-375) were derived by a replay over timing columns and are applied to memory unchanged."
         }
       ]
     },

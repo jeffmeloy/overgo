@@ -133,6 +133,9 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
 		return err
 	}
+	if current.Cycle, err = cycleOf(ctx, current.Commit); err != nil {
+		return err
+	}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {
 		return err
@@ -312,18 +315,48 @@ func noteChosen(ctx context.Context, output io.Writer, run Plan) {
 	}
 }
 
-// runChoice reads from the measurement run of the phase under ctx (recordsOf) the models and tasks its cells were chosen
+// runChoice reads from the measurement run of the phase under ctx (runOf) the models and tasks its cells were chosen
 // for, and whether its cells phase recorded them; outside a run there is none.
 func runChoice(ctx context.Context) ([]string, bool, error) {
+	run, _, err := runOf(ctx)
+	return run.Chosen, run.Chosen != nil, err
+}
+
+// runOf reads the measurement run of the phase under ctx (recordsOf), and whether there is one: outside a run there is
+// none.
+func runOf(ctx context.Context) (run plan.MeasurementRun, recorded bool, err error) {
 	path := recordsOf(ctx).record
 	if path == "" {
-		return nil, false, nil
+		return run, false, nil
 	}
-	var run plan.MeasurementRun
 	if err := jsonfile.Decode(path, &run); err != nil {
-		return nil, false, fmt.Errorf("validate: the run record %s: %w", path, err)
+		return plan.MeasurementRun{}, false, fmt.Errorf("validate: the run record %s: %w", path, err)
 	}
-	return run.Chosen, run.Chosen != nil, nil
+	return run, true, nil
+}
+
+// cellsPhase is the phase of a measurement run that measures or credits each cell the run chose, as the loop names it
+// in the run's record.
+const cellsPhase = "cells"
+
+// cycleOf is the commit the record a publication at head writes names as its cycle (scorecard.Record.Cycle): head, when
+// the measurement run of the phase under ctx (runOf) is at head and its newest cells phase passed, or was credited from
+// the interrupted run of its key, which had passed. None outside a run, for a run at another commit, and after cells
+// that did not pass, whose publication the loop makes all the same (reachedFrom).
+func cycleOf(ctx context.Context, head string) (string, error) {
+	run, recorded, err := runOf(ctx)
+	if err != nil || !recorded || run.Commit != head {
+		return "", err
+	}
+	for _, phase := range slices.Backward(run.Phases) {
+		if phase.Name == cellsPhase {
+			if phase.Passed || phase.Credited {
+				return head, nil
+			}
+			return "", nil
+		}
+	}
+	return "", nil
 }
 
 // unchosen is the rows with each marked Unchosen whose model none of names answers to, as -model reads a name: by the

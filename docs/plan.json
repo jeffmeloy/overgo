@@ -20,19 +20,6 @@
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [
         {
-          "id": "credited-cover",
-          "title": "A scorecard its cycle published covers the readings that cycle credited",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestACyclesRecordCoversWhatItCredited$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestAPublicationNamesTheCycleThatCreditedItsCells$'",
-          "files": [
-            "internal/scorecard/record.go",
-            "internal/scorecard/surface.go",
-            "internal/scorecard/surface_test.go",
-            "cmd/validate/scorecard.go",
-            "cmd/validate/cycle_record_test.go"
-          ],
-          "rationale": "The cycle at 12707a6c4 credited 109 cells and measured 8, published, and its own check refused the scorecard: the freshness check counts moves from each reading's commit, so a credited reading reads stale after any landing in the commands' closure, here d3ec7846e in cmd/validate, which no cell runs. A record its run publishes after a passed cells phase names that commit as its cycle and is covered from there. Credit decides a reading's validity in one place."
-        },
-        {
           "id": "measure",
           "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",
           "verify": "go run ./cmd/validate -scorecard",

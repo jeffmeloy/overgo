@@ -1,6 +1,7 @@
 package scorecard
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,47 +78,10 @@ func TestCycleSurfaceNamesTheFilesItsCommandsEmbed(t *testing.T) {
 // Unchosen/MeasuredOnce rows carrying c1 readings and fresh c2 readings pass.
 func TestPublishedRecordCarryingOlderReadingLeavesSurfaceUncovered(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	runGit := func(args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = root
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	runGit("init", "-q", "-b", "master")
-	runGit("config", "user.email", "test@example.com")
-	runGit("config", "user.name", "Test")
-	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	for _, command := range surfaceCommands {
-		testcheck.WriteTextFile(t, root, command+"/main.go", "package main\n\nimport _ \"overgo/internal/model\"\n\nfunc main() {}\n")
-	}
-	testcheck.WriteTextFile(t, root, "internal/model/model.go", "package model\nconst V = 1\n")
-	runGit("add", ".")
-	runGit("commit", "-q", "-m", "initial")
-	c1 := runGit("rev-parse", "HEAD")
-
-	testcheck.WriteTextFile(t, root, "internal/model/model.go", "package model\nconst V = 2\n")
-	runGit("add", ".")
-	runGit("commit", "-q", "-m", "move surface")
-	c2 := runGit("rev-parse", "HEAD")
-
+	root, move := surfaceRepository(t)
+	c1, c2 := move(1), move(2)
 	records := t.TempDir()
-	src := testutil.ArtifactID(t, artifact.KindEvidence, "reading")
-	baseRow := func(commit string, carried bool, newestNS int64) Row {
-		cells := map[metric.Name]Cell{}
-		for _, col := range metric.Columns {
-			cells[col] = inapplicable("fixture")
-		}
-		cells[metric.FirstOutput] = Cell{
-			Value: 100, Unit: "ms", Source: src, CodeCommit: commit, Carried: carried, Newest: newestNS,
-			Contract: Contract{Metric: "time to the whole output", Origin: originServing},
-		}
-		return Row{Name: "Wan2.1-T2V-1.3B", Task: recipe.TaskVideoGen, Cells: cells}
-	}
+	baseRow := servingRowAt(t)
 	t1 := time.Date(2026, time.December, 4, 14, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, time.December, 6, 17, 0, 0, 0, time.UTC)
 	testcheck.Must(Publish(records, t1, Record{Commit: c1, Rows: []Row{baseRow(c1, false, t1.Add(-time.Minute).UnixNano())}}))(t)
@@ -156,4 +120,88 @@ func TestPublishedRecordCarryingOlderReadingLeavesSurfaceUncovered(t *testing.T)
 		t.Fatalf("fresh c2 case: got (last=%s, moved=%d), want (%s, 0)", last, moved, c2)
 	}
 	testcheck.NoError(t, CheckPublishedCoversSurface(t.Context(), root, records))
+}
+
+// surfaceRepository is a repository whose every cycle command reads one package, and move, which commits that package
+// at a version, a change to what a cycle measures, and gives the commit.
+func surfaceRepository(t *testing.T) (root string, move func(version int) string) {
+	t.Helper()
+	root = t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-q", "-b", "master")
+	runGit("config", "user.email", "test@example.com")
+	runGit("config", "user.name", "Test")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	for _, command := range surfaceCommands {
+		testcheck.WriteTextFile(t, root, command+"/main.go", "package main\n\nimport _ \"overgo/internal/model\"\n\nfunc main() {}\n")
+	}
+	return root, func(version int) string {
+		t.Helper()
+		testcheck.WriteTextFile(t, root, "internal/model/model.go", fmt.Sprintf("package model\nconst V = %d\n", version))
+		runGit("add", ".")
+		runGit("commit", "-q", "-m", fmt.Sprintf("the model at %d", version))
+		return runGit("rev-parse", "HEAD")
+	}
+}
+
+// servingRowAt gives a row whose one serving reading was taken at commit, carried or not, its newest attempt at newestNS.
+func servingRowAt(t *testing.T) func(commit string, carried bool, newestNS int64) Row {
+	t.Helper()
+	src := testutil.ArtifactID(t, artifact.KindEvidence, "reading")
+	return func(commit string, carried bool, newestNS int64) Row {
+		cells := map[metric.Name]Cell{}
+		for _, col := range metric.Columns {
+			cells[col] = inapplicable("fixture")
+		}
+		cells[metric.FirstOutput] = Cell{
+			Value: 100, Unit: "ms", Source: src, CodeCommit: commit, Carried: carried, Newest: newestNS,
+			Contract: Contract{Metric: "time to the whole output", Origin: originServing},
+		}
+		return Row{Name: "Wan2.1-T2V-1.3B", Task: recipe.TaskVideoGen, Cells: cells}
+	}
+}
+
+// TestACyclesRecordCoversWhatItCredited holds a record its measurement run published once its cells phase had passed
+// to that run's commit (Record.Cycle): the run credited the reading it carries, taken before a landing that moved what
+// a cycle measures, so the record covers HEAD, where the same record naming no cycle does not; and a landing after the
+// cycle that moves what it measures leaves it uncovered again, counted from the cycle's commit. The Linux baseline of
+// 2026-12-11 measured 8 cells and credited 109 taken one landing earlier, and its measurement row's check refused the
+// scorecard it published for that landing, as it would have refused every later one.
+func TestACyclesRecordCoversWhatItCredited(t *testing.T) {
+	t.Parallel()
+	root, move := surfaceRepository(t)
+	c1, c2 := move(1), move(2)
+	records := t.TempDir()
+	row := servingRowAt(t)
+	taken := time.Date(2026, time.December, 11, 10, 54, 0, 0, time.UTC)
+	published := time.Date(2026, time.December, 11, 18, 44, 0, 0, time.UTC)
+	credited := Record{Commit: c2, Rows: []Row{row(c1, false, taken.UnixNano())}}
+	testcheck.Must(Publish(records, published, credited))(t)
+	if err := CheckPublishedCoversSurface(t.Context(), root, records); err == nil {
+		t.Fatal("a record naming no cycle covers HEAD with a reading taken before a landing that moved what a cycle measures")
+	}
+	credited.Cycle = c2
+	testcheck.Must(Publish(records, published.Add(time.Minute), credited))(t)
+	closure := testcheck.Must(SurfaceClosure(t.Context(), root))(t)
+	last, moved, err := LandingsThatMovedTheSurface(t.Context(), root, records, closure)
+	if err != nil || last != c2 || moved != 0 {
+		t.Fatalf("a cycle's record that credited an earlier reading = (%s, %d, %v), want it counted from its cycle %s with no move since", last, moved, err, c2)
+	}
+	testcheck.NoError(t, CheckPublishedCoversSurface(t.Context(), root, records))
+	move(3)
+	if last, moved, err = LandingsThatMovedTheSurface(t.Context(), root, records, closure); err != nil || last != c2 || moved != 1 {
+		t.Fatalf("after a landing that moved what a cycle measures the cycle's record = (%s, %d, %v), want one move since its cycle %s", last, moved, err, c2)
+	}
+	if err := CheckPublishedCoversSurface(t.Context(), root, records); err == nil {
+		t.Fatal("a cycle's record covers HEAD after a later landing moved what a cycle measures")
+	}
 }

@@ -44,6 +44,12 @@ const (
 // Name is the file it was read from.
 type Record struct {
 	Commit string `json:"commit"`
+	// Cycle is the commit of the measurement run that published the record once its cells phase had passed: the run
+	// measured or credited there every cell it chose, a credited cell's command and inputs being the ones its reading
+	// was taken under, so each reading of a row the run chose stands at Cycle whatever commit it was taken at. None on a
+	// record a run published after cells that did not pass, whose readings stand each at the commit it was taken at
+	// (LandingsThatMovedTheSurface).
+	Cycle string `json:"cycle,omitzero"`
 	// Machine is the machine the record's readings were taken on, and it was published on; none on a record published
 	// before records named theirs, whose cells came from any machine the store's readings were taken on, and which is
 	// compared with no workflow reference (WorkflowReference.Machine).

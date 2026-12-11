@@ -79,7 +79,9 @@ func touchesSurface(root, file string, closure map[string]bool) bool {
 	return false
 }
 
-// LandingsThatMovedTheSurface counts the commits after the oldest commit that
+// LandingsThatMovedTheSurface counts the commits after the commit the newest
+// published scorecard's cycle measured or credited its cells at (Record.Cycle)
+// or, where the record names none, after the oldest commit that
 // any re-measured serving reading in the newest published scorecard covers
 // (rows neither Unchosen nor MeasuredOnce, reading Cell.CodeCommit or, for
 // carried readings published before serving cells recorded CodeCommit, the
@@ -129,8 +131,18 @@ func surfaceMovesSince(ctx context.Context, root, commit string, closure map[str
 // readingCommits gathers the distinct git commits covering the newest
 // published scorecard's re-measured serving readings (excluding stale,
 // Unchosen, and MeasuredOnce rows), always including newest.Commit when set.
+// A record its measurement run published after its cells phase passed is
+// covered at that run's commit alone (Record.Cycle): the run credited each
+// reading it did not take again, and the commits those were taken at had
+// counted every landing since as a move, the changes a cell's own credit
+// held through among them, so no cycle that kept a cell's credit could
+// publish a scorecard its measurement row's check took (linux-rebaseline,
+// 2026-12-11).
 func readingCommits(published []Record) []string {
 	newest := published[len(published)-1]
+	if cycle := strings.TrimSpace(newest.Cycle); cycle != "" {
+		return []string{cycle}
+	}
 	earlier := published[:len(published)-1]
 	seen := map[string]struct{}{}
 	if commit := strings.TrimSpace(newest.Commit); commit != "" {

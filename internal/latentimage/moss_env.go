@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"overgo/internal/cuda/cublas"
+	"overgo/internal/devicelibraries"
 )
 
 // MOSSGoldenProvenance records how a keyed MOSS golden was produced from upstream PyTorch.
@@ -37,7 +37,7 @@ var mossOct18WindowsCases = map[string]string{
 	"full-layout":            "37d02b7270d3f9cc77c0b3ac12e4b505a59b23b22aed392b64afe189ee11fb80",
 }
 
-// mossEnvironmentGoldens names, for each numeric environment (cublas.NumericEnvironment.Key) an upstream PyTorch
+// mossEnvironmentGoldens names, for each numeric environment (devicelibraries.NumericEnvironment.Key) an upstream PyTorch
 // golden was recorded on, its directory under references/moss-image/ and the SHA-256 of each case's golden: these are
 // the references MOSS's outputs are held to, recorded by record_moss_golden.py from upstream, not pins of overgo's
 // output.
@@ -60,14 +60,14 @@ var mossEnvironmentGoldens = map[string]mossEnvironmentEntry{
 	},
 }
 
-func mossRecordCommand(referenceBase string, env cublas.NumericEnvironment) string {
+func mossRecordCommand(referenceBase string, env devicelibraries.NumericEnvironment) string {
 	parent := filepath.Dir(referenceBase)
 	script := filepath.Join(parent, "record_moss_golden.py")
 	out := filepath.Join(parent, "goldens-797fa8e678b4f-"+env.Key())
 	return fmt.Sprintf("LD_PRELOAD=/opt/cuda/lib64/libcublasLt.so.13:/opt/cuda/lib64/libcublas.so.13 python %s --model <MOSS-Image-SFT-797fa8e678b4f> --base %s --out %s", script, referenceBase, out)
 }
 
-func resolveMOSSReference(referenceBase string, env cublas.NumericEnvironment) (string, map[string]string, error) {
+func resolveMOSSReference(referenceBase string, env devicelibraries.NumericEnvironment) (string, map[string]string, error) {
 	key := env.Key()
 	entry, ok := mossEnvironmentGoldens[key]
 	if !ok {

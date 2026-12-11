@@ -61,40 +61,6 @@
       ]
     },
     {
-      "id": "environment-names-libraries",
-      "title": "A serving cell's environment names the GPU driver, CUDA and cuBLAS it ran on, so 'the same environment' a comparison requires catches a driver or library change",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A serving cell's environment names the GPU driver, CUDA and cuBLAS it ran on, so 'the same environment' a comparison requires catches a driver or library change",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestAServingEnvironmentNamesItsLibraries$'",
-          "files": [
-            "cmd/benchmark/main.go",
-            "cmd/evaluate/capability.go",
-            "cmd/validate/parity_vqa_recipe_activate_test.go",
-            "docs/api_manifest.json",
-            "internal/cuda/cublas/cublas_cuda.go",
-            "internal/cuda/cublas/numeric_environment.go",
-            "internal/cuda/driver/driver_cuda.go",
-            "internal/devicelibraries/devicelibraries.go",
-            "internal/devicelibraries/devicelibraries_test.go",
-            "internal/latentimage/exact_pin_test.go",
-            "internal/latentimage/moss_env.go",
-            "internal/mediatest/exact_pins.go",
-            "internal/mediatest/exact_pins_test.go",
-            "internal/plan/executed_reach.go",
-            "internal/runrecord/device_budget_test.go",
-            "internal/runrecord/environment.go",
-            "internal/runrecord/environment_libraries_test.go",
-            "internal/runrecord/record_test.go",
-            "internal/server/transcription_workspace.go",
-            "internal/trainingworkflow/session_observation.go"
-          ],
-          "rationale": "Environment e97d8405, under which every Linux serving cell is judged, holds only linux, amd64, device process, backend go, driver process, runtime go1.27.4: no NVIDIA driver, CUDA or cuBLAS. A driver or library upgrade would be compared as the same environment. The exact pins already key on cublas.NumericEnvironment; the serving record should name the same."
-        }
-      ]
-    },
-    {
       "id": "scorecard-allowances",
       "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
       "steps": [

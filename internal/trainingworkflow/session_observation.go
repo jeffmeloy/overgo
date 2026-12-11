@@ -80,6 +80,17 @@ func NewObserver(store artifact.Repository, host bool) (*Observer, error) {
 	return &Observer{store: store, environment: environment, started: time.Now(), clock: processmeasure.NewStopwatch(), host: host, process: processLedger}, nil
 }
 
+// ran names the session's environment with the device libraries its work ran on (runrecord.Environment.Ran), once the
+// work has run: the session is named when it is admitted, before its weights load.
+func (o *Observer) ran() error {
+	environment, err := o.environment.Ran()
+	if err != nil {
+		return fmt.Errorf("training observation: environment: %w", err)
+	}
+	o.environment = environment
+	return nil
+}
+
 // Admit acquires directed training ownership. Every training run is admitted
 // before its weights load, so a preflight ends here (clioptions.Ready).
 func (o *Observer) Admit(ctx context.Context, model, recipeID artifact.ID) error {
@@ -230,6 +241,10 @@ func (o *Observer) finish(
 		// Keep unmeasured token usage absent from the shared observation.
 		inputTokens = 0
 	}
+	// The session was named before its weights loaded; its records name the libraries its device work ran on.
+	if err := o.ran(); err != nil {
+		return artifact.ID{}, nil, artifact.ID{}, err
+	}
 	observation := runrecord.ServingObservation{
 		Model: model, Recipe: recipeID, Environment: o.environment.ID,
 		Task: recipe.TaskTraining, Outcome: outcome, Failure: failure,
@@ -326,6 +341,9 @@ func (o *Observer) Verify(ctx context.Context, recipeID artifact.ID, evidence ..
 		return nil
 	}
 	wall := max(uint64(time.Since(o.started)), 1)
+	if err := o.ran(); err != nil {
+		return err
+	}
 	record, err := runrecord.NewGateRecord(recipeID, o.environment.ID, revision, runrecord.OutcomeSucceeded, "", wall, []runrecord.GateStep{{
 		Name: "training-run", Phase: runrecord.PhaseForwardBackward, Outcome: runrecord.StepSucceeded, DurationNS: wall,
 	}})

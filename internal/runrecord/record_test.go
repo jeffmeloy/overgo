@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -124,7 +125,7 @@ func TestBoundRunEnvironmentAndPhasesRoundTrip(t *testing.T) {
 	}))(t)
 	content := testcheck.Must(environment.Content())(t)
 	parsedEnvironment, err := environmentCodec().Parse(content.Data)
-	if err != nil || parsedEnvironment != environment {
+	if err != nil || !reflect.DeepEqual(parsedEnvironment, environment) {
 		t.Fatalf("environment round trip = (%+v, %v)", parsedEnvironment, err)
 	}
 	recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "bound-recipe")

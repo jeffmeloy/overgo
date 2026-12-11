@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/cuda/cublas"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/mediatest"
 	"overgo/internal/testcheck"
 )
 
 // TestAnExactPinIsKeyedByItsNumericEnvironment holds what latentimage keys by numeric environment to the one shared
-// environment (cublas.NumericEnvironment: the loaded cuBLASLt build, the GPU's architecture and its SM count):
+// environment (devicelibraries.NumericEnvironment: the loaded cuBLASLt build, the GPU's architecture and its SM count):
 //   - its key keeps the values MOSS's upstream goldens are registered under, each of them resolving there
 //   - an environment no golden was recorded on, a registered one whose golden directory is absent, and one whose
 //     provenance is absent each fail, naming the key and the command that records the golden from upstream
@@ -20,22 +20,22 @@ import (
 //     build, its architecture or its SM count alone, where its test compares the output with its reference again
 func TestAnExactPinIsKeyedByItsNumericEnvironment(t *testing.T) {
 	t.Parallel()
-	recorded := cublas.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
+	recorded := devicelibraries.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
 	if got := recorded.Key(); got != "cublaslt-130800-sm89-114sm" {
 		t.Fatalf("the environment keys as %q, want cublaslt-130800-sm89-114sm", got)
 	}
 	for _, version := range []int{120604, 120901, 130800} {
-		environment := cublas.NumericEnvironment{CuBLASLtVersion: version, GPUArch: "sm_89", SMCount: 114}
+		environment := devicelibraries.NumericEnvironment{CuBLASLtVersion: version, GPUArch: "sm_89", SMCount: 114}
 		if _, registered := mossEnvironmentGoldens[environment.Key()]; !registered {
 			t.Errorf("MOSS's goldens of %s are registered under no key the shared environment gives", environment.Key())
 		}
 	}
 
 	base := filepath.Join(t.TempDir(), "goldens-797fa8e678b4f")
-	unknown := cublas.NumericEnvironment{CuBLASLtVersion: 140100, GPUArch: "sm_100", SMCount: 160}
+	unknown := devicelibraries.NumericEnvironment{CuBLASLtVersion: 140100, GPUArch: "sm_100", SMCount: 160}
 	for _, row := range []struct {
 		rule        string
-		environment cublas.NumericEnvironment
+		environment devicelibraries.NumericEnvironment
 		prepare     func()
 		want        []string
 	}{
@@ -64,7 +64,7 @@ func TestAnExactPinIsKeyedByItsNumericEnvironment(t *testing.T) {
 	if _, found := pins.Lookup(conditioning, recorded); !found {
 		t.Errorf("the record holds no pin of %s on %s, the environment it was recorded on", conditioning, recorded.Key())
 	}
-	for _, other := range []cublas.NumericEnvironment{
+	for _, other := range []devicelibraries.NumericEnvironment{
 		{CuBLASLtVersion: 130900, GPUArch: "sm_89", SMCount: 114},
 		{CuBLASLtVersion: 130800, GPUArch: "sm_90", SMCount: 114},
 		{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 128},

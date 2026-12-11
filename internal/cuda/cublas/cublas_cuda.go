@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
 )
 
@@ -49,8 +50,15 @@ var preloaded = sync.OnceFunc(func() { _, _ = Open() })
 
 // Preload loads cuBLAS and cuBLASLt in the background, once a process, where a device executor is made: the first
 // product that needs cuBLAS opens it, and loading the two DLLs there took 0.42 s of Qwen3.8 Flash Next's first prompt
-// read, which the load's weight upload now covers. It needs no context and holds no device memory.
-func Preload() { go preloaded() }
+// read, which the load's weight upload now covers. It needs no context and holds no device memory. A run's environment
+// waits for it (devicelibraries.Loading), so whether the load had ended when the run was named changes nothing it names.
+func Preload() {
+	done := devicelibraries.Loading()
+	go func() {
+		defer done()
+		preloaded()
+	}()
+}
 
 // Binding is one entry point of a toolkit library and where its address goes.
 type Binding struct {
@@ -79,6 +87,8 @@ func Open() (*Library, error) {
 		_ = dll.Close()
 		return nil, err
 	}
+	// The build the process loaded is the one its products run on: the library's own answer names it.
+	devicelibraries.LoadedCuBLASLt(lib.LtVersion())
 	return lib, nil
 }
 

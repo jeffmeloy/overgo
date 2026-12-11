@@ -95,20 +95,14 @@ func NewTranscriptionWorkspace(ctx context.Context, store *overgodb.Store, polic
 		return nil, err
 	}
 	audio := speechrecognition.InputRequirements{Format: contract.Format, MaximumEncodedBytes: policy.Inspection.MaximumEncodedBytes, MaximumSamples: policy.Inspection.MaximumSamples}
-	environment, err := runrecord.CurrentEnvironment(runrecord.RecipeDevice(definition))
-	if err != nil {
-		return nil, err
-	}
-	batch, err := environment.Batch("transcription/environment/" + environment.ID.String())
-	if err != nil {
-		return nil, err
-	}
-	if _, err := artifact.Publish(ctx, store, batch); err != nil {
-		return nil, err
-	}
 	sessions, err := speechrecognition.LoadSession(ctx, store, policy.Recipe, policy.MemoryBytes)
 	if err != nil {
 		return nil, err
+	}
+	// Named once the model has loaded, the environment names the libraries a card's session loaded.
+	environment, err := publishTranscriptionEnvironment(ctx, store, definition)
+	if err != nil {
+		return nil, errors.Join(err, sessions.Close(ctx))
 	}
 	// A source label is optional presentation metadata; the loaded recipe and
 	// model identity remain authoritative when no directory location is recorded.
@@ -118,6 +112,21 @@ func NewTranscriptionWorkspace(ctx context.Context, store *overgodb.Store, polic
 	}
 	return &TranscriptionWorkspace{store: store, policy: policy, program: program, audio: audio,
 		sessions: sessions, commit: revision.Commit, environment: environment.ID, name: name, location: location}, nil
+}
+
+// publishTranscriptionEnvironment records the environment the recipe's transcriptions run under: where its nodes are
+// placed, and the device libraries its loaded model ran on.
+func publishTranscriptionEnvironment(ctx context.Context, store artifact.Repository, definition recipe.Definition) (runrecord.Environment, error) {
+	environment, err := runrecord.CurrentEnvironment(runrecord.RecipeDevice(definition))
+	if err != nil {
+		return environment, err
+	}
+	batch, err := environment.Batch("transcription/environment/" + environment.ID.String())
+	if err != nil {
+		return environment, err
+	}
+	_, err = artifact.Publish(ctx, store, batch)
+	return environment, err
 }
 
 // Close drains and releases the recipe's resident model and mutable buffers.

@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/devicebudget"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/recipe"
 	"overgo/internal/textcheck"
 )
@@ -40,8 +41,16 @@ type Environment struct {
 	// DeviceBudgetBytes is the declared device budget the run was read under (devicebudget), none where unset: a reading
 	// under a budget is its own environment, kept apart from the full card's, and an environment with none keeps its
 	// identity (card-budgets/declared-budget).
-	DeviceBudgetBytes uint64      `json:"device_budget_bytes,omitzero"`
-	ID                artifact.ID `json:"-"`
+	DeviceBudgetBytes uint64 `json:"device_budget_bytes,omitzero"`
+	// Libraries are the device libraries the run's device work ran on, as the process loaded them
+	// (devicelibraries.Loaded): the GPU driver, the CUDA version its library serves and each card's cuBLASLt numeric
+	// environment. A reading after a driver or library change is another environment's, so the scorecard, which joins
+	// and compares readings of one environment only, never judges a library's effect as the code's. A run that made no
+	// context on a card names none and keeps the identity it had before environments named libraries; an environment
+	// recorded before then that did run on a card names none too, its libraries unknown, and is no other environment's
+	// (environment-names-libraries).
+	Libraries devicelibraries.Libraries `json:"libraries,omitzero"`
+	ID        artifact.ID               `json:"-"`
 }
 
 // NewEnvironment identifies a typed execution-platform record.
@@ -73,7 +82,8 @@ func ThisMachine() (Machine, error) {
 	return Machine{Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH}, nil
 }
 
-// CurrentEnvironment returns the process runtime identity.
+// CurrentEnvironment returns the process runtime identity, with the device libraries the process's device work has run
+// on so far (devicelibraries.Loaded): a run named after its device work names the libraries it ran on.
 func CurrentEnvironment(device, backend string) (Environment, error) {
 	machine, err := ThisMachine()
 	if err != nil {
@@ -86,7 +96,21 @@ func CurrentEnvironment(device, backend string) (Environment, error) {
 	return NewEnvironment(Environment{
 		Host: machine.Host, OS: machine.OS, Arch: machine.Arch,
 		Device: device, Backend: backend, Driver: "process", Runtime: runtime.Version(), DeviceBudgetBytes: budget,
+		Libraries: devicelibraries.Loaded(),
 	})
+}
+
+// Ran is the environment once the process's device work has run: an environment named before the work, as a training
+// session's is when it is admitted, names the libraries the work ran on (devicelibraries.Loaded) for the records kept of
+// it. An environment that names libraries already, or a process that made no context, keeps its identity.
+func (e Environment) Ran() (Environment, error) {
+	if !e.Libraries.IsZero() {
+		return e, nil
+	}
+	if e.Libraries = devicelibraries.Loaded(); e.Libraries.IsZero() {
+		return e, nil
+	}
+	return NewEnvironment(e)
 }
 
 // RecipeDevice names where a recipe's work is done, as its environment
@@ -117,7 +141,8 @@ func canonicalizeEnvironment(environment *Environment) error {
 	valid := func(value string) bool { return textcheck.Bounded(value, len(value), "\x00\r\n") }
 	if environment == nil || environment.Version != artifact.InitialDocumentVersion ||
 		!valid(environment.Host) || !valid(environment.OS) || !valid(environment.Arch) || !valid(environment.Device) ||
-		!valid(environment.Backend) || !valid(environment.Driver) || environment.Runtime != "" && !valid(environment.Runtime) {
+		!valid(environment.Backend) || !valid(environment.Driver) || environment.Runtime != "" && !valid(environment.Runtime) ||
+		!environment.Libraries.Valid() {
 		return errors.New("run record: invalid environment")
 	}
 	return nil

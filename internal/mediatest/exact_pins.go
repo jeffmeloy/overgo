@@ -14,11 +14,12 @@ import (
 
 	"overgo/internal/atomicfile"
 	"overgo/internal/cuda/cublas"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/testcheck"
 )
 
 // ExactPinsPath is the record of every exact output pin a GPU test holds, from the checkout's root. A pin names the
-// SHA-256 of one output on one numeric environment (cublas.NumericEnvironment.Key), and only a run writes one
+// SHA-256 of one output on one numeric environment (devicelibraries.NumericEnvironment.Key), and only a run writes one
 // (HoldExactPin), where the output's parity with its reference holds; no test and no document keeps a copy of it.
 const ExactPinsPath = "docs/verification/exact-pins.json"
 
@@ -39,7 +40,7 @@ type ExactPins struct {
 }
 
 // Lookup returns the pin of the output name on environment.
-func (pins ExactPins) Lookup(name string, environment cublas.NumericEnvironment) (ExactPin, bool) {
+func (pins ExactPins) Lookup(name string, environment devicelibraries.NumericEnvironment) (ExactPin, bool) {
 	key := environment.Key()
 	at := slices.IndexFunc(pins.Pins, func(pin ExactPin) bool { return pin.Case == name && pin.Environment == key })
 	if at < 0 {
@@ -93,7 +94,7 @@ func HoldExactPin(t testing.TB, name, digest string, parity func() Parity) {
 
 // checkExactPin is HoldExactPin on the checkout at root and on environment, run by the test run: whether it recorded
 // the pin, or why the output fails it.
-func checkExactPin(root string, environment cublas.NumericEnvironment, name, digest, run string, parity func() Parity) (bool, error) {
+func checkExactPin(root string, environment devicelibraries.NumericEnvironment, name, digest, run string, parity func() Parity) (bool, error) {
 	recording.Lock()
 	defer recording.Unlock()
 	pins, err := ReadExactPins(root)

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/devicelibraries"
 	"overgo/internal/processcontrol"
 )
 
@@ -437,9 +438,8 @@ func startsModuleCode(call *ast.CallExpr) bool {
 // has none either.
 func MachineIdentity() string {
 	var identity []string
-	if version, err := os.ReadFile("/proc/driver/nvidia/version"); err == nil {
-		first, _, _ := strings.Cut(string(version), "\n")
-		identity = append(identity, strings.TrimSpace(first))
+	if report := devicelibraries.DriverReport(); report != "" {
+		identity = append(identity, report)
 	}
 	models, _ := filepath.Glob("/proc/driver/nvidia/gpus/*/information")
 	slices.Sort(models)

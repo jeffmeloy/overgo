@@ -17,8 +17,10 @@ func TestADeclaredDeviceBudgetBoundsWhatACardWould(t *testing.T) {
 	if full.DeviceBudgetBytes != 0 {
 		t.Errorf("an environment with no budget declared names %d bytes of one", full.DeviceBudgetBytes)
 	}
-	before := testcheck.Must(NewEnvironment(Environment{Host: full.Host, OS: full.OS, Arch: full.Arch, Device: full.Device,
-		Backend: full.Backend, Driver: full.Driver, Runtime: full.Runtime}))(t)
+	// The environment as it was before budgets: every field it names but the budget.
+	unbudgeted := full
+	unbudgeted.DeviceBudgetBytes = 0
+	before := testcheck.Must(NewEnvironment(unbudgeted))(t)
 	if full.ID != before.ID {
 		t.Errorf("an environment with no budget is %s, not the identity %s it had before budgets were", full.ID, before.ID)
 	}

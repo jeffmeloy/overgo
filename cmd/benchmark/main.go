@@ -342,16 +342,8 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
+	// The runner has loaded the model on the card, so the environment names the driver, CUDA and cuBLASLt it runs on.
 	environment, err := runrecord.CurrentEnvironment(device.UUID, "cuda")
-	if err != nil {
-		return benchmarkResult{}, nil, nil, err
-	}
-	driverVersion, err := cuda.DriverVersion()
-	if err != nil {
-		return benchmarkResult{}, nil, nil, err
-	}
-	environment.Driver = driverVersion.String()
-	environment, err = runrecord.NewEnvironment(environment)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}

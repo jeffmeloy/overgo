@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/cuda/dynlib"
 	"overgo/internal/devicebudget"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
 )
@@ -445,6 +446,7 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 	}
 	var created Context
 	var total uint64
+	var card devicelibraries.Card
 	uuid, err := func() (string, error) {
 		l.contextMu.Lock()
 		defer l.contextMu.Unlock()
@@ -458,6 +460,10 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 		defer sized.Unpin()
 		if result := l.cuDeviceTotalMem.Call(uintptr(unsafe.Pointer(&total)), uintptr(device)); result != 0 {
 			total = 0
+		}
+		var err error
+		if card, err = l.card(device); err != nil {
+			return "", err
 		}
 		return l.DeviceUUID(device)
 	}()
@@ -487,7 +493,26 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 		l.contextClaims = make(map[Context]func() error)
 	}
 	l.contextClaims[created] = release
+	devicelibraries.RanOn(card)
 	return created, nil
+}
+
+// card is device as the process's device work runs on it (devicelibraries.Card): the driver, read from its own report,
+// the CUDA version this driver library serves, and the card's compute capability and multiprocessor count.
+func (l *Library) card(device Device) (devicelibraries.Card, error) {
+	version, err := l.DriverVersion()
+	if err != nil {
+		return devicelibraries.Card{}, err
+	}
+	major, minor, err := l.ComputeCapability(device)
+	if err != nil {
+		return devicelibraries.Card{}, err
+	}
+	processors, err := l.deviceAttribute(device, attributeMultiprocessorCount)
+	if err != nil {
+		return devicelibraries.Card{}, err
+	}
+	return devicelibraries.Card{Driver: devicelibraries.DriverReport(), CUDA: int(version), Major: major, Minor: minor, Processors: processors}, nil
 }
 
 // ContextDestroy destroys CUDA context

@@ -155,6 +155,11 @@ func openCapabilitySession(
 	if err != nil {
 		return nil, err
 	}
+	// The environment was named before the load, so a card the work cannot run on is refused before anything loads;
+	// once the load has run, it names the libraries the load ran on.
+	if environment, err = environment.Ran(); err != nil {
+		return nil, errors.Join(err, release(ctx))
+	}
 	campaign, err := evaluation.NewIsolatedCampaign(store, runtime, modelrecipe.ProgramIdentity{
 		Model: modelID, Definition: modelDefinition, Recipe: definition.ID, RecipeVersion: definition.Version,
 		Placement: recipe.PlacementHost, Runtime: modelrecipe.RuntimeInference,

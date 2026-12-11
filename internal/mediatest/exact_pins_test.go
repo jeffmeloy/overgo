@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/cuda/cublas"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/testcheck"
 )
 
@@ -23,7 +23,7 @@ import (
 func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	recorded := cublas.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
+	recorded := devicelibraries.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
 	pinned := ExactPin{Case: "package/TestPicture/case-1", Environment: recorded.Key(), SHA256: strings.Repeat("a", 64),
 		Reference: "the accepted picture", Gap: "none", RecordedBy: "TestPicture/case-1"}
 	record := filepath.Join(root, filepath.FromSlash(ExactPinsPath))
@@ -51,7 +51,7 @@ func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 	}
 	unchanged("a changed output", before)
 
-	unpinned := cublas.NumericEnvironment{CuBLASLtVersion: 130900, GPUArch: "sm_89", SMCount: 114}
+	unpinned := devicelibraries.NumericEnvironment{CuBLASLtVersion: 130900, GPUArch: "sm_89", SMCount: 114}
 	for _, row := range []struct {
 		rule   string
 		parity func() Parity

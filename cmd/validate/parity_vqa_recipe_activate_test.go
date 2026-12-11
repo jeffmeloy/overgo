@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"runtime"
 	"slices"
 	"time"
 
@@ -19,6 +17,8 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
+// cudaEnvironment is the environment of the VQA recipe's run on card 0: the card by its name, and the driver, CUDA and
+// cuBLASLt its device work ran on (runrecord.CurrentEnvironment), not a driver version named here by hand.
 func cudaEnvironment() (runrecord.Environment, error) {
 	library, err := driver.Open()
 	if err != nil {
@@ -28,22 +28,11 @@ func cudaEnvironment() (runrecord.Environment, error) {
 	if err := library.Init(); err != nil {
 		return runrecord.Environment{}, err
 	}
-	version, err := library.DriverVersion()
-	if err != nil {
-		return runrecord.Environment{}, err
-	}
 	device, err := library.DeviceInfo(0)
 	if err != nil {
 		return runrecord.Environment{}, err
 	}
-	host, err := os.Hostname()
-	if err != nil {
-		host = "unknown-host"
-	}
-	return runrecord.NewEnvironment(runrecord.Environment{
-		Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Device: device.Name,
-		Backend: "cuda", Driver: version.String(), Runtime: runtime.Version(),
-	})
+	return runrecord.CurrentEnvironment(device.Name, "cuda")
 }
 
 func publishVQAVerification(

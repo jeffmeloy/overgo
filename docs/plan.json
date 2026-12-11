@@ -100,7 +100,7 @@
         {
           "id": "stat-is-not-listing",
           "title": "A directory a test only stat'd holds as long as it is still a directory; only a directory it opened or listed records its listing digest; and modeltest stats only the registered models a test asks for",
-          "verify": "go test ./internal/landing ./internal/plan ./internal/modeltest -count=1 -run '^(TestAStatOnlyDirectoryHoldsByExistence|TestATestStatsOnlyTheModelItNames)$'",
+          "verify": "go test ./internal/landing ./internal/modeltest -count=1 -run '^(TestAStatOnlyDirectoryHoldsByExistence|TestATestStatsOnlyTheModelItNames)$'",
           "files": [
             "internal/landing",
             "internal/plan",

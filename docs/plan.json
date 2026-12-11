@@ -52,40 +52,6 @@
       ]
     },
     {
-      "id": "retest-verdicts",
-      "title": "The re-test's record is exact and durable: steps a fail-fast stop left unrun are not counted as broken, every finished lane and every long test pass is on disk as it ends, and loop -status shows the running re-test and measurement",
-      "steps": [
-        {
-          "id": "unrun-not-broke",
-          "title": "A lane stopped fail-fast marks its remaining steps as stopped after the failure, which laneVerdict leaves out, so the error names the failing test and no 'did not run' lines push it out of the diagnostic tail",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestStepsAfterTheFailureAreNotBroken$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-747. executeRun returns errNoMoreSteps on failedFast while every later step keeps its pre-filled errNotRun, and laneVerdict counts those as broken. Live lanes.log holds 5,812 'go test ... did not run' lines. They overflow runValidate's DiagnosticTailBytes and evict the real failure from lanes_run.json. The yield and no-events branches already mark their steps. Give the fail-fast branch the same treatment, and sweep the errNotRun, errNoMoreSteps and laneVerdict callers."
-        },
-        {
-          "id": "flush-each-verdict",
-          "title": "A lane's verdict is flushed as it is kept, and a package's test passes are flushed whenever the unflushed test wall outgrows what writing them costs, so a crash loses no finished lane and at most one flush's worth of passes",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAFinishedLaneIsOnDiskAtOnce$'",
-          "files": [
-            "cmd/validate"
-          ],
-          "rationale": "SQA-748. flush() runs before keep(..., testKey(\"\", suite.Name)), so each lane's verdict waits for the next lane's whole package (81 min for model-journey). Per-test passes flush only at package ends, which held 59 latentimage GPU passes (81 min) and 68+ latentvideo passes in RAM. Keep SQA-711's batching for millisecond tests. Derive the per-package cadence from the measured write cost, with no hand-picked interval."
-        },
-        {
-          "id": "status-shows-runs",
-          "title": "loop -status shows a running or yielded re-test (commit, start, pid, elapsed, or the yield reason) and the active or most recent measurement run, through the one home plan.MeasurementRunNotice",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestStatusShowsTheRunningRetestAndMeasurement$'",
-          "files": [
-            "cmd/loop"
-          ],
-          "rationale": "SQA-754. A 6h26m active re-test and a 90m+ GPU measurement were invisible to loop -status. Seeing them took ps, lanes.log or plan -next. status.json carries the same."
-        }
-      ]
-    },
-    {
       "id": "measurement-setup-once",
       "title": "A cycle spends its setup once: unchanged weights are stat-validated through OvergoDB's memo wherever a cell's inputs are judged, and each measuring tool is built once per run",
       "steps": [

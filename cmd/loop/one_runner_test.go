@@ -65,7 +65,7 @@ func TestAMeasurementSaysWhoseLanesItWaitsFor(t *testing.T) {
 	for !waitingOn(t, locked) {
 		runtime.Gosched()
 	}
-	if text := string(testcheck.Must(os.ReadFile(said.Name()))(t)); !strings.Contains(text, "waits for the re-test at c7d16c8438c6 (pid") {
+	if text := string(testcheck.Must(os.ReadFile(said.Name()))(t)); !strings.Contains(text, "waits for the re-test running at c7d16c8438c6 since ") || !strings.Contains(text, "(pid "+strconv.Itoa(os.Getpid())+", ") {
 		t.Errorf("a measurement waiting on the held lanes had said %q; want the re-test it waits for", text)
 	}
 	testcheck.NoError(t, held.Close())

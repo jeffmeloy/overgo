@@ -38,6 +38,12 @@ type workStatus struct {
 	Failing []string `json:"failing,omitempty"`
 	// RetestRun is the re-test run last begun, which says how a run that reached no verdict ended (SQA-646).
 	RetestRun *lanesRun `json:"retest_run,omitempty"`
+	// Retest is that run as status says it, by how it stood when read: running, with its process and how long, ended
+	// without a verdict, yielded and why, or ended with its verdict (lanesRun.said, SQA-754).
+	Retest string `json:"retest,omitempty"`
+	// MeasurementRun is the measurement run running or last run, as every tool says it (plan.MeasurementRunNotice):
+	// status had said nothing of a measurement holding the card 90 min (SQA-754).
+	MeasurementRun string `json:"measurement_run,omitempty"`
 	// RetestOwes is the commit the re-test is due at with the lanes landings put off that it has not run yet, so testing
 	// put off never piles up unseen (status-shows-owed-retests: at 13:00 on 2026-12-06, 367 of 374 GPU tests were owed a
 	// run at the code they reached and none showed it).
@@ -156,9 +162,13 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 	if status.Failing, err = landing.FailingTests(ctx, root); err != nil {
 		return err
 	}
-	if run, found, err := lastLanesRun(root); err == nil && found {
-		status.RetestRun = &run
+	switch run, found, err := lastLanesRun(root); {
+	case err != nil:
+		status.Retest = "re-test run: its record cannot be read: " + err.Error()
+	case found:
+		status.RetestRun, status.Retest = &run, run.said(now)
 	}
+	status.MeasurementRun = plan.MeasurementRunNotice(root)
 	if due, completed, err := lanesRecords(root); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.passed()) {
 		status.RetestOwes = &due
 	}
@@ -208,19 +218,16 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 			return err
 		}
 	}
-	if run := status.RetestRun; run != nil && run.completed() {
-		how, _, _ := strings.Cut(run.How, "\n")
-		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", run.Commit, how); err != nil {
+	for _, run := range []string{status.Retest, status.MeasurementRun} {
+		if run == "" {
+			continue
+		}
+		if _, err := fmt.Fprintln(said, run); err != nil {
 			return err
 		}
 	}
 	if owes := status.RetestOwes; owes != nil {
 		if _, err := fmt.Fprintf(said, "re-test owes at %.12s: what is not current there\n", owes.Commit); err != nil {
-			return err
-		}
-	}
-	if status.RetestRun != nil && status.RetestRun.String() != "" {
-		if _, err := fmt.Fprintf(said, "re-test run: %s\n", status.RetestRun); err != nil {
 			return err
 		}
 	}

@@ -223,8 +223,8 @@ func holdingTheLanes(ctx context.Context, root string, output io.Writer, work, n
 		// A wait for the re-test says whose it is, as it starts: the Linux baseline's run of 2026-12-09 sat behind the
 		// re-test of c7d16c843 with its log empty.
 		holder := "a run of the lanes"
-		if run, found, readErr := lastLanesRun(root); readErr == nil && found {
-			holder = fmt.Sprintf("the re-test at %.12s (pid %d, since %s)", run.Commit, run.Process, run.Began.Format(time.DateTime))
+		if run, found, readErr := lastLanesRun(root); readErr == nil && found && run.running() {
+			holder = "the " + run.said(time.Now())
 		}
 		fmt.Fprintf(output, "loop: the measurement waits for %s, which holds the lanes, to finish\n", holder)
 		lock, err = processlock.AcquireContext(ctx, locked, clioptions.PrivateFileMode)
@@ -310,8 +310,17 @@ func runLanesAt(ctx context.Context, root, checkout string, due lanesDue, runner
 	}
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s under the runner built at %s\n", began.Format(time.DateTime), due.Commit, runner)
 	how := lanesHow(run(checkout))
-	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, how, time.Since(began).Round(time.Second))
+	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, howSaid(how), time.Since(began).Round(time.Second))
 	return end(how)
+}
+
+// howSaid is how a run of the lanes ended as the lanes log and status say it, the first line of what its record keeps
+// (lanesRun.How): how it ended and what validate ended on, naming the failed tests (runValidate). What follows in the
+// record, the last of what validate printed, the log holds already above this line, where the runner's line had
+// printed it again whole, 4,000 bytes a red re-test (SQA-747).
+func howSaid(how string) string {
+	said, _, _ := strings.Cut(how, "\n")
+	return said
 }
 
 // moveTree checks a worktree of root's repository out at commit under ctx, adding it on first use and discarding what

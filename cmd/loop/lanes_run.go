@@ -95,6 +95,25 @@ func (run lanesRun) String() string {
 		run.Commit, run.Began.Format(time.DateTime), run.Process, run.Runner, run.How, run.Commit)
 }
 
+// said is the run as status and the tools say it, in one line by how it stands (SQA-754: a re-test of 6h26m running,
+// and one that yielded, were said by nothing): running, while its process runs, with its process and how long it has
+// run; ended without a verdict (String); or ended with a verdict or a yield, by the first line its record keeps
+// (howSaid), which names the failed tests or what it yielded to.
+func (run lanesRun) said(now time.Time) string {
+	switch {
+	case run.running():
+		return fmt.Sprintf("re-test running at %.12s since %s (pid %d, %s)", run.Commit, run.Began.Format(time.DateTime), run.Process, now.Sub(run.Began).Round(time.Second))
+	case run.String() != "":
+		return "re-test run: " + run.String()
+	}
+	return fmt.Sprintf("re-test at %.12s: %s", run.Commit, howSaid(run.How))
+}
+
+// running says the run has not ended and its process runs (processcontrol.Running).
+func (run lanesRun) running() bool {
+	return run.Ended.IsZero() && processcontrol.Running(run.Process, run.Start)
+}
+
 // sayLastLanesRun says on output how the last run ended where it reached no verdict.
 func sayLastLanesRun(root string, output io.Writer) {
 	if run, found, err := lastLanesRun(root); err == nil && found && run.String() != "" {

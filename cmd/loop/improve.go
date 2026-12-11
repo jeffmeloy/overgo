@@ -863,16 +863,45 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	return runValidate(ctx, processcontrol.Command{Path: binary, Dir: checkout, Env: env, Args: arguments, Stdout: output, Stderr: os.Stderr})
 }
 
-// runValidate runs a built validate as command says and, where it exits nonzero, says why: its exit status, which a
-// caller tells a yield and contention by (toolExit), with the last of what it printed on each stream, so the verdict a
-// re-test writes from it names the failures validate named, its go test FAIL lines and its failed tests (SQA-675: the
-// status alone made lanes_verdict.json read "exit status 1" with no failed test, which a fix could not reach).
-func runValidate(ctx context.Context, command processcontrol.Command) error {
+// runValidate runs a built validate as command says and, where it exits nonzero, says why. Its first line is the exit
+// status, which a caller tells a yield and contention by (toolExit), and what validate ended on, on one line
+// (clioptions.CommandCause, from the error file validate writes as it fails): the failures it named, so the line a
+// re-test's record and status lead with names the failed tests, where it had read "exit status 1" (SQA-747). The last
+// of what validate printed follows, its go test FAIL lines and the failed tests' output (SQA-675: the status alone made
+// lanes_verdict.json read "exit status 1" with no failed test, which a fix could not reach); of its standard error,
+// which holds the error it ended on and its waits for a turn, the cause stands alone. A caller that names the error file
+// itself, as a measurement's phases do (measureCyclePhases), keeps it; otherwise it is this run's own.
+func runValidate(ctx context.Context, command processcontrol.Command) (err error) {
+	errorFile := ""
+	for _, variable := range command.Env {
+		if named, found := strings.CutPrefix(variable, clioptions.ErrorFileEnvironment+"="); found {
+			errorFile = named
+		}
+	}
+	if errorFile == "" {
+		made, madeErr := os.CreateTemp("", "overgo-loop-validate-*.error")
+		if madeErr != nil {
+			return madeErr
+		}
+		errorFile = made.Name()
+		defer func() { err = errors.Join(err, os.Remove(errorFile)) }()
+		if closeErr := made.Close(); closeErr != nil {
+			return closeErr
+		}
+		if command.Env == nil {
+			command.Env = os.Environ()
+		}
+		command.Env = append(slices.Clone(command.Env), clioptions.ErrorFileEnvironment+"="+errorFile)
+	}
 	said, complained := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes), clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
 	command.Stdout, command.Stderr = io.MultiWriter(command.Stdout, said), io.MultiWriter(command.Stderr, complained)
 	receipt, err := processcontrol.Run(ctx, command)
 	if err == nil && receipt.ExitCode != 0 {
-		err = fmt.Errorf("%w\n%s\n%s", toolExit(receipt.ExitCode), strings.TrimSpace(said.Tail()), strings.TrimSpace(complained.Tail()))
+		ended := error(toolExit(receipt.ExitCode))
+		if cause := clioptions.CommandCause(errorFile, complained.Tail()); cause != "" {
+			ended = fmt.Errorf("%w: %s", ended, cause)
+		}
+		err = fmt.Errorf("%w\n%s", ended, strings.TrimSpace(said.Tail()))
 	}
 	return err
 }

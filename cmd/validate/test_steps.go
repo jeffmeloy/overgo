@@ -92,6 +92,9 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int, failing m
 				excluded = append(excluded, verdict)
 			case unfinished(verdict):
 				yielded = append(yielded, verdict)
+			case errors.Is(verdict, errStoppedAfterFailure):
+				// A step the lane did not run after its first failure lends its package nothing, neither a pass nor a
+				// failure: the failure that stopped it is the lane's verdict, named alone (SQA-747).
 			default:
 				broke = append(broke, verdict)
 			}
@@ -136,13 +139,20 @@ var errYielded = errors.New("yielded to the newer commit due")
 // unfinished as a yielded one is, and its commit stays due.
 var errNoEvents = errors.New("go test reported no package and no test")
 
+// errStoppedAfterFailure is the verdict of a step a lane did not run because a test before it failed (SQA-618): the
+// lane fails on that test alone, and the step neither passes nor fails its package (SQA-747: as errNotRun, every test
+// after the cuda lane's one failure at a03e880db3a7 was joined to its verdict as a failure of its own). It leaves its
+// lane finished, unlike unfinished's: a lane that failed is failed, never yielded.
+var errStoppedAfterFailure = errors.New("not run: the lane stopped at its first failing test")
+
 // unfinished is whether verdict leaves its step neither passed nor failed: yielded, or a go test that reported nothing.
 func unfinished(verdict error) bool {
 	return errors.Is(verdict, errYielded) || errors.Is(verdict, errNoEvents)
 }
 
-// errNotRun is the verdict of a lane's step before it runs, which a step that never ran keeps: it lends its package no
-// pass.
+// errNotRun is the verdict of a lane's step before it runs, which a step whose turn was never taken keeps (runSteps
+// goes on past a turn refused): it lends its package no pass, and fails it. A step the lane ends before (the run's stop)
+// takes why it ended instead: yielded, a go test that reported nothing, or stopped after a failure.
 func errNotRun(step laneStep) error {
 	return fmt.Errorf("go %s did not run", strings.Join(step.arguments, " "))
 }

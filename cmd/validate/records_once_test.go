@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -62,5 +63,54 @@ func TestAClearedFailureIsKeptAtOnce(t *testing.T) {
 	keep(plan.TestResult{Lane: "cuda"}, failing)
 	if results := testcheck.Must(plan.ReadTestResults(kept))(t); results[failing].Failed {
 		t.Fatalf("the pass that cleared a kept failure waits for its package's end: %v", results[failing])
+	}
+}
+
+// TestAFinishedLaneIsOnDiskAtOnce holds a run's records to what it finished (SQA-748): a lane's verdict is written as
+// the lane ends, where it had waited in memory until the next lane's first package ended, the model-journey lane's from
+// 08:59 to 10:20 on 2026-12-10; a test whose wall outgrows what writing the records costs is written before the next
+// test runs, where 68 internal/latentvideo passes, 30 min of the card, had waited for their package's end; and tests of
+// no measurable wall stay batched until their package ends (SQA-711). Each step asks first whether the run yields
+// (Plan.Yields), which is where the records are read.
+func TestAFinishedLaneIsOnDiskAtOnce(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
+	write("go.mod", "module lanefixture\n\ngo 1.26\n")
+	write("alpha/alpha_test.go", "package alpha\n\nimport \"testing\"\n\nfunc TestQuick(t *testing.T) {}\n")
+	// The slow test's wall, a second, outgrows any writing of the fixture's small records.
+	write("beta/beta_test.go", "package beta\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n"+
+		"func TestFirstSleeps(t *testing.T) { time.Sleep(time.Second) }\n"+
+		"func TestSecondIsQuick(t *testing.T) {}\n"+
+		"func TestThirdIsQuick(t *testing.T) {}\n")
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	kept := t.TempDir()
+	var before []map[string]plan.TestResult
+	lanes := Plan{LanesKept: kept, Suites: []landing.CycleLane{
+		{Name: "first", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./alpha"}},
+		{Name: "second", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./beta"}},
+	}, Yields: func() (string, bool) {
+		before = append(before, testcheck.Must(plan.ReadTestResults(kept))(t))
+		return "", false
+	}}
+	commitFixture(t, root, "the fixture's packages")
+	testcheck.NoError(t, executeRun(t.Context(), io.Discard, root, "C:/stores/selected", nil, lanes, scopeLanes))
+	if len(before) != 4 {
+		t.Fatalf("the run asked whether to yield %d times; want once before each of its 4 tests", len(before))
+	}
+	if _, written := before[1][plan.LaneTest("first")]; !written {
+		t.Fatalf("the first lane's verdict was not written before the next lane's first test: %v", before[1])
+	}
+	if _, written := before[2]["lanefixture/beta TestFirstSleeps"]; !written {
+		t.Fatalf("a test of a second's wall was not written before the next test of its package: %v", before[2])
+	}
+	if _, written := before[3]["lanefixture/beta TestSecondIsQuick"]; written {
+		t.Fatalf("a test of no measurable wall was written before its package ended, unbatched: %v", before[3])
+	}
+	after := testcheck.Must(plan.ReadTestResults(kept))(t)
+	for _, test := range []string{"lanefixture/beta TestSecondIsQuick", "lanefixture/beta TestThirdIsQuick", plan.LaneTest("second")} {
+		if _, written := after[test]; !written {
+			t.Fatalf("%s is not written once the run ended: %v", test, after)
+		}
 	}
 }

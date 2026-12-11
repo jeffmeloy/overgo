@@ -292,8 +292,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		return err
 	}
 	reaches, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
-	// flush writes what the run's tests kept so far, results and reaches, each record once.
-	flush := func() { flushResults(); reaches.flush() }
+	// flush writes what the run's tests kept so far, results and reaches, each record once, as a package, a lane or the
+	// run ends; records writes them between a package's tests too, as their walls outgrow the writing (recordCadence).
+	records := &recordCadence{write: func() { flushResults(); reaches.flush() }}
+	flush := records.flush
 	defer flush()
 	if err != nil {
 		return err
@@ -352,6 +354,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s: %v\n", suite.Name, strings.Join(tests, ", "), errStandingFailure)
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
+		// stop ends the lane's steps at from, each from there on taking why as its verdict: a step the run will not
+		// reach is judged by why it is not reached, so none keeps errNotRun, which laneVerdict counts as broken. Every
+		// branch that ends the steps ends them here; the fail-fast one had left the rest errNotRun, and the cuda lane at
+		// a03e880db3a7 joined 294 "did not run" lines to its one failure, which evicted it from the re-test's record
+		// (SQA-747).
+		stop := func(from int, why error) error {
+			for rest := from; rest < len(steps); rest++ {
+				verdicts[rest] = why
+			}
+			return errNoMoreSteps
+		}
 		environment := stepEnvironment(selected, suite.Environment)
 		ranStep := false
 		for index, step := range steps {
@@ -368,10 +381,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				if yielded != "" {
 					flush()
 					// This step and the rest are yielded, and no turn is taken for them (SQA-438).
-					for rest := index; rest < len(steps); rest++ {
-						verdicts[rest] = fmt.Errorf("%w %.12s", errYielded, yielded)
-					}
-					return errNoMoreSteps
+					return stop(index, fmt.Errorf("%w %.12s", errYielded, yielded))
 				}
 				ranStep = true
 				// A step runs as the gate's lane tests run (landing.RunLaneTest), a step of one test covered where its
@@ -389,10 +399,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				verdicts[index] = err
 				if err != nil && len(report.Executions) == 0 && len(report.TestCosts()) == 0 {
 					fmt.Fprintf(output, "validate -run: cycle lane %s stops: go test reported nothing, so no test is failed for it: %v\n", suite.Name, err)
-					for rest := index; rest < len(steps); rest++ {
-						verdicts[rest] = fmt.Errorf("%w: %w", errNoEvents, err)
-					}
-					return errNoMoreSteps
+					return stop(index, fmt.Errorf("%w: %w", errNoEvents, err))
 				}
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
@@ -415,9 +422,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					reaches.keep(step.path, step.test, tested)
 				}
 				// A package's results and reaches are written as it ends, each record once: they had been rewritten whole
-				// after each test, 11.4 MB a test, 26.6% of the cuda lane's time at 1168e7186 (SQA-711).
+				// after each test, 11.4 MB a test, 26.6% of the cuda lane's time at 1168e7186 (SQA-711). Between its tests
+				// they are written once the test wall kept since outgrows the writing (recordCadence, SQA-748).
 				if index == len(steps)-1 || steps[index+1].pkg != step.pkg {
 					flush()
+				} else {
+					records.ran(wall)
 				}
 				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 					failedFast = step.test
@@ -428,7 +438,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 							failedFast = suite.Name
 						}
 					}
-					return errNoMoreSteps
+					if after := len(steps) - index - 1; after > 0 {
+						fmt.Fprintf(output, "validate -run: cycle lane %s stops at its first failing test %s; %d of its tests after it do not run\n", suite.Name, failedFast, after)
+					}
+					return stop(index+1, fmt.Errorf("%w %s", errStoppedAfterFailure, failedFast))
 				}
 				failedFast = ""
 				return nil
@@ -447,7 +460,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			}
 		}
 		err := runSteps(outer, runs)
-		flush()
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left, failing)
 		switch {
@@ -475,6 +487,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		case laneIncomplete && ranStep:
 			keep(plan.TestResult{Yielded: true}, testKey("", suite.Name))
 		}
+		// The lane's results are written as it ends, its own verdict with them: written before it, the verdict of the
+		// model-journey lane, which passed at 08:59, waited in memory until the next lane's first package ended at
+		// 10:20, unseen by status and lost to a kill (SQA-748).
+		flush()
 	}
 	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {
 		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
@@ -1021,7 +1037,8 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	for test, result := range before {
 		failed[test] = result.Failed
 	}
-	// Results wait here until flush writes them, as a package, the lane or the run ends.
+	// Results wait here until flush writes them, as a package, the lane or the run ends, or as the walls of the tests
+	// kept outgrow the writing (recordCadence).
 	pending := map[string]plan.TestResult{}
 	flush = func() {
 		if err := plan.RecordEachTestResult(kept, pending); err != nil {
@@ -1044,13 +1061,42 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	return keep, flush, nil
 }
 
+// recordCadence says when a run writes what its tests kept, its results and reaches (write): at each flush, as a
+// package, a lane or the run ends, and between a package's tests once the test wall kept since the last writing
+// outgrows what that writing took (ran), each writing's own wall measured as it ends. The two costs are held at par: a
+// writing is made once the work a kill would take to run again exceeds what writing it costs, so persisting never costs
+// more than the work it keeps and a kill between tests loses no more finished work than a writing costs, with no
+// interval or multiple chosen by hand. Millisecond tests stay batched as SQA-711 batched them, a writing of the 10 MB
+// records taking ~100 ms, while a GPU test of minutes is written as it ends: 68 internal/latentvideo passes, 30 min of
+// the card, had waited in memory for their package's end (SQA-748). Before its first writing the run knows no cost, so
+// its first test of any wall is written at once, which measures it.
+type recordCadence struct {
+	write func()
+	// cost is the wall the last writing took, and unwritten the test wall kept since.
+	cost, unwritten time.Duration
+}
+
+// flush writes what the run's tests kept since the last writing, measuring what it takes.
+func (records *recordCadence) flush() {
+	began := time.Now()
+	records.write()
+	records.cost, records.unwritten = time.Since(began), 0
+}
+
+// ran counts a test's wall as kept and unwritten, writing what is kept once that outgrows the last writing's cost.
+func (records *recordCadence) ran(wall time.Duration) {
+	if records.unwritten += wall; records.unwritten > records.cost {
+		records.flush()
+	}
+}
+
 // keptReaches is where a run's lane tests keep what they executed: the module their runs cover, none where nothing is
 // kept, what each test's last kept reach says, and the commit the run is at.
 type keptReaches struct {
 	module, kept, commit string
 	known                map[string]plan.ExecutedReach
 	output               io.Writer
-	// pending are the reaches kept since the last flush, written together as a package ends.
+	// pending are the reaches kept since the last flush, written together as the run's records are (recordCadence).
 	pending map[string]plan.ExecutedReach
 }
 

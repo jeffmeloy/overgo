@@ -86,6 +86,51 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	}
 }
 
+// TestStepsAfterTheFailureAreNotBroken holds a lane that stops at its first failing test to failing on that test
+// alone (SQA-747): the steps after it, in its package and the next, did not run and are no failure of their own, where
+// each had kept its "did not run" verdict and been joined to the lane's error, 294 such lines at a03e880db3a7, which
+// evicted the failing test from the re-test's record. The lane is kept failed, not yielded.
+func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
+	write("go.mod", "module lanefixture\n\ngo 1.26\n")
+	write("alpha/alpha_test.go", "package alpha\n\nimport \"testing\"\n\n"+
+		"func TestEarlierPasses(t *testing.T) {}\n"+
+		"func TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n"+
+		"func TestLaterInItsPackage(t *testing.T) {}\n")
+	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestInTheNextPackage(t *testing.T) {}\n")
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	kept := t.TempDir()
+	lanes := Plan{LanesKept: kept, Suites: []landing.CycleLane{
+		{Name: "models", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./alpha", "./beta"}},
+	}}
+	var output bytes.Buffer
+	commitFixture(t, root, "the fixture's packages")
+	err := executeRun(t.Context(), &output, root, "C:/stores/selected", nil, lanes, scopeLanes)
+	reported := output.String()
+	if err == nil || !strings.Contains(err.Error(), "TestFails") {
+		t.Fatalf("executeRun = %v; want a failure naming TestFails\n%s", err, reported)
+	}
+	for _, unrun := range []string{"did not run", "TestLaterInItsPackage", "TestInTheNextPackage"} {
+		if strings.Contains(err.Error(), unrun) {
+			t.Fatalf("the lane's error holds %q, a step it did not run, beside its failure:\n%v", unrun, err)
+		}
+	}
+	if !strings.Contains(reported, "cycle lane models stops at its first failing test TestFails; 2 of its tests after it do not run") {
+		t.Fatalf("the lane did not say what its failure left unrun:\n%s", reported)
+	}
+	results := testcheck.Must(plan.ReadTestResults(kept))(t)
+	if lane := results[plan.LaneTest("models")]; !lane.Failed || lane.Yielded {
+		t.Fatalf("the lane is kept as %+v; want it failed, not yielded", lane)
+	}
+	for _, unrun := range []string{"lanefixture/alpha TestLaterInItsPackage", "lanefixture/beta TestInTheNextPackage"} {
+		if result, found := results[unrun]; found {
+			t.Fatalf("%s, which did not run, is kept as %+v", unrun, result)
+		}
+	}
+}
+
 // TestAnEndedTestIsLoggedAsItEnds runs a lane over a package whose test ends its go test process from outside, as a
 // tree's bound ends one, so go test reports nothing of it (lanes-ended): the test is reported as failed the moment its
 // process ends, with how it ended, and recorded in the run, where ten tests the run at f46760944 ended at its bound

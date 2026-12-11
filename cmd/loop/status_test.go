@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +15,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -46,5 +51,51 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 	status := statusOf(now, "row / do: the work", "abc123 a commit", document, pace)
 	if want := []string{"push: Push the release?"}; !slices.Equal(status.WaitingForOwner, want) || status.Week != pace || status.Dispatched != "row / do: the work" {
 		t.Fatalf("the status = %+v; want the unanswered owner's act waiting for the owner, %v, and the pace", status, want)
+	}
+}
+
+// TestStatusShowsTheRunningRetestAndMeasurement holds status to saying the runs that hold the machine, in its output and
+// in status.json (SQA-754): a re-test whose process runs, with its commit, start, process and how long it has run; one
+// that yielded, with why; and the measurement run, as every tool says it (plan.MeasurementRunNotice). A 6h26m re-test
+// and a measurement holding the card 90 min were said by nothing on 2026-12-10.
+func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
+	// Serial: status reads the plan of the folder it runs in.
+	root, commitPlan := closingFixture(t, "")
+	t.Chdir(root)
+	commitPlan("kept")
+	start, read := processcontrol.ProcessStart(os.Getpid())
+	if !read {
+		t.Fatal("this process's start cannot be read")
+	}
+	began := time.Now().Add(-90 * time.Second)
+	lanesPath := testcheck.Must(processlock.LanesRun.Place(root))(t)
+	testcheck.NoError(t, jsonfile.Write(lanesPath, lanesRun{Commit: "c7d16c8438c6dcc6", Runner: "fixture", Process: os.Getpid(), Start: start, Began: began}, clioptions.PrivateFileMode))
+	measured := testcheck.Must(processlock.MeasurementRun.Place(root))(t)
+	testcheck.NoError(t, jsonfile.Write(measured, plan.MeasurementRun{Commit: "fc0a24612d07aaaa", Process: os.Getpid(), ProcessStart: start, Started: began,
+		Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
+	var said bytes.Buffer
+	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	running := fmt.Sprintf("re-test running at c7d16c8438c6 since %s (pid %d, 1m3", began.Format(time.DateTime), os.Getpid())
+	if !strings.Contains(said.String(), running) {
+		t.Fatalf("status with a re-test running says\n%s\nwant %q", said.String(), running)
+	}
+	if !strings.Contains(said.String(), "OVERGO MEASUREMENT RUN: measurement run at fc0a24612d07, process ") || !strings.Contains(said.String(), "cells running since") {
+		t.Fatalf("status with a measurement running says\n%s\nwant the measurement run", said.String())
+	}
+	var kept map[string]any
+	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(root), &kept))
+	if retest, _ := kept["retest"].(string); !strings.HasPrefix(retest, "re-test running at c7d16c8438c6") {
+		t.Fatalf("status.json keeps the re-test as %q; want it running", kept["retest"])
+	}
+	if measurement, _ := kept["measurement_run"].(string); !strings.Contains(measurement, "measurement run at fc0a24612d07") {
+		t.Fatalf("status.json keeps the measurement run as %q; want it", kept["measurement_run"])
+	}
+
+	yielded := lanesYielded + "exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\nthe last of what validate printed"
+	testcheck.NoError(t, jsonfile.Write(lanesPath, lanesRun{Commit: "c7d16c8438c6dcc6", Runner: "fixture", Process: os.Getpid(), Start: start, Began: began, Ended: time.Now(), How: yielded}, clioptions.PrivateFileMode))
+	said.Reset()
+	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	if want := "re-test at c7d16c8438c6: stopped incomplete (yielded): exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\n"; !strings.Contains(said.String(), want) {
+		t.Fatalf("status after a re-test yielded says\n%s\nwant %q", said.String(), want)
 	}
 }

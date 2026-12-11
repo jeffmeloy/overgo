@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
 )
@@ -340,7 +341,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		}
 	}
 	if len(named) > 0 {
-		packageLevel, err := changes.nameUsers(tree, plan.ModulePath(root), named, packages)
+		packageLevel, err := changes.nameUsers(tree, gomodule.Declared(root), named, packages)
 		if err != nil {
 			return codeChanges{}, err
 		}

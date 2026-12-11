@@ -18,6 +18,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
@@ -1196,7 +1197,7 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 	if err != nil {
 		return keptReaches{}, err
 	}
-	return keptReaches{module: plan.ModulePath(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
+	return keptReaches{module: gomodule.Declared(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
 }
 
 // keep keeps what the test of pkg executed, as its run says, at the run's commit; nothing where nothing is kept.

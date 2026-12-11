@@ -18,8 +18,8 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
-	"overgo/internal/plan"
 )
 
 // startupChanged says an edit of file that added or removed imports changes what runs as a binary its directory builds
@@ -95,7 +95,7 @@ func (tree treeAt) startsCode(importPath string, tags []string) (bool, error) {
 	if importPath == "C" {
 		return true, nil
 	}
-	if directory, inModule := moduleDirectory(plan.ModulePath(tree.root), importPath); inModule {
+	if directory, inModule := moduleDirectory(gomodule.Declared(tree.root), importPath); inModule {
 		key := directory + " " + strings.Join(tags, ",")
 		return kept(tree, func(reads *treeReads) map[string]treeRead[bool] { return reads.starts }, key, func() (bool, error) {
 			files, err := tree.builtFiles(directory, false, tags)
@@ -142,7 +142,7 @@ func runsAtStart(file *ast.File) bool {
 // linksOf are the packages a binary linking importPath at the tree under tags links through it: itself and what it
 // imports, and theirs in turn.
 func (tree treeAt) linksOf(importPath string, tags []string) (map[string]bool, error) {
-	if directory, inModule := moduleDirectory(plan.ModulePath(tree.root), importPath); inModule {
+	if directory, inModule := moduleDirectory(gomodule.Declared(tree.root), importPath); inModule {
 		links, err := tree.closure(directory, false, tags)
 		if err != nil {
 			return nil, err
@@ -182,7 +182,7 @@ func (tree treeAt) closure(directory string, test bool, tags []string) (map[stri
 		if err != nil {
 			return nil, err
 		}
-		module, held := plan.ModulePath(tree.root), maps.Clone(links)
+		module, held := gomodule.Declared(tree.root), maps.Clone(links)
 		var outside []string
 		for pending, tested := []string{directory}, test; len(pending) > 0; tested = false {
 			if err := tree.prefetchPackages(pending, tested); err != nil {

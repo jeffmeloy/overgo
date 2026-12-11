@@ -1,0 +1,40 @@
+// Package gomodule reads the module a Go checkout declares, the one home of that reading: the landing's reach, the
+// records' pruning, the inference surface's identity and processcontrol's judgement of what a go command loads all ask
+// it, and none of them may import the others.
+package gomodule
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Declared is the module the go.mod in root declares, empty where root holds no go.mod or its go.mod declares none.
+// A go.mod that cannot be read declares nothing that can be named: its bytes read as none.
+func Declared(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	for line := range strings.Lines(string(data)) {
+		if module, found := strings.CutPrefix(strings.TrimSpace(line), "module "); found {
+			return strings.Trim(strings.TrimSpace(module), `"`)
+		}
+	}
+	return ""
+}
+
+// Enclosing is the nearest folder at or above directory, absolute, that holds a go.mod, and the module it declares;
+// found is false where no folder up to the file system's root holds one.
+func Enclosing(directory string) (root, module string, found bool) {
+	for root = filepath.Clean(directory); ; root = filepath.Dir(root) {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			return root, Declared(root), true
+		}
+		if root == filepath.Dir(root) {
+			return "", "", false
+		}
+	}
+}

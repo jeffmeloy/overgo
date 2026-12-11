@@ -7,21 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-)
 
-// ModulePath is the module the checkout at root declares, empty where it declares none.
-func ModulePath(root string) string {
-	declared, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
-	for line := range strings.Lines(string(declared)) {
-		if module, found := strings.CutPrefix(strings.TrimSpace(line), "module "); found {
-			return strings.TrimSpace(module)
-		}
-	}
-	return ""
-}
+	"overgo/internal/gomodule"
+)
 
 // HeldTests says whether the checkout at root still holds the test a result or reach is kept under (PassedTest): its
 // package's test files declare it, whatever their build constraints, as parsed (packageCalls), each package's once a
@@ -30,7 +18,7 @@ func ModulePath(root string) string {
 // ever: 491 keys and 2.31 MB of test_passes.json, 54 tests of test_reach.json, and six failures of deleted tests that
 // kept the reading of a red trunk off its fast path (SQA-749).
 func HeldTests(root string) func(key string) bool {
-	module := ModulePath(root)
+	module := gomodule.Declared(root)
 	declared := map[string]func(test string) bool{}
 	return func(key string) bool {
 		pkg, test, named := strings.Cut(key, " ")

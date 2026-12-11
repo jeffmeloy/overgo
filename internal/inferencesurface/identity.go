@@ -20,6 +20,7 @@ import (
 
 	"overgo/internal/cuda/dynlib"
 	"overgo/internal/dataroot"
+	"overgo/internal/gomodule"
 	"overgo/internal/processcontrol"
 )
 
@@ -122,9 +123,9 @@ func LinkFlag(ctx context.Context, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	module, err := modulePath(root)
-	if err != nil {
-		return "", err
+	module := gomodule.Declared(root)
+	if module == "" {
+		return "", fmt.Errorf("inference surface: %s holds no go.mod that names its module", root)
 	}
 	entries := make([]string, 0, len(counted))
 	for pkg, identity := range counted {

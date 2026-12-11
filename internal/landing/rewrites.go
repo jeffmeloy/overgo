@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
-	"overgo/internal/plan"
+	"overgo/internal/gomodule"
 	"overgo/internal/repoanalysis"
 )
 
@@ -32,7 +32,7 @@ const testcheckPackage = "internal/testcheck"
 // program cannot write. On 2026-11-28 both forms were written by hand, refused by a dry run minutes later and written
 // again; a file the stage rewrites is the stage's write, as one gofmt rewrites is.
 func (l *landing) rewriteTests() error {
-	module := plan.ModulePath(l.Repo)
+	module := gomodule.Declared(l.Repo)
 	_, missing := os.Stat(filepath.Join(l.Repo, filepath.FromSlash(testcheckPackage)))
 	for _, name := range l.paths {
 		if !strings.HasSuffix(name, "_test.go") || slices.Contains(strings.Split(name, "/"), "testdata") {

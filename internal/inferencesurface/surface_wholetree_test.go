@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/gomodule"
 	"overgo/internal/testcheck"
 )
 
@@ -39,7 +40,7 @@ func TestSurfaceOfTheRepositoryIsStable(t *testing.T) {
 // package, or delete the row with it.
 func TestSurfaceInvariants(t *testing.T) {
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	module := testcheck.Must(modulePath(root))(t)
+	module := gomodule.Declared(root)
 	packages := testcheck.Must(Packages(t.Context(), root))(t)
 	surface := map[string]bool{}
 	for _, pkg := range packages {

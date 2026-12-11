@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 )
 
@@ -187,9 +188,9 @@ func list(ctx context.Context, root string, roots ...string) (map[string]Package
 	if err != nil {
 		return nil, "", fmt.Errorf("inference surface: %w", err)
 	}
-	module, err := modulePath(root)
-	if err != nil {
-		return nil, "", err
+	module := gomodule.Declared(root)
+	if module == "" {
+		return nil, "", fmt.Errorf("inference surface: %s holds no go.mod that names its module", root)
 	}
 	listed := map[string]Package{}
 	for _, pkg := range graph {
@@ -229,20 +230,6 @@ func reach(listed map[string]Package, module string, roots ...string) ([]Package
 	}
 	slices.Sort(modules)
 	return packages, slices.Compact(modules)
-}
-
-// modulePath reads the module path from the root's go.mod.
-func modulePath(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return "", err
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if path, found := strings.CutPrefix(strings.TrimSpace(line), "module "); found {
-			return strings.TrimSpace(path), nil
-		}
-	}
-	return "", errors.New("longform: go.mod names no module")
 }
 
 // digestFiles hashes the files in path order, each as its root-relative

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"overgo/internal/dataroot"
+	"overgo/internal/gomodule"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -152,7 +153,7 @@ type laneRun struct {
 // passes nor fails the lane; the first other failure refuses it, by the tests that failed, and ends the tests beside it,
 // whose ending is no failure of theirs.
 func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (laneRun, error) {
-	module := plan.ModulePath(l.stageRoot())
+	module := gomodule.Declared(l.stageRoot())
 	known, err := plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
 	if err != nil {
 		return laneRun{}, err

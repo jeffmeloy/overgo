@@ -25,6 +25,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
 	"overgo/internal/plan"
@@ -706,7 +707,7 @@ func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
 // runs nothing. It replaces the static reach of changed symbols, which ran every test that could name one.
 func (l *landing) reachedTests(candidate lane, packages []string, current func(lane, pkg, key string) bool) (map[string][]string, error) {
 	root := l.stageRoot()
-	module := plan.ModulePath(root)
+	module := gomodule.Declared(root)
 	selected := map[string][]string{}
 	for _, pkg := range packages {
 		tests, err := candidate.cycle(nil).Tests(root, pkg)

@@ -156,7 +156,7 @@ func (spec publishSpec) candidate(ctx context.Context, store *overgodb.Store) (c
 		return compositeCandidate{}, err
 	}
 	candidate.files, candidate.lineage = append(candidate.files, inventoryContent), inventory.Lineage()
-	source, err := mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve(ctx, spec.Encoder, nil)
+	source, err := mediacapability.Catalog()[recipe.TaskImageEmbedding].Resolve(ctx, spec.Encoder, nil)
 	if err != nil {
 		return compositeCandidate{}, err
 	}
@@ -266,7 +266,7 @@ func (spec publishSpec) candidate(ctx context.Context, store *overgodb.Store) (c
 // definition binding that recipe to it; and the text model's facts and recipe as its first open publishes them, where
 // no recipe of the store's names it.
 func (candidate compositeCandidate) register(ctx context.Context, store *overgodb.Store, encoderPath string) error {
-	capability := mediacapability.Catalog[recipe.TaskImageEmbedding]
+	capability := mediacapability.Catalog()[recipe.TaskImageEmbedding]
 	if _, _, err := mediacapability.Prepare(ctx, store, encoderPath, recipe.TaskImageEmbedding, capability); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package speechrecognition
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -21,29 +22,31 @@ type AlignmentProfile struct {
 	ID            artifact.ID `json:"-"`
 }
 
-var alignmentProfileCodec = artifact.JSONDocumentCodec("CTC alignment profile", artifact.KindProfile,
-	"application/vnd.overgo.ctc-alignment-profile+json", "overgo/ctc-alignment-profile/v1",
-	func(profile *AlignmentProfile) error {
-		if profile == nil || profile.Version != artifact.InitialDocumentVersion ||
-			profile.FrameMapping != "pooled-hop-cells" || profile.WordMapping != "whitespace-token-spans" ||
-			profile.BlankBoundary != "excluded" || profile.Confidence != "geometric-mean-target-probability" {
-			return errors.New("CTC alignment: unsupported mapping declaration")
-		}
-		return nil
-	}, func(profile AlignmentProfile) artifact.ID { return profile.ID },
-	func(profile *AlignmentProfile, id artifact.ID) { profile.ID = id })
+var alignmentProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[AlignmentProfile] {
+	return artifact.JSONDocumentCodec("CTC alignment profile", artifact.KindProfile,
+		"application/vnd.overgo.ctc-alignment-profile+json", "overgo/ctc-alignment-profile/v1",
+		func(profile *AlignmentProfile) error {
+			if profile == nil || profile.Version != artifact.InitialDocumentVersion ||
+				profile.FrameMapping != "pooled-hop-cells" || profile.WordMapping != "whitespace-token-spans" ||
+				profile.BlankBoundary != "excluded" || profile.Confidence != "geometric-mean-target-probability" {
+				return errors.New("CTC alignment: unsupported mapping declaration")
+			}
+			return nil
+		}, func(profile AlignmentProfile) artifact.ID { return profile.ID },
+		func(profile *AlignmentProfile, id artifact.ID) { profile.ID = id })
+})
 
 // NewAlignmentProfile identifies an explicit supported mapping declaration.
 func NewAlignmentProfile(profile AlignmentProfile) (AlignmentProfile, error) {
-	return alignmentProfileCodec.NewInitial(profile)
+	return alignmentProfileCodec().NewInitial(profile)
 }
 
 // RequireAlignmentProfile loads one exact supported mapping declaration.
 func RequireAlignmentProfile(ctx context.Context, reader artifact.Reader, id artifact.ID) (AlignmentProfile, error) {
-	return alignmentProfileCodec.Require(ctx, reader, id)
+	return alignmentProfileCodec().Require(ctx, reader, id)
 }
 
 // Batch publishes the declaration through the shared document owner.
 func (profile AlignmentProfile) Batch(key string) (artifact.Batch, error) {
-	return alignmentProfileCodec.Batch(key, profile, nil, nil)
+	return alignmentProfileCodec().Batch(key, profile, nil, nil)
 }

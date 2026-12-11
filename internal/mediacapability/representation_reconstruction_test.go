@@ -42,7 +42,7 @@ func TestPictureRoundTripsThroughTheRepresentationAutoencoder(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(collection.EncoderDirectory(), "model.safetensors")); err != nil {
 		t.Fatal("the collection's encoder weights are absent: " + collection.EncoderDirectory())
 	}
-	capability := Catalog[recipe.TaskReconstruction]
+	capability := Catalog()[recipe.TaskReconstruction]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	if files := len(source.Inventory.Manifest.Components); files != 5 || source.Define == nil {
 		t.Fatalf("the pair resolves to %d files, want its decoder, statistics and the encoder's three", files)

@@ -35,7 +35,7 @@ func TestPictureRoundTripsThroughABridgedPair(t *testing.T) {
 	if _, held, err := rae.ResolveBridgedPair(directory); err != nil || !held {
 		t.Fatal("no bridged pair with its encoder and collection is at " + directory)
 	}
-	capability := Catalog[recipe.TaskReconstruction]
+	capability := Catalog()[recipe.TaskReconstruction]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	if files := len(source.Inventory.Manifest.Components); files != 7 || source.Define == nil {
 		t.Fatalf("the bridged pair resolves to %d files, want its bridge, the encoder's three, the decoder's two and the decoder's image processor", files)

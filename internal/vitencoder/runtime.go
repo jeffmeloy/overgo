@@ -8,7 +8,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var embeddingContract = artifact.JSONContract(artifact.KindOutput, "overgo.image-embedding-output.v1")
+var embeddingContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.image-embedding-output.v1"}
 
 // EmbeddingRequest is one encoded image, PNG or JPEG.
 type EmbeddingRequest struct {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -74,34 +75,36 @@ type CapabilityIdentity struct {
 	ID             artifact.ID                `json:"-"`
 }
 
-var capabilityIdentityCodec = artifact.JSONDocumentCodec(
-	"capability identity", artifact.KindProfile, capabilityIdentityMediaType, capabilityIdentitySchema,
-	canonicalizeCapabilityIdentity,
-	func(value CapabilityIdentity) artifact.ID { return value.ID },
-	func(value *CapabilityIdentity, id artifact.ID) { value.ID = id },
-)
+var capabilityIdentityCodec = sync.OnceValue(func() artifact.DocumentCodec[CapabilityIdentity] {
+	return artifact.JSONDocumentCodec(
+		"capability identity", artifact.KindProfile, capabilityIdentityMediaType, capabilityIdentitySchema,
+		canonicalizeCapabilityIdentity,
+		func(value CapabilityIdentity) artifact.ID { return value.ID },
+		func(value *CapabilityIdentity, id artifact.ID) { value.ID = id },
+	)
+})
 
 // Identify validates and identifies one exact capability.
 func (value CapabilityIdentity) Identify() (CapabilityIdentity, error) {
 	if value.Version != 0 && value.Version != artifact.InitialDocumentVersion {
 		return CapabilityIdentity{}, errors.New("run record: unsupported capability identity version")
 	}
-	return capabilityIdentityCodec.NewInitial(value)
+	return capabilityIdentityCodec().NewInitial(value)
 }
 
 // RequireCapabilityIdentity resolves one exact capability identity.
 func RequireCapabilityIdentity(ctx context.Context, reader artifact.Reader, id artifact.ID) (CapabilityIdentity, error) {
-	return capabilityIdentityCodec.Require(ctx, reader, id)
+	return capabilityIdentityCodec().Require(ctx, reader, id)
 }
 
 // ValidateIdentity verifies that the value matches its immutable identity.
 func (value CapabilityIdentity) ValidateIdentity() error {
-	return capabilityIdentityCodec.ValidateIdentity(value)
+	return capabilityIdentityCodec().ValidateIdentity(value)
 }
 
 // Content returns the canonical capability document content.
 func (value CapabilityIdentity) Content() (artifact.Content, error) {
-	return capabilityIdentityCodec.Content(value)
+	return capabilityIdentityCodec().Content(value)
 }
 
 // Lineage links a capability to its implementation and schema.

@@ -16,7 +16,7 @@ import (
 // processor that runs them: Flash-Next's gate and up rows take them where it can, the grid lookups having bounded the
 // AVX2 kernel at a quarter of IQ4_XS's rate.
 func TestIQ3SRowsInWideLanes(t *testing.T) {
-	if !avx512 {
+	if !avx512() {
 		t.Skip("the processor or the system runs no 512-bit kernels")
 	}
 	const (

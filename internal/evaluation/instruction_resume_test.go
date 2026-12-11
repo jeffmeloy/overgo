@@ -251,8 +251,8 @@ func TestInstructionResumeRejectsMisboundRecord(t *testing.T) {
 	}{{testCase.Name, testCase.Prompt, testCase.MaxTokens}}))(t)
 	// A record that says it answers something else is filed under it.
 	answer := testcheck.Must(json.Marshal(ExactResult{Name: testCase.Name, PromptTokens: 1, GeneratedTokens: 1, Text: "OK"}))(t)
-	misbound := testcheck.Must(caseAnswersCodec.NewInitial(caseAnswers{Observed: planID(t, artifact.KindProfile, "asked-of-another"), Cases: []json.RawMessage{answer}}))(t)
-	batch := testcheck.Must(caseAnswersCodec.Batch("misbound-answers", misbound, artifact.DependencyLineage(misbound.ID, observed), nil))(t)
+	misbound := testcheck.Must(caseAnswersCodec().NewInitial(caseAnswers{Observed: planID(t, artifact.KindProfile, "asked-of-another"), Cases: []json.RawMessage{answer}}))(t)
+	batch := testcheck.Must(caseAnswersCodec().Batch("misbound-answers", misbound, artifact.DependencyLineage(misbound.ID, observed), nil))(t)
 	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: observed})
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)

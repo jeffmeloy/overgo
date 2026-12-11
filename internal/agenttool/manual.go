@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/invocation"
@@ -158,12 +159,14 @@ func validManualName(name string) bool {
 	return textcheck.Only(name, textcheck.LowerAlphanumeric+"_.-") && !strings.ContainsAny(name[:1], textcheck.Digits+"_.-")
 }
 
-var manualCodec = artifact.JSONDocumentCodec(
-	"agent tool manual", artifact.KindRecipe, ManualMediaType, ManualSchema,
-	func(manual *Manual) error { return manual.validate() },
-	func(manual Manual) artifact.ID { return manual.ID },
-	func(manual *Manual, id artifact.ID) { manual.ID = id },
-)
+var manualCodec = sync.OnceValue(func() artifact.DocumentCodec[Manual] {
+	return artifact.JSONDocumentCodec(
+		"agent tool manual", artifact.KindRecipe, ManualMediaType, ManualSchema,
+		func(manual *Manual) error { return manual.validate() },
+		func(manual Manual) artifact.ID { return manual.ID },
+		func(manual *Manual, id artifact.ID) { manual.ID = id },
+	)
+})
 
 // NewManual canonicalizes and identifies one manual.
 func NewManual(manual Manual) (Manual, error) {
@@ -178,7 +181,7 @@ func NewManual(manual Manual) (Manual, error) {
 		}
 		manual.Capability, manual.CapabilityIdentity = identity.ID, &identity
 	}
-	return manualCodec.New(manual)
+	return manualCodec().New(manual)
 }
 
 func appendManualDocuments(
@@ -196,7 +199,7 @@ func appendManualDocuments(
 		*lineage = append(*lineage, manual.CapabilityIdentity.Lineage()...)
 		capabilities[manual.Capability] = true
 	}
-	content, err := manualCodec.Content(manual)
+	content, err := manualCodec().Content(manual)
 	if err != nil {
 		return err
 	}
@@ -209,7 +212,7 @@ func appendManualDocuments(
 
 // RequireManual loads one exact manual by immutable identity.
 func RequireManual(ctx context.Context, reader artifact.Reader, id artifact.ID) (Manual, error) {
-	manual, err := manualCodec.Require(ctx, reader, id)
+	manual, err := manualCodec().Require(ctx, reader, id)
 	if err != nil || !manual.Capability.Valid() {
 		return manual, err
 	}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -20,11 +21,13 @@ var gateContract = artifact.DocumentContract{
 	Kind: artifact.KindEvidence, MediaType: GateMediaType, Schema: GateSchema,
 }
 
-var gateCodec = artifact.JSONDocumentCodec(
-	"run record gate result", gateContract.Kind, gateContract.MediaType, gateContract.Schema,
-	canonicalizeGateResult, func(value GateResult) artifact.ID { return value.ID },
-	func(value *GateResult, id artifact.ID) { value.ID = id },
-)
+var gateCodec = sync.OnceValue(func() artifact.DocumentCodec[GateResult] {
+	return artifact.JSONDocumentCodec(
+		"run record gate result", gateContract.Kind, gateContract.MediaType, gateContract.Schema,
+		canonicalizeGateResult, func(value GateResult) artifact.ID { return value.ID },
+		func(value *GateResult, id artifact.ID) { value.ID = id },
+	)
+})
 
 type stepOutcome string
 
@@ -81,7 +84,7 @@ func NewGateRecord(
 		Version: artifact.InitialDocumentVersion, Recipe: recipeID, Environment: environment,
 		CodeCommit: codeCommit, Outcome: outcome, Failure: failure, Steps: slices.Clone(steps),
 	}
-	result, err := gateCodec.New(result)
+	result, err := gateCodec().New(result)
 	if err != nil {
 		return gateRecord{}, err
 	}
@@ -101,16 +104,16 @@ func NewGateRecord(
 
 // ParseGateResult decodes and validates a gate result.
 func ParseGateResult(content []byte) (GateResult, error) {
-	return gateCodec.Parse(content)
+	return gateCodec().Parse(content)
 }
 
 // RequireGateResult loads one exact typed gate outcome.
 func RequireGateResult(ctx context.Context, reader artifact.Reader, id artifact.ID) (GateResult, error) {
-	return gateCodec.Require(ctx, reader, id)
+	return gateCodec().Require(ctx, reader, id)
 }
 
 func (g GateResult) Content() (artifact.Content, error) {
-	return gateCodec.Content(g)
+	return gateCodec().Content(g)
 }
 
 func (g GateResult) Lineage() []artifact.Lineage {

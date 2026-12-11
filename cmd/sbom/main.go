@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/gosource"
@@ -57,14 +58,14 @@ type requirement struct {
 // requirements are what the binaries load from NVIDIA: the driver and its management library always, cuBLAS for the
 // device's matrix products, and cuDNN where it is installed, for the convolutions that repay it. Their files are the
 // names the binaries open them by (internal/cuda/dynlib), where they had named Windows's DLLs (SQA-706).
-var requirements = func() []requirement {
+var requirements = sync.OnceValue(func() []requirement {
 	blas, blasLt := dynlib.CuBLASNames()
 	return []requirement{
 		{name: "NVIDIA CUDA driver", version: "13.2-compatible", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(dynlib.DriverCandidates(), dynlib.NVMLCandidates())},
 		{name: "NVIDIA cuBLAS", version: "12", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(blas, blasLt)},
 		{name: "NVIDIA cuDNN", version: "9", license: "NVIDIA Software License Agreement", scope: "optional", files: libraryNames(dynlib.CuDNNNames())},
 	}
-}()
+})
 
 // libraryNames are the names among candidate lists a library is opened by, each list's names without the paths some
 // add for the loader.
@@ -126,7 +127,7 @@ func generate(root string, licenses map[string]string) ([]byte, error) {
 		components = append(components, entry)
 		dependsOn = append(dependsOn, purl)
 	}
-	for _, library := range requirements {
+	for _, library := range requirements() {
 		entry := component("framework", library.name, library.version, library.license, "")
 		entry["scope"] = library.scope
 		entry["properties"] = []map[string]string{

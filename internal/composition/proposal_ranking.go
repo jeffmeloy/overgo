@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"overgo/internal/artifact"
@@ -37,12 +38,14 @@ type ProposalRanker struct {
 	ID        artifact.ID          `json:"-"`
 }
 
-var proposalRankerCodec = artifact.JSONDocumentCodec(
-	"proposal ranker", artifact.KindProfile, ProposalRankerMediaType, ProposalRankerSchema,
-	canonicalizeProposalRanker,
-	func(value ProposalRanker) artifact.ID { return value.ID },
-	func(value *ProposalRanker, id artifact.ID) { value.ID = id },
-)
+var proposalRankerCodec = sync.OnceValue(func() artifact.DocumentCodec[ProposalRanker] {
+	return artifact.JSONDocumentCodec(
+		"proposal ranker", artifact.KindProfile, ProposalRankerMediaType, ProposalRankerSchema,
+		canonicalizeProposalRanker,
+		func(value ProposalRanker) artifact.ID { return value.ID },
+		func(value *ProposalRanker, id artifact.ID) { value.ID = id },
+	)
+})
 
 func TrainProposalRanker(ctx context.Context, reader artifact.Reader, decisions []artifact.ID) (ProposalRanker, error) {
 	ids := slices.Clone(decisions)
@@ -84,7 +87,7 @@ func TrainProposalRanker(ctx context.Context, reader artifact.Reader, decisions 
 		compiled = append(compiled, row)
 	}
 	sort.Slice(compiled, func(left, right int) bool { return compiled[left].Signature < compiled[right].Signature })
-	return proposalRankerCodec.New(ProposalRanker{Version: ProposalRankerVersion, Decisions: ids, Rows: compiled})
+	return proposalRankerCodec().New(ProposalRanker{Version: ProposalRankerVersion, Decisions: ids, Rows: compiled})
 }
 
 func TrainProposalRankerFromStore(ctx context.Context, store *overgodb.Store) (ProposalRanker, error) {
@@ -115,7 +118,7 @@ func TrainProposalRankerFromStore(ctx context.Context, store *overgodb.Store) (P
 	return TrainProposalRanker(ctx, store, history)
 }
 
-func (r ProposalRanker) Content() (artifact.Content, error) { return proposalRankerCodec.Content(r) }
+func (r ProposalRanker) Content() (artifact.Content, error) { return proposalRankerCodec().Content(r) }
 
 func (r ProposalRanker) Lineage() []artifact.Lineage {
 	return artifact.DependencyLineage(r.ID, r.Decisions...)

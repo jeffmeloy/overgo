@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -66,7 +67,7 @@ type InteractionTrace struct {
 
 // Content returns the canonical committed bytes of the trace.
 func (value InteractionTrace) Content() (artifact.Content, error) {
-	return interactionTraceCodec.Content(value)
+	return interactionTraceCodec().Content(value)
 }
 
 // Lineage links the trace to every valid referenced authority.
@@ -81,16 +82,18 @@ func (value InteractionTrace) Lineage() []artifact.Lineage {
 	return artifact.DependencyLineage(value.ID, parents...)
 }
 
-var interactionTraceCodec = artifact.JSONDocumentCodec(
-	"interaction trace", artifact.KindEvidence, interactionTraceMediaType, interactionTraceSchema,
-	canonicalizeInteractionTrace,
-	func(value InteractionTrace) artifact.ID { return value.ID },
-	func(value *InteractionTrace, id artifact.ID) { value.ID = id },
-)
+var interactionTraceCodec = sync.OnceValue(func() artifact.DocumentCodec[InteractionTrace] {
+	return artifact.JSONDocumentCodec(
+		"interaction trace", artifact.KindEvidence, interactionTraceMediaType, interactionTraceSchema,
+		canonicalizeInteractionTrace,
+		func(value InteractionTrace) artifact.ID { return value.ID },
+		func(value *InteractionTrace, id artifact.ID) { value.ID = id },
+	)
+})
 
 // RequireInteractionTrace loads one validated trace manifest.
 func RequireInteractionTrace(ctx context.Context, reader artifact.Reader, id artifact.ID) (InteractionTrace, error) {
-	return interactionTraceCodec.Require(ctx, reader, id)
+	return interactionTraceCodec().Require(ctx, reader, id)
 }
 
 // NewInteractionTrace identifies one complete protocol-neutral execution trace.
@@ -105,7 +108,7 @@ func NewInteractionTrace(value Interaction, request artifact.ID, messages []Inte
 	if value.Run.Valid() {
 		final = append(final, value.Run)
 	}
-	return interactionTraceCodec.NewInitial(InteractionTrace{
+	return interactionTraceCodec().NewInitial(InteractionTrace{
 		Recipe: value.Recipe, Model: value.Model, Terminal: terminal,
 		Operation: value.Operation, Request: request, Events: events,
 		ToolActions: value.Tools, Decisions: decisions, FinalArtifacts: final,
@@ -114,7 +117,7 @@ func NewInteractionTrace(value Interaction, request artifact.ID, messages []Inte
 
 // ValidateIdentity verifies trace content identity.
 func (value InteractionTrace) ValidateIdentity() error {
-	return interactionTraceCodec.ValidateIdentity(value)
+	return interactionTraceCodec().ValidateIdentity(value)
 }
 
 func canonicalizeInteractionTrace(value *InteractionTrace) error {

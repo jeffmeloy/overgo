@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -34,27 +35,29 @@ type DerivationProfile struct {
 	ID                 artifact.ID `json:"-"`
 }
 
-var derivationProfileCodec = artifact.JSONDocumentCodec(
-	"derivation profile", artifact.KindProfile, derivationProfileMediaType, derivationProfileSchema,
-	func(profile *DerivationProfile) error { return profile.validate() },
-	func(profile DerivationProfile) artifact.ID { return profile.ID },
-	func(profile *DerivationProfile, id artifact.ID) { profile.ID = id },
-)
+var derivationProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[DerivationProfile] {
+	return artifact.JSONDocumentCodec(
+		"derivation profile", artifact.KindProfile, derivationProfileMediaType, derivationProfileSchema,
+		func(profile *DerivationProfile) error { return profile.validate() },
+		func(profile DerivationProfile) artifact.ID { return profile.ID },
+		func(profile *DerivationProfile, id artifact.ID) { profile.ID = id },
+	)
+})
 
 // NewDerivationProfile identifies validated policy.
 func NewDerivationProfile(profile DerivationProfile) (DerivationProfile, error) {
 	profile.ID = artifact.ID{}
-	return derivationProfileCodec.New(profile)
+	return derivationProfileCodec().New(profile)
 }
 
 // ValidateIdentity checks content identity.
 func (profile DerivationProfile) ValidateIdentity() error {
-	return derivationProfileCodec.ValidateIdentity(profile)
+	return derivationProfileCodec().ValidateIdentity(profile)
 }
 
 // Content returns publication bytes.
 func (profile DerivationProfile) Content() (artifact.Content, error) {
-	return derivationProfileCodec.Content(profile)
+	return derivationProfileCodec().Content(profile)
 }
 
 // PublishDerivationProfileCatalog publishes missing bootstrap authority.
@@ -68,7 +71,7 @@ func PublishDerivationProfileCatalog(
 	if current, found, err := repository.ResolveAlias(ctx, activeDerivationProfile); err != nil {
 		return DerivationProfile{}, err
 	} else if found {
-		return derivationProfileCodec.Require(ctx, repository, current)
+		return derivationProfileCodec().Require(ctx, repository, current)
 	}
 	var declaration DerivationProfile
 	if err := strictjson.DecodeBytes(derivationProfileCatalogJSON, &declaration); err != nil {
@@ -98,7 +101,7 @@ func PublishDerivationProfileCatalog(
 
 // ResolveActiveDerivationProfile loads current construction authority.
 func ResolveActiveDerivationProfile(ctx context.Context, reader artifact.Reader) (DerivationProfile, error) {
-	profile, found, err := derivationProfileCodec.Resolve(ctx, reader, activeDerivationProfile)
+	profile, found, err := derivationProfileCodec().Resolve(ctx, reader, activeDerivationProfile)
 	if err != nil {
 		return DerivationProfile{}, err
 	}

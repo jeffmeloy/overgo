@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
@@ -50,11 +51,13 @@ type TrainingBracket struct {
 	Deltas  []MetricDelta `json:"deltas,omitempty"`
 }
 
-var trainingBracketCodec = artifact.JSONDocumentCodec(
-	"training bracket", artifact.KindEvidence, trainingBracketMediaType, trainingBracketSchema,
-	validateTrainingBracket, func(value TrainingBracket) artifact.ID { return value.ID },
-	func(value *TrainingBracket, id artifact.ID) { value.ID = id },
-)
+var trainingBracketCodec = sync.OnceValue(func() artifact.DocumentCodec[TrainingBracket] {
+	return artifact.JSONDocumentCodec(
+		"training bracket", artifact.KindEvidence, trainingBracketMediaType, trainingBracketSchema,
+		validateTrainingBracket, func(value TrainingBracket) artifact.ID { return value.ID },
+		func(value *TrainingBracket, id artifact.ID) { value.ID = id },
+	)
+})
 
 func validateTrainingBracket(value *TrainingBracket) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion ||
@@ -162,14 +165,14 @@ func trainingBracketBatch(
 	session, model, recipeID artifact.ID,
 	pre, post BracketSlice,
 ) (TrainingBracket, artifact.Batch, error) {
-	bracket, err := trainingBracketCodec.New(TrainingBracket{
+	bracket, err := trainingBracketCodec().New(TrainingBracket{
 		Version: artifact.InitialDocumentVersion, Session: session, Model: model, Recipe: recipeID,
 		Pre: pre, Post: post, Deltas: bracketDeltas(pre, post),
 	})
 	if err != nil {
 		return TrainingBracket{}, artifact.Batch{}, err
 	}
-	batch, err := trainingBracketCodec.Batch(
+	batch, err := trainingBracketCodec().Batch(
 		"training-bracket/"+bracket.ID.String(), bracket,
 		[]artifact.Lineage{
 			{Child: bracket.ID, Parent: session, Relation: artifact.RelationDependsOn},

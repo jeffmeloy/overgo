@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -71,12 +72,14 @@ type ExperimentLifecycle struct {
 	ID     artifact.ID    `json:"-"`
 }
 
-var experimentLifecycleCodec = artifact.JSONDocumentCodec(
-	"experiment lifecycle", artifact.KindEvidence, ExperimentLifecycleMediaType, ExperimentLifecycleSchema,
-	canonicalizeExperimentLifecycle,
-	func(value ExperimentLifecycle) artifact.ID { return value.ID },
-	func(value *ExperimentLifecycle, id artifact.ID) { value.ID = id },
-)
+var experimentLifecycleCodec = sync.OnceValue(func() artifact.DocumentCodec[ExperimentLifecycle] {
+	return artifact.JSONDocumentCodec(
+		"experiment lifecycle", artifact.KindEvidence, ExperimentLifecycleMediaType, ExperimentLifecycleSchema,
+		canonicalizeExperimentLifecycle,
+		func(value ExperimentLifecycle) artifact.ID { return value.ID },
+		func(value *ExperimentLifecycle, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewExperimentLifecycle identifies one transition. prior is nil exactly for
 // the initial proposed record; every other transition must name its
@@ -88,7 +91,7 @@ func NewExperimentLifecycle(value ExperimentLifecycle, prior *ExperimentLifecycl
 		if value.State != ExperimentProposed || value.Retry != 0 || value.Prior != nil {
 			return ExperimentLifecycle{}, errors.New("run record: experiment history begins proposed at retry 0")
 		}
-		return experimentLifecycleCodec.New(value)
+		return experimentLifecycleCodec().New(value)
 	}
 	if !prior.ID.Valid() {
 		return ExperimentLifecycle{}, errors.New("run record: prior experiment record lacks identity")
@@ -109,15 +112,15 @@ func NewExperimentLifecycle(value ExperimentLifecycle, prior *ExperimentLifecycl
 	}
 	priorID := prior.ID
 	value.Prior = &priorID
-	return experimentLifecycleCodec.New(value)
+	return experimentLifecycleCodec().New(value)
 }
 
 func ParseExperimentLifecycle(content []byte) (ExperimentLifecycle, error) {
-	return experimentLifecycleCodec.Parse(content)
+	return experimentLifecycleCodec().Parse(content)
 }
 
 func (value ExperimentLifecycle) Content() (artifact.Content, error) {
-	return experimentLifecycleCodec.Content(value)
+	return experimentLifecycleCodec().Content(value)
 }
 
 func canonicalizeExperimentLifecycle(value *ExperimentLifecycle) error {

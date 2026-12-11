@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
@@ -40,12 +41,14 @@ type BridgeProposal struct {
 	ID               artifact.ID `json:"-"`
 }
 
-var bridgeProposalCodec = artifact.JSONDocumentCodec(
-	"bridge proposal", artifact.KindEvidence, BridgeProposalMediaType, BridgeProposalSchema,
-	canonicalizeBridgeProposal,
-	func(value BridgeProposal) artifact.ID { return value.ID },
-	func(value *BridgeProposal, id artifact.ID) { value.ID = id },
-)
+var bridgeProposalCodec = sync.OnceValue(func() artifact.DocumentCodec[BridgeProposal] {
+	return artifact.JSONDocumentCodec(
+		"bridge proposal", artifact.KindEvidence, BridgeProposalMediaType, BridgeProposalSchema,
+		canonicalizeBridgeProposal,
+		func(value BridgeProposal) artifact.ID { return value.ID },
+		func(value *BridgeProposal, id artifact.ID) { value.ID = id },
+	)
+})
 
 func NewBridgeProposal(
 	target artifact.ID,
@@ -53,10 +56,10 @@ func NewBridgeProposal(
 	ranker ProposalRanker,
 	requiredVerifier, blocker string,
 ) (BridgeProposal, error) {
-	if err := proposalRankerCodec.ValidateIdentity(ranker); err != nil {
+	if err := proposalRankerCodec().ValidateIdentity(ranker); err != nil {
 		return BridgeProposal{}, err
 	}
-	return bridgeProposalCodec.New(BridgeProposal{
+	return bridgeProposalCodec().New(BridgeProposal{
 		Version: BridgeProposalVersion, Target: target,
 		Candidates: ranker.Rank(candidates), RequiredVerifier: requiredVerifier,
 		State: ProposalPromotionBlocked, Blocker: blocker, Ranker: ranker.ID,
@@ -64,11 +67,11 @@ func NewBridgeProposal(
 }
 
 func ParseBridgeProposal(content []byte) (BridgeProposal, error) {
-	return bridgeProposalCodec.Parse(content)
+	return bridgeProposalCodec().Parse(content)
 }
 
 func (p BridgeProposal) Content() (artifact.Content, error) {
-	return bridgeProposalCodec.Content(p)
+	return bridgeProposalCodec().Content(p)
 }
 
 func (p BridgeProposal) Lineage() []artifact.Lineage {

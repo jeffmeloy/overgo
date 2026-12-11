@@ -26,7 +26,7 @@ import (
 func TestMOSSResidentSession(t *testing.T) {
 	roots, store := overgodbtest.DataRoot(t)
 	root := testutil.ExtractTarGzipInto(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db", filepath.Join(roots.Models, "moss"))
-	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), root, nil))(t)
+	source := testcheck.Must(Catalog()[recipe.TaskImageGen].Resolve(t.Context(), root, nil))(t)
 	if len(source.Manifests) != 3 {
 		t.Fatal("component manifests missing")
 	}

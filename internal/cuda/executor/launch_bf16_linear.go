@@ -17,7 +17,7 @@ const bf16LinearAlignment = uint64(16)
 const bf16LinearBiasOperand = 2
 
 func bf16LinearSpan(elements uint64) uint64 {
-	return (elements*bf16ScalarBytes + bf16LinearAlignment - 1) / bf16LinearAlignment * bf16LinearAlignment
+	return (elements*bf16ScalarBytes() + bf16LinearAlignment - 1) / bf16LinearAlignment * bf16LinearAlignment
 }
 
 func bf16LinearStagingBytes(operands []*tensor.Tensor) (uint64, error) {

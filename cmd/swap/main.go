@@ -118,7 +118,7 @@ func idleWorkbench(repository *overgodb.Store, intake server.LibraryIntake, cata
 		return nil, fmt.Errorf("swap: inference runtime policy: %w", cmp.Or(err, errors.New("absent from the catalog")))
 	}
 	// Media recipes execute through the existing store workspace without loading a chat model.
-	generation := server.NewStoreGenerationWorkspace(repository, server.BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent), catalogLimit)
+	generation := server.NewStoreGenerationWorkspace(repository, server.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), catalogLimit)
 	return server.New(server.Config{
 		RuntimePolicy: policy, Repository: repository, LibraryIntake: intake, Workflows: generation,
 		HubToken: os.Getenv("OVERGO_HF_TOKEN"),

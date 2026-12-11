@@ -46,7 +46,7 @@ func TestVQAExecutorRefusesBeforeTheDevice(t *testing.T) {
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskVQA, modelID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 	execution := modelrecipe.CapabilityEvidenceSelection{Program: program}
-	capability := Catalog[recipe.TaskVQA]
+	capability := Catalog()[recipe.TaskVQA]
 	if _, err := capability.Execute(t.Context(), store, t.TempDir(), execution, `{"question":"what?"}`); err == nil || !strings.Contains(err.Error(), "image") {
 		t.Fatalf("a request without an image ran: %v", err)
 	}

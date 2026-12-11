@@ -239,7 +239,7 @@ func storeFamilies(ctx context.Context, reader artifact.Reader, wanted string) (
 	if err != nil || !bound {
 		return storeRecords{}, errors.Join(err, errors.New("evaluation: active benchmark catalog is absent"))
 	}
-	catalog, found, err := benchmarkCatalogCodec.Read(ctx, reader, id)
+	catalog, found, err := benchmarkCatalogCodec().Read(ctx, reader, id)
 	if err != nil || !found {
 		return storeRecords{}, errors.Join(err, errors.New("evaluation: active benchmark catalog is unreadable"))
 	}

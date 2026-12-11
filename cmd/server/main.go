@@ -408,7 +408,7 @@ func run() error {
 	// bytes on disk is a capability of any server opened over the store.
 	if workspaceStore != nil {
 		workflowWorkspaces = append(workflowWorkspaces, llamaserver.NewStoreGenerationWorkspace(workspaceStore,
-			llamaserver.BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit))
+			llamaserver.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit))
 		// GGUF exports and merges ride the store too, written under the models root.
 		// Their runs bind the executable's source when it names a clean commit.
 		if rootsErr == nil {

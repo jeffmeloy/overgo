@@ -7,6 +7,7 @@ import (
 	"image"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -288,71 +289,73 @@ func promptPrograms[T Projector](
 	}
 }
 
-var projectorCatalog = []projectorDescriptor{
-	describeProjector(deepSeekOCR2ProjectorType, openDeepSeekOCR2, promptPrograms(func(r *deepSeekOCR2Runner) compiledImagePromptProgram {
-		return compileDelimitedImagePromptProgram("DeepSeek-OCR-2", DeepSeekOCRImagePad, r.spec.OutputHidden, referenceImageEncoder(r.EncodeImage))
-	}, nil), recipe.DataImage),
-	describeProjector(deepSeekOCRProjectorType, openDeepSeekOCR, promptPrograms(func(r *DeepSeekOCRRunner) compiledImagePromptProgram {
-		return compileDelimitedImagePromptProgram("DeepSeek-OCR", DeepSeekOCRImagePad, r.spec.OutputHidden, referenceImageEncoder(r.EncodeImage))
-	}, nil), recipe.DataImage),
-	describeCatalogProjector(cogVLMProjectorType, "CogVLM", nil, readCogVLMVisionSpec, validateCogVLMVisionCatalog,
-		func(file *gguf.File, spec cogVLMVisionSpec, cuda *projectorCUDA) *cogVLMVisionRunner {
-			return &cogVLMVisionRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
-		}, promptPrograms(compileCogVLMImagePrompt, nil), recipe.DataImage),
-	describeProjector(gemma3nVisionProjectorType, openGemma3nVision, promptPrograms(compileGemma3nVisionImagePrompt, nil), recipe.DataImage),
-	describeCatalogProjector(mimoVLProjectorType, "MiMo-VL", nil, readMiMoVLSpec, validateMiMoVLCatalog,
-		func(file *gguf.File, spec miMoVLSpec, cuda *projectorCUDA) *miMoVLRunner {
-			return &miMoVLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
-		}, promptPrograms(compileMiMoVLImagePrompt, nil), recipe.DataImage),
-	describeCatalogProjector(granite4VisionProjectorType, "Granite 4 Vision", nil, readGranite4VisionSpec, validateGranite4VisionCatalog,
-		func(file *gguf.File, spec granite4VisionSpec, cuda *projectorCUDA) *granite4VisionRunner {
-			return &granite4VisionRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
-		}, promptPrograms(compileGranite4VisionImagePrompt, nil), recipe.DataImage),
-	describeCatalogProjector(llama4ProjectorType, "Llama-4", nil, readLlama4VisionSpec, validateLlama4VisionCatalog,
-		func(file *gguf.File, spec llama4VisionSpec, cuda *projectorCUDA) *llama4VisionRunner {
-			return &llama4VisionRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
-		}, promptPrograms(compileLlama4VisionImagePrompt, nil), recipe.DataImage),
-	describeCatalogProjector(hunyuanVLProjectorType, "Hunyuan-VL", nil, readHunyuanVLSpec, validateHunyuanVLCatalog,
-		func(file *gguf.File, spec hunyuanVLSpec, cuda *projectorCUDA) *hunyuanVLRunner {
-			runner := &hunyuanVLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
-			runner.rasterPatchEncoder = rasterPatchEncoder{
-				resources: &runner.projectorResources,
-				plan:      spec.visionBackboneSpec.rasterPlan(spec.MergeSize, spec.MinPixels, spec.MaxPixels, rasterBicubic),
-				execute:   runner.encodeGraph,
-			}
-			return runner
-		}, promptPrograms(compileHunyuanVLImagePrompt, nil), recipe.DataImage),
-	describeCatalogProjector(paddleOCRProjectorType, "PaddleOCR", nil, readPaddleOCRSpec, validatePaddleOCRCatalog,
-		func(file *gguf.File, spec paddleOCRSpec, cuda *projectorCUDA) *paddleOCRRunner {
-			runner := &paddleOCRRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
-			runner.rasterPatchEncoder = rasterPatchEncoder{
-				resources: &runner.projectorResources,
-				plan:      spec.visionBackboneSpec.rasterPlan(spec.MergeSize, spec.MinPixels, spec.MaxPixels, rasterBilinear),
-				execute:   runner.encodeGraph,
-			}
-			return runner
-		}, promptPrograms(compilePaddleOCRImagePrompt, nil), recipe.DataImage),
-	describeCatalogProjector(qwen2VLProjectorType, "Qwen2-VL", nil, readQwen2VLSpec, validateQwen2VLCatalog,
-		func(file *gguf.File, spec qwen2VLSpec, cuda *projectorCUDA) *qwen2VLRunner {
-			return &qwen2VLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
-		}, promptPrograms(compileQwen2VLImagePrompt, compileQwen2VLMediaPrompt), recipe.DataImage, recipe.DataVideo),
-	describeCatalogProjector(qwen3VLProjectorType, "Qwen3-VL", nil, readQwen3VLSpec, validateQwen3VLCatalog,
-		func(file *gguf.File, spec qwen3VLSpec, cuda *projectorCUDA) *Qwen3VLRunner {
-			return &Qwen3VLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
-		}, promptPrograms(compileQwen3VLImagePrompt, compileQwen3VLMediaPrompt), recipe.DataImage, recipe.DataVideo),
-	describeCatalogProjector(gemma4UVProjectorType, "Gemma 4", []string{"mm.a.input_projection.weight"}, readGemma4Spec, validateGemma4Catalog,
-		func(file *gguf.File, spec gemma4Spec, cuda *projectorCUDA) *Gemma4Runner {
-			return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec}
-		}, promptPrograms(compileGemma4ImagePrompt, compileGemma4MediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
-	describeCatalogProjector(gemma4UAProjectorType, "Gemma 4", []string{"mm.a.input_projection.weight"}, readGemma4Spec, validateGemma4Catalog,
-		func(file *gguf.File, spec gemma4Spec, cuda *projectorCUDA) *Gemma4Runner {
-			return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec}
-		}, promptPrograms(compileGemma4ImagePrompt, compileGemma4MediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
-	describeCatalogProjector(gemma4VisionTowerProjectorType, "Gemma 4 tower", nil, readGemma4TowerSpec, validateGemma4TowerCatalog,
-		func(file *gguf.File, spec gemma4TowerSpec, cuda *projectorCUDA) *Gemma4TowerRunner {
-			return &Gemma4TowerRunner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec, audioPlan: newAudioFrontendPlan(spec.Audio)}
-		}, promptPrograms(compileGemma4TowerImagePrompt, compileGemma4TowerMediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
-}
+var projectorCatalog = sync.OnceValue(func() []projectorDescriptor {
+	return []projectorDescriptor{
+		describeProjector(deepSeekOCR2ProjectorType, openDeepSeekOCR2, promptPrograms(func(r *deepSeekOCR2Runner) compiledImagePromptProgram {
+			return compileDelimitedImagePromptProgram("DeepSeek-OCR-2", DeepSeekOCRImagePad, r.spec.OutputHidden, referenceImageEncoder(r.EncodeImage))
+		}, nil), recipe.DataImage),
+		describeProjector(deepSeekOCRProjectorType, openDeepSeekOCR, promptPrograms(func(r *DeepSeekOCRRunner) compiledImagePromptProgram {
+			return compileDelimitedImagePromptProgram("DeepSeek-OCR", DeepSeekOCRImagePad, r.spec.OutputHidden, referenceImageEncoder(r.EncodeImage))
+		}, nil), recipe.DataImage),
+		describeCatalogProjector(cogVLMProjectorType, "CogVLM", nil, readCogVLMVisionSpec, validateCogVLMVisionCatalog,
+			func(file *gguf.File, spec cogVLMVisionSpec, cuda *projectorCUDA) *cogVLMVisionRunner {
+				return &cogVLMVisionRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
+			}, promptPrograms(compileCogVLMImagePrompt, nil), recipe.DataImage),
+		describeProjector(gemma3nVisionProjectorType, openGemma3nVision, promptPrograms(compileGemma3nVisionImagePrompt, nil), recipe.DataImage),
+		describeCatalogProjector(mimoVLProjectorType, "MiMo-VL", nil, readMiMoVLSpec, validateMiMoVLCatalog,
+			func(file *gguf.File, spec miMoVLSpec, cuda *projectorCUDA) *miMoVLRunner {
+				return &miMoVLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
+			}, promptPrograms(compileMiMoVLImagePrompt, nil), recipe.DataImage),
+		describeCatalogProjector(granite4VisionProjectorType, "Granite 4 Vision", nil, readGranite4VisionSpec, validateGranite4VisionCatalog,
+			func(file *gguf.File, spec granite4VisionSpec, cuda *projectorCUDA) *granite4VisionRunner {
+				return &granite4VisionRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
+			}, promptPrograms(compileGranite4VisionImagePrompt, nil), recipe.DataImage),
+		describeCatalogProjector(llama4ProjectorType, "Llama-4", nil, readLlama4VisionSpec, validateLlama4VisionCatalog,
+			func(file *gguf.File, spec llama4VisionSpec, cuda *projectorCUDA) *llama4VisionRunner {
+				return &llama4VisionRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
+			}, promptPrograms(compileLlama4VisionImagePrompt, nil), recipe.DataImage),
+		describeCatalogProjector(hunyuanVLProjectorType, "Hunyuan-VL", nil, readHunyuanVLSpec, validateHunyuanVLCatalog,
+			func(file *gguf.File, spec hunyuanVLSpec, cuda *projectorCUDA) *hunyuanVLRunner {
+				runner := &hunyuanVLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
+				runner.rasterPatchEncoder = rasterPatchEncoder{
+					resources: &runner.projectorResources,
+					plan:      spec.visionBackboneSpec.rasterPlan(spec.MergeSize, spec.MinPixels, spec.MaxPixels, rasterBicubic),
+					execute:   runner.encodeGraph,
+				}
+				return runner
+			}, promptPrograms(compileHunyuanVLImagePrompt, nil), recipe.DataImage),
+		describeCatalogProjector(paddleOCRProjectorType, "PaddleOCR", nil, readPaddleOCRSpec, validatePaddleOCRCatalog,
+			func(file *gguf.File, spec paddleOCRSpec, cuda *projectorCUDA) *paddleOCRRunner {
+				runner := &paddleOCRRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads)}
+				runner.rasterPatchEncoder = rasterPatchEncoder{
+					resources: &runner.projectorResources,
+					plan:      spec.visionBackboneSpec.rasterPlan(spec.MergeSize, spec.MinPixels, spec.MaxPixels, rasterBilinear),
+					execute:   runner.encodeGraph,
+				}
+				return runner
+			}, promptPrograms(compilePaddleOCRImagePrompt, nil), recipe.DataImage),
+		describeCatalogProjector(qwen2VLProjectorType, "Qwen2-VL", nil, readQwen2VLSpec, validateQwen2VLCatalog,
+			func(file *gguf.File, spec qwen2VLSpec, cuda *projectorCUDA) *qwen2VLRunner {
+				return &qwen2VLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
+			}, promptPrograms(compileQwen2VLImagePrompt, compileQwen2VLMediaPrompt), recipe.DataImage, recipe.DataVideo),
+		describeCatalogProjector(qwen3VLProjectorType, "Qwen3-VL", nil, readQwen3VLSpec, validateQwen3VLCatalog,
+			func(file *gguf.File, spec qwen3VLSpec, cuda *projectorCUDA) *Qwen3VLRunner {
+				return &Qwen3VLRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
+			}, promptPrograms(compileQwen3VLImagePrompt, compileQwen3VLMediaPrompt), recipe.DataImage, recipe.DataVideo),
+		describeCatalogProjector(gemma4UVProjectorType, "Gemma 4", []string{"mm.a.input_projection.weight"}, readGemma4Spec, validateGemma4Catalog,
+			func(file *gguf.File, spec gemma4Spec, cuda *projectorCUDA) *Gemma4Runner {
+				return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec}
+			}, promptPrograms(compileGemma4ImagePrompt, compileGemma4MediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
+		describeCatalogProjector(gemma4UAProjectorType, "Gemma 4", []string{"mm.a.input_projection.weight"}, readGemma4Spec, validateGemma4Catalog,
+			func(file *gguf.File, spec gemma4Spec, cuda *projectorCUDA) *Gemma4Runner {
+				return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec}
+			}, promptPrograms(compileGemma4ImagePrompt, compileGemma4MediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
+		describeCatalogProjector(gemma4VisionTowerProjectorType, "Gemma 4 tower", nil, readGemma4TowerSpec, validateGemma4TowerCatalog,
+			func(file *gguf.File, spec gemma4TowerSpec, cuda *projectorCUDA) *Gemma4TowerRunner {
+				return &Gemma4TowerRunner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec, audioPlan: newAudioFrontendPlan(spec.Audio)}
+			}, promptPrograms(compileGemma4TowerImagePrompt, compileGemma4TowerMediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
+	}
+})
 
 func OpenAs[T Projector](ctx context.Context, path string, options OpenOptions) (T, error) {
 	return openAs[T](ctx, path, options, nil)
@@ -481,7 +484,7 @@ func resolveProjectorDescriptor(file *gguf.File) (projectorDescriptor, error) {
 			}
 		}
 	}
-	for _, descriptor := range projectorCatalog {
+	for _, descriptor := range projectorCatalog() {
 		if descriptor.kind == projectorType {
 			return descriptor, nil
 		}

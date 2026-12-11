@@ -18,7 +18,7 @@ import (
 	"overgo/internal/safetensors"
 )
 
-var speechTurnsContract = artifact.JSONContract(artifact.KindOutput, "overgo/speech-turns/v1")
+var speechTurnsContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/speech-turns/v1"}
 
 type speakerModel struct {
 	repository artifact.Repository
@@ -30,7 +30,7 @@ type speakerModel struct {
 
 func loadSpeaker(ctx context.Context, repository artifact.Repository, definition recipe.Definition, memory uint64) (*speakerModel, error) {
 	id, _ := definition.PrimaryDependency(recipe.DependencyProcessorProfile)
-	profile, err := speakerProfileCodec.RequireExactLineage(ctx, repository, id, SpeakerProfile.Lineage)
+	profile, err := speakerProfileCodec().RequireExactLineage(ctx, repository, id, SpeakerProfile.Lineage)
 	if err != nil {
 		return nil, err
 	}

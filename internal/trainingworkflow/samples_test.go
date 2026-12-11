@@ -52,7 +52,7 @@ func TestTrainingSamplesRunInStepOrder(t *testing.T) {
 	if err != nil || !result.Samples.Valid() {
 		t.Fatalf("a sampled run = (%+v, %v), want the samples it published", result, err)
 	}
-	samples := testcheck.Must(trainingSamplesCodec.Require(ctx, run.store, result.Samples))(t)
+	samples := testcheck.Must(trainingSamplesCodec().Require(ctx, run.store, result.Samples))(t)
 	if samples.Trained != result.Trained || len(samples.Strips) == 0 || len(samples.Strips) > sampleRecords {
 		t.Fatalf("samples = %+v, want 1 to %d strips about the trained model %v", samples, sampleRecords, result.Trained)
 	}
@@ -202,7 +202,7 @@ func TestSampleStripCostIsBounded(t *testing.T) {
 func TestTrainingSamplesDocumentIsCanonical(t *testing.T) {
 	t.Parallel()
 	checkpoint := artifact.ID{}
-	if _, err := trainingSamplesCodec.NewInitial(trainingSamples{Trained: checkpoint, Strips: []sampleStrip{{Samples: []sampleAt{{Step: 0}}}}}); err == nil {
+	if _, err := trainingSamplesCodec().NewInitial(trainingSamples{Trained: checkpoint, Strips: []sampleStrip{{Samples: []sampleAt{{Step: 0}}}}}); err == nil {
 		t.Error("samples about no checkpoint were accepted")
 	}
 }

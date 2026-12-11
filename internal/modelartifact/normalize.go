@@ -8,5 +8,5 @@ func NormalizeTensorInventoryDocument(data []byte) (TensorInventoryDocument, []b
 }
 
 func NormalizeTensorMeasurementDocument(data []byte) (TensorMeasurementDocument, []byte, error) {
-	return tensorMeasurementCodec.Normalize(data)
+	return tensorMeasurementCodec().Normalize(data)
 }

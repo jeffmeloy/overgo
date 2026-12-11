@@ -812,8 +812,8 @@ func (c Cell) bar(direction runrecord.Direction) float64 {
 func (record Record) Gaps(reference *Record) []Gap {
 	return slices.Concat(
 		record.gaps(reference),
-		record.trainingGaps(declaredTargets),
-		record.workflowReferenceGaps(declaredWorkflowReferences),
+		record.trainingGaps(declaredTargets()),
+		record.workflowReferenceGaps(declaredWorkflowReferences()),
 	)
 }
 

@@ -3,6 +3,7 @@ package dataset
 import (
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
@@ -47,23 +48,29 @@ type AudioAdmissionDecisionDocument struct {
 	ID       artifact.ID                           `json:"-"`
 }
 
-var audioSignalProfileCodec = artifact.JSONDocumentCodec(
-	"audio signal profile", artifact.KindEvidence, AudioSignalProfileMediaType, AudioSignalProfileSchema,
-	canonicalizeAudioSignalProfile, func(value AudioSignalProfileDocument) artifact.ID { return value.ID },
-	func(value *AudioSignalProfileDocument, id artifact.ID) { value.ID = id },
-)
+var audioSignalProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[AudioSignalProfileDocument] {
+	return artifact.JSONDocumentCodec(
+		"audio signal profile", artifact.KindEvidence, AudioSignalProfileMediaType, AudioSignalProfileSchema,
+		canonicalizeAudioSignalProfile, func(value AudioSignalProfileDocument) artifact.ID { return value.ID },
+		func(value *AudioSignalProfileDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
-var audioAdmissionPolicyCodec = artifact.JSONDocumentCodec(
-	"audio admission policy", artifact.KindProfile, AudioAdmissionPolicyMediaType, AudioAdmissionPolicySchema,
-	canonicalizeAudioAdmissionPolicy, func(value AudioAdmissionPolicyDocument) artifact.ID { return value.ID },
-	func(value *AudioAdmissionPolicyDocument, id artifact.ID) { value.ID = id },
-)
+var audioAdmissionPolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[AudioAdmissionPolicyDocument] {
+	return artifact.JSONDocumentCodec(
+		"audio admission policy", artifact.KindProfile, AudioAdmissionPolicyMediaType, AudioAdmissionPolicySchema,
+		canonicalizeAudioAdmissionPolicy, func(value AudioAdmissionPolicyDocument) artifact.ID { return value.ID },
+		func(value *AudioAdmissionPolicyDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
-var audioAdmissionDecisionCodec = artifact.JSONDocumentCodec(
-	"audio admission decision", artifact.KindEvidence, AudioAdmissionDecisionMediaType, AudioAdmissionDecisionSchema,
-	canonicalizeAudioAdmissionDecision, func(value AudioAdmissionDecisionDocument) artifact.ID { return value.ID },
-	func(value *AudioAdmissionDecisionDocument, id artifact.ID) { value.ID = id },
-)
+var audioAdmissionDecisionCodec = sync.OnceValue(func() artifact.DocumentCodec[AudioAdmissionDecisionDocument] {
+	return artifact.JSONDocumentCodec(
+		"audio admission decision", artifact.KindEvidence, AudioAdmissionDecisionMediaType, AudioAdmissionDecisionSchema,
+		canonicalizeAudioAdmissionDecision, func(value AudioAdmissionDecisionDocument) artifact.ID { return value.ID },
+		func(value *AudioAdmissionDecisionDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeAudioSignalProfile(document *AudioSignalProfileDocument) error {
 	if document == nil || document.Version != artifact.InitialDocumentVersion {

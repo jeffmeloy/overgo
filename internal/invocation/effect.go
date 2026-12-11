@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -78,16 +79,18 @@ type Effect struct {
 	Irreversible   bool         `json:"irreversible,omitzero"`
 }
 
-var effectCodec = artifact.JSONDocumentCodec(
-	"invocation effect", artifact.KindEvidence, EffectMediaType, EffectSchema,
-	canonicalizeEffect,
-	func(value Effect) artifact.ID { return value.ID },
-	func(value *Effect, id artifact.ID) { value.ID = id },
-)
+var effectCodec = sync.OnceValue(func() artifact.DocumentCodec[Effect] {
+	return artifact.JSONDocumentCodec(
+		"invocation effect", artifact.KindEvidence, EffectMediaType, EffectSchema,
+		canonicalizeEffect,
+		func(value Effect) artifact.ID { return value.ID },
+		func(value *Effect, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewEffect validates and content-addresses a resolved effect.
 func NewEffect(value Effect) (Effect, error) {
-	return effectCodec.New(effectWithoutIdentity(value))
+	return effectCodec().New(effectWithoutIdentity(value))
 }
 
 func effectWithoutIdentity(value Effect) Effect {
@@ -97,14 +100,14 @@ func effectWithoutIdentity(value Effect) Effect {
 
 // RequireEffect loads one exact effect from an artifact reader.
 func RequireEffect(ctx context.Context, reader artifact.Reader, id artifact.ID) (Effect, error) {
-	return effectCodec.Require(ctx, reader, id)
+	return effectCodec().Require(ctx, reader, id)
 }
 
 // Content returns the canonical effect document.
-func (value Effect) Content() (artifact.Content, error) { return effectCodec.Content(value) }
+func (value Effect) Content() (artifact.Content, error) { return effectCodec().Content(value) }
 
 // ValidateIdentity verifies that ID identifies exactly these effect facts.
-func (value Effect) ValidateIdentity() error { return effectCodec.ValidateIdentity(value) }
+func (value Effect) ValidateIdentity() error { return effectCodec().ValidateIdentity(value) }
 
 // Lineage binds the effect to its manual, arguments, and optional result.
 func (value Effect) Lineage() []artifact.Lineage {

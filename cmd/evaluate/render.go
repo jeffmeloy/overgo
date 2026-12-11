@@ -250,7 +250,7 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 		_, releaseErr := capabilityruntime.ReleaseIdleSessions(context.WithoutCancel(ctx))
 		err = errors.Join(err, releaseErr)
 	}()
-	capability := mediacapability.Catalog[task]
+	capability := mediacapability.Catalog()[task]
 	source, err := discovery.Identified(ctx, store, path, capability.Resolve)
 	if err != nil {
 		return nil, err

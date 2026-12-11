@@ -36,7 +36,7 @@ func TestGenerationWorkspaceServesStoreMedia(t *testing.T) {
 	}
 	defer live.Close()
 	ctx := t.Context()
-	catalog := BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent)
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
 	capabilities := testcheck.Must(NewStoreGenerationWorkspace(live, catalog, 256).WorkflowCapabilities(ctx, workflowGeneration))(t)
 	var oscillator *WorkflowCapability
 	tasks := map[recipe.Task]int{}

@@ -92,10 +92,13 @@ func parseAddedDiff(diff string) addedLineSet {
 }
 
 // readAddedLines returns every line added by the working tree (tracked diffs
-// against HEAD plus untracked files) in the git repository at root.
+// against HEAD plus untracked files) in the git repository at root. A line
+// whose only change is its whitespace is not added: gofmt re-indents the whole
+// of an expression a change wraps (a package variable's initializer made a
+// value at its first use, sync.OnceValue), and Go's meaning never rests on it.
 func readAddedLines(t *testing.T, root string) addedLineSet {
 	t.Helper()
-	diffCmd := exec.Command("git", "-C", root, "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "HEAD")
+	diffCmd := exec.Command("git", "-C", root, "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--ignore-space-change", "HEAD")
 	diffOut, err := diffCmd.Output()
 	if err != nil {
 		return addedLineSet{}

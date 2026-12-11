@@ -20,7 +20,7 @@ import (
 // of the recording it carried, as sample intervals with their mean
 // probability. The stored-recipe detector publishes the same spans bound to
 // source artifacts; a request carries its recording inline, so it has none.
-var segmentsContract = artifact.JSONContract(artifact.KindOutput, "overgo/activity-segments/v1")
+var segmentsContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/activity-segments/v1"}
 
 // DetectionRequest is one whole recording and the bounds it runs within.
 // Policy replaces the reviewed boundary policy field by field: a field the

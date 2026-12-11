@@ -38,7 +38,7 @@ const (
 // strataStreamRunBytes are an int8 block's runs: its codes (all K/V heads' page_size cells) and its scales.
 func strataStreamRunBytes(geometry strataKVGeometry) (codes, scales int32) {
 	rows := geometry.kvHeads * geometry.pageSize
-	return rows * geometry.headDim, rows * (geometry.headDim / int32(strataKVQ8Group)) * int32(f16ScalarBytes)
+	return rows * geometry.headDim, rows * (geometry.headDim / int32(strataKVQ8Group)) * int32(f16ScalarBytes())
 }
 
 // launchStrataKVStreamResolve is kv_stream_resolve: the blocks the queryCount selections name (ids [query][capacity],

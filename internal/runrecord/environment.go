@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/devicebudget"
@@ -18,11 +19,13 @@ const (
 	EnvironmentSchema    = "overgo/run-environment/v1"
 )
 
-var environmentCodec = artifact.JSONDocumentCodec(
-	"run record environment", artifact.KindEvidence, EnvironmentMediaType, EnvironmentSchema, canonicalizeEnvironment,
-	func(value Environment) artifact.ID { return value.ID },
-	func(value *Environment, id artifact.ID) { value.ID = id },
-)
+var environmentCodec = sync.OnceValue(func() artifact.DocumentCodec[Environment] {
+	return artifact.JSONDocumentCodec(
+		"run record environment", artifact.KindEvidence, EnvironmentMediaType, EnvironmentSchema, canonicalizeEnvironment,
+		func(value Environment) artifact.ID { return value.ID },
+		func(value *Environment, id artifact.ID) { value.ID = id },
+	)
+})
 
 // Environment defines immutable execution platform identity.
 type Environment struct {
@@ -43,13 +46,13 @@ type Environment struct {
 
 // NewEnvironment identifies a typed execution-platform record.
 func NewEnvironment(environment Environment) (Environment, error) {
-	return environmentCodec.NewInitial(environment)
+	return environmentCodec().NewInitial(environment)
 }
 
 // RequireEnvironment loads one exact execution-platform identity through the
 // environment's owning document contract.
 func RequireEnvironment(ctx context.Context, reader artifact.Reader, id artifact.ID) (Environment, error) {
-	return environmentCodec.Require(ctx, reader, id)
+	return environmentCodec().Require(ctx, reader, id)
 }
 
 // Machine is what an environment names of the machine a run took its readings on: its host, operating system and
@@ -99,15 +102,15 @@ func RecipeDevice(definition recipe.Definition) (device, backend string) {
 }
 
 func (e Environment) ValidateIdentity() error {
-	return environmentCodec.ValidateIdentity(e)
+	return environmentCodec().ValidateIdentity(e)
 }
 
 func (e Environment) Content() (artifact.Content, error) {
-	return environmentCodec.Content(e)
+	return environmentCodec().Content(e)
 }
 
 func (e Environment) Batch(key string) (artifact.Batch, error) {
-	return environmentCodec.Batch(key, e, nil, nil)
+	return environmentCodec().Batch(key, e, nil, nil)
 }
 
 func canonicalizeEnvironment(environment *Environment) error {
@@ -129,4 +132,4 @@ func (machine Machine) String() string {
 }
 
 // ParseEnvironment reads an environment record's content.
-func ParseEnvironment(content []byte) (Environment, error) { return environmentCodec.Parse(content) }
+func ParseEnvironment(content []byte) (Environment, error) { return environmentCodec().Parse(content) }

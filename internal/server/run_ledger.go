@@ -31,7 +31,7 @@ const (
 
 // submissionRecordContract is the immutable OvergoDB contract for durable
 // numbered workflow submissions (SQA-571).
-var submissionRecordContract = artifact.JSONContract(artifact.KindEvidence, "overgo.workflow-submission.v1")
+var submissionRecordContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.workflow-submission.v1"}
 
 // submissionRecord binds a client's request number and submission fingerprint
 // to a deterministic content-addressed operation identity in OvergoDB, and

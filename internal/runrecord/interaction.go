@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -30,26 +31,32 @@ const (
 	InteractionOperationAliasRoot = "operations/interaction/"
 )
 
-var interactionCodec = artifact.JSONDocumentCodec(
-	"interaction", artifact.KindEvidence, InteractionMediaType, InteractionSchema,
-	canonicalizeInteraction,
-	func(value Interaction) artifact.ID { return value.ID },
-	func(value *Interaction, id artifact.ID) { value.ID = id },
-)
+var interactionCodec = sync.OnceValue(func() artifact.DocumentCodec[Interaction] {
+	return artifact.JSONDocumentCodec(
+		"interaction", artifact.KindEvidence, InteractionMediaType, InteractionSchema,
+		canonicalizeInteraction,
+		func(value Interaction) artifact.ID { return value.ID },
+		func(value *Interaction, id artifact.ID) { value.ID = id },
+	)
+})
 
-var interactionTranscriptCodec = artifact.JSONDocumentCodec(
-	"interaction transcript", artifact.KindEvidence, interactionTranscriptMediaType, interactionTranscriptSchema,
-	canonicalizeInteractionTranscript,
-	func(value interactionTranscript) artifact.ID { return value.ID },
-	func(value *interactionTranscript, id artifact.ID) { value.ID = id },
-)
+var interactionTranscriptCodec = sync.OnceValue(func() artifact.DocumentCodec[interactionTranscript] {
+	return artifact.JSONDocumentCodec(
+		"interaction transcript", artifact.KindEvidence, interactionTranscriptMediaType, interactionTranscriptSchema,
+		canonicalizeInteractionTranscript,
+		func(value interactionTranscript) artifact.ID { return value.ID },
+		func(value *interactionTranscript, id artifact.ID) { value.ID = id },
+	)
+})
 
-var interactionContextCodec = artifact.JSONDocumentCodec(
-	"interaction context", artifact.KindEvidence, interactionContextMediaType, interactionContextSchema,
-	canonicalizeInteractionContext,
-	func(value InteractionContext) artifact.ID { return value.ID },
-	func(value *InteractionContext, id artifact.ID) { value.ID = id },
-)
+var interactionContextCodec = sync.OnceValue(func() artifact.DocumentCodec[InteractionContext] {
+	return artifact.JSONDocumentCodec(
+		"interaction context", artifact.KindEvidence, interactionContextMediaType, interactionContextSchema,
+		canonicalizeInteractionContext,
+		func(value InteractionContext) artifact.ID { return value.ID },
+		func(value *InteractionContext, id artifact.ID) { value.ID = id },
+	)
+})
 
 // InteractionContext is the token context a generation ended with: the
 // prompt and generated ids, the last one pending (its state not computed),
@@ -75,7 +82,7 @@ func canonicalizeInteractionContext(value *InteractionContext) error {
 
 // RequireInteractionContext returns one validated token context.
 func RequireInteractionContext(ctx context.Context, reader artifact.Reader, id artifact.ID) (InteractionContext, error) {
-	return interactionContextCodec.Require(ctx, reader, id)
+	return interactionContextCodec().Require(ctx, reader, id)
 }
 
 // InteractionTerminalReason distinguishes a bounded output from a natural end.
@@ -187,29 +194,29 @@ func canonicalizeInteractionTranscript(value *interactionTranscript) error {
 
 // newInteractionTranscript identifies one immutable message sequence.
 func newInteractionTranscript(messages []InteractionMessage) (interactionTranscript, error) {
-	return interactionTranscriptCodec.NewInitial(interactionTranscript{
+	return interactionTranscriptCodec().NewInitial(interactionTranscript{
 		Messages: messages,
 	})
 }
 
 // RequireInteractionTranscript returns one validated message sequence.
 func RequireInteractionTranscript(ctx context.Context, reader artifact.Reader, id artifact.ID) (interactionTranscript, error) {
-	return interactionTranscriptCodec.Require(ctx, reader, id)
+	return interactionTranscriptCodec().Require(ctx, reader, id)
 }
 
 // ParseInteraction decodes and validates one immutable response event.
 func ParseInteraction(content []byte) (Interaction, error) {
-	return interactionCodec.Parse(content)
+	return interactionCodec().Parse(content)
 }
 
 // RequireInteraction returns one validated response event.
 func RequireInteraction(ctx context.Context, reader artifact.Reader, id artifact.ID) (Interaction, error) {
-	return interactionCodec.Require(ctx, reader, id)
+	return interactionCodec().Require(ctx, reader, id)
 }
 
 // ResolveInteraction resolves a response identity to its durable event.
 func ResolveInteraction(ctx context.Context, reader artifact.Reader, response string) (Interaction, bool, error) {
-	return interactionCodec.Resolve(ctx, reader, InteractionResponseAliasRoot+response)
+	return interactionCodec().Resolve(ctx, reader, InteractionResponseAliasRoot+response)
 }
 
 // VisibleInteractionMessages materializes one branch-isolated parent chain.
@@ -267,11 +274,11 @@ func PublishInteraction(ctx context.Context, repository artifact.Repository, val
 func PublishInteractionWithContext(ctx context.Context, repository artifact.Repository, value Interaction, messages []InteractionMessage, terminal Outcome, tokens *InteractionContext) (Interaction, error) {
 	var contextContent []artifact.Content
 	if tokens != nil {
-		identified, err := interactionContextCodec.NewInitial(*tokens)
+		identified, err := interactionContextCodec().NewInitial(*tokens)
 		if err != nil {
 			return Interaction{}, err
 		}
-		content, err := interactionContextCodec.Content(identified)
+		content, err := interactionContextCodec().Content(identified)
 		if err != nil {
 			return Interaction{}, err
 		}
@@ -308,13 +315,13 @@ func PublishInteractionWithContext(ctx context.Context, repository artifact.Repo
 		return Interaction{}, err
 	}
 	value.Trace = trace.ID
-	value, err = interactionCodec.NewInitial(value)
+	value, err = interactionCodec().NewInitial(value)
 	if err != nil {
 		return Interaction{}, err
 	}
-	transcriptContent, transcriptErr := interactionTranscriptCodec.Content(transcript)
-	interactionContent, interactionErr := interactionCodec.Content(value)
-	traceContent, traceErr := interactionTraceCodec.Content(trace)
+	transcriptContent, transcriptErr := interactionTranscriptCodec().Content(transcript)
+	interactionContent, interactionErr := interactionCodec().Content(value)
+	traceContent, traceErr := interactionTraceCodec().Content(trace)
 	if err := errors.Join(transcriptErr, interactionErr, traceErr); err != nil {
 		return Interaction{}, err
 	}
@@ -325,7 +332,7 @@ func PublishInteractionWithContext(ctx context.Context, repository artifact.Repo
 	parents = slices.DeleteFunc(parents, func(id artifact.ID) bool { return !id.Valid() })
 	contents := append([]artifact.Content{transcriptContent}, contextContent...)
 	if requestTranscript.ID != transcript.ID {
-		requestContent, err := interactionTranscriptCodec.Content(requestTranscript)
+		requestContent, err := interactionTranscriptCodec().Content(requestTranscript)
 		if err != nil {
 			return Interaction{}, err
 		}

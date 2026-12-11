@@ -28,7 +28,7 @@ func TestPreferenceEvaluationBindsFrozenReferenceAndHeldoutSplit(t *testing.T) {
 		Metric: trainingprogram.MetricTokenAccuracy, Evidence: []artifact.ID{id(artifact.KindEvidence, "preference evidence")},
 		Authority: trainingprogram.ObjectiveApproved,
 	}))(t)
-	view := testcheck.Must(sftEvaluationViewCodec.New(SFTEvaluationView{
+	view := testcheck.Must(sftEvaluationViewCodec().New(SFTEvaluationView{
 		Version: artifact.InitialDocumentVersion, Objective: objective.ID, Dataset: datasetID,
 		TrainingMembership: trainingID, HeldoutMembership: heldoutID,
 		Processors: objective.Processors, Signature: signature,

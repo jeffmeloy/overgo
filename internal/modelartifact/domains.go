@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -27,11 +28,13 @@ type EvalDomainDeclaration struct {
 	Domains []string    `json:"domains"`
 }
 
-var evalDomainCodec = artifact.JSONDocumentCodec(
-	"evaluation domains", artifact.KindEvidence, evalDomainsMediaType, evalDomainsSchema,
-	canonicalizeEvalDomains, func(value EvalDomainDeclaration) artifact.ID { return value.ID },
-	func(value *EvalDomainDeclaration, id artifact.ID) { value.ID = id },
-)
+var evalDomainCodec = sync.OnceValue(func() artifact.DocumentCodec[EvalDomainDeclaration] {
+	return artifact.JSONDocumentCodec(
+		"evaluation domains", artifact.KindEvidence, evalDomainsMediaType, evalDomainsSchema,
+		canonicalizeEvalDomains, func(value EvalDomainDeclaration) artifact.ID { return value.ID },
+		func(value *EvalDomainDeclaration, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeEvalDomains(value *EvalDomainDeclaration) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion ||
@@ -53,7 +56,7 @@ func canonicalizeEvalDomains(value *EvalDomainDeclaration) error {
 // DeclareEvalDomains commits one model's domain declaration and binds
 // its alias, replacing any previous declaration.
 func DeclareEvalDomains(ctx context.Context, repository artifact.Repository, model artifact.ID, domains []string) (artifact.ID, error) {
-	declaration, err := evalDomainCodec.New(EvalDomainDeclaration{
+	declaration, err := evalDomainCodec().New(EvalDomainDeclaration{
 		Version: artifact.InitialDocumentVersion, Model: model, Domains: domains,
 	})
 	if err != nil {
@@ -70,7 +73,7 @@ func DeclareEvalDomains(ctx context.Context, repository artifact.Repository, mod
 		}
 		alias = artifact.AliasMove(alias.Name, alias.Target, current)
 	}
-	batch, err := evalDomainCodec.Batch(
+	batch, err := evalDomainCodec().Batch(
 		"evaluation/domains/"+declaration.ID.String(), declaration, nil, []artifact.AliasBinding{alias},
 	)
 	if err != nil {
@@ -90,7 +93,7 @@ func EvalDomains(ctx context.Context, reader artifact.Reader, model artifact.ID)
 	if err != nil || !bound {
 		return nil, false, err
 	}
-	declaration, found, err := evalDomainCodec.Read(ctx, reader, id)
+	declaration, found, err := evalDomainCodec().Read(ctx, reader, id)
 	if err != nil || !found {
 		return nil, false, err
 	}

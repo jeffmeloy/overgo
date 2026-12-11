@@ -175,7 +175,7 @@ func commandBinaries(root string, contexts []string) ([]apimanifest.Binary, erro
 		}
 		name := entry.Name()
 		binary := apimanifest.Binary{Name: name, Package: "overgo/cmd/" + name, BuildContexts: slices.Clone(contexts)}
-		if d, ok := commanddoc.Declared[name]; ok {
+		if d, ok := commanddoc.Declared()[name]; ok {
 			if binary, err = apimanifest.ProjectCommandBinary(apimanifest.CommandDescriptor{
 				Name: name, Package: binary.Package, BuildContexts: binary.BuildContexts,
 				Purpose: d.Command.Purpose, Audience: d.Command.Audience,

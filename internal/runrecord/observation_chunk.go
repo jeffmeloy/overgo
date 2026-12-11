@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -124,13 +125,15 @@ type ObservationChunkSummary struct {
 	ID        artifact.ID           `json:"-"`
 }
 
-var observationChunkSummaryCodec = artifact.JSONDocumentCodec(
-	"observation chunk summary", artifact.KindEvidence,
-	observationChunkSummaryMediaType, observationChunkSummarySchema,
-	canonicalizeObservationChunkSummary,
-	func(value ObservationChunkSummary) artifact.ID { return value.ID },
-	func(value *ObservationChunkSummary, id artifact.ID) { value.ID = id },
-)
+var observationChunkSummaryCodec = sync.OnceValue(func() artifact.DocumentCodec[ObservationChunkSummary] {
+	return artifact.JSONDocumentCodec(
+		"observation chunk summary", artifact.KindEvidence,
+		observationChunkSummaryMediaType, observationChunkSummarySchema,
+		canonicalizeObservationChunkSummary,
+		func(value ObservationChunkSummary) artifact.ID { return value.ID },
+		func(value *ObservationChunkSummary, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewObservationChunk canonicalizes and identifies one bounded raw chunk.
 func NewObservationChunk(scope ResourceScope, previous artifact.ID, samples []ObservationSample) (ObservationChunk, error) {
@@ -219,12 +222,12 @@ func SummarizeObservationChunk(value ObservationChunk) (ObservationChunkSummary,
 
 // Content returns the canonical summary document.
 func (value ObservationChunkSummary) Content() (artifact.Content, error) {
-	return observationChunkSummaryCodec.Content(value)
+	return observationChunkSummaryCodec().Content(value)
 }
 
 // ValidateIdentity verifies the summary document's canonical identity.
 func (value ObservationChunkSummary) ValidateIdentity() error {
-	return observationChunkSummaryCodec.ValidateIdentity(value)
+	return observationChunkSummaryCodec().ValidateIdentity(value)
 }
 
 // Lineage binds the summary to its exact raw digest, prior summary, and source
@@ -297,7 +300,7 @@ func requireObservationChunkSummaryAndChunk(
 	reader artifact.Reader,
 	id artifact.ID,
 ) (ObservationChunkSummary, ObservationChunk, error) {
-	value, err := observationChunkSummaryCodec.Require(ctx, reader, id)
+	value, err := observationChunkSummaryCodec().Require(ctx, reader, id)
 	if err != nil {
 		return ObservationChunkSummary{}, ObservationChunk{}, err
 	}
@@ -507,7 +510,7 @@ func summarizeObservationChunk(value ObservationChunk, byteCount uint64) (Observ
 		},
 		Aggregate: aggregate,
 	}
-	return observationChunkSummaryCodec.New(summary)
+	return observationChunkSummaryCodec().New(summary)
 }
 
 func canonicalizeObservationChunkSummary(value *ObservationChunkSummary) error {

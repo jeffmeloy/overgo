@@ -145,7 +145,7 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 // becomes its quants times its scale, its largest magnitude over 127.
 func q8InputRoundTrip(input []float32) []float32 {
 	const quantLimit = 127
-	block := int(q8InputTraits.BlockSize)
+	block := int(q8InputTraits().BlockSize)
 	output := make([]float32, len(input))
 	for start := 0; start < len(input); start += block {
 		var maximum float32

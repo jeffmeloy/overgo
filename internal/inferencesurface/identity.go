@@ -111,7 +111,7 @@ var readers = []string{"Getenv", "LookupEnv"}
 // (internal/cuda/driver, internal/cuda/cublas, internal/cuda/cudnn). cuDNN is
 // one a machine may be without: a clip convolved through it and one convolved
 // by the kernels differ, and so do the identities they are kept under.
-var libraries = dynlib.IdentityLibraries()
+var libraries = sync.OnceValue(dynlib.IdentityLibraries)
 
 // LinkFlag counts the execution identities of the tree at root and returns
 // the linker flag that records them in an executable built from it. The
@@ -213,7 +213,7 @@ func libraryFacts(lookup func(string) string, executable, beside string) string 
 			directories = append(directories, directory)
 		}
 	}
-	for _, library := range libraries {
+	for _, library := range libraries() {
 		for _, directory := range directories {
 			path := filepath.Join(directory, library)
 			if info, err := os.Stat(path); err == nil && !info.IsDir() {

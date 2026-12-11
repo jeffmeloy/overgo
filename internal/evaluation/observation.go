@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -44,18 +45,20 @@ type caseAnswers struct {
 	Cases    []json.RawMessage `json:"cases"`
 }
 
-var caseAnswersCodec = artifact.JSONDocumentCodec(
-	"evaluation answers", artifact.KindOutput,
-	"application/vnd.overgo.evaluation-answers+json", "overgo/evaluation-answers/v1",
-	func(value *caseAnswers) error {
-		if value == nil || value.Version != artifact.InitialDocumentVersion || value.Observed.Kind() != artifact.KindProfile || len(value.Cases) == 0 {
-			return errors.New("evaluation: invalid record of answers")
-		}
-		return nil
-	},
-	func(value caseAnswers) artifact.ID { return value.ID },
-	func(value *caseAnswers, id artifact.ID) { value.ID = id },
-)
+var caseAnswersCodec = sync.OnceValue(func() artifact.DocumentCodec[caseAnswers] {
+	return artifact.JSONDocumentCodec(
+		"evaluation answers", artifact.KindOutput,
+		"application/vnd.overgo.evaluation-answers+json", "overgo/evaluation-answers/v1",
+		func(value *caseAnswers) error {
+			if value == nil || value.Version != artifact.InitialDocumentVersion || value.Observed.Kind() != artifact.KindProfile || len(value.Cases) == 0 {
+				return errors.New("evaluation: invalid record of answers")
+			}
+			return nil
+		},
+		func(value caseAnswers) artifact.ID { return value.ID },
+		func(value *caseAnswers, id artifact.ID) { value.ID = id },
+	)
+})
 
 // observed names what a plan's execution is asked: everything a case's answer
 // depends on, and nothing its score does. That is the plan's model, recipe,
@@ -119,7 +122,7 @@ func loadObserved[T any](ctx context.Context, repository artifact.Repository, ob
 	}
 	var records []caseAnswers
 	if err := artifact.ReadContents(ctx, repository, ids, func(content artifact.Content) error {
-		record, err := caseAnswersCodec.Parse(content.Data)
+		record, err := caseAnswersCodec().Parse(content.Data)
 		if err != nil || record.Observed != observed {
 			return errors.Join(fmt.Errorf("evaluation: record %s is not of the answers it names", content.Descriptor.ID), err)
 		}
@@ -197,11 +200,11 @@ func (held *answers[T]) write(ctx context.Context) error {
 		}
 		record.Cases = append(record.Cases, encoded)
 	}
-	record, err := caseAnswersCodec.NewInitial(record)
+	record, err := caseAnswersCodec().NewInitial(record)
 	if err != nil {
 		return err
 	}
-	batch, err := caseAnswersCodec.Batch(fmt.Sprintf("%s%s/%d", observedKey, held.observed, held.written), record,
+	batch, err := caseAnswersCodec().Batch(fmt.Sprintf("%s%s/%d", observedKey, held.observed, held.written), record,
 		artifact.DependencyLineage(record.ID, held.observed), nil)
 	if err != nil {
 		return err

@@ -88,7 +88,7 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 		return session, nil
 	}
 	if request.Task != "" {
-		open, known := capabilitySessions[request.Task]
+		open, known := capabilitySessions()[request.Task]
 		if !known {
 			return fail(fmt.Errorf("evaluate: task %q has no capability session", request.Task))
 		}

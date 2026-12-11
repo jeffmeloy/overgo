@@ -47,11 +47,13 @@ type IdentityEvidence struct {
 	ID   artifact.ID   `json:"-"`
 }
 
-var identityEvidenceCodec = artifact.JSONDocumentCodec(
-	"file identity memo", artifact.KindEvidence, IdentityEvidenceMediaType, IdentityEvidenceSchema,
-	validateIdentityEvidence, func(value IdentityEvidence) artifact.ID { return value.ID },
-	func(value *IdentityEvidence, id artifact.ID) { value.ID = id },
-)
+var identityEvidenceCodec = sync.OnceValue(func() artifact.DocumentCodec[IdentityEvidence] {
+	return artifact.JSONDocumentCodec(
+		"file identity memo", artifact.KindEvidence, IdentityEvidenceMediaType, IdentityEvidenceSchema,
+		validateIdentityEvidence, func(value IdentityEvidence) artifact.ID { return value.ID },
+		func(value *IdentityEvidence, id artifact.ID) { value.ID = id },
+	)
+})
 
 func validateIdentityEvidence(value *IdentityEvidence) error {
 	if value == nil {
@@ -81,7 +83,7 @@ func validateIdentityEvidence(value *IdentityEvidence) error {
 // claim: digest of these bytes as last read.
 func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	memo := NewMemo()
-	evidence, found, err := identityEvidenceCodec.Resolve(ctx, reader, IdentityEvidenceAlias)
+	evidence, found, err := identityEvidenceCodec().Resolve(ctx, reader, IdentityEvidenceAlias)
 	if err != nil || !found {
 		return memo
 	}
@@ -230,7 +232,7 @@ func publishMemoRows(ctx context.Context, repository artifact.Repository, memo *
 	slices.SortFunc(rows, func(a, b identityRow) int {
 		return strings.Compare(a.Path+"\x00"+a.Kind, b.Path+"\x00"+b.Kind)
 	})
-	evidence, err := identityEvidenceCodec.New(IdentityEvidence{Rows: rows})
+	evidence, err := identityEvidenceCodec().New(IdentityEvidence{Rows: rows})
 	if err != nil {
 		return err
 	}
@@ -243,7 +245,7 @@ func publishMemoRows(ctx context.Context, repository artifact.Repository, memo *
 		}
 		previous = &current
 	}
-	batch, err := identityEvidenceCodec.Batch(
+	batch, err := identityEvidenceCodec().Batch(
 		"discovery/file-identities/"+evidence.ID.String(), evidence, nil,
 		[]artifact.AliasBinding{artifact.AliasMoveFrom(IdentityEvidenceAlias, evidence.ID, previous)},
 	)

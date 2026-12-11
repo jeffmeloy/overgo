@@ -108,7 +108,7 @@ func TestAJudgedBridgePublishesAnInactiveComposite(t *testing.T) {
 	if loaded != authority.Recipe {
 		t.Fatalf("the store holds recipe %+v, the publication %+v", loaded, authority.Recipe)
 	}
-	source := testcheck.Must(mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve(ctx, encoder, nil))(t)
+	source := testcheck.Must(mediacapability.Catalog()[recipe.TaskImageEmbedding].Resolve(ctx, encoder, nil))(t)
 	target, description, err := modelcli.ResolveModel(ctx, store, text)
 	testcheck.NoError(t, err)
 	if loaded.SourceModel != source.Inventory.Manifest.ID || loaded.TargetModel != target {

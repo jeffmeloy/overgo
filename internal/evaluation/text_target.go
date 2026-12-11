@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
@@ -109,16 +110,20 @@ type textTargetReport struct {
 }
 
 var (
-	textTargetPlanCodec = artifact.JSONDocumentCodec(
-		"text target plan", artifact.KindProfile, textTargetPlanMediaType, textTargetPlanSchema,
-		canonicalizeTextTargetPlan, func(value textTargetPlan) artifact.ID { return value.ID },
-		func(value *textTargetPlan, id artifact.ID) { value.ID = id },
-	)
-	textTargetReportCodec = artifact.JSONDocumentCodec(
-		"text target report", artifact.KindEvaluation, textTargetReportMediaType, textTargetReportSchema,
-		canonicalizeTextTargetReport, func(value textTargetReport) artifact.ID { return value.ID },
-		func(value *textTargetReport, id artifact.ID) { value.ID = id },
-	)
+	textTargetPlanCodec = sync.OnceValue(func() artifact.DocumentCodec[textTargetPlan] {
+		return artifact.JSONDocumentCodec(
+			"text target plan", artifact.KindProfile, textTargetPlanMediaType, textTargetPlanSchema,
+			canonicalizeTextTargetPlan, func(value textTargetPlan) artifact.ID { return value.ID },
+			func(value *textTargetPlan, id artifact.ID) { value.ID = id },
+		)
+	})
+	textTargetReportCodec = sync.OnceValue(func() artifact.DocumentCodec[textTargetReport] {
+		return artifact.JSONDocumentCodec(
+			"text target report", artifact.KindEvaluation, textTargetReportMediaType, textTargetReportSchema,
+			canonicalizeTextTargetReport, func(value textTargetReport) artifact.ID { return value.ID },
+			func(value *textTargetReport, id artifact.ID) { value.ID = id },
+		)
+	})
 )
 
 // compileTextTargetPlan binds a text suite to a held-out dataset view.
@@ -142,7 +147,7 @@ func compileTextTargetPlan(view SFTEvaluationView, suite textTargetSuite) (textT
 		Version: artifact.InitialDocumentVersion, View: view.ID, Signature: view.Signature.Clone(),
 		Scorers: slices.Clone(suite.Scorers), Cases: cloneTextTargetCases(suite.Cases),
 	}
-	return textTargetPlanCodec.New(plan)
+	return textTargetPlanCodec().New(plan)
 }
 
 // Batch stages the plan with lineage to its view and declared verifiers.
@@ -153,12 +158,12 @@ func (plan textTargetPlan) Batch(key string) (artifact.Batch, error) {
 			parents = append(parents, *scorer.Verifier)
 		}
 	}
-	return textTargetPlanCodec.Batch(key, plan, artifact.DependencyLineage(plan.ID, parents...), nil)
+	return textTargetPlanCodec().DependentBatch(key, plan, parents...)
 }
 
 // scoreTextTargets evaluates text observations with declared scorers.
 func scoreTextTargets(plan textTargetPlan, observations []textTargetObservation) (textTargetReport, error) {
-	if err := textTargetPlanCodec.ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
+	if err := textTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
 		return textTargetReport{}, errors.New("evaluation: text target observations differ from plan")
 	}
 	observations = cloneTextObservations(observations)
@@ -180,14 +185,14 @@ func scoreTextTargets(plan textTargetPlan, observations []textTargetObservation)
 			Name: string(scorer.Kind), Value: sum / float64(len(observations)), Direction: runrecord.DirectionMaximize,
 		})
 	}
-	return textTargetReportCodec.NewInitial(textTargetReport{
+	return textTargetReportCodec().NewInitial(textTargetReport{
 		Plan: plan.ID, Observations: observations, Metrics: metrics,
 	})
 }
 
 // Batch stages the report with lineage to its plan.
 func (report textTargetReport) Batch(key string) (artifact.Batch, error) {
-	return textTargetReportCodec.Batch(key, report, artifact.DependencyLineage(report.ID, report.Plan), nil)
+	return textTargetReportCodec().DependentBatch(key, report, report.Plan)
 }
 
 // compileTextHeldout is the generated-text held-out slice: one scorer over

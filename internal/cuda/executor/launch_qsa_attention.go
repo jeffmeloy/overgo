@@ -2,6 +2,7 @@ package executor
 
 import (
 	"errors"
+	"sync"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -54,7 +55,9 @@ const qsaSelectionBatch = int64(256)
 
 // qsaSelectionCapacity is a query's selected-cell capacity, qsa_selection_width at kTopkMaxCells: the budget's whole
 // blocks plus an incomplete tail.
-var qsaSelectionCapacity = int64(tensor.QSASelectionWidth(strataTopKMaxCells))
+var qsaSelectionCapacity = sync.OnceValue(func() int64 {
+	return int64(tensor.QSASelectionWidth(strataTopKMaxCells))
+})
 
 // strataTopKMaxCells is qsa.hpp's kTopkMaxCells, the cells the capacity of a selection is taken at.
 const strataTopKMaxCells = 32768
@@ -74,14 +77,14 @@ func qsaScratchLayout(node *tensor.Tensor) (qsaScratch, error) {
 	maxBlocks := int64(attributes.Capacity)/strataIndexerBlockCells + int64(tensor.QSAPooledSpare)
 	var layout qsaScratch
 	layout.ids = 0
-	layout.scores = alignQSAScratch(uint64(tokens * qsaSelectionCapacity * f32Bytes))
+	layout.scores = alignQSAScratch(uint64(tokens * qsaSelectionCapacity() * f32Bytes))
 	layout.partials = alignQSAScratch(layout.scores + uint64(min(tokens, qsaSelectionBatch)*maxBlocks*f32Bytes))
 	// An in-place window's rows attend as a decode batch, each with partials of its own.
 	attending := int64(1)
 	if attributes.InPlace {
 		attending = tokens
 	}
-	layout.total = alignQSAScratch(layout.partials + uint64(attending*strataAttentionScratchFloats(qsaSelectionCapacity, tensor.QSAQueryHeads)*f32Bytes))
+	layout.total = alignQSAScratch(layout.partials + uint64(attending*strataAttentionScratchFloats(qsaSelectionCapacity(), tensor.QSAQueryHeads)*f32Bytes))
 	return layout, nil
 }
 
@@ -248,15 +251,15 @@ func launchQSAAttention(
 		if err := launchStrataBlockScores(state, functions, indexer.pooled, indexer.dead, indexerQueries, steps, tokens, maxBlocks, scores, -1); err != nil {
 			return err
 		}
-		if err := launchStrataBlockTopK(state, functions, scores, steps, tokens, maxBlocks, qsaSelectionCapacity, ids, -1); err != nil {
+		if err := launchStrataBlockTopK(state, functions, scores, steps, tokens, maxBlocks, qsaSelectionCapacity(), ids, -1); err != nil {
 			return err
 		}
 		if streamed {
-			if err := launchStrataKVStreamResolve(state, functions, stream, pools, host, ids, steps, tokens, qsaSelectionCapacity, geometry); err != nil {
+			if err := launchStrataKVStreamResolve(state, functions, stream, pools, host, ids, steps, tokens, qsaSelectionCapacity(), geometry); err != nil {
 				return err
 			}
 		}
-		return launchStrataDecodeAttention(state, functions, queries, attention, ids, steps, qsaSelectionCapacity,
+		return launchStrataDecodeAttention(state, functions, queries, attention, ids, steps, qsaSelectionCapacity(),
 			tensor.QSAKeyValueHeads, tensor.QSABlockCells, partials, output, tokens, true)
 	}
 	if tokens == 1 {
@@ -273,16 +276,16 @@ func launchQSAAttention(
 		if err := launchStrataBlockScores(state, functions, indexer.pooled, indexer.dead, indexerQueries, steps, 1, maxBlocks, scores, -1); err != nil {
 			return err
 		}
-		if err := launchStrataBlockTopK(state, functions, scores, steps, 1, maxBlocks, qsaSelectionCapacity, ids, -1); err != nil {
+		if err := launchStrataBlockTopK(state, functions, scores, steps, 1, maxBlocks, qsaSelectionCapacity(), ids, -1); err != nil {
 			return err
 		}
 		// A streamed state makes the selected blocks resident before the attention reads them (layer.cpp qsa_kv_resolve).
 		if streamed {
-			if err := launchStrataKVStreamResolve(state, functions, stream, pools, host, ids, steps, 1, qsaSelectionCapacity, geometry); err != nil {
+			if err := launchStrataKVStreamResolve(state, functions, stream, pools, host, ids, steps, 1, qsaSelectionCapacity(), geometry); err != nil {
 				return err
 			}
 		}
-		return launchStrataDecodeAttention(state, functions, queries, attention, ids, steps, qsaSelectionCapacity,
+		return launchStrataDecodeAttention(state, functions, queries, attention, ids, steps, qsaSelectionCapacity(),
 			tensor.QSAKeyValueHeads, tensor.QSABlockCells, partials, output, 1, true)
 	}
 	// prefill.cpp's QSA section: the chunk's cells in one launch, its indexer keys in one batch, then scores and
@@ -317,11 +320,11 @@ func launchQSAAttention(
 		if err := launchStrataBlockScoresTC(state, functions, indexer.pooled, indexer.dead, batchQueries, batchSteps, count, maxBlocks, scores, active); err != nil {
 			return err
 		}
-		if err := launchStrataBlockTopK(state, functions, scores, batchSteps, count, maxBlocks, qsaSelectionCapacity,
-			ids+driver.DevicePtr(first*qsaSelectionCapacity*f32Bytes), active); err != nil {
+		if err := launchStrataBlockTopK(state, functions, scores, batchSteps, count, maxBlocks, qsaSelectionCapacity(),
+			ids+driver.DevicePtr(first*qsaSelectionCapacity()*f32Bytes), active); err != nil {
 			return err
 		}
 	}
-	return launchStrataPromptAttention(state, functions, queries, attention, ids, steps, qsaSelectionCapacity,
+	return launchStrataPromptAttention(state, functions, queries, attention, ids, steps, qsaSelectionCapacity(),
 		tensor.QSAKeyValueHeads, tensor.QSABlockCells, output, tokens)
 }

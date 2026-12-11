@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -25,11 +26,13 @@ var advisoryContract = artifact.DocumentContract{
 	Kind: artifact.KindEvidence, MediaType: AdvisoryMediaType, Schema: AdvisorySchema,
 }
 
-var advisoryCodec = artifact.JSONDocumentCodec(
-	"run record advisory", advisoryContract.Kind, advisoryContract.MediaType, advisoryContract.Schema,
-	canonicalizeAdvisory, func(value Advisory) artifact.ID { return value.ID },
-	func(value *Advisory, id artifact.ID) { value.ID = id },
-)
+var advisoryCodec = sync.OnceValue(func() artifact.DocumentCodec[Advisory] {
+	return artifact.JSONDocumentCodec(
+		"run record advisory", advisoryContract.Kind, advisoryContract.MediaType, advisoryContract.Schema,
+		canonicalizeAdvisory, func(value Advisory) artifact.ID { return value.ID },
+		func(value *Advisory, id artifact.ID) { value.ID = id },
+	)
+})
 
 type phaseDelta struct {
 	Phase            Phase  `json:"phase"`

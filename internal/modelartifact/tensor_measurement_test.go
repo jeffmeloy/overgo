@@ -31,8 +31,8 @@ func TestMeasureGGUFUsesBoundedDeterministicSamples(t *testing.T) {
 		measurement.InterquartileRange <= 0 {
 		t.Fatalf("GGUF measurement = %+v", first)
 	}
-	content := testcheck.Must(tensorMeasurementCodec.Content(first))(t)
-	parsed, err := tensorMeasurementCodec.Parse(content.Data)
+	content := testcheck.Must(tensorMeasurementCodec().Content(first))(t)
+	parsed, err := tensorMeasurementCodec().Parse(content.Data)
 	if err != nil || parsed.ID != first.ID {
 		t.Fatalf("measurement round trip = (%+v, %v)", parsed, err)
 	}

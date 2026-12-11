@@ -2,13 +2,14 @@ package devicemath
 
 import (
 	"slices"
+	"sync"
 
 	"overgo/internal/cuda/driver"
 )
 
 // stackFnNames is the deduped union of the forward and backward kernel sets, so
 // one session loads every function the whole-stack driver launches.
-var stackFnNames = func() []string {
+var stackFnNames = sync.OnceValue(func() []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, name := range append(slices.Clone(layerForwardFnNames), layerBackwardFnNames...) {
@@ -18,7 +19,7 @@ var stackFnNames = func() []string {
 		}
 	}
 	return out
-}()
+})
 
 type residentStackBuffers struct {
 	xIn []driver.DevicePtr

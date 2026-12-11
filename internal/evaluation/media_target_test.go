@@ -18,7 +18,7 @@ func TestMediaTargetMetricsRequireExplicitVerifierAuthority(t *testing.T) {
 	} {
 		view := textTargetView(t, recipecontract.ModalityText)
 		view.Signature.Outputs[0] = modality
-		view = testcheck.Must(sftEvaluationViewCodec.New(view))(t)
+		view = testcheck.Must(sftEvaluationViewCodec().New(view))(t)
 		expected := testutil.ArtifactID(t, artifact.KindOutput, "expected "+string(modality))
 		output := testutil.ArtifactID(t, artifact.KindOutput, "output "+string(modality))
 		plan := testcheck.Must(compileMediaTargetPlan(view, mediaTargetSuite{

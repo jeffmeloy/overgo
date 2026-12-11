@@ -39,7 +39,7 @@ func publishCatalog(ctx context.Context, repository artifact.Repository, bundle 
 	}
 	batch := artifact.Batch{}
 	for _, inventory := range bundle.Inventories {
-		content, err := inventoryCodec.Content(inventory)
+		content, err := inventoryCodec().Content(inventory)
 		if err != nil {
 			return err
 		}

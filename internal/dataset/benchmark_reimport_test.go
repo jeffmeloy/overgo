@@ -34,14 +34,14 @@ func TestABenchmarkImportedAgainIsTheImportHeld(t *testing.T) {
 
 	store := overgodbtest.Open(t, t.TempDir())
 	for ordinal, id := range first.Records {
-		record, found, err := benchmarkRecordCodec.Read(t.Context(), earlier, id)
+		record, found, err := benchmarkRecordCodec().Read(t.Context(), earlier, id)
 		if err != nil || !found {
 			t.Fatalf("record %d is unreadable: %v", ordinal, err)
 		}
-		batch := testcheck.Must(benchmarkRecordCodec.Batch("earlier/record/"+strconv.Itoa(ordinal), record, nil, nil))(t)
+		batch := testcheck.Must(benchmarkRecordCodec().Batch("earlier/record/"+strconv.Itoa(ordinal), record, nil, nil))(t)
 		testcheck.Must(artifact.CommitBatch(t.Context(), store, batch))(t)
 	}
-	held := testcheck.Must(benchmarkImportCodec.Batch("earlier/import", first, artifact.DependencyLineage(first.ID, first.Records...), nil))(t)
+	held := testcheck.Must(benchmarkImportCodec().Batch("earlier/import", first, artifact.DependencyLineage(first.ID, first.Records...), nil))(t)
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, held))(t)
 
 	again, err := ImportBenchmark(t.Context(), store, path, spec)

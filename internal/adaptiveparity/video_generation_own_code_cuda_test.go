@@ -103,7 +103,7 @@ func TestServedGenerationMatchesTheModelsOwnClip(t *testing.T) {
 			Prompt: clip.Prompt, Seed: uint64(clip.Seed), Frames: clip.Frames, Width: own.Width, Height: own.Height,
 			Steps: own.Steps, Shift: own.Shift, GuideScale: clip.GuideScale,
 		}))(t)
-		output := testcheck.Must(mediacapability.Catalog[recipe.TaskVideoGen].Execute(t.Context(), store, wan, execution, string(raw)))(t)
+		output := testcheck.Must(mediacapability.Catalog()[recipe.TaskVideoGen].Execute(t.Context(), store, wan, execution, string(raw)))(t)
 		video, ok := capabilityruntime.Unwrap(output).(latentvideo.EncodedVideo)
 		if !ok {
 			t.Fatalf("a served clip is %T", capabilityruntime.Unwrap(output))

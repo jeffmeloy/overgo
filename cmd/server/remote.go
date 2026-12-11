@@ -87,7 +87,7 @@ func serveRemote(ctx context.Context, remote *remoteServing, options serveOption
 	}
 	defer workspaceStore.Close()
 	generation := llamaserver.NewStoreGenerationWorkspace(workspaceStore,
-		llamaserver.BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit)
+		llamaserver.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit)
 	handler, err := llamaserver.New(llamaserver.Config{
 		RuntimePolicy: remote.policy, ModelID: options.modelID, MaxTokens: options.maxTokens, MaxConcurrent: options.maxConcurrent,
 		APIKey: options.apiKey, RequestTimeout: options.requestTimeout,

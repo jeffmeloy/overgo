@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodb"
@@ -28,32 +29,34 @@ type namedVariable struct {
 	ID      artifact.ID `json:"-"`
 }
 
-var variableCodec = artifact.JSONDocumentCodec(
-	"remote provider variable", artifact.KindProfile, variableMediaType, variableSchema,
-	func(value *namedVariable) error {
-		if value == nil || value.Version != artifact.InitialDocumentVersion {
-			return errors.New("remote provider: invalid variable version")
-		}
-		value.Name = strings.TrimSpace(value.Name)
-		if value.Name == "" || strings.ContainsAny(value.Name, " =") {
-			return errors.New("remote provider: a variable is one name")
-		}
-		if slices.Contains(serverSecrets, value.Name) {
-			return fmt.Errorf("remote provider: %s is the server's own secret", value.Name)
-		}
-		return nil
-	},
-	func(value namedVariable) artifact.ID { return value.ID },
-	func(value *namedVariable, id artifact.ID) { value.ID = id },
-)
+var variableCodec = sync.OnceValue(func() artifact.DocumentCodec[namedVariable] {
+	return artifact.JSONDocumentCodec(
+		"remote provider variable", artifact.KindProfile, variableMediaType, variableSchema,
+		func(value *namedVariable) error {
+			if value == nil || value.Version != artifact.InitialDocumentVersion {
+				return errors.New("remote provider: invalid variable version")
+			}
+			value.Name = strings.TrimSpace(value.Name)
+			if value.Name == "" || strings.ContainsAny(value.Name, " =") {
+				return errors.New("remote provider: a variable is one name")
+			}
+			if slices.Contains(serverSecrets, value.Name) {
+				return fmt.Errorf("remote provider: %s is the server's own secret", value.Name)
+			}
+			return nil
+		},
+		func(value namedVariable) artifact.ID { return value.ID },
+		func(value *namedVariable, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NameVariable records name as a variable the operator names for providers' keys; naming one twice changes nothing.
 func NameVariable(ctx context.Context, store artifact.Repository, name string) error {
-	named, err := variableCodec.NewInitial(namedVariable{Name: name})
+	named, err := variableCodec().NewInitial(namedVariable{Name: name})
 	if err != nil {
 		return err
 	}
-	content, err := variableCodec.Content(named)
+	content, err := variableCodec().Content(named)
 	if err != nil {
 		return err
 	}
@@ -67,7 +70,7 @@ func namedVariables(ctx context.Context, store *overgodb.Store) ([]string, error
 	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
 		Contracts: []artifact.DocumentContract{{Kind: artifact.KindProfile, MediaType: variableMediaType, Schema: variableSchema}},
 		Order:     overgodb.DocumentOldestFirst,
-	}, variableCodec.Parse, func(_ overgodb.DocumentView, named namedVariable) error {
+	}, variableCodec().Parse, func(_ overgodb.DocumentView, named namedVariable) error {
 		if !slices.Contains(names, named.Name) {
 			names = append(names, named.Name)
 		}

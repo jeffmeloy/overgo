@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync"
 
 	"overgo/internal/checked"
 )
@@ -27,13 +28,13 @@ const (
 
 // comfyLevels is the 8-bit level ComfyUI's lanczos makes of each level LoadImage read: float32(v) / 255, times 255 in
 // float32, truncated.
-var comfyLevels = func() (levels [UnitLevels + 1]uint8) {
+var comfyLevels = sync.OnceValue(func() (levels [UnitLevels + 1]uint8) {
 	for value := range levels {
 		unit := float32(value) / UnitLevels
 		levels[value] = uint8(unit * UnitLevels)
 	}
 	return levels
-}()
+})
 
 // CropLikeComfyUI is the part of a picture of inputWidth by inputHeight that ComfyUI's ImageScale keeps for a canvas
 // of width by height with a centre crop, before it scales it (ScaleLikeComfyUI): the margins off the left and the top,
@@ -61,12 +62,12 @@ func ScaleLikeComfyUI(picture image.Image, width, height int) ([]uint8, error) {
 	if err != nil {
 		return nil, err
 	}
-	levels := make([]uint8, croppedWidth*croppedHeight*RGBChannels)
+	levels, comfy := make([]uint8, croppedWidth*croppedHeight*RGBChannels), comfyLevels()
 	for y := range croppedHeight {
 		for x := range croppedWidth {
 			pixel := color.NRGBAModel.Convert(picture.At(bounds.Min.X+left+x, bounds.Min.Y+top+y)).(color.NRGBA)
 			at := (y*croppedWidth + x) * RGBChannels
-			levels[at], levels[at+1], levels[at+2] = comfyLevels[pixel.R], comfyLevels[pixel.G], comfyLevels[pixel.B]
+			levels[at], levels[at+1], levels[at+2] = comfy[pixel.R], comfy[pixel.G], comfy[pixel.B]
 		}
 	}
 	if croppedWidth != width {

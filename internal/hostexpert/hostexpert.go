@@ -13,12 +13,8 @@
 package hostexpert
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
-
-	"overgo/internal/quant"
-	"overgo/internal/tensor/dtype"
 )
 
 // The values of a 256-value block format's block and of a 32-value one's.
@@ -46,25 +42,9 @@ const q80BlockBytes = 34
 // iq4Codes is how many values a 4-bit code of IQ4_NL and IQ4_XS stands for.
 const iq4Codes = 16
 
-// iq4Codebook is ggml's kvalues_iq4nl, the value each 4-bit code stands for,
-// read from the quant package's decoding of the codes at scale one; the AVX2
-// kernels look codes up in it.
-var iq4Codebook = func() [iq4Codes]int8 {
-	block := make([]byte, iq4NLBlockBytes)
-	binary.LittleEndian.PutUint16(block, quant.Float32ToFloat16(1))
-	for code := range iq4Codes {
-		block[iq4NLCodesAt+code] = byte(code)
-	}
-	values, err := quant.Dequantize(dtype.IQ4NL, block, blockValues)
-	if err != nil {
-		panic(err)
-	}
-	var codebook [iq4Codes]int8
-	for code := range codebook {
-		codebook[code] = int8(values[code])
-	}
-	return codebook
-}()
+// iq4Codebook is ggml's kvalues_iq4nl, the value each 4-bit code stands for; the AVX2 kernels look codes up in it by
+// its symbol, so it is data, which TestCodebookIsGGMLs holds to the quant package's decoding of the codes at scale one.
+var iq4Codebook = [iq4Codes]int8{-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113}
 
 // errDepth reports a row depth that is no whole number of blocks.
 func errDepth(depth, block int) error {

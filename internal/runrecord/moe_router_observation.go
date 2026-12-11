@@ -3,6 +3,7 @@ package runrecord
 import (
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -48,19 +49,21 @@ type MoERouterObservation struct {
 	ID             artifact.ID       `json:"-"`
 }
 
-var moeRouterObservationCodec = artifact.JSONDocumentCodec(
-	"moe router observation", artifact.KindEvidence,
-	moERouterObservationMediaType, moERouterObservationSchema,
-	canonicalizeMoERouterObservation,
-	func(value MoERouterObservation) artifact.ID { return value.ID },
-	func(value *MoERouterObservation, id artifact.ID) { value.ID = id },
-)
+var moeRouterObservationCodec = sync.OnceValue(func() artifact.DocumentCodec[MoERouterObservation] {
+	return artifact.JSONDocumentCodec(
+		"moe router observation", artifact.KindEvidence,
+		moERouterObservationMediaType, moERouterObservationSchema,
+		canonicalizeMoERouterObservation,
+		func(value MoERouterObservation) artifact.ID { return value.ID },
+		func(value *MoERouterObservation, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewMoERouterObservation validates and identifies one exact layer observation.
 func NewMoERouterObservation(value MoERouterObservation) (MoERouterObservation, error) {
 	value.Version = artifact.InitialDocumentVersion
-	moeRouterObservationCodec.SetIdentity(&value, artifact.ID{})
-	return moeRouterObservationCodec.New(value)
+	moeRouterObservationCodec().SetIdentity(&value, artifact.ID{})
+	return moeRouterObservationCodec().New(value)
 }
 
 func canonicalizeMoERouterObservation(value *MoERouterObservation) error {

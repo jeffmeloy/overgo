@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -85,39 +86,43 @@ type RepresentationBridgePromotion struct {
 // train, load, or mutate either model.
 type RepresentationBridgePromoter struct{}
 
-var representationBridgePromotionCodec = artifact.JSONDocumentCodec(
-	"representation bridge promotion",
-	artifact.KindEvidence,
-	RepresentationBridgePromotionMediaType,
-	RepresentationBridgePromotionSchema,
-	canonicalizeRepresentationBridgePromotion,
-	func(value RepresentationBridgePromotion) artifact.ID { return value.ID },
-	func(value *RepresentationBridgePromotion, id artifact.ID) { value.ID = id },
-)
+var representationBridgePromotionCodec = sync.OnceValue(func() artifact.DocumentCodec[RepresentationBridgePromotion] {
+	return artifact.JSONDocumentCodec(
+		"representation bridge promotion",
+		artifact.KindEvidence,
+		RepresentationBridgePromotionMediaType,
+		RepresentationBridgePromotionSchema,
+		canonicalizeRepresentationBridgePromotion,
+		func(value RepresentationBridgePromotion) artifact.ID { return value.ID },
+		func(value *RepresentationBridgePromotion, id artifact.ID) { value.ID = id },
+	)
+})
 
-var representationBridgePromotionPolicyCodec = artifact.JSONDocumentCodec(
-	"representation bridge promotion policy", artifact.KindProfile,
-	RepresentationBridgePromotionPolicyMediaType, RepresentationBridgePromotionPolicySchema,
-	func(value *RepresentationBridgePromotionPolicy) error { return value.validate() },
-	func(value RepresentationBridgePromotionPolicy) artifact.ID { return value.ID },
-	func(value *RepresentationBridgePromotionPolicy, id artifact.ID) { value.ID = id },
-)
+var representationBridgePromotionPolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[RepresentationBridgePromotionPolicy] {
+	return artifact.JSONDocumentCodec(
+		"representation bridge promotion policy", artifact.KindProfile,
+		RepresentationBridgePromotionPolicyMediaType, RepresentationBridgePromotionPolicySchema,
+		func(value *RepresentationBridgePromotionPolicy) error { return value.validate() },
+		func(value RepresentationBridgePromotionPolicy) artifact.ID { return value.ID },
+		func(value *RepresentationBridgePromotionPolicy, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewRepresentationBridgePromotionPolicy validates and identifies recipe-owned thresholds.
 func NewRepresentationBridgePromotionPolicy(
 	value RepresentationBridgePromotionPolicy,
 ) (RepresentationBridgePromotionPolicy, error) {
-	return representationBridgePromotionPolicyCodec.NewInitial(value)
+	return representationBridgePromotionPolicyCodec().NewInitial(value)
 }
 
 // Content returns the exact recipe-owned promotion policy document.
 func (policy RepresentationBridgePromotionPolicy) Content() (artifact.Content, error) {
-	return representationBridgePromotionPolicyCodec.Content(policy)
+	return representationBridgePromotionPolicyCodec().Content(policy)
 }
 
 // ValidateIdentity verifies the immutable promotion policy identity.
 func (policy RepresentationBridgePromotionPolicy) ValidateIdentity() error {
-	return representationBridgePromotionPolicyCodec.ValidateIdentity(policy)
+	return representationBridgePromotionPolicyCodec().ValidateIdentity(policy)
 }
 
 // LoadRepresentationBridgePromotionPolicy resolves exact recipe-owned thresholds.
@@ -126,7 +131,7 @@ func LoadRepresentationBridgePromotionPolicy(
 	reader artifact.Reader,
 	id artifact.ID,
 ) (RepresentationBridgePromotionPolicy, error) {
-	return representationBridgePromotionPolicyCodec.Require(ctx, reader, id)
+	return representationBridgePromotionPolicyCodec().Require(ctx, reader, id)
 }
 
 // Evaluate returns promotion evidence only when every seed clears every
@@ -140,7 +145,7 @@ func (RepresentationBridgePromoter) Evaluate(
 	}
 	value.Version = RepresentationBridgePromotionVersion
 	value.PolicyID, value.Policy = policy.ID, policy
-	return representationBridgePromotionCodec.New(value)
+	return representationBridgePromotionCodec().New(value)
 }
 
 // LoadRepresentationBridgePromotion resolves exact immutable promotion
@@ -150,17 +155,17 @@ func LoadRepresentationBridgePromotion(
 	reader artifact.Reader,
 	id artifact.ID,
 ) (RepresentationBridgePromotion, error) {
-	return representationBridgePromotionCodec.Require(ctx, reader, id)
+	return representationBridgePromotionCodec().Require(ctx, reader, id)
 }
 
 // ValidateIdentity verifies both the evidence envelope and content identity.
 func (value RepresentationBridgePromotion) ValidateIdentity() error {
-	return representationBridgePromotionCodec.ValidateIdentity(value)
+	return representationBridgePromotionCodec().ValidateIdentity(value)
 }
 
 // Content returns the exact promotion evidence document.
 func (value RepresentationBridgePromotion) Content() (artifact.Content, error) {
-	return representationBridgePromotionCodec.Content(value)
+	return representationBridgePromotionCodec().Content(value)
 }
 
 // Lineage binds the decision to the bridge, models, representation contracts,

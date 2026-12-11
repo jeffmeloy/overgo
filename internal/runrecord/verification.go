@@ -54,11 +54,11 @@ func loadGateRunOutcome(
 	recipeID, gateID, runID artifact.ID,
 	want Outcome,
 ) (Verification, error) {
-	gate, err := gateCodec.Require(ctx, store, gateID)
+	gate, err := gateCodec().Require(ctx, store, gateID)
 	if err != nil {
 		return Verification{}, err
 	}
-	run, err := runCodec.Require(ctx, store, runID)
+	run, err := runCodec().Require(ctx, store, runID)
 	if err != nil {
 		return Verification{}, err
 	}

@@ -18,10 +18,10 @@ import (
 var ImageContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "application/octet-stream", Schema: "overgo.vqa-image-input.v1"}
 
 // QuestionContract is the document form of the question input.
-var QuestionContract = artifact.JSONContract(artifact.KindFile, "overgo.vqa-question-input.v1")
+var QuestionContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.vqa-question-input.v1"}
 
 // AnswerContract is the document form of the published answer.
-var AnswerContract = artifact.JSONContract(artifact.KindOutput, "overgo.vqa-answer.v1")
+var AnswerContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.vqa-answer.v1"}
 
 // Input finds the recipe's single input of one data kind.
 func Input(definition recipe.Definition, kind recipe.DataKind) (recipe.Input, error) {

@@ -34,7 +34,7 @@ const wholeTextReading = "The tide went out before dawn. A grey heron stood at t
 // the model ended it.
 func TestSpeechReadsWholeText(t *testing.T) {
 	directory := testutil.ModelArtifactDir(t, "pocket-tts")
-	capability := Catalog[recipe.TaskSpeech]
+	capability := Catalog()[recipe.TaskSpeech]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, source.Inventory.Manifest.ID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

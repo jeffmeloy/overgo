@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -55,15 +56,17 @@ type EvaluationEvidence struct {
 	Causal *runrecord.CausalContext `json:"causal,omitempty"`
 }
 
-var evaluationEvidenceCodec = artifact.JSONDocumentCodec(
-	"evaluation evidence", artifact.KindEvidence, evaluationEvidenceMedia, evaluationEvidenceSchema,
-	canonicalizeEvaluationEvidence, func(value EvaluationEvidence) artifact.ID { return value.ID },
-	func(value *EvaluationEvidence, id artifact.ID) { value.ID = id },
-)
+var evaluationEvidenceCodec = sync.OnceValue(func() artifact.DocumentCodec[EvaluationEvidence] {
+	return artifact.JSONDocumentCodec(
+		"evaluation evidence", artifact.KindEvidence, evaluationEvidenceMedia, evaluationEvidenceSchema,
+		canonicalizeEvaluationEvidence, func(value EvaluationEvidence) artifact.ID { return value.ID },
+		func(value *EvaluationEvidence, id artifact.ID) { value.ID = id },
+	)
+})
 
 // ParseEvaluationEvidence decodes canonical evaluation evidence.
 func ParseEvaluationEvidence(content []byte) (EvaluationEvidence, error) {
-	return evaluationEvidenceCodec.Parse(content)
+	return evaluationEvidenceCodec().Parse(content)
 }
 
 // RequireEvaluationEvidence loads one canonical evidence document and proves
@@ -76,7 +79,7 @@ func RequireEvaluationEvidence(
 ) (EvaluationEvidence, error) {
 	var phases []runrecord.PhaseMetric
 	var metrics []runrecord.Metric
-	evidence, err := evaluationEvidenceCodec.RequireVerified(ctx, reader, id, func(ctx context.Context, reader artifact.Reader, value EvaluationEvidence) error {
+	evidence, err := evaluationEvidenceCodec().RequireVerified(ctx, reader, id, func(ctx context.Context, reader artifact.Reader, value EvaluationEvidence) error {
 		var err error
 		phases, metrics, err = verifyEvaluationEvidence(ctx, reader, value)
 		return err
@@ -87,7 +90,7 @@ func RequireEvaluationEvidence(
 
 // Content returns the native OvergoDB evidence document.
 func (value EvaluationEvidence) Content() (artifact.Content, error) {
-	return evaluationEvidenceCodec.Content(value)
+	return evaluationEvidenceCodec().Content(value)
 }
 
 // Lineage returns every immutable authority required to admit the evidence.
@@ -109,7 +112,7 @@ func (value EvaluationEvidence) Lineage() []artifact.Lineage {
 // record, which are the document's. A document that holds a copy of either,
 // as one written before it stopped copying them does, must hold the record's.
 func verifyEvaluationEvidence(ctx context.Context, reader artifact.Reader, value EvaluationEvidence) ([]runrecord.PhaseMetric, []runrecord.Metric, error) {
-	if ctx == nil || reader == nil || evaluationEvidenceCodec.ValidateIdentity(value) != nil {
+	if ctx == nil || reader == nil || evaluationEvidenceCodec().ValidateIdentity(value) != nil {
 		return nil, nil, errors.New("evaluation: invalid stored evidence")
 	}
 	plan, err := loadEvidencePlan(ctx, reader, value.Plan)
@@ -118,11 +121,11 @@ func verifyEvaluationEvidence(ctx context.Context, reader artifact.Reader, value
 		plan.body.CodeCommit != value.CodeCommit {
 		return nil, nil, errors.Join(err, errors.New("evaluation: stored plan differs from evidence"))
 	}
-	policy, found, err := acceptancePolicyCodec.Read(ctx, reader, value.Acceptance)
+	policy, found, err := acceptancePolicyCodec().Read(ctx, reader, value.Acceptance)
 	if err != nil || !found {
 		return nil, nil, errors.Join(err, errors.New("evaluation: stored acceptance policy is absent"))
 	}
-	evaluator, found, err := evaluatorCodec.Read(ctx, reader, value.Evaluator)
+	evaluator, found, err := evaluatorCodec().Read(ctx, reader, value.Evaluator)
 	if err != nil || !found || evaluator.Plan != value.Plan || evaluator.Acceptance != value.Acceptance ||
 		!slices.Equal(evaluator.Metrics, policy.Metrics) {
 		return nil, nil, errors.Join(err, errors.New("evaluation: stored evaluator differs"))
@@ -177,7 +180,7 @@ func newEvaluationEvidence(
 	causal ...runrecord.CausalContext,
 ) (EvaluationEvidence, error) {
 	if len(causal) > 1 || ctx == nil || repository == nil || report.Kind() != artifact.KindEvaluation ||
-		acceptancePolicyCodec.ValidateIdentity(acceptance) != nil || evaluatorCodec.ValidateIdentity(evaluator) != nil ||
+		acceptancePolicyCodec().ValidateIdentity(acceptance) != nil || evaluatorCodec().ValidateIdentity(evaluator) != nil ||
 		evaluator.Plan != plan.identity || evaluator.Acceptance != acceptance.ID || !acceptance.admits(record.Metrics) ||
 		run.ValidateIdentity() != nil || record.ValidateIdentity() != nil || run.Outcome != runrecord.OutcomeSucceeded ||
 		run.Recipe != plan.body.RuntimeRecipe || run.Environment != plan.body.Environment || run.CodeCommit != plan.body.CodeCommit ||
@@ -219,7 +222,7 @@ func newEvaluationEvidence(
 			return EvaluationEvidence{}, err
 		}
 	}
-	evidence, err := evaluationEvidenceCodec.New(value)
+	evidence, err := evaluationEvidenceCodec().New(value)
 	if err != nil {
 		return EvaluationEvidence{}, err
 	}

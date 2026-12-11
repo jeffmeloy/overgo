@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"overgo/internal/gosyntax"
 	"overgo/internal/processcontrol"
@@ -71,12 +72,12 @@ const modulePrefix = "overgo/"
 const fileNameRunes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-."
 
 // fileNameBytes says, for each byte, whether it is one of fileNameRunes.
-var fileNameBytes = func() (table [256]bool) {
+var fileNameBytes = sync.OnceValue(func() (table [256]bool) {
 	for _, character := range []byte(fileNameRunes) {
 		table[character] = true
 	}
 	return table
-}()
+})
 
 // TrackedDocumentCensus measures which packages name, embed or write each
 // document.
@@ -349,12 +350,13 @@ func newDocumentIndex(documents []string) documentIndex {
 // the run of file name characters at a boundary is a document's first segment, and wherever a document no segment
 // indexes is found.
 func (index documentIndex) carried(text string, into map[int]bool) {
+	names := fileNameBytes()
 	for from := range len(text) {
-		if from > 0 && fileNameBytes[text[from-1]] {
+		if from > 0 && names[text[from-1]] {
 			continue
 		}
 		end := from
-		for end < len(text) && fileNameBytes[text[end]] {
+		for end < len(text) && names[text[end]] {
 			end++
 		}
 		for _, at := range index.segments[text[from:end]] {

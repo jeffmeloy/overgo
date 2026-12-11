@@ -58,8 +58,8 @@ func TestCandidateGrantRejectsDrift(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			drifted := grant
 			mutate(&drifted)
-			drifted = testcheck.Must(candidateVerificationCodec.New(drifted))(t)
-			content := testcheck.Must(candidateVerificationCodec.Content(drifted))(t)
+			drifted = testcheck.Must(candidateVerificationCodec().New(drifted))(t)
+			content := testcheck.Must(candidateVerificationCodec().Content(drifted))(t)
 			batch := testcheck.Must(artifact.NewDocumentBatch("candidate/grant-drift/"+name, []artifact.Content{content}, nil, nil))(t)
 			if _, err := store.Commit(ctx, batch); err != nil {
 				t.Fatal(err)

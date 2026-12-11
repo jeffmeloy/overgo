@@ -3,6 +3,7 @@ package composition
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/bridgegraph"
@@ -67,13 +68,15 @@ type compositionCacheAuthority struct {
 	Sessions          modelrecipe.ComponentSessionPlan `json:"sessions"`
 }
 
-var compositionExecutionPlanCodec = artifact.JSONDocumentCodec(
-	"composition execution plan", artifact.KindProfile,
-	CompositionExecutionPlanMediaType, CompositionExecutionPlanSchema,
-	canonicalizeCompositionExecutionPlan,
-	func(value CompositionExecutionPlan) artifact.ID { return value.ID },
-	func(value *CompositionExecutionPlan, id artifact.ID) { value.ID = id },
-).WithClone(cloneCompositionExecutionPlan)
+var compositionExecutionPlanCodec = sync.OnceValue(func() artifact.DocumentCodec[CompositionExecutionPlan] {
+	return artifact.JSONDocumentCodec(
+		"composition execution plan", artifact.KindProfile,
+		CompositionExecutionPlanMediaType, CompositionExecutionPlanSchema,
+		canonicalizeCompositionExecutionPlan,
+		func(value CompositionExecutionPlan) artifact.ID { return value.ID },
+		func(value *CompositionExecutionPlan, id artifact.ID) { value.ID = id },
+	).WithClone(cloneCompositionExecutionPlan)
+})
 
 // CompileCompositionExecutionPlan resolves the scoped active alias and
 // compiles its complete authority graph. No caller-supplied recipe or bridge
@@ -138,7 +141,7 @@ func CompileCompositionExecutionPlan(
 	if err != nil {
 		return CompositionExecutionPlan{}, err
 	}
-	sealed, err := compositionExecutionPlanCodec.New(plan)
+	sealed, err := compositionExecutionPlanCodec().New(plan)
 	if err != nil {
 		return CompositionExecutionPlan{}, err
 	}
@@ -147,7 +150,7 @@ func CompileCompositionExecutionPlan(
 
 // Content returns the exact compiled composition plan document.
 func (value CompositionExecutionPlan) Content() (artifact.Content, error) {
-	return compositionExecutionPlanCodec.Content(value)
+	return compositionExecutionPlanCodec().Content(value)
 }
 
 // Lineage binds a compiled plan to every authority selected through its

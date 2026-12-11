@@ -56,7 +56,7 @@ func TestProofCommitsUnderThisCommandsCapability(t *testing.T) {
 	if _, err := store.Commit(t.Context(), batch); !errors.Is(err, overgodb.ErrProducerRefused) {
 		t.Fatalf("the plain door admitted a proof: %v", err)
 	}
-	if _, err := store.CommitAs(t.Context(), producer, batch); err != nil {
+	if _, err := store.CommitAs(t.Context(), producer(), batch); err != nil {
 		t.Fatalf("this command's capability was refused its own proof: %v", err)
 	}
 }

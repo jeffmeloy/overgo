@@ -107,7 +107,7 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 	}
 	served := func(directory string) artifact.ID {
 		t.Helper()
-		source, err := Catalog[recipe.TaskReconstruction].Resolve(t.Context(), directory, nil)
+		source, err := Catalog()[recipe.TaskReconstruction].Resolve(t.Context(), directory, nil)
 		if err != nil {
 			t.Fatalf("serving did not resolve %s: %v", directory, err)
 		}
@@ -126,7 +126,7 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 	// records the pair's own directory beside the parent the files share. A
 	// move of the layout that renamed or reordered one would shift the served
 	// and the trained model together, so this holds the served one in place.
-	source := testcheck.Must(Catalog[recipe.TaskReconstruction].Resolve(t.Context(), pairDirectory, nil))(t)
+	source := testcheck.Must(Catalog()[recipe.TaskReconstruction].Resolve(t.Context(), pairDirectory, nil))(t)
 	want := []artifact.Component{
 		component(artifact.ComponentWeights, 0, "bridge", bridge),
 		component(artifact.ComponentWeights, 1, "decoder", decoder),
@@ -231,7 +231,7 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 
 	// The collection's own pair is still served by its five files, the own
 	// encoder's three among them.
-	collection := testcheck.Must(Catalog[recipe.TaskReconstruction].Resolve(t.Context(), filepath.Join(models, "collection"), nil))(t)
+	collection := testcheck.Must(Catalog()[recipe.TaskReconstruction].Resolve(t.Context(), filepath.Join(models, "collection"), nil))(t)
 	own := filepath.Join(models, pairOwnEncoder)
 	if want := []artifact.Component{
 		component(artifact.ComponentWeights, 0, "decoder", decoder),
@@ -247,7 +247,7 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 	release := filepath.Join(models, "release")
 	vae := latentvideo.AutoencoderWeights(release)
 	write(torchStateDict(t, "\x00\x00\xa0\x40"), "release", filepath.Base(vae))
-	if other, err := Catalog[recipe.TaskReconstruction].Resolve(t.Context(), release, nil); err != nil ||
+	if other, err := Catalog()[recipe.TaskReconstruction].Resolve(t.Context(), release, nil); err != nil ||
 		!slices.Equal(other.Inventory.Manifest.Components, []artifact.Component{component(artifact.ComponentWeights, 0, "vae/weights", vae)}) {
 		t.Errorf("a directory holding one autoencoder file is served as %+v (%v), want that file alone", other.Inventory.Manifest.Components, err)
 	}

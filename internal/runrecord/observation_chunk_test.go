@@ -257,9 +257,9 @@ func TestObservationChunkPublication(t *testing.T) {
 		t.Fatal("summary verified a different raw chunk")
 	}
 	otherContent := testcheck.Must(other.Content())(t)
-	forgedBody := observationChunkSummaryCodec.Clone(firstSummary)
+	forgedBody := observationChunkSummaryCodec().Clone(firstSummary)
 	forgedBody.Chunk, forgedBody.ID = other.ID, artifact.ID{}
-	forged := testcheck.Must(observationChunkSummaryCodec.New(forgedBody))(t)
+	forged := testcheck.Must(observationChunkSummaryCodec().New(forgedBody))(t)
 	forgedContent := testcheck.Must(forged.Content())(t)
 	if _, err := store.Commit(ctx, artifact.Batch{
 		Key: "observation/test/forged-summary", Contents: []artifact.Content{otherContent, forgedContent},

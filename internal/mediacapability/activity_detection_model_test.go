@@ -55,7 +55,7 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	root := filepath.Dir(offline)
 	recording := testcheck.Must(os.ReadFile(filepath.Join(root, "FireRedVAD", "assets", "hello_en.wav")))(t)
 	store := overgodbtest.Open(t, t.TempDir())
-	capability := Catalog[recipe.TaskActivityDetection]
+	capability := Catalog()[recipe.TaskActivityDetection]
 	detect := func(t *testing.T, directory, policy string) ([]recipecontract.ActivitySegment, error) {
 		t.Helper()
 		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)

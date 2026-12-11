@@ -4,26 +4,26 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func webuiJavaScript(t *testing.T) map[string]string {
 	t.Helper()
 	sources := map[string]string{}
-	if err := fs.WalkDir(webuiFS, ".", func(name string, entry fs.DirEntry, err error) error {
+	testcheck.NoError(t, fs.WalkDir(webuiFS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !entry.IsDir() && strings.HasSuffix(name, ".js") {
-			data, err := fs.ReadFile(webuiFS, name)
+			data, err := fs.ReadFile(webuiFS(), name)
 			if err != nil {
 				return err
 			}
 			sources[name] = string(data)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return sources
 }
 

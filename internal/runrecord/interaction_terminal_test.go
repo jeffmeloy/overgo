@@ -57,8 +57,8 @@ func TestInteractionTerminalReason(t *testing.T) {
 		t.Fatal("late completion erased output-limit reason")
 	}
 	// Existing records omit the optional reason and retain their exact identity.
-	legacy := testcheck.Must(interactionCodec.NewInitial(Interaction{Response: "legacy", Node: interactionTestNode, Recipe: value.Recipe, Model: value.Model, Message: final.Message, Trace: final.Trace}))(t)
-	content := testcheck.Must(interactionCodec.Content(legacy))(t)
+	legacy := testcheck.Must(interactionCodec().NewInitial(Interaction{Response: "legacy", Node: interactionTestNode, Recipe: value.Recipe, Model: value.Model, Message: final.Message, Trace: final.Trace}))(t)
+	content := testcheck.Must(interactionCodec().Content(legacy))(t)
 	if bytes.Contains(content.Data, []byte("terminal_reason")) {
 		t.Fatal("optional reason changed legacy document bytes")
 	}

@@ -44,7 +44,7 @@ func Declare(ctx context.Context, store artifact.Repository, provider Provider, 
 	if slices.Contains(serverSecrets, declared.KeyEnvironment) {
 		return Declaration{}, errors.New("remote provider: " + Refusal(declared))
 	}
-	content, err := codec.Content(declared)
+	content, err := codec().Content(declared)
 	if err != nil {
 		return Declaration{}, err
 	}
@@ -243,7 +243,7 @@ func Resolve(ctx context.Context, reader artifact.Reader, manifest artifact.Mani
 		if !found || content.Descriptor.MediaType != MediaType {
 			continue
 		}
-		provider, err := codec.Parse(content.Data)
+		provider, err := codec().Parse(content.Data)
 		if err != nil {
 			return Provider{}, false, err
 		}

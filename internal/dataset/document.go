@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -19,11 +20,13 @@ var documentContract = artifact.DocumentContract{
 	Kind: artifact.KindDataset, MediaType: MediaType, Schema: Schema,
 }
 
-var documentCodec = artifact.JSONDocumentCodec(
-	"dataset", documentContract.Kind, documentContract.MediaType, documentContract.Schema,
-	canonicalize, func(value Document) artifact.ID { return value.ID },
-	func(value *Document, id artifact.ID) { value.ID = id },
-)
+var documentCodec = sync.OnceValue(func() artifact.DocumentCodec[Document] {
+	return artifact.JSONDocumentCodec(
+		"dataset", documentContract.Kind, documentContract.MediaType, documentContract.Schema,
+		canonicalize, func(value Document) artifact.ID { return value.ID },
+		func(value *Document, id artifact.ID) { value.ID = id },
+	)
+})
 
 // Type defines canonical dataset document form.
 type Type string
@@ -119,11 +122,11 @@ func NewCatalog(entries []CatalogEntry) (Document, error) {
 }
 
 func (d Document) ValidateIdentity() error {
-	return documentCodec.ValidateIdentity(d)
+	return documentCodec().ValidateIdentity(d)
 }
 
 func (d Document) Content() (artifact.Content, error) {
-	return documentCodec.Content(d)
+	return documentCodec().Content(d)
 }
 
 func (d Document) Lineage() []artifact.Lineage {
@@ -153,7 +156,7 @@ func (d Document) Lineage() []artifact.Lineage {
 }
 
 func newDocument(document Document) (Document, error) {
-	return documentCodec.New(document)
+	return documentCodec().New(document)
 }
 
 func canonicalize(document *Document) error {

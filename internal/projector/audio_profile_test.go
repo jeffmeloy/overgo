@@ -8,7 +8,7 @@ import (
 )
 
 func (p AudioProjectionProfile) Content() (artifact.Content, error) {
-	return audioProjectionProfileCodec.Content(p)
+	return audioProjectionProfileCodec().Content(p)
 }
 
 func TestAudioProjectionProfileRoundTrip(t *testing.T) {
@@ -16,7 +16,7 @@ func TestAudioProjectionProfileRoundTrip(t *testing.T) {
 	testcheck.NoError(t, err)
 	content, err := profile.Content()
 	testcheck.NoError(t, err)
-	parsed, err := audioProjectionProfileCodec.Parse(content.Data)
+	parsed, err := audioProjectionProfileCodec().Parse(content.Data)
 	if err != nil || parsed != profile {
 		t.Fatalf("audio projection profile = (%+v, %v)", parsed, err)
 	}

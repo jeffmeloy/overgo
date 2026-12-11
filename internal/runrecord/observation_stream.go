@@ -149,7 +149,7 @@ func requireObservationStreamPair(
 	rawBytes uint64,
 	maxRawBytes uint64,
 ) (observationStreamPair, uint64, error) {
-	summary, err := observationChunkSummaryCodec.Require(ctx, reader, summaryID)
+	summary, err := observationChunkSummaryCodec().Require(ctx, reader, summaryID)
 	if err != nil {
 		return observationStreamPair{}, rawBytes, err
 	}

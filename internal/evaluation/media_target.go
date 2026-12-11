@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -126,16 +127,20 @@ type mediaTargetReport struct {
 }
 
 var (
-	mediaTargetPlanCodec = artifact.JSONDocumentCodec(
-		"media target plan", artifact.KindProfile, mediaTargetPlanMedia, mediaTargetPlanSchema,
-		canonicalizeMediaTargetPlan, func(value mediaTargetPlan) artifact.ID { return value.ID },
-		func(value *mediaTargetPlan, id artifact.ID) { value.ID = id },
-	)
-	mediaTargetReportCodec = artifact.JSONDocumentCodec(
-		"media target report", artifact.KindEvaluation, mediaTargetReportMedia, mediaTargetReportSchema,
-		canonicalizeMediaTargetReport, func(value mediaTargetReport) artifact.ID { return value.ID },
-		func(value *mediaTargetReport, id artifact.ID) { value.ID = id },
-	)
+	mediaTargetPlanCodec = sync.OnceValue(func() artifact.DocumentCodec[mediaTargetPlan] {
+		return artifact.JSONDocumentCodec(
+			"media target plan", artifact.KindProfile, mediaTargetPlanMedia, mediaTargetPlanSchema,
+			canonicalizeMediaTargetPlan, func(value mediaTargetPlan) artifact.ID { return value.ID },
+			func(value *mediaTargetPlan, id artifact.ID) { value.ID = id },
+		)
+	})
+	mediaTargetReportCodec = sync.OnceValue(func() artifact.DocumentCodec[mediaTargetReport] {
+		return artifact.JSONDocumentCodec(
+			"media target report", artifact.KindEvaluation, mediaTargetReportMedia, mediaTargetReportSchema,
+			canonicalizeMediaTargetReport, func(value mediaTargetReport) artifact.ID { return value.ID },
+			func(value *mediaTargetReport, id artifact.ID) { value.ID = id },
+		)
+	})
 )
 
 // compileMediaTargetPlan binds a media suite to a held-out dataset view.
@@ -155,7 +160,7 @@ func compileMediaTargetPlan(view SFTEvaluationView, suite mediaTargetSuite) (med
 			return mediaTargetPlan{}, errors.New("evaluation: media target record is outside held-out view")
 		}
 	}
-	return mediaTargetPlanCodec.NewInitial(mediaTargetPlan{
+	return mediaTargetPlanCodec().NewInitial(mediaTargetPlan{
 		View: view.ID, Signature: view.Signature.Clone(),
 		Oracles: slices.Clone(suite.Oracles), Scorers: slices.Clone(suite.Scorers), Cases: cloneMediaCases(suite.Cases),
 	})
@@ -170,12 +175,12 @@ func (plan mediaTargetPlan) Batch(key string) (artifact.Batch, error) {
 	for _, target := range plan.Cases {
 		parents = append(parents, target.Expected)
 	}
-	return mediaTargetPlanCodec.Batch(key, plan, artifact.UniqueDependencyLineage(plan.ID, parents...), nil)
+	return mediaTargetPlanCodec().Batch(key, plan, artifact.UniqueDependencyLineage(plan.ID, parents...), nil)
 }
 
 // scoreMediaTargets verifies media observations against a compiled plan.
 func scoreMediaTargets(plan mediaTargetPlan, observations []mediaTargetObservation) (mediaTargetReport, error) {
-	if err := mediaTargetPlanCodec.ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
+	if err := mediaTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
 		return mediaTargetReport{}, errors.New("evaluation: media target observations differ from plan")
 	}
 	observations = cloneMediaObservations(observations)
@@ -216,7 +221,7 @@ func scoreMediaTargets(plan mediaTargetPlan, observations []mediaTargetObservati
 			Unit: scorer.Unit, Direction: scorer.Direction,
 		}
 	}
-	return mediaTargetReportCodec.New(report)
+	return mediaTargetReportCodec().New(report)
 }
 
 // Batch stages the report with lineage to its plan and observed outputs.
@@ -225,7 +230,7 @@ func (report mediaTargetReport) Batch(key string) (artifact.Batch, error) {
 	for _, record := range report.Records {
 		parents = append(parents, record.Output)
 	}
-	return mediaTargetReportCodec.Batch(key, report, artifact.UniqueDependencyLineage(report.ID, parents...), nil)
+	return mediaTargetReportCodec().Batch(key, report, artifact.UniqueDependencyLineage(report.ID, parents...), nil)
 }
 
 // signalVerifierProfile prefixes the profile naming the verifier that

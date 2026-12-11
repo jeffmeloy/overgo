@@ -36,7 +36,7 @@ const reconstructionFloorDB = 30
 // picture, and the resident autoencoder then takes a picture of another size.
 func TestPictureRoundTripsThroughAnInstalledAutoencoder(t *testing.T) {
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
-	capability := Catalog[recipe.TaskReconstruction]
+	capability := Catalog()[recipe.TaskReconstruction]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskReconstruction, modelID))(t)

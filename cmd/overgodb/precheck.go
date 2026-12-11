@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"overgo/internal/authoritylock"
 	"overgo/internal/clioptions"
@@ -27,7 +28,9 @@ type check = overgodb.ConsumerCheck
 // store admits that kind from nothing else, so the gate never reads a proof
 // someone typed. Its name is the identity the store's frames record and its
 // write admission names, so it keeps the command name it was minted under.
-var producer = overgodb.NewProducer("store-precheck")
+var producer = sync.OnceValue(func() overgodb.Producer {
+	return overgodb.NewProducer("store-precheck")
+})
 
 // receipt is the proof the candidate carries plus what became of the
 // candidate, emitted by the command that did it.
@@ -189,7 +192,7 @@ func prove(ctx context.Context, result *receipt, store *overgodb.Store, checkout
 	if err != nil {
 		return err
 	}
-	_, err = store.CommitAs(ctx, producer, batch)
+	_, err = store.CommitAs(ctx, producer(), batch)
 	return err
 }
 

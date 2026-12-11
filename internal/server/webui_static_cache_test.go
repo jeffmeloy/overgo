@@ -31,7 +31,7 @@ func TestThePagesFilesRevalidateAndCompress(t *testing.T) {
 		serveWebUIAssets(response, request, dir)
 		return response
 	}
-	script := testcheck.Must(fs.ReadFile(webuiFS, "boot.js"))(t)
+	script := testcheck.Must(fs.ReadFile(webuiFS(), "boot.js"))(t)
 
 	plain := get("", nil)
 	validator := plain.Header().Get("ETag")

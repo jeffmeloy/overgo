@@ -98,14 +98,14 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 		t.Fatalf("comparison verdict = %+v", record)
 	}
 	content := testcheck.Must(record.Content())(t)
-	replay, err := benchmarkComparisonCodec.Parse(content.Data)
+	replay, err := benchmarkComparisonCodec().Parse(content.Data)
 	if err != nil || replay.ID != record.ID || replay.Outcome != record.Outcome {
 		t.Fatalf("comparison replay = %+v, %v", replay, err)
 	}
-	if _, err := benchmarkComparisonCodec.Batch("benchmarks/fixture", record, record.Lineage(), nil); err != nil {
+	if _, err := benchmarkComparisonCodec().Batch("benchmarks/fixture", record, record.Lineage(), nil); err != nil {
 		t.Fatal(err)
 	}
-	negative := benchmarkComparisonCodec.Clone(input)
+	negative := benchmarkComparisonCodec().Clone(input)
 	for index := range negative.Pairs {
 		negative.Pairs[index].Candidate.TotalMilliseconds = negative.Pairs[index].Baseline.TotalMilliseconds + 10
 	}
@@ -113,7 +113,7 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 	if err != nil || regression.Outcome != "all-pairs-slower" || len(regression.Pairs) != 3 {
 		t.Fatalf("negative result was lost: %+v, %v", regression, err)
 	}
-	noGain := benchmarkComparisonCodec.Clone(input)
+	noGain := benchmarkComparisonCodec().Clone(input)
 	for index := range noGain.Pairs {
 		noGain.Pairs[index].Candidate.TotalMilliseconds = noGain.Pairs[index].Baseline.TotalMilliseconds
 	}
@@ -121,7 +121,7 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 	if err != nil || tied.Outcome != "tie" || tied.MedianDeltaMilliseconds != 0 {
 		t.Fatalf("no-gain result was lost: %+v, %v", tied, err)
 	}
-	one := benchmarkComparisonCodec.Clone(input)
+	one := benchmarkComparisonCodec().Clone(input)
 	one.Pairs = one.Pairs[:1]
 	one.Baseline.Runs, one.Candidate.Runs = 1, 1
 	single, err := NewBenchmarkComparisonRecord(one)
@@ -138,7 +138,7 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 		"false cache label": func(v *BenchmarkComparisonRecord) { v.CacheUpperBound = false },
 	} {
 		t.Run(name, func(t *testing.T) {
-			changed := benchmarkComparisonCodec.Clone(input)
+			changed := benchmarkComparisonCodec().Clone(input)
 			changed.Pairs = slices.Clone(changed.Pairs)
 			change(&changed)
 			if _, err := NewBenchmarkComparisonRecord(changed); err == nil {

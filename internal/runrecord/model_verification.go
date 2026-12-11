@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -75,12 +76,14 @@ type ModelVerification struct {
 	ID         artifact.ID       `json:"-"`
 }
 
-var modelVerificationCodec = artifact.JSONDocumentCodec(
-	"model verification", artifact.KindEvidence, ModelVerificationMediaType, ModelVerificationSchema,
-	canonicalizeModelVerification,
-	func(value ModelVerification) artifact.ID { return value.ID },
-	func(value *ModelVerification, id artifact.ID) { value.ID = id },
-)
+var modelVerificationCodec = sync.OnceValue(func() artifact.DocumentCodec[ModelVerification] {
+	return artifact.JSONDocumentCodec(
+		"model verification", artifact.KindEvidence, ModelVerificationMediaType, ModelVerificationSchema,
+		canonicalizeModelVerification,
+		func(value ModelVerification) artifact.ID { return value.ID },
+		func(value *ModelVerification, id artifact.ID) { value.ID = id },
+	)
+})
 
 func NewModelVerification(model artifact.ID, name string, claims []CapabilityClaim) (ModelVerification, error) {
 	return newModelVerification(model, name, claims, nil)
@@ -98,14 +101,14 @@ func newModelVerification(model artifact.ID, name string, claims []CapabilityCla
 	for i := range cloned {
 		cloned[i].Evidence = slices.Clone(cloned[i].Evidence)
 	}
-	return modelVerificationCodec.New(ModelVerification{
+	return modelVerificationCodec().New(ModelVerification{
 		Version: modelVerificationVersion, Model: model, Name: name, Claims: cloned,
 		Supersedes: slices.Clone(supersedes),
 	})
 }
 
 func ParseModelVerification(content []byte) (ModelVerification, error) {
-	return modelVerificationCodec.Parse(content)
+	return modelVerificationCodec().Parse(content)
 }
 
 // Batch binds model, dataset, and evidence parents.
@@ -127,7 +130,7 @@ func (v ModelVerification) Batch(key string) (artifact.Batch, error) {
 	for _, superseded := range v.Supersedes {
 		appendParent(superseded)
 	}
-	return modelVerificationCodec.Batch(key, v, artifact.DependencyLineage(v.ID, parents...), nil)
+	return modelVerificationCodec().DependentBatch(key, v, parents...)
 }
 
 // MatrixRow defines strongest evidenced claim per capability.

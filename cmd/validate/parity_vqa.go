@@ -126,7 +126,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := routedlm.LoadConfig(l.modelDir, vqaserve.Binding)
+	cfg, err := routedlm.LoadConfig(l.modelDir, vqaserve.Binding())
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 	var prefill []float32
 	buildPrefill := func() ([]float32, error) {
 		scratch := patchtower.NewMergerScratch(spec)
-		return routedlm.PrefillValues(src, cfg, vqaserve.Binding, fg.InputIDs, fg.PrefillTensors.InputImageMaskPositions, imageRows, func(dst []float32, ordinal int) error {
+		return routedlm.PrefillValues(src, cfg, vqaserve.Binding(), fg.InputIDs, fg.PrefillTensors.InputImageMaskPositions, imageRows, func(dst []float32, ordinal int) error {
 			patchtower.MergerRowInto(dst, blockLast, ordinal, gridH, gridW, spec, merger, &scratch)
 			return nil
 		})
@@ -337,7 +337,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 	// ---- MoT layer 0 sub-stages --------------------------------------
 	var layer0 *routedlm.PromptLayerState
 	gate("mot_layer0_sub_stages", func() (string, error) {
-		w, err := routedlm.LoadLayerWeights(src, cfg, vqaserve.Binding, tensor.FirstOffset)
+		w, err := routedlm.LoadLayerWeights(src, cfg, vqaserve.Binding(), tensor.FirstOffset)
 		if err != nil {
 			return "", err
 		}
@@ -430,7 +430,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 			if err != nil {
 				return "", err
 			}
-			w, err := routedlm.LoadLayerWeights(src, cfg, vqaserve.Binding, layer)
+			w, err := routedlm.LoadLayerWeights(src, cfg, vqaserve.Binding(), layer)
 			if err != nil {
 				return "", err
 			}
@@ -444,7 +444,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 	}
 
 	// ---- terminal -----------------------------------------------------
-	terminal, err := routedlm.LoadTerminalWeights(src, cfg, vqaserve.Binding)
+	terminal, err := routedlm.LoadTerminalWeights(src, cfg, vqaserve.Binding())
 	if err != nil {
 		return err
 	}
@@ -513,7 +513,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		resident := make([]*routedlm.ResidentKV, cfg.NumHiddenLayers)
 		weights := make([]routedlm.LayerWeights, cfg.NumHiddenLayers)
 		for layer := 0; layer < cfg.NumHiddenLayers; layer++ {
-			w, err := routedlm.LoadLayerWeights(src, cfg, vqaserve.Binding, layer)
+			w, err := routedlm.LoadLayerWeights(src, cfg, vqaserve.Binding(), layer)
 			if err != nil {
 				return "", err
 			}
@@ -544,7 +544,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 			if step.Step != stepIndex || step.Position != promptLen+stepIndex || step.TokenIn != tokenID {
 				return "", fmt.Errorf("decode step %d golden pos=%d token_in=%d, have token=%d", stepIndex, step.Position, step.TokenIn, tokenID)
 			}
-			embedding, err := routedlm.EmbeddingRows(src, cfg, vqaserve.Binding, []int{tokenID})
+			embedding, err := routedlm.EmbeddingRows(src, cfg, vqaserve.Binding(), []int{tokenID})
 			if err != nil {
 				return "", err
 			}

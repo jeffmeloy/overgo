@@ -45,12 +45,12 @@ func TestAudioDecodeAdmissionAndExactLineage(t *testing.T) {
 			} else if result.Decision.Outcome != recipecontract.AudioAdmissionQuarantined || !slices.Contains(result.Decision.Violations, test.violation) || result.Samples != nil {
 				t.Fatalf("quarantine=%+v", result)
 			}
-			if _, err := audioSignalProfileCodec.RequireExactLineage(t.Context(), store, result.SignalID, func(v AudioSignalProfileDocument) []artifact.Lineage {
+			if _, err := audioSignalProfileCodec().RequireExactLineage(t.Context(), store, result.SignalID, func(v AudioSignalProfileDocument) []artifact.Lineage {
 				return artifact.DependencyLineage(v.ID, v.Profile.Source.Audio, v.Profile.Source.Profile)
 			}); err != nil {
 				t.Fatal(err)
 			}
-			loaded, err := audioAdmissionDecisionCodec.RequireExactLineage(t.Context(), store, result.DecisionID, func(v AudioAdmissionDecisionDocument) []artifact.Lineage {
+			loaded, err := audioAdmissionDecisionCodec().RequireExactLineage(t.Context(), store, result.DecisionID, func(v AudioAdmissionDecisionDocument) []artifact.Lineage {
 				return artifact.DependencyLineage(v.ID, v.Signal, v.Policy)
 			})
 			if err != nil || loaded.Signal != result.SignalID || loaded.Policy != result.PolicyID {

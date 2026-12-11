@@ -155,7 +155,7 @@ func RunPipeline(
 	kvHeads := cfg.NumKeyValueHeads
 	O := pc.Spec.OutHidden
 
-	terminal, err := routedlm.LoadTerminalWeights(pc.Src, cfg, Binding)
+	terminal, err := routedlm.LoadTerminalWeights(pc.Src, cfg, Binding())
 	if err != nil {
 		return res, err
 	}
@@ -180,7 +180,7 @@ func RunPipeline(
 	opts.log(fmt.Sprintf("DEVICE full STAGE1 merger done rows=%d out=%d", pc.ImageRows, O))
 
 	// prefill embeds = embedding-table text rows + device merger image rows.
-	prefillEmbeds, err := routedlm.PrefillValues(pc.Src, cfg, Binding, pc.InputIDs, pc.ImageMaskPositions, pc.ImageRows, func(dst []float32, ordinal int) error {
+	prefillEmbeds, err := routedlm.PrefillValues(pc.Src, cfg, Binding(), pc.InputIDs, pc.ImageMaskPositions, pc.ImageRows, func(dst []float32, ordinal int) error {
 		copy(dst, devMerged[ordinal*O:(ordinal+1)*O])
 		return nil
 	})
@@ -206,7 +206,7 @@ func RunPipeline(
 	// STAGE 3: device decode seeded from the prefill KV.
 	weights := make([]routedlm.LayerWeights, cfg.NumHiddenLayers)
 	for layer := range cfg.NumHiddenLayers {
-		if weights[layer], err = routedlm.LoadLayerWeights(pc.Src, cfg, Binding, layer); err != nil {
+		if weights[layer], err = routedlm.LoadLayerWeights(pc.Src, cfg, Binding(), layer); err != nil {
 			return res, err
 		}
 	}
@@ -302,7 +302,7 @@ func RunPipeline(
 	decodeStart := time.Now()
 	for step := range genBudget {
 		tokenPos := pc.PromptLen + step
-		embedding, err := routedlm.EmbeddingRows(pc.Src, cfg, Binding, []int{tokenID})
+		embedding, err := routedlm.EmbeddingRows(pc.Src, cfg, Binding(), []int{tokenID})
 		if err != nil {
 			return res, err
 		}
@@ -404,7 +404,7 @@ func runPrefill(
 	seedValues = make([][]float32, cfg.NumHiddenLayers)
 	row := append([]float32(nil), prefillEmbeds...)
 	for layer := range cfg.NumHiddenLayers {
-		w, err := routedlm.LoadLayerWeights(pc.Src, cfg, Binding, layer)
+		w, err := routedlm.LoadLayerWeights(pc.Src, cfg, Binding(), layer)
 		if err != nil {
 			return nil, nil, nil, err
 		}

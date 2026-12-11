@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -33,15 +34,17 @@ type AdmissionBinding struct {
 	ID            artifact.ID     `json:"-"`
 }
 
-var admissionBindingCodec = artifact.JSONDocumentCodec(
-	"admission binding", artifact.KindEvidence, AdmissionBindingMediaType, AdmissionBindingSchema,
-	canonicalizeAdmissionBinding,
-	func(value AdmissionBinding) artifact.ID { return value.ID },
-	func(value *AdmissionBinding, id artifact.ID) { value.ID = id },
-)
+var admissionBindingCodec = sync.OnceValue(func() artifact.DocumentCodec[AdmissionBinding] {
+	return artifact.JSONDocumentCodec(
+		"admission binding", artifact.KindEvidence, AdmissionBindingMediaType, AdmissionBindingSchema,
+		canonicalizeAdmissionBinding,
+		func(value AdmissionBinding) artifact.ID { return value.ID },
+		func(value *AdmissionBinding, id artifact.ID) { value.ID = id },
+	)
+})
 
 func ParseAdmissionBinding(content []byte) (AdmissionBinding, error) {
-	return admissionBindingCodec.Parse(content)
+	return admissionBindingCodec().Parse(content)
 }
 
 func canonicalizeAdmissionBinding(value *AdmissionBinding) error {

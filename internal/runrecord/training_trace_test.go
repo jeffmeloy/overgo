@@ -23,7 +23,7 @@ func TestDPOTraceBindsMeasuredObservations(t *testing.T) {
 		id(artifact.KindModel, "policy"), id(artifact.KindModel, "reference"), nil, []trainingprogram.DPOObservation{observation}, nil,
 	))(t)
 	content := testcheck.Must(trace.Content())(t)
-	parsed, err := trainingTraceCodec.Parse(content.Data)
+	parsed, err := trainingTraceCodec().Parse(content.Data)
 	if err != nil || parsed.ID != trace.ID || len(parsed.DPO) != 1 || parsed.DPO[0] != observation || len(trace.Lineage()) != 5 {
 		t.Fatalf("parsed=%+v lineage=%+v err=%v", parsed, trace.Lineage(), err)
 	}
@@ -41,7 +41,7 @@ func TestDPOTraceRejectsInventedReward(t *testing.T) {
 		"dpo":       []map[string]any{{"step": 1, "reward": 1}},
 	}
 	data := testcheck.Must(json.Marshal(raw))(t)
-	if _, err := trainingTraceCodec.Parse(data); err == nil {
+	if _, err := trainingTraceCodec().Parse(data); err == nil {
 		t.Fatal("invented reward field accepted")
 	}
 }

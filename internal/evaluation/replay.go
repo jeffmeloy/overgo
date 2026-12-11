@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -33,30 +34,32 @@ type ReplayReceipt struct {
 	ID       artifact.ID `json:"-"`
 }
 
-var replayReceiptCodec = artifact.JSONDocumentCodec(
-	"evaluation replay receipt", replayReceiptContract.Kind, replayReceiptContract.MediaType, replayReceiptContract.Schema,
-	func(value *ReplayReceipt) error {
-		if value == nil || value.Version != artifact.InitialDocumentVersion || value.Plan.Kind() != artifact.KindProfile ||
-			value.Report.Kind() != artifact.KindEvaluation || value.Report == value.Replay ||
-			value.Fallback == value.Carried.Valid() ||
-			value.Carried.Valid() && value.Carried.Kind() != artifact.KindEvaluation ||
-			value.Replay.Valid() && (value.Replay.Kind() != artifact.KindEvaluation || len(value.Cases) == 0) ||
-			!value.Replay.Valid() && (!value.Fallback || len(value.Cases) != 0) {
-			return errors.New("evaluation: incomplete replay receipt")
-		}
-		for index, selected := range value.Cases {
-			if selected < 0 || index > 0 && selected <= value.Cases[index-1] {
-				return errors.New("evaluation: replay case indices are not distinct and ordered")
+var replayReceiptCodec = sync.OnceValue(func() artifact.DocumentCodec[ReplayReceipt] {
+	return artifact.JSONDocumentCodec(
+		"evaluation replay receipt", replayReceiptContract.Kind, replayReceiptContract.MediaType, replayReceiptContract.Schema,
+		func(value *ReplayReceipt) error {
+			if value == nil || value.Version != artifact.InitialDocumentVersion || value.Plan.Kind() != artifact.KindProfile ||
+				value.Report.Kind() != artifact.KindEvaluation || value.Report == value.Replay ||
+				value.Fallback == value.Carried.Valid() ||
+				value.Carried.Valid() && value.Carried.Kind() != artifact.KindEvaluation ||
+				value.Replay.Valid() && (value.Replay.Kind() != artifact.KindEvaluation || len(value.Cases) == 0) ||
+				!value.Replay.Valid() && (!value.Fallback || len(value.Cases) != 0) {
+				return errors.New("evaluation: incomplete replay receipt")
 			}
-		}
-		return nil
-	},
-	func(value ReplayReceipt) artifact.ID { return value.ID },
-	func(value *ReplayReceipt, id artifact.ID) { value.ID = id },
-)
+			for index, selected := range value.Cases {
+				if selected < 0 || index > 0 && selected <= value.Cases[index-1] {
+					return errors.New("evaluation: replay case indices are not distinct and ordered")
+				}
+			}
+			return nil
+		},
+		func(value ReplayReceipt) artifact.ID { return value.ID },
+		func(value *ReplayReceipt, id artifact.ID) { value.ID = id },
+	)
+})
 
 // RequireReplayReceipt reads the existing immutable receipt through its typed
 // owner. It names selected cases and prior quality, not a fresh full-suite run.
 func RequireReplayReceipt(ctx context.Context, reader artifact.Reader, id artifact.ID) (ReplayReceipt, error) {
-	return replayReceiptCodec.Require(ctx, reader, id)
+	return replayReceiptCodec().Require(ctx, reader, id)
 }

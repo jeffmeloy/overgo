@@ -19,5 +19,5 @@ func NormalizeEvaluationPlan(data []byte) (Plan, []byte, error) {
 // NormalizeEvaluationEvidence admits external serialization only through the
 // native evidence codec; foreign identities and schemas remain non-authority.
 func NormalizeEvaluationEvidence(data []byte) (EvaluationEvidence, []byte, error) {
-	return evaluationEvidenceCodec.Normalize(data)
+	return evaluationEvidenceCodec().Normalize(data)
 }

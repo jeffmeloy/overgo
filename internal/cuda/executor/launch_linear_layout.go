@@ -134,7 +134,7 @@ func launchLinearLayout(
 					return fmt.Errorf("%s tensor-core mul_mat workspace is unavailable", leftNode.Type)
 				}
 				elements := uint64(inner) * uint64(rightRows)
-				if elements > math.MaxUint32 || elements*bf16ScalarBytes > blas.stagingBytes {
+				if elements > math.MaxUint32 || elements*bf16ScalarBytes() > blas.stagingBytes {
 					return fmt.Errorf("%s tensor-core mul_mat input exceeds workspace", leftNode.Type)
 				}
 				packKernel, operandType := kernelF32ToBf16, cublas.DataBF16
@@ -315,7 +315,7 @@ func launchLinearLayout(
 					return fmt.Errorf("%s mul_mat input workspace is unavailable", leftNode.Type)
 				}
 				if q8Input.stagedNode != rightNode && q8Input.stagedNode != q8Source(rightNode) {
-					blocks := uint64(inner) * uint64(rightRows) / q8InputTraits.BlockSize
+					blocks := uint64(inner) * uint64(rightRows) / q8InputTraits().BlockSize
 					if blocks > math.MaxUint32 {
 						return fmt.Errorf("%s mul_mat input block count exceeds uint32", leftNode.Type)
 					}
@@ -384,8 +384,8 @@ func launchLinearLayout(
 		if err != nil {
 			return fmt.Errorf("%s grouped_mul_mat storage: %w", leftNode.Type, err)
 		}
-		rightVectorBytes := uint64(inner) * f32ScalarBytes
-		outputVectorBytes := uint64(leftRows) * f32ScalarBytes
+		rightVectorBytes := uint64(inner) * f32ScalarBytes()
+		outputVectorBytes := uint64(leftRows) * f32ScalarBytes()
 		leftBase := pointers.input(0)
 		rightBase := pointers.input(1)
 		for token := range tokens {
@@ -474,7 +474,7 @@ func launchStagedNativeMatMul(
 	if inner > math.MaxInt32 || leftRows > math.MaxInt32 || rightRows > math.MaxInt32 {
 		return errors.New("native mul_mat geometry exceeds cuBLAS")
 	}
-	rowBytes := uint64(inner) * f32ScalarBytes
+	rowBytes := uint64(inner) * f32ScalarBytes()
 	capacity := blas.stagingBytes / rowBytes
 	if capacity == 0 {
 		return errors.New("native mul_mat staging is smaller than one row")
@@ -488,7 +488,7 @@ func launchStagedNativeMatMul(
 		if err := stage(start, rows, uint32(count64)); err != nil {
 			return err
 		}
-		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes)
+		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes())
 		if !traceExternalCall(
 			state, traceTagSGEMM,
 			uint64(blas.staging), uint64(right), uint64(chunkOutput),
@@ -550,9 +550,9 @@ const quantStagedChunkBytes = uint64(256 << 20)
 // quantStagedStagingBytes: one f16 weight chunk plus the f16-packed
 // activation.
 func quantStagedStagingBytes(inner, leftRows, rightRows uint64) uint64 {
-	rowBytes := inner * bf16ScalarBytes
+	rowBytes := inner * bf16ScalarBytes()
 	weight := min(rowBytes*leftRows, max(rowBytes, quantStagedChunkBytes))
-	return weight + inner*rightRows*bf16ScalarBytes
+	return weight + inner*rightRows*bf16ScalarBytes()
 }
 
 // quantStagedMulMat reports whether a mul_mat node's policy admits the
@@ -620,14 +620,14 @@ func fp8TensorCoreMulMat(node *tensor.Tensor) bool {
 	}
 	inner, leftRows := node.Inputs[0].Shape.Dims[0], node.Inputs[0].Shape.Dims[1]
 	return node.Inputs[1].Shape.Dims[1] >= uint64(quantStagedColumnFloor) &&
-		inner%fp8TensorCoreAlignment == 0 && leftRows*f32ScalarBytes%fp8TensorCoreAlignment == 0
+		inner%fp8TensorCoreAlignment == 0 && leftRows*f32ScalarBytes()%fp8TensorCoreAlignment == 0
 }
 
 // byteActivationStagingBytes: the FP8 product's cuBLASLt workspace, then an
 // activation of a byte a value (the FP8 product's e4m3, the int8 ConvRot
 // product's int8) and its per-column F32 scales.
 func byteActivationStagingBytes(inner, rightRows uint64) uint64 {
-	return ltGemmWorkspaceBytes + inner*rightRows + rightRows*f32ScalarBytes
+	return ltGemmWorkspaceBytes + inner*rightRows + rightRows*f32ScalarBytes()
 }
 
 // launchFP8TensorCoreMulMat multiplies resident fp8 weights by the
@@ -768,8 +768,8 @@ func launchStagedHalfMatMul(
 		return errors.New("quantized mul_mat geometry exceeds cuBLAS")
 	}
 	activationElements := uint64(inner) * uint64(rightRows)
-	activationBytes := activationElements * bf16ScalarBytes
-	rowBytes := uint64(inner) * bf16ScalarBytes
+	activationBytes := activationElements * bf16ScalarBytes()
+	rowBytes := uint64(inner) * bf16ScalarBytes()
 	if activationElements > math.MaxUint32 || blas.stagingBytes < activationBytes+rowBytes {
 		return errors.New("quantized mul_mat input exceeds workspace")
 	}
@@ -791,7 +791,7 @@ func launchStagedHalfMatMul(
 		if err := stage(start, rows, uint32(count64)); err != nil {
 			return err
 		}
-		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes)
+		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes())
 		if !traceExternalCall(
 			state, traceTagGEMMEx,
 			uint64(blas.staging), uint64(activation), uint64(chunkOutput),
@@ -839,7 +839,7 @@ func nativeDecodeSpanFits(weightScalarBytes uint64, rightRows uint32) bool {
 	if weightScalarBytes == 0 {
 		return false
 	}
-	stagedTraffic := weightScalarBytes + 2*f32ScalarBytes
+	stagedTraffic := weightScalarBytes + 2*f32ScalarBytes()
 	return uint64(rightRows)*weightScalarBytes < stagedTraffic
 }
 
@@ -866,7 +866,7 @@ func bf16MulMatLaunchCount(leftRows, rightRows uint32) (uint32, error) {
 }
 
 func q8InputMulMatLaunchCount(leftRows, rightRows uint32) (uint32, error) {
-	warpThreads := q8InputTraits.BlockSize
+	warpThreads := q8InputTraits().BlockSize
 	warps := uint64(leftRows) * uint64(rightRows)
 	if warps > math.MaxUint32/warpThreads {
 		return 0, errors.New("Q8_0 input mul_mat launch size exceeds uint32")
@@ -897,8 +897,8 @@ func launchQ8InputSpans(
 	}
 	// More than one warp a row only below q8_0SplitRowLimit rows, so the count stays a kernel word.
 	rowWarps := q8_0RowWarps(inner, leftRows)
-	inputStride := uint64(inner) / q8InputTraits.BlockSize * q8InputTraits.TypeSize
-	outputStride := uint64(leftRows) * f32ScalarBytes
+	inputStride := uint64(inner) / q8InputTraits().BlockSize * q8InputTraits().TypeSize
+	outputStride := uint64(leftRows) * f32ScalarBytes()
 	for start := uint32(0); start < rightRows; start += q8InputSpanColumns {
 		columns := min(q8InputSpanColumns, rightRows-start)
 		spanInput := staged + driver.DevicePtr(uint64(start)*inputStride)
@@ -933,7 +933,7 @@ const (
 // mul_mat_q8_0_input_f32: q8_0SplitWarps for a long row among few rows,
 // else one warp a row.
 func q8_0RowWarps(inner, leftRows uint32) uint32 {
-	if leftRows < q8_0SplitRowLimit && inner/uint32(q8InputTraits.BlockSize) >= q8_0SplitBlockFloor {
+	if leftRows < q8_0SplitRowLimit && inner/uint32(q8InputTraits().BlockSize) >= q8_0SplitBlockFloor {
 		return q8_0SplitWarps
 	}
 	return 1
@@ -945,7 +945,7 @@ func launchQ8InputQuantization(
 	input, output driver.DevicePtr,
 	blocks uint32,
 ) error {
-	threads := uint32(q8InputTraits.BlockSize)
+	threads := uint32(q8InputTraits().BlockSize)
 	return launchGridABI(
 		state, function,
 		kernel.Grid1D(int(blocks)), kernel.Grid1D(int(threads)),
@@ -1081,7 +1081,7 @@ func launchLayerNormModulate(
 		adaptive = 1
 	}
 	if fusion.emitBF16 {
-		need := uint64(width) * uint64(rows) * bf16ScalarBytes
+		need := uint64(width) * uint64(rows) * bf16ScalarBytes()
 		if blas == nil || blas.staging == 0 || blas.stagingBytes < need {
 			return errors.New("layer norm modulate BF16 staging is unavailable")
 		}
@@ -1256,11 +1256,11 @@ func launchActivatedGate(
 			&gate, &up, &result, &kind, &count,
 		)
 	}
-	if q8Input == nil || q8Input.staging == 0 || uint64(count)%q8InputTraits.BlockSize != 0 {
+	if q8Input == nil || q8Input.staging == 0 || uint64(count)%q8InputTraits().BlockSize != 0 {
 		return errors.New("activated-gate Q8 workspace is unavailable")
 	}
-	blocks := count / uint32(q8InputTraits.BlockSize)
-	threads := uint32(q8InputTraits.BlockSize)
+	blocks := count / uint32(q8InputTraits().BlockSize)
+	threads := uint32(q8InputTraits().BlockSize)
 	if err := launchGridABI(
 		state, functions[kernelActivatedGateQ80F32],
 		kernel.Grid1D(int(blocks)), kernel.Grid1D(int(threads)),
@@ -1301,10 +1301,10 @@ func launchStreamSum(
 	if !emitQ8 {
 		return launch1DABI(state, functions[kernelStreamSumF32], count, &gate, &values, &result, &kind, &width, &streams, &scale, &count)
 	}
-	if q8Input == nil || q8Input.staging == 0 || uint64(count)%q8InputTraits.BlockSize != 0 {
+	if q8Input == nil || q8Input.staging == 0 || uint64(count)%q8InputTraits().BlockSize != 0 {
 		return errors.New("stream-sum Q8 workspace is unavailable")
 	}
-	blocks, threads := count/uint32(q8InputTraits.BlockSize), uint32(q8InputTraits.BlockSize)
+	blocks, threads := count/uint32(q8InputTraits().BlockSize), uint32(q8InputTraits().BlockSize)
 	if err := launchGridABI(
 		state, functions[kernelStreamSumQ80F32],
 		kernel.Grid1D(int(blocks)), kernel.Grid1D(int(threads)),
@@ -1365,10 +1365,10 @@ func launchScaledActivation(
 	if !emitQ8 {
 		return launch1DABI(state, functions[kernelScaledActivationF32], count, &input, &result, &kind, &scale, &count)
 	}
-	if q8Input == nil || q8Input.staging == 0 || uint64(count)%q8InputTraits.BlockSize != 0 {
+	if q8Input == nil || q8Input.staging == 0 || uint64(count)%q8InputTraits().BlockSize != 0 {
 		return errors.New("scaled-activation Q8 workspace is unavailable")
 	}
-	blocks, threads := count/uint32(q8InputTraits.BlockSize), uint32(q8InputTraits.BlockSize)
+	blocks, threads := count/uint32(q8InputTraits().BlockSize), uint32(q8InputTraits().BlockSize)
 	if err := launchGridABI(
 		state, functions[kernelScaledActivationQ80F32],
 		kernel.Grid1D(int(blocks)), kernel.Grid1D(int(threads)),
@@ -1416,7 +1416,7 @@ func launchWeightedRMSGate(
 			&kind, &useAdd, &width, &rows, &epsilon,
 		)
 	}
-	if q8Input == nil || q8Input.staging == 0 || width%uint32(q8InputTraits.BlockSize) != 0 {
+	if q8Input == nil || q8Input.staging == 0 || width%uint32(q8InputTraits().BlockSize) != 0 {
 		return errors.New("weighted RMS gate Q8 workspace is unavailable")
 	}
 	if err := launchNormalizationABI(
@@ -1701,7 +1701,7 @@ func launchQ8ArgmaxPartials(
 	}
 	right := pointers.input(1)
 	if q8Input.stagedNode != rightNode {
-		blocks := uint64(inner) / q8InputTraits.BlockSize
+		blocks := uint64(inner) / q8InputTraits().BlockSize
 		if blocks > math.MaxUint32 {
 			return errors.New("Q8 argmax input block count exceeds uint32")
 		}
@@ -1717,7 +1717,7 @@ func launchQ8ArgmaxPartials(
 	if !ok {
 		return errors.New("Q8 argmax partial count exceeds uint32")
 	}
-	threads := uint32(q8ArgmaxWarpsPerBlock * q8InputTraits.BlockSize)
+	threads := uint32(q8ArgmaxWarpsPerBlock * q8InputTraits().BlockSize)
 	return launchGridABI(
 		state, functions[kernelMulMatQ80InputArgmaxPartialsF32],
 		kernel.Grid1D(int(partialCount)), kernel.Grid1D(int(threads)),
@@ -1828,8 +1828,8 @@ func launchQuantMulMatSpans(
 		if err != nil {
 			return err
 		}
-		input := right + driver.DevicePtr(uint64(start)*uint64(inner)*f32ScalarBytes)
-		result := output + driver.DevicePtr(uint64(start)*uint64(leftRows)*f32ScalarBytes)
+		input := right + driver.DevicePtr(uint64(start)*uint64(inner)*f32ScalarBytes())
+		result := output + driver.DevicePtr(uint64(start)*uint64(leftRows)*f32ScalarBytes())
 		if err := launch1DABI(state, function, count, &left, &input, &result, &inner, &leftRows, &rows); err != nil {
 			return err
 		}

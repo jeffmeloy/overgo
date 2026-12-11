@@ -512,7 +512,7 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 				if variant.shifted {
 					// One float ahead of an allocation leaves the input 4 bytes past 16-byte alignment.
 					shifted := append([]float32{0}, host[input].Data...)
-					pointers[input] = copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(shifted)) + driver.DevicePtr(f32ScalarBytes)
+					pointers[input] = copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(shifted)) + driver.DevicePtr(f32ScalarBytes())
 					delete(feeds, input)
 				}
 				retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, feeds, pointers))(t)

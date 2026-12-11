@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -27,18 +28,20 @@ type PromptTemplate struct {
 	ChatTemplate  string      `json:"chat_template,omitzero"`
 }
 
-var promptTemplateCodec = artifact.JSONDocumentCodec(
-	"prompt template", artifact.KindEvidence, promptTemplateMediaType, promptTemplateSchema,
-	func(value *PromptTemplate) error {
-		if value == nil || value.Version != artifact.InitialDocumentVersion ||
-			value.Model.Kind() != artifact.KindModel || value.Source == "" {
-			return errors.New("evaluation: invalid prompt template")
-		}
-		return nil
-	},
-	func(value PromptTemplate) artifact.ID { return value.ID },
-	func(value *PromptTemplate, id artifact.ID) { value.ID = id },
-)
+var promptTemplateCodec = sync.OnceValue(func() artifact.DocumentCodec[PromptTemplate] {
+	return artifact.JSONDocumentCodec(
+		"prompt template", artifact.KindEvidence, promptTemplateMediaType, promptTemplateSchema,
+		func(value *PromptTemplate) error {
+			if value == nil || value.Version != artifact.InitialDocumentVersion ||
+				value.Model.Kind() != artifact.KindModel || value.Source == "" {
+				return errors.New("evaluation: invalid prompt template")
+			}
+			return nil
+		},
+		func(value PromptTemplate) artifact.ID { return value.ID },
+		func(value *PromptTemplate, id artifact.ID) { value.ID = id },
+	)
+})
 
 // PublishPromptTemplate commits one model's template and binds its
 // alias, replacing any previous declaration.
@@ -48,7 +51,7 @@ func PublishPromptTemplate(
 	template PromptTemplate,
 ) (PromptTemplate, error) {
 	template.Version = artifact.InitialDocumentVersion
-	published, err := promptTemplateCodec.New(template)
+	published, err := promptTemplateCodec().New(template)
 	if err != nil {
 		return PromptTemplate{}, err
 	}
@@ -63,7 +66,7 @@ func PublishPromptTemplate(
 		}
 		alias = artifact.AliasMove(alias.Name, alias.Target, current)
 	}
-	batch, err := promptTemplateCodec.Batch(
+	batch, err := promptTemplateCodec().Batch(
 		"evaluation/prompt-template/"+published.ID.String(), published, nil, []artifact.AliasBinding{alias},
 	)
 	if err != nil {
@@ -86,7 +89,7 @@ func LoadPromptTemplate(
 	if err != nil || !bound {
 		return PromptTemplate{}, false, err
 	}
-	return promptTemplateCodec.Read(ctx, reader, id)
+	return promptTemplateCodec().Read(ctx, reader, id)
 }
 
 // scoringPrefixer is the optional runtime surface a model-declared

@@ -205,7 +205,7 @@ func TestCommandsRegisterExecutableCapabilities(t *testing.T) {
 		recipe.TaskSpeech, recipe.TaskImageGen, recipe.TaskVideoGen,
 	} {
 		t.Run(string(task), func(t *testing.T) {
-			capability, ok := mediacapability.Catalog[task]
+			capability, ok := mediacapability.Catalog()[task]
 			if !ok || capability.Resolve == nil || capability.Execute == nil {
 				t.Fatalf("capability = %+v", capability)
 			}

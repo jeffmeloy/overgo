@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -32,11 +33,9 @@ type unpairedTargetRecord struct {
 // unpairedTargetPlan binds a KTO objective, its held-out view, the KTO
 // policy its records are scored under, and each held-out record's label.
 type unpairedTargetPlan struct {
-	ID        artifact.ID                      `json:"-"`
-	Version   uint16                           `json:"version"`
-	View      artifact.ID                      `json:"view"`
-	Objective artifact.ID                      `json:"objective"`
-	Heldout   artifact.ID                      `json:"heldout"`
+	ID      artifact.ID `json:"-"`
+	Version uint16      `json:"version"`
+	preferenceAuthorities
 	Signature recipecontract.ModalitySignature `json:"signature"`
 	Policy    trainingprogram.PreferencePolicy `json:"policy"`
 	Records   []unpairedTargetRecord           `json:"records"`
@@ -81,16 +80,20 @@ type unpairedTargetReport struct {
 }
 
 var (
-	unpairedTargetPlanCodec = artifact.JSONDocumentCodec(
-		"unpaired preference target plan", artifact.KindProfile, unpairedTargetPlanMedia, unpairedTargetPlanSchema,
-		canonicalizeUnpairedTargetPlan, func(value unpairedTargetPlan) artifact.ID { return value.ID },
-		func(value *unpairedTargetPlan, id artifact.ID) { value.ID = id },
-	)
-	unpairedTargetReportCodec = artifact.JSONDocumentCodec(
-		"unpaired preference target report", artifact.KindEvaluation, unpairedTargetReportMedia, unpairedTargetReportSchema,
-		canonicalizeUnpairedTargetReport, func(value unpairedTargetReport) artifact.ID { return value.ID },
-		func(value *unpairedTargetReport, id artifact.ID) { value.ID = id },
-	)
+	unpairedTargetPlanCodec = sync.OnceValue(func() artifact.DocumentCodec[unpairedTargetPlan] {
+		return artifact.JSONDocumentCodec(
+			"unpaired preference target plan", artifact.KindProfile, unpairedTargetPlanMedia, unpairedTargetPlanSchema,
+			canonicalizeUnpairedTargetPlan, func(value unpairedTargetPlan) artifact.ID { return value.ID },
+			func(value *unpairedTargetPlan, id artifact.ID) { value.ID = id },
+		)
+	})
+	unpairedTargetReportCodec = sync.OnceValue(func() artifact.DocumentCodec[unpairedTargetReport] {
+		return artifact.JSONDocumentCodec(
+			"unpaired preference target report", artifact.KindEvaluation, unpairedTargetReportMedia, unpairedTargetReportSchema,
+			canonicalizeUnpairedTargetReport, func(value unpairedTargetReport) artifact.ID { return value.ID },
+			func(value *unpairedTargetReport, id artifact.ID) { value.ID = id },
+		)
+	})
 )
 
 // CompileUnpairedHeldoutPlan is the unpaired preference held-out slice: a
@@ -125,9 +128,9 @@ func CompileUnpairedHeldoutPlan(objective trainingprogram.ObjectiveDocument, vie
 	if err != nil {
 		return HeldoutPlan{}, err
 	}
-	plan, err := unpairedTargetPlanCodec.NewInitial(unpairedTargetPlan{
-		View: view.ID, Objective: objective.ID, Heldout: view.HeldoutMembership,
-		Signature: view.Signature.Clone(), Policy: policy, Records: records,
+	plan, err := unpairedTargetPlanCodec().NewInitial(unpairedTargetPlan{
+		preferenceAuthorities: preferenceAuthorities{View: view.ID, Objective: objective.ID, Heldout: view.HeldoutMembership},
+		Signature:             view.Signature.Clone(), Policy: policy, Records: records,
 	})
 	if err != nil {
 		return HeldoutPlan{}, err
@@ -152,15 +155,14 @@ func CompileUnpairedHeldoutPlan(objective trainingprogram.ObjectiveDocument, vie
 // Batch stages the plan with lineage to its view, objective, held-out
 // membership, and reference.
 func (plan unpairedTargetPlan) Batch(key string) (artifact.Batch, error) {
-	parents := []artifact.ID{plan.View, plan.Objective, plan.Heldout, plan.Policy.Reference}
-	return unpairedTargetPlanCodec.Batch(key, plan, artifact.DependencyLineage(plan.ID, parents...), nil)
+	return unpairedTargetPlanCodec().DependentBatch(key, plan, plan.lineage(plan.Policy.Reference)...)
 }
 
 // scoreUnpairedTargets scores one model's observations, one per plan
 // record, each carrying its record's label and naming the next record in
 // plan order as its partner.
 func scoreUnpairedTargets(plan unpairedTargetPlan, observations []unpairedTargetObservation) (unpairedTargetReport, []float64, error) {
-	if err := unpairedTargetPlanCodec.ValidateIdentity(plan); err != nil || len(observations) != len(plan.Records) {
+	if err := unpairedTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Records) {
 		return unpairedTargetReport{}, nil, errors.New("evaluation: unpaired observations differ from plan")
 	}
 	observations = slices.Clone(observations)
@@ -191,13 +193,13 @@ func scoreUnpairedTargets(plan unpairedTargetPlan, observations []unpairedTarget
 	for index, value := range []float64{result.Loss, result.DesirableReward - result.UndesirableReward} {
 		report.Metrics = append(report.Metrics, runrecord.Metric{Name: unpairedMetrics[index].name, Value: value, Direction: unpairedMetrics[index].direction})
 	}
-	identified, err := unpairedTargetReportCodec.New(report)
+	identified, err := unpairedTargetReportCodec().New(report)
 	return identified, result.Losses, err
 }
 
 // Batch stages the report with lineage to its plan.
 func (report unpairedTargetReport) Batch(key string) (artifact.Batch, error) {
-	return unpairedTargetReportCodec.Batch(key, report, artifact.DependencyLineage(report.ID, report.Plan), nil)
+	return unpairedTargetReportCodec().DependentBatch(key, report, report.Plan)
 }
 
 // heldout is the report as the held-out judge reads it.

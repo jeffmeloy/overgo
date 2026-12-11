@@ -69,12 +69,14 @@ type StreamTerminal struct {
 	ID         artifact.ID `json:"-"`
 }
 
-var streamTerminalCodec = artifact.JSONDocumentCodec(
-	"agent tool stream terminal", artifact.KindEvidence, StreamTerminalMediaType, StreamTerminalSchema,
-	canonicalizeStreamTerminal,
-	func(value StreamTerminal) artifact.ID { return value.ID },
-	func(value *StreamTerminal, id artifact.ID) { value.ID = id },
-)
+var streamTerminalCodec = sync.OnceValue(func() artifact.DocumentCodec[StreamTerminal] {
+	return artifact.JSONDocumentCodec(
+		"agent tool stream terminal", artifact.KindEvidence, StreamTerminalMediaType, StreamTerminalSchema,
+		canonicalizeStreamTerminal,
+		func(value StreamTerminal) artifact.ID { return value.ID },
+		func(value *StreamTerminal, id artifact.ID) { value.ID = id },
+	)
+})
 
 // InvocationStream receives a bounded sequence and owns its cancellation,
 // transport body, and terminal evidence lifecycle.
@@ -295,7 +297,7 @@ func (stream *InvocationStream) finish(state StreamState, events uint32, bytes u
 			message = "stream failure detail exceeded the bound"
 		}
 	}
-	terminal, err := streamTerminalCodec.New(StreamTerminal{
+	terminal, err := streamTerminalCodec().New(StreamTerminal{
 		Version: artifact.InitialDocumentVersion, Invocation: stream.invocation,
 		Manual: stream.manual, State: state, Events: events, Bytes: bytes, Error: message,
 	})

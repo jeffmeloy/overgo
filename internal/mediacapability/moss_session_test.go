@@ -38,7 +38,7 @@ func (c *answeredContext) Err() error {
 func TestMOSSSourceInventoryCancels(t *testing.T) {
 	t.Parallel()
 	root := testutil.ExtractTarGzip(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
-	capability := Catalog[recipe.TaskImageGen]
+	capability := Catalog()[recipe.TaskImageGen]
 	stopped := &answeredContext{Context: t.Context(), limit: 3}
 	if _, err := capability.Resolve(stopped, root, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation lost", err)
@@ -118,7 +118,7 @@ func catalogPictures(t *testing.T, root string) servedPictures {
 func catalogPicturesIn(t *testing.T, store *overgodb.Store, modelsDir, root string) servedPictures {
 	t.Helper()
 	staged := overgodbtest.StageDir(t, filepath.Join(modelsDir, filepath.Base(root)), root)
-	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), staged, nil))(t)
+	source := testcheck.Must(Catalog()[recipe.TaskImageGen].Resolve(t.Context(), staged, nil))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

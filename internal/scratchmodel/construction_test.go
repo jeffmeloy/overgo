@@ -68,7 +68,7 @@ func testDerivationProfile(t testing.TB) DerivationProfile {
 func TestDerivationProfileContentRoundTrip(t *testing.T) {
 	profile := testDerivationProfile(t)
 	content := testcheck.Must(profile.Content())(t)
-	parsed, err := derivationProfileCodec.Parse(content.Data)
+	parsed, err := derivationProfileCodec().Parse(content.Data)
 	if err != nil || parsed.ID != profile.ID {
 		t.Fatalf("profile round trip = (%s, %v)", parsed.ID, err)
 	}

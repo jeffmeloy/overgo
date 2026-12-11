@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -89,13 +90,13 @@ func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 }
 
 // declaredWorkflowReferences are the external workflow references Gaps reads.
-var declaredWorkflowReferences = func() []WorkflowReference {
+var declaredWorkflowReferences = sync.OnceValue(func() []WorkflowReference {
 	refs, err := parseWorkflowReferences(workflowReferencesJSON)
 	if err != nil {
 		panic(err)
 	}
 	return refs
-}()
+})
 
 // workflowReferenceGaps files one gap per user-size wall time or peak device memory cell that exceeds the declared
 // external reference ceiling standing on the record's machine; a reference of another machine, or one of a record or
@@ -148,7 +149,7 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 // WorkflowReferenceNotes is the scorecard's note of each declared workflow reference none of the record's readings is
 // compared with (workflowReferenceNotes), empty when each model and task with a reference has one on its machine.
 func (record Record) WorkflowReferenceNotes() string {
-	return record.workflowReferenceNotes(declaredWorkflowReferences)
+	return record.workflowReferenceNotes(declaredWorkflowReferences())
 }
 
 // workflowReferenceNotes says, of each model and task the references hold none of which stands on the record's
@@ -192,7 +193,7 @@ func (record Record) JudgesReference(key string) error {
 		return nil
 	}
 	var keyed []WorkflowReference
-	for _, ref := range declaredWorkflowReferences {
+	for _, ref := range declaredWorkflowReferences() {
 		if ref.key(userSizeTimeMetric) == key || ref.key(userSizeMemoryMetric) == key {
 			keyed = append(keyed, ref)
 		}
@@ -213,7 +214,7 @@ func (record Record) JudgesReference(key string) error {
 // (workflowReferenceNotes).
 func (record Record) WorkflowParityTable() string {
 	var lines strings.Builder
-	for _, ref := range declaredWorkflowReferences {
+	for _, ref := range declaredWorkflowReferences() {
 		warmTime, warmMem, measuredOn := unreadSpeed, unreadSpeed, unreadSpeed
 		if ref.Machine != (runrecord.Machine{}) {
 			measuredOn = ref.Machine.String()
@@ -242,5 +243,5 @@ func (record Record) WorkflowParityTable() string {
 		return ""
 	}
 	return "| Model | Workflow | Reference | Measured on | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
-		"| --- | --- | --- | --- | --- | --- | --- | --- |\n" + lines.String() + record.workflowReferenceNotes(declaredWorkflowReferences)
+		"| --- | --- | --- | --- | --- | --- | --- | --- |\n" + lines.String() + record.workflowReferenceNotes(declaredWorkflowReferences())
 }

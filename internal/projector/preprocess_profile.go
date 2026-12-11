@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -38,42 +39,44 @@ type mediaPreprocessCatalogEntry struct {
 	Profile    MediaPreprocessProfile `json:"profile"`
 }
 
-var mediaPreprocessProfileCodec = artifact.JSONDocumentCodec(
-	"media preprocess profile", artifact.KindProfile,
-	mediaPreprocessProfileMediaType, mediaPreprocessProfileSchema,
-	func(profile *MediaPreprocessProfile) error {
-		if profile.Version != artifact.InitialDocumentVersion {
-			return errors.New("projector: invalid media preprocess profile version")
-		}
-		if profile.ImageAttention != "" || profile.ModelConfig != (artifact.ID{}) {
-			if profile.ModelConfig.Kind() != artifact.KindProfile ||
-				(profile.ImageAttention != "causal" && profile.ImageAttention != "vision") {
-				return errors.New("projector: image attention requires a bound model declaration")
+var mediaPreprocessProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[MediaPreprocessProfile] {
+	return artifact.JSONDocumentCodec(
+		"media preprocess profile", artifact.KindProfile,
+		mediaPreprocessProfileMediaType, mediaPreprocessProfileSchema,
+		func(profile *MediaPreprocessProfile) error {
+			if profile.Version != artifact.InitialDocumentVersion {
+				return errors.New("projector: invalid media preprocess profile version")
 			}
-			if profile.Image == (mediaPixelBudget{}) && profile.Video == (mediaPixelBudget{}) && profile.AudioAttentionRopeFreqBase == 0 {
-				return nil // Encoder geometry is declared in its artifact.
+			if profile.ImageAttention != "" || profile.ModelConfig != (artifact.ID{}) {
+				if profile.ModelConfig.Kind() != artifact.KindProfile ||
+					(profile.ImageAttention != "causal" && profile.ImageAttention != "vision") {
+					return errors.New("projector: image attention requires a bound model declaration")
+				}
+				if profile.Image == (mediaPixelBudget{}) && profile.Video == (mediaPixelBudget{}) && profile.AudioAttentionRopeFreqBase == 0 {
+					return nil // Encoder geometry is declared in its artifact.
+				}
 			}
-		}
-		if profile.AudioAttentionRopeFreqBase != 0 {
-			if !checked.PositiveFinite32(profile.AudioAttentionRopeFreqBase) {
-				return errors.New("projector: invalid audio attention frequency base")
+			if profile.AudioAttentionRopeFreqBase != 0 {
+				if !checked.PositiveFinite32(profile.AudioAttentionRopeFreqBase) {
+					return errors.New("projector: invalid audio attention frequency base")
+				}
+				if profile.Image == (mediaPixelBudget{}) && profile.Video == (mediaPixelBudget{}) {
+					return nil // Raster geometry is already declared by the tower artifact.
+				}
 			}
-			if profile.Image == (mediaPixelBudget{}) && profile.Video == (mediaPixelBudget{}) {
-				return nil // Raster geometry is already declared by the tower artifact.
+			if err := profile.Image.validate(); err != nil {
+				return err
 			}
-		}
-		if err := profile.Image.validate(); err != nil {
-			return err
-		}
-		return profile.Video.validate()
-	},
-	func(profile MediaPreprocessProfile) artifact.ID { return profile.ID },
-	func(profile *MediaPreprocessProfile, id artifact.ID) { profile.ID = id },
-)
+			return profile.Video.validate()
+		},
+		func(profile MediaPreprocessProfile) artifact.ID { return profile.ID },
+		func(profile *MediaPreprocessProfile, id artifact.ID) { profile.ID = id },
+	)
+})
 
 // Content returns validated publication bytes.
 func (profile MediaPreprocessProfile) Content() (artifact.Content, error) {
-	return mediaPreprocessProfileCodec.Content(profile)
+	return mediaPreprocessProfileCodec().Content(profile)
 }
 
 // BindModelConfig seals an explicit image-attention declaration into the
@@ -88,7 +91,7 @@ func (profile MediaPreprocessProfile) BindModelConfig(config modelartifact.Model
 	profile.ID = artifact.ID{}
 	profile.ModelConfig = config.ID
 	profile.ImageAttention = config.Generation.ImageAttention
-	return mediaPreprocessProfileCodec.New(profile)
+	return mediaPreprocessProfileCodec().New(profile)
 }
 
 // ResolvePreprocessProfile validates the exact recipe-bound processor against
@@ -101,7 +104,7 @@ func ResolvePreprocessProfile(ctx context.Context, store artifact.Reader, defini
 		}
 		return nil, nil
 	}
-	profile, err := modelrecipe.ResolveProfileDependency(ctx, store, definition, recipe.DependencyProcessorProfile, mediaPreprocessProfileCodec)
+	profile, err := modelrecipe.ResolveProfileDependency(ctx, store, definition, recipe.DependencyProcessorProfile, mediaPreprocessProfileCodec())
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +146,7 @@ func catalogMediaPreprocessProfile(projectorType string) (MediaPreprocessProfile
 	}
 	for _, entry := range catalog {
 		if slices.Contains(entry.Projectors, projectorType) {
-			profile, err := mediaPreprocessProfileCodec.New(entry.Profile)
+			profile, err := mediaPreprocessProfileCodec().New(entry.Profile)
 			return profile, err == nil, err
 		}
 	}

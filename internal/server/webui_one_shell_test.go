@@ -19,7 +19,7 @@ func TestWebUIOneShell(t *testing.T) {
 	declaration := testcheck.Must(parseWorkspaceManifest())(t)
 	for _, tab := range declaration.Tabs {
 		module := "mod/" + tab.module() + ".js"
-		if _, err := fs.Stat(webuiFS, module); err != nil {
+		if _, err := fs.Stat(webuiFS(), module); err != nil {
 			t.Errorf("tab %s declares module %s: %v", tab.ID, module, err)
 		}
 	}

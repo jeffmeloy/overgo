@@ -143,7 +143,7 @@ func splitSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, query
 	span := min(max(sparseAttentionSplitMinSpan, (selected+splits-1)/splits), sparseAttentionSplitMaxSpan)
 	group := queryHeads / keyValueHeads
 	words := group*keyWidth + group*span + span
-	return sparseAttentionSplit{span: span, splits: (selected + span - 1) / span, sharedBytes: words * uint32(f32ScalarBytes)}, true
+	return sparseAttentionSplit{span: span, splits: (selected + span - 1) / span, sharedBytes: words * uint32(f32ScalarBytes())}, true
 }
 
 // The inputs of a selected attention node: its queries, keys, values and
@@ -175,13 +175,13 @@ func sparseStagingBytes(node *tensor.Tensor) (uint64, bool) {
 	queryTokens, selected := uint32(query.Dims[sparseAttentionTokenAxis]), uint32(indices.Dims[0])
 	if mmaSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens) {
 		// A cache token's FP16 key and value rows, of one width, take one f32 a channel.
-		return key.Dims[sparseAttentionTokenAxis] * key.Dims[1] * query.Dims[0] * f32ScalarBytes, true
+		return key.Dims[sparseAttentionTokenAxis] * key.Dims[1] * query.Dims[0] * f32ScalarBytes(), true
 	}
 	geometry, ok := splitSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens, selected)
 	if !ok || geometry.splits == 1 {
 		return 0, false
 	}
-	return uint64(queryTokens) * uint64(queryHeads) * uint64(geometry.splits) * (uint64(valueWidth) + attentionDecodeMetaFloats) * f32ScalarBytes, true
+	return uint64(queryTokens) * uint64(queryHeads) * uint64(geometry.splits) * (uint64(valueWidth) + attentionDecodeMetaFloats) * f32ScalarBytes(), true
 }
 
 // sparseAttentionGrouped sizes a grouped sparse attention launch: the query
@@ -209,7 +209,7 @@ func groupedSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, que
 			heads, slots := uint64(chunkHeads), uint64(tile)
 			words := heads*uint64(keyWidth) + slots*uint64(keyWidth+1) + slots*uint64(valueWidth) +
 				heads*slots + sparseAttentionGroupedHeadWords*heads + slots
-			if bytes := words * f32ScalarBytes; bytes <= sparseAttentionGroupedSharedLimit {
+			if bytes := words * f32ScalarBytes(); bytes <= sparseAttentionGroupedSharedLimit {
 				return sparseAttentionGrouped{chunkHeads: chunkHeads, tile: tile, sharedBytes: uint32(bytes)}, true
 			}
 		}
@@ -487,7 +487,7 @@ func launchRecurrentSelection(
 				return errors.New("sparse attention FP16 staging is unavailable")
 			}
 			cacheCount := keyValueTokens * keyValueHeads * keyWidth
-			valueStage := blas.scores + driver.DevicePtr(uint64(cacheCount)*f16ScalarBytes)
+			valueStage := blas.scores + driver.DevicePtr(uint64(cacheCount)*f16ScalarBytes())
 			if err := launch1DABI(state, functions[kernelF32ToF16], cacheCount, &key, &blas.scores, &cacheCount); err != nil {
 				return err
 			}

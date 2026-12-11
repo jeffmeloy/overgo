@@ -26,13 +26,9 @@ const (
 )
 
 var (
-	transcriptionExecutionReceiptContract = artifact.JSONContract(artifact.KindEvidence, transcriptionExecutionReceiptSchema)
-	transcriptionResourceReportContract   = artifact.JSONContract(
-		artifact.KindEvaluation, transcriptionResourceReportSchema,
-	)
-	transcriptionLoadReceiptContract = artifact.JSONContract(
-		artifact.KindEvidence, transcriptionLoadReceiptSchema,
-	)
+	transcriptionExecutionReceiptContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: transcriptionExecutionReceiptSchema}
+	transcriptionResourceReportContract   = artifact.DocumentContract{Kind: artifact.KindEvaluation, MediaType: artifact.JSONMediaType, Schema: transcriptionResourceReportSchema}
+	transcriptionLoadReceiptContract      = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: transcriptionLoadReceiptSchema}
 )
 
 // TranscriptionResourceInput is the target-free execution input for one suite

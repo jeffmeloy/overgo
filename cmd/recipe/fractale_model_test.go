@@ -25,7 +25,7 @@ func TestFractaleRecipeActivation(t *testing.T) {
 	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	modelPath := overgodbtest.StageModel(t, roots, modeltest.Directory(t, "Fractale-350M-base"))
 	ctx := context.Background()
-	capability := mediacapability.Catalog[recipe.TaskGeneration]
+	capability := mediacapability.Catalog()[recipe.TaskGeneration]
 	modelID, definition, err := mediacapability.Prepare(ctx, store, modelPath, recipe.TaskGeneration, capability)
 	testcheck.NoError(t, err)
 	if _, _, err := modelrecipe.PublishCandidate(ctx, store, "fixture/fractale/candidate", definition); err != nil {

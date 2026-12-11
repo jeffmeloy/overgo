@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -48,18 +49,20 @@ var contract = artifact.DocumentContract{
 	Kind: artifact.KindEvidence, MediaType: MediaType, Schema: Schema,
 }
 
-var codec = artifact.DocumentCodec[Document]{
-	Name: "finding", Contract: contract,
-	Decode: func(data []byte, value *Document) error { return strictjson.DecodeBytes(data, value) },
-	Encode: func(document Document) ([]byte, error) {
-		document.ID = artifact.ID{}
-		return json.Marshal(document)
-	},
-	Canonicalize: canonicalize,
-	Clone:        artifact.DeepCopy[Document](),
-	Identity:     func(document Document) artifact.ID { return document.ID },
-	SetIdentity:  func(document *Document, id artifact.ID) { document.ID = id },
-}
+var codec = sync.OnceValue(func() artifact.DocumentCodec[Document] {
+	return artifact.DocumentCodec[Document]{
+		Name: "finding", Contract: contract,
+		Decode: func(data []byte, value *Document) error { return strictjson.DecodeBytes(data, value) },
+		Encode: func(document Document) ([]byte, error) {
+			document.ID = artifact.ID{}
+			return json.Marshal(document)
+		},
+		Canonicalize: canonicalize,
+		Clone:        artifact.DeepCopy[Document](),
+		Identity:     func(document Document) artifact.ID { return document.ID },
+		SetIdentity:  func(document *Document, id artifact.ID) { document.ID = id },
+	}
+})
 
 // Document: one live finding.
 type Document struct {
@@ -81,16 +84,16 @@ func New(
 	ownerSurfaces, evidence []artifact.ID,
 	closurePath, failableCheck string,
 ) (Document, error) {
-	return codec.New(Document{
+	return codec().New(Document{
 		Version: Version, Title: title, Severity: severity, Status: status,
 		OwnerSurfaces: slices.Clone(ownerSurfaces), Evidence: slices.Clone(evidence),
 		ClosurePath: closurePath, FailableCheck: failableCheck,
 	})
 }
 
-func Parse(data []byte) (Document, error)             { return codec.Parse(data) }
-func Normalize(data []byte) (Document, []byte, error) { return codec.Normalize(data) }
-func (d Document) Content() (artifact.Content, error) { return codec.Content(d) }
+func Parse(data []byte) (Document, error)             { return codec().Parse(data) }
+func Normalize(data []byte) (Document, []byte, error) { return codec().Normalize(data) }
+func (d Document) Content() (artifact.Content, error) { return codec().Content(d) }
 func (d Document) Lineage() []artifact.Lineage {
 	parents := append(slices.Clone(d.OwnerSurfaces), d.Evidence...)
 	edges := make([]artifact.Lineage, len(parents))

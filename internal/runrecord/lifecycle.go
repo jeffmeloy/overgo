@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -30,11 +31,13 @@ var gateLifecycleContract = artifact.DocumentContract{
 	Kind: artifact.KindEvidence, MediaType: gateLifecycleMediaType, Schema: GateLifecycleSchema,
 }
 
-var gateLifecycleCodec = artifact.JSONDocumentCodec(
-	"gate lifecycle", gateLifecycleContract.Kind, gateLifecycleContract.MediaType, gateLifecycleContract.Schema, canonicalizeGateLifecycle,
-	func(value gateLifecycle) artifact.ID { return value.ID },
-	func(value *gateLifecycle, id artifact.ID) { value.ID = id },
-)
+var gateLifecycleCodec = sync.OnceValue(func() artifact.DocumentCodec[gateLifecycle] {
+	return artifact.JSONDocumentCodec(
+		"gate lifecycle", gateLifecycleContract.Kind, gateLifecycleContract.MediaType, gateLifecycleContract.Schema, canonicalizeGateLifecycle,
+		func(value gateLifecycle) artifact.ID { return value.ID },
+		func(value *gateLifecycle, id artifact.ID) { value.ID = id },
+	)
+})
 
 // gateLifecycle is an immutable two-phase record. A preparation is committed
 // before Git can advance; its absence from the finalized set is authoritative
@@ -53,7 +56,7 @@ type gateLifecycle struct {
 }
 
 func (l gateLifecycle) Content() (artifact.Content, error) {
-	return gateLifecycleCodec.Content(l)
+	return gateLifecycleCodec().Content(l)
 }
 
 func (l gateLifecycle) Lineage() []artifact.Lineage {

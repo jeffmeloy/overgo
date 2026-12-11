@@ -105,36 +105,38 @@ func chooseFFmpeg(candidates, encoders []string) (string, error) {
 	return candidates[0], nil
 }
 
+// encodersRead are the encoders each FFmpeg executable listed, read under encodersMu.
+var (
+	encodersMu   sync.Mutex
+	encodersRead = map[string][]string{}
+)
+
 // Encoders are the encoders an FFmpeg lists (ffmpeg -encoders), read once for each executable.
-var Encoders = func() func(string) ([]string, error) {
-	var mu sync.Mutex
-	read := map[string][]string{}
-	return func(ffmpeg string) ([]string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if listed, known := read[ffmpeg]; known {
-			return listed, nil
-		}
-		var output, diagnostic bytes.Buffer
-		receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{Path: ffmpeg,
-			Args: []string{"-hide_banner", "-encoders"}, Stdout: &output, Stderr: &diagnostic})
-		if err == nil && receipt.ExitCode != 0 {
-			err = fmt.Errorf("media: %s -encoders exited %d: %s", ffmpeg, receipt.ExitCode, diagnostic.String())
-		}
-		if err != nil {
-			return nil, err
-		}
-		var listed []string
-		for line := range strings.Lines(output.String()) {
-			// Each encoder's line is its capability flags, then its name.
-			if fields := strings.Fields(line); len(fields) > 1 {
-				listed = append(listed, fields[1])
-			}
-		}
-		read[ffmpeg] = listed
+func Encoders(ffmpeg string) ([]string, error) {
+	encodersMu.Lock()
+	defer encodersMu.Unlock()
+	if listed, known := encodersRead[ffmpeg]; known {
 		return listed, nil
 	}
-}()
+	var output, diagnostic bytes.Buffer
+	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{Path: ffmpeg,
+		Args: []string{"-hide_banner", "-encoders"}, Stdout: &output, Stderr: &diagnostic})
+	if err == nil && receipt.ExitCode != 0 {
+		err = fmt.Errorf("media: %s -encoders exited %d: %s", ffmpeg, receipt.ExitCode, diagnostic.String())
+	}
+	if err != nil {
+		return nil, err
+	}
+	var listed []string
+	for line := range strings.Lines(output.String()) {
+		// Each encoder's line is its capability flags, then its name.
+		if fields := strings.Fields(line); len(fields) > 1 {
+			listed = append(listed, fields[1])
+		}
+	}
+	encodersRead[ffmpeg] = listed
+	return listed, nil
+}
 
 // effectsInstalled is the setting NVIDIA's Video Effects installer writes, naming the directory it installed the
 // runtime to.

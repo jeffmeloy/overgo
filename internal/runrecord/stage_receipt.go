@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/invocation"
@@ -57,12 +58,14 @@ type StageReceipt struct {
 	ID         artifact.ID                `json:"-"`
 }
 
-var stageReceiptCodec = artifact.JSONDocumentCodec(
-	"stage receipt", artifact.KindEvidence, StageReceiptMediaType, StageReceiptSchema,
-	canonicalizeStageReceipt,
-	func(value StageReceipt) artifact.ID { return value.ID },
-	func(value *StageReceipt, id artifact.ID) { value.ID = id },
-)
+var stageReceiptCodec = sync.OnceValue(func() artifact.DocumentCodec[StageReceipt] {
+	return artifact.JSONDocumentCodec(
+		"stage receipt", artifact.KindEvidence, StageReceiptMediaType, StageReceiptSchema,
+		canonicalizeStageReceipt,
+		func(value StageReceipt) artifact.ID { return value.ID },
+		func(value *StageReceipt, id artifact.ID) { value.ID = id },
+	)
+})
 
 // stageReceiptEarlierSchema is the contract stage receipts were written under
 // before a receipt could bind an invocation. A store keeps the receipts of
@@ -76,8 +79,8 @@ const stageReceiptEarlierSchema = "overgo/stage-receipt/v1"
 // read as it stands, under the identity the store holds it by: the next
 // receipt of its stage names that identity as its previous and moves the
 // stage's alias from it. Nothing is written under the earlier contract.
-var stageReceiptEarlierCodec = func() artifact.DocumentCodec[StageReceipt] {
-	earlier := stageReceiptCodec
+var stageReceiptEarlierCodec = sync.OnceValue(func() artifact.DocumentCodec[StageReceipt] {
+	earlier := stageReceiptCodec()
 	earlier.Contract.Schema = stageReceiptEarlierSchema
 	earlier.Canonicalize = func(value *StageReceipt) error {
 		if value != nil && value.Invocation != nil {
@@ -86,26 +89,26 @@ var stageReceiptEarlierCodec = func() artifact.DocumentCodec[StageReceipt] {
 		return canonicalizeStageReceipt(value)
 	}
 	return earlier
-}()
+})
 
 // NewStageReceipt identifies one validated node transition.
 func NewStageReceipt(value StageReceipt) (StageReceipt, error) {
-	return stageReceiptCodec.NewInitial(value)
+	return stageReceiptCodec().NewInitial(value)
 }
 
 // ParseStageReceipt decodes and validates one immutable stage transition.
 func ParseStageReceipt(content []byte) (StageReceipt, error) {
-	return stageReceiptCodec.Parse(content)
+	return stageReceiptCodec().Parse(content)
 }
 
 // requireStageReceipt reads one stored receipt, of the present contract or
 // the earlier one.
 func requireStageReceipt(ctx context.Context, reader artifact.Reader, id artifact.ID) (StageReceipt, error) {
-	codec := stageReceiptCodec
+	codec := stageReceiptCodec()
 	if descriptor, _, err := reader.Artifact(ctx, id); err != nil {
 		return StageReceipt{}, err
 	} else if descriptor.Schema == stageReceiptEarlierSchema {
-		codec = stageReceiptEarlierCodec
+		codec = stageReceiptEarlierCodec()
 	}
 	return codec.Require(ctx, reader, id)
 }
@@ -175,7 +178,7 @@ func PrepareStageReceipt(
 	if err != nil {
 		return StageReceipt{}, artifact.Batch{}, err
 	}
-	receiptContent, err := stageReceiptCodec.Content(value)
+	receiptContent, err := stageReceiptCodec().Content(value)
 	if err != nil {
 		return StageReceipt{}, artifact.Batch{}, err
 	}

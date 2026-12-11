@@ -42,7 +42,7 @@ func TestBenchmarkCatalogResolvesPinnedLocalDatasets(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("catalog content = %v, %v", ok, err)
 	}
-	catalog := testcheck.Must(benchmarkCatalogCodec.Parse(content.Data))(t)
+	catalog := testcheck.Must(benchmarkCatalogCodec().Parse(content.Data))(t)
 	if len(catalog.Entries) != len(names) {
 		t.Fatalf("catalog entries = %d, want %d", len(catalog.Entries), len(names))
 	}

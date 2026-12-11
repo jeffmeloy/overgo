@@ -283,6 +283,11 @@ func (c DocumentCodec[T]) Batch(key string, value T, lineage []Lineage, aliases 
 	return NewDocumentBatch(key, []Content{content}, lineage, aliases)
 }
 
+// DependentBatch returns one canonical document that depends on each of parents, and binds no alias.
+func (c DocumentCodec[T]) DependentBatch(key string, value T, parents ...ID) (Batch, error) {
+	return c.Batch(key, value, DependencyLineage(c.Identity(value), parents...), nil)
+}
+
 func (c DocumentCodec[T]) canonical(value T) (T, []byte, DocumentContract, error) {
 	value = c.Clone(value)
 	c.SetIdentity(&value, ID{})

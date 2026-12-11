@@ -98,12 +98,12 @@ func (g moeMatrixGeometry) tensorCoreLayout() tensorCoreLayout {
 		offset += moeAlign(bytes)
 		return at
 	}
-	layout.weights = place(tensor.PairedExtent * g.intermediate * g.hidden * f16ScalarBytes)
-	layout.down = place(g.hidden * g.intermediate * f16ScalarBytes)
-	layout.rows = place(moeTensorCoreChunk * g.hidden * f16ScalarBytes)
-	layout.gateUp = place(moeTensorCoreChunk * tensor.PairedExtent * g.intermediate * f32ScalarBytes)
-	layout.activations = place(moeTensorCoreChunk * g.intermediate * f16ScalarBytes)
-	layout.products = place(moeTensorCoreChunk * g.hidden * f32ScalarBytes)
+	layout.weights = place(tensor.PairedExtent * g.intermediate * g.hidden * f16ScalarBytes())
+	layout.down = place(g.hidden * g.intermediate * f16ScalarBytes())
+	layout.rows = place(moeTensorCoreChunk * g.hidden * f16ScalarBytes())
+	layout.gateUp = place(moeTensorCoreChunk * tensor.PairedExtent * g.intermediate * f32ScalarBytes())
+	layout.activations = place(moeTensorCoreChunk * g.intermediate * f16ScalarBytes())
+	layout.products = place(moeTensorCoreChunk * g.hidden * f32ScalarBytes())
 	layout.bytes = offset
 	return layout
 }
@@ -139,9 +139,9 @@ func nativeMoEMatrix(node *tensor.Tensor) (moeMatrixGeometry, bool) {
 		g.hidden > math.MaxUint32 || g.intermediate > math.MaxUint32 {
 		return moeMatrixGeometry{}, false
 	}
-	g.tokenBytes = uint64(a.TopK) * (g.hidden + moePlanWords) * f32ScalarBytes
+	g.tokenBytes = uint64(a.TopK) * (g.hidden + moePlanWords) * f32ScalarBytes()
 	// A tile's outputs take the staging beside the copies, and its activations the scratch.
-	activationBytes := uint64(a.TopK) * g.intermediate * f32ScalarBytes
+	activationBytes := uint64(a.TopK) * g.intermediate * f32ScalarBytes()
 	return g, g.copyBytes() < moeMatrixStagingBytes &&
 		max(g.tokenBytes, activationBytes)*uint64(moeTileTokens) <= moeMatrixStagingBytes-g.copyBytes()
 }
@@ -170,12 +170,12 @@ func (g moeMatrixGeometry) tokenLimit() uint64 {
 
 // planBytes is the staging a group's plan takes, aligned for its outputs.
 func (g moeMatrixGeometry) planBytes(group uint32, topK uint32) uint64 {
-	return moeAlign(uint64(group) * uint64(topK) * moePlanWords * f32ScalarBytes)
+	return moeAlign(uint64(group) * uint64(topK) * moePlanWords * f32ScalarBytes())
 }
 
 // copiesAt is the staging offset of the copied experts' tables, after the plan and the outputs.
 func (g moeMatrixGeometry) copiesAt(group uint32, topK uint32) uint64 {
-	return g.planBytes(group, topK) + moeAlign(uint64(group)*uint64(topK)*g.hidden*f32ScalarBytes)
+	return g.planBytes(group, topK) + moeAlign(uint64(group)*uint64(topK)*g.hidden*f32ScalarBytes())
 }
 
 // hostRowsAt is the staging offset of the CPU's outputs and their positions, after the plan, the outputs and the
@@ -349,7 +349,7 @@ func launchMoEMatrices(state *device.State, functions functionSet, blas *blasSta
 		}
 	}
 	table := blas.staging
-	positionTable := table + driver.DevicePtr(uint64(tiles)*uint64(moeTileWords)*f32ScalarBytes)
+	positionTable := table + driver.DevicePtr(uint64(tiles)*uint64(moeTileWords)*f32ScalarBytes())
 	slots := blas.staging + driver.DevicePtr(g.planBytes(count, topK))
 	blas.stagedNode = nil
 	if err := state.Driver.MemcpyHtoD(table, driver.Bytes(blas.moeTable)); err != nil {
@@ -370,7 +370,7 @@ func launchMoEMatrices(state *device.State, functions functionSet, blas *blasSta
 	activated, products := scratch+driver.DevicePtr(layout.activations), scratch+driver.DevicePtr(layout.products)
 	storages := []uint32{gateType, upType, downType}
 	bankWeights := intermediate * hidden
-	targets := []driver.DevicePtr{gateUpWeights, gateUpWeights + driver.DevicePtr(uint64(bankWeights)*f16ScalarBytes), downWeights}
+	targets := []driver.DevicePtr{gateUpWeights, gateUpWeights + driver.DevicePtr(uint64(bankWeights)*f16ScalarBytes()), downWeights}
 	tensorExpert := func(expert uint32) error {
 		for index, bank := range banks {
 			// An expert's bytes: where the residency or a batch's copy put them, or its place in its bank.
@@ -389,7 +389,7 @@ func launchMoEMatrices(state *device.State, functions functionSet, blas *blasSta
 		}
 		for start := blas.moeOffsets[expert]; start < blas.moeOffsets[expert+1]; start += uint32(moeTensorCoreChunk) {
 			routedRows := min(uint32(moeTensorCoreChunk), blas.moeOffsets[expert+1]-start)
-			at := positionTable + driver.DevicePtr(uint64(start)*f32ScalarBytes)
+			at := positionTable + driver.DevicePtr(uint64(start)*f32ScalarBytes())
 			gathered, activatedCount := routedRows*hidden, routedRows*intermediate
 			if err := launch1DABI(state, functions[kernelMoeGatherRowsF16], gathered,
 				&input, &at, &rows, &hidden, &topK, &gathered); err != nil {
@@ -425,11 +425,11 @@ func launchMoEMatrices(state *device.State, functions functionSet, blas *blasSta
 	// launch multiplies tiles first to end over the banks' tables, then the tensor-core experts beside them.
 	// A launch takes at most launchTiles tiles, whose activations the down products read from L2 after the hidden
 	// products write them.
-	launchTiles := uint32(max(1, moeLaunchActivationBytes/(uint64(moeTileTokens)*uint64(intermediate)*f32ScalarBytes)))
+	launchTiles := uint32(max(1, moeLaunchActivationBytes/(uint64(moeTileTokens)*uint64(intermediate)*f32ScalarBytes())))
 	launch := func(first, end uint32, tables []driver.DevicePtr, tensorExperts []uint32) error {
 		for ; first < end; first += launchTiles {
 			last := min(end, first+launchTiles)
-			tileTable := table + driver.DevicePtr(uint64(first)*uint64(moeTileWords)*f32ScalarBytes)
+			tileTable := table + driver.DevicePtr(uint64(first)*uint64(moeTileWords)*f32ScalarBytes())
 			gate, up, down := tables[0], tables[upAt-moeFirstBankInput], tables[upAt-moeFirstBankInput+1]
 			if err := launchGridSharedABI(state, functions[kernelMoeGroupedHiddenF32],
 				driver.Dim3{X: last - first, Y: (intermediate-1)/moeTileRows + 1, Z: 1}, driver.Dim3{X: moeHiddenThreads, Y: 1, Z: 1}, 0,

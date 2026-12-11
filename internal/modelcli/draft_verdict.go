@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/inference"
@@ -38,11 +39,13 @@ type draftVerdicts struct {
 	ID   artifact.ID    `json:"-"`
 }
 
-var draftVerdictCodec = artifact.JSONDocumentCodec(
-	"draft verdicts", artifact.KindEvidence, draftVerdictMediaType, draftVerdictSchema,
-	validateDraftVerdicts, func(value draftVerdicts) artifact.ID { return value.ID },
-	func(value *draftVerdicts, id artifact.ID) { value.ID = id },
-)
+var draftVerdictCodec = sync.OnceValue(func() artifact.DocumentCodec[draftVerdicts] {
+	return artifact.JSONDocumentCodec(
+		"draft verdicts", artifact.KindEvidence, draftVerdictMediaType, draftVerdictSchema,
+		validateDraftVerdicts, func(value draftVerdicts) artifact.ID { return value.ID },
+		func(value *draftVerdicts, id artifact.ID) { value.ID = id },
+	)
+})
 
 func validateDraftVerdicts(value *draftVerdicts) error {
 	if value == nil {
@@ -75,7 +78,7 @@ func (record draftVerdicts) recorded(subject draftVerdict) *bool {
 // readDraftVerdicts is the store's record, empty where none is recorded or it cannot be read: a verdict missing is
 // reached again by the judgement it would have spared.
 func readDraftVerdicts(ctx context.Context, reader artifact.Reader) draftVerdicts {
-	record, found, err := draftVerdictCodec.Resolve(ctx, reader, draftVerdictAlias)
+	record, found, err := draftVerdictCodec().Resolve(ctx, reader, draftVerdictAlias)
 	if err != nil || !found {
 		return draftVerdicts{}
 	}
@@ -123,7 +126,7 @@ func publishDraftVerdict(ctx context.Context, repository string, verdict draftVe
 	rows := slices.DeleteFunc(readDraftVerdicts(ctx, store).Rows, func(row draftVerdict) bool { return compareDraftVerdicts(row, verdict) == 0 })
 	rows = append(rows, verdict)
 	slices.SortFunc(rows, compareDraftVerdicts)
-	next, err := draftVerdictCodec.New(draftVerdicts{Rows: rows})
+	next, err := draftVerdictCodec().New(draftVerdicts{Rows: rows})
 	if err != nil {
 		return err
 	}
@@ -133,7 +136,7 @@ func publishDraftVerdict(ctx context.Context, repository string, verdict draftVe
 	} else if bound {
 		previous = &current
 	}
-	batch, err := draftVerdictCodec.Batch("inference/draft-verdicts/"+next.ID.String(), next, nil,
+	batch, err := draftVerdictCodec().Batch("inference/draft-verdicts/"+next.ID.String(), next, nil,
 		[]artifact.AliasBinding{artifact.AliasMoveFrom(draftVerdictAlias, next.ID, previous)})
 	if err != nil {
 		return err

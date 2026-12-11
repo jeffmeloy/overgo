@@ -40,10 +40,10 @@ func servingObservationFixture(t *testing.T) ServingObservation {
 func TestServingObservationContractAndIndexedQuery(t *testing.T) {
 	fixture := servingObservationFixture(t)
 	fixture.Version = artifact.InitialDocumentVersion
-	observation := testcheck.Must(servingObservationCodec.New(fixture))(t)
-	testcheck.NoError(t, servingObservationCodec.ValidateIdentity(observation))
+	observation := testcheck.Must(servingObservationCodec().New(fixture))(t)
+	testcheck.NoError(t, servingObservationCodec().ValidateIdentity(observation))
 	content := testcheck.Must(observation.Content())(t)
-	parsed := testcheck.Must(servingObservationCodec.Parse(content.Data))(t)
+	parsed := testcheck.Must(servingObservationCodec().Parse(content.Data))(t)
 	if parsed.ID != observation.ID || parsed.Usage != fixture.Usage || parsed.Resources != fixture.Resources ||
 		!slices.Equal(parsed.Phases, []PhaseMetric{{Phase: PhaseDecode, DurationNS: 11}, {Phase: PhasePrefill, DurationNS: 7}}) ||
 		!slices.Equal(parsed.Hardware, fixture.Hardware) {
@@ -97,14 +97,14 @@ func TestServingObservationRefusesInvalidFacts(t *testing.T) {
 		candidate.Phases = slices.Clone(fixture.Phases)
 		candidate.Hardware = slices.Clone(fixture.Hardware)
 		refusal.mutate(&candidate)
-		if _, err := servingObservationCodec.New(candidate); err == nil {
+		if _, err := servingObservationCodec().New(candidate); err == nil {
 			t.Errorf("%s: accepted", refusal.name)
 		}
 	}
 	failed := fixture
 	failed.Version = artifact.InitialDocumentVersion
 	failed.Outcome, failed.Failure = OutcomeFailed, "execution_failed"
-	if _, err := servingObservationCodec.New(failed); err != nil {
+	if _, err := servingObservationCodec().New(failed); err != nil {
 		t.Fatalf("failed observation refused: %v", err)
 	}
 }

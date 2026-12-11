@@ -89,7 +89,7 @@ func deltaChunkStagingBytes(node *tensor.Tensor) (uint64, error) {
 	if !ok {
 		return 0, errors.New("chunked GatedDeltaNet staging element count overflows")
 	}
-	bytes, ok := checked.Mul64(elements, f32ScalarBytes)
+	bytes, ok := checked.Mul64(elements, f32ScalarBytes())
 	if !ok {
 		return 0, errors.New("chunked GatedDeltaNet staging byte count overflows")
 	}
@@ -114,7 +114,7 @@ func launchDeltaChunk(state *device.State, functions functionSet, blas *blasStat
 	next := workspace
 	for i, count := range deltaChunkBufferElements(uint64(width)) {
 		buffers[i] = next
-		next += driver.DevicePtr(count * uint64(groups) * f32ScalarBytes)
+		next += driver.DevicePtr(count * uint64(groups) * f32ScalarBytes())
 	}
 	chunks := (uint64(tokens) + tensor.GatedDeltaChunkSize - 1) / tensor.GatedDeltaChunkSize
 	// ScanUtils.cuh balances 512 threads across scan rows with at least 16 x lanes.

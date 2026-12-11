@@ -20,11 +20,6 @@ const absentLibrary = "absent"
 // identityBase is the base LibraryIdentity writes its numbers in.
 const identityBase = 10
 
-// The CUDA driver itself reads CUDA_VISIBLE_DEVICES as it starts, which decides the device it gives first, so a device
-// result depends on it though no code here uses it: read through envsetting.Result, it is counted in every identity
-// that reaches the driver (internal/inferencesurface).
-var _ = envsetting.Result("CUDA_VISIBLE_DEVICES")
-
 // LibraryIdentity is the identity of the CUDA driver library, its size and modification time where the directories the
 // CUDA libraries are loaded from (dynlib.ToolkitSearchDirs) hold it, the first by the names the driver is opened by: a
 // driver update changes it. absentLibrary where none holds it. It had looked for Windows's nvcuda.dll alone, so on

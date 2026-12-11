@@ -86,7 +86,7 @@ func executeVQAProgram(
 			return prepared, prepareErr
 		},
 		func(executeContext context.Context, prepared vqaserve.Prepared) (string, error) {
-			result, text, answerErr := runtime.answer(executeContext, l.modelDir, prepared, vqaserve.Policy.DecodeMaxSteps, l.Log)
+			result, text, answerErr := runtime.answer(executeContext, l.modelDir, prepared, vqaserve.Policy().DecodeMaxSteps, l.Log)
 			if answerErr != nil {
 				return "", answerErr
 			}

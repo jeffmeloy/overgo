@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -28,28 +29,30 @@ type ExternalCrossAttentionDefinition struct {
 	ID               artifact.ID `json:"-"`
 }
 
-var externalCrossAttentionDefinitionCodec = artifact.JSONDocumentCodec(
-	"external cross-attention definition", artifact.KindProfile,
-	externalCrossAttentionDefinitionMediaType, externalCrossAttentionDefinitionSchema,
-	canonicalizeExternalCrossAttentionDefinition,
-	func(value ExternalCrossAttentionDefinition) artifact.ID { return value.ID },
-	func(value *ExternalCrossAttentionDefinition, id artifact.ID) { value.ID = id },
-)
+var externalCrossAttentionDefinitionCodec = sync.OnceValue(func() artifact.DocumentCodec[ExternalCrossAttentionDefinition] {
+	return artifact.JSONDocumentCodec(
+		"external cross-attention definition", artifact.KindProfile,
+		externalCrossAttentionDefinitionMediaType, externalCrossAttentionDefinitionSchema,
+		canonicalizeExternalCrossAttentionDefinition,
+		func(value ExternalCrossAttentionDefinition) artifact.ID { return value.ID },
+		func(value *ExternalCrossAttentionDefinition, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewExternalCrossAttentionDefinition validates and identifies an immutable
 // recipe authority.
 func NewExternalCrossAttentionDefinition(value ExternalCrossAttentionDefinition) (ExternalCrossAttentionDefinition, error) {
-	return externalCrossAttentionDefinitionCodec.NewInitial(value)
+	return externalCrossAttentionDefinitionCodec().NewInitial(value)
 }
 
 // ValidateIdentity verifies the exact definition content identity.
 func (value ExternalCrossAttentionDefinition) ValidateIdentity() error {
-	return externalCrossAttentionDefinitionCodec.ValidateIdentity(value)
+	return externalCrossAttentionDefinitionCodec().ValidateIdentity(value)
 }
 
 // Content returns the canonical definition document.
 func (value ExternalCrossAttentionDefinition) Content() (artifact.Content, error) {
-	return externalCrossAttentionDefinitionCodec.Content(value)
+	return externalCrossAttentionDefinitionCodec().Content(value)
 }
 
 // Lineage binds the definition to both models and adapter weights.
@@ -63,7 +66,7 @@ func LoadExternalCrossAttentionDefinition(
 	reader artifact.Reader,
 	id artifact.ID,
 ) (ExternalCrossAttentionDefinition, error) {
-	value, err := externalCrossAttentionDefinitionCodec.Require(ctx, reader, id)
+	value, err := externalCrossAttentionDefinitionCodec().Require(ctx, reader, id)
 	if err != nil {
 		return ExternalCrossAttentionDefinition{}, err
 	}

@@ -32,7 +32,7 @@ func vqaDevice(l *campaignContext) error {
 	ctx := context.Background()
 	l.Log("DEVICE terminal parity START")
 
-	cfg, err := routedlm.LoadConfig(l.modelDir, vqaserve.Binding)
+	cfg, err := routedlm.LoadConfig(l.modelDir, vqaserve.Binding())
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func vqaDevice(l *campaignContext) error {
 		return err
 	}
 	defer src.Close()
-	terminal, err := routedlm.LoadTerminalWeights(src, cfg, vqaserve.Binding)
+	terminal, err := routedlm.LoadTerminalWeights(src, cfg, vqaserve.Binding())
 	if err != nil {
 		return err
 	}

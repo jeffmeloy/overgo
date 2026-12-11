@@ -20,6 +20,7 @@ func TestWebUIRouteTable(t *testing.T) {
 	// versioned fallback are the only paths outside it.
 	called := regexp.MustCompile(`api\.(?:get|post|stream|events)\(\s*"(/[A-Za-z0-9._-][A-Za-z0-9/._-]*)`)
 	seen := map[string]bool{}
+	routesByPath, _ := routeIndex()
 	for name, source := range webuiJavaScript(t) {
 		for _, match := range called.FindAllStringSubmatch(source, -1) {
 			path := match[1]

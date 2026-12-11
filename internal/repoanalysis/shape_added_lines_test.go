@@ -102,6 +102,14 @@ func TestPreexisting(t *testing.T) {
 		t.Fatalf("unrelated edit charged pre-existing three_line_store: %v", hit)
 	}
 
+	// Re-indenting pre-existing code under a wrapper gofmt indents it in must not charge it.
+	testcheck.WriteTextFile(t, repo, "internal/p/p_test.go", strings.Replace(baseTest, "\tif err := run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n",
+		"\t{\n\t\tif err := run(); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}\n\t}\n", 1))
+	added = readAddedLines(t, repo)
+	if total, hit := scanGoFiles(t, repo, added, true, threeLineCheckLines); total != 1 || len(hit) != 0 {
+		t.Fatalf("re-indented three_line_check = (%d total, %d added), want (1, 0)", total, len(hit))
+	}
+
 	// Adding new instances in a diff IS caught.
 	testcheck.WriteTextFile(t, repo, "internal/p/p_test.go", baseTest+`
 func TestAdded(t *testing.T) {

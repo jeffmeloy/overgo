@@ -60,7 +60,7 @@ func TestSpeechReplaysWholeTextBeforeLoad(t *testing.T) {
 		`{"text":"The tide went out before dawn.","voice":"alba"}`,
 		`{"text":"The tide went out before dawn.","voice":"alba","max_frames":0}`,
 	} {
-		output, err := Catalog[recipe.TaskSpeech].Execute(t.Context(), store, empty, modelrecipe.CapabilityEvidenceSelection{Program: program}, raw)
+		output, err := Catalog()[recipe.TaskSpeech].Execute(t.Context(), store, empty, modelrecipe.CapabilityEvidenceSelection{Program: program}, raw)
 		if err != nil {
 			t.Fatalf("%s was not answered from the store: %v", raw, err)
 		}

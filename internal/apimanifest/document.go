@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -132,23 +133,25 @@ type Manifest struct {
 	ID            artifact.ID    `json:"-"`
 }
 
-var codec = artifact.JSONDocumentCodec(
-	"API manifest", artifact.KindProfile, MediaType, Schema, canonicalize,
-	func(value Manifest) artifact.ID { return value.ID },
-	func(value *Manifest, id artifact.ID) { value.ID = id },
-)
+var codec = sync.OnceValue(func() artifact.DocumentCodec[Manifest] {
+	return artifact.JSONDocumentCodec(
+		"API manifest", artifact.KindProfile, MediaType, Schema, canonicalize,
+		func(value Manifest) artifact.ID { return value.ID },
+		func(value *Manifest, id artifact.ID) { value.ID = id },
+	)
+})
 
 // New canonicalizes and identifies one manifest.
-func New(value Manifest) (Manifest, error) { return codec.New(value) }
+func New(value Manifest) (Manifest, error) { return codec().New(value) }
 
 // Parse decodes one canonical manifest.
-func Parse(data []byte) (Manifest, error) { return codec.Parse(data) }
+func Parse(data []byte) (Manifest, error) { return codec().Parse(data) }
 
 // Validate checks the manifest's canonical form and content-addressed identity.
-func (m Manifest) Validate() error { return codec.ValidateIdentity(m) }
+func (m Manifest) Validate() error { return codec().ValidateIdentity(m) }
 
 // Content returns the canonical committed bytes of the manifest.
-func (m Manifest) Content() (artifact.Content, error) { return codec.Content(m) }
+func (m Manifest) Content() (artifact.Content, error) { return codec().Content(m) }
 
 func canonicalize(value *Manifest) error {
 	if value == nil {

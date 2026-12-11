@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -24,16 +25,18 @@ type ApprovalRequest struct {
 	ID        artifact.ID `json:"-"`
 }
 
-var approvalCodec = artifact.JSONDocumentCodec(
-	"approval request", artifact.KindEvidence, approvalMediaType, approvalSchema,
-	canonicalizeApproval,
-	func(value ApprovalRequest) artifact.ID { return value.ID },
-	func(value *ApprovalRequest, id artifact.ID) { value.ID = id },
-)
+var approvalCodec = sync.OnceValue(func() artifact.DocumentCodec[ApprovalRequest] {
+	return artifact.JSONDocumentCodec(
+		"approval request", artifact.KindEvidence, approvalMediaType, approvalSchema,
+		canonicalizeApproval,
+		func(value ApprovalRequest) artifact.ID { return value.ID },
+		func(value *ApprovalRequest, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewApprovalRequest identifies exact operation recovery work.
 func NewApprovalRequest(operation, recipe artifact.ID, action Action, prior artifact.ID) (ApprovalRequest, error) {
-	return approvalCodec.NewInitial(ApprovalRequest{
+	return approvalCodec().NewInitial(ApprovalRequest{
 		Operation: operation, Recipe: recipe,
 		Tool: action.Code, Arguments: slices.Clone(action.Argv), Prior: prior,
 	})
@@ -41,7 +44,7 @@ func NewApprovalRequest(operation, recipe artifact.ID, action Action, prior arti
 
 // Content returns the durable approval request.
 func (request ApprovalRequest) Content() (artifact.Content, error) {
-	return approvalCodec.Content(request)
+	return approvalCodec().Content(request)
 }
 
 // ApprovalDocumentContract names the durable approval-request contract so
@@ -54,7 +57,7 @@ func ApprovalDocumentContract() artifact.DocumentContract {
 
 // ParseApprovalRequest decodes one canonical durable approval request.
 func ParseApprovalRequest(content []byte) (ApprovalRequest, error) {
-	return approvalCodec.Parse(content)
+	return approvalCodec().Parse(content)
 }
 
 func canonicalizeApproval(value *ApprovalRequest) error {

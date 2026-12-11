@@ -21,7 +21,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var audioContract = artifact.JSONContract(artifact.KindFile, "overgo.speech-audio.v1")
+var audioContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.speech-audio.v1"}
 
 type SynthesisRequest struct {
 	Text string `json:"text"`

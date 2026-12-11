@@ -32,8 +32,8 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 		} `json:"references"`
 	}
 	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &written))
-	if len(written.References) != len(declaredWorkflowReferences) {
-		t.Fatalf("workflow_references.json lists %d references, and the scorecard declares %d", len(written.References), len(declaredWorkflowReferences))
+	if len(written.References) != len(declaredWorkflowReferences()) {
+		t.Fatalf("workflow_references.json lists %d references, and the scorecard declares %d", len(written.References), len(declaredWorkflowReferences()))
 	}
 	for _, ref := range written.References {
 		if ref.Machine.Host == "" || ref.Machine.OS == "" || ref.Machine.Arch == "" {
@@ -65,7 +65,7 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 		return keys
 	}
 	compared := fmt.Sprintf("(%.2fx)", float64(shortfall))
-	for index, ref := range declaredWorkflowReferences {
+	for index, ref := range declaredWorkflowReferences() {
 		measuredOn := written.References[index].Machine
 		if measuredOn == elsewhere {
 			t.Fatalf("the reference of %s (%s) was measured on %s, the machine this test reads as another", ref.Model, ref.Variant, elsewhere)

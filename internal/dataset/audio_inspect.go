@@ -154,11 +154,11 @@ func InspectAudio(ctx context.Context, repository artifact.Repository, data []by
 			return AudioInspection{}, err
 		}
 	}
-	measurement, err := audioSignalProfileCodec.NewInitial(AudioSignalProfileDocument{Profile: signal})
+	measurement, err := audioSignalProfileCodec().NewInitial(AudioSignalProfileDocument{Profile: signal})
 	if err != nil {
 		return AudioInspection{}, err
 	}
-	admission, err := audioAdmissionPolicyCodec.NewInitial(AudioAdmissionPolicyDocument{Policy: policy.Admission})
+	admission, err := audioAdmissionPolicyCodec().NewInitial(AudioAdmissionPolicyDocument{Policy: policy.Admission})
 	if err != nil {
 		return AudioInspection{}, err
 	}
@@ -166,21 +166,21 @@ func InspectAudio(ctx context.Context, repository artifact.Repository, data []by
 	if err != nil {
 		return AudioInspection{}, err
 	}
-	decision, err := audioAdmissionDecisionCodec.NewInitial(AudioAdmissionDecisionDocument{
+	decision, err := audioAdmissionDecisionCodec().NewInitial(AudioAdmissionDecisionDocument{
 		Signal: measurement.ID, Policy: admission.ID, Decision: outcome,
 	})
 	if err != nil {
 		return AudioInspection{}, err
 	}
-	measurementContent, err := audioSignalProfileCodec.Content(measurement)
+	measurementContent, err := audioSignalProfileCodec().Content(measurement)
 	if err != nil {
 		return AudioInspection{}, err
 	}
-	admissionContent, err := audioAdmissionPolicyCodec.Content(admission)
+	admissionContent, err := audioAdmissionPolicyCodec().Content(admission)
 	if err != nil {
 		return AudioInspection{}, err
 	}
-	decisionContent, err := audioAdmissionDecisionCodec.Content(decision)
+	decisionContent, err := audioAdmissionDecisionCodec().Content(decision)
 	if err != nil {
 		return AudioInspection{}, err
 	}

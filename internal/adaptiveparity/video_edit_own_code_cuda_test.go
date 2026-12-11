@@ -170,7 +170,7 @@ func editServing(t *testing.T, edit, wan, name string) (*overgodb.Store, func(la
 	return store, func(form latentvideo.ReferenceEditRequest) latentvideo.EncodedVideo {
 		t.Helper()
 		request := testcheck.Must(json.Marshal(form))(t)
-		output := testcheck.Must(mediacapability.Catalog[recipe.TaskVideoGen].Execute(t.Context(), store, edit, modelrecipetest.CandidateExecution(t, store, program), string(request)))(t)
+		output := testcheck.Must(mediacapability.Catalog()[recipe.TaskVideoGen].Execute(t.Context(), store, edit, modelrecipetest.CandidateExecution(t, store, program), string(request)))(t)
 		video, ok := capabilityruntime.Unwrap(output).(latentvideo.EncodedVideo)
 		if !ok {
 			t.Fatalf("a served edit is %T", output)

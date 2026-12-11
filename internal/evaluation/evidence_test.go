@@ -53,11 +53,11 @@ func TestEvaluationEvidenceBindsPlanShardsAndAuthorities(t *testing.T) {
 	if err != nil || verified.ID != evidence.ID || !slices.Equal(verified.Phases, run.Phases) || !slices.Equal(verified.Metrics, record.Metrics) {
 		t.Fatalf("verified evidence = %+v err=%v", verified, err)
 	}
-	forged := evaluationEvidenceCodec.Clone(evidence)
+	forged := evaluationEvidenceCodec().Clone(evidence)
 	forged.ID = artifact.ID{}
 	forged.CodeCommit = "fedcba9876543210fedcba9876543210fedcba98"
-	forged = testcheck.Must(evaluationEvidenceCodec.New(forged))(t)
-	forgedBatch := testcheck.Must(evaluationEvidenceCodec.Batch(
+	forged = testcheck.Must(evaluationEvidenceCodec().New(forged))(t)
+	forgedBatch := testcheck.Must(evaluationEvidenceCodec().Batch(
 		"evaluation/evidence-test/forged-bypass", forged, forged.Lineage(), nil,
 	))(t)
 	if _, err := artifact.CommitBatch(ctx, store, forgedBatch); err != nil {
@@ -67,7 +67,7 @@ func TestEvaluationEvidenceBindsPlanShardsAndAuthorities(t *testing.T) {
 	if err == nil || rejected.ID.Valid() || rejected.Metrics != nil {
 		t.Fatalf("read-side verification accepted forged evidence: %+v err=%v", rejected, err)
 	}
-	stored, found, err := evaluationEvidenceCodec.Read(ctx, store, evidence.ID)
+	stored, found, err := evaluationEvidenceCodec().Read(ctx, store, evidence.ID)
 	if err != nil || !found || stored.Plan != plan.identity || stored.Acceptance != policy.ID ||
 		stored.Report != report || stored.Run != run.ID || stored.Evaluation != record.ID ||
 		stored.Split != plan.body.Split || len(stored.Shards) != len(exact.suite.Cases) ||

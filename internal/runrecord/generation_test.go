@@ -35,8 +35,8 @@ func TestGenerationRecordBindsFullProvenance(t *testing.T) {
 		Decision:     id(artifact.KindEvidence, "decision"),
 	}
 
-	record := testcheck.Must(generationCodec.New(withGenerationVersion(valid)))(t)
-	testcheck.NoError(t, generationCodec.ValidateIdentity(record))
+	record := testcheck.Must(generationCodec().New(withGenerationVersion(valid)))(t)
+	testcheck.NoError(t, generationCodec().ValidateIdentity(record))
 	content := testcheck.Must(record.Content())(t)
 	parsed := testcheck.Must(ParseGenerationRecord(content.Data))(t)
 	if parsed.ID != record.ID || len(parsed.Parents) != 2 || parsed.Bridge != valid.Bridge ||
@@ -108,7 +108,7 @@ func TestGenerationRecordBindsFullProvenance(t *testing.T) {
 		candidate.Components = slices.Clone(valid.Components)
 		candidate.Seeds = slices.Clone(valid.Seeds)
 		refusal.mutate(&candidate)
-		if _, err := generationCodec.New(withGenerationVersion(candidate)); err == nil {
+		if _, err := generationCodec().New(withGenerationVersion(candidate)); err == nil {
 			t.Errorf("%s: accepted", refusal.name)
 		}
 	}
@@ -128,7 +128,7 @@ func withGenerationVersion(record GenerationRecord) GenerationRecord {
 // not the record's binding.
 func TestGenerationRecordBindsBudget(t *testing.T) {
 	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
-	grant := testcheck.Must(budgetCodec.New(Budget{
+	grant := testcheck.Must(budgetCodec().New(Budget{
 		Version: artifact.InitialDocumentVersion, Unit: "seeds", Split: id(artifact.KindDatasetShard, "selection"),
 		Issued: 3, Authority: id(artifact.KindEvidence, "authority"),
 	}))(t)
@@ -149,17 +149,17 @@ func TestGenerationRecordBindsBudget(t *testing.T) {
 		Outcome:      OutcomeSucceeded,
 		Decision:     id(artifact.KindEvidence, "decision"),
 	}
-	bound := testcheck.Must(generationCodec.New(withGenerationVersion(record)))(t)
+	bound := testcheck.Must(generationCodec().New(withGenerationVersion(record)))(t)
 	if err := ValidateGenerationBudget(bound, grant); err != nil {
 		t.Fatalf("within-grant consumption refused: %v", err)
 	}
 	over := record
 	over.Seeds = []uint64{7, 11, 13, 17}
-	overBound := testcheck.Must(generationCodec.New(withGenerationVersion(over)))(t)
+	overBound := testcheck.Must(generationCodec().New(withGenerationVersion(over)))(t)
 	if err := ValidateGenerationBudget(overBound, grant); err == nil {
 		t.Fatal("over-grant consumption accepted")
 	}
-	foreign := testcheck.Must(budgetCodec.New(Budget{
+	foreign := testcheck.Must(budgetCodec().New(Budget{
 		Version: artifact.InitialDocumentVersion, Unit: "seeds", Split: record.Split,
 		Issued: 100, Authority: id(artifact.KindEvidence, "other-authority"),
 	}))(t)

@@ -67,7 +67,7 @@ type videoAutoencoderReference struct {
 // autoencoder in directory is served from, its recipe the catalog's.
 func servedReconstruction(t *testing.T, directory string) servedPictures {
 	t.Helper()
-	resolved := testcheck.Must(Catalog[recipe.TaskReconstruction].Resolve(t.Context(), directory, nil))(t)
+	resolved := testcheck.Must(Catalog()[recipe.TaskReconstruction].Resolve(t.Context(), directory, nil))(t)
 	modelID := resolved.Inventory.Manifest.ID
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskReconstruction, modelID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
@@ -102,7 +102,7 @@ func TestVideoAutoencoderRoundTripMatchesItsOwnCode(t *testing.T) {
 	want, _ := read(reference.Image)
 	autoencoder := servedReconstruction(t, directory)
 	request := testcheck.Must(json.Marshal(latentvideo.ReconstructionRequest{Image: sourceBytes}))(t)
-	output := testcheck.Must(Catalog[recipe.TaskReconstruction].Execute(t.Context(), autoencoder.store, directory, autoencoder.execution, string(request)))(t)
+	output := testcheck.Must(Catalog()[recipe.TaskReconstruction].Execute(t.Context(), autoencoder.store, directory, autoencoder.execution, string(request)))(t)
 	reconstruction, ok := capabilityruntime.Unwrap(output).(latentimage.EncodedImage)
 	if !ok {
 		t.Fatalf("reconstruction output type=%T", output)

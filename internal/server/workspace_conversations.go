@@ -122,7 +122,7 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 				}
 				root := chain[len(chain)-1]
 				summary := conversationSummary{Root: root.Response, Latest: interaction.Response, Turns: len(chain), Model: interaction.Model, Recipe: interaction.Recipe}
-				label, found, err := conversationLabelCodec.Resolve(request.Context(), h.repository, conversationLabelAliasRoot+root.Response)
+				label, found, err := conversationLabelCodec().Resolve(request.Context(), h.repository, conversationLabelAliasRoot+root.Response)
 				if err != nil {
 					return err
 				}
@@ -534,18 +534,20 @@ type conversationLabelRecord struct {
 	ID       artifact.ID `json:"-"`
 }
 
-var conversationLabelCodec = artifact.JSONDocumentCodec(
-	"conversation label", artifact.KindEvidence, conversationLabelMediaType, conversationLabelSchema,
-	func(value *conversationLabelRecord) error {
-		if value.Version != artifact.InitialDocumentVersion || strings.TrimSpace(value.Root) != value.Root || value.Root == "" ||
-			strings.TrimSpace(value.Title) != value.Title {
-			return errors.New("conversation label: invalid document")
-		}
-		return nil
-	},
-	func(value conversationLabelRecord) artifact.ID { return value.ID },
-	func(value *conversationLabelRecord, id artifact.ID) { value.ID = id },
-)
+var conversationLabelCodec = sync.OnceValue(func() artifact.DocumentCodec[conversationLabelRecord] {
+	return artifact.JSONDocumentCodec(
+		"conversation label", artifact.KindEvidence, conversationLabelMediaType, conversationLabelSchema,
+		func(value *conversationLabelRecord) error {
+			if value.Version != artifact.InitialDocumentVersion || strings.TrimSpace(value.Root) != value.Root || value.Root == "" ||
+				strings.TrimSpace(value.Title) != value.Title {
+				return errors.New("conversation label: invalid document")
+			}
+			return nil
+		},
+		func(value conversationLabelRecord) artifact.ID { return value.ID },
+		func(value *conversationLabelRecord, id artifact.ID) { value.ID = id },
+	)
+})
 
 // publishConversationLabel commits a label for the conversation rooted at
 // the named response and points the conversation's alias at it.
@@ -554,11 +556,11 @@ func publishConversationLabel(ctx context.Context, repository artifact.Repositor
 		return conversationLabelRecord{}, errors.New("conversation label: repository is absent")
 	}
 	value.Version = artifact.InitialDocumentVersion
-	value, err := conversationLabelCodec.New(value)
+	value, err := conversationLabelCodec().New(value)
 	if err != nil {
 		return conversationLabelRecord{}, err
 	}
-	current, found, err := conversationLabelCodec.Resolve(ctx, repository, conversationLabelAliasRoot+value.Root)
+	current, found, err := conversationLabelCodec().Resolve(ctx, repository, conversationLabelAliasRoot+value.Root)
 	if err != nil {
 		return conversationLabelRecord{}, err
 	}
@@ -569,7 +571,7 @@ func publishConversationLabel(ctx context.Context, repository artifact.Repositor
 	// A title/archive state may recur. Key the transition by the observed
 	// store head so replay of an earlier toggle cannot suppress this write.
 	head, _ := repository.Head()
-	batch, err := conversationLabelCodec.Batch("conversation-label/"+value.ID.String()+"/"+head.String(), value, nil, []artifact.AliasBinding{binding})
+	batch, err := conversationLabelCodec().Batch("conversation-label/"+value.ID.String()+"/"+head.String(), value, nil, []artifact.AliasBinding{binding})
 	if err != nil {
 		return conversationLabelRecord{}, err
 	}

@@ -32,7 +32,7 @@ func TestImageEmbeddingCapability(t *testing.T) {
 	t.Parallel()
 	directory := modeltest.Directory(t, "webssl-dino300m-full2b-224")
 	store := overgodbtest.Open(t, t.TempDir())
-	capability := Catalog[recipe.TaskImageEmbedding]
+	capability := Catalog()[recipe.TaskImageEmbedding]
 	embed := func(t *testing.T, directory string, encoded []byte) ([]float32, error) {
 		t.Helper()
 		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)

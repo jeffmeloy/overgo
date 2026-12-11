@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/jsonfile"
@@ -28,16 +29,18 @@ type flowProfileCatalogEntry struct {
 	Profile       FlowProfile `json:"profile"`
 }
 
-var flowProfileCodec = artifact.JSONDocumentCodec(
-	"flow profile", artifact.KindProfile, flowProfileMediaType, flowProfileSchema,
-	func(profile *FlowProfile) error { return profile.validate() },
-	func(profile FlowProfile) artifact.ID { return profile.ID },
-	func(profile *FlowProfile, id artifact.ID) { profile.ID = id },
-)
+var flowProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[FlowProfile] {
+	return artifact.JSONDocumentCodec(
+		"flow profile", artifact.KindProfile, flowProfileMediaType, flowProfileSchema,
+		func(profile *FlowProfile) error { return profile.validate() },
+		func(profile FlowProfile) artifact.ID { return profile.ID },
+		func(profile *FlowProfile, id artifact.ID) { profile.ID = id },
+	)
+})
 
 // Content returns validated publication bytes.
 func (profile FlowProfile) Content() (artifact.Content, error) {
-	return flowProfileCodec.Content(profile)
+	return flowProfileCodec().Content(profile)
 }
 
 // InspectFlowProfile resolves publication input from model metadata.
@@ -60,7 +63,7 @@ func InspectFlowProfile(modelDir string) (FlowProfile, error) {
 		) {
 			continue
 		}
-		return flowProfileCodec.New(entry.Profile)
+		return flowProfileCodec().New(entry.Profile)
 	}
 	return FlowProfile{}, errors.New("routed lm: no declared flow profile")
 }
@@ -72,6 +75,6 @@ func ResolveFlowProfile(
 	definition recipe.Definition,
 ) (FlowProfile, error) {
 	return modelrecipe.ResolveProfileDependency(
-		ctx, reader, definition, recipe.DependencyFlowProfile, flowProfileCodec,
+		ctx, reader, definition, recipe.DependencyFlowProfile, flowProfileCodec(),
 	)
 }

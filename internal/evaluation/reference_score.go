@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -38,11 +39,13 @@ type referenceScoreDeclaration struct {
 	References []ReferenceScore `json:"references"`
 }
 
-var referenceScoreCodec = artifact.JSONDocumentCodec(
-	"evaluation references", artifact.KindEvidence, referenceScoresMediaType, referenceScoresSchema,
-	canonicalizeReferenceScores, func(value referenceScoreDeclaration) artifact.ID { return value.ID },
-	func(value *referenceScoreDeclaration, id artifact.ID) { value.ID = id },
-)
+var referenceScoreCodec = sync.OnceValue(func() artifact.DocumentCodec[referenceScoreDeclaration] {
+	return artifact.JSONDocumentCodec(
+		"evaluation references", artifact.KindEvidence, referenceScoresMediaType, referenceScoresSchema,
+		canonicalizeReferenceScores, func(value referenceScoreDeclaration) artifact.ID { return value.ID },
+		func(value *referenceScoreDeclaration, id artifact.ID) { value.ID = id },
+	)
+})
 
 func compareReferenceScores(a, b ReferenceScore) int {
 	if order := strings.Compare(a.Suite, b.Suite); order != 0 {
@@ -101,7 +104,7 @@ func DeclareReferenceScores(
 			merged = append(merged, reference)
 		}
 	}
-	declaration, err := referenceScoreCodec.New(referenceScoreDeclaration{
+	declaration, err := referenceScoreCodec().New(referenceScoreDeclaration{
 		Version: artifact.InitialDocumentVersion, Model: model, References: merged,
 	})
 	if err != nil {
@@ -118,7 +121,7 @@ func DeclareReferenceScores(
 		}
 		alias = artifact.AliasMove(alias.Name, alias.Target, previous)
 	}
-	batch, err := referenceScoreCodec.Batch(
+	batch, err := referenceScoreCodec().Batch(
 		referenceScoresAliasPrefix+declaration.ID.String(), declaration, nil, []artifact.AliasBinding{alias},
 	)
 	if err != nil {
@@ -137,7 +140,7 @@ func LoadReferenceScores(ctx context.Context, reader artifact.Reader, model arti
 	if err != nil || !bound {
 		return nil, err
 	}
-	declaration, found, err := referenceScoreCodec.Read(ctx, reader, id)
+	declaration, found, err := referenceScoreCodec().Read(ctx, reader, id)
 	if err != nil || !found {
 		return nil, err
 	}

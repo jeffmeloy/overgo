@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -67,13 +68,15 @@ type ResourceFitnessComparison struct {
 	ID                artifact.ID           `json:"-"`
 }
 
-var resourceFitnessComparisonCodec = artifact.JSONDocumentCodec(
-	"run record resource fitness comparison", artifact.KindEvidence,
-	resourceFitnessComparisonMediaType, resourceFitnessComparisonSchema,
-	canonicalizeResourceFitnessComparison,
-	func(value ResourceFitnessComparison) artifact.ID { return value.ID },
-	func(value *ResourceFitnessComparison, id artifact.ID) { value.ID = id },
-)
+var resourceFitnessComparisonCodec = sync.OnceValue(func() artifact.DocumentCodec[ResourceFitnessComparison] {
+	return artifact.JSONDocumentCodec(
+		"run record resource fitness comparison", artifact.KindEvidence,
+		resourceFitnessComparisonMediaType, resourceFitnessComparisonSchema,
+		canonicalizeResourceFitnessComparison,
+		func(value ResourceFitnessComparison) artifact.ID { return value.ID },
+		func(value *ResourceFitnessComparison, id artifact.ID) { value.ID = id },
+	)
+})
 
 // newResourceFitnessComparison validates, orders, and identifies one
 // structurally canonical multi-lane comparison. It does not have a Reader and
@@ -81,7 +84,7 @@ var resourceFitnessComparisonCodec = artifact.JSONDocumentCodec(
 // chunks. Producers should use CompareResourceFitness; consumers should use
 // RequireResourceFitnessComparison.
 func newResourceFitnessComparison(lanes []ResourceFitnessLane) (ResourceFitnessComparison, error) {
-	return resourceFitnessComparisonCodec.NewInitial(ResourceFitnessComparison{
+	return resourceFitnessComparisonCodec().NewInitial(ResourceFitnessComparison{
 		Lanes: cloneResourceFitnessLanes(lanes),
 	})
 }

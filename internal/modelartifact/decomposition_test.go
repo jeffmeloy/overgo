@@ -33,7 +33,7 @@ func NewComponentDecomposition(
 	slices.SortFunc(components, func(left, right ComponentContract) int {
 		return strings.Compare(left.Name, right.Name)
 	})
-	return componentDecompositionCodec.New(ComponentDecompositionDocument{
+	return componentDecompositionCodec().New(ComponentDecompositionDocument{
 		Version: ComponentDecompositionVersion, Model: model,
 		Family: family, Modality: modality, Components: components,
 	})
@@ -44,7 +44,7 @@ func (d ComponentDecompositionDocument) Lineage() artifact.Lineage {
 }
 
 func (d ComponentDecompositionDocument) Batch(key string) (artifact.Batch, error) {
-	return componentDecompositionCodec.Batch(key, d, []artifact.Lineage{d.Lineage()}, nil)
+	return componentDecompositionCodec().Batch(key, d, []artifact.Lineage{d.Lineage()}, nil)
 }
 
 // TestComponentDecompositionContract pins the component-decomposition row:

@@ -130,7 +130,7 @@ func openSpeechSession(ctx context.Context, store *overgodb.Store, value manifes
 	if err != nil {
 		return nil, err
 	}
-	source, err := discovery.Identified(ctx, store, request.Path, mediacapability.Catalog[recipe.TaskSpeech].Resolve)
+	source, err := discovery.Identified(ctx, store, request.Path, mediacapability.Catalog()[recipe.TaskSpeech].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no speech model: %w", request.Path, err)
 	}

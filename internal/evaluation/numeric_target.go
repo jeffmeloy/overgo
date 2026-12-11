@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -105,16 +106,20 @@ type numericTargetReport struct {
 }
 
 var (
-	numericTargetPlanCodec = artifact.JSONDocumentCodec(
-		"numeric target plan", artifact.KindProfile, numericTargetPlanMedia, numericTargetPlanSchema,
-		canonicalizeNumericTargetPlan, func(value numericTargetPlan) artifact.ID { return value.ID },
-		func(value *numericTargetPlan, id artifact.ID) { value.ID = id },
-	)
-	numericTargetReportCodec = artifact.JSONDocumentCodec(
-		"numeric target report", artifact.KindEvaluation, numericTargetReportMedia, numericTargetReportSchema,
-		canonicalizeNumericTargetReport, func(value numericTargetReport) artifact.ID { return value.ID },
-		func(value *numericTargetReport, id artifact.ID) { value.ID = id },
-	)
+	numericTargetPlanCodec = sync.OnceValue(func() artifact.DocumentCodec[numericTargetPlan] {
+		return artifact.JSONDocumentCodec(
+			"numeric target plan", artifact.KindProfile, numericTargetPlanMedia, numericTargetPlanSchema,
+			canonicalizeNumericTargetPlan, func(value numericTargetPlan) artifact.ID { return value.ID },
+			func(value *numericTargetPlan, id artifact.ID) { value.ID = id },
+		)
+	})
+	numericTargetReportCodec = sync.OnceValue(func() artifact.DocumentCodec[numericTargetReport] {
+		return artifact.JSONDocumentCodec(
+			"numeric target report", artifact.KindEvaluation, numericTargetReportMedia, numericTargetReportSchema,
+			canonicalizeNumericTargetReport, func(value numericTargetReport) artifact.ID { return value.ID },
+			func(value *numericTargetReport, id artifact.ID) { value.ID = id },
+		)
+	})
 )
 
 // compileNumericTargetPlan binds a numeric suite to a held-out dataset view.
@@ -134,7 +139,7 @@ func compileNumericTargetPlan(view SFTEvaluationView, suite numericTargetSuite) 
 			return numericTargetPlan{}, errors.New("evaluation: numeric target record is outside held-out view")
 		}
 	}
-	return numericTargetPlanCodec.NewInitial(numericTargetPlan{
+	return numericTargetPlanCodec().NewInitial(numericTargetPlan{
 		View: view.ID, Signature: view.Signature.Clone(),
 		Scorers: slices.Clone(suite.Scorers), Cases: cloneNumericCases(suite.Cases),
 	})
@@ -142,12 +147,12 @@ func compileNumericTargetPlan(view SFTEvaluationView, suite numericTargetSuite) 
 
 // Batch stages the plan with lineage to its view.
 func (plan numericTargetPlan) Batch(key string) (artifact.Batch, error) {
-	return numericTargetPlanCodec.Batch(key, plan, artifact.DependencyLineage(plan.ID, plan.View), nil)
+	return numericTargetPlanCodec().DependentBatch(key, plan, plan.View)
 }
 
 // scoreNumericTargets evaluates numeric observations with declared scorers.
 func scoreNumericTargets(plan numericTargetPlan, observations []numericTargetObservation) (numericTargetReport, error) {
-	if err := numericTargetPlanCodec.ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
+	if err := numericTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
 		return numericTargetReport{}, errors.New("evaluation: numeric target observations differ from plan")
 	}
 	observations = cloneNumericObservations(observations)
@@ -185,12 +190,12 @@ func scoreNumericTargets(plan numericTargetPlan, observations []numericTargetObs
 			Unit: scorer.Unit, Direction: direction,
 		}
 	}
-	return numericTargetReportCodec.New(report)
+	return numericTargetReportCodec().New(report)
 }
 
 // Batch stages the report with lineage to its plan.
 func (report numericTargetReport) Batch(key string) (artifact.Batch, error) {
-	return numericTargetReportCodec.Batch(key, report, artifact.DependencyLineage(report.ID, report.Plan), nil)
+	return numericTargetReportCodec().DependentBatch(key, report, report.Plan)
 }
 
 // compileNumericHeldout is the numeric held-out slice: one scorer over each

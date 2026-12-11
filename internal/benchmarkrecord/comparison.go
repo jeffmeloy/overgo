@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -130,22 +131,24 @@ type BenchmarkComparisonRecord struct {
 	ID                      artifact.ID            `json:"-"`
 }
 
-var benchmarkComparisonCodec = artifact.JSONDocumentCodec(
-	"run record benchmark comparison", artifact.KindEvidence,
-	BenchmarkComparisonMediaType, BenchmarkComparisonSchema,
-	canonicalizeBenchmarkComparison,
-	func(value BenchmarkComparisonRecord) artifact.ID { return value.ID },
-	func(value *BenchmarkComparisonRecord, id artifact.ID) { value.ID = id },
-)
+var benchmarkComparisonCodec = sync.OnceValue(func() artifact.DocumentCodec[BenchmarkComparisonRecord] {
+	return artifact.JSONDocumentCodec(
+		"run record benchmark comparison", artifact.KindEvidence,
+		BenchmarkComparisonMediaType, BenchmarkComparisonSchema,
+		canonicalizeBenchmarkComparison,
+		func(value BenchmarkComparisonRecord) artifact.ID { return value.ID },
+		func(value *BenchmarkComparisonRecord, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewBenchmarkComparisonRecord validates and identifies one lossless paired result.
 func NewBenchmarkComparisonRecord(value BenchmarkComparisonRecord) (BenchmarkComparisonRecord, error) {
-	return benchmarkComparisonCodec.NewInitial(value)
+	return benchmarkComparisonCodec().NewInitial(value)
 }
 
 // Content returns the typed immutable document bytes.
 func (value BenchmarkComparisonRecord) Content() (artifact.Content, error) {
-	return benchmarkComparisonCodec.Content(value)
+	return benchmarkComparisonCodec().Content(value)
 }
 
 // Lineage cites the model, recipe, environment, and adapter authorities.

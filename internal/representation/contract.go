@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -247,23 +248,24 @@ type Contract struct {
 	ID            artifact.ID           `json:"-"`
 }
 
-var contractCodec = artifact.JSONDocumentCodec(
-	"representation contract", artifact.KindProfile, ContractMediaType, ContractSchema,
-	canonicalizeContract,
-	func(value Contract) artifact.ID { return value.ID },
-	func(value *Contract, id artifact.ID) { value.ID = id },
-)
+var contractCodec = sync.OnceValue(func() artifact.DocumentCodec[Contract] {
+	return artifact.JSONDocumentCodec(
+		"representation contract", artifact.KindProfile, ContractMediaType, ContractSchema,
+		canonicalizeContract,
+		func(value Contract) artifact.ID { return value.ID },
+		func(value *Contract, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewContract validates, canonicalizes, and identifies one representation
 // interface declaration before it can be published or referenced by a bridge.
 func NewContract(value Contract) (Contract, error) {
 	value.Version = ContractVersion
-	value.ID = artifact.ID{}
-	return contractCodec.New(value)
+	return contractCodec().New(value)
 }
 
 // ParseContract admits canonical representation authority bytes.
-func ParseContract(content []byte) (Contract, error) { return contractCodec.Parse(content) }
+func ParseContract(content []byte) (Contract, error) { return contractCodec().Parse(content) }
 
 // LoadContract resolves an exact immutable representation contract from an
 // artifact repository and refuses descriptor, schema, or identity drift.
@@ -291,10 +293,10 @@ func LoadContract(ctx context.Context, reader artifact.Reader, id artifact.ID) (
 }
 
 // ValidateIdentity verifies canonical content and its stored identity.
-func (c Contract) ValidateIdentity() error { return contractCodec.ValidateIdentity(c) }
+func (c Contract) ValidateIdentity() error { return contractCodec().ValidateIdentity(c) }
 
 // Content returns the canonical serialized representation contract.
-func (c Contract) Content() (artifact.Content, error) { return contractCodec.Content(c) }
+func (c Contract) Content() (artifact.Content, error) { return contractCodec().Content(c) }
 
 // Lineage returns the model, definition, and semantic authorities bound by the contract.
 func (c Contract) Lineage() []artifact.Lineage {

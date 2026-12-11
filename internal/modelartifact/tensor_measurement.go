@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -28,12 +29,14 @@ var tensorMeasurementContract = artifact.DocumentContract{
 	Kind: artifact.KindTensorInventory, MediaType: TensorMeasurementMediaType, Schema: TensorMeasurementSchema,
 }
 
-var tensorMeasurementCodec = artifact.JSONDocumentCodec(
-	"model artifact tensor measurement", tensorMeasurementContract.Kind,
-	tensorMeasurementContract.MediaType, tensorMeasurementContract.Schema,
-	canonicalizeTensorMeasurements, func(value TensorMeasurementDocument) artifact.ID { return value.ID },
-	func(value *TensorMeasurementDocument, id artifact.ID) { value.ID = id },
-)
+var tensorMeasurementCodec = sync.OnceValue(func() artifact.DocumentCodec[TensorMeasurementDocument] {
+	return artifact.JSONDocumentCodec(
+		"model artifact tensor measurement", tensorMeasurementContract.Kind,
+		tensorMeasurementContract.MediaType, tensorMeasurementContract.Schema,
+		canonicalizeTensorMeasurements, func(value TensorMeasurementDocument) artifact.ID { return value.ID },
+		func(value *TensorMeasurementDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
 type MeasurementPolicy struct {
 	MaxSamplesPerTensor uint64 `json:"max_samples_per_tensor"`
@@ -77,13 +80,13 @@ func newTensorMeasurementDocument(
 		Version: TensorMeasurementVersion, Inventory: inventory, Policy: policy,
 		ReadBytes: readBytes, Measurements: slices.Clone(measurements),
 	}
-	return tensorMeasurementCodec.New(document)
+	return tensorMeasurementCodec().New(document)
 }
 
 // ParseTensorMeasurementDocument decodes one committed measurement document:
 // the store-catalog read path for cross-model component retrieval.
 func ParseTensorMeasurementDocument(content []byte) (TensorMeasurementDocument, error) {
-	return tensorMeasurementCodec.Parse(content)
+	return tensorMeasurementCodec().Parse(content)
 }
 
 func (d TensorMeasurementDocument) Lineage() artifact.Lineage {
@@ -91,7 +94,7 @@ func (d TensorMeasurementDocument) Lineage() artifact.Lineage {
 }
 
 func (d TensorMeasurementDocument) Batch(key string) (artifact.Batch, error) {
-	return tensorMeasurementCodec.Batch(key, d, []artifact.Lineage{d.Lineage()}, nil)
+	return tensorMeasurementCodec().Batch(key, d, []artifact.Lineage{d.Lineage()}, nil)
 }
 
 func measurementFromSamples(name string, elements uint64, samples []float64) (TensorMeasurement, error) {

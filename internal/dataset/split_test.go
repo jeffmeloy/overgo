@@ -29,7 +29,7 @@ func TestGroupSplitPublishesMembershipSelectors(t *testing.T) {
 	}
 	for _, membership := range plan.Memberships {
 		content := testcheck.Must(membership.Content())(t)
-		if _, err := membershipCodec.Parse(content.Data); err != nil {
+		if _, err := membershipCodec().Parse(content.Data); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok, err := artifact.ReadContent(ctx, store, membership.ID); err != nil || !ok {

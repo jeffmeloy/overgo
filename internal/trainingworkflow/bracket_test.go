@@ -144,7 +144,7 @@ func TestTrainingBracket(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := testcheck.Must(publishTrainingBracket(ctx, store, session, model, recipeID, pre, post))(t)
-	bracket, found, err := trainingBracketCodec.Read(ctx, store, id)
+	bracket, found, err := trainingBracketCodec().Read(ctx, store, id)
 	if err != nil || !found {
 		t.Fatalf("bracket read = (%t, %v)", found, err)
 	}

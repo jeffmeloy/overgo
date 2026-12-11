@@ -20,7 +20,7 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-var importContract = artifact.JSONContract(artifact.KindFile, "overgo/model-import/v1")
+var importContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo/model-import/v1"}
 
 // ImportInspection holds source identities and structural import facts.
 // Numerical verification and serving activation require their existing evidence owners.

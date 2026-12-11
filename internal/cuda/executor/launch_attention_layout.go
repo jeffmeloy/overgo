@@ -236,7 +236,7 @@ func launchBF16Attention(
 	if flashPath {
 		var outputBF16 driver.DevicePtr
 		if fusion.emitBF16 {
-			outBytes := uint64(sequences) * uint64(queryTokens) * uint64(queryHeads) * uint64(keyWidth) * bf16ScalarBytes
+			outBytes := uint64(sequences) * uint64(queryTokens) * uint64(queryHeads) * uint64(keyWidth) * bf16ScalarBytes()
 			if blas.staging == 0 || outBytes > blas.stagingBytes {
 				return errors.New("fused attention BF16 output staging is unavailable")
 			}
@@ -840,7 +840,7 @@ func launchAttentionLayout(
 		if attributes.MemoryEfficientF32 && !bf16Cache {
 			return launchGridSharedABI(state, functions[kernelAttentionTiledF32],
 				driver.Dim3{X: (queryTokens + attentionF32Rows - 1) / attentionF32Rows, Y: queryHeads, Z: sequences},
-				driver.Dim3{X: attentionF32Threads, Y: 1, Z: 1}, attentionF32SharedWords*uint32(f32ScalarBytes),
+				driver.Dim3{X: attentionF32Threads, Y: 1, Z: 1}, attentionF32SharedWords*uint32(f32ScalarBytes()),
 				&query, &key, &value, &keyBias, &output, &keyWidth, &valueWidth,
 				&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences, &scale)
 		}

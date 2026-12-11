@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
@@ -23,11 +24,13 @@ const (
 	heldoutVerdictSchema = "overgo/heldout-verdict/v2"
 )
 
-var heldoutVerdictCodec = artifact.JSONDocumentCodec(
-	"held-out verdict", artifact.KindEvaluation, heldoutVerdictMediaType, heldoutVerdictSchema,
-	canonicalizeHeldoutVerdict, func(value heldoutVerdict) artifact.ID { return value.ID },
-	func(value *heldoutVerdict, id artifact.ID) { value.ID = id },
-)
+var heldoutVerdictCodec = sync.OnceValue(func() artifact.DocumentCodec[heldoutVerdict] {
+	return artifact.JSONDocumentCodec(
+		"held-out verdict", artifact.KindEvaluation, heldoutVerdictMediaType, heldoutVerdictSchema,
+		canonicalizeHeldoutVerdict, func(value heldoutVerdict) artifact.ID { return value.ID },
+		func(value *heldoutVerdict, id artifact.ID) { value.ID = id },
+	)
+})
 
 // heldoutNumericScorers maps an objective's declared metric to the numeric
 // scorer that measures it on held-out records.
@@ -232,7 +235,7 @@ func JudgeHeldout(
 	if _, err := objective.Content(); err != nil {
 		return heldoutVerdict{}, err
 	}
-	if err := sftEvaluationViewCodec.ValidateIdentity(view); err != nil {
+	if err := sftEvaluationViewCodec().ValidateIdentity(view); err != nil {
 		return heldoutVerdict{}, err
 	}
 	if plan.batch == nil || baseline.batch == nil || candidate.batch == nil {
@@ -258,7 +261,7 @@ func JudgeHeldout(
 	if !baseFound || !candidateFound || baseMetric.Direction != candidateMetric.Direction {
 		return heldoutVerdict{}, fmt.Errorf("evaluation: held-out reports do not both carry %q", name)
 	}
-	return heldoutVerdictCodec.New(heldoutVerdict{
+	return heldoutVerdictCodec().New(heldoutVerdict{
 		Version: artifact.SecondDocumentVersion, Objective: objective.ID, View: view.ID, Plan: plan.id,
 		Observation: training.Observation, Trained: trained.ID(), Inputs: training.Inputs,
 		Baseline: baseline.id, Candidate: candidate.id, Metric: objective.Metric,
@@ -310,10 +313,10 @@ const minimumGainCases = 2
 // reports it judged; the inputs' identity is declared beside it.
 func (verdict heldoutVerdict) Batch(key string) (artifact.Batch, error) {
 	return declaring(func(key string) (artifact.Batch, error) {
-		return heldoutVerdictCodec.Batch(key, verdict, artifact.DependencyLineage(
-			verdict.ID, verdict.Objective, verdict.View, verdict.Plan, verdict.Observation, verdict.Trained, verdict.Inputs,
+		return heldoutVerdictCodec().DependentBatch(key, verdict,
+			verdict.Objective, verdict.View, verdict.Plan, verdict.Observation, verdict.Trained, verdict.Inputs,
 			verdict.Baseline, verdict.Candidate,
-		), nil)
+		)
 	}, key, []artifact.Descriptor{{ID: verdict.Inputs}})
 }
 
@@ -344,7 +347,7 @@ func HeldoutBatch(view SFTEvaluationView, plan HeldoutPlan, baseline, candidate 
 // trained one's; the caller owns whether a current objective may adopt that
 // evidence.
 func reconstructHeldoutVerdict(ctx context.Context, reader artifact.Reader, verdict heldoutVerdict, objective trainingprogram.ObjectiveDocument) ([]HeldoutReport, error) {
-	view, err := sftEvaluationViewCodec.Require(ctx, reader, verdict.View)
+	view, err := sftEvaluationViewCodec().Require(ctx, reader, verdict.View)
 	if err != nil {
 		return nil, err
 	}
@@ -393,8 +396,8 @@ func reconstructHeldoutVerdict(ctx context.Context, reader artifact.Reader, verd
 // other; a cancelled read stops the visit either way, it is no unreadable verdict.
 func VisitHeldoutVerdicts(ctx context.Context, store *overgodb.Store, visit func(observation artifact.ID, base, trained EvalSummary) error, unreadable func(verdict, observation artifact.ID, reason error)) error {
 	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
-		Contracts: []artifact.DocumentContract{heldoutVerdictCodec.Contract}, Order: overgodb.DocumentNewestFirst,
-	}, heldoutVerdictCodec.Parse, func(_ overgodb.DocumentView, verdict heldoutVerdict) error {
+		Contracts: []artifact.DocumentContract{heldoutVerdictCodec().Contract}, Order: overgodb.DocumentNewestFirst,
+	}, heldoutVerdictCodec().Parse, func(_ overgodb.DocumentView, verdict heldoutVerdict) error {
 		objective, err := trainingprogram.LoadObjective(ctx, store, verdict.Objective)
 		var reports []HeldoutReport
 		if err == nil {
@@ -470,7 +473,7 @@ type HeldoutVerdictFacts struct {
 // reconstructing it from the checkpoint, memberships and reports it names,
 // as VisitHeldoutVerdicts does for each verdict it visits.
 func ReadHeldoutVerdict(ctx context.Context, reader artifact.Reader, id artifact.ID) (HeldoutVerdictFacts, error) {
-	verdict, err := heldoutVerdictCodec.Require(ctx, reader, id)
+	verdict, err := heldoutVerdictCodec().Require(ctx, reader, id)
 	if err != nil {
 		return HeldoutVerdictFacts{}, err
 	}
@@ -500,7 +503,7 @@ func ReadHeldoutVerdict(ctx context.Context, reader artifact.Reader, id artifact
 func PastHeldoutVerdicts(ctx context.Context, store *overgodb.Store, through, budget uint64) ([]artifact.ID, uint64, error) {
 	var verdicts []artifact.ID
 	page, err := store.VisitDocuments(ctx, overgodb.DocumentQuery{
-		Contracts: []artifact.DocumentContract{heldoutVerdictCodec.Contract}, Order: overgodb.DocumentOldestFirst,
+		Contracts: []artifact.DocumentContract{heldoutVerdictCodec().Contract}, Order: overgodb.DocumentOldestFirst,
 		ThroughSequence: through, MaxContentBytes: budget,
 	}, func(view overgodb.DocumentView) error {
 		verdicts = append(verdicts, view.Content.Descriptor.ID)
@@ -524,19 +527,19 @@ func requireHeldout(ctx context.Context, reader artifact.Reader, plan artifact.I
 	}
 	switch descriptor.MediaType {
 	case numericTargetPlanMedia:
-		return requireTargets(ctx, reader, numericTargetPlanCodec, numericTargetReportCodec, plan, reports,
+		return requireTargets(ctx, reader, numericTargetPlanCodec(), numericTargetReportCodec(), plan, reports,
 			func(plan numericTargetPlan) artifact.ID { return plan.View }, numericTargetPlan.rescore)
 	case textTargetPlanMediaType:
-		return requireTargets(ctx, reader, textTargetPlanCodec, textTargetReportCodec, plan, reports,
+		return requireTargets(ctx, reader, textTargetPlanCodec(), textTargetReportCodec(), plan, reports,
 			func(plan textTargetPlan) artifact.ID { return plan.View }, textTargetPlan.rescore)
 	case mediaTargetPlanMedia:
-		return requireTargets(ctx, reader, mediaTargetPlanCodec, mediaTargetReportCodec, plan, reports,
+		return requireTargets(ctx, reader, mediaTargetPlanCodec(), mediaTargetReportCodec(), plan, reports,
 			func(plan mediaTargetPlan) artifact.ID { return plan.View }, mediaTargetPlan.rescore)
 	case preferenceTargetPlanMedia:
-		return requireTargets(ctx, reader, preferenceTargetPlanCodec, preferenceTargetReportCodec, plan, reports,
+		return requireTargets(ctx, reader, preferenceTargetPlanCodec(), preferenceTargetReportCodec(), plan, reports,
 			func(plan preferenceTargetPlan) artifact.ID { return plan.View }, preferenceTargetPlan.rescore)
 	case unpairedTargetPlanMedia:
-		return requireTargets(ctx, reader, unpairedTargetPlanCodec, unpairedTargetReportCodec, plan, reports,
+		return requireTargets(ctx, reader, unpairedTargetPlanCodec(), unpairedTargetReportCodec(), plan, reports,
 			func(plan unpairedTargetPlan) artifact.ID { return plan.View }, unpairedTargetPlan.rescore)
 	default:
 		return HeldoutPlan{}, nil, fmt.Errorf("evaluation: %s is not a held-out target plan", plan)

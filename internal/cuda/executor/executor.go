@@ -1423,11 +1423,11 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			rightRows := node.Inputs[1].Shape.Dims[1]
 			if rightRows != 1 && !nativeDecodeServes(node) {
 				compiled.needBlas = true
-				stagingRows, stagingWidth := leftRows, f32ScalarBytes
+				stagingRows, stagingWidth := leftRows, f32ScalarBytes()
 				if tensorCoreMulMat(node) {
 					// Tensor-core mul_mat stages the activation in the
 					// weight's 2-byte dtype, never the weight.
-					stagingRows, stagingWidth = rightRows, bf16ScalarBytes
+					stagingRows, stagingWidth = rightRows, bf16ScalarBytes()
 				}
 				if inner > math.MaxUint64/stagingRows {
 					return nil, errors.New("half-precision mul_mat staging size overflows")
@@ -1437,7 +1437,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 					return nil, errors.New("half-precision mul_mat staging size overflows")
 				}
 				stagingBytes := stagingElements * stagingWidth
-				if stagingWidth == f32ScalarBytes {
+				if stagingWidth == f32ScalarBytes() {
 					stagingBytes = nativeWeightStagingBytes(inner, stagingRows)
 				}
 				compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, stagingBytes)
@@ -1451,7 +1451,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			leftRows := node.Inputs[0].Shape.Dims[1]
 			rightRows := node.Inputs[1].Shape.Dims[1]
 			if rightRows >= uint64(quantStagedColumnFloor) {
-				if inner > math.MaxUint64/max(leftRows, rightRows)/f32ScalarBytes {
+				if inner > math.MaxUint64/max(leftRows, rightRows)/f32ScalarBytes() {
 					return nil, errors.New("quantized mul_mat staging size overflows")
 				}
 				compiled.needBlas = true
@@ -1508,16 +1508,16 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			q8InputFastPathType(node.Inputs[0].Type); fast &&
 			node.Inputs[1].Shape.Rank == 2 {
 			elements, elementErr := node.Inputs[1].Shape.Elements()
-			if elementErr != nil || elements%q8InputTraits.BlockSize != 0 ||
-				elements/q8InputTraits.BlockSize > math.MaxUint64/q8InputTraits.TypeSize {
+			if elementErr != nil || elements%q8InputTraits().BlockSize != 0 ||
+				elements/q8InputTraits().BlockSize > math.MaxUint64/q8InputTraits().TypeSize {
 				return nil, fmt.Errorf("%s mul_mat input storage overflows", node.Inputs[0].Type)
 			}
 			compiled.q8InputBytes = max(
 				compiled.q8InputBytes,
-				elements/q8InputTraits.BlockSize*q8InputTraits.TypeSize,
+				elements/q8InputTraits().BlockSize*q8InputTraits().TypeSize,
 			)
 			if _, routed := kQuantNativeProduct(node.Inputs[0].Type, node.Inputs[1].Shape.Dims[0], node.Inputs[1].Shape.Dims[1]); routed {
-				compiled.q81Bytes = max(compiled.q81Bytes, elements/q8InputTraits.BlockSize*q8InputTraits.TypeSize)
+				compiled.q81Bytes = max(compiled.q81Bytes, elements/q8InputTraits().BlockSize*q8InputTraits().TypeSize)
 			}
 		}
 	}
@@ -3035,10 +3035,22 @@ type blasState struct {
 }
 
 var (
-	q8InputTraits, _   = dtype.Q8_1.Traits()
-	f32ScalarBytes, _  = dtype.F32.ScalarBytes()
-	bf16ScalarBytes, _ = dtype.BF16.ScalarBytes()
-	f16ScalarBytes, _  = dtype.F16.ScalarBytes()
+	q8InputTraits = sync.OnceValue(func() dtype.Traits {
+		traits, _ := dtype.Q8_1.Traits()
+		return traits
+	})
+	f32ScalarBytes = sync.OnceValue(func() uint64 {
+		width, _ := dtype.F32.ScalarBytes()
+		return width
+	})
+	bf16ScalarBytes = sync.OnceValue(func() uint64 {
+		width, _ := dtype.BF16.ScalarBytes()
+		return width
+	})
+	f16ScalarBytes = sync.OnceValue(func() uint64 {
+		width, _ := dtype.F16.ScalarBytes()
+		return width
+	})
 )
 
 type q8InputState struct {

@@ -76,7 +76,7 @@ func pictureServing(t *testing.T, directory, name string) pictureService {
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	stagedDir := overgodbtest.StageModel(t, privateRoots, directory)
-	capability := mediacapability.Catalog[recipe.TaskImageGen]
+	capability := mediacapability.Catalog()[recipe.TaskImageGen]
 	source := testcheck.Must(capability.Resolve(t.Context(), stagedDir, nil))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)

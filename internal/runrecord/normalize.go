@@ -4,21 +4,21 @@ package runrecord
 // bytes; each codec owns its canonical-form fact (see artifact.DocumentCodec).
 
 func NormalizeRun(data []byte) (Run, []byte, error) {
-	return runCodec.Normalize(data)
+	return runCodec().Normalize(data)
 }
 
 func NormalizeEvaluation(data []byte) (Evaluation, []byte, error) {
-	return evaluationCodec.Normalize(data)
+	return evaluationCodec().Normalize(data)
 }
 
 func NormalizeEnvironment(data []byte) (Environment, []byte, error) {
-	return environmentCodec.Normalize(data)
+	return environmentCodec().Normalize(data)
 }
 
 func NormalizeAdvisory(data []byte) (Advisory, []byte, error) {
-	return advisoryCodec.Normalize(data)
+	return advisoryCodec().Normalize(data)
 }
 
 func NormalizeGateResult(data []byte) (GateResult, []byte, error) {
-	return gateCodec.Normalize(data)
+	return gateCodec().Normalize(data)
 }

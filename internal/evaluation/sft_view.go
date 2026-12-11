@@ -3,6 +3,7 @@ package evaluation
 import (
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
@@ -15,11 +16,13 @@ const (
 	sftEvaluationViewSchema    = "overgo/sft-evaluation-view/v1"
 )
 
-var sftEvaluationViewCodec = artifact.JSONDocumentCodec(
-	"SFT evaluation view", artifact.KindProfile, sftEvaluationViewMediaType, sftEvaluationViewSchema,
-	canonicalizeSFTEvaluationView, func(value SFTEvaluationView) artifact.ID { return value.ID },
-	func(value *SFTEvaluationView, id artifact.ID) { value.ID = id },
-)
+var sftEvaluationViewCodec = sync.OnceValue(func() artifact.DocumentCodec[SFTEvaluationView] {
+	return artifact.JSONDocumentCodec(
+		"SFT evaluation view", artifact.KindProfile, sftEvaluationViewMediaType, sftEvaluationViewSchema,
+		canonicalizeSFTEvaluationView, func(value SFTEvaluationView) artifact.ID { return value.ID },
+		func(value *SFTEvaluationView, id artifact.ID) { value.ID = id },
+	)
+})
 
 // SFTEvaluationView binds an objective to its training membership and a disjoint held-out membership.
 type SFTEvaluationView struct {
@@ -75,7 +78,7 @@ func CompileSFTEvaluationView(
 	if bound := int(objective.HeldoutRecords); bound > 0 {
 		records = records[:min(bound, len(records))]
 	}
-	return sftEvaluationViewCodec.NewInitial(SFTEvaluationView{
+	return sftEvaluationViewCodec().NewInitial(SFTEvaluationView{
 		Objective: objective.ID, Dataset: objective.Dataset,
 		TrainingMembership: training.ID, HeldoutMembership: heldout.ID,
 		Processors: slices.Clone(objective.Processors), Projectors: slices.Clone(objective.Projectors),
@@ -86,7 +89,7 @@ func CompileSFTEvaluationView(
 
 // Content encodes the view as its canonical artifact document.
 func (view SFTEvaluationView) Content() (artifact.Content, error) {
-	return sftEvaluationViewCodec.Content(view)
+	return sftEvaluationViewCodec().Content(view)
 }
 
 // Batch stages the view with lineage to its objective, dataset, memberships, and components.
@@ -97,7 +100,7 @@ func (view SFTEvaluationView) Batch(key string) (artifact.Batch, error) {
 	parents = append(parents, view.Processors...)
 	parents = append(parents, view.Projectors...)
 	parents = append(parents, view.Codecs...)
-	return sftEvaluationViewCodec.Batch(key, view, artifact.DependencyLineage(view.ID, parents...), nil)
+	return sftEvaluationViewCodec().DependentBatch(key, view, parents...)
 }
 
 func canonicalizeSFTEvaluationView(view *SFTEvaluationView) error {

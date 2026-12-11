@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/audioparity"
@@ -193,28 +194,30 @@ func forecastCapability() Capability {
 
 // Catalog binds every registrable task to its capability; cmd/recipe and the
 // server generation workspace execute the same code through it.
-var Catalog = map[recipe.Task]Capability{
-	recipe.TaskGeneration: thoughtBankCapability(),
-	recipe.TaskForecast:   forecastCapability(),
-	recipe.TaskTabular: inventoryCapability(tabularInventory, capabilityruntime.JSONScalar[tabularicl.Request, *tabularicl.Model, tabularicl.Prediction](
-		"tabular", tabularicl.ValidateRequest,
-		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, request tabularicl.Request) (*tabularicl.Model, error) {
-			return tabularicl.LoadTask(path, request.Task)
-		}, tabularicl.RegisterRuntime)),
-	recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
-		"seq2seq", textgeneration.Validate,
-		capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)),
-	recipe.TaskSpeech:            speechCapability(speechsynth.LoadSynthesizer),
-	recipe.TaskTranscription:     transcriptionCapability(),
-	recipe.TaskActivityDetection: activityCapability(),
-	recipe.TaskImageGen:          imageCapability(),
-	recipe.TaskVideoGen:          videoCapability(),
-	recipe.TaskVQA:               vqaCapability(),
-	recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
-		"image-embedding", vitencoder.ValidateEmbeddingRequest,
-		capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)),
-	recipe.TaskReconstruction: reconstructionCapability(),
-}
+var Catalog = sync.OnceValue(func() map[recipe.Task]Capability {
+	return map[recipe.Task]Capability{
+		recipe.TaskGeneration: thoughtBankCapability(),
+		recipe.TaskForecast:   forecastCapability(),
+		recipe.TaskTabular: inventoryCapability(tabularInventory, capabilityruntime.JSONScalar[tabularicl.Request, *tabularicl.Model, tabularicl.Prediction](
+			"tabular", tabularicl.ValidateRequest,
+			func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, request tabularicl.Request) (*tabularicl.Model, error) {
+				return tabularicl.LoadTask(path, request.Task)
+			}, tabularicl.RegisterRuntime)),
+		recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
+			"seq2seq", textgeneration.Validate,
+			capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)),
+		recipe.TaskSpeech:            speechCapability(speechsynth.LoadSynthesizer),
+		recipe.TaskTranscription:     transcriptionCapability(),
+		recipe.TaskActivityDetection: activityCapability(),
+		recipe.TaskImageGen:          imageCapability(),
+		recipe.TaskVideoGen:          videoCapability(),
+		recipe.TaskVQA:               vqaCapability(),
+		recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
+			"image-embedding", vitencoder.ValidateEmbeddingRequest,
+			capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)),
+		recipe.TaskReconstruction: reconstructionCapability(),
+	}
+})
 
 // transcriptionCapability registers a speech recognition checkpoint as the
 // transcription recipe the speech runtime loads: its Hugging Face inventory,

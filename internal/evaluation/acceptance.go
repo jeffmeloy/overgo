@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
@@ -26,26 +27,28 @@ type AcceptancePolicy struct {
 	Metrics []MetricContract `json:"metrics"`
 }
 
-var acceptancePolicyCodec = artifact.JSONDocumentCodec(
-	"evaluation acceptance policy", artifact.KindProfile, acceptancePolicyMedia, acceptancePolicySchema,
-	canonicalizeAcceptancePolicy, func(value AcceptancePolicy) artifact.ID { return value.ID },
-	func(value *AcceptancePolicy, id artifact.ID) { value.ID = id },
-)
+var acceptancePolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[AcceptancePolicy] {
+	return artifact.JSONDocumentCodec(
+		"evaluation acceptance policy", artifact.KindProfile, acceptancePolicyMedia, acceptancePolicySchema,
+		canonicalizeAcceptancePolicy, func(value AcceptancePolicy) artifact.ID { return value.ID },
+		func(value *AcceptancePolicy, id artifact.ID) { value.ID = id },
+	)
+})
 
 func newAcceptancePolicy(metrics []runrecord.Metric) (AcceptancePolicy, error) {
 	contracts := make([]MetricContract, len(metrics))
 	for index, metric := range metrics {
 		contracts[index] = MetricContract{Name: metric.Name, Unit: metric.Unit, Direction: metric.Direction}
 	}
-	return acceptancePolicyCodec.NewInitial(AcceptancePolicy{Metrics: contracts})
+	return acceptancePolicyCodec().NewInitial(AcceptancePolicy{Metrics: contracts})
 }
 
 func (policy AcceptancePolicy) Content() (artifact.Content, error) {
-	return acceptancePolicyCodec.Content(policy)
+	return acceptancePolicyCodec().Content(policy)
 }
 
 func (policy AcceptancePolicy) admits(metrics []runrecord.Metric) bool {
-	return acceptancePolicyCodec.ValidateIdentity(policy) == nil && metricContractAdmits(policy.Metrics, metrics)
+	return acceptancePolicyCodec().ValidateIdentity(policy) == nil && metricContractAdmits(policy.Metrics, metrics)
 }
 
 func canonicalizeAcceptancePolicy(policy *AcceptancePolicy) error {

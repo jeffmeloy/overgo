@@ -9,7 +9,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var forecastContract = artifact.JSONContract(artifact.KindOutput, "overgo.forecast-output.v1")
+var forecastContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.forecast-output.v1"}
 
 // Forecast is the stage's output, the numbers that follow a series. It is a type of its own so that what publishes a
 // run's output tells a forecast from any other list of numbers (an image's embedding is one) and names the artifact

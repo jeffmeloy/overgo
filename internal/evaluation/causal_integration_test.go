@@ -33,7 +33,7 @@ func TestRSICausalChainClosure(t *testing.T) {
 		Metrics: []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}},
 		Causal:  &root,
 	}
-	evidence := testcheck.Must(evaluationEvidenceCodec.New(value))(t)
+	evidence := testcheck.Must(evaluationEvidenceCodec().New(value))(t)
 	if evidence.Causal == nil || evidence.Causal.Root != proposal ||
 		len(evidence.Causal.Motivation) != 1 || evidence.Causal.Motivation[0] != motivation {
 		t.Fatalf("evidence left the causal chain: %+v", evidence.Causal)
@@ -46,7 +46,7 @@ func TestRSICausalChainClosure(t *testing.T) {
 	broken := root
 	broken.RecoveredFrom = id(artifact.KindEvidence, "not-my-trigger")
 	value.Causal = &broken
-	if _, err := evaluationEvidenceCodec.New(value); err == nil {
+	if _, err := evaluationEvidenceCodec().New(value); err == nil {
 		t.Fatal("evidence accepted a broken causal binding")
 	}
 }

@@ -17,8 +17,8 @@ import (
 	"overgo/internal/runrecord"
 )
 
-var alignmentContract = artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1")
-var alignmentRequestContract = artifact.JSONContract(artifact.KindEvidence, "overgo/audio-alignment-request/v1")
+var alignmentContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}
+var alignmentRequestContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment-request/v1"}
 
 // AlignmentRequest names the conditioning transcript and the exact half-open
 // source interval to align. Text is neither recognized nor normalized here.

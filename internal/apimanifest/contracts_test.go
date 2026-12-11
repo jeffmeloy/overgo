@@ -33,7 +33,11 @@ type DocumentCodec[T any] struct { Contract DocumentContract }
 func JSONDocumentCodec[T any](string, Kind, string, string, ...any) DocumentCodec[T] { return DocumentCodec[T]{} }
 `,
 		"internal/example/contracts.go": `package example
-import "overgo/internal/artifact"
+import (
+	"sync"
+
+	"overgo/internal/artifact"
+)
 const outputSchema = "overgo/example/" + "v1"
 var outputContract = artifact.DocumentContract{
 	Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: outputSchema,
@@ -42,6 +46,9 @@ var resultCodec = artifact.JSONDocumentCodec[struct{}](
 	"result", artifact.KindOutput, artifact.JSONMediaType, "overgo/result/v1",
 )
 var directCodec = artifact.DocumentCodec[struct{}]{Contract: outputContract}
+var lazyCodec = sync.OnceValue(func() artifact.DocumentCodec[struct{}] {
+	return artifact.JSONDocumentCodec[struct{}]("lazy", artifact.KindOutput, artifact.JSONMediaType, "overgo/lazy/v1")
+})
 `,
 	}
 	var paths []string
@@ -59,10 +66,14 @@ var directCodec = artifact.DocumentCodec[struct{}]{Contract: outputContract}
 	}
 	selection.Packages["internal/example/contracts.go"] = "overgo/internal/example"
 	declarations := testcheck.Must(DocumentDeclarations(snapshot, []gosource.BuildSelection{selection}))(t)
-	if len(declarations) != 2 {
+	if len(declarations) != 3 {
 		t.Fatalf("document declarations = %+v", declarations)
 	}
-	first := declarations[0]
+	// A codec made at its first use (sync.OnceValue) is declared as one made as its package starts.
+	if lazy := declarations[0]; lazy.Owner != "overgo/internal/example.lazyCodec" || lazy.Name != "lazy" || lazy.Schema != "overgo/lazy/v1" {
+		t.Fatalf("lazy declaration = %+v", lazy)
+	}
+	first := declarations[1]
 	if first.Kind != artifact.KindOutput || first.MediaType != artifact.JSONMediaType || first.Schema != outputSchemaFixture || len(first.BuildContexts) != 1 {
 		t.Fatalf("first declaration = %+v", first)
 	}

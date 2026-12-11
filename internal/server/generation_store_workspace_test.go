@@ -124,7 +124,7 @@ func TestGenerationWorkspaceIdentityRefresh(t *testing.T) {
 	t.Parallel()
 	_, store := overgodbtest.DataRoot(t)
 	activatedImageModel(t, store)
-	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent), 16)
+	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), 16)
 	capabilities, err := workspace.WorkflowCapabilities(t.Context(), workflowGeneration)
 	if err != nil || len(capabilities) != 1 {
 		t.Fatalf("initial capabilities = %+v, %v", capabilities, err)

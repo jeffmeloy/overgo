@@ -11,7 +11,7 @@ import (
 	"overgo/internal/scratch"
 )
 
-var segmentedTranscriptionContract = artifact.JSONContract(artifact.KindEvidence, "overgo/segmented-transcription/v1")
+var segmentedTranscriptionContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/segmented-transcription/v1"}
 
 // Each piece retains original sample coordinates and the exact borrowed PCM
 // identity. These spans locate recognition inputs; they are not word timestamps.

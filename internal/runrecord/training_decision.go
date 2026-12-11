@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -40,25 +41,27 @@ type TrainingDecision struct {
 	ID      artifact.ID `json:"-"`
 }
 
-var trainingDecisionCodec = artifact.JSONDocumentCodec(
-	"training decision", artifact.KindEvidence, trainingDecisionMediaType, trainingDecisionSchema,
-	func(value *TrainingDecision) error {
-		judged := value != nil && (value.State == trainingApproved || value.State == trainingRefused)
-		if value == nil || value.Version != artifact.InitialDocumentVersion ||
-			value.State != TrainingEvaluationRequired && !judged || judged != (value.Verdict.Kind() == artifact.KindEvaluation) ||
-			value.Run.Kind() != artifact.KindRun || value.Recipe.Kind() != artifact.KindRecipe ||
-			value.Parent.Kind() != artifact.KindModel || value.Checkpoint.Kind() != artifact.KindCheckpoint ||
-			value.Trace.Kind() != artifact.KindEvidence || value.Rollback != value.Parent {
-			return errors.New("training decision: invalid authority")
-		}
-		return nil
-	},
-	func(value TrainingDecision) artifact.ID { return value.ID },
-	func(value *TrainingDecision, id artifact.ID) { value.ID = id },
-)
+var trainingDecisionCodec = sync.OnceValue(func() artifact.DocumentCodec[TrainingDecision] {
+	return artifact.JSONDocumentCodec(
+		"training decision", artifact.KindEvidence, trainingDecisionMediaType, trainingDecisionSchema,
+		func(value *TrainingDecision) error {
+			judged := value != nil && (value.State == trainingApproved || value.State == trainingRefused)
+			if value == nil || value.Version != artifact.InitialDocumentVersion ||
+				value.State != TrainingEvaluationRequired && !judged || judged != (value.Verdict.Kind() == artifact.KindEvaluation) ||
+				value.Run.Kind() != artifact.KindRun || value.Recipe.Kind() != artifact.KindRecipe ||
+				value.Parent.Kind() != artifact.KindModel || value.Checkpoint.Kind() != artifact.KindCheckpoint ||
+				value.Trace.Kind() != artifact.KindEvidence || value.Rollback != value.Parent {
+				return errors.New("training decision: invalid authority")
+			}
+			return nil
+		},
+		func(value TrainingDecision) artifact.ID { return value.ID },
+		func(value *TrainingDecision, id artifact.ID) { value.ID = id },
+	)
+})
 
 func NewTrainingDecision(run, recipeID, parent, checkpoint, trace artifact.ID) (TrainingDecision, error) {
-	return trainingDecisionCodec.NewInitial(TrainingDecision{
+	return trainingDecisionCodec().NewInitial(TrainingDecision{
 		State: TrainingEvaluationRequired,
 		Run:   run, Recipe: recipeID, Parent: parent, Checkpoint: checkpoint, Trace: trace, Rollback: parent,
 	})
@@ -71,11 +74,11 @@ func (decision TrainingDecision) Judged(verdict artifact.ID, passed bool) (Train
 	if passed {
 		decision.State = trainingApproved
 	}
-	return trainingDecisionCodec.New(decision)
+	return trainingDecisionCodec().New(decision)
 }
 
 func (decision TrainingDecision) Content() (artifact.Content, error) {
-	return trainingDecisionCodec.Content(decision)
+	return trainingDecisionCodec().Content(decision)
 }
 
 func (decision TrainingDecision) Lineage() []artifact.Lineage {

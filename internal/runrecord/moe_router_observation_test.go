@@ -19,7 +19,7 @@ func TestMoERouterObservationIdentityCoverageAndValidation(t *testing.T) {
 		Margins: []MoERouterMargin{{Observed: true, Value: 0.2}, {Observed: true}},
 	}
 	observation := testcheck.Must(NewMoERouterObservation(fixture))(t)
-	content, err := moeRouterObservationCodec.Content(observation)
+	content, err := moeRouterObservationCodec().Content(observation)
 	if err != nil || content.Descriptor.ID != observation.ID {
 		t.Fatalf("observation content = (%s, %v)", content.Descriptor.ID, err)
 	}

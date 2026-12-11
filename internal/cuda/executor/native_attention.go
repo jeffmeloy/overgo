@@ -70,7 +70,7 @@ func nativeAttentionGeometry(node *tensor.Tensor) (nativeAttentionShape, error) 
 		if !ok || count > math.MaxUint32 {
 			return g, errors.New("native math attention launch elements exceed uint32")
 		}
-		bytes, ok := checked.Mul64(count, f32ScalarBytes)
+		bytes, ok := checked.Mul64(count, f32ScalarBytes())
 		if !ok {
 			return g, errors.New("native math attention staging bytes overflow")
 		}
@@ -95,7 +95,7 @@ func launchNativeAttention(state *device.State, functions functionSet, blas *bla
 	next := blas.staging
 	for i, count := range g.sizes {
 		buffers[i] = next
-		next += driver.DevicePtr(count * uint64(g.groups) * f32ScalarBytes)
+		next += driver.DevicePtr(count * uint64(g.groups) * f32ScalarBytes())
 	}
 	blas.stagedNode = nil
 	query, key, value, output := pointers.input(0), pointers.input(1), pointers.input(tensor.PairedExtent), pointers.output()

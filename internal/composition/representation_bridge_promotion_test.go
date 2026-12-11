@@ -45,7 +45,7 @@ func TestRepresentationBridgePromotion(t *testing.T) {
 		t.Fatalf("promotion evidence = %+v", promotion)
 	}
 	content := testcheck.Must(promotion.Content())(t)
-	parsed, err := representationBridgePromotionCodec.Parse(content.Data)
+	parsed, err := representationBridgePromotionCodec().Parse(content.Data)
 	if err != nil || parsed.ID != promotion.ID || len(parsed.Lineage()) != len(promotion.Lineage()) {
 		t.Fatalf("promotion round trip: parsed=%+v err=%v", parsed, err)
 	}

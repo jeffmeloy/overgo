@@ -76,6 +76,10 @@ const codecCopyChange = "WithClone"
 // contractWriters are the methods of artifact.DocumentContract that put its schema on bytes.
 var contractWriters = []string{"Content", "ContentBytes", "ContentJSON", "Descriptor", "OwnedContentBytes"}
 
+// onceMakers are the functions of package sync that make a value at its first use: what they return, called, returns
+// what the function handed to them returns.
+var onceMakers = []string{"OnceValue", "OnceValues"}
+
 // include returns a set with the values it lacked, and whether it grew.
 func include(set []carried, values ...carried) ([]carried, bool) {
 	grew := false
@@ -259,6 +263,18 @@ func (s *schemaScan) imported(expression ast.Expr) (string, bool) {
 	}
 	directory, found := s.file.imports[qualifier.Name]
 	return directory, found
+}
+
+// madeOnce reports whether a callee is one of sync's onceMakers, by the name the file imports sync by.
+func (s *schemaScan) madeOnce(callee *ast.SelectorExpr) bool {
+	qualifier, isIdent := callee.X.(*ast.Ident)
+	if !isIdent || qualifier.Obj != nil || !slices.Contains(onceMakers, callee.Sel.Name) {
+		return false
+	}
+	return slices.ContainsFunc(s.file.syntax.Imports, func(spec *ast.ImportSpec) bool {
+		path, err := strconv.Unquote(spec.Path.Value)
+		return err == nil && path == "sync" && (spec.Name == nil && qualifier.Name == path || spec.Name != nil && spec.Name.Name == qualifier.Name)
+	})
 }
 
 // escape counts each contract and codec among values as written, because it goes where the reading cannot follow.
@@ -450,6 +466,7 @@ func (s *schemaScan) composite(literal *ast.CompositeLit, declared ast.Expr) []c
 //   - an argument to a function of this module is put to the uses its summary holds, and comes back as the summary returns it
 //   - an argument to any other callee lets a contract or a codec escape
 //   - a method called returns what the methods of its name return, as the walk from the commands finds a method by its name
+//   - a value made at its first use (onceMakers) carries what the function handed to it returns, which goes nowhere else
 func (s *schemaScan) call(call *ast.CallExpr) []carried {
 	callee := call.Fun
 	for generic := true; generic; {
@@ -474,6 +491,12 @@ func (s *schemaScan) call(call *ast.CallExpr) []carried {
 			functions, made = s.flow.functions[s.file.directory+" "+typed.Name], s.flow.named(s.file.directory, typed.Name)
 		}
 	case *ast.SelectorExpr:
+		if s.madeOnce(typed) {
+			for _, argument := range call.Args {
+				made, _ = include(made, s.values(argument)...)
+			}
+			return made
+		}
 		if directory, imported := s.imported(typed.X); imported {
 			functions, made = s.flow.functions[directory+" "+typed.Sel.Name], s.flow.named(directory, typed.Sel.Name)
 			break
@@ -701,6 +724,12 @@ func TestEveryProcessRecordSchemaHasAProductionWriter(t *testing.T) {
 				"var fake = artifact.JSONContract(1, \"overgo/fake/v1\")\n\nfunc Fixture() {\n\tlib.Probe.ContentBytes(nil)\n\tfake.ContentBytes(nil)\n}\n",
 			"internal/other/other_test.go": "package other\n\nimport \"overgo/internal/libtest\"\n\nfunc TestOther(t *testing.T) { libtest.Fixture() }\n",
 		}, []string{"internal/lib/lib.go overgo/probe/v1"}},
+		{"a value made at its first use carries what its function returns, and handing the function to sync writes nothing", map[string]string{
+			"internal/lib/lib.go": "package lib\n\nimport (\n\t\"sync\"\n\n\t\"overgo/internal/artifact\"\n)\n\n" +
+				"var madeCodec = sync.OnceValue(func() artifact.DocumentCodec[int] {\n\treturn artifact.JSONDocumentCodec[int](\"made\", 1, \"overgo/made/v1\")\n})\n\n" +
+				"var heldCodec = sync.OnceValue(func() artifact.DocumentCodec[int] {\n\treturn artifact.JSONDocumentCodec[int](\"held\", 1, \"overgo/held/v1\")\n})\n\n" +
+				"func Use() {\n\tmadeCodec().NewInitial(1)\n\theldCodec().Require(1)\n}\n",
+		}, []string{"internal/lib/lib.go overgo/held/v1"}},
 		{"a maker in a function a package variable holds counts as reached, called or not, because the walk from the commands enters every variable", map[string]string{
 			"internal/lib/lib.go": lib + "var builtCodec = artifact.JSONDocumentCodec[int](\"built\", 1, \"overgo/built/v1\")\n\nvar idleCodec = artifact.JSONDocumentCodec[int](\"idle\", 1, \"overgo/idle/v1\")\n\n" +
 				"var build = func() { builtCodec.New(1) }\n\nfunc Use() {}\n\nfunc Idle() { idleCodec.New(1) }\n",

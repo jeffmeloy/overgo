@@ -34,7 +34,7 @@ func TestTranscriptionCapabilityCompilesTheSpeechRecipe(t *testing.T) {
 			roots, store := overgodbtest.DataRoot(t)
 			directory := filepath.Join(roots.Models, modelType)
 			testcheck.NoError(t, os.Rename(speechCheckpoint(t, modelType), directory))
-			source := testcheck.Must(Catalog[recipe.TaskTranscription].Resolve(t.Context(), directory, nil))(t)
+			source := testcheck.Must(Catalog()[recipe.TaskTranscription].Resolve(t.Context(), directory, nil))(t)
 			definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 			testcheck.NoError(t, err)
 			if _, _, err := modelrecipe.SpeechComponents(definition); err != nil {
@@ -82,7 +82,7 @@ func TestWholeClipTranscriptionServesTheResidentRecipe(t *testing.T) {
 		t.Run(modelType, func(t *testing.T) {
 			t.Parallel()
 			directory := speechCheckpoint(t, modelType)
-			source := testcheck.Must(Catalog[recipe.TaskTranscription].Resolve(t.Context(), directory, nil))(t)
+			source := testcheck.Must(Catalog()[recipe.TaskTranscription].Resolve(t.Context(), directory, nil))(t)
 			definition, _, err := source.Define(source.Inventory.Manifest.ID)
 			testcheck.NoError(t, err)
 			var dependencies [5]artifact.ID

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
@@ -30,27 +31,29 @@ type ExecutionProfile struct {
 	ID         artifact.ID                   `json:"-"`
 }
 
-var executionProfileCodec = artifact.JSONDocumentCodec(
-	"speech recognition execution profile", artifact.KindProfile,
-	ExecutionProfileMediaType, ExecutionProfileSchema,
-	canonicalizeExecutionProfile,
-	func(value ExecutionProfile) artifact.ID { return value.ID },
-	func(value *ExecutionProfile, id artifact.ID) { value.ID = id },
-)
+var executionProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[ExecutionProfile] {
+	return artifact.JSONDocumentCodec(
+		"speech recognition execution profile", artifact.KindProfile,
+		ExecutionProfileMediaType, ExecutionProfileSchema,
+		canonicalizeExecutionProfile,
+		func(value ExecutionProfile) artifact.ID { return value.ID },
+		func(value *ExecutionProfile, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewExecutionProfile identifies one immutable speech recognition execution declaration.
 func NewExecutionProfile(profile ExecutionProfile) (ExecutionProfile, error) {
-	return executionProfileCodec.NewInitial(profile)
+	return executionProfileCodec().NewInitial(profile)
 }
 
 // RequireExecutionProfile loads one exact speech recognition execution declaration.
 func RequireExecutionProfile(ctx context.Context, reader artifact.Reader, id artifact.ID) (ExecutionProfile, error) {
-	return executionProfileCodec.Require(ctx, reader, id)
+	return executionProfileCodec().Require(ctx, reader, id)
 }
 
 // Content returns the canonical profile artifact.
 func (profile ExecutionProfile) Content() (artifact.Content, error) {
-	return executionProfileCodec.Content(profile)
+	return executionProfileCodec().Content(profile)
 }
 
 func canonicalizeExecutionProfile(profile *ExecutionProfile) error {

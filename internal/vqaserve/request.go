@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -23,7 +24,7 @@ type ServePolicy struct {
 }
 
 // Policy is the embedded serving declaration.
-var Policy = func() ServePolicy {
+var Policy = sync.OnceValue(func() ServePolicy {
 	var policy ServePolicy
 	if err := strictjson.DecodeBytes(servePolicyJSON, &policy); err != nil {
 		panic(fmt.Errorf("vqaserve: serve policy: %w", err))
@@ -32,7 +33,7 @@ var Policy = func() ServePolicy {
 		panic("vqaserve: serve policy declares no decode budget")
 	}
 	return policy
-}()
+})
 
 // Request is the page form of a question about an image: the stored image
 // artifact, the question, and the decode budget, the policy's when zero.
@@ -44,7 +45,7 @@ type Request struct {
 
 // RequestContract identifies a request document, so a run keys on the
 // exact request it answered.
-var RequestContract = artifact.JSONContract(artifact.KindFile, "overgo.vqa-input.v1")
+var RequestContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.vqa-input.v1"}
 
 // ValidateRequest refuses a request without a stored image, without a
 // question, or with a negative budget.
@@ -65,7 +66,7 @@ func (request Request) Budget() int {
 	if request.MaxTokens > 0 {
 		return request.MaxTokens
 	}
-	return Policy.DecodeMaxSteps
+	return Policy().DecodeMaxSteps
 }
 
 // ReadImage reads the request's image document from the store, refusing

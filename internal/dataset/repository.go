@@ -40,7 +40,7 @@ func PublicationBatch(
 
 // Load resolves one inline dataset document.
 func Load(ctx context.Context, store artifact.Reader, id artifact.ID) (Document, bool, error) {
-	return documentCodec.Read(ctx, store, id)
+	return documentCodec().Read(ctx, store, id)
 }
 
 // Resolve returns the dataset document bound to an alias.
@@ -61,7 +61,7 @@ func Resolve(ctx context.Context, store artifact.Reader, alias string) (Document
 
 // LoadMembership resolves one inline split-membership document.
 func LoadMembership(ctx context.Context, store artifact.Reader, id artifact.ID) (Membership, bool, error) {
-	return membershipCodec.Read(ctx, store, id)
+	return membershipCodec().Read(ctx, store, id)
 }
 
 // SplitPartner loads the membership a published split pairs with

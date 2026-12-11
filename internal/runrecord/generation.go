@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -42,18 +43,20 @@ type GenerationRecord struct {
 	ID           artifact.ID `json:"-"`
 }
 
-var generationCodec = artifact.JSONDocumentCodec(
-	"generation record", artifact.KindEvidence, GenerationMediaType, GenerationSchema,
-	canonicalizeGeneration,
-	func(value GenerationRecord) artifact.ID { return value.ID },
-	func(value *GenerationRecord, id artifact.ID) { value.ID = id },
-)
+var generationCodec = sync.OnceValue(func() artifact.DocumentCodec[GenerationRecord] {
+	return artifact.JSONDocumentCodec(
+		"generation record", artifact.KindEvidence, GenerationMediaType, GenerationSchema,
+		canonicalizeGeneration,
+		func(value GenerationRecord) artifact.ID { return value.ID },
+		func(value *GenerationRecord, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewGenerationRecord identifies one descendant construction attempt. Its
 // production caller is composition.RecordViability (the graft probe's
 // recording path), which arrived with the generation-lifecycle wiring.
 func NewGenerationRecord(record GenerationRecord) (GenerationRecord, error) {
-	return generationCodec.NewInitial(record)
+	return generationCodec().NewInitial(record)
 }
 
 // ValidateGenerationBudget proves a record's seed consumption fits its bound
@@ -75,11 +78,11 @@ func ValidateGenerationBudget(record GenerationRecord, budget Budget) error {
 }
 
 func ParseGenerationRecord(data []byte) (GenerationRecord, error) {
-	return generationCodec.Parse(data)
+	return generationCodec().Parse(data)
 }
 
 func (value GenerationRecord) Content() (artifact.Content, error) {
-	return generationCodec.Content(value)
+	return generationCodec().Content(value)
 }
 
 // Lineage binds the child to every parent (the depth-bearing edges) and the
@@ -103,7 +106,7 @@ func (value GenerationRecord) Lineage() []artifact.Lineage {
 }
 
 func (value GenerationRecord) Batch(key string) (artifact.Batch, error) {
-	return generationCodec.Batch(key, value, value.Lineage(), nil)
+	return generationCodec().Batch(key, value, value.Lineage(), nil)
 }
 
 func canonicalizeGeneration(value *GenerationRecord) error {

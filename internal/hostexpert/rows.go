@@ -36,14 +36,14 @@ const tokensPerKernel = 4
 // of depth values one after another, with token t's Q8_K activations, for
 // the rows from first to end.
 func iq4XSRows(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int) error {
-	return rows(weights, depth, superBlockValues, iq4XSBlockBytes, q8KBlockBytes, activations, out, first, end, iq4XSKernel)
+	return rows(weights, depth, superBlockValues, iq4XSBlockBytes, q8KBlockBytes, activations, out, first, end, iq4XSKernel())
 }
 
 // iq4NLRows sets out[t][r] to the product of row r of weights, IQ4_NL rows
 // of depth values one after another, with token t's Q8_0 activations, for
 // the rows from first to end.
 func iq4NLRows(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int) error {
-	return rows(weights, depth, blockValues, iq4NLBlockBytes, q80BlockBytes, activations, out, first, end, iq4NLKernel)
+	return rows(weights, depth, blockValues, iq4NLBlockBytes, q80BlockBytes, activations, out, first, end, iq4NLKernel())
 }
 
 // rowKernel applies one row of blocks weight blocks to the activations of

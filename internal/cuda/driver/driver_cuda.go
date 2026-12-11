@@ -338,8 +338,11 @@ func (l *Library) Close() error {
 	return err
 }
 
-// Init initializes CUDA driver
+// Init initializes CUDA driver. The driver itself reads CUDA_VISIBLE_DEVICES as it starts, which decides the device it
+// gives first, so a device result depends on it though no code here uses it: read through envsetting.Result as the
+// driver starts, it is counted in every identity that reaches the driver (internal/inferencesurface).
 func (l *Library) Init() error {
+	_ = envsetting.Result("CUDA_VISIBLE_DEVICES")
 	return l.call(l.cuInit, 0)
 }
 

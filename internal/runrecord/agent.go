@@ -3,6 +3,7 @@ package runrecord
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
@@ -52,12 +53,14 @@ type AgentAuthority struct {
 	Repository artifact.Repository
 }
 
-var agentActivationCodec = artifact.JSONDocumentCodec(
-	"agent activation", artifact.KindEvidence, AgentActivationMediaType, AgentActivationSchema,
-	canonicalizeAgentActivation,
-	func(value agentActivation) artifact.ID { return value.ID },
-	func(value *agentActivation, id artifact.ID) { value.ID = id },
-)
+var agentActivationCodec = sync.OnceValue(func() artifact.DocumentCodec[agentActivation] {
+	return artifact.JSONDocumentCodec(
+		"agent activation", artifact.KindEvidence, AgentActivationMediaType, AgentActivationSchema,
+		canonicalizeAgentActivation,
+		func(value agentActivation) artifact.ID { return value.ID },
+		func(value *agentActivation, id artifact.ID) { value.ID = id },
+	)
+})
 
 // PublishDefinition commits one inactive definition and its exact dependency lineage.
 func (authority AgentAuthority) PublishDefinition(ctx context.Context, key string, definition recipe.AgentDefinition) error {
@@ -83,7 +86,7 @@ func (authority AgentAuthority) Resolve(ctx context.Context, name string) (Activ
 	if ctx == nil || authority.Repository == nil || !textcheck.LowerIdentifier(name, len(name)) {
 		return ActiveAgent{}, false, errors.New("run record: invalid agent resolution")
 	}
-	activation, found, err := agentActivationCodec.Resolve(ctx, authority.Repository, AgentActiveAliasRoot+name)
+	activation, found, err := agentActivationCodec().Resolve(ctx, authority.Repository, AgentActiveAliasRoot+name)
 	if err != nil || !found {
 		return ActiveAgent{}, found, err
 	}
@@ -148,7 +151,7 @@ func (authority AgentAuthority) publish(
 	state AgentState,
 	decision, prior artifact.ID,
 ) (ActiveAgent, error) {
-	activation, err := agentActivationCodec.New(agentActivation{
+	activation, err := agentActivationCodec().New(agentActivation{
 		Version: artifact.InitialDocumentVersion, Name: definition.Name, Definition: definition.ID,
 		State: state, Authority: decision, Prior: prior,
 	})
@@ -166,7 +169,7 @@ func (authority AgentAuthority) publish(
 	if err != nil {
 		return ActiveAgent{}, err
 	}
-	activationContent, err := agentActivationCodec.Content(activation)
+	activationContent, err := agentActivationCodec().Content(activation)
 	if err != nil {
 		return ActiveAgent{}, err
 	}

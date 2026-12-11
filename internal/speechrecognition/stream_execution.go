@@ -16,8 +16,8 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var transcriptionStateContract = artifact.JSONContract(artifact.KindCheckpoint, "overgo/transcription-stream-state/v1")
-var transcriptionChunkContract = artifact.JSONContract(artifact.KindOutput, "overgo/transcription-chunk/v1")
+var transcriptionStateContract = artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/transcription-stream-state/v1"}
+var transcriptionChunkContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/transcription-chunk/v1"}
 
 // TranscriptionChunk is an ordered text suffix and its emitted token/frame
 // advances. Span locates newly consumed input, not word timestamps. Empty text

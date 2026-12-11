@@ -56,18 +56,14 @@ const (
 const gifPaletteColors = 256
 
 var (
-	videoProfileContract = artifact.DocumentContract{
-		Kind: artifact.KindProfile, MediaType: "application/vnd.overgo.video-profile+json", Schema: "overgo/video-profile/v1",
-	}
-	videoProfileCodec = artifact.DocumentCodec[Profile]{
-		Name: "video profile", Contract: videoProfileContract,
-		Decode:       func(data []byte, value *Profile) error { return strictjson.DecodeBytes(data, value) },
-		Encode:       func(value Profile) ([]byte, error) { return json.Marshal(value) },
-		Canonicalize: func(value *Profile) error { return value.validate() },
-		Clone:        artifact.DeepCopy[Profile](),
-		Identity:     func(value Profile) artifact.ID { return value.ID },
-		SetIdentity:  func(value *Profile, id artifact.ID) { value.ID = id },
-	}
+	videoProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[Profile] {
+		return artifact.JSONDocumentCodec(
+			"video profile", artifact.KindProfile, "application/vnd.overgo.video-profile+json", "overgo/video-profile/v1",
+			func(value *Profile) error { return value.validate() },
+			func(value Profile) artifact.ID { return value.ID },
+			func(value *Profile, id artifact.ID) { value.ID = id },
+		)
+	})
 	encodedGIFContract = artifact.DocumentContract{
 		Kind: artifact.KindOutput, MediaType: media.GIFMediaType, Schema: "overgo.encoded-video.gif.v1",
 	}
@@ -140,7 +136,7 @@ func declaredProfile() (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return videoProfileCodec.New(entry.Profile)
+	return videoProfileCodec().New(entry.Profile)
 }
 
 func officialFunProfile(profile Profile, preset generationPolicy) (Profile, error) {
@@ -171,7 +167,7 @@ func officialFunProfile(profile Profile, preset generationPolicy) (Profile, erro
 	if preset.Guidance != (sampling.Guidance{}) {
 		profile.Generation.Guidance = preset.Guidance
 	}
-	return videoProfileCodec.New(profile)
+	return videoProfileCodec().New(profile)
 }
 
 // complete fills what a request leaves unset: from the preset it names, then from the profile's generation, the
@@ -322,7 +318,7 @@ func ResolveProfile(modelDirectory string) (Profile, error) {
 	return profile, nil
 }
 
-func (p Profile) Content() (artifact.Content, error) { return videoProfileCodec.Content(p) }
+func (p Profile) Content() (artifact.Content, error) { return videoProfileCodec().Content(p) }
 
 func (p Profile) validate() error {
 	if !checked.Equal(p.Version, videoProfileVersion) ||

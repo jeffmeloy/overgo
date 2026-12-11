@@ -151,13 +151,13 @@ func launchMoE(
 		// storage starts 16-byte aligned for the block dots' vector reads.
 		// Its route words and then its router logits follow.
 		activations := blas.scores
-		routeState := activations + driver.DevicePtr(uint64(group)*uint64(topK)*uint64(intermediate)*f32ScalarBytes)
+		routeState := activations + driver.DevicePtr(uint64(group)*uint64(topK)*uint64(intermediate)*f32ScalarBytes())
 		routerLogits := routeState +
-			driver.DevicePtr(uint64(group)*(uint64(topK)*moeSlotRouteWords+moeTokenRouteWords)*f32ScalarBytes)
-		if uint64(experts) > math.MaxUint32/f32ScalarBytes || uint64(group)*uint64(hidden) > math.MaxUint32 {
+			driver.DevicePtr(uint64(group)*(uint64(topK)*moeSlotRouteWords+moeTokenRouteWords)*f32ScalarBytes())
+		if uint64(experts) > math.MaxUint32/f32ScalarBytes() || uint64(group)*uint64(hidden) > math.MaxUint32 {
 			return errors.New("grouped MoE launch size exceeds uint32")
 		}
-		logitBytes := experts * uint32(f32ScalarBytes)
+		logitBytes := experts * uint32(f32ScalarBytes())
 		// Native execution splits each router logit's channels across a warp; strict keeps each logit's serial sum.
 		routerKernel := functions[kernelMoeRouterLogitsF32]
 		if attributes.Compute == tensor.MulMatComputeNativeTensorCore {
@@ -184,7 +184,7 @@ func launchMoE(
 				}
 			}
 			count := min(group, tokens-start)
-			tokenOffset := uint64(start) * f32ScalarBytes
+			tokenOffset := uint64(start) * f32ScalarBytes()
 			groupInput := input + driver.DevicePtr(tokenOffset*uint64(hidden))
 			groupRouterInput := routerInput + driver.DevicePtr(tokenOffset*uint64(routerHidden))
 			groupOutput := output + driver.DevicePtr(tokenOffset*uint64(hidden))
@@ -417,8 +417,8 @@ func moeQ8Products(attributes tensor.MoEAttributes, gate, up, down dtype.Type, h
 // moeQ8Bytes returns the q8 staging a group of count tokens takes: its
 // input's blocks, then those and its slots' activations' blocks together.
 func moeQ8Bytes(hidden, intermediate, topK, count uint32) (uint64, uint64) {
-	input := uint64(count) * uint64(hidden/moeQ8Width) * q8InputTraits.TypeSize
-	activations := uint64(count) * uint64(topK) * uint64(intermediate/moeQ8Width) * q8InputTraits.TypeSize
+	input := uint64(count) * uint64(hidden/moeQ8Width) * q8InputTraits().TypeSize
+	activations := uint64(count) * uint64(topK) * uint64(intermediate/moeQ8Width) * q8InputTraits().TypeSize
 	return input, input + activations
 }
 
@@ -468,7 +468,7 @@ func moeScratchGroup(node *tensor.Tensor) (uint32, uint64, error) {
 		scratchLimit = moeMatrixStagingBytes
 	}
 	activations := uint64(attributes.TopK) * intermediate
-	tokenBytes := (uint64(attributes.TopK)*moeSlotRouteWords + moeTokenRouteWords + activations + uint64(attributes.Experts)) * f32ScalarBytes
+	tokenBytes := (uint64(attributes.TopK)*moeSlotRouteWords + moeTokenRouteWords + activations + uint64(attributes.Experts)) * f32ScalarBytes()
 	group := max(1, min(tokenLimit, scratchLimit/tokenBytes))
 	// Groups of one size leave no short last group, which would fall below the matrix products' reuse.
 	groups := (tokens-1)/group + 1

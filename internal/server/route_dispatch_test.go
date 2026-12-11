@@ -15,7 +15,7 @@ func TestRouteTableIsTheOnlyDispatcher(t *testing.T) {
 	handler := newTestHandler(t, &fakeGenerator{})
 	defer handler.Close()
 	guarded := 0
-	for _, route := range routeCatalog {
+	for _, route := range routeCatalog() {
 		if segment, _, _ := strings.Cut(strings.TrimPrefix(route.Path, "/"), "/"); segment != "agents" {
 			continue
 		}

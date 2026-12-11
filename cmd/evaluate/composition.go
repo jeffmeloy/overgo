@@ -42,7 +42,7 @@ func openCompositionSession(ctx context.Context, store *overgodb.Store, value ma
 	if request.Placeholder == "" {
 		return nil, fmt.Errorf("evaluate: %s sees images through a composition, and the request names no placeholder token", request.Path)
 	}
-	source, err := discovery.Identified(ctx, store, request.Encoder, mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve)
+	source, err := discovery.Identified(ctx, store, request.Encoder, mediacapability.Catalog()[recipe.TaskImageEmbedding].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no image encoder: %w", request.Encoder, err)
 	}

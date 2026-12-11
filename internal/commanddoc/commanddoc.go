@@ -4,7 +4,10 @@
 // drifting between a help string and a parallel manifest registry.
 package commanddoc
 
-import "overgo/internal/clioptions"
+import (
+	"overgo/internal/clioptions"
+	"sync"
+)
 
 // Descriptor pairs the command's help identity with the caller classification the
 // manifest records. Purpose, audience, and constraints render in help; the
@@ -57,30 +60,32 @@ func operator(name, purpose, audience string) Descriptor {
 // Declared is every command whose caller the tree does not otherwise show:
 // the manifest projects each identity, and a command nothing names and
 // nothing declares is refused by TestEveryCommandHasACaller.
-var Declared = map[string]Descriptor{
-	"plan": Plan,
-	"overgodb": operator("overgodb", "back up, check, import, precheck, query, rebuild or repair an OvergoDB store, or count its checkpoint by record family, one subcommand each",
-		"an operator maintaining or inspecting the store"),
-	"seam-align": operator("seam-align", "compute a seam's alignment residual, the causal proxy for whether a linear adapter composes it, and bias-audit recorded residuals against measured bridge parity",
-		"an operator studying model composition before training a bridge"),
-	"buildscrub": operator("buildscrub", "report, and with -apply remove, build/ artifacts that build/RETAINED.json does not declare",
-		"an operator keeping build/ to declared artifacts"),
-	"hf-hub": operator("hf-hub", "search the Hugging Face hub, resolve a revision's files and download them with size and digest verification",
-		"an operator bringing models in from the hub"),
-	"comfy-reference": operator("comfy-reference", "keep a ComfyUI workflow as its page saves it, with ComfyUI's own API request for each of its sections, as a fixture, print a section's request, and record a section run in ComfyUI",
-		"an operator recording ComfyUI references"),
-	"depth": operator("depth", "write a picture's relative depth map, white for near, as the MOSS Ultra workflow makes it with Depth Anything V2 Small",
-		"an operator reading a picture's depth"),
-	"remote-provider": operator("remote-provider", "declare hosted OpenAI-compatible models in the store and list them",
-		"an operator connecting hosted models"),
-	"model-config": operator("model-config", "record a model's provided generation configuration and recommended sampling in the store",
-		"an operator onboarding a checkpoint"),
-	"expert-profile": operator("expert-profile", "rank a mixture-of-experts model's experts by the decode runs that route them, the profile its loads fill the card from",
-		"an operator serving a model whose experts outgrow the card"),
-	"gguf": operator("gguf", "convert a Hugging Face checkpoint to GGUF, inspect its safetensors, hash, inspect, merge, split or quantize a GGUF file, or admit a speech dataset's audio, one subcommand each",
-		"an operator handling model and audio files"),
-	"api-manifest": operator("api-manifest", "regenerate or check docs/api_manifest.json, the declared binaries, routes and contracts",
-		"a worker whose change moves the declared API surface"),
-	"swap": operator("swap", "serve every servable model in the store from one endpoint, swapping the running server",
-		"an operator serving several models"),
-}
+var Declared = sync.OnceValue(func() map[string]Descriptor {
+	return map[string]Descriptor{
+		"plan": Plan,
+		"overgodb": operator("overgodb", "back up, check, import, precheck, query, rebuild or repair an OvergoDB store, or count its checkpoint by record family, one subcommand each",
+			"an operator maintaining or inspecting the store"),
+		"seam-align": operator("seam-align", "compute a seam's alignment residual, the causal proxy for whether a linear adapter composes it, and bias-audit recorded residuals against measured bridge parity",
+			"an operator studying model composition before training a bridge"),
+		"buildscrub": operator("buildscrub", "report, and with -apply remove, build/ artifacts that build/RETAINED.json does not declare",
+			"an operator keeping build/ to declared artifacts"),
+		"hf-hub": operator("hf-hub", "search the Hugging Face hub, resolve a revision's files and download them with size and digest verification",
+			"an operator bringing models in from the hub"),
+		"comfy-reference": operator("comfy-reference", "keep a ComfyUI workflow as its page saves it, with ComfyUI's own API request for each of its sections, as a fixture, print a section's request, and record a section run in ComfyUI",
+			"an operator recording ComfyUI references"),
+		"depth": operator("depth", "write a picture's relative depth map, white for near, as the MOSS Ultra workflow makes it with Depth Anything V2 Small",
+			"an operator reading a picture's depth"),
+		"remote-provider": operator("remote-provider", "declare hosted OpenAI-compatible models in the store and list them",
+			"an operator connecting hosted models"),
+		"model-config": operator("model-config", "record a model's provided generation configuration and recommended sampling in the store",
+			"an operator onboarding a checkpoint"),
+		"expert-profile": operator("expert-profile", "rank a mixture-of-experts model's experts by the decode runs that route them, the profile its loads fill the card from",
+			"an operator serving a model whose experts outgrow the card"),
+		"gguf": operator("gguf", "convert a Hugging Face checkpoint to GGUF, inspect its safetensors, hash, inspect, merge, split or quantize a GGUF file, or admit a speech dataset's audio, one subcommand each",
+			"an operator handling model and audio files"),
+		"api-manifest": operator("api-manifest", "regenerate or check docs/api_manifest.json, the declared binaries, routes and contracts",
+			"a worker whose change moves the declared API surface"),
+		"swap": operator("swap", "serve every servable model in the store from one endpoint, swapping the running server",
+			"an operator serving several models"),
+	}
+})

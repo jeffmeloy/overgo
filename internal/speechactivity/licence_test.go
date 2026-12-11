@@ -21,11 +21,11 @@ func TestAModelWithoutALicenceIsServed(t *testing.T) {
 		Network:   Declaration{Blocks: []MemoryBlock{{}}, Dense: []Affine{{}}},
 		Offline:   &OfflineConfig{},
 	}
-	if made := testcheck.Must(profileCodec.New(profile))(t); made.License.Valid() || !made.ID.Valid() {
+	if made := testcheck.Must(profileCodec().New(profile))(t); made.License.Valid() || !made.ID.Valid() {
 		t.Fatalf("a profile with no licence was made as %+v", made)
 	}
 	profile.License = testutil.ArtifactID(t, artifact.KindModel, "no licence file")
-	if _, err := profileCodec.New(profile); err == nil {
+	if _, err := profileCodec().New(profile); err == nil {
 		t.Fatal("a licence that is no file was recorded")
 	}
 }

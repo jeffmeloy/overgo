@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodb"
@@ -29,18 +30,20 @@ type contendedReading struct {
 	ID        artifact.ID `json:"-"`
 }
 
-var contendedCodec = artifact.JSONDocumentCodec(
-	"contended reading", artifact.KindEvidence, contendedMediaType, contendedSchema,
-	func(value *contendedReading) error {
-		if value == nil || value.Version != artifact.InitialDocumentVersion || value.Attempt.Kind() != artifact.KindEvidence ||
-			len(value.Competing) == 0 || slices.Contains(value.Competing, "") {
-			return errors.New("scorecard: invalid contended reading")
-		}
-		return nil
-	},
-	func(value contendedReading) artifact.ID { return value.ID },
-	func(value *contendedReading, id artifact.ID) { value.ID = id },
-)
+var contendedCodec = sync.OnceValue(func() artifact.DocumentCodec[contendedReading] {
+	return artifact.JSONDocumentCodec(
+		"contended reading", artifact.KindEvidence, contendedMediaType, contendedSchema,
+		func(value *contendedReading) error {
+			if value == nil || value.Version != artifact.InitialDocumentVersion || value.Attempt.Kind() != artifact.KindEvidence ||
+				len(value.Competing) == 0 || slices.Contains(value.Competing, "") {
+				return errors.New("scorecard: invalid contended reading")
+			}
+			return nil
+		},
+		func(value contendedReading) artifact.ID { return value.ID },
+		func(value *contendedReading, id artifact.ID) { value.ID = id },
+	)
+})
 
 // SetAsideContended excludes timing only from the named successful attempts.
 // Failed attempts remain counted. All records are read and validated before
@@ -58,11 +61,11 @@ func SetAsideContended(ctx context.Context, store *overgodb.Store, attempts []ar
 		if observation.Outcome != runrecord.OutcomeSucceeded {
 			continue
 		}
-		reading, err := contendedCodec.New(contendedReading{Version: artifact.InitialDocumentVersion, Attempt: attempt, Competing: slices.Clone(competing)})
+		reading, err := contendedCodec().New(contendedReading{Version: artifact.InitialDocumentVersion, Attempt: attempt, Competing: slices.Clone(competing)})
 		if err != nil {
 			return 0, err
 		}
-		batch, err := contendedCodec.Batch("scorecard/contended/"+reading.ID.String(), reading, []artifact.Lineage{{Child: reading.ID, Parent: attempt, Relation: artifact.RelationDependsOn}}, nil)
+		batch, err := contendedCodec().Batch("scorecard/contended/"+reading.ID.String(), reading, []artifact.Lineage{{Child: reading.ID, Parent: attempt, Relation: artifact.RelationDependsOn}}, nil)
 		if err != nil {
 			return 0, err
 		}
@@ -160,7 +163,7 @@ func contendedReadings(ctx context.Context, store *overgodb.Store, attempt artif
 		if !found || child.Schema != contendedSchema {
 			continue
 		}
-		reading, err := contendedCodec.Require(ctx, store, edge.Child)
+		reading, err := contendedCodec().Require(ctx, store, edge.Child)
 		if err != nil {
 			return nil, err
 		}

@@ -66,5 +66,5 @@ func studentProfile(profile Profile, policy editPolicy) (Profile, error) {
 		Frames: (policy.LocalAttentionFrames-1)*stride + 1, Width: policy.SourceWidth, Height: policy.SourceHeight,
 		Steps: len(policy.DenoisingTimesteps), Shift: float64(policy.Shift), GuideScale: unguidedScale, Seed: profile.Generation.Seed,
 	}
-	return videoProfileCodec.New(profile)
+	return videoProfileCodec().New(profile)
 }

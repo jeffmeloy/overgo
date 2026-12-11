@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -19,11 +20,13 @@ var membershipContract = artifact.DocumentContract{
 	Kind: artifact.KindDatasetShard, MediaType: MembershipMediaType, Schema: MembershipSchema,
 }
 
-var membershipCodec = artifact.JSONDocumentCodec(
-	"dataset membership", membershipContract.Kind, membershipContract.MediaType, membershipContract.Schema,
-	canonicalizeMembership, func(value Membership) artifact.ID { return value.ID },
-	func(value *Membership, id artifact.ID) { value.ID = id },
-)
+var membershipCodec = sync.OnceValue(func() artifact.DocumentCodec[Membership] {
+	return artifact.JSONDocumentCodec(
+		"dataset membership", membershipContract.Kind, membershipContract.MediaType, membershipContract.Schema,
+		canonicalizeMembership, func(value Membership) artifact.ID { return value.ID },
+		func(value *Membership, id artifact.ID) { value.ID = id },
+	)
+})
 
 type Record struct {
 	ID    string `json:"id"`
@@ -87,11 +90,11 @@ func SplitOf(source artifact.ID, seed uint64, parts []PartitionRecords) (SplitPl
 }
 
 func (m Membership) ValidateIdentity() error {
-	return membershipCodec.ValidateIdentity(m)
+	return membershipCodec().ValidateIdentity(m)
 }
 
 func (m Membership) Content() (artifact.Content, error) {
-	return membershipCodec.Content(m)
+	return membershipCodec().Content(m)
 }
 
 func (m Membership) Lineage() artifact.Lineage {
@@ -184,7 +187,7 @@ func NewMembership(source artifact.ID, seed uint64, partition string, records []
 		Version: MembershipVersion, Source: source, Seed: seed,
 		Partition: partition, Records: slices.Clone(records),
 	}
-	return membershipCodec.New(membership)
+	return membershipCodec().New(membership)
 }
 
 func canonicalizeMembership(membership *Membership) error {

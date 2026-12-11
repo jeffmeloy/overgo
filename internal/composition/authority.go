@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/bridgegraph"
@@ -79,21 +80,25 @@ type CompositionAuthority struct {
 	Recipe                 CompositionRecipe
 }
 
-var bridgeDefinitionCodec = artifact.JSONDocumentCodec(
-	"representation bridge definition", artifact.KindProfile,
-	BridgeDefinitionMediaType, BridgeDefinitionSchema,
-	canonicalizeBridgeDefinition,
-	func(value BridgeDefinition) artifact.ID { return value.ID },
-	func(value *BridgeDefinition, id artifact.ID) { value.ID = id },
-)
+var bridgeDefinitionCodec = sync.OnceValue(func() artifact.DocumentCodec[BridgeDefinition] {
+	return artifact.JSONDocumentCodec(
+		"representation bridge definition", artifact.KindProfile,
+		BridgeDefinitionMediaType, BridgeDefinitionSchema,
+		canonicalizeBridgeDefinition,
+		func(value BridgeDefinition) artifact.ID { return value.ID },
+		func(value *BridgeDefinition, id artifact.ID) { value.ID = id },
+	)
+})
 
-var compositionRecipeCodec = artifact.JSONDocumentCodec(
-	"composition recipe", artifact.KindRecipe,
-	CompositionRecipeMediaType, CompositionRecipeSchema,
-	canonicalizeCompositionRecipe,
-	func(value CompositionRecipe) artifact.ID { return value.ID },
-	func(value *CompositionRecipe, id artifact.ID) { value.ID = id },
-)
+var compositionRecipeCodec = sync.OnceValue(func() artifact.DocumentCodec[CompositionRecipe] {
+	return artifact.JSONDocumentCodec(
+		"composition recipe", artifact.KindRecipe,
+		CompositionRecipeMediaType, CompositionRecipeSchema,
+		canonicalizeCompositionRecipe,
+		func(value CompositionRecipe) artifact.ID { return value.ID },
+		func(value *CompositionRecipe, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewBridgeDefinition validates compatibility and identifies a bridge authority.
 func NewBridgeDefinition(
@@ -116,12 +121,12 @@ func NewBridgeDefinition(
 	if _, err := (bridgegraph.Compiler{}).Compile(value.Graph, sourceContent.Data, targetContent.Data); err != nil {
 		return BridgeDefinition{}, fmt.Errorf("composition: bridge definition: %w", err)
 	}
-	return bridgeDefinitionCodec.New(value)
+	return bridgeDefinitionCodec().New(value)
 }
 
 // Content returns the exact bridge-definition document.
 func (value BridgeDefinition) Content() (artifact.Content, error) {
-	return bridgeDefinitionCodec.Content(value)
+	return bridgeDefinitionCodec().Content(value)
 }
 
 // Lineage binds a bridge definition to models, contracts, weights, and operator assets.
@@ -141,17 +146,17 @@ func (value BridgeDefinition) Lineage() []artifact.Lineage {
 // NewCompositionRecipe validates and identifies one immutable activation subject.
 func NewCompositionRecipe(value CompositionRecipe) (CompositionRecipe, error) {
 	value.Version, value.ID = CompositionRecipeVersion, artifact.ID{}
-	return compositionRecipeCodec.New(value)
+	return compositionRecipeCodec().New(value)
 }
 
 // ParseCompositionRecipe admits canonical composition-recipe bytes.
 func ParseCompositionRecipe(data []byte) (CompositionRecipe, error) {
-	return compositionRecipeCodec.Parse(data)
+	return compositionRecipeCodec().Parse(data)
 }
 
 // Content returns the exact composition-recipe document.
 func (value CompositionRecipe) Content() (artifact.Content, error) {
-	return compositionRecipeCodec.Content(value)
+	return compositionRecipeCodec().Content(value)
 }
 
 // Lineage binds a composition recipe to every immutable execution authority.
@@ -224,7 +229,7 @@ func (authority CompositionAuthority) Batch(key string) (artifact.Batch, error) 
 
 // LoadBridgeDefinition resolves and revalidates one exact bridge authority.
 func LoadBridgeDefinition(ctx context.Context, reader artifact.Reader, id artifact.ID) (BridgeDefinition, error) {
-	value, err := bridgeDefinitionCodec.Require(ctx, reader, id)
+	value, err := bridgeDefinitionCodec().Require(ctx, reader, id)
 	if err != nil {
 		return BridgeDefinition{}, err
 	}
@@ -262,7 +267,7 @@ func LoadBridgeWeights(
 
 // LoadCompositionRecipe resolves a recipe and all exact authorities it names.
 func LoadCompositionRecipe(ctx context.Context, reader artifact.Reader, id artifact.ID) (CompositionRecipe, error) {
-	value, err := compositionRecipeCodec.Require(ctx, reader, id)
+	value, err := compositionRecipeCodec().Require(ctx, reader, id)
 	if err != nil {
 		return CompositionRecipe{}, err
 	}

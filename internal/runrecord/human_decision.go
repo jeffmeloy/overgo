@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/operatoraction"
@@ -32,16 +33,18 @@ type HumanDecision struct {
 	ID        artifact.ID           `json:"-"`
 }
 
-var humanDecisionCodec = artifact.JSONDocumentCodec(
-	"human decision", artifact.KindEvidence, HumanDecisionMediaType, HumanDecisionSchema,
-	canonicalizeHumanDecision,
-	func(value HumanDecision) artifact.ID { return value.ID },
-	func(value *HumanDecision, id artifact.ID) { value.ID = id },
-)
+var humanDecisionCodec = sync.OnceValue(func() artifact.DocumentCodec[HumanDecision] {
+	return artifact.JSONDocumentCodec(
+		"human decision", artifact.KindEvidence, HumanDecisionMediaType, HumanDecisionSchema,
+		canonicalizeHumanDecision,
+		func(value HumanDecision) artifact.ID { return value.ID },
+		func(value *HumanDecision, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewHumanDecision binds an answer to the exact approval request.
 func NewHumanDecision(request operatoraction.ApprovalRequest, answer operatoraction.Answer) (HumanDecision, error) {
-	return humanDecisionCodec.NewInitial(HumanDecision{
+	return humanDecisionCodec().NewInitial(HumanDecision{
 		Request:   request.ID,
 		Operation: request.Operation, Recipe: request.Recipe, Tool: request.Tool,
 		Arguments: slices.Clone(request.Arguments), Answer: answer, Prior: request.Prior,
@@ -50,12 +53,12 @@ func NewHumanDecision(request operatoraction.ApprovalRequest, answer operatoract
 
 // RequireHumanDecision returns one validated decision by immutable identity.
 func RequireHumanDecision(ctx context.Context, reader artifact.Reader, id artifact.ID) (HumanDecision, error) {
-	return humanDecisionCodec.Require(ctx, reader, id)
+	return humanDecisionCodec().Require(ctx, reader, id)
 }
 
 // ResolveHumanDecision returns the latest decision for one operation.
 func ResolveHumanDecision(ctx context.Context, reader artifact.Reader, operation artifact.ID) (HumanDecision, bool, error) {
-	return humanDecisionCodec.Resolve(ctx, reader, HumanDecisionAliasRoot+operation.String())
+	return humanDecisionCodec().Resolve(ctx, reader, HumanDecisionAliasRoot+operation.String())
 }
 
 // PublishHumanDecision atomically advances one operation decision chain.
@@ -79,7 +82,7 @@ func PublishHumanDecision(
 	if err != nil {
 		return err
 	}
-	decisionContent, err := humanDecisionCodec.Content(decision)
+	decisionContent, err := humanDecisionCodec().Content(decision)
 	if err != nil {
 		return err
 	}

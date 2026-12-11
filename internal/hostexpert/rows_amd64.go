@@ -2,6 +2,8 @@
 
 package hostexpert
 
+import "sync"
+
 // The AVX2 kernels (rows_amd64.s): a row's blocks against the activations of
 // tokensPerKernel tokens, of two (a split token's rows, quantizeSplitQ8K) or of one, Strata's iq_avx2 scheme. Each 32-value
 // chunk of codes is looked up in the codebook once, its magnitudes multiplied
@@ -81,8 +83,8 @@ const (
 )
 
 // avx512 reports whether the processor and the system run the 512-bit kernels.
-var avx512 = func() bool {
-	if !avx2 {
+var avx512 = sync.OnceValue(func() bool {
+	if !avx2() {
 		return false
 	}
 	if state, _ := xgetbv(); state&xcr0AVX512 != xcr0AVX512 {
@@ -90,10 +92,10 @@ var avx512 = func() bool {
 	}
 	_, extended, _, _ := cpuid(leafExtendedFeatures, 0)
 	return extended&(ebxAVX512F|ebxAVX512BW) == ebxAVX512F|ebxAVX512BW
-}()
+})
 
 // avx2 reports whether the processor and the system run the kernels.
-var avx2 = func() bool {
+var avx2 = sync.OnceValue(func() bool {
 	if maximum, _, _, _ := cpuid(0, 0); maximum < leafExtendedFeatures {
 		return false
 	}
@@ -107,19 +109,25 @@ var avx2 = func() bool {
 	}
 	_, extended, _, _ := cpuid(leafExtendedFeatures, 0)
 	return extended&ebxAVX2 != 0
-}()
+})
 
 var (
-	iq4XSKernel = vectorKernel(iq4XSDots4, iq4XSDots2, iq4XSDots1, iq4XSDot)
-	iq4NLKernel = vectorKernel(iq4NLDots4, iq4NLDots2, iq4NLDots1, iq4NLDot)
-	iq3SKernel  = iq3SVector()
-	q80Kernel   = vectorKernel(q80Dots4, q80Dots2, q80Dots1, q80Dot)
+	iq4XSKernel = sync.OnceValue(func() rowKernel {
+		return vectorKernel(iq4XSDots4, iq4XSDots2, iq4XSDots1, iq4XSDot)
+	})
+	iq4NLKernel = sync.OnceValue(func() rowKernel {
+		return vectorKernel(iq4NLDots4, iq4NLDots2, iq4NLDots1, iq4NLDot)
+	})
+	iq3SKernel = sync.OnceValue(iq3SVector)
+	q80Kernel  = sync.OnceValue(func() rowKernel {
+		return vectorKernel(q80Dots4, q80Dots2, q80Dots1, q80Dot)
+	})
 )
 
 // iq3SVector is the IQ3_S kernel in 512-bit lanes where the processor runs them, whose grid lookups bound the AVX2
 // kernel's rate, and the AVX2 kernel elsewhere.
 func iq3SVector() rowKernel {
-	if avx512 {
+	if avx512() {
 		return vectorKernel(iq3SDots4Z, iq3SDots2Z, iq3SDots1Z, iq3SDot)
 	}
 	return vectorKernel(iq3SDots4, iq3SDots2, iq3SDots1, iq3SDot)
@@ -131,7 +139,7 @@ func iq3SVector() rowKernel {
 // empty place.
 func vectorKernel(four, two func(*byte, int, *[tokensPerKernel]*byte, *[tokensPerKernel]float32), one func(*byte, int, *byte) float32,
 	dot func(row, activations []byte, blocks int) float32) rowKernel {
-	if !avx2 {
+	if !avx2() {
 		return scalarKernel(dot)
 	}
 	return func(row []byte, blocks int, activations [][]byte, results []float32) {

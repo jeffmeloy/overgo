@@ -18,6 +18,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/envsetting"
@@ -57,18 +58,20 @@ type Provider struct {
 	ID             artifact.ID `json:"-"`
 }
 
-var codec = artifact.JSONDocumentCodec(
-	"remote provider", artifact.KindProfile, MediaType, Schema, canonicalize,
-	func(value Provider) artifact.ID { return value.ID },
-	func(value *Provider, id artifact.ID) { value.ID = id },
-)
+var codec = sync.OnceValue(func() artifact.DocumentCodec[Provider] {
+	return artifact.JSONDocumentCodec(
+		"remote provider", artifact.KindProfile, MediaType, Schema, canonicalizeProvider,
+		func(value Provider) artifact.ID { return value.ID },
+		func(value *Provider, id artifact.ID) { value.ID = id },
+	)
+})
 
 // CanonicalEndpoint is an endpoint as a declaration holds it, so a pair compares whatever its spelling.
 func CanonicalEndpoint(endpoint string) string {
 	return strings.TrimRight(strings.TrimSpace(endpoint), "/")
 }
 
-func canonicalize(provider *Provider) error {
+func canonicalizeProvider(provider *Provider) error {
 	if provider == nil || provider.Version != artifact.InitialDocumentVersion {
 		return errors.New("remote provider: invalid document version")
 	}
@@ -91,7 +94,7 @@ func canonicalize(provider *Provider) error {
 
 // New validates a declaration and derives its identity.
 func New(provider Provider) (Provider, error) {
-	return codec.NewInitial(provider)
+	return codec().NewInitial(provider)
 }
 
 // Location names the remote model the way the servable catalog lists it

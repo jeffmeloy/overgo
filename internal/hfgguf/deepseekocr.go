@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
@@ -36,7 +37,7 @@ const (
 
 // deepSeekOCRLayerNames extends the dense layer table with the router and
 // the shared experts; the routed experts are stacked, not mapped one by one.
-var deepSeekOCRLayerNames = func() map[string]string {
+var deepSeekOCRLayerNames = sync.OnceValue(func() map[string]string {
 	names := make(map[string]string, len(tensorcatalog.DenseLayerNames)+4)
 	maps.Copy(names, tensorcatalog.DenseLayerNames)
 	names["mlp.gate.weight"] = "ffn_gate_inp.weight"
@@ -44,7 +45,7 @@ var deepSeekOCRLayerNames = func() map[string]string {
 	names["mlp.shared_experts.up_proj.weight"] = "ffn_up_shexp.weight"
 	names["mlp.shared_experts.down_proj.weight"] = "ffn_down_shexp.weight"
 	return names
-}()
+})
 
 // tensor2D is the rank of a projection matrix: rows and columns.
 const tensor2D = tensor.PairedExtent
@@ -254,7 +255,7 @@ func deepSeekOCRTensorName(name string) (string, bool, error) {
 	if strings.HasSuffix(name, ".self_attn.rotary_emb.inv_freq") {
 		return "", false, nil
 	}
-	mapped, _, err := mapLayerTensor(name, "model.layers.", 0, deepSeekOCRLayerNames)
+	mapped, _, err := mapLayerTensor(name, "model.layers.", 0, deepSeekOCRLayerNames())
 	if err != nil {
 		return "", false, fmt.Errorf("HF/GGUF adapter: tensor %q has no DeepSeek-OCR mapping", name)
 	}

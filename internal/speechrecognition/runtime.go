@@ -12,7 +12,7 @@ import (
 // transcriptContract names what a transcription execution produces, so the
 // text leaves the runtime as a content-identified artifact rather than a
 // bare value a run record cannot cite.
-var transcriptContract = artifact.JSONContract(artifact.KindFile, "overgo.transcription-text.v1")
+var transcriptContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.transcription-text.v1"}
 
 // RegisterRuntime binds a loaded recognizer to the transcription stage of one
 // model's program, so a capability execution reaches this runtime by the

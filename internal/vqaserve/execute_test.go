@@ -82,8 +82,8 @@ func TestRequestFormAndBudget(t *testing.T) {
 		t.Fatal("a negative budget validated")
 	}
 	testcheck.NoError(t, ValidateRequest(Request{Image: imageID, Question: "what?"}))
-	if budget := (Request{Image: imageID, Question: "what?"}).Budget(); budget != Policy.DecodeMaxSteps || budget <= 0 {
-		t.Fatalf("blank budget = %d, policy %d", budget, Policy.DecodeMaxSteps)
+	if budget := (Request{Image: imageID, Question: "what?"}).Budget(); budget != Policy().DecodeMaxSteps || budget <= 0 {
+		t.Fatalf("blank budget = %d, policy %d", budget, Policy().DecodeMaxSteps)
 	}
 	if budget := (Request{Image: imageID, Question: "what?", MaxTokens: 3}).Budget(); budget != 3 {
 		t.Fatalf("typed budget = %d", budget)

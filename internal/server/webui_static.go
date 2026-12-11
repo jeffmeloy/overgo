@@ -35,7 +35,9 @@ const webuiContentSecurityPolicy = "default-src 'self'; " +
 
 // webuiFS: the embedded client rooted at the webui/ directory, so request path
 // "/style.css" maps to "style.css".
-var webuiFS = mustSubFS(webuiEmbed, "webui")
+var webuiFS = sync.OnceValue(func() fs.FS {
+	return mustSubFS(webuiEmbed, "webui")
+})
 
 func mustSubFS(embedded embed.FS, dir string) fs.FS {
 	sub, err := fs.Sub(embedded, dir)
@@ -69,11 +71,11 @@ type webuiAsset struct {
 // embed is fixed for the binary.
 var webuiAssets = sync.OnceValue(func() map[string]webuiAsset {
 	assets := map[string]webuiAsset{}
-	err := fs.WalkDir(webuiFS, ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(webuiFS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, err := fs.ReadFile(webuiFS, name)
+		data, err := fs.ReadFile(webuiFS(), name)
 		if err != nil {
 			return err
 		}

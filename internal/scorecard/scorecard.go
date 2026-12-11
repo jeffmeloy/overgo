@@ -12,6 +12,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -1623,7 +1624,9 @@ func earned(summaries []evaluation.EvalSummary, state modelrecipe.ModelState) []
 // reads them in, the others shown beside it: MMLU-Pro is headed by lm-eval's leaderboard_mmlu_pro reading, raw
 // completion after the validation split's five demonstrations, and its chat-template reading stands beside it (the
 // owner, 2026-11-10). A likelihood reading of it without the demonstrations is labelled apart and heads nothing.
-var headlineProtocols = map[string]string{"store/mmlu-pro": evaluation.PromptingRawCompletion.Label()}
+var headlineProtocols = sync.OnceValue(func() map[string]string {
+	return map[string]string{"store/mmlu-pro": evaluation.PromptingRawCompletion.Label()}
+})
 
 func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descriptors map[string]evaluation.SuiteDescriptor) (Cell, []Cell) {
 	type heldout struct {
@@ -1707,7 +1710,7 @@ func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descripto
 	// A measure read under several protocols is headed by its headline protocol's reading, the others beside it; a
 	// reading that is not its benchmark's figure heads nothing (evaluation.HeadsItsMeasure).
 	headed := func(reading heldout) int {
-		switch protocol, named := headlineProtocols[reading.cell.Measure]; {
+		switch protocol, named := headlineProtocols()[reading.cell.Measure]; {
 		case !evaluation.HeadsItsMeasure(reading.cell.Contract.Protocol):
 			return 2
 		case named && protocol != reading.cell.Contract.Protocol:

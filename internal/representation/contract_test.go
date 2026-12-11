@@ -41,7 +41,7 @@ func TestRepresentationContract(t *testing.T) {
 	}
 
 	producer, tensorContract, sequence, normalization, authorities := base()
-	contract := testcheck.Must(contractCodec.New(Contract{
+	contract := testcheck.Must(contractCodec().New(Contract{
 		Version: ContractVersion, Producer: producer, Modality: ModalityAudio,
 		Tensor: tensorContract, Sequence: sequence, Normalization: normalization,
 		Authorities: authorities,
@@ -57,14 +57,14 @@ func TestRepresentationContract(t *testing.T) {
 	if content.Descriptor.ID != contract.ID || content.Descriptor.MediaType != ContractMediaType || content.Descriptor.Schema != ContractSchema {
 		t.Fatalf("descriptor = %+v", content.Descriptor)
 	}
-	parsed := testcheck.Must(contractCodec.Parse(content.Data))(t)
+	parsed := testcheck.Must(contractCodec().Parse(content.Data))(t)
 	if parsed.ID != contract.ID || !slices.Equal(parsed.Lineage(), contract.Lineage()) {
 		t.Fatalf("round trip identity/lineage differs")
 	}
 
 	reordered := slices.Clone(authorities)
 	slices.Reverse(reordered)
-	same, err := contractCodec.New(Contract{
+	same, err := contractCodec().New(Contract{
 		Version: ContractVersion, Producer: producer, Modality: ModalityAudio,
 		Tensor: tensorContract, Sequence: sequence, Normalization: normalization,
 		Authorities: reordered,
@@ -131,7 +131,7 @@ func TestRepresentationContract(t *testing.T) {
 			t.Run(test.name, func(t *testing.T) {
 				producer, tensorContract, sequence, normalization, authorities := base()
 				test.edit(&producer, &tensorContract, &sequence, &normalization, &authorities)
-				if _, err := contractCodec.New(Contract{
+				if _, err := contractCodec().New(Contract{
 					Version: ContractVersion, Producer: producer, Modality: ModalityAudio,
 					Tensor: tensorContract, Sequence: sequence, Normalization: normalization,
 					Authorities: authorities,
@@ -147,7 +147,7 @@ func TestRepresentationContract(t *testing.T) {
 		testcheck.NoError(t, json.Unmarshal(content.Data, &body))
 		body["unknown"] = true
 		data := testcheck.Must(json.Marshal(body))(t)
-		if _, err := contractCodec.Parse(data); err == nil {
+		if _, err := contractCodec().Parse(data); err == nil {
 			t.Fatal("unknown field accepted")
 		}
 	})

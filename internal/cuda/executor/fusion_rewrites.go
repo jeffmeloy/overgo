@@ -899,7 +899,7 @@ func applyQ8EmissionRewrite(context *rewriteContext) {
 		if !compiled.hasFusion(
 			producer, compiledFusionWeightedRMS, compiledFusionActivatedGate, compiledFusionWeightedRMSGate, compiledFusionStreamSum,
 			compiledFusionScaledActivation,
-		) || producer.Shape.Dims[0]%q8InputTraits.BlockSize != 0 {
+		) || producer.Shape.Dims[0]%q8InputTraits().BlockSize != 0 {
 			continue
 		}
 		if f := compiled.fusions[producer]; f != nil && f.kind == compiledFusionWeightedRMS && f.weightedRMS.bias != nil {
@@ -1279,7 +1279,7 @@ func applyBF16GeluLinearRewrite(context *rewriteContext) {
 			continue
 		}
 		inner, rows, tokens := mulMat.Inputs[0].Shape.Dims[0], mulMat.Inputs[0].Shape.Dims[1], mulMat.Inputs[1].Shape.Dims[1]
-		if inner%8 != 0 || rows%8 != 0 || tokens <= 1 || nativeDecodeSpanFits(bf16ScalarBytes, uint32(tokens)) {
+		if inner%8 != 0 || rows%8 != 0 || tokens <= 1 || nativeDecodeSpanFits(bf16ScalarBytes(), uint32(tokens)) {
 			continue
 		}
 		// Match cuBLASLt's standard tanh-GELU constants (half=0.5, cubic=0.044715, inner=sqrt(2/pi)).
@@ -1294,7 +1294,7 @@ func applyBF16GeluLinearRewrite(context *rewriteContext) {
 		consumer := context.consumers[node][0]
 		if consumer.Op != tensor.OpMulMat || consumer.Inputs[1] != node ||
 			!tensorCoreMulMat(consumer) || consumer.Inputs[0].Type != dtype.BF16 ||
-			consumer.Inputs[1].Shape.Dims[1] <= 1 || nativeDecodeSpanFits(bf16ScalarBytes, uint32(consumer.Inputs[1].Shape.Dims[1])) {
+			consumer.Inputs[1].Shape.Dims[1] <= 1 || nativeDecodeSpanFits(bf16ScalarBytes(), uint32(consumer.Inputs[1].Shape.Dims[1])) {
 			continue
 		}
 		if mulMat.Shape.Dims[0]%8 != 0 || mulMat.Inputs[1].Shape.Dims[0]%8 != 0 {
@@ -1647,7 +1647,7 @@ func applyBF16StageEmitRewrite(context *rewriteContext) {
 				}
 			} else if c.Op != tensor.OpMulMat || c.Inputs[1] != targetNode ||
 				!tensorCoreMulMat(c) || c.Inputs[0].Type != dtype.BF16 ||
-				c.Inputs[1].Shape.Dims[1] <= 1 || nativeDecodeSpanFits(bf16ScalarBytes, uint32(c.Inputs[1].Shape.Dims[1])) {
+				c.Inputs[1].Shape.Dims[1] <= 1 || nativeDecodeSpanFits(bf16ScalarBytes(), uint32(c.Inputs[1].Shape.Dims[1])) {
 				eligible = false
 				break
 			}

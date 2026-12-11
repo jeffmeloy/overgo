@@ -123,7 +123,7 @@ func run() error {
 	repository := roots.Store
 	path := roots.ResolveModelPath(flags.Arg(0))
 	selectedTask := recipe.Task(*task)
-	capability, capabilityKnown := mediacapability.Catalog[selectedTask]
+	capability, capabilityKnown := mediacapability.Catalog()[selectedTask]
 	if selectedTask == recipe.TaskProjection && verb != "status" {
 		if strings.TrimSpace(*projectorPath) == "" {
 			return errors.New("projection requires -projector")
@@ -787,7 +787,7 @@ func ensurePolicy(repository, path string, task recipe.Task, reason string) erro
 // which a runner that serves them proves (modelartifact.FromGGUFClaimed). Each had read the model's weights whole, a
 // measurement's preflight over every inference model some 200 GB (SQA-756).
 func taskModelInventory(ctx context.Context, store *overgodb.Store, path string, task recipe.Task) (inventory modelartifact.Inventory, err error) {
-	if capability, known := mediacapability.Catalog[task]; known && capability.Resolve != nil {
+	if capability, known := mediacapability.Catalog()[task]; known && capability.Resolve != nil {
 		source, err := discovery.Identified(ctx, store, path, capability.Resolve)
 		return source.Inventory, err
 	}

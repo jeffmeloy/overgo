@@ -36,7 +36,7 @@ const AudioAdmissionFailure = "audio-admission-refused"
 // AudioFormatFailure identifies decoded audio incompatible with the recipe.
 const AudioFormatFailure = "audio-format-mismatch"
 
-var transcriptionContract = artifact.JSONContract(artifact.KindOutput, TranscriptionSchema)
+var transcriptionContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: TranscriptionSchema}
 
 // ErrAudioAdmissionRefused reports deterministic quarantine before inference.
 var ErrAudioAdmissionRefused = errors.New("speech recognition: audio admission refused")

@@ -3,6 +3,7 @@ package tensorcatalog
 import (
 	"strconv"
 	"strings"
+	"sync"
 
 	"overgo/internal/binaryschema"
 )
@@ -31,13 +32,13 @@ var DenseLayerNames = map[string]string{
 
 // hfDenseLayerNames inverts DenseLayerNames once: the GGUF-to-HF direction
 // the training loader consumes.
-var hfDenseLayerNames = func() map[string]string {
+var hfDenseLayerNames = sync.OnceValue(func() map[string]string {
 	inverted := make(map[string]string, len(DenseLayerNames))
 	for hf, gguf := range DenseLayerNames {
 		inverted[gguf] = hf
 	}
 	return inverted
-}()
+})
 
 // HFDenseTensorName maps one GGUF tensor name back to the HF catalog name
 // the dense trainer indexes by. The mapping is the same table conversion
@@ -65,7 +66,7 @@ func HFDenseTensorName(name string) (string, bool) {
 	if _, err := strconv.ParseUint(block, binaryschema.DecimalRadix, binaryschema.Width32Bits); err != nil {
 		return "", false
 	}
-	hfSuffix, ok := hfDenseLayerNames[suffix]
+	hfSuffix, ok := hfDenseLayerNames()[suffix]
 	if !ok {
 		return "", false
 	}

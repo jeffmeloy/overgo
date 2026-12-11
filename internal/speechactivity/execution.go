@@ -10,7 +10,7 @@ import (
 	"overgo/internal/recipecontract"
 )
 
-var activityContract = artifact.JSONContract(artifact.KindOutput, "overgo/audio-activity/v1")
+var activityContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-activity/v1"}
 
 // DetectionWorkspace owns reusable numeric scratch for one synchronous caller.
 // Its zero value is usable. Separate slots must never share it concurrently.

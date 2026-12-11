@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -29,12 +30,14 @@ type ArgvPolicy struct {
 	ID       artifact.ID `json:"-"`
 }
 
-var argvPolicyCodec = artifact.JSONDocumentCodec(
-	"agent argv policy", artifact.KindProfile, ArgvPolicyMediaType, ArgvPolicySchema,
-	canonicalizeArgvPolicy,
-	func(value ArgvPolicy) artifact.ID { return value.ID },
-	func(value *ArgvPolicy, id artifact.ID) { value.ID = id },
-)
+var argvPolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[ArgvPolicy] {
+	return artifact.JSONDocumentCodec(
+		"agent argv policy", artifact.KindProfile, ArgvPolicyMediaType, ArgvPolicySchema,
+		canonicalizeArgvPolicy,
+		func(value ArgvPolicy) artifact.ID { return value.ID },
+		func(value *ArgvPolicy, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeArgvPolicy(value *ArgvPolicy) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion {
@@ -57,11 +60,11 @@ func PublishArgvPolicy(ctx context.Context, repository artifact.Repository, prog
 	if ctx == nil || repository == nil {
 		return ArgvPolicy{}, errors.New("agent tool: nil policy context or repository")
 	}
-	policy, err := argvPolicyCodec.New(ArgvPolicy{Version: artifact.InitialDocumentVersion, Programs: slices.Clone(programs)})
+	policy, err := argvPolicyCodec().New(ArgvPolicy{Version: artifact.InitialDocumentVersion, Programs: slices.Clone(programs)})
 	if err != nil {
 		return ArgvPolicy{}, err
 	}
-	content, err := argvPolicyCodec.Content(policy)
+	content, err := argvPolicyCodec().Content(policy)
 	if err != nil {
 		return ArgvPolicy{}, err
 	}
@@ -96,7 +99,7 @@ func ResolveArgvPolicy(ctx context.Context, reader artifact.Reader) (ArgvPolicy,
 	if err != nil || !found {
 		return ArgvPolicy{}, found, err
 	}
-	policy, err := argvPolicyCodec.Require(ctx, reader, target)
+	policy, err := argvPolicyCodec().Require(ctx, reader, target)
 	return policy, err == nil, err
 }
 

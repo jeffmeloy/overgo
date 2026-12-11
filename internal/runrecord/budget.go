@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -66,55 +67,61 @@ type BudgetCharge struct {
 	ID       artifact.ID `json:"-"`
 }
 
-var splitPartitionCodec = artifact.JSONDocumentCodec(
-	"split partition", artifact.KindEvidence, SplitPartitionMediaType, SplitPartitionSchema,
-	canonicalizeSplitPartition,
-	func(value SplitPartition) artifact.ID { return value.ID },
-	func(value *SplitPartition, id artifact.ID) { value.ID = id },
-)
+var splitPartitionCodec = sync.OnceValue(func() artifact.DocumentCodec[SplitPartition] {
+	return artifact.JSONDocumentCodec(
+		"split partition", artifact.KindEvidence, SplitPartitionMediaType, SplitPartitionSchema,
+		canonicalizeSplitPartition,
+		func(value SplitPartition) artifact.ID { return value.ID },
+		func(value *SplitPartition, id artifact.ID) { value.ID = id },
+	)
+})
 
-var budgetCodec = artifact.JSONDocumentCodec(
-	"budget", artifact.KindEvidence, BudgetMediaType, BudgetSchema,
-	canonicalizeBudget,
-	func(value Budget) artifact.ID { return value.ID },
-	func(value *Budget, id artifact.ID) { value.ID = id },
-)
+var budgetCodec = sync.OnceValue(func() artifact.DocumentCodec[Budget] {
+	return artifact.JSONDocumentCodec(
+		"budget", artifact.KindEvidence, BudgetMediaType, BudgetSchema,
+		canonicalizeBudget,
+		func(value Budget) artifact.ID { return value.ID },
+		func(value *Budget, id artifact.ID) { value.ID = id },
+	)
+})
 
-var budgetChargeCodec = artifact.JSONDocumentCodec(
-	"budget charge", artifact.KindEvidence, BudgetChargeMediaType, BudgetChargeSchema,
-	canonicalizeBudgetCharge,
-	func(value BudgetCharge) artifact.ID { return value.ID },
-	func(value *BudgetCharge, id artifact.ID) { value.ID = id },
-)
+var budgetChargeCodec = sync.OnceValue(func() artifact.DocumentCodec[BudgetCharge] {
+	return artifact.JSONDocumentCodec(
+		"budget charge", artifact.KindEvidence, BudgetChargeMediaType, BudgetChargeSchema,
+		canonicalizeBudgetCharge,
+		func(value BudgetCharge) artifact.ID { return value.ID },
+		func(value *BudgetCharge, id artifact.ID) { value.ID = id },
+	)
+})
 
 func ParseSplitPartition(data []byte) (SplitPartition, error) {
-	return splitPartitionCodec.Parse(data)
+	return splitPartitionCodec().Parse(data)
 }
 
 func ParseBudget(data []byte) (Budget, error) {
-	return budgetCodec.Parse(data)
+	return budgetCodec().Parse(data)
 }
 
 func ParseBudgetCharge(data []byte) (BudgetCharge, error) {
-	return budgetChargeCodec.Parse(data)
+	return budgetChargeCodec().Parse(data)
 }
 
 func NewBudget(unit string, split artifact.ID, issued uint64, authority artifact.ID) (Budget, error) {
-	return budgetCodec.NewInitial(Budget{
+	return budgetCodec().NewInitial(Budget{
 		Unit: unit, Split: split, Issued: issued, Authority: authority,
 	})
 }
 
 func NewBudgetCharge(budget artifact.ID, amount uint64, consumer artifact.ID, purpose string) (BudgetCharge, error) {
-	return budgetChargeCodec.NewInitial(BudgetCharge{
+	return budgetChargeCodec().NewInitial(BudgetCharge{
 		Budget: budget, Amount: amount, Consumer: consumer, Purpose: purpose,
 	})
 }
 
-func (value Budget) Content() (artifact.Content, error) { return budgetCodec.Content(value) }
+func (value Budget) Content() (artifact.Content, error) { return budgetCodec().Content(value) }
 
 func (value BudgetCharge) Content() (artifact.Content, error) {
-	return budgetChargeCodec.Content(value)
+	return budgetChargeCodec().Content(value)
 }
 
 func (value Budget) Lineage() []artifact.Lineage {
@@ -126,11 +133,11 @@ func (value BudgetCharge) Lineage() []artifact.Lineage {
 }
 
 func (value Budget) Batch(key string) (artifact.Batch, error) {
-	return budgetCodec.Batch(key, value, value.Lineage(), nil)
+	return budgetCodec().Batch(key, value, value.Lineage(), nil)
 }
 
 func (value BudgetCharge) Batch(key string) (artifact.Batch, error) {
-	return budgetChargeCodec.Batch(key, value, value.Lineage(), nil)
+	return budgetChargeCodec().Batch(key, value, value.Lineage(), nil)
 }
 
 // BudgetCharges loads one committed budget grant and the charges the store
@@ -138,7 +145,7 @@ func (value BudgetCharge) Batch(key string) (artifact.Batch, error) {
 // grant, in the order of their identities. Nothing else counts what a budget
 // has spent, so any process reads the same charges.
 func BudgetCharges(ctx context.Context, reader artifact.Reader, grant artifact.ID) (Budget, []BudgetCharge, error) {
-	budget, err := budgetCodec.Require(ctx, reader, grant)
+	budget, err := budgetCodec().Require(ctx, reader, grant)
 	if err != nil {
 		return Budget{}, nil, err
 	}
@@ -168,7 +175,7 @@ func BudgetCharges(ctx context.Context, reader artifact.Reader, grant artifact.I
 	}
 	charges := make([]BudgetCharge, len(chargeIDs))
 	for index, id := range chargeIDs {
-		if charges[index], err = budgetChargeCodec.Require(ctx, reader, id); err != nil {
+		if charges[index], err = budgetChargeCodec().Require(ctx, reader, id); err != nil {
 			return Budget{}, nil, err
 		}
 	}
@@ -201,12 +208,14 @@ func BudgetBalance(budget Budget, charges []BudgetCharge) (uint64, error) {
 }
 
 func (value SplitPartition) ValidateIdentity() error {
-	return splitPartitionCodec.ValidateIdentity(value)
+	return splitPartitionCodec().ValidateIdentity(value)
 }
 
-func (value Budget) ValidateIdentity() error { return budgetCodec.ValidateIdentity(value) }
+func (value Budget) ValidateIdentity() error { return budgetCodec().ValidateIdentity(value) }
 
-func (value BudgetCharge) ValidateIdentity() error { return budgetChargeCodec.ValidateIdentity(value) }
+func (value BudgetCharge) ValidateIdentity() error {
+	return budgetChargeCodec().ValidateIdentity(value)
+}
 
 // ValidateBlinding enforces the blinding rule at the only place observations
 // are recorded: the charge ledger. A query against a split is an observation

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
@@ -74,20 +75,24 @@ type CatalogActivation struct {
 	Coverage     CatalogCoverage   `json:"coverage"`
 }
 
-var candidateCatalogCodec = artifact.JSONDocumentCodec(
-	"agent tool candidate", artifact.KindProfile, CandidateCatalogMediaType, CandidateCatalogSchema,
-	canonicalizeCandidateCatalog,
-	func(value CandidateCatalog) artifact.ID { return value.ID },
-	func(value *CandidateCatalog, id artifact.ID) { value.ID = id },
-)
+var candidateCatalogCodec = sync.OnceValue(func() artifact.DocumentCodec[CandidateCatalog] {
+	return artifact.JSONDocumentCodec(
+		"agent tool candidate", artifact.KindProfile, CandidateCatalogMediaType, CandidateCatalogSchema,
+		canonicalizeCandidateCatalog,
+		func(value CandidateCatalog) artifact.ID { return value.ID },
+		func(value *CandidateCatalog, id artifact.ID) { value.ID = id },
+	)
+})
 
-var candidateVerificationCodec = artifact.JSONDocumentCodec(
-	"agent tool candidate verification", artifact.KindEvidence,
-	CandidateVerificationMediaType, CandidateVerificationSchema,
-	canonicalizeCandidateVerification,
-	func(value CandidateVerification) artifact.ID { return value.ID },
-	func(value *CandidateVerification, id artifact.ID) { value.ID = id },
-)
+var candidateVerificationCodec = sync.OnceValue(func() artifact.DocumentCodec[CandidateVerification] {
+	return artifact.JSONDocumentCodec(
+		"agent tool candidate verification", artifact.KindEvidence,
+		CandidateVerificationMediaType, CandidateVerificationSchema,
+		canonicalizeCandidateVerification,
+		func(value CandidateVerification) artifact.ID { return value.ID },
+		func(value *CandidateVerification, id artifact.ID) { value.ID = id },
+	)
+})
 
 // StageManualCandidates commits discovery output and lineage without changing
 // a registered or active alias.
@@ -109,7 +114,7 @@ func StageManualCandidates(
 	if err != nil {
 		return CandidateStaging{}, err
 	}
-	candidate, err := candidateCatalogCodec.New(CandidateCatalog{
+	candidate, err := candidateCatalogCodec().New(CandidateCatalog{
 		Version: artifact.InitialDocumentVersion, Source: source.Descriptor.ID, Snapshot: snapshot.ID,
 	})
 	if err != nil {
@@ -129,7 +134,7 @@ func StageManualCandidates(
 	if err != nil {
 		return CandidateStaging{}, err
 	}
-	candidateContent, err := candidateCatalogCodec.Content(candidate)
+	candidateContent, err := candidateCatalogCodec().Content(candidate)
 	if err != nil {
 		return CandidateStaging{}, err
 	}
@@ -171,7 +176,7 @@ func PublishCandidateVerification(
 	if err != nil {
 		return CandidateVerification{}, artifact.CommitID{}, err
 	}
-	verification, err := candidateVerificationCodec.New(CandidateVerification{
+	verification, err := candidateVerificationCodec().New(CandidateVerification{
 		Version: artifact.InitialDocumentVersion, Candidate: candidate.ID,
 		Source: candidate.Source, Snapshot: candidate.Snapshot, Manuals: uint32(len(manuals)),
 		ToolSet: binding.ToolSet, Schemas: binding.Schemas, Endpoints: binding.Endpoints, Host: binding.Host,
@@ -180,7 +185,7 @@ func PublishCandidateVerification(
 	if err != nil {
 		return CandidateVerification{}, artifact.CommitID{}, err
 	}
-	content, err := candidateVerificationCodec.Content(verification)
+	content, err := candidateVerificationCodec().Content(verification)
 	if err != nil {
 		return CandidateVerification{}, artifact.CommitID{}, err
 	}
@@ -212,11 +217,11 @@ func ActivateCandidateCatalog(
 	if ctx == nil || repository == nil {
 		return CatalogActivation{}, errors.New("agent tool: candidate activation authority is absent")
 	}
-	candidate, err := candidateCatalogCodec.Require(ctx, repository, candidateID)
+	candidate, err := candidateCatalogCodec().Require(ctx, repository, candidateID)
 	if err != nil {
 		return CatalogActivation{}, err
 	}
-	verification, err := candidateVerificationCodec.Require(ctx, repository, verificationID)
+	verification, err := candidateVerificationCodec().Require(ctx, repository, verificationID)
 	if err != nil {
 		return CatalogActivation{}, err
 	}
@@ -286,7 +291,7 @@ func inspectCandidate(
 	candidateID artifact.ID,
 	executor *Executor,
 ) (CandidateCatalog, CatalogSnapshot, []Manual, []CandidateAuthorityBinding, error) {
-	candidate, err := candidateCatalogCodec.Require(ctx, reader, candidateID)
+	candidate, err := candidateCatalogCodec().Require(ctx, reader, candidateID)
 	if err != nil {
 		return CandidateCatalog{}, CatalogSnapshot{}, nil, nil, err
 	}

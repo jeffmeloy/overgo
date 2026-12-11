@@ -3,6 +3,7 @@ package speechactivity
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
@@ -21,17 +22,19 @@ type Profile struct {
 	ID        artifact.ID             `json:"-"`
 }
 
-var profileCodec = artifact.JSONDocumentCodec("speech activity profile", artifact.KindProfile,
-	"application/vnd.overgo.speech-activity-profile+json", "overgo/speech-activity-profile/v1",
-	func(p *Profile) error {
-		if p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel || p.Inventory.Kind() != artifact.KindTensorInventory || p.License.Valid() && p.License.Kind() != artifact.KindFile ||
-			p.Offline == nil || len(p.Network.Blocks) == 0 || len(p.Network.Dense) == 0 {
-			return errors.New("speech activity: incomplete profile")
-		}
-		return nil
-	}, func(p Profile) artifact.ID { return p.ID }, func(p *Profile, id artifact.ID) { p.ID = id })
+var profileCodec = sync.OnceValue(func() artifact.DocumentCodec[Profile] {
+	return artifact.JSONDocumentCodec("speech activity profile", artifact.KindProfile,
+		"application/vnd.overgo.speech-activity-profile+json", "overgo/speech-activity-profile/v1",
+		func(p *Profile) error {
+			if p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel || p.Inventory.Kind() != artifact.KindTensorInventory || p.License.Valid() && p.License.Kind() != artifact.KindFile ||
+				p.Offline == nil || len(p.Network.Blocks) == 0 || len(p.Network.Dense) == 0 {
+				return errors.New("speech activity: incomplete profile")
+			}
+			return nil
+		}, func(p Profile) artifact.ID { return p.ID }, func(p *Profile, id artifact.ID) { p.ID = id })
+})
 
 // RequireProfile reads a canonical, content-addressed execution declaration.
 func RequireProfile(ctx context.Context, reader artifact.Reader, id artifact.ID) (Profile, error) {
-	return profileCodec.Require(ctx, reader, id)
+	return profileCodec().Require(ctx, reader, id)
 }

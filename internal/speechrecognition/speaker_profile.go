@@ -2,6 +2,7 @@ package speechrecognition
 
 import (
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
@@ -45,37 +46,39 @@ func (b SpeakerBoundary) validate() error {
 	return nil
 }
 
-var speakerProfileCodec = artifact.JSONDocumentCodec("speaker activity profile", artifact.KindProfile,
-	"application/vnd.overgo.speaker-activity-profile+json", "overgo/speaker-activity-profile/v1",
-	func(p *SpeakerProfile) error {
-		if p == nil || p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel || p.Inventory.Kind() != artifact.KindTensorInventory || p.License.Valid() && p.License.Kind() != artifact.KindFile ||
-			!checked.PositiveFinite64(float64(p.MaximumOffset)) || p.Activity.Bands != int(p.Frontend.Geometry.FeatureBins) || p.Activity.MaxFrames <= 0 || p.Encoder.FeedbackAfter != 0 || len(p.Encoder.Blocks) == 0 || len(p.Activity.Blocks) == 0 {
-			return errors.New("speaker activity: incomplete profile")
-		}
-		step := p.Frontend.Geometry.HopSamples
-		for _, stage := range p.Activity.Subsampling {
-			var ok bool
-			step, ok = checked.Mul64(step, uint64(stage.Stride[1]))
-			if !ok || step == 0 {
-				return errors.New("speaker activity: sample step overflows")
+var speakerProfileCodec = sync.OnceValue(func() artifact.DocumentCodec[SpeakerProfile] {
+	return artifact.JSONDocumentCodec("speaker activity profile", artifact.KindProfile,
+		"application/vnd.overgo.speaker-activity-profile+json", "overgo/speaker-activity-profile/v1",
+		func(p *SpeakerProfile) error {
+			if p == nil || p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel || p.Inventory.Kind() != artifact.KindTensorInventory || p.License.Valid() && p.License.Kind() != artifact.KindFile ||
+				!checked.PositiveFinite64(float64(p.MaximumOffset)) || p.Activity.Bands != int(p.Frontend.Geometry.FeatureBins) || p.Activity.MaxFrames <= 0 || p.Encoder.FeedbackAfter != 0 || len(p.Encoder.Blocks) == 0 || len(p.Activity.Blocks) == 0 {
+				return errors.New("speaker activity: incomplete profile")
 			}
-		}
-		for _, block := range p.Encoder.Blocks {
-			var ok bool
-			step, ok = checked.Mul64(step, uint64(block.Convolution.Stride))
-			if !ok || block.Convolution.Stride <= 0 {
-				return errors.New("speaker activity: encoder step overflows")
+			step := p.Frontend.Geometry.HopSamples
+			for _, stage := range p.Activity.Subsampling {
+				var ok bool
+				step, ok = checked.Mul64(step, uint64(stage.Stride[1]))
+				if !ok || step == 0 {
+					return errors.New("speaker activity: sample step overflows")
+				}
 			}
-		}
-		if step != p.Boundary.FrameSamples {
-			return errors.New("speaker activity: output step differs from declared operations")
-		}
-		return p.Boundary.validate()
-	}, func(p SpeakerProfile) artifact.ID { return p.ID }, func(p *SpeakerProfile, id artifact.ID) { p.ID = id })
+			for _, block := range p.Encoder.Blocks {
+				var ok bool
+				step, ok = checked.Mul64(step, uint64(block.Convolution.Stride))
+				if !ok || block.Convolution.Stride <= 0 {
+					return errors.New("speaker activity: encoder step overflows")
+				}
+			}
+			if step != p.Boundary.FrameSamples {
+				return errors.New("speaker activity: output step differs from declared operations")
+			}
+			return p.Boundary.validate()
+		}, func(p SpeakerProfile) artifact.ID { return p.ID }, func(p *SpeakerProfile, id artifact.ID) { p.ID = id })
+})
 
 // NewSpeakerProfile identifies one immutable speaker execution declaration.
 func NewSpeakerProfile(profile SpeakerProfile) (SpeakerProfile, error) {
-	return speakerProfileCodec.NewInitial(profile)
+	return speakerProfileCodec().NewInitial(profile)
 }
 
 // Lineage binds this profile to the exact model and inventory, and to the licence the model ships, where it ships one.
@@ -88,5 +91,5 @@ func (p SpeakerProfile) Lineage() []artifact.Lineage {
 
 // Batch publishes this profile and its immutable dependencies atomically.
 func (p SpeakerProfile) Batch(key string) (artifact.Batch, error) {
-	return speakerProfileCodec.Batch(key, p, p.Lineage(), nil)
+	return speakerProfileCodec().Batch(key, p, p.Lineage(), nil)
 }

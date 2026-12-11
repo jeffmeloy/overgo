@@ -48,7 +48,7 @@ func q8ProductLaunch(
 	}
 	inner, rows, columns = uint32(leftNode.Shape.Dims[0]), uint32(leftNode.Shape.Dims[1]), uint32(rightNode.Shape.Dims[1])
 	if q8Input.stagedNode != rightNode && q8Input.stagedNode != q8Source(rightNode) {
-		blocks := uint64(inner) * uint64(columns) / q8InputTraits.BlockSize
+		blocks := uint64(inner) * uint64(columns) / q8InputTraits().BlockSize
 		if err := launchQ8InputQuantization(state, functions[kernelQuantizeQ80InputF32], right, q8Input.staging, uint32(blocks)); err != nil {
 			return 0, 0, 0, 0, 0, err
 		}

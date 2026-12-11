@@ -11,11 +11,21 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestCodebookIsGGMLs holds iq4Codebook, the quant package's decoding of the
-// codes at scale one, to ggml's kvalues_iq4nl.
+// TestCodebookIsGGMLs holds iq4Codebook, ggml's kvalues_iq4nl, to the quant
+// package's decoding of the codes at scale one.
 func TestCodebookIsGGMLs(t *testing.T) {
-	if ggml := [iq4Codes]int8{-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113}; iq4Codebook != ggml {
-		t.Fatalf("codebook %v, ggml's %v", iq4Codebook, ggml)
+	block := make([]byte, iq4NLBlockBytes)
+	binary.LittleEndian.PutUint16(block, quant.Float32ToFloat16(1))
+	for code := range iq4Codes {
+		block[iq4NLCodesAt+code] = byte(code)
+	}
+	values := testcheck.Must(quant.Dequantize(dtype.IQ4NL, block, blockValues))(t)
+	var decoded [iq4Codes]int8
+	for code := range decoded {
+		decoded[code] = int8(values[code])
+	}
+	if iq4Codebook != decoded {
+		t.Fatalf("codebook %v, the quant package's decoding %v", iq4Codebook, decoded)
 	}
 }
 
@@ -132,7 +142,7 @@ func TestRowsMatchTheFormulas(t *testing.T) {
 						t.Fatalf("%s token %d row %d: the formula %v, the float64 sum %v", format.name, token, row, formula, exact)
 					}
 					if got := out[token][row]; !(math.Abs(float64(got-formula)) <= tolerance*magnitude) {
-						t.Fatalf("%s %d tokens, token %d row %d: the kernel %v (AVX2 %t), the formula %v", format.name, tokens, token, row, got, avx2, formula)
+						t.Fatalf("%s %d tokens, token %d row %d: the kernel %v (AVX2 %t), the formula %v", format.name, tokens, token, row, got, avx2(), formula)
 					}
 				}
 			}

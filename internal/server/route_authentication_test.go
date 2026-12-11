@@ -19,7 +19,7 @@ func TestRouteAuthenticationRefusesUnauthenticated(t *testing.T) {
 		http.MethodPost: true, http.MethodPut: true,
 		http.MethodPatch: true, http.MethodDelete: true,
 	}
-	for _, route := range routeCatalog {
+	for _, route := range routeCatalog() {
 		for _, method := range route.Methods {
 			if mutating[method] && route.Authentication != routeBearer {
 				t.Errorf("mutating route %s %s authentication = %q, want bearer", method, route.Path, route.Authentication)

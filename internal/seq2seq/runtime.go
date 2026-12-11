@@ -14,7 +14,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var generatedTextContract = artifact.JSONContract(artifact.KindFile, "overgo.seq2seq-text.v1")
+var generatedTextContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.seq2seq-text.v1"}
 
 // Generator binds one model to its artifact tokenizer: the piece table that
 // reads ids back as text, and, for a tokenizer model that declares byte-pair

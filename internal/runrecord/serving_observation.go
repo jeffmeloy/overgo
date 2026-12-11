@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
@@ -18,12 +19,14 @@ const (
 	ServingAttemptAliasRoot = "serving/attempt/"
 )
 
-var servingObservationCodec = artifact.JSONDocumentCodec(
-	"serving observation", artifact.KindEvidence, ServingObservationMediaType, ServingObservationSchema,
-	canonicalizeServingObservation,
-	func(value ServingObservation) artifact.ID { return value.ID },
-	func(value *ServingObservation, id artifact.ID) { value.ID = id },
-)
+var servingObservationCodec = sync.OnceValue(func() artifact.DocumentCodec[ServingObservation] {
+	return artifact.JSONDocumentCodec(
+		"serving observation", artifact.KindEvidence, ServingObservationMediaType, ServingObservationSchema,
+		canonicalizeServingObservation,
+		func(value ServingObservation) artifact.ID { return value.ID },
+		func(value *ServingObservation, id artifact.ID) { value.ID = id },
+	)
+})
 
 type ServingHardwareStage string
 
@@ -109,12 +112,12 @@ type ServingObservation struct {
 }
 
 func ParseServingObservation(content []byte) (ServingObservation, error) {
-	return servingObservationCodec.Parse(content)
+	return servingObservationCodec().Parse(content)
 }
 
 // RequireServingObservation returns a validated repository record.
 func RequireServingObservation(ctx context.Context, reader artifact.Reader, id artifact.ID) (ServingObservation, error) {
-	return servingObservationCodec.Require(ctx, reader, id)
+	return servingObservationCodec().Require(ctx, reader, id)
 }
 
 // RequireServingAttemptObservation loads one serving fact and proves that its
@@ -146,7 +149,7 @@ func RequireServingAttemptObservation(
 }
 
 func (value ServingObservation) Content() (artifact.Content, error) {
-	return servingObservationCodec.Content(value)
+	return servingObservationCodec().Content(value)
 }
 
 func (value ServingObservation) Lineage() []artifact.Lineage {
@@ -167,7 +170,7 @@ func (value ServingObservation) Batch(key string) (artifact.Batch, error) {
 	if value.Operation.Valid() {
 		alias = servingAttemptAlias(value.Operation, value.Attempt)
 	}
-	batch, err := servingObservationCodec.Batch(key, value, value.Lineage(), []artifact.AliasBinding{{Name: alias, Target: value.ID}})
+	batch, err := servingObservationCodec().Batch(key, value, value.Lineage(), []artifact.AliasBinding{{Name: alias, Target: value.ID}})
 	if err != nil {
 		return artifact.Batch{}, err
 	}
@@ -180,7 +183,7 @@ func (value ServingObservation) Batch(key string) (artifact.Batch, error) {
 // NewServingObservation validates and identifies one immutable serving fact
 // without committing it, allowing callers to publish a larger atomic graph.
 func NewServingObservation(value ServingObservation) (ServingObservation, error) {
-	return servingObservationCodec.NewInitial(value)
+	return servingObservationCodec().NewInitial(value)
 }
 
 // PublishServingObservation identifies and commits one serving fact.

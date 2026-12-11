@@ -17,7 +17,7 @@ import (
 	"overgo/internal/tensor"
 )
 
-var preparedVoiceContract = artifact.JSONContract(artifact.KindFile, "overgo/prepared-speech-voice/v1")
+var preparedVoiceContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo/prepared-speech-voice/v1"}
 
 // voiceScalarBytes accounts for IEEE-754 binary32 preparation buffers.
 // Reconsider the width if encoder storage changes from float32.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -81,13 +82,13 @@ func parseTargets(data []byte) ([]TrainingTarget, error) {
 }
 
 // declaredTargets are the targets Gaps reads; a malformed file fails every package that reads the scorecard, as a test of it does.
-var declaredTargets = func() []TrainingTarget {
+var declaredTargets = sync.OnceValue(func() []TrainingTarget {
 	targets, err := parseTargets(trainingTargetsJSON)
 	if err != nil {
 		panic(err)
 	}
 	return targets
-}()
+})
 
 // trainingGaps are the targets of the record's models no supported verdict meets: each a row until one does. It is what
 // starts the loop's train arc, since the only other gap that asks for training fires on a model already trained and below

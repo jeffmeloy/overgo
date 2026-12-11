@@ -18,7 +18,7 @@ func TestSplitIsolationAndQueryBudget(t *testing.T) {
 	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
 	proposer := id(artifact.KindEvidence, "proposer")
 	evaluator := id(artifact.KindEvidence, "evaluator")
-	partition := testcheck.Must(splitPartitionCodec.New(SplitPartition{
+	partition := testcheck.Must(splitPartitionCodec().New(SplitPartition{
 		Version:     artifact.InitialDocumentVersion,
 		Dataset:     id(artifact.KindDataset, "dataset"),
 		Development: id(artifact.KindDatasetShard, "development"),
@@ -31,16 +31,16 @@ func TestSplitIsolationAndQueryBudget(t *testing.T) {
 	duplicate := partition
 	duplicate.ID = artifact.ID{}
 	duplicate.Audit = duplicate.Promotion
-	if _, err := splitPartitionCodec.New(duplicate); err == nil {
+	if _, err := splitPartitionCodec().New(duplicate); err == nil {
 		t.Fatal("partition with shared promotion/audit shard accepted")
 	}
 
-	budget := testcheck.Must(budgetCodec.New(Budget{
+	budget := testcheck.Must(budgetCodec().New(Budget{
 		Version: artifact.InitialDocumentVersion, Unit: "queries", Split: partition.Promotion,
 		Issued: 5, Authority: id(artifact.KindEvidence, "authority"),
 	}))(t)
 	charge := func(amount uint64, purpose string) BudgetCharge {
-		value := testcheck.Must(budgetChargeCodec.New(BudgetCharge{
+		value := testcheck.Must(budgetChargeCodec().New(BudgetCharge{
 			Version: artifact.InitialDocumentVersion, Budget: budget.ID, Amount: amount,
 			Consumer: evaluator, Purpose: purpose,
 		}))(t)
@@ -57,7 +57,7 @@ func TestSplitIsolationAndQueryBudget(t *testing.T) {
 	foreign := charge(1, "foreign")
 	foreign.Budget = id(artifact.KindEvidence, "other-budget")
 	foreign.ID = artifact.ID{}
-	foreign = testcheck.Must(budgetChargeCodec.New(foreign))(t)
+	foreign = testcheck.Must(budgetChargeCodec().New(foreign))(t)
 	if _, err := BudgetBalance(budget, []BudgetCharge{foreign}); err == nil {
 		t.Fatal("charge against another budget accepted")
 	}
@@ -69,9 +69,9 @@ func TestSplitIsolationAndQueryBudget(t *testing.T) {
 	proposerCharge := charge(1, "proposer query")
 	proposerCharge.Consumer = proposer
 	proposerCharge.ID = artifact.ID{}
-	proposerCharge = testcheck.Must(budgetChargeCodec.New(proposerCharge))(t)
+	proposerCharge = testcheck.Must(budgetChargeCodec().New(proposerCharge))(t)
 	blindedBudget := func(split artifact.ID, name string) Budget {
-		value := testcheck.Must(budgetCodec.New(Budget{
+		value := testcheck.Must(budgetCodec().New(Budget{
 			Version: artifact.InitialDocumentVersion, Unit: "queries", Split: split,
 			Issued: 5, Authority: id(artifact.KindEvidence, "authority-"+name),
 		}))(t)
@@ -99,6 +99,6 @@ func TestSplitIsolationAndQueryBudget(t *testing.T) {
 
 func mustContent(t *testing.T, budget Budget) []byte {
 	t.Helper()
-	content := testcheck.Must(budgetCodec.Content(budget))(t)
+	content := testcheck.Must(budgetCodec().Content(budget))(t)
 	return content.Data
 }

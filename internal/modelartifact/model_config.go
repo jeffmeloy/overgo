@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -144,12 +145,14 @@ type ModelConfigDocument struct {
 	ID         artifact.ID              `json:"-"`
 }
 
-var modelConfigCodec = artifact.JSONDocumentCodec(
-	"model config", artifact.KindProfile, ModelConfigMediaType, ModelConfigSchema,
-	canonicalizeModelConfig,
-	func(value ModelConfigDocument) artifact.ID { return value.ID },
-	func(value *ModelConfigDocument, id artifact.ID) { value.ID = id },
-)
+var modelConfigCodec = sync.OnceValue(func() artifact.DocumentCodec[ModelConfigDocument] {
+	return artifact.JSONDocumentCodec(
+		"model config", artifact.KindProfile, ModelConfigMediaType, ModelConfigSchema,
+		canonicalizeModelConfig,
+		func(value ModelConfigDocument) artifact.ID { return value.ID },
+		func(value *ModelConfigDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
 func NewModelConfigDocument(
 	model artifact.ID,
@@ -157,23 +160,23 @@ func NewModelConfigDocument(
 	generation *GenerationEssentials,
 	sources []ConfigSource,
 ) (ModelConfigDocument, error) {
-	return modelConfigCodec.New(ModelConfigDocument{
+	return modelConfigCodec().New(ModelConfigDocument{
 		Version: ModelConfigVersion, Model: model,
 		Sequence: sequence, Generation: generation, Sources: slices.Clone(sources),
 	})
 }
 
 func ParseModelConfigDocument(content []byte) (ModelConfigDocument, error) {
-	return modelConfigCodec.Parse(content)
+	return modelConfigCodec().Parse(content)
 }
 
 func (d ModelConfigDocument) Content() (artifact.Content, error) {
-	return modelConfigCodec.Content(d)
+	return modelConfigCodec().Content(d)
 }
 
 // Batch commits the declaration with lineage to the model it describes.
 func (d ModelConfigDocument) Batch(key string) (artifact.Batch, error) {
-	return modelConfigCodec.Batch(key, d, artifact.DependencyLineage(d.ID, d.Model), nil)
+	return modelConfigCodec().DependentBatch(key, d, d.Model)
 }
 
 // ReadModelConfigComponents extracts the typed components from a checkpoint

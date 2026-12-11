@@ -130,7 +130,7 @@ func TestMediaStagePeaksAreRecorded(t *testing.T) {
 	closed(editor)
 
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
-	read("wan-vae", "round trip", latentvideo.ReconstructionRequest{Image: roundTripFrame(t)}, servedReconstruction(t, directory), Catalog[recipe.TaskReconstruction].Execute)
+	read("wan-vae", "round trip", latentvideo.ReconstructionRequest{Image: roundTripFrame(t)}, servedReconstruction(t, directory), Catalog()[recipe.TaskReconstruction].Execute)
 
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, stagePeaksRecordPath), record, 0o644))
 }

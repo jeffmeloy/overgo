@@ -3,6 +3,7 @@ package mediacapability
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -92,16 +93,18 @@ func loadHostPair(path string) (hostPair, error) {
 
 // representationReconstruction passes a picture through a representation
 // autoencoder on the host, the same on every platform.
-var representationReconstruction = capabilityruntime.JSONScalar[latentvideo.ReconstructionRequest, hostPair, latentimage.EncodedImage](
-	"reconstruction", latentvideo.ValidateReconstructionRequest,
-	capabilityruntime.IgnoreInput[latentvideo.ReconstructionRequest](loadHostPair),
-	func(runtime *workflowruntime.Runtime, modelID artifact.ID, pair hostPair) error {
-		return workflowruntime.RegisterContextStage(runtime, modelrecipe.ModuleReconstructRepresentation, modelID,
-			func(ctx context.Context, request latentvideo.ReconstructionRequest) (latentimage.EncodedImage, error) {
-				return pair.Reconstruct(ctx, request.Image)
-			}, latentimage.PNGContent)
-	},
-)
+var representationReconstruction = sync.OnceValue(func() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[latentvideo.ReconstructionRequest, hostPair, latentimage.EncodedImage](
+		"reconstruction", latentvideo.ValidateReconstructionRequest,
+		capabilityruntime.IgnoreInput[latentvideo.ReconstructionRequest](loadHostPair),
+		func(runtime *workflowruntime.Runtime, modelID artifact.ID, pair hostPair) error {
+			return workflowruntime.RegisterContextStage(runtime, modelrecipe.ModuleReconstructRepresentation, modelID,
+				func(ctx context.Context, request latentvideo.ReconstructionRequest) (latentimage.EncodedImage, error) {
+					return pair.Reconstruct(ctx, request.Image)
+				}, latentimage.PNGContent)
+		},
+	)
+})
 
 // reconstructionCapability runs each autoencoder where it runs: a
 // representation autoencoder on the host, a Wan release's on the device.
@@ -110,7 +113,7 @@ func reconstructionCapability() Capability {
 		Resolve: resolveAutoencoder,
 		Execute: capabilityruntime.ExecutorCatalog{
 			modelrecipe.ModuleReconstructImage:          deviceReconstruction(),
-			modelrecipe.ModuleReconstructRepresentation: representationReconstruction,
+			modelrecipe.ModuleReconstructRepresentation: representationReconstruction(),
 		}.Execute,
 	}
 }

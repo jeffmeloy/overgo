@@ -12,7 +12,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var generationContract = artifact.JSONContract(artifact.KindOutput, "overgo.thoughtbank-generation.v1")
+var generationContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.thoughtbank-generation.v1"}
 
 type Generation struct {
 	Text   string `json:"text"`

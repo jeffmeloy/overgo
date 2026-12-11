@@ -31,12 +31,12 @@ func TestRSICausalChainClosure(t *testing.T) {
 		Evidence:   id(artifact.KindEvidence, "admission-decision"),
 		Causal:     &root,
 	}
-	lifecycle = testcheck.Must(experimentLifecycleCodec.New(lifecycle))(t)
+	lifecycle = testcheck.Must(experimentLifecycleCodec().New(lifecycle))(t)
 
 	servingValue := servingObservationFixture(t)
 	servingValue.Version = artifact.InitialDocumentVersion
 	servingValue.Causal = &root
-	serving := testcheck.Must(servingObservationCodec.New(servingValue))(t)
+	serving := testcheck.Must(servingObservationCodec().New(servingValue))(t)
 
 	// The rollback follow-up is caused by the failing serving evidence,
 	// derived inside the same chain.
@@ -68,11 +68,11 @@ func TestRSICausalChainClosure(t *testing.T) {
 		t.Fatal("attempt accepted a broken causal binding")
 	}
 	lifecycle.Causal, lifecycle.ID = &broken, artifact.ID{}
-	if _, err := experimentLifecycleCodec.New(lifecycle); err == nil {
+	if _, err := experimentLifecycleCodec().New(lifecycle); err == nil {
 		t.Fatal("lifecycle accepted a broken causal binding")
 	}
 	servingValue.Causal = &broken
-	if _, err := servingObservationCodec.New(servingValue); err == nil {
+	if _, err := servingObservationCodec().New(servingValue); err == nil {
 		t.Fatal("serving observation accepted a broken causal binding")
 	}
 }

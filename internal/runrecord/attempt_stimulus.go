@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
@@ -47,12 +48,14 @@ type AttemptStimulusBoundary struct {
 	ID               artifact.ID                  `json:"-"`
 }
 
-var attemptStimulusCodec = artifact.JSONDocumentCodec(
-	"attempt stimulus boundary", artifact.KindEvidence, attemptStimulusMediaType, attemptStimulusSchema,
-	canonicalizeAttemptStimulus,
-	func(value AttemptStimulusBoundary) artifact.ID { return value.ID },
-	func(value *AttemptStimulusBoundary, id artifact.ID) { value.ID = id },
-)
+var attemptStimulusCodec = sync.OnceValue(func() artifact.DocumentCodec[AttemptStimulusBoundary] {
+	return artifact.JSONDocumentCodec(
+		"attempt stimulus boundary", artifact.KindEvidence, attemptStimulusMediaType, attemptStimulusSchema,
+		canonicalizeAttemptStimulus,
+		func(value AttemptStimulusBoundary) artifact.ID { return value.ID },
+		func(value *AttemptStimulusBoundary, id artifact.ID) { value.ID = id },
+	)
+})
 
 // AttemptArgumentContent binds exact raw argument bytes for source citation.
 func AttemptArgumentContent(arguments []byte) (artifact.Content, error) {
@@ -64,12 +67,12 @@ func AttemptArgumentContent(arguments []byte) (artifact.Content, error) {
 
 // ResolveAttemptStimulus returns an admitted boundary by operation and ordinal.
 func ResolveAttemptStimulus(ctx context.Context, reader artifact.Reader, operation artifact.ID, attempt uint32) (AttemptStimulusBoundary, bool, error) {
-	return attemptStimulusCodec.Resolve(ctx, reader, attemptStimulusAlias(operation, attempt))
+	return attemptStimulusCodec().Resolve(ctx, reader, attemptStimulusAlias(operation, attempt))
 }
 
 // RequireAttemptStimulus returns one boundary by immutable identity.
 func RequireAttemptStimulus(ctx context.Context, reader artifact.Reader, id artifact.ID) (AttemptStimulusBoundary, error) {
-	return attemptStimulusCodec.RequireExactLineage(ctx, reader, id, attemptStimulusLineage)
+	return attemptStimulusCodec().RequireExactLineage(ctx, reader, id, attemptStimulusLineage)
 }
 
 // PublishAttemptStimulus commits the immutable boundary and its new cited content.
@@ -78,7 +81,7 @@ func PublishAttemptStimulus(ctx context.Context, repository artifact.Repository,
 		return AttemptStimulusBoundary{}, errors.New("run record: attempt stimulus repository is absent")
 	}
 	value.Version, value.ID = artifact.InitialDocumentVersion, artifact.ID{}
-	identified, err := attemptStimulusCodec.New(value)
+	identified, err := attemptStimulusCodec().New(value)
 	if err != nil {
 		return AttemptStimulusBoundary{}, err
 	}
@@ -90,7 +93,7 @@ func PublishAttemptStimulus(ctx context.Context, repository artifact.Repository,
 		}
 		return existing, nil
 	}
-	boundaryContent, err := attemptStimulusCodec.Content(identified)
+	boundaryContent, err := attemptStimulusCodec().Content(identified)
 	if err != nil {
 		return AttemptStimulusBoundary{}, err
 	}

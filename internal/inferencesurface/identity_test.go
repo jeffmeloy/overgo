@@ -95,7 +95,7 @@ func TestCapabilityIdentityMovesOnlyWithItsOwnSources(t *testing.T) {
 	// In a process: the libraries and the settings it computes under.
 	directory := t.TempDir()
 	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, "lib64"), 0o755))
-	library := filepath.Join(directory, "lib64", libraries[0])
+	library := filepath.Join(directory, "lib64", libraries()[0])
 	testcheck.NoError(t, os.WriteFile(library, []byte("driver 1"), 0o644))
 	settings := map[string]string{"CUDA_PATH": directory}
 	lookup := func(name string) string { return settings[name] }
@@ -114,7 +114,7 @@ func TestCapabilityIdentityMovesOnlyWithItsOwnSources(t *testing.T) {
 		t.Error("a changed result setting left the environment where it was")
 	}
 	// A library the machine holds beside overgo's data and on no search path is one a result can depend on.
-	placed := filepath.Join(beside, libraries[len(libraries)-1])
+	placed := filepath.Join(beside, libraries()[len(libraries())-1])
 	unplaced := environment(lookup, settingNames("CUDA_PATH"), executable, beside)
 	testcheck.NoError(t, os.WriteFile(placed, []byte("part"), 0o644))
 	if after := environment(lookup, settingNames("CUDA_PATH"), executable, beside); after == unplaced || !strings.Contains(after, placed) {
@@ -268,7 +268,7 @@ func environment(lookup func(string) string, names []string, executable, beside 
 func TestTheLibraryFactsNameTheLinuxLibraries(t *testing.T) {
 	t.Parallel()
 	facts := libraryFacts(os.Getenv, filepath.Join(t.TempDir(), "overgo"), t.TempDir())
-	for _, library := range libraries {
+	for _, library := range libraries() {
 		held := false
 		for _, directory := range dynlib.ToolkitSearchDirs(os.Getenv("CUDA_PATH"), os.Getenv("CUDA_HOME")) {
 			if info, err := os.Stat(filepath.Join(directory, library)); err == nil && !info.IsDir() {

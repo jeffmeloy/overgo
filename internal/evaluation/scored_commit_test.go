@@ -60,11 +60,11 @@ func TestScoredCommitIsUnknownForAnUnreadableReceipt(t *testing.T) {
 	// receipt schema whose content the store does not hold.
 	readable := func(label string, carried artifact.ID) artifact.ID {
 		t.Helper()
-		document := testcheck.Must(replayReceiptCodec.NewInitial(ReplayReceipt{
+		document := testcheck.Must(replayReceiptCodec().NewInitial(ReplayReceipt{
 			Version: artifact.InitialDocumentVersion, Plan: plan, Carried: carried,
 			Report: planID(t, artifact.KindEvaluation, label+" report"), Replay: planID(t, artifact.KindEvaluation, label+" replay"), Cases: []int{0, 3},
 		}))(t)
-		batch := testcheck.Must(replayReceiptCodec.Batch("scored/receipt/"+label, document, nil, nil))(t)
+		batch := testcheck.Must(replayReceiptCodec().Batch("scored/receipt/"+label, document, nil, nil))(t)
 		if _, err := store.Commit(ctx, batch); err != nil {
 			t.Fatal(err)
 		}

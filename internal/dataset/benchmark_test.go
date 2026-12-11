@@ -27,7 +27,7 @@ func TestBenchmarkImportPreservesSourceAndRecordIdentity(t *testing.T) {
 	}
 	store := overgodbtest.Open(t, t.TempDir())
 	imported := testcheck.Must(ImportBenchmark(t.Context(), store, path, spec))(t)
-	loaded, ok, err := benchmarkImportCodec.Read(t.Context(), store, imported.ID)
+	loaded, ok, err := benchmarkImportCodec().Read(t.Context(), store, imported.ID)
 	if err != nil || !ok || !reflect.DeepEqual(loaded, imported) {
 		t.Fatalf("loaded import = %+v, %v, %v", loaded, ok, err)
 	}
@@ -35,7 +35,7 @@ func TestBenchmarkImportPreservesSourceAndRecordIdentity(t *testing.T) {
 		imported.Spec.Revision != revision || imported.Spec.Split != split || imported.Spec.Conversion != conversion {
 		t.Fatalf("import provenance = %+v", imported)
 	}
-	record, ok, err := benchmarkRecordCodec.Read(t.Context(), store, imported.Records[0])
+	record, ok, err := benchmarkRecordCodec().Read(t.Context(), store, imported.Records[0])
 	if err != nil || !ok || record.Profile != imported.Profile || record.Ordinal != 0 ||
 		!reflect.DeepEqual(record.Fields, []BenchmarkField{
 			{Name: "answer", Value: []byte(`"one"`)}, {Name: "prompt", Value: []byte(`"first"`)},

@@ -78,7 +78,7 @@ func TestMOSSImageGenerationContract(t *testing.T) {
 			t.Fatal("source default differs", name, held[name])
 		}
 	}
-	raw, err := Catalog[recipe.TaskImageGen].ValidationInput(root, "  blue cube\n")
+	raw, err := Catalog()[recipe.TaskImageGen].ValidationInput(root, "  blue cube\n")
 	testcheck.NoError(t, err)
 	var input latentimage.Request
 	if err = json.Unmarshal([]byte(raw), &input); err != nil {

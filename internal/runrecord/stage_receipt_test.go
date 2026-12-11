@@ -67,7 +67,7 @@ func TestStageAdmittedCrashRecovers(t *testing.T) {
 func earlierStageReceipt(t *testing.T, store artifact.Repository, value StageReceipt) artifact.ID {
 	t.Helper()
 	receipt := testcheck.Must(NewStageReceipt(value))(t)
-	present := testcheck.Must(stageReceiptCodec.Content(receipt))(t)
+	present := testcheck.Must(stageReceiptCodec().Content(receipt))(t)
 	earlier := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: StageReceiptMediaType, Schema: stageReceiptEarlierSchema}.ContentBytes(present.Data))(t)
 	if earlier.Descriptor.ID != receipt.ID {
 		t.Fatalf("an earlier receipt of the same bytes is %s, the present one %s; a receipt's identity is its bytes'", earlier.Descriptor.ID, receipt.ID)

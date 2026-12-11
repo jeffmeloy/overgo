@@ -36,10 +36,10 @@ func TestWorkflowReferencesMatchComfyFixtures(t *testing.T) {
 	for _, w := range budget.Workflows {
 		warmByVariant[w.Variant] = w.ComfyWarmMs
 	}
-	if len(declaredWorkflowReferences) != 4 {
-		t.Fatalf("declaredWorkflowReferences = %d, want 4 official Wan workflows", len(declaredWorkflowReferences))
+	if len(declaredWorkflowReferences()) != 4 {
+		t.Fatalf("declaredWorkflowReferences = %d, want 4 official Wan workflows", len(declaredWorkflowReferences()))
 	}
-	for _, ref := range declaredWorkflowReferences {
+	for _, ref := range declaredWorkflowReferences() {
 		if ref.Machine != recordedOn {
 			t.Errorf("%s (%s): machine = %s, want %s, where the fixtures were recorded", ref.Model, ref.Variant, ref.Machine, recordedOn)
 		}
@@ -148,7 +148,7 @@ func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 		t.Errorf("the notes of a record whose every model has a reference on its machine = %q, want none", notes)
 	}
 
-	for _, ref := range declaredWorkflowReferences {
+	for _, ref := range declaredWorkflowReferences() {
 		key := ref.key(userSizeTimeMetric)
 		if err := (Record{Machine: ref.Machine}).JudgesReference(key); err != nil {
 			t.Errorf("a record of %s, where %s's reference stands, refused its key %s: %v", ref.Machine, ref.Model, key, err)

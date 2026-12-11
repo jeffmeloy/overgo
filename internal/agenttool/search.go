@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -37,12 +38,14 @@ type CatalogSnapshot struct {
 	ID      artifact.ID    `json:"-"`
 }
 
-var catalogSnapshotCodec = artifact.JSONDocumentCodec(
-	"agent tool catalog", artifact.KindProfile, CatalogSnapshotMediaType, CatalogSnapshotSchema,
-	canonicalizeCatalogSnapshot,
-	func(value CatalogSnapshot) artifact.ID { return value.ID },
-	func(value *CatalogSnapshot, id artifact.ID) { value.ID = id },
-)
+var catalogSnapshotCodec = sync.OnceValue(func() artifact.DocumentCodec[CatalogSnapshot] {
+	return artifact.JSONDocumentCodec(
+		"agent tool catalog", artifact.KindProfile, CatalogSnapshotMediaType, CatalogSnapshotSchema,
+		canonicalizeCatalogSnapshot,
+		func(value CatalogSnapshot) artifact.ID { return value.ID },
+		func(value *CatalogSnapshot, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewCatalogSnapshot compiles exact manuals into one searchable catalog.
 func NewCatalogSnapshot(manuals []Manual) (CatalogSnapshot, error) {
@@ -56,19 +59,19 @@ func NewCatalogSnapshot(manuals []Manual) (CatalogSnapshot, error) {
 			Effect: manual.Effect, Arguments: slices.Clone(manual.Arguments),
 		}
 	}
-	return catalogSnapshotCodec.NewInitial(CatalogSnapshot{
+	return catalogSnapshotCodec().NewInitial(CatalogSnapshot{
 		Entries: entries,
 	})
 }
 
 // RequireCatalogSnapshot loads one exact compiled catalog.
 func RequireCatalogSnapshot(ctx context.Context, reader artifact.Reader, id artifact.ID) (CatalogSnapshot, error) {
-	return catalogSnapshotCodec.Require(ctx, reader, id)
+	return catalogSnapshotCodec().Require(ctx, reader, id)
 }
 
 // ArtifactContent returns the snapshot's canonical repository bytes.
 func (snapshot CatalogSnapshot) ArtifactContent() (artifact.Content, error) {
-	return catalogSnapshotCodec.Content(snapshot)
+	return catalogSnapshotCodec().Content(snapshot)
 }
 
 func canonicalizeCatalogSnapshot(snapshot *CatalogSnapshot) error {

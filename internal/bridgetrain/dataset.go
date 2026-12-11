@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -43,13 +44,15 @@ type bridgeTrainingCheckpoint struct {
 	ID             artifact.ID        `json:"-"`
 }
 
-var bridgeCheckpointCodec = artifact.JSONDocumentCodec(
-	"bridge training checkpoint", artifact.KindCheckpoint,
-	bridgeCheckpointMediaType, bridgeCheckpointSchema,
-	canonicalizeBridgeTrainingCheckpoint,
-	func(value bridgeTrainingCheckpoint) artifact.ID { return value.ID },
-	func(value *bridgeTrainingCheckpoint, id artifact.ID) { value.ID = id },
-)
+var bridgeCheckpointCodec = sync.OnceValue(func() artifact.DocumentCodec[bridgeTrainingCheckpoint] {
+	return artifact.JSONDocumentCodec(
+		"bridge training checkpoint", artifact.KindCheckpoint,
+		bridgeCheckpointMediaType, bridgeCheckpointSchema,
+		canonicalizeBridgeTrainingCheckpoint,
+		func(value bridgeTrainingCheckpoint) artifact.ID { return value.ID },
+		func(value *bridgeTrainingCheckpoint, id artifact.ID) { value.ID = id },
+	)
+})
 
 func (trainer Trainer) trainDataset(ctx context.Context, request Request) (Result, error) {
 	if ctx == nil || request.Reader == nil || request.SourceForward == nil || request.TargetForward == nil {
@@ -99,7 +102,7 @@ func (trainer Trainer) trainDataset(ctx context.Context, request Request) (Resul
 		return Result{}, err
 	}
 	if request.Resume.Valid() {
-		checkpoint, loadErr := bridgeCheckpointCodec.Require(ctx, request.Reader, request.Resume)
+		checkpoint, loadErr := bridgeCheckpointCodec().Require(ctx, request.Reader, request.Resume)
 		if loadErr != nil {
 			return Result{}, loadErr
 		}
@@ -167,7 +170,7 @@ func (trainer Trainer) trainDataset(ctx context.Context, request Request) (Resul
 		{Name: "bridge_loss", Value: finalLoss, Direction: runrecord.DirectionMinimize},
 		{Name: "bridge_update_l2", Value: step.UpdateL2, Direction: runrecord.DirectionMaximize},
 	}
-	checkpoint, err := bridgeCheckpointCodec.New(bridgeTrainingCheckpoint{
+	checkpoint, err := bridgeCheckpointCodec().New(bridgeTrainingCheckpoint{
 		Version: artifact.InitialDocumentVersion,
 		Source:  request.Source, Target: request.Target, Dataset: request.Dataset,
 		TrainingPolicy: request.TrainingPolicy, ParentBridge: parentBridge, Bridge: bridgeAfter,
@@ -176,7 +179,7 @@ func (trainer Trainer) trainDataset(ctx context.Context, request Request) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	content, err := bridgeCheckpointCodec.Content(checkpoint)
+	content, err := bridgeCheckpointCodec().Content(checkpoint)
 	if err != nil {
 		return Result{}, err
 	}

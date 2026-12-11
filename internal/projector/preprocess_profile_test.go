@@ -82,7 +82,7 @@ func TestImageAttentionRecipePinsConfig(t *testing.T) {
 			changed := profile
 			changed.ID = artifact.ID{}
 			test.change(&changed)
-			changed = testcheck.Must(mediaPreprocessProfileCodec.New(changed))(t)
+			changed = testcheck.Must(mediaPreprocessProfileCodec().New(changed))(t)
 			if _, err := ResolvePreprocessProfile(t.Context(), store, definitionFor(changed, model), &base); err == nil {
 				t.Fatal("contradictory binding accepted")
 			}
@@ -109,7 +109,7 @@ func TestAudioProcessorProfileIdentity(t *testing.T) {
 	}
 	for _, invalid := range []float32{0, -1, float32(math.NaN()), float32(math.Inf(1))} {
 		changed.AudioAttentionRopeFreqBase = invalid
-		if _, err := mediaPreprocessProfileCodec.New(changed); err == nil {
+		if _, err := mediaPreprocessProfileCodec().New(changed); err == nil {
 			t.Fatalf("invalid audio-only policy %v accepted", invalid)
 		}
 	}

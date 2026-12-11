@@ -17,7 +17,7 @@ import (
 func TestMutationsRefreshTheirInventories(t *testing.T) {
 	t.Parallel()
 	declared := 0
-	for _, route := range routeCatalog {
+	for _, route := range routeCatalog() {
 		if !route.Inventory {
 			continue
 		}

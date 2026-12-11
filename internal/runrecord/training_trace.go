@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -15,42 +16,44 @@ const (
 	trainingTraceSchema    = "overgo/training-trace/v2"
 )
 
-var trainingTraceCodec = artifact.DocumentCodec[TrainingTrace]{
-	Name: "training trace",
-	Contract: artifact.DocumentContract{
-		Kind: artifact.KindEvidence, MediaType: trainingTraceMediaType, Schema: trainingTraceSchema,
-	},
-	Decode: func(data []byte, value *TrainingTrace) error {
-		var body trainingTraceBody
-		if err := strictjson.DecodeBytes(data, &body); err != nil {
-			return err
-		}
-		*value = TrainingTrace{
-			Version: body.Version, Run: body.Run, Recipe: body.Recipe, Dataset: body.Dataset,
-			Objective: body.Objective, Policy: body.Policy,
-			Evaluators: body.Evaluators, DPO: body.DPO, GRPO: body.GRPO,
-		}
-		if body.Reference != nil {
-			value.Reference = *body.Reference
-		}
-		return nil
-	},
-	Encode: func(value TrainingTrace) ([]byte, error) {
-		var reference *artifact.ID
-		if value.Reference.Valid() {
-			reference = &value.Reference
-		}
-		return json.Marshal(trainingTraceBody{
-			Version: value.Version, Run: value.Run, Recipe: value.Recipe, Dataset: value.Dataset,
-			Objective: value.Objective, Policy: value.Policy, Reference: reference,
-			Evaluators: value.Evaluators, DPO: value.DPO, GRPO: value.GRPO,
-		})
-	},
-	Canonicalize: canonicalizeTrainingTrace,
-	Clone:        artifact.DeepCopy[TrainingTrace](),
-	Identity:     func(value TrainingTrace) artifact.ID { return value.ID },
-	SetIdentity:  func(value *TrainingTrace, id artifact.ID) { value.ID = id },
-}
+var trainingTraceCodec = sync.OnceValue(func() artifact.DocumentCodec[TrainingTrace] {
+	return artifact.DocumentCodec[TrainingTrace]{
+		Name: "training trace",
+		Contract: artifact.DocumentContract{
+			Kind: artifact.KindEvidence, MediaType: trainingTraceMediaType, Schema: trainingTraceSchema,
+		},
+		Decode: func(data []byte, value *TrainingTrace) error {
+			var body trainingTraceBody
+			if err := strictjson.DecodeBytes(data, &body); err != nil {
+				return err
+			}
+			*value = TrainingTrace{
+				Version: body.Version, Run: body.Run, Recipe: body.Recipe, Dataset: body.Dataset,
+				Objective: body.Objective, Policy: body.Policy,
+				Evaluators: body.Evaluators, DPO: body.DPO, GRPO: body.GRPO,
+			}
+			if body.Reference != nil {
+				value.Reference = *body.Reference
+			}
+			return nil
+		},
+		Encode: func(value TrainingTrace) ([]byte, error) {
+			var reference *artifact.ID
+			if value.Reference.Valid() {
+				reference = &value.Reference
+			}
+			return json.Marshal(trainingTraceBody{
+				Version: value.Version, Run: value.Run, Recipe: value.Recipe, Dataset: value.Dataset,
+				Objective: value.Objective, Policy: value.Policy, Reference: reference,
+				Evaluators: value.Evaluators, DPO: value.DPO, GRPO: value.GRPO,
+			})
+		},
+		Canonicalize: canonicalizeTrainingTrace,
+		Clone:        artifact.DeepCopy[TrainingTrace](),
+		Identity:     func(value TrainingTrace) artifact.ID { return value.ID },
+		SetIdentity:  func(value *TrainingTrace, id artifact.ID) { value.ID = id },
+	}
+})
 
 type TrainingTrace struct {
 	Version    uint16
@@ -84,7 +87,7 @@ func NewTrainingTrace(run, recipeID, dataset, policy, reference artifact.ID, eva
 	if len(grpo) > 0 {
 		objective = trainingprogram.ObjectiveGRPO
 	}
-	return trainingTraceCodec.New(TrainingTrace{
+	return trainingTraceCodec().New(TrainingTrace{
 		Version: artifact.SecondDocumentVersion, Run: run, Recipe: recipeID, Dataset: dataset,
 		Objective: objective, Policy: policy, Reference: reference, Evaluators: slices.Clone(evaluators),
 		DPO: slices.Clone(dpo), GRPO: slices.Clone(grpo),
@@ -92,7 +95,7 @@ func NewTrainingTrace(run, recipeID, dataset, policy, reference artifact.ID, eva
 }
 
 func (trace TrainingTrace) Content() (artifact.Content, error) {
-	return trainingTraceCodec.Content(trace)
+	return trainingTraceCodec().Content(trace)
 }
 
 func (trace TrainingTrace) Lineage() []artifact.Lineage {

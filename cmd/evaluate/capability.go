@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
@@ -190,21 +191,23 @@ func cudaEnvironment(ordinal int) (runrecord.Environment, error) {
 
 // capabilitySessions opens a model a manifest names by its task, under the
 // model's active recipe for that task.
-var capabilitySessions = map[string]func(context.Context, *overgodb.Store, manifest, modelRequest) (evaluationSession, error){
-	string(recipe.TaskSeq2Seq):        openSeq2SeqSession,
-	string(recipe.TaskForecast):       openForecastSession,
-	string(recipe.TaskVQA):            openVQASession,
-	string(recipe.TaskSpeech):         openSpeechSession,
-	string(recipe.TaskImageGen):       judgedSession(recipe.TaskImageGen),
-	string(recipe.TaskVideoGen):       judgedSession(recipe.TaskVideoGen),
-	string(recipe.TaskImageEmbedding): openEmbeddingSession,
-	string(recipe.TaskReconstruction): openReconstructionSession,
-}
+var capabilitySessions = sync.OnceValue(func() map[string]func(context.Context, *overgodb.Store, manifest, modelRequest) (evaluationSession, error) {
+	return map[string]func(context.Context, *overgodb.Store, manifest, modelRequest) (evaluationSession, error){
+		string(recipe.TaskSeq2Seq):        openSeq2SeqSession,
+		string(recipe.TaskForecast):       openForecastSession,
+		string(recipe.TaskVQA):            openVQASession,
+		string(recipe.TaskSpeech):         openSpeechSession,
+		string(recipe.TaskImageGen):       judgedSession(recipe.TaskImageGen),
+		string(recipe.TaskVideoGen):       judgedSession(recipe.TaskVideoGen),
+		string(recipe.TaskImageEmbedding): openEmbeddingSession,
+		string(recipe.TaskReconstruction): openReconstructionSession,
+	}
+})
 
 // openThoughtBankSession opens the model at path when it is a Fractale
 // generation model, and reports false, opening nothing, when it is not one.
 func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value manifest, path string) (evaluationSession, bool, error) {
-	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog[recipe.TaskGeneration].Resolve)
+	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog()[recipe.TaskGeneration].Resolve)
 	if err != nil {
 		return nil, false, nil
 	}
@@ -219,7 +222,7 @@ func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value ma
 // seq2seq recipe.
 func openSeq2SeqSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
 	path := request.Path
-	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog[recipe.TaskSeq2Seq].Resolve)
+	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog()[recipe.TaskSeq2Seq].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no seq2seq model: %w", path, err)
 	}
@@ -233,7 +236,7 @@ func openSeq2SeqSession(ctx context.Context, store *overgodb.Store, value manife
 // forecast recipe.
 func openForecastSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
 	path := request.Path
-	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog[recipe.TaskForecast].Resolve)
+	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog()[recipe.TaskForecast].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no forecast model: %w", path, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -24,11 +25,13 @@ var inventoryContract = artifact.DocumentContract{
 	Kind: artifact.KindDatasetShard, MediaType: InventoryMediaType, Schema: InventorySchema,
 }
 
-var inventoryCodec = artifact.JSONDocumentCodec(
-	"dataset inventory", inventoryContract.Kind, inventoryContract.MediaType, inventoryContract.Schema,
-	canonicalizeInventory, func(value Inventory) artifact.ID { return value.ID },
-	func(value *Inventory, id artifact.ID) { value.ID = id },
-)
+var inventoryCodec = sync.OnceValue(func() artifact.DocumentCodec[Inventory] {
+	return artifact.JSONDocumentCodec(
+		"dataset inventory", inventoryContract.Kind, inventoryContract.MediaType, inventoryContract.Schema,
+		canonicalizeInventory, func(value Inventory) artifact.ID { return value.ID },
+		func(value *Inventory, id artifact.ID) { value.ID = id },
+	)
+})
 
 // InventoryFile records one external dataset file without owning its bytes.
 type InventoryFile struct {
@@ -61,12 +64,12 @@ type Inventory struct {
 
 // NewInventory validates and identifies one file inventory.
 func NewInventory(files []InventoryFile) (Inventory, error) {
-	return inventoryCodec.NewInitial(Inventory{Files: slices.Clone(files)})
+	return inventoryCodec().NewInitial(Inventory{Files: slices.Clone(files)})
 }
 
 // LoadInventory reads one committed dataset inventory.
 func LoadInventory(ctx context.Context, reader artifact.Reader, id artifact.ID) (Inventory, bool, error) {
-	return inventoryCodec.Read(ctx, reader, id)
+	return inventoryCodec().Read(ctx, reader, id)
 }
 
 func canonicalizeInventory(inventory *Inventory) error {

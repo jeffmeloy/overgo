@@ -195,6 +195,9 @@ func staticContract(expression ast.Expr, source contractSource, constants map[st
 		if method, ok := value.Fun.(*ast.SelectorExpr); ok && method.Sel.Name == "WithClone" {
 			return staticContract(method.X, source, constants)
 		}
+		if made, lazy := madeAtFirstUse(value, source.aliases); lazy {
+			return staticContract(made, source, constants)
+		}
 		owner, name := selectedCall(value.Fun, source.aliases)
 		switch {
 		case owner == artifactImportPath && name == "JSONDocumentCodec":
@@ -392,6 +395,23 @@ func boundConstant(key string, constants map[string]constantBinding, visiting ma
 	value, ok := constantValue(binding.expression, binding.packagePath, binding.aliases, constants, visiting)
 	delete(visiting, key)
 	return value, ok
+}
+
+// madeAtFirstUse is the value a package variable made at its first use returns: the one result of the one return of the
+// function sync.OnceValue is handed, so a codec or a contract a package makes lazily is declared as one it makes eagerly.
+func madeAtFirstUse(call *ast.CallExpr, aliases map[string]string) (ast.Expr, bool) {
+	if owner, name := selectedCall(call.Fun, aliases); owner != "sync" || name != "OnceValue" || len(call.Args) != 1 {
+		return nil, false
+	}
+	function, isLiteral := call.Args[0].(*ast.FuncLit)
+	if !isLiteral || len(function.Body.List) != 1 {
+		return nil, false
+	}
+	returned, isReturn := function.Body.List[0].(*ast.ReturnStmt)
+	if !isReturn || len(returned.Results) != 1 {
+		return nil, false
+	}
+	return returned.Results[0], true
 }
 
 func selectedCall(expression ast.Expr, aliases map[string]string) (string, string) {

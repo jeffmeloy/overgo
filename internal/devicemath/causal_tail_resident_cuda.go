@@ -81,7 +81,7 @@ func NewCausalTrainingSession(
 		session.bf16Operands = lexical.frozen()
 		result.cuda = session
 		dims := newLayerDims(seq, hidden, heads, kvHeads, headDim, intermediate, rmsEps)
-		if result.ops, err = newLayerOps(session, stackFnNames, dims, invFreq); err != nil {
+		if result.ops, err = newLayerOps(session, stackFnNames(), dims, invFreq); err != nil {
 			return err
 		}
 		return session.fill([]deviceSlot{{&result.idPtr, nil, seq}, {&result.scales, nil, seq - 1}, {&result.embeds, nil, seq * hidden}})

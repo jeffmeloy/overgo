@@ -370,7 +370,7 @@ func TestDemoDatasetsLeaveNoTemporaryFile(t *testing.T) {
 // (TestWebUIBrowserDemoDatasets).
 func TestDemoDatasetsPageOffersEachSet(t *testing.T) {
 	t.Parallel()
-	source := testcheck.Must(fs.ReadFile(webuiFS, "mod/datasets.js"))(t)
+	source := testcheck.Must(fs.ReadFile(webuiFS(), "mod/datasets.js"))(t)
 	carried := testcheck.Must(demoDatasets.ReadDir("demo"))(t)
 	var held []string
 	for _, entry := range carried {

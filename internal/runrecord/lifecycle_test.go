@@ -26,7 +26,7 @@ func TestGateLifecycleConstruction(t *testing.T) {
 // lifecycle records, which the store still holds and the finalization
 // lookup still reads; nothing writes new ones.
 func newGatePreparation(treeKey string, environment artifact.ID, started time.Time) (gateLifecycle, error) {
-	return gateLifecycleCodec.NewInitial(gateLifecycle{
+	return gateLifecycleCodec().NewInitial(gateLifecycle{
 		State: gatePrepared, TreeKey: treeKey,
 		Environment: environment, Started: started.UTC().Format(time.RFC3339Nano),
 	})
@@ -38,7 +38,7 @@ func newGateFinalization(preparation gateLifecycle, codeCommit string, result ar
 	}
 	preparationID := preparation.ID
 	resultID := result
-	return gateLifecycleCodec.NewInitial(gateLifecycle{
+	return gateLifecycleCodec().NewInitial(gateLifecycle{
 		State: gateFinalized, TreeKey: preparation.TreeKey,
 		Environment: preparation.Environment, Started: preparation.Started,
 		Preparation: &preparationID, CodeCommit: codeCommit, Result: &resultID, Outcome: outcome,

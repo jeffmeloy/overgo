@@ -78,7 +78,7 @@ func TestDatasetDocumentsRoundTripAndPublish(t *testing.T) {
 		if contentErr != nil {
 			t.Fatal(contentErr)
 		}
-		parsed, parseErr := documentCodec.Parse(content.Data)
+		parsed, parseErr := documentCodec().Parse(content.Data)
 		if parseErr != nil {
 			t.Fatal(parseErr)
 		}
@@ -123,7 +123,7 @@ func TestDatasetDocumentsRejectInvalidAndNonCanonicalContent(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(content.Data, &body))
 	body["unknown"] = true
 	modified := testcheck.Must(json.Marshal(body))(t)
-	if _, err := documentCodec.Parse(modified); err == nil {
+	if _, err := documentCodec().Parse(modified); err == nil {
 		t.Fatal("unknown dataset field accepted")
 	}
 }

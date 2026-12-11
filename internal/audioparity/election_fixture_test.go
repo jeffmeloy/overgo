@@ -19,7 +19,7 @@ func qualificationElection(t *testing.T) Election {
 // Content returns the canonical election document, which only tests publish since validate -parity audio-oracle went
 // (delete-dead-code/unset-validate-flags).
 func (e Election) Content() (artifact.Content, error) {
-	return electionCodec.Content(e)
+	return electionCodec().Content(e)
 }
 
 // Batch compiles the complete external artifact and evidence graph for atomic publication.

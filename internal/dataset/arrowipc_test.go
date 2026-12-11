@@ -92,7 +92,7 @@ func TestArrowBenchmarkImport(t *testing.T) {
 	if imported.Count != 5 || len(imported.Records) != 5 {
 		t.Fatalf("imported = %+v, want 5 records", imported)
 	}
-	record, found, err := benchmarkRecordCodec.Read(t.Context(), store, imported.Records[0])
+	record, found, err := benchmarkRecordCodec().Read(t.Context(), store, imported.Records[0])
 	if err != nil || !found {
 		t.Fatalf("record read = (%t, %v)", found, err)
 	}

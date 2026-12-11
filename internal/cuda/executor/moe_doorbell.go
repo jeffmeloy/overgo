@@ -95,7 +95,7 @@ func (d *moeDoorbell) ensure(state *device.State, reserve func(*device.State, ui
 	slots, width = max(slots, d.slots), max(width, d.width)
 	// The answer rows start aligned, as the card reads them a float4 at a time.
 	idBytes := moeAlign(slots * uint64(unsafe.Sizeof(uint32(0))))
-	rowBytes := moeAlign(slots * width * f32ScalarBytes)
+	rowBytes := moeAlign(slots * width * f32ScalarBytes())
 	host, mapped, err := state.Driver.MemHostAlloc(doorbellWordCount*uint64(unsafe.Sizeof(uint32(0))) + idBytes + rowBytes + rowBytes)
 	if err != nil {
 		return fmt.Errorf("pinning the MoE doorbell for %d slots: %w", slots, err)
@@ -119,8 +119,8 @@ func (d *moeDoorbell) ensure(state *device.State, reserve func(*device.State, ui
 	d.words = words[:doorbellWordCount]
 	d.ids = words[doorbellWordCount : doorbellWordCount+int(slots)]
 	floats := unsafe.Slice((*float32)(unsafe.Pointer(&host[0])), len(words))
-	rowsIndex := doorbellWordCount + int(idBytes/f32ScalarBytes)
-	answerIndex := rowsIndex + int(rowBytes/f32ScalarBytes)
+	rowsIndex := doorbellWordCount + int(idBytes/f32ScalarBytes())
+	answerIndex := rowsIndex + int(rowBytes/f32ScalarBytes())
 	d.rows = floats[rowsIndex : rowsIndex+int(slots*width)]
 	d.answer = floats[answerIndex : answerIndex+int(slots*width)]
 	if d.pool == nil {

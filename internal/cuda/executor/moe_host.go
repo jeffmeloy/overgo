@@ -78,7 +78,7 @@ func (b *blasState) planHostExperts(a tensor.MoEAttributes, banks []*tensor.Tens
 // hostRowsBytes is the staging the CPU's outputs of slots slots and their
 // positions take.
 func hostRowsBytes(g moeMatrixGeometry, slots uint32) uint64 {
-	return moeAlign(uint64(slots)*g.hidden*f32ScalarBytes) + moeAlign(uint64(slots)*uint64(unsafe.Sizeof(uint32(0))))
+	return moeAlign(uint64(slots)*g.hidden*f32ScalarBytes()) + moeAlign(uint64(slots)*uint64(unsafe.Sizeof(uint32(0))))
 }
 
 // hostActivation is moe_activation for the gated SiLU the CPU computes: the
@@ -148,13 +148,13 @@ func (b *blasState) gatherHostInputs(state *device.State, functions functionSet,
 		}
 	}
 	tokens := uint32(len(b.hostTokens))
-	gatheredBytes := uint64(tokens) * g.hidden * f32ScalarBytes
+	gatheredBytes := uint64(tokens) * g.hidden * f32ScalarBytes()
 	if err := pinned(state, &b.hostInput, gatheredBytes); err != nil {
 		return err
 	}
 	// The tokens' indices and their rows take the staging the CPU's outputs and positions take later.
 	rowsAt := b.staging + driver.DevicePtr(g.hostRowsAt(count, topK))
-	indicesAt := rowsAt + driver.DevicePtr(moeAlign(uint64(plan.slots)*g.hidden*f32ScalarBytes))
+	indicesAt := rowsAt + driver.DevicePtr(moeAlign(uint64(plan.slots)*g.hidden*f32ScalarBytes()))
 	if err := state.Driver.MemcpyHtoD(indicesAt, driver.Bytes(b.hostTokens)); err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (b *blasState) computeHostExperts(state *device.State, functions functionSe
 	if b.hostPool == nil {
 		b.hostPool = hostexpert.NewPool(runtime.NumCPU())
 	}
-	rowsBytes := uint64(plan.slots) * g.hidden * f32ScalarBytes
+	rowsBytes := uint64(plan.slots) * g.hidden * f32ScalarBytes()
 	positionBytes := uint64(plan.slots) * uint64(unsafe.Sizeof(uint32(0)))
 	if err := pinned(state, &b.hostRows, rowsBytes+positionBytes); err != nil {
 		return err

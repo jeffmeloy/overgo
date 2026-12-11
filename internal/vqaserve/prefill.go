@@ -48,7 +48,7 @@ func NewPrefillContext(modelDir string, inputIDs, imageMaskPositions []int, grid
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := routedlm.LoadConfig(modelDir, Binding)
+	cfg, err := routedlm.LoadConfig(modelDir, Binding())
 	if err != nil {
 		return nil, err
 	}

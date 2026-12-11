@@ -8,6 +8,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -86,13 +87,15 @@ type MoERouterObservationQueryResult struct {
 	Work      moERouterObservationQueryWork  `json:"work"`
 }
 
-var moeRouterObservationCoverageCodec = artifact.JSONDocumentCodec(
-	"moe router observation coverage", artifact.KindEvidence,
-	moERouterObservationCoverageMediaType, moERouterObservationCoverageSchema,
-	canonicalizeMoERouterObservationCoverage,
-	func(value moERouterObservationCoverage) artifact.ID { return value.ID },
-	func(value *moERouterObservationCoverage, id artifact.ID) { value.ID = id },
-)
+var moeRouterObservationCoverageCodec = sync.OnceValue(func() artifact.DocumentCodec[moERouterObservationCoverage] {
+	return artifact.JSONDocumentCodec(
+		"moe router observation coverage", artifact.KindEvidence,
+		moERouterObservationCoverageMediaType, moERouterObservationCoverageSchema,
+		canonicalizeMoERouterObservationCoverage,
+		func(value moERouterObservationCoverage) artifact.ID { return value.ID },
+		func(value *moERouterObservationCoverage, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewMoERouterObservationChunk identifies one canonical bounded raw chunk.
 func NewMoERouterObservationChunk(observations []MoERouterObservation, previous artifact.ID) (MoERouterObservationChunk, error) {
@@ -212,7 +215,7 @@ func NewMoERouterObservationCoverage(chunk MoERouterObservationChunk, firstStep,
 			return moERouterObservationCoverage{}, errors.New("run record: moe router observation coverage has a gap, duplicate, or scope change")
 		}
 	}
-	return moeRouterObservationCoverageCodec.New(moERouterObservationCoverage{
+	return moeRouterObservationCoverageCodec().New(moERouterObservationCoverage{
 		Version: artifact.InitialDocumentVersion, Run: scope.Run, Model: scope.Model,
 		Dataset: scope.Dataset, Split: scope.Split, Recipe: scope.Recipe,
 		FirstStep: firstStep, Steps: steps, Layers: canonicalLayers,
@@ -229,7 +232,7 @@ func sameMoERouterObservationCoverageScope(left, right MoERouterObservation) boo
 
 // Content returns the canonical compact coverage document.
 func (value moERouterObservationCoverage) Content() (artifact.Content, error) {
-	return moeRouterObservationCoverageCodec.Content(value)
+	return moeRouterObservationCoverageCodec().Content(value)
 }
 
 // Lineage binds one summary to its indexed scope authorities and raw chunk.
@@ -272,7 +275,7 @@ func (value moERouterObservationCoverage) Batch(ctx context.Context, reader arti
 // requireMoERouterObservationCoverageSummary loads one exact compact summary
 // without opening its raw chunk.
 func requireMoERouterObservationCoverageSummary(ctx context.Context, reader artifact.Reader, id artifact.ID) (moERouterObservationCoverage, error) {
-	value, err := moeRouterObservationCoverageCodec.Require(ctx, reader, id)
+	value, err := moeRouterObservationCoverageCodec().Require(ctx, reader, id)
 	if err != nil {
 		return moERouterObservationCoverage{}, err
 	}

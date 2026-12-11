@@ -67,7 +67,7 @@ func TestIFEvalProfileIsPublishedFromItsFile(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "manifest.json"), manifest, 0600))
 	fixture := open()
 	catalogID := testcheck.Must(CatalogLocalBenchmarks(ctx, fixture, filepath.Join(root, "manifest.json")))(t)
-	catalog, found, err := benchmarkCatalogCodec.Read(ctx, fixture, catalogID)
+	catalog, found, err := benchmarkCatalogCodec().Read(ctx, fixture, catalogID)
 	if err != nil || !found || len(catalog.Entries) != 1 || catalog.Entries[0].Parameters.Kind() != artifact.KindInvalid {
 		t.Fatalf("a catalog of another IFEval dataset bound parameters: %+v %v", catalog.Entries, err)
 	}
@@ -246,7 +246,7 @@ func TestIFEvalParameterCatalogAcceptance(t *testing.T) {
 			t.Fatal("concurrent catalog update was lost")
 		}
 		merged := testcheck.Must(catalogBenchmarkDeclarations(ctx, store, "", []benchmarkDeclaration{addition}))(t)
-		catalog, found, err := benchmarkCatalogCodec.Read(ctx, store, merged)
+		catalog, found, err := benchmarkCatalogCodec().Read(ctx, store, merged)
 		if err != nil || !found || len(catalog.Entries) != 3 {
 			t.Fatal("retry did not preserve both additions")
 		}

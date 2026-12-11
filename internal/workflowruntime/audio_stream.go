@@ -3,6 +3,7 @@ package workflowruntime
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -21,27 +22,29 @@ type AudioStreamPolicy struct {
 	ID                artifact.ID                `json:"-"`
 }
 
-var audioStreamPolicyCodec = artifact.JSONDocumentCodec(
-	"audio stream policy", artifact.KindProfile,
-	"application/vnd.overgo.audio-stream-policy+json", "overgo/audio-stream-policy/v1",
-	func(p *AudioStreamPolicy) error {
-		if p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel ||
-			p.MaxChunkSamples == 0 || p.MaxOverlapSamples >= p.MaxChunkSamples {
-			return errors.New("audio stream: invalid policy")
-		}
-		return p.Format.Validate()
-	},
-	func(p AudioStreamPolicy) artifact.ID { return p.ID },
-	func(p *AudioStreamPolicy, id artifact.ID) { p.ID = id },
-)
+var audioStreamPolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[AudioStreamPolicy] {
+	return artifact.JSONDocumentCodec(
+		"audio stream policy", artifact.KindProfile,
+		"application/vnd.overgo.audio-stream-policy+json", "overgo/audio-stream-policy/v1",
+		func(p *AudioStreamPolicy) error {
+			if p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel ||
+				p.MaxChunkSamples == 0 || p.MaxOverlapSamples >= p.MaxChunkSamples {
+				return errors.New("audio stream: invalid policy")
+			}
+			return p.Format.Validate()
+		},
+		func(p AudioStreamPolicy) artifact.ID { return p.ID },
+		func(p *AudioStreamPolicy, id artifact.ID) { p.ID = id },
+	)
+})
 
 // Batch identifies and packages a fresh policy with its exact model dependency.
 func (p AudioStreamPolicy) Batch(key string) (artifact.Batch, error) {
-	p, err := audioStreamPolicyCodec.NewInitial(p)
+	p, err := audioStreamPolicyCodec().NewInitial(p)
 	if err != nil {
 		return artifact.Batch{}, err
 	}
-	return audioStreamPolicyCodec.Batch(key, p, p.lineage(), nil)
+	return audioStreamPolicyCodec().Batch(key, p, p.lineage(), nil)
 }
 
 func (p AudioStreamPolicy) lineage() []artifact.Lineage {
@@ -98,30 +101,32 @@ type audioStreamCheckpoint struct {
 	ID           artifact.ID                   `json:"-"`
 }
 
-var audioStreamCheckpointCodec = artifact.JSONDocumentCodec(
-	"audio stream checkpoint", artifact.KindCheckpoint,
-	"application/vnd.overgo.audio-stream-checkpoint+json", "overgo/audio-stream-checkpoint/v1",
-	func(c *audioStreamCheckpoint) error {
-		if c.Version != artifact.InitialDocumentVersion {
-			return errors.New("audio stream: invalid checkpoint version")
-		}
-		if err := c.Source.Validate(); err != nil {
-			return err
-		}
-		if c.NextSequence == 0 {
-			if c.SegmentStart != 0 || c.EndSample != 0 || c.Finalized || c.Result != (AudioStreamResult{}) {
-				return errors.New("audio stream: nonempty initial checkpoint")
+var audioStreamCheckpointCodec = sync.OnceValue(func() artifact.DocumentCodec[audioStreamCheckpoint] {
+	return artifact.JSONDocumentCodec(
+		"audio stream checkpoint", artifact.KindCheckpoint,
+		"application/vnd.overgo.audio-stream-checkpoint+json", "overgo/audio-stream-checkpoint/v1",
+		func(c *audioStreamCheckpoint) error {
+			if c.Version != artifact.InitialDocumentVersion {
+				return errors.New("audio stream: invalid checkpoint version")
 			}
-			return nil
-		}
-		if c.SegmentStart > c.EndSample || c.SegmentStart == c.EndSample && (c.EndSample != 0 || !c.Finalized) {
-			return errors.New("audio stream: invalid checkpoint segment")
-		}
-		return c.Result.Validate()
-	},
-	func(c audioStreamCheckpoint) artifact.ID { return c.ID },
-	func(c *audioStreamCheckpoint, id artifact.ID) { c.ID = id },
-)
+			if err := c.Source.Validate(); err != nil {
+				return err
+			}
+			if c.NextSequence == 0 {
+				if c.SegmentStart != 0 || c.EndSample != 0 || c.Finalized || c.Result != (AudioStreamResult{}) {
+					return errors.New("audio stream: nonempty initial checkpoint")
+				}
+				return nil
+			}
+			if c.SegmentStart > c.EndSample || c.SegmentStart == c.EndSample && (c.EndSample != 0 || !c.Finalized) {
+				return errors.New("audio stream: invalid checkpoint segment")
+			}
+			return c.Result.Validate()
+		},
+		func(c audioStreamCheckpoint) artifact.ID { return c.ID },
+		func(c *audioStreamCheckpoint, id artifact.ID) { c.ID = id },
+	)
+})
 
 func (c audioStreamCheckpoint) lineage() []artifact.Lineage {
 	parents := []artifact.ID{c.Source.Audio, c.Source.Profile}
@@ -146,7 +151,7 @@ func LoadAudioStream(ctx context.Context, reader artifact.Reader, source recipec
 	if err := source.Validate(); err != nil {
 		return nil, err
 	}
-	p, err := audioStreamPolicyCodec.RequireExactLineage(ctx, reader, source.Profile, AudioStreamPolicy.lineage)
+	p, err := audioStreamPolicyCodec().RequireExactLineage(ctx, reader, source.Profile, AudioStreamPolicy.lineage)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +160,7 @@ func LoadAudioStream(ctx context.Context, reader artifact.Reader, source recipec
 	}
 	c := &AudioStreamCursor{policy: p, state: audioStreamCheckpoint{Version: artifact.InitialDocumentVersion, Source: source}}
 	if resume.Valid() {
-		c.state, err = audioStreamCheckpointCodec.RequireExactLineage(ctx, reader, resume, audioStreamCheckpoint.lineage)
+		c.state, err = audioStreamCheckpointCodec().RequireExactLineage(ctx, reader, resume, audioStreamCheckpoint.lineage)
 		if err != nil {
 			return nil, err
 		}
@@ -236,9 +241,9 @@ func (c *AudioStreamCursor) Batch(key string) (artifact.Batch, error) {
 	if c == nil || !c.policy.ID.Valid() {
 		return artifact.Batch{}, errors.New("audio stream: uninitialized cursor")
 	}
-	state, err := audioStreamCheckpointCodec.NewInitial(c.state)
+	state, err := audioStreamCheckpointCodec().NewInitial(c.state)
 	if err != nil {
 		return artifact.Batch{}, err
 	}
-	return audioStreamCheckpointCodec.Batch(key, state, state.lineage(), nil)
+	return audioStreamCheckpointCodec().Batch(key, state, state.lineage(), nil)
 }

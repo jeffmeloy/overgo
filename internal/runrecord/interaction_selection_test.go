@@ -18,7 +18,7 @@ func TestBoundedInteractionSelection(t *testing.T) {
 	var sources []dataset.InteractionSelectionSource
 	for index, text := range []string{"recent request", "older request"} {
 		transcript := testcheck.Must(newInteractionTranscript([]InteractionMessage{{Role: "user", Content: text}}))(t)
-		content := testcheck.Must(interactionTranscriptCodec.Content(transcript))(t)
+		content := testcheck.Must(interactionTranscriptCodec().Content(transcript))(t)
 		sources = append(sources, dataset.InteractionSelectionSource{
 			Source: transcript.ID, CausalRoot: root, Tokens: uint64(index + 2), Bytes: content.Descriptor.Size,
 			Documents: 1, Depth: uint32(index + 1),

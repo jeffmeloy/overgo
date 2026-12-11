@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"overgo/internal/artifact"
@@ -117,12 +118,14 @@ type ElectionSummary struct {
 	WallNS            uint64
 }
 
-var electionCodec = artifact.JSONDocumentCodec(
-	"audio oracle election", artifact.KindEvidence, ElectionMediaType, ElectionSchema,
-	canonicalizeElection,
-	func(value Election) artifact.ID { return value.ID },
-	func(value *Election, id artifact.ID) { value.ID = id },
-)
+var electionCodec = sync.OnceValue(func() artifact.DocumentCodec[Election] {
+	return artifact.JSONDocumentCodec(
+		"audio oracle election", artifact.KindEvidence, ElectionMediaType, ElectionSchema,
+		canonicalizeElection,
+		func(value Election) artifact.ID { return value.ID },
+		func(value *Election, id artifact.ID) { value.ID = id },
+	)
+})
 
 var fileRoles = map[string]bool{
 	"configuration": true, "generation-config": true, "license": true,
@@ -132,7 +135,7 @@ var fileRoles = map[string]bool{
 
 // NormalizeElection accepts strict external JSON and returns its canonical election value.
 func NormalizeElection(data []byte) (Election, error) {
-	value, _, err := electionCodec.Normalize(data)
+	value, _, err := electionCodec().Normalize(data)
 	return value, err
 }
 

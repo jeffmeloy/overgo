@@ -13,8 +13,8 @@ import (
 // Go made every projector test run a source reader of all roots.
 
 func TestPromptRecipeProgramsCoverCatalog(t *testing.T) {
-	seen := make(map[string]struct{}, len(projectorCatalog))
-	for _, descriptor := range projectorCatalog {
+	seen := make(map[string]struct{}, len(projectorCatalog()))
+	for _, descriptor := range projectorCatalog() {
 		if _, duplicate := seen[descriptor.kind]; duplicate {
 			t.Fatalf("duplicate projector recipe %q", descriptor.kind)
 		}

@@ -11,14 +11,14 @@ func TestRouteManifestMatchesRuntimeMux(t *testing.T) {
 	t.Parallel()
 	manifest := APIManifestRoutes()
 	expected := 0
-	for _, route := range routeCatalog {
+	for _, route := range routeCatalog() {
 		expected += len(route.Methods)
 	}
 	if len(manifest) != expected {
 		t.Fatalf("manifest routes = %d, runtime method routes = %d", len(manifest), expected)
 	}
 	remaining := make(map[string]routeAuthentication, expected)
-	for _, route := range routeCatalog {
+	for _, route := range routeCatalog() {
 		for _, method := range route.Methods {
 			remaining[method+" "+route.Path] = route.Authentication
 		}

@@ -3,6 +3,7 @@ package runrecord
 import (
 	"errors"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -78,11 +79,13 @@ type AttemptRecord struct {
 	ID     artifact.ID    `json:"-"`
 }
 
-var attemptCodec = artifact.JSONDocumentCodec(
-	"run record gate attempt", attemptContract.Kind, attemptContract.MediaType, attemptContract.Schema,
-	canonicalizeAttempt, func(value AttemptRecord) artifact.ID { return value.ID },
-	func(value *AttemptRecord, id artifact.ID) { value.ID = id },
-)
+var attemptCodec = sync.OnceValue(func() artifact.DocumentCodec[AttemptRecord] {
+	return artifact.JSONDocumentCodec(
+		"run record gate attempt", attemptContract.Kind, attemptContract.MediaType, attemptContract.Schema,
+		canonicalizeAttempt, func(value AttemptRecord) artifact.ID { return value.ID },
+		func(value *AttemptRecord, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeAttempt(value *AttemptRecord) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion {
@@ -153,7 +156,7 @@ func canonicalizeAttempt(value *AttemptRecord) error {
 
 // Content encodes the attempt for its store batch.
 func (a AttemptRecord) Content() (artifact.Content, error) {
-	return attemptCodec.Content(a)
+	return attemptCodec().Content(a)
 }
 
 // Lineage binds the attempt to the gate result and recipe it observed.

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
@@ -22,7 +23,7 @@ import (
 )
 
 // Binding is RxBrain's `_v` branch naming contract.
-var Binding = routedlm.RxBrainBinding()
+var Binding = sync.OnceValue(routedlm.RxBrainBinding)
 
 // PromptRoles are the role literals of this checkpoint's prompt specials;
 // sourced from its tokenizer_config.json added_tokens_decoder role

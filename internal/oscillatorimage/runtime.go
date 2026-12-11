@@ -9,7 +9,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var videoContract = artifact.JSONContract(artifact.KindOutput, "overgo.generated-video.v1")
+var videoContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.generated-video.v1"}
 
 type Request struct {
 	Class int   `json:"class" role:"class"`

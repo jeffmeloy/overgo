@@ -35,8 +35,8 @@ func (s *strataDraftBatch) carve(b *strataRoundBump, rows uint64) {
 	kv := uint64(tensor.QSAKeyValueHeads * tensor.QSAHeadWidth)
 	s.emb, s.e2 = b.take(rows*n*strataRoundWordBytes), b.take(rows*n*strataRoundWordBytes)
 	s.hn, s.residual = b.take(rows*hcn*strataRoundWordBytes), b.take(rows*hcn*strataRoundWordBytes)
-	s.rs, s.xn = b.take(rows*strataGRStreams*strataRoundWordBytes), b.take(rows*hcn*bf16ScalarBytes)
-	s.lo, s.lo16 = b.take(rows*strataGRRank*strataRoundWordBytes), b.take(rows*strataGRRank*bf16ScalarBytes)
+	s.rs, s.xn = b.take(rows*strataGRStreams*strataRoundWordBytes), b.take(rows*hcn*bf16ScalarBytes())
+	s.lo, s.lo16 = b.take(rows*strataGRRank*strataRoundWordBytes), b.take(rows*strataGRRank*bf16ScalarBytes())
 	s.mixed = b.take(rows * n * strataRoundWordBytes)
 	s.k, s.v = b.take(rows*kv*strataRoundWordBytes), b.take(rows*kv*strataRoundWordBytes)
 }
@@ -67,7 +67,7 @@ func (e *Executor) prefillStrataDrafterBatched(state *device.State, d *StrataDra
 	kv := nkv * hd
 	batch := int64(strataDraftBatchRows)
 	// the staging holds a batch's widest activation, every stream's hidden rows, and a whole fc matrix's rows
-	staging := uint64(batch*hc*nn)*bf16ScalarBytes + uint64(nn*nn)*bf16ScalarBytes
+	staging := uint64(batch*hc*nn)*bf16ScalarBytes() + uint64(nn*nn)*bf16ScalarBytes()
 	resources, err := e.ensureResources(state, true, 0, 0, staging)
 	if err != nil {
 		return err

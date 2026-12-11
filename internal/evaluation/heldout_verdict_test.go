@@ -34,7 +34,7 @@ func CommittedHeldoutVerdictPassed(
 	id artifact.ID,
 	current trainingprogram.ObjectiveDocument,
 ) (bool, error) {
-	verdict, err := heldoutVerdictCodec.Require(ctx, reader, id)
+	verdict, err := heldoutVerdictCodec().Require(ctx, reader, id)
 	if err != nil {
 		return false, err
 	}
@@ -380,17 +380,17 @@ func TestCommittedVerdictRescoresItsReports(t *testing.T) {
 	if passed, err := judge("test-loss", forecast.score(t, 3, "falling"), false); err != nil || passed {
 		t.Fatalf("the valid losing verdict = (%t, %v), want measured but not passed", passed, err)
 	}
-	retained := testcheck.Must(numericTargetReportCodec.Require(ctx, store, better.ID()))(t)
-	omitted := numericTargetReportCodec.Clone(retained)
+	retained := testcheck.Must(numericTargetReportCodec().Require(ctx, store, better.ID()))(t)
+	omitted := numericTargetReportCodec().Clone(retained)
 	omitted.Records = omitted.Records[1:]
 	omitted.Metrics[0].Value = 0
 	for _, record := range omitted.Records {
 		omitted.Metrics[0].Value += record.Scores[0].Value / float64(len(omitted.Records))
 	}
-	lowered := numericTargetReportCodec.Clone(retained)
+	lowered := numericTargetReportCodec().Clone(retained)
 	lowered.Metrics[0].Value /= 2
 	for name, report := range map[string]numericTargetReport{"omitted": omitted, "lowered": lowered} {
-		tampered := testcheck.Must(numericTargetReportCodec.New(report))(t)
+		tampered := testcheck.Must(numericTargetReportCodec().New(report))(t)
 		if passed, err := judge("test-"+name, tampered.heldout(), true); err == nil || passed || !strings.Contains(err.Error(), "does not rescore") {
 			t.Fatalf("a committed verdict on the %s report = (%t, %v), want it refused", name, passed, err)
 		}

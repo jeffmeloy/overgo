@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
@@ -21,11 +22,13 @@ const (
 	benchmarkCatalogAlias     = "evaluation/catalogs/active"
 )
 
-var benchmarkCatalogCodec = artifact.JSONDocumentCodec(
-	"benchmark catalog", artifact.KindDataset, benchmarkCatalogMediaType, benchmarkCatalogSchema,
-	canonicalizeBenchmarkCatalog, func(value benchmarkCatalog) artifact.ID { return value.ID },
-	func(value *benchmarkCatalog, id artifact.ID) { value.ID = id },
-)
+var benchmarkCatalogCodec = sync.OnceValue(func() artifact.DocumentCodec[benchmarkCatalog] {
+	return artifact.JSONDocumentCodec(
+		"benchmark catalog", artifact.KindDataset, benchmarkCatalogMediaType, benchmarkCatalogSchema,
+		canonicalizeBenchmarkCatalog, func(value benchmarkCatalog) artifact.ID { return value.ID },
+		func(value *benchmarkCatalog, id artifact.ID) { value.ID = id },
+	)
+})
 
 type benchmarkDeclaration struct {
 	Name       string                      `json:"name"`
@@ -92,7 +95,7 @@ func catalogBenchmarkDeclarations(
 		return artifact.ID{}, err
 	} else if bound {
 		previous, exists = currentID, true
-		current, found, err := benchmarkCatalogCodec.Read(ctx, repository, currentID)
+		current, found, err := benchmarkCatalogCodec().Read(ctx, repository, currentID)
 		if err != nil || !found {
 			return artifact.ID{}, errors.Join(err, errors.New("evaluation: standing benchmark catalog is unreadable"))
 		}
@@ -133,7 +136,7 @@ func catalogBenchmarkDeclarations(
 			Name: name, Split: imported.Spec.Split, Dataset: imported.ID, Profile: imported.Profile, Parameters: parameters,
 		})
 	}
-	catalog, err := benchmarkCatalogCodec.New(catalog)
+	catalog, err := benchmarkCatalogCodec().New(catalog)
 	if err != nil {
 		return artifact.ID{}, err
 	}
@@ -148,7 +151,7 @@ func catalogBenchmarkDeclarations(
 		}
 	}
 	alias := artifact.AliasMove(benchmarkCatalogAlias, catalog.ID, previous)
-	batch, err := benchmarkCatalogCodec.Batch(
+	batch, err := benchmarkCatalogCodec().Batch(
 		"evaluation/catalog/"+catalog.ID.String(), catalog,
 		artifact.DependencyLineage(catalog.ID, parents...), []artifact.AliasBinding{alias},
 	)

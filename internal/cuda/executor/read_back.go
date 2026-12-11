@@ -76,7 +76,7 @@ func takeReadBack(copies []readBackCopy, staging []byte, outputs int) [][]float3
 	}
 	read := make([][]float32, outputs)
 	for _, copied := range copies {
-		values := make([]float32, copied.length/f32ScalarBytes)
+		values := make([]float32, copied.length/f32ScalarBytes())
 		copy(driver.Bytes(values), staging[copied.at:copied.at+copied.length])
 		read[copied.index] = values
 	}

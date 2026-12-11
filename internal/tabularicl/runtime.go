@@ -8,7 +8,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-var predictionContract = artifact.JSONContract(artifact.KindOutput, "overgo.tabular-output.v1")
+var predictionContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.tabular-output.v1"}
 
 // Prediction: shaped tabular runtime output.
 type Prediction struct {

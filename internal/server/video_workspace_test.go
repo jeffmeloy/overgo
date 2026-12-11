@@ -146,7 +146,7 @@ func TestTheWorkbenchOffersTheOfficialWanPreset(t *testing.T) {
 		map[string][]int{"patch_embedding.weight": {16, 16, 1, 2, 2}},
 		nil,
 	))
-	catalog := BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent)
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
 	controls, refusal := catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, wanDir)
 	if refusal != "" {
 		t.Fatal(refusal)

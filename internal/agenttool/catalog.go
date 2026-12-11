@@ -204,7 +204,7 @@ func validateManualSet(manuals []Manual) error {
 	}
 	seen := map[string]bool{}
 	for _, manual := range manuals {
-		if err := manualCodec.ValidateIdentity(manual); err != nil {
+		if err := manualCodec().ValidateIdentity(manual); err != nil {
 			return err
 		}
 		if seen[manual.Name] {

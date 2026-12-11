@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -42,51 +43,55 @@ var (
 	}
 )
 
-var evaluationCodec = artifact.DocumentCodec[Evaluation]{
-	Name: "run record evaluation", Contract: evaluationContract,
-	Decode: func(data []byte, value *Evaluation) error {
-		var body evaluationBody
-		if err := strictjson.DecodeBytes(data, &body); err != nil {
-			return err
-		}
-		*value = Evaluation{
-			Version: body.Version, Recipe: body.Recipe, Run: body.Run,
-			Dataset: body.Dataset, Metrics: body.Metrics, Verification: body.Verification,
-		}
-		return nil
-	},
-	Encode: evaluationContent, Canonicalize: canonicalizeEvaluation,
-	Clone:       artifact.DeepCopy[Evaluation](),
-	Identity:    func(value Evaluation) artifact.ID { return value.ID },
-	SetIdentity: func(value *Evaluation, id artifact.ID) { value.ID = id },
-}
+var evaluationCodec = sync.OnceValue(func() artifact.DocumentCodec[Evaluation] {
+	return artifact.DocumentCodec[Evaluation]{
+		Name: "run record evaluation", Contract: evaluationContract,
+		Decode: func(data []byte, value *Evaluation) error {
+			var body evaluationBody
+			if err := strictjson.DecodeBytes(data, &body); err != nil {
+				return err
+			}
+			*value = Evaluation{
+				Version: body.Version, Recipe: body.Recipe, Run: body.Run,
+				Dataset: body.Dataset, Metrics: body.Metrics, Verification: body.Verification,
+			}
+			return nil
+		},
+		Encode: evaluationContent, Canonicalize: canonicalizeEvaluation,
+		Clone:       artifact.DeepCopy[Evaluation](),
+		Identity:    func(value Evaluation) artifact.ID { return value.ID },
+		SetIdentity: func(value *Evaluation, id artifact.ID) { value.ID = id },
+	}
+})
 
-var runCodec = artifact.DocumentCodec[Run]{
-	Name: "run record", ContractFor: func(value Run) artifact.DocumentContract {
-		return runContractForVersion(value.Version)
-	},
-	Decode: func(data []byte, value *Run) error {
-		var body runBody
-		if err := strictjson.DecodeBytes(data, &body); err != nil {
-			return err
-		}
-		*value = Run{
-			Version: body.Version, Recipe: body.Recipe, Outcome: body.Outcome,
-			Inputs: body.Inputs, Outputs: body.Outputs, Failure: body.Failure,
-			CodeCommit: body.CodeCommit, MeasuredNS: body.MeasuredNS, Phases: body.Phases,
-		}
-		if body.Request != nil {
-			value.Request = *body.Request
-		}
-		if body.Environment != nil {
-			value.Environment = *body.Environment
-		}
-		return nil
-	},
-	Encode: runContent, Canonicalize: canonicalizeRun, Clone: artifact.DeepCopy[Run](),
-	Identity:    func(value Run) artifact.ID { return value.ID },
-	SetIdentity: func(value *Run, id artifact.ID) { value.ID = id },
-}
+var runCodec = sync.OnceValue(func() artifact.DocumentCodec[Run] {
+	return artifact.DocumentCodec[Run]{
+		Name: "run record", ContractFor: func(value Run) artifact.DocumentContract {
+			return runContractForVersion(value.Version)
+		},
+		Decode: func(data []byte, value *Run) error {
+			var body runBody
+			if err := strictjson.DecodeBytes(data, &body); err != nil {
+				return err
+			}
+			*value = Run{
+				Version: body.Version, Recipe: body.Recipe, Outcome: body.Outcome,
+				Inputs: body.Inputs, Outputs: body.Outputs, Failure: body.Failure,
+				CodeCommit: body.CodeCommit, MeasuredNS: body.MeasuredNS, Phases: body.Phases,
+			}
+			if body.Request != nil {
+				value.Request = *body.Request
+			}
+			if body.Environment != nil {
+				value.Environment = *body.Environment
+			}
+			return nil
+		},
+		Encode: runContent, Canonicalize: canonicalizeRun, Clone: artifact.DeepCopy[Run](),
+		Identity:    func(value Run) artifact.ID { return value.ID },
+		SetIdentity: func(value *Run, id artifact.ID) { value.ID = id },
+	}
+})
 
 // Outcome is the one canonical execution-outcome vocabulary: every
 // subsystem expresses how an execution ENDED with these ten members
@@ -260,7 +265,7 @@ func NewRunWithRequest(
 	outputs []artifact.ID,
 	failure string,
 ) (Run, error) {
-	return runCodec.NewInitial(Run{
+	return runCodec().NewInitial(Run{
 		Recipe: recipeID, Outcome: outcome,
 		Inputs: slices.Clone(inputs), Request: request, Outputs: slices.Clone(outputs), Failure: failure,
 	})
@@ -294,7 +299,7 @@ func NewRun(
 	inputs, outputs []artifact.ID,
 	failure string,
 ) (Run, error) {
-	return runCodec.NewInitial(Run{
+	return runCodec().NewInitial(Run{
 		Recipe: recipeID, Outcome: outcome,
 		Inputs: slices.Clone(inputs), Outputs: slices.Clone(outputs), Failure: failure,
 	})
@@ -309,7 +314,7 @@ func NewBoundRun(
 	measuredNS uint64,
 	phases []PhaseMetric,
 ) (Run, error) {
-	return runCodec.New(Run{
+	return runCodec().New(Run{
 		Version: artifact.SecondDocumentVersion, Recipe: recipeID, Outcome: outcome,
 		Inputs: slices.Clone(inputs), Outputs: slices.Clone(outputs), Failure: failure,
 		CodeCommit: codeCommit, Environment: environment, MeasuredNS: measuredNS,
@@ -318,18 +323,18 @@ func NewBoundRun(
 }
 
 func ParseRun(content []byte) (Run, error) {
-	return runCodec.Parse(content)
+	return runCodec().Parse(content)
 }
 
 func RequireRun(ctx context.Context, reader artifact.Reader, id artifact.ID) (Run, error) {
-	return runCodec.Require(ctx, reader, id)
+	return runCodec().Require(ctx, reader, id)
 }
 
 // RequireExactRun loads a run with exactly the dependency parents and
 // produced-by outputs derived from its immutable record. Other children may
 // legitimately depend on the run and do not alter its execution authority.
 func RequireExactRun(ctx context.Context, reader artifact.Reader, id artifact.ID) (Run, error) {
-	run, err := runCodec.Require(ctx, reader, id)
+	run, err := runCodec().Require(ctx, reader, id)
 	if err != nil {
 		return Run{}, err
 	}
@@ -375,11 +380,11 @@ func canonicalLineage(values []artifact.Lineage) []artifact.Lineage {
 }
 
 func (r Run) ValidateIdentity() error {
-	return runCodec.ValidateIdentity(r)
+	return runCodec().ValidateIdentity(r)
 }
 
 func (r Run) Content() (artifact.Content, error) {
-	return runCodec.Content(r)
+	return runCodec().Content(r)
 }
 
 func (r Run) Lineage() []artifact.Lineage {
@@ -405,7 +410,7 @@ func (r Run) Lineage() []artifact.Lineage {
 }
 
 func (r Run) Batch(key string) (artifact.Batch, error) {
-	return runCodec.Batch(key, r, r.Lineage(), nil)
+	return runCodec().Batch(key, r, r.Lineage(), nil)
 }
 
 func NewEvaluation(
@@ -416,7 +421,7 @@ func NewEvaluation(
 		Version: artifact.InitialDocumentVersion, Recipe: recipeID, Run: runID, Dataset: datasetID,
 		Metrics: slices.Clone(metrics),
 	}
-	return evaluationCodec.New(evaluation)
+	return evaluationCodec().New(evaluation)
 }
 
 // StateUnread is the state of a reading whose recipe's state the store could not say as its run executed: it earns no
@@ -426,23 +431,23 @@ const StateUnread = "state unread"
 // UnderState is the evaluation as a reading under the state the store recorded of its model.
 func (e Evaluation) UnderState(state string) (Evaluation, error) {
 	e.Verification = state
-	return evaluationCodec.New(e)
+	return evaluationCodec().New(e)
 }
 
 func ParseEvaluation(content []byte) (Evaluation, error) {
-	return evaluationCodec.Parse(content)
+	return evaluationCodec().Parse(content)
 }
 
 func RequireEvaluation(ctx context.Context, reader artifact.Reader, id artifact.ID) (Evaluation, error) {
-	return evaluationCodec.Require(ctx, reader, id)
+	return evaluationCodec().Require(ctx, reader, id)
 }
 
 func (e Evaluation) ValidateIdentity() error {
-	return evaluationCodec.ValidateIdentity(e)
+	return evaluationCodec().ValidateIdentity(e)
 }
 
 func (e Evaluation) Content() (artifact.Content, error) {
-	return evaluationCodec.Content(e)
+	return evaluationCodec().Content(e)
 }
 
 func (e Evaluation) Lineage() []artifact.Lineage {

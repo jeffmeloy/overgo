@@ -57,7 +57,7 @@ func (b *blasState) convolutionStaging(state *device.State, shapes []cudnn.Shape
 		if !ok {
 			return 0, errors.New("convolution staging size overflows")
 		}
-		bytes, ok := checked.Mul64(words, f32ScalarBytes)
+		bytes, ok := checked.Mul64(words, f32ScalarBytes())
 		if !ok {
 			return 0, errors.New("convolution staging byte count overflows")
 		}
@@ -97,10 +97,10 @@ func launchSpatialConvolution(state *device.State, functions functionSet, blas *
 	channels := uint32(shape.In)
 	count := channels * positions
 	planarInput := blas.staging
-	planarOutput := planarInput + driver.DevicePtr(uint64(count)*f32ScalarBytes)
+	planarOutput := planarInput + driver.DevicePtr(uint64(count)*f32ScalarBytes())
 	channelsOut := uint32(shape.Out)
 	outCount := channelsOut * positions
-	workspace := planarOutput + driver.DevicePtr(uint64(outCount)*f32ScalarBytes)
+	workspace := planarOutput + driver.DevicePtr(uint64(outCount)*f32ScalarBytes())
 	if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &planarInput, &channels, &positions, &count); err != nil {
 		return err
 	}

@@ -224,7 +224,7 @@ func imageCapability() Capability {
 			modelrecipe.ModuleLatentImagePrepare:     latent,
 			modelrecipe.ModuleOscillatorImagePrepare: oscillator,
 			modelrecipe.ModuleDiffusionImagePrepare:  diffusion,
-			modelrecipe.ModuleRAEImagePrepare:        raeImage,
+			modelrecipe.ModuleRAEImagePrepare:        raeImage(),
 		}.Execute,
 		Preview: capabilityruntime.ExecutorCatalog{modelrecipe.ModuleLatentImagePrepare: depthPreview}.Execute,
 	}

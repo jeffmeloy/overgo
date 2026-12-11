@@ -61,7 +61,7 @@ func TestTextTargetModalitiesUseDeclaredScorers(t *testing.T) {
 
 func textTargetView(t *testing.T, input recipecontract.Modality) SFTEvaluationView {
 	t.Helper()
-	view := testcheck.Must(sftEvaluationViewCodec.New(SFTEvaluationView{
+	view := testcheck.Must(sftEvaluationViewCodec().New(SFTEvaluationView{
 		Version:            artifact.InitialDocumentVersion,
 		Objective:          testutil.ArtifactID(t, artifact.KindProfile, "text target objective"),
 		Dataset:            testutil.ArtifactID(t, artifact.KindDataset, "text target dataset"),

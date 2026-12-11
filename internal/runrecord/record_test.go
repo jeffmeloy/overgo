@@ -86,7 +86,7 @@ func TestRunAndEvaluationPersistWithLineage(t *testing.T) {
 	evaluation := testcheck.Must(NewEvaluation(recipeID, run.ID, datasetID, []Metric{{
 		Name: "quality", Value: 1, Direction: DirectionMaximize,
 	}}))(t)
-	batch = testcheck.Must(evaluationCodec.Batch("fixture/evaluation", evaluation, evaluation.Lineage(), []artifact.AliasBinding{{Name: EvaluationRunAlias(evaluation.Run), Target: evaluation.ID}}))(t)
+	batch = testcheck.Must(evaluationCodec().Batch("fixture/evaluation", evaluation, evaluation.Lineage(), []artifact.AliasBinding{{Name: EvaluationRunAlias(evaluation.Run), Target: evaluation.ID}}))(t)
 	if _, err := store.Commit(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestBoundRunEnvironmentAndPhasesRoundTrip(t *testing.T) {
 		Device: "RTX 4090", Backend: "cuda", Driver: "591.44", Runtime: "go1.25",
 	}))(t)
 	content := testcheck.Must(environment.Content())(t)
-	parsedEnvironment, err := environmentCodec.Parse(content.Data)
+	parsedEnvironment, err := environmentCodec().Parse(content.Data)
 	if err != nil || parsedEnvironment != environment {
 		t.Fatalf("environment round trip = (%+v, %v)", parsedEnvironment, err)
 	}
@@ -211,7 +211,7 @@ func TestBoundRunRejectsUncontrolledTimingFacts(t *testing.T) {
 func TestBoundRunPersistsEnvironmentLineage(t *testing.T) {
 	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
-	environment := testcheck.Must(environmentCodec.New(Environment{
+	environment := testcheck.Must(environmentCodec().New(Environment{
 		Version: artifact.InitialDocumentVersion, Host: "fixture-host", OS: "linux", Arch: "amd64",
 		Device: "A100", Backend: "cuda", Driver: "580.65", Runtime: "go1.25",
 	}))(t)

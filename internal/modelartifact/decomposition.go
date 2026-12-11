@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/organ"
@@ -37,16 +38,18 @@ type ComponentDecompositionDocument struct {
 	ID         artifact.ID         `json:"-"`
 }
 
-var componentDecompositionCodec = artifact.JSONDocumentCodec(
-	"model artifact component decomposition", artifact.KindTensorSet,
-	ComponentDecompositionMediaType, ComponentDecompositionSchema,
-	canonicalizeComponentDecomposition,
-	func(value ComponentDecompositionDocument) artifact.ID { return value.ID },
-	func(value *ComponentDecompositionDocument, id artifact.ID) { value.ID = id },
-)
+var componentDecompositionCodec = sync.OnceValue(func() artifact.DocumentCodec[ComponentDecompositionDocument] {
+	return artifact.JSONDocumentCodec(
+		"model artifact component decomposition", artifact.KindTensorSet,
+		ComponentDecompositionMediaType, ComponentDecompositionSchema,
+		canonicalizeComponentDecomposition,
+		func(value ComponentDecompositionDocument) artifact.ID { return value.ID },
+		func(value *ComponentDecompositionDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
 func ParseComponentDecomposition(content []byte) (ComponentDecompositionDocument, error) {
-	return componentDecompositionCodec.Parse(content)
+	return componentDecompositionCodec().Parse(content)
 }
 
 func canonicalizeComponentDecomposition(value *ComponentDecompositionDocument) error {

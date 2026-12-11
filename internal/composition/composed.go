@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -52,26 +53,27 @@ type ComposedModelDocument struct {
 	ID            artifact.ID                 `json:"-"`
 }
 
-var composedModelCodec = artifact.JSONDocumentCodec(
-	"composed model", artifact.KindModel, ComposedModelMediaType, ComposedModelSchema,
-	canonicalizeComposedModel,
-	func(value ComposedModelDocument) artifact.ID { return value.ID },
-	func(value *ComposedModelDocument, id artifact.ID) { value.ID = id },
-)
+var composedModelCodec = sync.OnceValue(func() artifact.DocumentCodec[ComposedModelDocument] {
+	return artifact.JSONDocumentCodec(
+		"composed model", artifact.KindModel, ComposedModelMediaType, ComposedModelSchema,
+		canonicalizeComposedModel,
+		func(value ComposedModelDocument) artifact.ID { return value.ID },
+		func(value *ComposedModelDocument, id artifact.ID) { value.ID = id },
+	)
+})
 
 // NewComposedModel identifies one composed artifact.
 func NewComposedModel(value ComposedModelDocument) (ComposedModelDocument, error) {
 	value.Version = ComposedModelVersion
-	value.ID = artifact.ID{}
-	return composedModelCodec.New(value)
+	return composedModelCodec().New(value)
 }
 
 func ParseComposedModel(content []byte) (ComposedModelDocument, error) {
-	return composedModelCodec.Parse(content)
+	return composedModelCodec().Parse(content)
 }
 
 func (d ComposedModelDocument) Content() (artifact.Content, error) {
-	return composedModelCodec.Content(d)
+	return composedModelCodec().Content(d)
 }
 
 func (d ComposedModelDocument) Lineage() []artifact.Lineage {
@@ -97,7 +99,7 @@ func (d ComposedModelDocument) Lineage() []artifact.Lineage {
 }
 
 func (d ComposedModelDocument) Batch(key string) (artifact.Batch, error) {
-	return composedModelCodec.Batch(key, d, d.Lineage(), nil)
+	return composedModelCodec().Batch(key, d, d.Lineage(), nil)
 }
 
 func canonicalizeComposedModel(value *ComposedModelDocument) error {

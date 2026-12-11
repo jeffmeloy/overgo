@@ -26,7 +26,7 @@ func TestAClipAskingNoUpscaleIsTakenIn(t *testing.T) {
 	testcheck.Must(latentvideo.WriteUpscaleReading(roots, latentvideo.UpscaleReading{Levels: []latentvideo.LevelReading{
 		{Level: "high", Factor: 2, VMAF: 99}, {Level: "clean-high", Factor: 2, VMAF: 99.5},
 	}}))(t)
-	catalog := BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent)
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
 	controls, refusal := catalog.Controls(modelrecipe.ModuleOscillatorVideoPrepare, "")
 	if refusal != "" {
 		t.Fatal(refusal)

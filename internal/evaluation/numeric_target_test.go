@@ -13,7 +13,7 @@ func TestNumericTargetEvaluationAvoidsShapeAndDistributionAssumptions(t *testing
 	for _, modality := range []recipecontract.Modality{recipecontract.ModalityTimeSeries, recipecontract.ModalityTable} {
 		view := textTargetView(t, modality)
 		view.Signature.Outputs[0] = modality
-		view = testcheck.Must(sftEvaluationViewCodec.New(view))(t)
+		view = testcheck.Must(sftEvaluationViewCodec().New(view))(t)
 		plan := testcheck.Must(compileNumericTargetPlan(view, numericTargetSuite{
 			Scorers: []numericScorerSpec{
 				{Kind: numericAbsoluteError, Unit: "declared-unit"},

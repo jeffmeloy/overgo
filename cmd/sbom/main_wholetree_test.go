@@ -96,8 +96,8 @@ func TestTheSBOMListsWhatTheBuildCompilesIn(t *testing.T) {
 			t.Fatalf("the SBOM lists %s, which no package compiles in", path)
 		}
 	}
-	if len(external) != len(requirements) {
-		t.Fatalf("the external requirements listed are %v, want the %d NVIDIA libraries the binaries load", external, len(requirements))
+	if len(external) != len(requirements()) {
+		t.Fatalf("the external requirements listed are %v, want the %d NVIDIA libraries the binaries load", external, len(requirements()))
 	}
 	undeclared := maps.Clone(moduleLicenses)
 	delete(undeclared, "github.com/icza/bitio")

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -29,13 +30,24 @@ type preferenceTargetSuite struct {
 	Policy trainingprogram.PreferencePolicy `json:"policy"`
 }
 
+// preferenceAuthorities are what a held-out preference plan, paired or unpaired, is judged under: its view, its
+// objective and its held-out membership, in its document in that order.
+type preferenceAuthorities struct {
+	View      artifact.ID `json:"view"`
+	Objective artifact.ID `json:"objective"`
+	Heldout   artifact.ID `json:"heldout"`
+}
+
+// lineage is what a plan under these authorities depends on: them and its reference.
+func (authorities preferenceAuthorities) lineage(reference artifact.ID) []artifact.ID {
+	return []artifact.ID{authorities.View, authorities.Objective, authorities.Heldout, reference}
+}
+
 // preferenceTargetPlan binds a DPO objective, its held-out view, the policy, and held-out record ids.
 type preferenceTargetPlan struct {
-	ID        artifact.ID                      `json:"-"`
-	Version   uint16                           `json:"version"`
-	View      artifact.ID                      `json:"view"`
-	Objective artifact.ID                      `json:"objective"`
-	Heldout   artifact.ID                      `json:"heldout"`
+	ID      artifact.ID `json:"-"`
+	Version uint16      `json:"version"`
+	preferenceAuthorities
 	Signature recipecontract.ModalitySignature `json:"signature"`
 	Policy    trainingprogram.PreferencePolicy `json:"policy"`
 	Records   []string                         `json:"records"`
@@ -70,16 +82,20 @@ type preferenceTargetReport struct {
 }
 
 var (
-	preferenceTargetPlanCodec = artifact.JSONDocumentCodec(
-		"preference target plan", artifact.KindProfile, preferenceTargetPlanMedia, preferenceTargetPlanSchema,
-		canonicalizePreferenceTargetPlan, func(value preferenceTargetPlan) artifact.ID { return value.ID },
-		func(value *preferenceTargetPlan, id artifact.ID) { value.ID = id },
-	)
-	preferenceTargetReportCodec = artifact.JSONDocumentCodec(
-		"preference target report", artifact.KindEvaluation, preferenceTargetReportMedia, preferenceTargetReportSchema,
-		canonicalizePreferenceTargetReport, func(value preferenceTargetReport) artifact.ID { return value.ID },
-		func(value *preferenceTargetReport, id artifact.ID) { value.ID = id },
-	)
+	preferenceTargetPlanCodec = sync.OnceValue(func() artifact.DocumentCodec[preferenceTargetPlan] {
+		return artifact.JSONDocumentCodec(
+			"preference target plan", artifact.KindProfile, preferenceTargetPlanMedia, preferenceTargetPlanSchema,
+			canonicalizePreferenceTargetPlan, func(value preferenceTargetPlan) artifact.ID { return value.ID },
+			func(value *preferenceTargetPlan, id artifact.ID) { value.ID = id },
+		)
+	})
+	preferenceTargetReportCodec = sync.OnceValue(func() artifact.DocumentCodec[preferenceTargetReport] {
+		return artifact.JSONDocumentCodec(
+			"preference target report", artifact.KindEvaluation, preferenceTargetReportMedia, preferenceTargetReportSchema,
+			canonicalizePreferenceTargetReport, func(value preferenceTargetReport) artifact.ID { return value.ID },
+			func(value *preferenceTargetReport, id artifact.ID) { value.ID = id },
+		)
+	})
 )
 
 // compilePreferenceTargetPlan binds preference evaluation authorities.
@@ -101,21 +117,20 @@ func compilePreferenceTargetPlan(
 	for index, record := range view.Records {
 		records[index] = record.ID
 	}
-	return preferenceTargetPlanCodec.NewInitial(preferenceTargetPlan{
-		View: view.ID, Objective: objective.ID,
-		Heldout: view.HeldoutMembership, Signature: view.Signature.Clone(), Policy: suite.Policy, Records: records,
+	return preferenceTargetPlanCodec().NewInitial(preferenceTargetPlan{
+		preferenceAuthorities: preferenceAuthorities{View: view.ID, Objective: objective.ID, Heldout: view.HeldoutMembership},
+		Signature:             view.Signature.Clone(), Policy: suite.Policy, Records: records,
 	})
 }
 
 // Batch stages the plan with lineage to its view, objective, held-out membership, and reference.
 func (plan preferenceTargetPlan) Batch(key string) (artifact.Batch, error) {
-	parents := []artifact.ID{plan.View, plan.Objective, plan.Heldout, plan.Policy.Reference}
-	return preferenceTargetPlanCodec.Batch(key, plan, artifact.DependencyLineage(plan.ID, parents...), nil)
+	return preferenceTargetPlanCodec().DependentBatch(key, plan, plan.lineage(plan.Policy.Reference)...)
 }
 
 // scorePreferenceTargets evaluates preference observations against frozen authorities.
 func scorePreferenceTargets(plan preferenceTargetPlan, observations []preferenceTargetObservation) (preferenceTargetReport, error) {
-	if err := preferenceTargetPlanCodec.ValidateIdentity(plan); err != nil || len(observations) != len(plan.Records) {
+	if err := preferenceTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Records) {
 		return preferenceTargetReport{}, errors.New("evaluation: preference observations differ from plan")
 	}
 	observations = slices.Clone(observations)
@@ -155,12 +170,12 @@ func scorePreferenceTargets(plan preferenceTargetPlan, observations []preference
 		{Name: preferenceLossMetric, Value: loss / count, Direction: runrecord.DirectionMinimize},
 		{Name: preferenceMarginMetric, Value: relativeMargin / count, Direction: runrecord.DirectionMaximize},
 	}
-	return preferenceTargetReportCodec.New(report)
+	return preferenceTargetReportCodec().New(report)
 }
 
 // Batch stages the report with lineage to its plan.
 func (report preferenceTargetReport) Batch(key string) (artifact.Batch, error) {
-	return preferenceTargetReportCodec.Batch(key, report, artifact.DependencyLineage(report.ID, report.Plan), nil)
+	return preferenceTargetReportCodec().DependentBatch(key, report, report.Plan)
 }
 
 // CompilePreferenceHeldoutPlan is the preference held-out slice: a DPO

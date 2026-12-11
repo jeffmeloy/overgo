@@ -50,7 +50,7 @@ func TestMOSSImageValidation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			roots, store := overgodbtest.DataRoot(t)
 			root := testutil.ExtractTarGzipInto(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db", filepath.Join(roots.Models, "moss"))
-			capability := mediacapability.Catalog[recipe.TaskImageGen]
+			capability := mediacapability.Catalog()[recipe.TaskImageGen]
 			capability.Execute = capabilityruntime.JSONScalar[latentimage.Request, *latentimage.Generator, latentimage.EncodedImage](
 				"image-gen", latentimage.ValidateRequest,
 				func(ctx context.Context, repository artifact.Repository, path string, program recipe.Program, input latentimage.Request) (*latentimage.Generator, error) {

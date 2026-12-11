@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/densecausal"
@@ -56,12 +57,14 @@ type trainingSamples struct {
 	Strips  []sampleStrip `json:"strips"`
 }
 
-var trainingSamplesCodec = artifact.JSONDocumentCodec(
-	"training samples", artifact.KindEvidence, trainingSamplesMediaType, trainingSamplesSchema,
-	canonicalizeTrainingSamples,
-	func(value trainingSamples) artifact.ID { return value.ID },
-	func(value *trainingSamples, id artifact.ID) { value.ID = id },
-)
+var trainingSamplesCodec = sync.OnceValue(func() artifact.DocumentCodec[trainingSamples] {
+	return artifact.JSONDocumentCodec(
+		"training samples", artifact.KindEvidence, trainingSamplesMediaType, trainingSamplesSchema,
+		canonicalizeTrainingSamples,
+		func(value trainingSamples) artifact.ID { return value.ID },
+		func(value *trainingSamples, id artifact.ID) { value.ID = id },
+	)
+})
 
 func canonicalizeTrainingSamples(value *trainingSamples) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion || value.Trained.Kind() != artifact.KindCheckpoint || len(value.Strips) == 0 {
@@ -166,11 +169,11 @@ func (sampler *sampler) sample(ctx context.Context, step int) error {
 
 // publish stores the samples as a document about the trained model.
 func (sampler *sampler) publish(ctx context.Context, store artifact.Repository, trained artifact.ID) (artifact.ID, error) {
-	document, err := trainingSamplesCodec.NewInitial(trainingSamples{Trained: trained, Strips: sampler.strips})
+	document, err := trainingSamplesCodec().NewInitial(trainingSamples{Trained: trained, Strips: sampler.strips})
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	batch, err := trainingSamplesCodec.Batch("training/samples/"+document.ID.String(), document, artifact.DependencyLineage(document.ID, trained), nil)
+	batch, err := trainingSamplesCodec().Batch("training/samples/"+document.ID.String(), document, artifact.DependencyLineage(document.ID, trained), nil)
 	if err != nil {
 		return artifact.ID{}, err
 	}

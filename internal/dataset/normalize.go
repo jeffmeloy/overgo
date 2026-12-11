@@ -4,9 +4,9 @@ package dataset
 // bytes; each codec owns its canonical-form fact (see artifact.DocumentCodec).
 
 func Normalize(data []byte) (Document, []byte, error) {
-	return documentCodec.Normalize(data)
+	return documentCodec().Normalize(data)
 }
 
 func NormalizeMembership(data []byte) (Membership, []byte, error) {
-	return membershipCodec.Normalize(data)
+	return membershipCodec().Normalize(data)
 }

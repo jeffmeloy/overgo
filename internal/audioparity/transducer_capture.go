@@ -77,7 +77,7 @@ type transducerChunk struct {
 	Frames int `json:"frames"`
 }
 
-var transducerCaptureContract = artifact.JSONContract(artifact.KindEvidence, "overgo/audio-transducer-golden/v1")
+var transducerCaptureContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-transducer-golden/v1"}
 
 func (c transducerCapture) validate() error {
 	if c.Version != 1 || !c.Model.Valid() || c.Model.Kind() != artifact.KindModel || !gitauthority.ValidObjectID(c.Revision) || strings.ToLower(c.Revision) != c.Revision || c.License == "" || c.Fixture == "" || c.Reference == "" ||

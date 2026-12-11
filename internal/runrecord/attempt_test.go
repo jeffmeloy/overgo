@@ -10,7 +10,7 @@ import (
 )
 
 func NewAttemptRecord(record AttemptRecord) (AttemptRecord, error) {
-	return attemptCodec.NewInitial(record)
+	return attemptCodec().NewInitial(record)
 }
 
 func fixtureAttempt(t *testing.T) AttemptRecord {
@@ -32,7 +32,7 @@ func fixtureAttempt(t *testing.T) AttemptRecord {
 func TestAttemptRecordRoundTrip(t *testing.T) {
 	record := testcheck.Must(NewAttemptRecord(fixtureAttempt(t)))(t)
 	content := testcheck.Must(record.Content())(t)
-	parsed, err := attemptCodec.Parse(content.Data)
+	parsed, err := attemptCodec().Parse(content.Data)
 	if err != nil || parsed.ID != record.ID || parsed.PlanItem != "attempt-records" ||
 		parsed.Selection.Excluded != 5 || parsed.Diff.Insertions != 40 {
 		t.Fatalf("parsed attempt = (%+v, %v)", parsed, err)

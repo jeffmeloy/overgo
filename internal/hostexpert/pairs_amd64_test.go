@@ -19,7 +19,7 @@ import (
 // row had taken 54.
 func TestATwoRowGroupMatchesTheFourRowKernel(t *testing.T) {
 	t.Parallel()
-	if !avx2 {
+	if !avx2() {
 		t.Skip("the processor or the system runs no AVX2 kernels")
 	}
 	type kernels = func(*byte, int, *[tokensPerKernel]*byte, *[tokensPerKernel]float32)
@@ -36,7 +36,7 @@ func TestATwoRowGroupMatchesTheFourRowKernel(t *testing.T) {
 		{"iq4_nl", dtype.IQ4NL, testIntermediate, quantizeSplitQ80, splitParts * testIntermediate / blockValues * q80BlockBytes, iq4NLDots2, iq4NLDots4},
 		{"q8_0", dtype.Q8_0, testIntermediate, quantizeSplitQ80, splitParts * testIntermediate / blockValues * q80BlockBytes, q80Dots2, q80Dots4},
 	}
-	if avx512 {
+	if avx512() {
 		formats = append(formats, formats[1])
 		formats[len(formats)-1].name, formats[len(formats)-1].two, formats[len(formats)-1].four = "iq3_s in 512-bit lanes", iq3SDots2Z, iq3SDots4Z
 	}

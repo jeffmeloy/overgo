@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -37,17 +38,21 @@ const (
 	benchmarkImportVersion   = 1
 )
 
-var benchmarkRecordCodec = artifact.JSONDocumentCodec(
-	"benchmark record", artifact.KindDatasetShard, benchmarkRecordMediaType, benchmarkRecordSchema,
-	canonicalizeBenchmarkRecord, func(value BenchmarkRecord) artifact.ID { return value.ID },
-	func(value *BenchmarkRecord, id artifact.ID) { value.ID = id },
-)
+var benchmarkRecordCodec = sync.OnceValue(func() artifact.DocumentCodec[BenchmarkRecord] {
+	return artifact.JSONDocumentCodec(
+		"benchmark record", artifact.KindDatasetShard, benchmarkRecordMediaType, benchmarkRecordSchema,
+		canonicalizeBenchmarkRecord, func(value BenchmarkRecord) artifact.ID { return value.ID },
+		func(value *BenchmarkRecord, id artifact.ID) { value.ID = id },
+	)
+})
 
-var benchmarkImportCodec = artifact.JSONDocumentCodec(
-	"benchmark import", artifact.KindDataset, benchmarkImportMediaType, benchmarkImportSchema,
-	canonicalizeBenchmarkImport, func(value BenchmarkImport) artifact.ID { return value.ID },
-	func(value *BenchmarkImport, id artifact.ID) { value.ID = id },
-)
+var benchmarkImportCodec = sync.OnceValue(func() artifact.DocumentCodec[BenchmarkImport] {
+	return artifact.JSONDocumentCodec(
+		"benchmark import", artifact.KindDataset, benchmarkImportMediaType, benchmarkImportSchema,
+		canonicalizeBenchmarkImport, func(value BenchmarkImport) artifact.ID { return value.ID },
+		func(value *BenchmarkImport, id artifact.ID) { value.ID = id },
+	)
+})
 
 type FieldBinding struct {
 	Target string `json:"target"`
@@ -114,11 +119,11 @@ func ImportBenchmark(ctx context.Context, repository artifact.Repository, path s
 			}
 			fields[index] = BenchmarkField{Name: binding.Target, Value: slices.Clone(value)}
 		}
-		record, err := benchmarkRecordCodec.New(BenchmarkRecord{Profile: profile, Ordinal: ordinal, Fields: fields})
+		record, err := benchmarkRecordCodec().New(BenchmarkRecord{Profile: profile, Ordinal: ordinal, Fields: fields})
 		if err != nil {
 			return err
 		}
-		batch, err := benchmarkRecordCodec.Batch(
+		batch, err := benchmarkRecordCodec().Batch(
 			"dataset/benchmark/record/"+profile.String()+"/"+strconv.FormatUint(ordinal, 10), record, nil, nil,
 		)
 		if err != nil {
@@ -155,11 +160,11 @@ func ImportBenchmark(ctx context.Context, repository artifact.Repository, path s
 		return BenchmarkImport{}, err
 	}
 	result.Count = uint64(len(result.Records))
-	result, err = benchmarkImportCodec.New(result)
+	result, err = benchmarkImportCodec().New(result)
 	if err != nil {
 		return BenchmarkImport{}, err
 	}
-	batch, err := benchmarkImportCodec.Batch(
+	batch, err := benchmarkImportCodec().Batch(
 		"dataset/benchmark/import/"+result.ID.String(), result,
 		artifact.DependencyLineage(result.ID, result.Records...), nil,
 	)
@@ -174,12 +179,12 @@ func ImportBenchmark(ctx context.Context, repository artifact.Repository, path s
 
 // ReadBenchmarkImport loads one committed benchmark import document.
 func ReadBenchmarkImport(ctx context.Context, reader artifact.Reader, id artifact.ID) (BenchmarkImport, bool, error) {
-	return benchmarkImportCodec.Read(ctx, reader, id)
+	return benchmarkImportCodec().Read(ctx, reader, id)
 }
 
 // ReadBenchmarkRecord loads one committed benchmark case record.
 func ReadBenchmarkRecord(ctx context.Context, reader artifact.Reader, id artifact.ID) (BenchmarkRecord, bool, error) {
-	return benchmarkRecordCodec.Read(ctx, reader, id)
+	return benchmarkRecordCodec().Read(ctx, reader, id)
 }
 
 func compileBenchmarkImport(spec BenchmarkImportSpec) (BenchmarkImportSpec, artifact.ID, error) {

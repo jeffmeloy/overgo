@@ -169,7 +169,7 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 			return nil, refusal{err}
 		}
 		if err == nil {
-			modelID, definition, err := prepareGenerationCandidate(ctx, repository, path, source.Task, mediacapability.Catalog[source.Task])
+			modelID, definition, err := prepareGenerationCandidate(ctx, repository, path, source.Task, mediacapability.Catalog()[source.Task])
 			if err != nil {
 				return nil, refusal{err}
 			}
@@ -290,7 +290,7 @@ func validationAt(ctx context.Context, repository *overgodb.Store, path, project
 			return operation.Request{}, nil, refusal{err}
 		}
 		if err == nil {
-			return prepareGenerationValidation(ctx, repository, path, source.Task, mediacapability.Catalog[source.Task], revision, policy.ImagePrompt)
+			return prepareGenerationValidation(ctx, repository, path, source.Task, mediacapability.Catalog()[source.Task], revision, policy.ImagePrompt)
 		}
 	}
 	candidate, err := modelintake.PrepareInferenceCandidate(ctx, repository, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)

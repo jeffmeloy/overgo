@@ -46,21 +46,21 @@ func TestFirstASRArtifactElection(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("registered election = (%t, %v)", found, err)
 	}
-	replayed, err := electionCodec.Parse(stored.Data)
+	replayed, err := electionCodec().Parse(stored.Data)
 	if err != nil || replayed.ID != election.ID {
 		t.Fatalf("replayed election = (%s, %v)", replayed.ID, err)
 	}
 
-	withoutReference := electionCodec.Clone(election)
+	withoutReference := electionCodec().Clone(election)
 	withoutReference.Files = slicesWithoutRole(withoutReference.Files, "reference-code")
 	withoutReference.ID = artifact.ID{}
-	if _, err := electionCodec.NewInitial(withoutReference); err == nil {
+	if _, err := electionCodec().NewInitial(withoutReference); err == nil {
 		t.Fatal("election accepted without reference execution bytes")
 	}
-	withoutParity := electionCodec.Clone(election)
+	withoutParity := electionCodec().Clone(election)
 	withoutParity.Observations[0].Observed = "different transcript"
 	withoutParity.ID = artifact.ID{}
-	if _, err := electionCodec.NewInitial(withoutParity); err == nil {
+	if _, err := electionCodec().NewInitial(withoutParity); err == nil {
 		t.Fatal("election accepted without pinned transcript parity")
 	}
 }

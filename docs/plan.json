@@ -93,17 +93,6 @@
       "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
       "steps": [
         {
-          "id": "cuda-one-binary",
-          "title": "A cuda package's due lane tests run in one invocation of its test binary on one CUDA context, each test's executed reach still kept apart (coverage counters written and cleared between tests), falling back to a process per test only where reach cannot be kept apart",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestAPackagesDueCudaTestsRunInOneBinary$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/cudatest"
-          ],
-          "rationale": "SQA-760. The cuda lane runs 494 tests one process each through RunLaneTest, paying a cold CUDA driver and context start for 0.3-1.5 s tests (~13.5 min of the card). runtime/coverage can write and clear counters per test inside one process, which keeps per-test executed reach."
-        },
-        {
           "id": "real-children",
           "title": "A spawning test's reach holds what its children of the same covered binary executed, read from its run's coverage folder, where lane walls show its covered run costs less than its package-reach reruns",
           "verify": "go test ./internal/landing -count=1 -run '^TestAChildsExecutedCodeOwesItsTest$'",

@@ -16,6 +16,50 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "retest-starvation",
+      "title": "No re-test lane is starved and none hides its backlog: a lane's last pass outlives a yield, status names each lane's owed tests and oldest pass, and lanes run in an order no long lane can hold back for ever",
+      "steps": [
+        {
+          "id": "last-passed-survives",
+          "title": "A yielded run keeps each lane's last pass, and loop -status and status.json name, per lane, the tests owed and the commit of its oldest standing pass",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAYieldKeepsTheLanesLastPass$'",
+          "files": [
+            "internal/plan",
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-763. Writing Yielded overwrites plan.LaneTest, so status drops last_passed; retest_owes prints a placeholder with no counts. 494 of 494 cuda tests last passed before d782f0f47 and ea332b321, 421 models tests at fc0a24612 (over 7 h), and nothing said so."
+        },
+        {
+          "id": "fair-lane-order",
+          "title": "The re-test orders lanes so a lane that yielded on the run before cannot keep older owed lanes waiting, lanes holding directly edited packages run first, and a yield carries the lane's untouched owed tests to the next commit instead of starting it over",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestNoLaneIsStarvedByOneThatYields$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing"
+          ],
+          "rationale": "SQA-763. orderLanesCheapestFirst lets model-journey (5 min tests) start and yield at every landing, five times in a row, while 0.5-2 s cuda tests of an edited CUDA package wait. linux-rebaseline's cycle starts only once the lanes are green, so starved lanes hold back the measurement too."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-history-boundary",
+      "title": "No caller reads or compares a published scorecard without the store's judgement: Moves, the newest record and reachedFrom take a History that only ReadHistory makes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "No caller reads or compares a published scorecard without the store's judgement: Moves, the newest record and reachedFrom take a History that only ReadHistory makes",
+          "verify": "go test ./internal/scorecard ./cmd/server ./cmd/validate -count=1 -run '^TestNoPublishedRecordIsReadUnjudged$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/server",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-764. set-aside-references (f83b3fab0) missed three production callers of scorecard.Records: the web UI's /scorecard history diffs set-aside readings into moves, validate -readme can publish them, and reachedFrom/Plan.Chosen can count a cell whose only reading was set aside as measured and skip it. Close the class at the API: Records returns nothing comparable on its own."
+        }
+      ]
+    },
+    {
       "id": "close-judgeable",
       "title": "linux-close can judge every cell against the re-measured baseline: a young cell's allowance comes from evidence of its own, never borrowed and never from print precision",
       "steps": [
@@ -173,6 +217,48 @@
             "internal/overgodbtest"
           ],
           "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
+        }
+      ]
+    },
+    {
+      "id": "narrow-test-closures",
+      "title": "A leaf package's tests import no layer above it, so Go's own test cache and package reach stay narrow: suitetest reads test logs through a leaf of its own, and tests that exercise a higher layer live in it",
+      "steps": [
+        {
+          "id": "suitetest-leaf",
+          "title": "suitetest reads a test's log through a leaf package (LoggedReads and Reads out of testevidence), so its internal imports fall from 52 to at most two and overgodb's TestMain uses it",
+          "verify": "go test ./internal/suitetest -count=1 -run '^TestSuitetestImportsNoLayerAboveIt$'",
+          "files": [
+            "internal/suitetest",
+            "internal/testevidence",
+            "internal/overgodb",
+            "internal/processcontrol"
+          ],
+          "rationale": "SQA-765. suitetest depends on the 52-package testevidence, so processcontrol's and every held suite's test cache misses on unrelated model, tensor and store edits, and overgodb hand-rolls its own TestMain because importing suitetest would cycle."
+        },
+        {
+          "id": "tests-at-their-layer",
+          "title": "Each test that exercises a higher layer lives in that layer's package, so no package's external tests import above it",
+          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoTestImportsAboveItsLayer$'",
+          "files": [
+            "internal/overgodb",
+            "internal/modelrecipe",
+            "internal/dataset",
+            "internal/workflowrecipe",
+            "internal/workflowruntime",
+            "internal/trainingprogram",
+            "internal/trainingworkflow",
+            "internal/modelartifact",
+            "internal/discovery",
+            "internal/model",
+            "internal/cuda/executor",
+            "internal/sampling",
+            "internal/samplingcuda",
+            "internal/envsetting",
+            "internal/inferencesurface",
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-765. Upward XTestImports add 11 to 67 packages to leaf packages' test closures, e.g. overgodb's catalog-retention tests import modelrecipe and dataset, so models-host reran TestLongStoreLifecycles (5m18s-5m26s) on commits that never touched overgodb. The third part, judging spawning tests by internal-test closure, is carried by selection-cleanup/real-children."
         }
       ]
     },

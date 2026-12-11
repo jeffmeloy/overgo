@@ -138,10 +138,10 @@ func proofCost(ctx context.Context, store *overgodb.Store, cell ModelValidation)
 // bindCells gives each cell, in place, what its re-acquisition takes: a
 // benchmark the protocol and cost of its newest evaluation, or
 // its exclusion by its model's declared domains; a training or projection
-// proof the wall of the run its activation accepted, then the grounding the
-// training and projection routes take, then what the files its command is given
-// are (consumedFiles), or, where one cannot be judged, why its credit is
-// withheld (Withheld). A read of a record that fails fails the command:
+// proof the wall of the run its activation accepted, then the command a
+// training recipe keeps and the grounding a projection proof takes, then
+// what the files its command is given are (consumedFiles), or, where one
+// cannot be judged, why its credit is withheld (Withheld). A read of a record that fails fails the command:
 // an unread record is no reason to spend a device re-acquiring blind.
 func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation) error {
 	var benchmarks *benchmarkEvidence
@@ -161,7 +161,7 @@ func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []
 			return err
 		}
 	}
-	if err := groundTraining(ctx, root, store, cells); err != nil {
+	if err := groundTraining(ctx, store, cells); err != nil {
 		return err
 	}
 	if err := groundProjection(ctx, root, store, cells); err != nil {

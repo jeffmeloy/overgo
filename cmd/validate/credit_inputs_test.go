@@ -12,14 +12,15 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingworkflow"
 )
 
 // TestACellsCreditFollowsWhatItRunsAndReads holds SQA-687 and SQA-688's second half: a cell is credited while what its
 // command builds and reads is as it was, and only that. The E4B projection proof runs go test -tags modeltest over
 // internal/server, so its test file, a file only its tag builds and the fixture tree it reads stand it again; the guard
-// runs cmd/longform over a committed corpus; the dit proof trains on fixtures/wan, which it names; an exact projection
-// suite is read with the pictures its cases name, in another suite's directory, and the moss list with the pictures it
-// names; a DNA guard's smoke reads the committed oracles and the reference they declare; and an edit to a package
+// runs cmd/longform over a committed corpus; the dit proof trains on fixtures/wan, which its recorded command names; an
+// exact projection suite is read with the pictures its cases name, in another suite's directory, and the moss proof's
+// picture manifest with the pictures it names; a DNA guard's smoke reads the committed oracles and the reference they declare; and an edit to a package
 // nothing links, or to a file beside a grounding no producer reads, stands nothing again. The code identity had dropped
 // the test verb and the tags, skipped relative inputs, and missed a default directory, a manifest's media and the
 // smoke oracles, then took every sibling of a file in, which missed the suite's pictures and voided the dit and DNA
@@ -28,7 +29,7 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root, storeRoot := t.TempDir(), filepath.Join(t.TempDir(), "overgodb-store")
-	exactSuite := "docs/verification/fixtures/gemma-4-12b/suite.json"
+	exactSuite, mossPictures := "docs/verification/fixtures/gemma-4-12b/suite.json", "fixtures/moss/training-pictures/pictures.tsv"
 	files := map[string]string{
 		"go.mod":                                        "module overgo\n\ngo 1.26\n",
 		"internal/server/server.go":                     "package server\n\n// Serve serves.\nfunc Serve() int { return 1 }\n",
@@ -41,12 +42,11 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 		"cmd/validate/main.go":                          "package main\n\nfunc main() {}\n",
 		protocolOracle:                                  "{\"cases\": []}\n",
 		guardCorpus:                                     "a guard's text\n",
-		ditGrounding:                                    "a stimulus\n",
 		"fixtures/wan/g3_denoise.json":                  "{\"seed\": 1}\n",
 		exactSuite:                                      `{"cases": [{"name": "image-0", "prompt": "{\"kind\": \"image\", \"files\": [{\"kind\": \"image\", \"path\": \"docs/verification/fixtures/qwen27/image-0.png\"}], \"text\": [\"\", \"a\"]}"}]}`,
 		"docs/verification/measured_models.json":        "{}\n",
 		"docs/verification/fixtures/qwen27/image-0.png": "a picture\n",
-		mossGrounding:                                   "pic.png\ta caption\n",
+		mossPictures:                                    "pic.png\ta caption\n",
 		"fixtures/moss/training-pictures/pic.png":       "a picture\n",
 		smokeOraclePath:                                 "[{\"reference_file\": \"docs/verification/smoke-carbon-reference.json\"}]\n",
 		"docs/verification/smoke-carbon-reference.json": "[]\n",
@@ -56,12 +56,14 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 	}
 	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "credit-inputs"), testutil.ArtifactID(t, artifact.KindRecipe, "credit-inputs")
 	elsewhere := func(name string) string { return filepath.Join(t.TempDir(), name) }
+	dit := &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-fixtures", "fixtures/wan", "-schedule-index", "0", "-model-dir", elsewhere("wan")}}
+	moss := &trainingworkflow.RecordedCommand{Route: "moss", Args: []string{"-pictures", mossPictures, "-size", "64", "-model", elsewhere("moss")}}
 	cells := map[string]ModelValidation{
 		"proof": {Model: model, ModelName: "e4b", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: protocolOracle},
 		"guard": {Model: model, ModelName: "guarded", Kind: recipe.TaskInference, Validation: guardValidation, Recipe: recipeID, Location: elsewhere("model")},
-		"dit":   {Model: model, ModelName: "wan", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Grounding: ditGrounding, Location: elsewhere(ditWeights)},
+		"dit":   {Model: model, ModelName: "wan", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Recorded: dit, Location: elsewhere("wan")},
 		"exact": {Model: model, ModelName: "qwen27", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: exactSuite, Location: elsewhere("weights"), Projector: elsewhere("projector")},
-		"moss":  {Model: model, ModelName: "moss", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Grounding: mossGrounding, Location: elsewhere("moss-weights"), Directory: elsewhere("moss")},
+		"moss":  {Model: model, ModelName: "moss", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Recorded: moss, Location: elsewhere("moss-weights"), Directory: elsewhere("moss")},
 		"dna":   {Model: model, ModelName: "carbon", Kind: recipe.TaskInference, Validation: guardValidation, Modality: dnaModality, Recipe: recipeID},
 	}
 	for name, cell := range cells {

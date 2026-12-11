@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/recipe"
+	"overgo/internal/trainingworkflow"
 )
 
 // TestPreflightRefusesAnUnmeetableCell holds the preflight to running each cell's command as its
@@ -26,7 +27,7 @@ func TestPreflightRefusesAnUnmeetableCell(t *testing.T) {
 		return Selected{ModelValidation: ModelValidation{ModelName: name, Kind: recipe.TaskInference, Validation: validation, Location: location}}
 	}
 	trained := cell("trained", trainingProof, "C:/models/trained/model.safetensors")
-	trained.Objective = "objective.registered.text-text"
+	trained.Recorded = &trainingworkflow.RecordedCommand{Args: []string{"-objective", "objective.registered.text-text", "-model", "C:/models/trained"}}
 	oracle := cell("oracle", projectionProof, "")
 	oracle.Grounding = protocolOracle
 	cells := []Selected{

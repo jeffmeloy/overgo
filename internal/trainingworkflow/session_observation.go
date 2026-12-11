@@ -308,8 +308,10 @@ const VerificationOutputEnvironment = "OVERGO_TRAIN_VERIFICATION"
 // The gate binds the code revision the run executed, the
 // environment the session observed and the session's wall, whose run
 // depends on evidence, the session's observation and what the run
-// published. A run whose code revision cannot be named, as from a modified
-// tree, leaves the recipe's lifecycle as it was and says so.
+// published. The recipe keeps the command the run is, where its context
+// names one a proof can re-run (WithCommand). A run whose code revision
+// cannot be named, as from a modified tree, leaves the recipe's lifecycle
+// and its command as they were and says so.
 func (o *Observer) Verify(ctx context.Context, recipeID artifact.ID, evidence ...artifact.ID) error {
 	if o == nil {
 		return nil
@@ -354,6 +356,10 @@ func (o *Observer) Verify(ctx context.Context, recipeID artifact.ID, evidence ..
 		status = "inactive"
 		fmt.Printf("training recipe %s verified by its run; it lost the model's active training slot to another recipe's activation and does not take it back\n", recipeID)
 	} else if err := modelrecipe.ActivateCapability(ctx, o.store, definition, verification, recipe.EvidenceVerified, trainingVerificationReason); err != nil {
+		return err
+	}
+	// The recipe keeps the command whose run verified it, which its training proof re-runs (WithCommand).
+	if err := recordCommand(ctx, o.store, recipeID); err != nil {
 		return err
 	}
 	if path := handoffFile(ctx, VerificationOutputEnvironment); path != "" {

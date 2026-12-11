@@ -89,22 +89,20 @@ func runRoute(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s %q is not a trainer; routes: %s", routeFlag, args[0], strings.Join(names, ", "))
 	}
 	flags := flag.NewFlagSet(routeFlag+" "+args[0], flag.ContinueOnError)
-	if err := route(ctx, flags, args[1:]); err != nil {
-		return err
-	}
-	return recordRoute(flags, args)
+	ctx = trainingworkflow.WithCommand(ctx, func() trainingworkflow.RunCommand { return routeCommand(flags, args) })
+	return route(ctx, flags, args[1:])
 }
 
-// recordRoute writes, beside the checkpoint a route's run published to its -out folder, the route and the arguments
-// that trained it, from which validate proves the checkpoint (trainingworkflow.RecordedCommand). A proof keeps no
-// checkpoint, and a route with no -out publishes none, so neither records; nor does a route that cannot run as a
-// proof, bounded to the proof's steps (-proof, -steps), whose recorded command validate's proof would fail to parse:
-// 13 of the 20 routes recorded one so (SQA-715). Their checkpoints are proved as before, by the route table or the
-// operator.
-func recordRoute(flags *flag.FlagSet, args []string) error {
-	out, proof, steps := flags.Lookup("out"), flags.Lookup("proof"), flags.Lookup("steps")
-	if out == nil || out.Value.String() == "" || proof == nil || steps == nil || proof.Value.String() == "true" {
-		return nil
+// routeCommand is the command a route's run is, args the route's name and then its flags, once flags has parsed them:
+// the route and its arguments, which the recipe the run verifies keeps and validate proves it from
+// (trainingworkflow.WithCommand). A route that cannot run as a proof, bounded to the proof's steps and output (-proof,
+// -steps, -out), is no command a proof can re-run, since the proof would fail to parse it: 13 of the 20 routes had
+// recorded one so (SQA-715).
+func routeCommand(flags *flag.FlagSet, args []string) trainingworkflow.RunCommand {
+	proof := flags.Lookup("proof")
+	return trainingworkflow.RunCommand{
+		Command:  trainingworkflow.RecordedCommand{Route: args[0], Args: slices.Clone(args[1:])},
+		Provable: proof != nil && flags.Lookup("steps") != nil && flags.Lookup("out") != nil,
+		Proof:    proof != nil && proof.Value.String() == "true",
 	}
-	return trainingworkflow.RecordCommand(out.Value.String(), trainingworkflow.RecordedCommand{Route: args[0], Args: slices.Clone(args[1:])})
 }

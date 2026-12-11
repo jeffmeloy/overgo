@@ -36,8 +36,8 @@ func vqaDemoImage(modelDir string) string {
 	return filepath.Join(modelDir, vqaModel, "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg")
 }
 
-// referenceFixtures is where the reference fixtures a parity ladder or a
-// training route reads are kept: too large for git, beside the store.
+// referenceFixtures is where the reference fixtures a parity ladder reads are
+// kept: too large for git, beside the store.
 func referenceFixtures(roots dataroot.Roots) string {
 	return filepath.Join(roots.References(), "fixtures")
 }

@@ -467,7 +467,7 @@ func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidat
 			name = filepath.Base(entry.Location)
 		}
 		if !entry.Present || len(entry.Capabilities) == 0 {
-			cells = append(cells, ModelValidation{Model: entry.Model, ModelName: name, Location: entry.Location, Trained: entry.Trained, Measured: entry.Measured, MeasuredAnywhere: entry.MeasuredAnywhere})
+			cells = append(cells, ModelValidation{Model: entry.Model, ModelName: name, Location: entry.Location, Trained: entry.Trained, Measured: entry.Measured})
 			continue
 		}
 		modality := declaredModality(ctx, store, entry.Model)
@@ -491,7 +491,6 @@ func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidat
 					Model: entry.Model, ModelName: name, Location: entry.Location, Directory: directory,
 					Kind: capability.Task, Modality: modality, Recipe: capability.Recipe,
 					Validation: validation, Stale: capability.Stale, Trained: entry.Trained, Measured: entry.Measured,
-					MeasuredAnywhere: entry.MeasuredAnywhere,
 				})...)
 			}
 		}

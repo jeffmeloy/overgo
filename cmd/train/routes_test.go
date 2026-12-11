@@ -101,28 +101,26 @@ func TestAProofThatCannotVerifyIsRefusedFirst(t *testing.T) {
 	}
 }
 
-// TestARouteRunRecordsItsCommand holds a route's run to recording, beside the checkpoint it publishes to -out, the route
-// and the arguments that trained it, which validate proves the checkpoint from; a -proof run, which keeps no
-// checkpoint, records none.
+// TestARouteRunRecordsItsCommand holds a route's run to naming, to the recipe it verifies, the route and the arguments
+// that trained it, which validate proves the recipe from, and a -proof run to naming itself a proof, which keeps the
+// command it ran from.
 func TestARouteRunRecordsItsCommand(t *testing.T) {
 	t.Parallel()
-	run := func(args ...string) string {
+	run := func(args ...string) trainingworkflow.RunCommand {
 		t.Helper()
 		flags := flag.NewFlagSet("caption-projector", flag.ContinueOnError)
-		out := flags.String("out", "", "")
+		flags.String("out", "", "")
 		flags.Bool("proof", false, "")
 		flags.Int("steps", 0, "")
 		testcheck.NoError(t, flags.Parse(args))
-		testcheck.NoError(t, recordRoute(flags, append([]string{"caption-projector"}, args...)))
-		return *out
+		return routeCommand(flags, append([]string{"caption-projector"}, args...))
 	}
-	out := run("-out", t.TempDir(), "-steps", "450")
-	recorded, found, err := trainingworkflow.ReadRecordedCommand(out)
-	if err != nil || !found || recorded.Route != "caption-projector" || !slices.Equal(recorded.Args, []string{"-out", out, "-steps", "450"}) {
-		t.Fatalf("a route's run recorded %+v (found %t, %v); want the route and its arguments", recorded, found, err)
+	out := t.TempDir()
+	trained := run("-out", out, "-steps", "450")
+	if !trained.Provable || trained.Proof || trained.Command.Route != "caption-projector" || !slices.Equal(trained.Command.Args, []string{"-out", out, "-steps", "450"}) {
+		t.Fatalf("a route's run names %+v; want the route and its arguments, a command a proof can re-run", trained)
 	}
-	proof := run("-out", t.TempDir(), "-steps", "2", "-proof")
-	if _, found, err := trainingworkflow.ReadRecordedCommand(proof); err != nil || found {
-		t.Fatalf("a -proof run recorded a command beside the checkpoint it does not keep (%t, %v)", found, err)
+	if proof := run("-out", t.TempDir(), "-steps", "2", "-proof"); !proof.Proof {
+		t.Fatalf("a -proof run names %+v; want it named a proof, which keeps the command it ran from", proof)
 	}
 }

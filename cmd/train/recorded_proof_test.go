@@ -6,16 +6,13 @@ import (
 	"io"
 	"slices"
 	"testing"
-
-	"overgo/internal/testcheck"
-	"overgo/internal/trainingworkflow"
 )
 
 // TestEveryRecordedRouteParsesItsProof holds every cmd/train route to a recorded command its proof can run (SQA-715):
-// a route records the command that trained a checkpoint only where it runs as a proof bounded to the proof's steps
-// (-proof, -steps), and a recorded command, with the proof's flags after it, parses on the route's own flags; 13 of the
-// 20 routes had recorded commands whose proof failed on its first flag. Each route's flags are read by asking it for
-// its help, which it answers before it trains.
+// the recipe a route's run verifies keeps its command only where the route runs as a proof bounded to the proof's steps
+// and output (-proof, -steps, -out), and the proof of a recorded command (trainingworkflow.RecordedCommand.ProofArgs)
+// parses on the route's own flags; 13 of the 20 routes had recorded commands whose proof failed on its first flag. Each
+// route's flags are read by asking it for its help, which it answers before it trains.
 func TestEveryRecordedRouteParsesItsProof(t *testing.T) {
 	t.Parallel()
 	recorded := 0
@@ -32,27 +29,25 @@ func TestEveryRecordedRouteParsesItsProof(t *testing.T) {
 			t.Errorf("the %s route answered its help with %v; want its flags, before it trains", name, err)
 			continue
 		}
-		out := t.TempDir()
-		if flags.Lookup("out") == nil {
+		run := routeCommand(flags, []string{name, "-out", "published", "-steps", "450"})
+		provable := flags.Lookup("proof") != nil && flags.Lookup("steps") != nil && flags.Lookup("out") != nil
+		if run.Provable != provable || run.Proof {
+			t.Errorf("the %s route's run is a command a proof can re-run: %t, and a proof: %t; want %t and no proof, as it runs as a proof bounded to its steps and output", name, run.Provable, run.Proof, provable)
 			continue
 		}
-		testcheck.NoError(t, flags.Set("out", out))
-		testcheck.NoError(t, recordRoute(flags, []string{name, "-out", out}))
-		command, found, err := trainingworkflow.ReadRecordedCommand(out)
-		testcheck.NoError(t, err)
-		provable := flags.Lookup("proof") != nil && flags.Lookup("steps") != nil
-		if found != provable {
-			t.Errorf("the %s route recorded its command: %t; want %t, as it runs as a proof bounded to its steps", name, found, provable)
-			continue
-		}
-		if !found {
+		if !run.Provable {
 			continue
 		}
 		recorded++
 		proof := flag.NewFlagSet(name, flag.ContinueOnError)
 		proof.SetOutput(io.Discard)
 		flags.VisitAll(func(declared *flag.Flag) { proof.Var(declared.Value, declared.Name, declared.Usage) })
-		if err := proof.Parse(append(slices.Clone(command.Args), "-proof", "-steps", "3", "-out", "checkpoint")); err != nil {
+		args := run.Command.ProofArgs("3", "checkpoint")
+		if want := []string{"run", "./cmd/train", routeFlag, name}; !slices.Equal(args[:len(want)], want) {
+			t.Errorf("the %s route's proof runs %q; want it run through the route", name, args)
+			continue
+		}
+		if err := proof.Parse(args[4:]); err != nil {
 			t.Errorf("the %s route's recorded command, with the proof's flags, does not parse: %v", name, err)
 		}
 	}

@@ -643,8 +643,8 @@ func keptCycleState(path string) (cycleState, bool, error) {
 // obligationsDigest names what the dry-run plan asks of a cycle: the model,
 // task, validation, protocol, recipe and location of every cell it runs or
 // leaves to the background, the root its inventory was registered from, the
-// committed data its training and projection runs read (grounding, objective,
-// conditioning, projector), what validate found the files its command is given to be
+// committed data its projection run reads (grounding, projector), the command
+// its training proof re-runs (recorded), what validate found the files its command is given to be
 // (consumed) or which of them it could not judge (withheld), and why it is scheduled so, without what a run itself
 // changes (the cost it measured). Validate finds the same files the same while their bytes are, so a cycle retried
 // over unchanged models resumes at its first unpassed phase (SQA-755).
@@ -660,7 +660,7 @@ func obligationsDigest(plan []byte) (string, error) {
 	for bucket, cells := range map[string][]map[string]any{"run": decoded.Run, "background": decoded.Background} {
 		for _, cell := range cells {
 			parts := []string{bucket}
-			for _, field := range []string{"model", "kind", "validation", "protocol", "recipe", "location", "directory", "grounding", "objective", "conditioning", "projector", "consumed", "withheld", "promotion"} {
+			for _, field := range []string{"model", "kind", "validation", "protocol", "recipe", "location", "directory", "grounding", "recorded", "projector", "consumed", "withheld", "promotion"} {
 				parts = append(parts, fmt.Sprint(cell[field]))
 			}
 			lines = append(lines, strings.Join(parts, "\x00"))

@@ -23,6 +23,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingworkflow"
 )
 
 // TestCellCreditSurvivesAKilledRun checks persisted credit against declared content; what the code a cell's command runs
@@ -35,7 +36,8 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "credit"), testutil.ArtifactID(t, artifact.KindRecipe, "credit")
-	cell := ModelValidation{Model: model, Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Directory: "d:/models/a", Grounding: "dataset:1"}
+	cell := ModelValidation{Model: model, Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Directory: "d:/models/a",
+		Recorded: &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-fixtures", "fixtures/wan"}}}
 
 	first := testcheck.Must(openCellCredit(path, "store-a", codeOf("code-a")))(t)
 	if creditedTo(t, first, cell) {
@@ -54,13 +56,14 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	}
 
 	for name, change := range map[string]func(*ModelValidation){
-		"recipe":       func(c *ModelValidation) { c.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "other") },
-		"protocol":     func(c *ModelValidation) { c.Protocol = "chat-template" },
-		"directory":    func(c *ModelValidation) { c.Directory = "d:/models/b" },
-		"grounding":    func(c *ModelValidation) { c.Grounding = "dataset:2" },
-		"objective":    func(c *ModelValidation) { c.Objective = "objective.registered.other" },
-		"conditioning": func(c *ModelValidation) { c.Conditioning = "d:/video-stack" },
-		"projector":    func(c *ModelValidation) { c.Projector = "d:/mmproj.gguf" },
+		"recipe":    func(c *ModelValidation) { c.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "other") },
+		"protocol":  func(c *ModelValidation) { c.Protocol = "chat-template" },
+		"directory": func(c *ModelValidation) { c.Directory = "d:/models/b" },
+		"grounding": func(c *ModelValidation) { c.Grounding = "dataset:2" },
+		"recorded command": func(c *ModelValidation) {
+			c.Recorded = &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-fixtures", "fixtures/wan", "-checkpoint", "d:/edit.pt"}}
+		},
+		"projector": func(c *ModelValidation) { c.Projector = "d:/mmproj.gguf" },
 	} {
 		other := cell
 		change(&other)

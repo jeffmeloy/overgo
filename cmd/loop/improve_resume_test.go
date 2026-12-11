@@ -113,9 +113,9 @@ func TestInterruptedCycleResumesAtItsFirstUnpassedPhase(t *testing.T) {
 }
 
 // TestCycleCreditFollowsTheInputsARunConsumes holds the credit of a cycle to what a run reads: a
-// change to the root an inventory was registered from, the committed data a training or
-// projection run reads (grounding, objective, conditioning, projector), or what validate found
-// the files a cell's command is given to be (consumed) changes the obligations the cycle is
+// change to the root an inventory was registered from, the committed data a projection run
+// reads (grounding, projector), the command a training proof re-runs (recorded), or what validate
+// found the files a cell's command is given to be (consumed) changes the obligations the cycle is
 // keyed by, as a changed recipe does, so the phases that passed run again; every phase a cycle
 // runs is told the file its cells' credit is kept in, beside the cycle's state.
 func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
@@ -127,7 +127,7 @@ func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
 	}
 	base := digest("")
 	for field, value := range map[string]string{
-		"directory": "d:/models/a", "grounding": "dataset:1", "objective": "objective.registered.text-text", "conditioning": "d:/video-stack", "projector": "d:/mmproj.gguf",
+		"directory": "d:/models/a", "grounding": "dataset:1", "recorded": "train -route dit -model-dir d:/video-stack", "projector": "d:/mmproj.gguf",
 		"consumed": "what the files a command is given were", "withheld": "a file a command is given could not be judged",
 	} {
 		changed := digest(`,"` + field + `":"` + value + `"`)

@@ -32,11 +32,7 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 		cell("Bonsai-27B", servingValidation), cell("Bonsai-27B", "mmlu-pro"), cell("Bonsai-27B", "bbh"),
 	}})
 	fixtureRoot, _ := fixtureRepository(t)
-	for _, rel := range []string{ditGrounding, hybridGrounding, denseGrounding, motGrounding, protocolOracle} {
-		testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "fixture\n", 0o600)
-	}
-	testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), filepath.Base(mossGrounding), "a.png\tcaption\n", 0o600)
-	testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), "a.png", "png", 0o600)
+	testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(protocolOracle)), filepath.Base(protocolOracle), "fixture\n", 0o600)
 	for _, rel := range projectionSuites {
 		testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "{}\n", 0o600)
 	}

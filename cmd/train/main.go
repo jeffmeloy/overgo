@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
@@ -110,14 +111,19 @@ func run(ctx context.Context) error {
 	// A proof is a training run under -objective or the dense workflow's
 	// -recipe; each of these does something else, or trains an audio adapter,
 	// whose run takes no proof.
-	for _, other := range []*string{previewDataset, bootstrapRecipe, audioManifest} {
-		if *proof && *other != "" {
-			return fmt.Errorf("train: -proof re-verifies a recipe by a training run alone, under -objective or the dense workflow's -recipe; it goes with no other mode and no audio manifest")
-		}
+	others := []*string{previewDataset, bootstrapRecipe, audioManifest}
+	unprovable := slices.ContainsFunc(others, func(other *string) bool { return *other != "" })
+	if *proof && unprovable {
+		return fmt.Errorf("train: -proof re-verifies a recipe by a training run alone, under -objective or the dense workflow's -recipe; it goes with no other mode and no audio manifest")
 	}
 	if err := provable(*proof); err != nil {
 		return err
 	}
+	// The recipe a run of the dense workflow or an objective verifies keeps the command the run is, which the recipe's
+	// training proof re-runs (trainingworkflow.WithCommand).
+	ctx = trainingworkflow.WithCommand(ctx, func() trainingworkflow.RunCommand {
+		return trainingworkflow.RunCommand{Command: trainingworkflow.RecordedCommand{Args: slices.Clone(os.Args[1:])}, Provable: !unprovable, Proof: *proof}
+	})
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err

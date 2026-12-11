@@ -108,9 +108,9 @@ func cellIdentity(cell ModelValidation) string {
 }
 
 // cellKey names a cell by what a run of it consumes: its model, task, validation, protocol,
-// recipe, weights, the committed inputs its training and projection runs read and what the
-// files its command is given were when it was bound, and not by what a run changes (the cost
-// it measured, why it is scheduled), so a changed input is a different cell and a measured one is the same. Its
+// recipe, weights, the committed inputs its projection run reads, the command its training
+// proof re-runs and what the files its command is given were when it was bound, and not by
+// what a run changes (the cost it measured, why it is scheduled), so a changed input is a different cell and a measured one is the same. Its
 // model and recipe are read by their text, which their JSON spells, and none where a cell has none, as the upscale
 // reading, of no model, has none: an identity that is none had failed the key, which kept the cell no credit. A cell
 // whose inputs binding could not judge has no key (Withheld), so it is neither credited nor kept.
@@ -120,7 +120,7 @@ func cellKey(cell ModelValidation) string {
 	}
 	consumed, err := json.Marshal([]any{
 		cell.Model.String(), cell.Kind, cell.Validation, cell.Recipe.String(), cell.Protocol, cell.Location, cell.Directory,
-		cell.Grounding, cell.Objective, cell.Conditioning, cell.Projector, cell.Consumed,
+		cell.Grounding, cell.Recorded, cell.Projector, cell.Consumed,
 	})
 	if err != nil {
 		return ""
@@ -578,9 +578,13 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 	return hex.EncodeToString(named.Sum(nil)), nil
 }
 
+// pictureManifest is the flag a training run is given the checkout's manifest of the pictures it trains on by, as the
+// moss route's is (trainingworkflow.PictureManifest).
+const pictureManifest = "pictures"
+
 // producerReads are the committed files in the checkout at root a cell's producer reads by its own path or through a
 // manifest, read by the producer's own reader: a DNA guard's smoke oracles and the references they declare, the pictures
-// the moss route's list names, and the files an exact projection suite's cases name, wherever they stand.
+// a training proof's picture manifest names, and the files an exact projection suite's cases name, wherever they stand.
 func producerReads(root string, cell ModelValidation) ([]string, error) {
 	switch {
 	case dnaGuard(cell):
@@ -595,8 +599,12 @@ func producerReads(root string, cell ModelValidation) ([]string, error) {
 			}
 		}
 		return reads, nil
-	case cell.Grounding == mossGrounding:
-		pictures, _, err := trainingworkflow.PictureManifest(filepath.Join(root, filepath.FromSlash(mossGrounding)))
+	case cell.Validation == trainingProof && cell.Recorded != nil:
+		manifest, given := cell.Recorded.Flag(pictureManifest)
+		if !given || filepath.IsAbs(manifest) {
+			return nil, nil
+		}
+		pictures, _, err := trainingworkflow.PictureManifest(filepath.Join(root, filepath.FromSlash(manifest)))
 		if err != nil {
 			return nil, err
 		}

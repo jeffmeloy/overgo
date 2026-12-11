@@ -13,6 +13,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/trainingworkflow"
 )
 
 // ModelValidation is one (model, declared function, validation) obligation:
@@ -33,20 +34,14 @@ type ModelValidation struct {
 	Inapplicable   string      `json:"inapplicable,omitzero"` // why the model's declared evaluation domains exclude the cell
 	OperatorOnly   bool        `json:"operator_only,omitzero"`
 	OperatorReason string      `json:"operator_reason,omitzero"`
-	// Grounding is the committed data a training recipe's objective reads,
-	// which names the route whose run verifies it again, or the committed
-	// exact suite or oracle a projection recipe's verification ran;
-	// Objective is the alias that registers a training recipe's objective
-	// no committed data grounds, which train -objective trains under, or,
-	// for an objective that is not text, the route Route names;
-	// Conditioning is the video stack directory a raw DiT checkpoint trains
-	// against, and Projector the projector an exact projection suite runs on.
-	Grounding    string `json:"grounding,omitzero"`
-	Objective    string `json:"objective,omitzero"`
-	Route        string `json:"route,omitzero"`
-	Conditioning string `json:"conditioning,omitzero"`
-	Projector    string `json:"projector,omitzero"`
-	Consumed     string `json:"consumed,omitzero"` // what binding found the files its command is given to be (consumedFiles)
+	// Grounding is the committed exact suite or oracle a projection recipe's
+	// verification ran, and Projector the projector an exact projection suite
+	// runs on; Recorded is the command a training recipe keeps, the run that
+	// verified it, which its proof re-runs (groundTraining).
+	Grounding string                            `json:"grounding,omitzero"`
+	Projector string                            `json:"projector,omitzero"`
+	Recorded  *trainingworkflow.RecordedCommand `json:"recorded,omitzero"`
+	Consumed  string                            `json:"consumed,omitzero"` // what binding found the files its command is given to be (consumedFiles)
 	// Withheld names the input binding could not judge (consumedFiles), which withholds the cell's credit: it keeps none
 	// and is credited none (cellKey), so it runs again whatever an earlier run of it found.
 	Withheld string `json:"withheld,omitzero"`
@@ -54,11 +49,9 @@ type ModelValidation struct {
 	// it: the reading it writes was not read on the runtime and machine there are now; empty where its reading stands,
 	// which leaves it unchosen where no change reaches it (readBefore).
 	Due string `json:"due,omitzero"`
-	// Trained is a model a training run produced, Measured that its one measurement finished on this machine, and
-	// MeasuredAnywhere that it finished on some machine, which stands for its training proof.
-	Trained          bool `json:"trained,omitzero"`
-	Measured         bool `json:"measured,omitzero"`
-	MeasuredAnywhere bool `json:"measured_anywhere,omitzero"`
+	// Trained is a model a training run produced, and Measured that its one measurement finished on this machine.
+	Trained  bool `json:"trained,omitzero"`
+	Measured bool `json:"measured,omitzero"`
 }
 
 // Selected pairs an obligation with the reason it landed in its plan bucket
@@ -239,7 +232,7 @@ func SelectValidation(in Inputs) Plan {
 	for _, mv := range in.Registered {
 		sel := Selected{ModelValidation: mv}
 		switch {
-		case mv.Trained && (mv.Measured || mv.Validation == trainingProof && mv.MeasuredAnywhere):
+		case mv.Trained && mv.Measured:
 			sel.Reason = "skip: a trained model is measured once, after its training"
 			plan.MeasuredOnce = append(plan.MeasuredOnce, sel)
 		case mv.OperatorOnly:

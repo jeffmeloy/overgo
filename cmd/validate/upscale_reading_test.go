@@ -58,12 +58,8 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 		directory := strings.TrimPrefix(stub, modulePrefix)
 		testcheck.WriteTextFile(t, repository, directory+"/doc.go", "package "+path.Base(directory)+"\n")
 	}
-	// The committed data a dry run's training and projection grounding reads.
-	for _, grounding := range []string{ditGrounding, hybridGrounding, denseGrounding, motGrounding, protocolOracle} {
-		testcheck.WriteTextFile(t, repository, grounding, "fixture\n")
-	}
-	testcheck.WriteTextFile(t, repository, mossGrounding, "a.png\tcaption\n")
-	testcheck.WriteTextFile(t, repository, path.Join(path.Dir(mossGrounding), "a.png"), "png")
+	// The committed data a dry run's projection grounding reads.
+	testcheck.WriteTextFile(t, repository, protocolOracle, "fixture\n")
 	for _, suite := range projectionSuites {
 		testcheck.WriteTextFile(t, repository, suite, "{}\n")
 	}

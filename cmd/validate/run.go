@@ -63,7 +63,7 @@ const (
 func reacquireCommand(cell ModelValidation, store string) (string, []string, error) {
 	switch cell.Validation {
 	case trainingProof:
-		args, err := trainingRun(cell, store)
+		args, err := trainingRun(cell)
 		if err != nil {
 			return "", nil, err
 		}
@@ -648,7 +648,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 func cellCommand(cell ModelValidation, store string) (name string, args, environment []string, err error) {
 	switch cell.Validation {
 	case trainingProof:
-		args, err = trainingRun(cell, store)
+		args, err = trainingRun(cell)
 		name = "go"
 	case projectionProof:
 		args, environment, err = projectionRun(cell, store)
@@ -1068,7 +1068,7 @@ func acquireTraining(ctx context.Context, output io.Writer, root string, store *
 		}
 	}
 	fmt.Fprintf(output, "validate -run: acquired training proof %s/%s\n", handoff.Gate, handoff.Run)
-	return recordProof(cell, args)
+	return nil
 }
 
 // displayName names a cell by its model name when present, else its identity.

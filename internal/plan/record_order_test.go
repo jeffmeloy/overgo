@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestAnOlderCommitNeverOverwritesANewerRecord(t *testing.T) {
 
 	testcheck.NoError(t, RecordTestReaches(repository, map[string]ExecutedReach{test: ExecutedReach{Commit: newer, Machine: "m", Functions: []string{"internal/x/x.go New"}}}))
 	testcheck.NoError(t, RecordTestReaches(repository, map[string]ExecutedReach{test: ExecutedReach{Commit: older, Machine: "m", Functions: []string{"internal/x/x.go Old"}}}))
-	if kept := testcheck.Must(ReadTestReach(repository))(t)[test]; kept.Commit != newer || len(kept.Functions) != 1 || kept.Functions[0] != "internal/x/x.go New" {
+	if kept := testcheck.Must(ReadTestReach(repository))(t)[test]; kept.Commit != newer || !slices.Equal(slices.Collect(kept.Functions()), []string{"internal/x/x.go New"}) {
 		t.Fatalf("an older reach overwrote the newer one: %+v", kept)
 	}
 	testcheck.NoError(t, RecordTestReaches(repository, map[string]ExecutedReach{test: ExecutedReach{Commit: older, Machine: "another", Functions: []string{"internal/x/x.go Old"}}}))

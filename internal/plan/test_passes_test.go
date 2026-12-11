@@ -119,7 +119,7 @@ func TestADeletedTestLeavesTheRecords(t *testing.T) {
 	if _, held := reaches.Tests[kept]; !held || len(reaches.Tests) != 1 || !slices.Equal(slices.Sorted(slices.Values(reaches.Functions)), []string{"p/p.go Kept", "p/p.go Shared"}) {
 		t.Errorf("test_reach.json holds %v with the functions %v; want %s alone, with its own two functions", slices.Collect(maps.Keys(reaches.Tests)), reaches.Functions, kept)
 	}
-	if functions := testcheck.Must(ReadTestReach(root))(t)[kept].Functions; !slices.Equal(slices.Sorted(slices.Values(functions)), []string{"p/p.go Kept", "p/p.go Shared"}) {
+	if functions := slices.Collect(testcheck.Must(ReadTestReach(root))(t)[kept].Functions()); !slices.Equal(slices.Sorted(slices.Values(functions)), []string{"p/p.go Kept", "p/p.go Shared"}) {
 		t.Errorf("%s reads its functions as %v after the table was compacted", kept, functions)
 	}
 }

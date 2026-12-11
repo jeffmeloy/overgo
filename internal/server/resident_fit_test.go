@@ -19,16 +19,20 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 // residentFitWorkspace lists the capabilities of each workflow kind and
-// counts the runs each one's recipe executed.
+// counts the runs each one's recipe executed; during, where a test sets it
+// before it submits a run, is what each run does once its run is recorded,
+// and an error of it fails the run.
 type residentFitWorkspace struct {
 	capabilities map[WorkflowKind][]WorkflowCapability
 	repository   artifact.Repository
 	mu           sync.Mutex
 	runs         map[artifact.ID]int
+	during       func(context.Context) error
 }
 
 func (workspace *residentFitWorkspace) WorkflowCapabilities(_ context.Context, kind WorkflowKind) ([]WorkflowCapability, error) {
@@ -46,7 +50,7 @@ func (workspace *residentFitWorkspace) ExecuteWorkflow(
 ) (operation.Completion, error) {
 	workspace.mu.Lock()
 	workspace.runs[capability.Recipe]++
-	ordinal := workspace.runs[capability.Recipe]
+	ordinal, during := workspace.runs[capability.Recipe], workspace.during
 	workspace.mu.Unlock()
 	run, err := artifact.IdentifyBytes(artifact.KindRun, fmt.Appendf(nil, "resident fit run %s %d", capability.Recipe, ordinal))
 	if err != nil {
@@ -56,6 +60,12 @@ func (workspace *residentFitWorkspace) ExecuteWorkflow(
 		Key: "fixture/resident-fit/" + run.String(), Artifacts: []artifact.Descriptor{{ID: run}},
 	}); err != nil {
 		return operation.Completion{Run: run}, err
+	}
+	// A run that fails or is cancelled ends with its run recorded, as a workflow's does.
+	if during != nil {
+		if err := during(ctx); err != nil {
+			return operation.Completion{Run: run}, err
+		}
 	}
 	reporter.Publishing()
 	return operation.Completion{Run: run}, nil
@@ -107,10 +117,7 @@ type residentFitFixture struct {
 func newResidentFitFixture(t *testing.T, generator Generator) residentFitFixture {
 	t.Helper()
 	ctx := t.Context()
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { _ = store.Close() })
 	id := func(kind artifact.Kind, label string) artifact.ID {
 		return testutil.ArtifactID(t, kind, "resident fit "+label)
@@ -145,13 +152,10 @@ func newResidentFitFixture(t *testing.T, generator Generator) residentFitFixture
 	record := func(recipeID artifact.ID, task recipe.Task, outcome runrecord.Outcome, failure string, peak uint64) artifact.ID {
 		t.Helper()
 		started++
-		published, err := runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
+		published := testcheck.Must(runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
 			Model: model, Recipe: recipeID, Environment: environment, Task: task, Outcome: outcome, Failure: failure,
 			StartedUnixNS: started, MeasuredNS: 1, Resources: runrecord.ServingResources{PeakDeviceBytes: peak},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		}))(t)
 		return published.ID
 	}
 	largest := record(fixture.measured, recipe.TaskTraining, runrecord.OutcomeSucceeded, "", residentFitPeak)
@@ -164,10 +168,7 @@ func newResidentFitFixture(t *testing.T, generator Generator) residentFitFixture
 			t.Fatalf("fixture: %d smaller sessions were all listed on one side of the largest", sessions)
 		}
 		smaller := record(fixture.measured, recipe.TaskTraining, runrecord.OutcomeSucceeded, "", 2*gibibyte)
-		dependents, err := store.Children(ctx, fixture.measured)
-		if err != nil {
-			t.Fatal(err)
-		}
+		dependents := testcheck.Must(store.Children(ctx, fixture.measured))(t)
 		at := func(id artifact.ID) int {
 			return slices.IndexFunc(dependents, func(edge artifact.Lineage) bool { return edge.Child == id })
 		}
@@ -186,10 +187,7 @@ func newResidentFitFixture(t *testing.T, generator Generator) residentFitFixture
 		t.Fatal(err)
 	}
 	fixture.workspace = workspace
-	fixture.handler, err = New(Config{Repository: store, Workflows: workspace}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture.handler = testcheck.Must(New(Config{Repository: store, Workflows: workspace}, generator))(t)
 	t.Cleanup(func() { _ = fixture.handler.Close() })
 	return fixture
 }
@@ -202,9 +200,7 @@ func (fixture residentFitFixture) post(t *testing.T, path string, recipeID artif
 	}))
 	var submission workflowResponse
 	if response.Code == http.StatusAccepted {
-		if err := json.Unmarshal(response.Body.Bytes(), &submission); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &submission))
 	}
 	return response.Code, response.Body.String(), submission.Operation
 }

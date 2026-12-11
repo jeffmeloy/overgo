@@ -1180,6 +1180,10 @@ func (h *Handler) models(response http.ResponseWriter, request *http.Request) {
 // shell's device status dot, and the device's memory by owner for its bar.
 func (h *Handler) health(response http.ResponseWriter, request *http.Request) {
 	payload := map[string]any{"status": "ok", "model": h.config.ModelID}
+	// A served model parked for a device run says what for; its requests wait for it (runDeviceRun).
+	if parked := h.sessions.Snapshot().Parked; parked != "" {
+		payload["parked"] = parked
+	}
 	if api, ok := h.generator.(deviceMemoryAPI); ok {
 		if stats, err := api.DeviceMemoryStats(request.Context()); err == nil {
 			device := map[string]any{"current_bytes": stats.CurrentBytes, "peak_bytes": stats.PeakBytes}

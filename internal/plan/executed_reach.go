@@ -204,7 +204,7 @@ func FunctionKey(file string, function *ast.FuncDecl) string {
 // there has, the test runs again with coverage, which reads it anew, and a test moved into its own process regains
 // what it executes; the mark had stood for ever once a pass kept it (SQA-712). A commit that cannot be compared to
 // reads as changed, so the test is read anew.
-func StillSpawns(root, pkg string, kept ExecutedReach) bool {
+func StillSpawns(root, pkg string, kept TestReach) bool {
 	if !kept.Spawns || kept.Commit == "" {
 		return false
 	}

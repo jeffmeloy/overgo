@@ -147,6 +147,8 @@
           overgo.stat("Available", session.available),
           overgo.stat("Capacity", session.capacity),
           overgo.stat("Waiting", session.waiting),
+          // The served model parked for a device run says what for; its requests wait for its return.
+          ...(session.parked ? [overgo.stat("Parked for", session.parked)] : []),
           overgo.stat("Loads", session.loads),
           overgo.stat("Reuses", session.reuses),
           overgo.stat("Evictions", session.evictions),

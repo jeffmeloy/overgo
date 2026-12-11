@@ -85,7 +85,7 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(kept, processlock.StateDirectory), 0o700))
 	testcheck.NoError(t, l.recordReaches(kept, "landed"))
 	reaches := testcheck.Must(plan.ReadTestReach(kept))(t)
-	if doubles := reaches[plan.PassedTest("fixture/work", "TestDoubles")]; doubles.Commit != "landed" || !slices.Contains(doubles.Functions, "work/work.go Double") {
+	if doubles := reaches[plan.PassedTest("fixture/work", "TestDoubles")]; doubles.Commit != "landed" || !slices.Contains(slices.Collect(doubles.Functions()), "work/work.go Double") {
 		t.Fatalf("the reaches kept read %+v; want TestDoubles to have executed Double, at the landed commit", reaches)
 	}
 	for _, test := range []string{"TestNothing", "TestFails"} {

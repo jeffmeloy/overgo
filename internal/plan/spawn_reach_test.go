@@ -99,7 +99,7 @@ func TestASpawningReadUnderTheOldRuleIsNotKnown(t *testing.T) {
 	if _, known := kept["old-spawning"]; known {
 		t.Error("a spawning read under the old rule is still known")
 	}
-	if reach, known := kept["old-executing"]; !known || len(reach.Functions) != 1 {
+	if reach, known := kept["old-executing"]; !known || len(reach.Executed) != 1 {
 		t.Errorf("a reach that executed functions reads %+v (%t); want it as kept", reach, known)
 	}
 	if reach, known := kept["new-spawning"]; !known || !reach.Spawns {

@@ -37,7 +37,7 @@ type TestResult struct {
 	// Reads are the paths of the data root the test read, each by what its pass holds it by (DataReadDigest): where kept,
 	// the pass holds while they do, and the digest of the whole data root (DataDigest) is not read; where not, it is.
 	// One new checkpoint had owed every kept pass, 6,136 of 6,392 keyed on one digest (reads-key-real-data). A test built
-	// without the cycle's tags keeps them empty, kept as "reads":{} (DataHeld).
+	// without the cycle's tags keeps them empty, kept as an empty list of reads (DataHeld, keptResult).
 	Reads map[string]string `json:"reads,omitzero"`
 }
 
@@ -75,11 +75,82 @@ func LaneTest(lane string) string { return "cycle lane " + lane }
 // where the record cannot be read (jsonfile.DecodeKept). The trunk checkout keeps them, a landing and a run of the cycle's lanes
 // from another checkout writing them too; it kept passes alone before, which read as results that did not fail.
 func ReadTestResults(root string) (map[string]TestResult, error) {
-	kept := map[string]TestResult{}
-	if _, err := jsonfile.DecodeKept(processlock.TestResults.Path(root), &kept); err != nil {
+	kept, err := readTestResults(root)
+	if err != nil {
 		return nil, err
 	}
+	results := make(map[string]TestResult, len(kept.Tests))
+	for test, entry := range kept.Tests {
+		results[test] = kept.result(entry)
+	}
+	return results, nil
+}
+
+// testResults is the record of results as kept: each path of the data root a result read with what its pass holds it by
+// (DataReadDigest), once each in one table, and each test's result by PassedTest naming its reads by their indices in
+// it, as test_reach.json names the functions its tests executed (recordTable). The record had held each result's reads
+// inline: 37,802 of them over 13,357 paths and digests, 5.8 of its 7.1 MB on 2026-12-10 (SQA-761).
+type testResults struct {
+	Reads [][2]string           `json:"reads"`
+	Tests map[string]keptResult `json:"tests"`
+}
+
+// keptResult is a test's result as the record keeps it, its reads by their indices in the record's table; none and an
+// empty list differ as a result's reads do (DataHeld).
+type keptResult struct {
+	TestResult
+	Reads []int `json:"reads,omitzero"`
+}
+
+// readTestResults reads the record kept at root (testResults), one kept before its reads were interned as well: each
+// test's result at the top, its reads inline, which the next result kept writes as testResults (SQA-761).
+func readTestResults(root string) (testResults, error) {
+	path := processlock.TestResults.Path(root)
+	var kept testResults
+	if _, err := jsonfile.DecodeKept(path, &kept); err != nil {
+		return testResults{}, err
+	}
+	if kept.Tests != nil {
+		return kept, nil
+	}
+	inline := map[string]TestResult{}
+	if _, err := jsonfile.DecodeKept(path, &inline); err != nil {
+		return testResults{}, err
+	}
+	kept.Tests = make(map[string]keptResult, len(inline))
+	read := recordTable(&kept.Reads)
+	for _, test := range slices.Sorted(maps.Keys(inline)) {
+		kept.Tests[test] = kept.entry(inline[test], read)
+	}
 	return kept, nil
+}
+
+// result is the result entry keeps, its reads named from the record's table.
+func (kept testResults) result(entry keptResult) TestResult {
+	result := entry.TestResult
+	result.Reads = nil
+	if entry.Reads != nil {
+		result.Reads = make(map[string]string, len(entry.Reads))
+		for _, index := range entry.Reads {
+			if index >= 0 && index < len(kept.Reads) {
+				result.Reads[kept.Reads[index][0]] = kept.Reads[index][1]
+			}
+		}
+	}
+	return result
+}
+
+// entry is result as the record keeps it, each path it read, in order, by its index in the record's table (read).
+func (testResults) entry(result TestResult, read func([2]string) int) keptResult {
+	entry := keptResult{TestResult: result}
+	entry.TestResult.Reads = nil
+	if result.Reads != nil {
+		entry.Reads = make([]int, 0, len(result.Reads))
+		for _, path := range slices.Sorted(maps.Keys(result.Reads)) {
+			entry.Reads = append(entry.Reads, read([2]string{path, result.Reads[path]}))
+		}
+	}
+	return entry
 }
 
 // RecordEachTestResult keeps each test's result as its last (PassedTest) at root, in one reading and one writing of the
@@ -88,7 +159,8 @@ func ReadTestResults(root string) (map[string]TestResult, error) {
 // keeps a package's results so as the package ends, where it had rewritten the whole record after each test (SQA-711),
 // and concurrent writers (a landing and a background lane) serialize read-merge-write under the state directory lock
 // (SQA-573). The record it writes holds no test the checkout at root no longer holds, and, where lanes names the lanes
-// the re-test runs (landing.RetestLaneNames), no lane kept whole that is none of them (pruneRecords).
+// the re-test runs (landing.RetestLaneNames), no lane kept whole that is none of them (pruneRecords), and no read no
+// result it holds read (compactTable).
 func RecordEachTestResult(root string, each map[string]TestResult, lanes ...string) (err error) {
 	if len(each) == 0 {
 		return nil
@@ -98,23 +170,28 @@ func RecordEachTestResult(root string, each map[string]TestResult, lanes ...stri
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	results, err := ReadTestResults(root)
+	kept, err := readTestResults(root)
 	if err != nil {
 		return err
 	}
-	older := ancestorOf(root)
-	for test, result := range each {
-		if kept, recorded := results[test]; recorded && sameData(kept, result) && older(result.Commit, kept.Commit) {
+	if kept.Tests == nil {
+		kept.Tests = map[string]keptResult{}
+	}
+	older, read := ancestorOf(root), recordTable(&kept.Reads)
+	for _, test := range slices.Sorted(maps.Keys(each)) {
+		result := each[test]
+		if recorded, known := kept.Tests[test]; known && sameData(kept.result(recorded), result) && older(result.Commit, recorded.Commit) {
 			continue
 		}
-		results[test] = result
+		kept.Tests[test] = kept.entry(result, read)
 	}
-	pruneRecords(root, lanes, results)
+	pruneRecords(root, lanes, kept.Tests)
+	kept.Reads, _ = compactTable(kept.Reads, kept.Tests, func(entry *keptResult) *[]int { return &entry.Reads })
 	path, err := processlock.TestResults.Place(root)
 	if err != nil {
 		return err
 	}
-	return jsonfile.Write(path, results, runRecordMode)
+	return jsonfile.WriteCompact(path, kept, runRecordMode)
 }
 
 // sameData says two results of a test were held to the same data: the same digest of the whole data root and the same

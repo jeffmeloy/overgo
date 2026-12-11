@@ -614,8 +614,9 @@ func (h *Handler) prepareWorkflowInput(
 	if input, err = wholeRequest(capability.Controls, input); err != nil {
 		return nil, err
 	}
-	if kind == WorkflowTraining && !capability.Host && capability.Refusal == "" {
-		if err := h.admitDeviceRun(ctx, capability.Recipe); err != nil {
+	if deviceTrainingRun(kind, capability) {
+		// A run that fits only with the served model parked is placed as it starts (runDeviceRun).
+		if _, err := h.admitDeviceRun(ctx, capability.Recipe); err != nil {
 			return nil, err
 		}
 	}
@@ -636,7 +637,9 @@ func (h *Handler) workflowExecutor(
 		completion, err := h.executeObservedOperation(ctx, reporter, capability.Task, capability.Recipe, capability.model,
 			func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
 				return operation.ExecuteHeld(ctx, h.repository, func(ctx context.Context) (operation.Completion, error) {
-					return h.config.Workflows.ExecuteWorkflow(withWorkflowSources(ctx, sources), kind, capability, input, reporter)
+					return h.runDeviceRun(ctx, kind, capability, func(ctx context.Context) (operation.Completion, error) {
+						return h.config.Workflows.ExecuteWorkflow(withWorkflowSources(ctx, sources), kind, capability, input, reporter)
+					})
 				})
 			})
 		if key != "" && err == nil && completion.Run.Kind() == artifact.KindRun {

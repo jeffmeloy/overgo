@@ -33,7 +33,7 @@ func TestATestThatStopsSpawningIsReadAgain(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "other.txt"), []byte("one\n"), 0o600))
 	git("add", "-A")
 	git("commit", "-q", "-m", "kept")
-	kept := ExecutedReach{Commit: git("rev-parse", "HEAD"), Spawns: true}
+	kept := TestReach{Commit: git("rev-parse", "HEAD"), Spawns: true}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "other.txt"), []byte("two\n"), 0o600))
 	if !StillSpawns(root, "./p", kept) {
 		t.Fatal("a spawning mark was dropped though nothing in its test's package changed")
@@ -42,7 +42,7 @@ func TestATestThatStopsSpawningIsReadAgain(t *testing.T) {
 	if StillSpawns(root, "./p", kept) {
 		t.Fatal("a spawning mark stood though its test's package changed since it was kept")
 	}
-	for name, reach := range map[string]ExecutedReach{"never spawned": {Commit: kept.Commit}, "unknown commit": {Commit: strings.Repeat("ab", 20), Spawns: true}} {
+	for name, reach := range map[string]TestReach{"never spawned": {Commit: kept.Commit}, "unknown commit": {Commit: strings.Repeat("ab", 20), Spawns: true}} {
 		if StillSpawns(root, "./p", reach) {
 			t.Errorf("a reach that %s was read as still spawning", name)
 		}

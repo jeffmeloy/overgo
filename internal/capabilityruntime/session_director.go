@@ -78,6 +78,10 @@ type ModelSessionDirector[Input, Model, Output any] struct {
 	residentSet   bool
 	residentUsers int
 	residentClose bool
+	// parked is what the resident model is off the card for while ParkResident holds it, empty otherwise, and lost
+	// the restore that failed to bring it back: no lease is admitted after it.
+	parked        string
+	lost          error
 	waiters       int
 	loads         uint64
 	reuses        uint64
@@ -167,6 +171,8 @@ type SessionSnapshot struct {
 	Retirements uint64 `json:"retirements"`
 	Retiring    int    `json:"retiring"`
 	Closed      bool   `json:"closed"`
+	// Parked says what the resident model is off the card for (ParkResident); empty while it serves.
+	Parked string `json:"parked,omitempty"`
 }
 
 func (l *SessionLease[Model]) Model() Model { return l.model }
@@ -230,7 +236,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) TryLease(requested int) (*S
 		}
 	}
 	c.mu.Lock()
-	if c.closed || !c.residentSet {
+	if c.closed || !c.residentSet || c.parked != "" || c.lost != nil {
 		c.mu.Unlock()
 		c.admissions <- id
 		return nil, false
@@ -252,9 +258,10 @@ func (c *ModelSessionDirector[Input, Model, Output]) TryLease(requested int) (*S
 	return lease, true
 }
 
-// Lease parks behind resident capacity while the request context remains
-// live. At most one waiter per configured slot is admitted to the parking
-// set; additional callers fail without joining an unbounded queue.
+// Lease parks behind resident capacity, and behind a resident model parked
+// off the card (ParkResident) until it is back, while the request context
+// remains live. At most one waiter per configured slot is admitted to the
+// parking set; additional callers fail without joining an unbounded queue.
 func (c *ModelSessionDirector[Input, Model, Output]) Lease(ctx context.Context, requested int) (*SessionLease[Model], error) {
 	if c == nil || c.admissions == nil || ctx == nil {
 		return nil, ErrSessionUnavailable
@@ -269,9 +276,9 @@ func (c *ModelSessionDirector[Input, Model, Output]) Lease(ctx context.Context, 
 		return lease, nil
 	}
 	c.mu.Lock()
-	if c.closed || !c.residentSet {
+	if err := c.unavailableLocked(); err != nil {
 		c.mu.Unlock()
-		return nil, ErrSessionUnavailable
+		return nil, err
 	}
 	if c.waiters >= c.capacity {
 		c.mu.Unlock()
@@ -286,9 +293,9 @@ func (c *ModelSessionDirector[Input, Model, Output]) Lease(ctx context.Context, 
 	}()
 	for {
 		c.mu.Lock()
-		if c.closed || !c.residentSet {
+		if err := c.unavailableLocked(); err != nil {
 			c.mu.Unlock()
-			return nil, ErrSessionUnavailable
+			return nil, err
 		}
 		changed := c.changed
 		c.mu.Unlock()
@@ -303,11 +310,103 @@ func (c *ModelSessionDirector[Input, Model, Output]) Lease(ctx context.Context, 
 	}
 }
 
+// unavailableLocked is why no lease of the resident model can be waited for: admission closed, no resident model, or
+// a park that did not bring it back. A parked model is waited for.
+func (c *ModelSessionDirector[Input, Model, Output]) unavailableLocked() error {
+	switch {
+	case c.closed || !c.residentSet:
+		return ErrSessionUnavailable
+	case c.lost != nil:
+		return fmt.Errorf("%w: the resident model was not restored after it was parked: %w", ErrSessionUnavailable, c.lost)
+	}
+	return nil
+}
+
+// Available is how many leases could be admitted now: none while the resident model is parked.
 func (c *ModelSessionDirector[Input, Model, Output]) Available() int {
 	if c == nil || c.admissions == nil {
 		return 0
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.parked != "" {
+		return 0
+	}
 	return len(c.admissions)
+}
+
+// ParkResident runs job with the resident model off the card for purpose, and is the one way the resident model leaves
+// the card and comes back. Admission to it closes, so a lease asked for meanwhile waits for its return as one behind a
+// full capacity does (Lease), within the same bound; every lease out returns; release gives the model's memory back;
+// job runs; and restore loads it again, whether job succeeded, failed or was cancelled, before admission opens. A
+// release that fails is restored at once and job does not run. A restore that fails leaves no resident model, and every
+// lease after it is refused with its error rather than left waiting for a model that is not coming back. A park asked
+// for while another holds the model waits for it, and Close waits for a park to restore the model before closing it.
+func (c *ModelSessionDirector[Input, Model, Output]) ParkResident(
+	ctx context.Context, purpose string, release, restore, job func(context.Context) error,
+) error {
+	if c == nil || c.admissions == nil || ctx == nil || purpose == "" || release == nil || restore == nil || job == nil {
+		return errors.New("capability runtime: incomplete resident park")
+	}
+	c.mu.Lock()
+	for {
+		if err := c.unavailableLocked(); err != nil {
+			c.mu.Unlock()
+			return err
+		}
+		if c.parked == "" {
+			break
+		}
+		if err := c.awaitLocked(ctx); err != nil {
+			return err
+		}
+	}
+	c.parked = purpose
+	c.notify()
+	for c.residentUsers > 0 && !c.closed {
+		if err := c.awaitLocked(ctx); err != nil {
+			c.mu.Lock()
+			c.unparkLocked()
+			c.mu.Unlock()
+			return err
+		}
+	}
+	if c.closed {
+		c.unparkLocked()
+		c.mu.Unlock()
+		return ErrSessionUnavailable
+	}
+	c.mu.Unlock()
+	err := release(ctx)
+	if err == nil {
+		err = job(ctx)
+	}
+	restoreErr := restore(context.WithoutCancel(ctx))
+	c.mu.Lock()
+	c.parked, c.lost = "", restoreErr
+	c.notify()
+	c.mu.Unlock()
+	return errors.Join(err, restoreErr)
+}
+
+// unparkLocked opens admission again on a park that released nothing: the model serves as it was.
+func (c *ModelSessionDirector[Input, Model, Output]) unparkLocked() {
+	c.parked = ""
+	c.notify()
+}
+
+// awaitLocked waits, with c.mu held on the call, for the director's next change or the end of ctx; it returns with c.mu
+// held after a change and released after ctx ends.
+func (c *ModelSessionDirector[Input, Model, Output]) awaitLocked(ctx context.Context) error {
+	changed := c.changed
+	c.mu.Unlock()
+	select {
+	case <-changed:
+		c.mu.Lock()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *ModelSessionDirector[Input, Model, Output]) Snapshot() SessionSnapshot {
@@ -317,7 +416,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) Snapshot() SessionSnapshot 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	available := 0
-	if c.admissions != nil {
+	if c.admissions != nil && c.parked == "" {
 		available = len(c.admissions)
 	}
 	var noBorrowers int
@@ -339,7 +438,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) Snapshot() SessionSnapshot 
 		Entries: len(c.entries), Idle: idle,
 		Loads: c.loads, Reuses: c.reuses, Evictions: c.evictions,
 		Retirements: c.retirements, Retiring: c.retiring,
-		Closed: c.closed,
+		Closed: c.closed, Parked: c.parked,
 	}
 }
 
@@ -836,7 +935,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) Close(ctx context.Context) 
 		c.closed = true
 		c.notify()
 	}
-	for c.residentUsers > 0 || c.retiring > 0 || c.shutting {
+	for c.residentUsers > 0 || c.retiring > 0 || c.shutting || c.parked != "" {
 		changed := c.changed
 		c.mu.Unlock()
 		select {

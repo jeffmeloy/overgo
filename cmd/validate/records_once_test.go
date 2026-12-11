@@ -38,7 +38,7 @@ func TestTheReTestWritesItsRecordsOncePerPackage(t *testing.T) {
 	if len(results) != 2 || results[testKey("./internal/card", "TestTwo")].Wall != time.Second {
 		t.Fatalf("the package's results stand as %v; want both tests with their wall", results)
 	}
-	if known := testcheck.Must(plan.ReadTestReach(kept))(t); len(known[testKey("./internal/card", "TestOne")].Functions) != 1 {
+	if known := testcheck.Must(plan.ReadTestReach(kept))(t); len(known[testKey("./internal/card", "TestOne")].Executed) != 1 {
 		t.Fatalf("the package's reach stands as %v; want the test's function", known)
 	}
 }

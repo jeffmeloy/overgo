@@ -1256,11 +1256,11 @@ func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Node)
 // function it executed changed, no package it executed code of changed beyond its functions, no test code of its own
 // package changed beyond other tests' own functions, it ran on this machine and started no process; a change to its
 // own function (testEntries) and the paths outside any package are left to the caller (CurrentTestsAt, elsewhere).
-func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes codeChanges) bool {
+func reachStillHolds(reach plan.TestReach, pkg, machine string, changes codeChanges) bool {
 	if reach.Spawns || reach.Machine != machine || changes.testPackages[strings.TrimPrefix(pkg, "./")] {
 		return false
 	}
-	for _, function := range reach.Functions {
+	for function := range reach.Functions() {
 		file, _, _ := strings.Cut(function, " ")
 		if changes.functions[function] || changes.packages[filepath.ToSlash(filepath.Dir(file))] {
 			return false
@@ -1415,7 +1415,7 @@ func executedReach(changes func(base string) (codeChanges, error), kept string) 
 		// A record that names no function and starts no process is none: a run cut short, by a binary built before its
 		// writer refused one, or one that ran no code of the module, is judged by its lane's package reach (SQA-678).
 		reach, recorded := reaches[key]
-		if !recorded || reach.Commit != base || reach.Spawns || len(reach.Functions) == 0 {
+		if !recorded || reach.Commit != base || reach.Spawns || len(reach.Executed) == 0 {
 			return false, false, nil
 		}
 		// A pass whose changes since cannot be read holds nothing.

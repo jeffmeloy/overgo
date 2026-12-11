@@ -44,36 +44,6 @@
       ]
     },
     {
-      "id": "server-blast-radius",
-      "title": "test_passes.json interns its repeated file paths and digests into one table, as test_reach.json does its functions, and reading test_reach.json does not expand its whole function index into strings for every read",
-      "steps": [
-        {
-          "id": "records-compact",
-          "title": "test_passes.json interns its repeated file paths and digests into one table, as test_reach.json does its functions, and reading test_reach.json does not expand its whole function index into strings for every read",
-          "verify": "go test ./internal/plan -count=1 -run '^TestTheRecordsHoldEachPathOnce$'",
-          "files": [
-            "cmd/validate/records_once_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/test_reach_test.go",
-            "internal/jsonfile/decode.go",
-            "internal/landing/executed_reach.go",
-            "internal/landing/lane_reach_test.go",
-            "internal/plan/executed_reach.go",
-            "internal/plan/reach_batch_test.go",
-            "internal/plan/record_order_test.go",
-            "internal/plan/record_table.go",
-            "internal/plan/records_compact_test.go",
-            "internal/plan/spawn_reach_test.go",
-            "internal/plan/stops_spawning_test.go",
-            "internal/plan/test_passes.go",
-            "internal/plan/test_passes_test.go",
-            "internal/plan/test_reach.go"
-          ],
-          "rationale": "SQA-761 (owner: consolidate and prioritize). test_passes.json (6.75 MB) repeats 37,802 inline path/digest entries over 13,351 unique paths, and test_reach.json (8.84 MB) is expanded into full string slices on every ReadTestReach; each landing and flush parses and rewrites ~15.6 MB."
-        }
-      ]
-    },
-    {
       "id": "scorecard-allowances",
       "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
       "steps": [
@@ -236,26 +206,6 @@
       "id": "park-served-model",
       "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
       "steps": [
-        {
-          "id": "do",
-          "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
-          "verify": "go test ./internal/server -count=1 -run '^TestARunThatFitsAloneParksTheServedModel$'",
-          "files": [
-            "internal/capabilityruntime/resident_park_test.go",
-            "internal/capabilityruntime/session_director.go",
-            "internal/server/generation_workspace.go",
-            "internal/server/resident_fit.go",
-            "internal/server/resident_fit_test.go",
-            "internal/server/resident_park_test.go",
-            "internal/server/server_admin.go",
-            "internal/server/webui/index.html",
-            "internal/server/webui/mod/runtime.js",
-            "internal/server/webui/status_line.js",
-            "internal/server/webui/style.css",
-            "internal/server/webui_browser_parked_model_test.go"
-          ],
-          "rationale": "SQA-762. resident_fit.go:95-105 computes that a device training run fits alone, yet admitDeviceRun (generation_workspace.go:618) refuses whenever it cannot sit beside the served model, so the card's capacity needs a manual unload. Owner's call taken by the lead's standing licence (proceed with recommendations): park and restore automatically, the parked state shown in the UI, no opt-in toggle."
-        },
         {
           "id": "runner-release",
           "title": "inference.Runner and its continuous generator release their card memory and load back without reopening the model, so the park is real in production: memory after release equals memory before load, and generation after restore matches generation before",

@@ -1,5 +1,6 @@
-/* The status line: the header's dots for the server, the swap proxy and the device, the device's memory bar, and the
-   read of the server's health that fills them and says which model serves. It is the shell's, a file of its own that
+/* The status line: the header's dots for the server, the swap proxy and the device, the device's memory bar, the tag of
+   a served model parked for a device run, and the read of the server's health that fills them and says which model
+   serves. It is the shell's, a file of its own that
    the page lists after boot.js, and it adds what other files call to window.overgo as it runs. */
 (function () {
   "use strict";
@@ -42,6 +43,14 @@
     bar.title = facts;
     bar.setAttribute("aria-label", "device memory: " + facts);
   }
+  // parkedTag: the served model off the card for a device run (the server's park), and what it is parked for; requests
+  // to it wait for its return.
+  function parkedTag(purpose) {
+    const tag = document.getElementById("model-parked");
+    tag.hidden = !purpose;
+    tag.textContent = purpose ? "parked for " + purpose : "";
+    tag.title = purpose ? "The served model is off the device for a " + purpose + "; requests to it wait until it is back" : "";
+  }
   let statusAttempt = 0;
   async function refreshStatus() {
     const attempt = ++statusAttempt;
@@ -60,6 +69,7 @@
       dot("server-dot", "ok", "server online");
       dot("device-dot", health.device ? "ok" : "off", health.device ? "device peak " + window.overgo.fmt.bytes(health.device.peak_bytes) + " · current " + window.overgo.fmt.bytes(health.device.current_bytes) : "no device");
       memoryBar(health.device);
+      parkedTag(health.parked || "");
       // The pill names the served file, which the swap proxy reports; a model served directly reports its
       // API identifier ("overgo"), which names no model, so there the manifest's name stands in for it.
       const capabilityDocument = window.overgo.capabilities();

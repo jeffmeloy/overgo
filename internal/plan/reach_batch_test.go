@@ -24,7 +24,7 @@ func TestReachesAreKeptInOneWrite(t *testing.T) {
 	testcheck.NoError(t, RecordTestReaches(repository, reaches))
 	kept := testcheck.Must(ReadTestReach(repository))(t)
 	for test, reach := range reaches {
-		if got := kept[test]; got.Commit != head || got.Spawns != reach.Spawns || len(got.Functions) != len(reach.Functions) {
+		if got := kept[test]; got.Commit != head || got.Spawns != reach.Spawns || len(got.Executed) != len(reach.Functions) {
 			t.Errorf("%s kept %+v, want %+v", test, got, reach)
 		}
 	}

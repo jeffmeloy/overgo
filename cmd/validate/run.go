@@ -1176,7 +1176,7 @@ func (records *recordCadence) ran(wall time.Duration) {
 // kept, what each test's last kept reach says, and the commit the run is at.
 type keptReaches struct {
 	module, kept, commit string
-	known                map[string]plan.ExecutedReach
+	known                map[string]plan.TestReach
 	output               io.Writer
 	// pending are the reaches kept since the last flush, written together as the run's records are (recordCadence).
 	pending map[string]plan.ExecutedReach

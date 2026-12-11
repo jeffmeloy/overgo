@@ -51,3 +51,13 @@ func Write(path string, source any, mode fs.FileMode) error {
 	}
 	return atomicfile.Write(path, append(data, '\n'), mode)
 }
+
+// WriteCompact writes source to path as Write does, without indentation, for a record read by machines whose layout
+// would be most of it: test_reach.json's indices, each on a line of its own, had been 5.6 of its 9.1 MB (SQA-761).
+func WriteCompact(path string, source any, mode fs.FileMode) error {
+	data, err := json.Marshal(source)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, append(data, '\n'), mode)
+}

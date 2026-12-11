@@ -16,6 +16,68 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "evaluators-name-libraries",
+      "title": "Every CUDA evaluation campaign is bound to an environment that names the card's libraries, read before the campaign binds, so no judged, VQA or reconstruction answer is cached under a library-less environment",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Every CUDA evaluation campaign is bound to an environment that names the card's libraries, read before the campaign binds, so no judged, VQA or reconstruction answer is cached under a library-less environment",
+          "verify": "go test ./cmd/evaluate ./internal/runrecord -count=1 -run '^TestEveryCUDACampaignNamesItsLibraries$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/runrecord",
+            "internal/latentvideo"
+          ],
+          "rationale": "SQA-767. Lazy CUDA capability evaluators bind their campaigns before the card loads, so linux-rebaseline would publish library-less environments for the 10 image/video held-out evaluations and VQA, and CuBLASLt/CuDNN 0 for Wan VAE reconstruction, colliding with pre-upgrade environments and reusing their cached answers. Environment.Ran keeps a first partial reading."
+        }
+      ]
+    },
+    {
+      "id": "timed-cells-whole",
+      "title": "A cycle's timed cells always reach their attempts: a resumed run keeps counting, a contended pass is taken again or fails the cell by name, and a contended training proof is set aside like a serving one",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A cycle's timed cells always reach their attempts: a resumed run keeps counting, a contended pass is taken again or fails the cell by name, and a contended training proof is set aside like a serving one",
+          "verify": "go test ./cmd/validate ./internal/scorecard -count=1 -run '^TestATimedCellReachesItsAttempts$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "SQA-766. Resuming a cycle at a newer commit resets OwnAttempts' held count, so measureYoung drops credited young cells short of 5; one contended pass sets the attempt aside and silently abandons the cell; acquireTraining returns no attempts, so contended training observations stay live. Each would leave baseline cells Unknown or contended."
+        }
+      ]
+    },
+    {
+      "id": "lane-records-honest",
+      "title": "A lane's record is its own and the machine's: no test belongs to two lanes or holds by another lane's inapplicability, and spawning and inapplicable results are invalidated by a machine change",
+      "steps": [
+        {
+          "id": "one-lane-a-test",
+          "title": "Every test belongs to one lane: an unprefixed lane lists no test a prefixed sibling claims, and a result's inapplicability holds only for the lane that recorded it",
+          "verify": "go test ./internal/landing -count=1 -run '^TestNoTestBelongsToTwoLanes$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/audioparity"
+          ],
+          "rationale": "SQA-768. The models lane lists TestModelJourneyNativeASRMicrophone and runs it without OVERGO_MODEL_JOURNEY=1, recording it inapplicable under lane models; StillHolds then takes that record as current for model-journey, so the journey's coverage silently drops in re-tests and -lanes-passed-at."
+        },
+        {
+          "id": "machine-invalidates-fallback",
+          "title": "A spawning or empty-reach test, and an inapplicable lane result, hold only on the machine they ran on: a driver, toolkit or cuDNN change owes them",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAMachineChangeOwesEveryLaneResult$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "SQA-769. executedReach falls back to package reach for spawning and empty reaches without reading plan.MachineIdentity(), and inapplicable lane results keep no reach, so a driver, CUDA toolkit or cuDNN upgrade owes none of the 24 spawning tests (all 4 model journeys) or 4 inapplicable lane results."
+        }
+      ]
+    },
+    {
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [

@@ -43,11 +43,13 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 
 // TestARunKeepsADeclaredInapplicableOutcome holds a lane run to keeping a test that declares itself inapplicable where it
 // ran as such (SQA-672): beside the passes of its package, its result is kept as declared inapplicable, current until
-// what it reads changes and no pass, where it had been kept as nothing and so ran again on every run to skip again.
+// what it reads changes and no pass, where it had been kept as nothing and so ran again on every run to skip again; and
+// its reach is kept as the machine it ran on alone, which a driver, toolkit or cuDNN change owes it by, where it had
+// kept none and stood on any machine (SQA-769).
 func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
-	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "probes/probes_test.go", "package probes\n\nimport \"testing\"\n\nfunc TestExisting(t *testing.T) {}\n\n"+
 		fmt.Sprintf("func TestElsewhere(t *testing.T) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a fixture of another lane"))
 	commitFixture(t, root, "the fixture's probes")
@@ -55,11 +57,14 @@ func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./probes"}}}, LanesKept: kept}
 	testcheck.NoError(t, executeRun(t.Context(), io.Discard, root, "C:/stores/selected", nil, lanes, scopeLanes))
 	results := testcheck.Must(plan.ReadTestResults(kept))(t)
-	module := "fixture/probes"
-	if elsewhere := results[plan.PassedTest(module, "TestElsewhere")]; !elsewhere.Inapplicable || elsewhere.Passed() {
+	if elsewhere := results[testKey("./probes", "TestElsewhere")]; !elsewhere.Inapplicable || elsewhere.Passed() {
 		t.Errorf("the test that declared itself inapplicable is kept as %+v; want inapplicable and no pass", elsewhere)
 	}
-	if existing := results[plan.PassedTest(module, "TestExisting")]; !existing.Passed() {
+	if existing := results[testKey("./probes", "TestExisting")]; !existing.Passed() {
 		t.Errorf("the test that passed beside it is kept as %+v; want a pass", existing)
+	}
+	if reach := testcheck.Must(plan.ReadTestReach(kept))(t)[testKey("./probes", "TestElsewhere")]; reach.Commit != results[testKey("./probes", "TestElsewhere")].Commit ||
+		reach.Machine != plan.MachineIdentity() || reach.Spawns || len(reach.Executed) > 0 {
+		t.Errorf("the test that declared itself inapplicable keeps the reach %+v; want the machine it ran on alone, at its result's commit", reach)
 	}
 }

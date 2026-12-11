@@ -99,16 +99,23 @@ func (s *vaeDecoderCUDASession) adoptLibrary(values int) {
 // library is not a thing a user must install.
 func (s *vaeDecoderCUDASession) routeClip(ctx context.Context, values int) error {
 	s.route.taken, s.route.byKernels, s.route.byLibrary = false, 0, 0
-	if !s.route.adopted || s.route.absent || values < s.route.from {
+	if values < s.route.from {
 		return nil
 	}
-	if s.library == nil {
-		if err := s.useLibrary(ctx); err != nil {
-			return err
-		}
+	if err := s.loadLibrary(ctx); err != nil {
+		return err
 	}
 	s.route.taken = s.library != nil
 	return nil
+}
+
+// loadLibrary loads the library of a session given its path, where it has not
+// loaded it and has not found this machine to lack it (useLibrary).
+func (s *vaeDecoderCUDASession) loadLibrary(ctx context.Context) error {
+	if !s.route.adopted || s.route.absent || s.library != nil {
+		return nil
+	}
+	return s.useLibrary(ctx)
 }
 
 // useLibrary loads cuDNN and makes the session's context on its stream. A

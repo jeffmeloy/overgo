@@ -1253,11 +1253,11 @@ func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Node)
 }
 
 // reachStillHolds says a pass of a test in the package directory pkg, whose reach is reach, holds across changes: no
-// function it executed changed, no package it executed code of changed beyond its functions, no test code of its own
-// package changed beyond other tests' own functions, it ran on this machine and started no process; a change to its
-// own function (testEntries) and the paths outside any package are left to the caller (CurrentTestsAt, elsewhere).
-func reachStillHolds(reach plan.TestReach, pkg, machine string, changes codeChanges) bool {
-	if reach.Spawns || reach.Machine != machine || changes.testPackages[strings.TrimPrefix(pkg, "./")] {
+// function it executed changed, no package it executed code of changed beyond its functions, and no test code of its own
+// package changed beyond other tests' own functions; the machine it ran on, whether it started a process, a change to its
+// own function (testEntries) and the paths outside any package are left to the caller (executedReach, CurrentTestsAt).
+func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool {
+	if changes.testPackages[strings.TrimPrefix(pkg, "./")] {
 		return false
 	}
 	for function := range reach.Functions() {
@@ -1274,9 +1274,11 @@ func reachStillHolds(reach plan.TestReach, pkg, machine string, changes codeChan
 // the package nor, for a lane run whole, the lane (the package reach of every lane, discovered once), and whose data
 // holds: each path it kept as read holds as it did, none for a test that cannot read the data (plan.DataHeld), and one
 // that kept no reads holds where its recorded external data digest matches dataDigest's when that is non-empty (SQA-315,
-// SQA-631), read only for such a result (SQA-744). A test with no result, a yield, a changed external data root, a data
-// root whose digest cannot be read, and a commit whose changes diff cannot read never hold (lanes-record). Where judge
-// answers for a test (what its run executed, retries-keep-passes), its answer replaces package reach for the code, and
+// SQA-631), read only for such a result (SQA-744). A test with no result, a yield, a declared inapplicability another
+// lane kept, a changed external data root, a data root whose digest cannot be read, and a commit whose changes diff
+// cannot read never hold (lanes-record). Where judge
+// answers for a test (the reach its run kept: the machine it ran on, and what it executed, retries-keep-passes), its
+// answer replaces package reach for the code, and
 // the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
 func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
@@ -1369,8 +1371,11 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 		return digest
 	}
 	return func(lane, pkg, key string) bool {
+		// A declared inapplicability is the lane's that kept it, under its switches and on its machine: another lane's,
+		// or one kept by no lane, says nothing of what the test does here (SQA-768: the models lane's run of a journey
+		// without the journeys' switch held for the model-journey lane, which then owed 4 of its 5 tests).
 		result, held := results[key]
-		if !held || result.Yielded || result.Commit == "" {
+		if !held || result.Yielded || result.Commit == "" || result.Inapplicable && result.Lane != lane {
 			return false
 		}
 		// A pass that kept what it read of the data holds while each path holds as it did, one that read none whatever
@@ -1385,7 +1390,7 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 			return false
 		}
 		if judge != nil && pkg != "" {
-			if judged, holds, elsewhere := judge(pkg, key, result.Commit); judged {
+			if judged, holds, elsewhere := judge(pkg, key, result); judged {
 				if !holds || len(elsewhere) == 0 {
 					return holds
 				}
@@ -1396,31 +1401,40 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 	}
 }
 
-// ReachJudge answers, for a test of pkg kept under key whose pass ran at base, whether what that pass executed decides
-// it (judged), whether the pass holds across what changed in the code since, and which changed paths its lane's reach
-// decides: those outside any package, left to the lane's reads, and those that changed a package at its level, which
-// reach the test where its test imports the package (SQA-667).
-type ReachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []string)
+// ReachJudge answers, for a test of pkg kept under key whose result is result, whether the reach its run kept decides
+// it (judged), whether the result holds across what changed in the code and the machine since, and which changed paths
+// its lane's reach decides: those outside any package, left to the lane's reads, and those that changed a package at
+// its level, which reach the test where its test imports the package (SQA-667).
+type ReachJudge func(pkg, key string, result plan.TestResult) (judged, holds bool, elsewhere []string)
 
-// executedReach is the ReachJudge of the records kept at kept, over the changes since each base as changes reads them:
-// a test with a record of what its pass at base executed, which started no process, is judged by it; any other is
-// not.
+// executedReach is the ReachJudge of the records kept at kept, over the changes since each result's commit as changes
+// reads them. A result holds only on the machine its run kept with its reach: one whose reach at its commit names
+// another machine holds nothing, and neither does an inapplicability that kept no reach at its commit, which names no
+// machine (SQA-769: a spawning test's reach and one naming nothing were judged by package reach alone, and an
+// inapplicable result kept none, so a driver, CUDA toolkit or cuDNN change owed none of the 24 spawning tests, every
+// journey among them, nor the 4 inapplicable ones). A reach that names what its run executed and started no process
+// judges the code by it; any other result is judged by its lane's package reach.
 func executedReach(changes func(base string) (codeChanges, error), kept string) (ReachJudge, error) {
 	reaches, err := plan.ReadTestReach(kept)
 	if err != nil {
 		return nil, err
 	}
 	machine := plan.MachineIdentity()
-	return func(pkg, key, base string) (bool, bool, []string) {
-		// A record that names no function and starts no process is none: a run cut short, by a binary built before its
-		// writer refused one, or one that ran no code of the module, is judged by its lane's package reach (SQA-678).
+	return func(pkg, key string, result plan.TestResult) (bool, bool, []string) {
 		reach, recorded := reaches[key]
-		if !recorded || reach.Commit != base || reach.Spawns || len(reach.Executed) == 0 {
+		atCommit := recorded && reach.Commit == result.Commit
+		switch {
+		case atCommit && reach.Machine != machine, !atCommit && result.Inapplicable:
+			return true, false, nil
+		// A record that names no function and starts no process names what ran nowhere: a run cut short, by a binary
+		// built before its writer refused one, one that ran no code of the module, or an inapplicability, is judged by
+		// its lane's package reach (SQA-678).
+		case !atCommit || reach.Spawns || len(reach.Executed) == 0:
 			return false, false, nil
 		}
 		// A pass whose changes since cannot be read holds nothing.
-		changed, err := changes(base)
-		return true, err == nil && reachStillHolds(reach, pkg, machine, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
+		changed, err := changes(result.Commit)
+		return true, err == nil && reachStillHolds(reach, pkg, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
 	}, nil
 }
 
@@ -1451,8 +1465,8 @@ func changesAt(tree treeAt) func(base string) (codeChanges, error) {
 // reaches kept at kept (holdingAt), so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads
 // (SQA-672). A test file whose edit changed only some tests' own functions, or only comments and layout, reaches no
 // other test, judged by what it executed or by its lane's package reach alike (SQA-666). A test kept as declared
-// inapplicable here is current as a pass is, until what it reads changes, and is no pass to anything that counts passes
-// (SQA-672).
+// inapplicable here is current as a pass is, in the lane that kept it alone (SQA-768), until what it reads changes, and
+// is no pass to anything that counts passes (SQA-672).
 func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
 	return holdingAt(ctx, root, at, kept, results, nil, false)
 }

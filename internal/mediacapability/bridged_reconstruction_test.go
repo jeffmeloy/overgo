@@ -103,7 +103,7 @@ func TestPictureRoundTripsThroughABridgedPair(t *testing.T) {
 	if math.IsNaN(ratio) || math.IsInf(ratio, 0) {
 		t.Fatalf("the bridged round trip gives no finite ratio: %v", ratio)
 	}
-	opened := testcheck.Must(OpenAutoencoder(directory))(t)
+	opened := testcheck.Must(OpenAutoencoder(t.Context(), directory))(t)
 	defer opened.Close(t.Context())
 	back, latent, err := opened.RoundTrip(t.Context(), clip)
 	testcheck.NoError(t, err)

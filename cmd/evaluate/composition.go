@@ -93,7 +93,7 @@ func openCompositionSession(ctx context.Context, store *overgodb.Store, value ma
 		return fail(err)
 	}
 	identity := description.Identity
-	environment, err := cudaEnvironment(value.Device)
+	environment, err := processReading().onCard(value.Device)
 	if err != nil {
 		return fail(err)
 	}

@@ -1370,12 +1370,14 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 }
 
 // OwnAttempts reads the store's serving attempts on this machine as a scorecard reads them (servingByRecipe) and says,
-// of a recipe's measured attempts or of those at the size a person asks for, how many its newest run took, which its
-// timings are the median of (run), and whether its cells hold enough: that run took as many as a reading is read from
-// (runAttempts), and its cells hold fewestReadings attempts of their own (Cell.Repeats), which judge them while their
-// records are too few to (Reference). A measurement run asks it once a pass, so it measures again each cell it has
-// taken too few attempts of.
-func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifact.ID, userSize bool) (held int, judged bool), error) {
+// of a recipe's measured attempts or of those at the size a person asks for, the newest its cells read, how many its
+// newest run took, which its timings are the median of (run), and whether its cells hold enough: that run took as many
+// as a reading is read from (runAttempts), and its cells hold fewestReadings attempts of their own (Cell.Repeats),
+// which judge them while their records are too few to (Reference). A measurement run asks it once a pass, so it
+// measures again each cell it has taken too few attempts of, and knows a measuring added one by the newest, which each
+// attempt its cells read replaces. The run's count does not say so: a cycle resumed at a newer commit is a new run of
+// each cell it measures, whose count starts from one again below what the cycle took at the commit before.
+func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifact.ID, userSize bool) (newest artifact.ID, held int, judged bool), error) {
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
 		return nil, err
@@ -1388,16 +1390,16 @@ func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifa
 	if err != nil {
 		return nil, err
 	}
-	return func(recipe artifact.ID, userSize bool) (int, bool) {
+	return func(recipe artifact.ID, userSize bool) (artifact.ID, int, bool) {
 		summary := summaries[recipe]
 		if summary != nil && userSize {
 			summary = summary.userSize
 		}
 		if summary == nil || len(summary.window) == 0 {
-			return 0, false
+			return artifact.ID{}, 0, false
 		}
 		held := len(summary.run())
-		return held, held >= summary.runAttempts(userSize) && len(summary.window) >= fewestReadings
+		return summary.window[0].attempt, held, held >= summary.runAttempts(userSize) && len(summary.window) >= fewestReadings
 	}, nil
 }
 

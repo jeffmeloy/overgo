@@ -54,6 +54,18 @@ type LaneTestRun struct {
 	ReadsErr error
 }
 
+// KeptReach is the reach a result of the run keeps (plan.RecordTestReaches), the run having ended as err says
+// (RunLaneTest): what it executed, where its coverage read that; else, and for a test that declared itself
+// inapplicable here, which executed what a pass would not, the machine it ran on alone, so its lane's package reach
+// judges its code there. Every lane result so names the machine it ran on, and a driver, CUDA toolkit or cuDNN change
+// owes it (executedReach, SQA-769: an inapplicable result kept no reach, and stood on any machine).
+func (ran LaneTestRun) KeptReach(err error) plan.ExecutedReach {
+	if ran.ReachErr != nil || errors.Is(err, testevidence.ErrInapplicable) {
+		return plan.ExecutedReach{Machine: plan.MachineIdentity()}
+	}
+	return ran.Reach
+}
+
 // RunLaneTest runs test by its lane's command (CycleLane.Run) under go test's events, covering its module where one is
 // given (plan.CoveredRun), and judges it as every lane test is judged (testevidence.RequiredPass): nil for a pass,
 // wrapping testevidence.ErrInapplicable where the tests it selects only declared themselves inapplicable here, and a
@@ -196,13 +208,13 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 		}
 		passed, _, _ := plan.ReportResults(tested.Report)
 		ran.passed = append(ran.passed, passed...)
-		switch {
-		case module == "" || !slices.Contains(passed, key):
-		case tested.ReachErr != nil:
-			fmt.Fprintf(l.Log, "land: what %s executed is not kept: %v\n", key, tested.ReachErr)
-		default:
-			l.keepReach(key, tested.Reach)
+		if module == "" || !slices.Contains(passed, key) {
+			return
 		}
+		if tested.ReachErr != nil {
+			fmt.Fprintf(l.Log, "land: what %s executed is not read, so its pass keeps the machine it ran on alone: %v\n", key, tested.ReachErr)
+		}
+		l.keepReach(key, tested.KeptReach(err))
 	}
 	sideBySide(ctx, tests, parallel, runtime.GOMAXPROCS(0), one)
 	return ran, failure

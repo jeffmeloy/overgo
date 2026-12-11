@@ -129,12 +129,18 @@ func openVQASession(ctx context.Context, store *overgodb.Store, value manifest, 
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no vqa model: %w", request.Path, err)
 	}
-	modelID := source.Inventory.Manifest.ID
-	return openCapabilitySession(ctx, store, value, source, recipe.TaskVQA, nil, func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
-		_, program, err := modelrecipe.ResolveActiveCapability(ctx, store, modelID, recipe.TaskVQA)
-		return &vqaRuntime{store: store, modelID: modelID, modelDir: request.Path, program: program, mediaFiles: &mediaFiles{root: request.MediaRoot}, attempt: time.Now().UTC().Format(time.RFC3339Nano)},
+	return openCapabilitySession(ctx, store, value, source, recipe.TaskVQA, nil, processReading(), vqaLoad(ctx, store, source.Inventory.Manifest.ID, request))
+}
+
+// vqaLoad loads the visual-question-answering model the request names, model in store, as its session's runtime: it
+// resolves the model's active vqa program and opens nothing on the card, which each question opens (vqaserve), so its
+// session names the card's libraries from a reading of the card (deviceReading.named).
+func vqaLoad(ctx context.Context, store *overgodb.Store, model artifact.ID, request modelRequest) func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	return func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+		_, program, err := modelrecipe.ResolveActiveCapability(ctx, store, model, recipe.TaskVQA)
+		return &vqaRuntime{store: store, modelID: model, modelDir: request.Path, program: program, mediaFiles: &mediaFiles{root: request.MediaRoot}, attempt: time.Now().UTC().Format(time.RFC3339Nano)},
 			func(context.Context) error { return nil }, err
-	})
+	}
 }
 
 // writeFrames cuts, for each case of a frame description-matching suite, the

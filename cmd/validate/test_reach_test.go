@@ -118,8 +118,8 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 
 // TestLanesPassedAtReadsTheOneRule holds -lanes-passed-at to the rule a run reads (SQA-672): at a commit after the one a
 // lane's tests last ran at, a test whose pass executed only what the later commit left alone passes there, as a run
-// leaves it out as current, and a test kept as declared inapplicable is accepted, current until what it reads changes,
-// so the lane answers passed; once a later commit changes what the pass executed, the lane does not. Judged without
+// leaves it out as current, and a test its own lane kept as declared inapplicable is accepted, current until what it
+// reads changes, so the lane answers passed; once a later commit changes what the pass executed, the lane does not. Judged without
 // what each pass executed, 89 of 141 models tests a run had left out as current read as not current, and an
 // inapplicable outcome was never kept, so no Linux run could answer passed.
 func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
@@ -138,7 +138,7 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 	ran := commit(lib("1", "2"))
 	digest, passed, skips := testcheck.Must(plan.CurrentDataDigest())(t), testKey("./internal/app", "TestApp"), testKey("./internal/app", "TestElsewhere")
 	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{passed: plan.TestResult{Commit: ran, DataDigest: digest}}))
-	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{skips: plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{skips: plan.TestResult{Commit: ran, Lane: "models-host", DataDigest: digest, Inapplicable: true}}))
 	for _, key := range []string{passed, skips} {
 		testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key: plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"internal/lib/lib.go Used"}}}))
 	}

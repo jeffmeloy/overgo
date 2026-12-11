@@ -260,3 +260,90 @@ func TestWhatAChangeReruns(t *testing.T) {
 		}
 	})
 }
+
+// TestAMachineChangeOwesEveryLaneResult holds the one rule over records to the machine each lane result ran on
+// (SQA-769), as the landing and -lanes-passed-at (CurrentTestsAt), the re-test (StandingResults) and the trunk's red
+// (FailingTests) read it: on the machine they ran on, a pass judged by what it executed, a spawning pass, a pass whose
+// reach names nothing, a spawning failure and an inapplicability kept with the machine alone hold, and an
+// inapplicability kept with no reach, which names no machine, holds nothing; once a cuDNN upgrade where the CUDA
+// libraries load from names another machine, none holds. A spawning reach and one naming nothing had been judged by
+// package reach alone, and an inapplicable result kept no reach, so a driver, CUDA toolkit or cuDNN change owed none
+// of the 24 spawning tests, every journey among them, nor the 4 inapplicable ones.
+func TestAMachineChangeOwesEveryLaneResult(t *testing.T) {
+	// Serial: it sets CUDA_PATH, where the machine's toolkit is read, and a data root of its own.
+	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	toolkit := t.TempDir()
+	testcheck.NoError(t, os.Mkdir(filepath.Join(toolkit, "lib64"), 0o755))
+	t.Setenv("CUDA_PATH", toolkit)
+	install := func(build string) {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(toolkit, "lib64", "libcudnn.so.9"), []byte(build), 0o644))
+	}
+	install("cuDNN 9.13.0")
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	writeModule(t, root, map[string]string{
+		"go.mod":                "module overgo\n\ngo 1.26\n",
+		"internal/work/work.go": "package work\n\n// Do works.\nfunc Do() int { return 1 }\n",
+		"internal/work/work_cuda_test.go": "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n\n" +
+			"func TestJudged(t *testing.T) { _ = Do() }\n\nfunc TestSpawns(t *testing.T) {}\n\nfunc TestEmpty(t *testing.T) {}\n\n" +
+			"func TestFails(t *testing.T) {}\n\nfunc TestSkips(t *testing.T) {}\n\nfunc TestUnkept(t *testing.T) {}\n",
+	})
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	key := func(test string) string { return plan.PassedTest("overgo/internal/work", test) }
+	digest, machine := testcheck.Must(plan.CurrentDataDigest())(t), plan.MachineIdentity()
+	kept := map[string]plan.TestResult{}
+	for test, result := range map[string]plan.TestResult{"TestJudged": {}, "TestSpawns": {}, "TestEmpty": {}, "TestFails": {Failed: true},
+		"TestSkips": {Inapplicable: true}, "TestUnkept": {Inapplicable: true}} {
+		result.Commit, result.Lane, result.DataDigest, result.Ended = base, "cuda", digest, time.Now()
+		kept[key(test)] = result
+	}
+	testcheck.NoError(t, plan.RecordEachTestResult(root, kept))
+	reaches := map[string]plan.ExecutedReach{}
+	for test, reach := range map[string]plan.ExecutedReach{"TestJudged": {Functions: []string{"internal/work/work.go Do"}}, "TestSpawns": {Spawns: true},
+		"TestEmpty": {}, "TestFails": {Spawns: true}, "TestSkips": {}} {
+		reach.Commit, reach.Machine = base, machine
+		reaches[key(test)] = reach
+	}
+	testcheck.NoError(t, plan.RecordTestReaches(root, reaches))
+	every := []string{"TestEmpty", "TestFails", "TestJudged", "TestSkips", "TestSpawns", "TestUnkept"}
+	holding := func() (current, standing, failing []string) {
+		t.Helper()
+		results := testcheck.Must(plan.ReadTestResults(root))(t)
+		currentAt := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, results))(t)
+		standingAt := testcheck.Must(StandingResults(t.Context(), root, root, results))(t)
+		for _, test := range every {
+			if currentAt("cuda", "./internal/work", key(test)) {
+				current = append(current, test)
+			}
+			if holds, _ := standingAt("cuda", "./internal/work", key(test)); holds {
+				standing = append(standing, test)
+			}
+		}
+		for _, failed := range testcheck.Must(FailingTests(t.Context(), root))(t) {
+			failing = append(failing, strings.TrimPrefix(failed, "overgo/internal/work "))
+		}
+		return current, standing, failing
+	}
+	current, standing, failing := holding()
+	if want := []string{"TestEmpty", "TestJudged", "TestSkips", "TestSpawns"}; !slices.Equal(current, want) {
+		t.Errorf("on the machine they ran on, the passes current are %v; want %v, and no inapplicability that kept no machine", current, want)
+	}
+	if want := []string{"TestEmpty", "TestFails", "TestJudged", "TestSkips", "TestSpawns"}; !slices.Equal(standing, want) {
+		t.Errorf("on the machine they ran on, the results the re-test leaves out are %v; want %v", standing, want)
+	}
+	if !slices.Equal(failing, []string{"TestFails"}) {
+		t.Errorf("on the machine it ran on, the trunk's failing tests are %v; want the spawning failure", failing)
+	}
+	install("cuDNN 9.14.0, rebuilt")
+	if plan.MachineIdentity() == machine {
+		t.Fatal("a cuDNN upgrade names the machine as before")
+	}
+	current, standing, failing = holding()
+	if len(current)+len(standing)+len(failing) > 0 {
+		t.Errorf("after a cuDNN upgrade, passes current %v, results the re-test leaves out %v and failing tests %v; want every lane result owed",
+			current, standing, failing)
+	}
+}

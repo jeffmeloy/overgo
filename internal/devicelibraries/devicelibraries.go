@@ -57,6 +57,40 @@ func (l Libraries) IsZero() bool {
 	return l.Driver == "" && l.CUDA == 0 && len(l.Numeric) == 0 && l.CuDNN == 0
 }
 
+// Partial reports whether the libraries name no card, or a card with no cuBLASLt build: what a process names before
+// it loads the card, or once it has made a context there and loaded no cuBLASLt, as an autoencoder that convolves
+// through its own kernels on a machine without cuDNN does. A reading of the card (cublas.CardLibraries) names what
+// such work runs on once it loads.
+func (l Libraries) Partial() bool {
+	return len(l.Numeric) == 0 || slices.ContainsFunc(l.Numeric, func(numeric NumericEnvironment) bool { return numeric.CuBLASLtVersion == 0 })
+}
+
+// With is the libraries l names together with those read names, as a reading taken later than l names them: read's
+// driver, CUDA version and cuDNN build where it names one and l's where it names none, and each card either names
+// once, in Key order, under read's cuBLASLt build where it names one for the card. A reading of the card taken before
+// its work loaded, which names the card's cuBLASLt build and no cuDNN, and the process's record after the work loaded
+// cuDNN alone, which names that build and no cuBLASLt, name together what the work ran on, in whichever order they are
+// taken. None leaves l as it is.
+func (l Libraries) With(read Libraries) Libraries {
+	if read.IsZero() {
+		return l
+	}
+	with := Libraries{Driver: cmp.Or(read.Driver, l.Driver), CUDA: cmp.Or(read.CUDA, l.CUDA), CuDNN: cmp.Or(read.CuDNN, l.CuDNN)}
+	card := func(numeric NumericEnvironment) NumericEnvironment {
+		return NumericEnvironment{GPUArch: numeric.GPUArch, SMCount: numeric.SMCount}
+	}
+	for _, numeric := range slices.Concat(l.Numeric, read.Numeric) {
+		at := slices.IndexFunc(with.Numeric, func(named NumericEnvironment) bool { return card(named) == card(numeric) })
+		if at < 0 {
+			with.Numeric = append(with.Numeric, numeric)
+			continue
+		}
+		with.Numeric[at].CuBLASLtVersion = cmp.Or(numeric.CuBLASLtVersion, with.Numeric[at].CuBLASLtVersion)
+	}
+	slices.SortFunc(with.Numeric, func(a, b NumericEnvironment) int { return cmp.Compare(a.Key(), b.Key()) })
+	return with
+}
+
 // Valid reports whether the libraries are none, or name a CUDA version and each card's environment once, in Key order,
 // in text a record can hold.
 func (l Libraries) Valid() bool {

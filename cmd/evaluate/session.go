@@ -18,6 +18,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
+	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/tokenizer"
 )
@@ -122,7 +123,12 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 		return fail(err)
 	}
 	identity := description.Identity
-	campaign, err := nativeCampaign(store, identity, value, func(chatShaped bool) evaluation.Runtime {
+	environment, err := processReading().onCard(value.Device)
+	if err != nil {
+		_ = runner.Close()
+		return fail(err)
+	}
+	campaign, err := nativeCampaign(store, identity, value, environment, func(chatShaped bool) evaluation.Runtime {
 		if chatShaped {
 			return chatShapedRuntime{runner}
 		}
@@ -135,15 +141,13 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 	return &nativeSession{store: store, runner: runner, campaign: campaign, model: identity.Model, commit: value.CodeCommit}, nil
 }
 
-// nativeCampaign is the campaign a local model's session answers under: its environment, the prompting the manifest
+// nativeCampaign is the campaign a local model's session answers under: environment, the prompting the manifest
 // names and the runtime that prompting takes, and the runner's code as what answers every case, whose answers are
-// kept under its identity where this build counted one. A preflight builds it before the weights load, with a
-// runtime that answers nothing (unloadedRuntime), and so holds the session's own authorities.
-func nativeCampaign(store *overgodb.Store, identity modelrecipe.ProgramIdentity, value manifest, runtime func(chatShaped bool) evaluation.Runtime) (*evaluation.Campaign, error) {
-	environment, err := cudaEnvironment(value.Device)
-	if err != nil {
-		return nil, err
-	}
+// kept under its identity where this build counted one. A session names its environment once its runner has loaded,
+// with the libraries of its card (deviceReading.onCard). A preflight builds it before the weights load, with a runtime
+// that answers nothing (unloadedRuntime), over a store it only reads, and derives the session's suites under its
+// prompting: it asks, keeps and looks up no answer, so it reads no card to name its environment's libraries.
+func nativeCampaign(store *overgodb.Store, identity modelrecipe.ProgramIdentity, value manifest, environment runrecord.Environment, runtime func(chatShaped bool) evaluation.Runtime) (*evaluation.Campaign, error) {
 	prompting, err := evaluation.PromptingNamed(cmp.Or(value.Protocol, evaluation.PromptingRawCompletion.Label()))
 	if err != nil {
 		return nil, err

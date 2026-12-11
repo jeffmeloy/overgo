@@ -103,22 +103,24 @@ func CurrentEnvironment(device, backend string) (Environment, error) {
 
 // Ran is the environment once the process's device work has run: an environment named before the work, as a training
 // session's is when it is admitted, names the libraries the work ran on (devicelibraries.Loaded) for the records kept of
-// it. An environment that names libraries already, or a process that made no context, keeps its identity.
+// it. One that names libraries already, from a reading of its card, names besides them what the work loaded after the
+// reading, a cuDNN its first convolution loaded: it had kept its first reading, so a result that ran on cuDNN was kept
+// under an environment no cuDNN upgrade changed (evaluators-name-libraries). A process that made no context leaves it
+// as it is.
 func (e Environment) Ran() (Environment, error) {
-	if !e.Libraries.IsZero() {
-		return e, nil
-	}
 	return e.On(devicelibraries.Loaded())
 }
 
 // On is the environment of work that runs on libraries: one named before its card loads names the libraries a reading
 // of the card gives (cublas.CardLibraries), so a result it looks up or keeps before the load is under the environment
-// the load runs in. None leaves the environment as it is.
+// the load runs in. It names what it named and what libraries name together (devicelibraries.Libraries.With), so the
+// order of two readings changes nothing they name; none leaves the environment as it is.
 func (e Environment) On(libraries devicelibraries.Libraries) (Environment, error) {
-	if libraries.IsZero() || reflect.DeepEqual(e.Libraries, libraries) {
+	with := e.Libraries.With(libraries)
+	if reflect.DeepEqual(e.Libraries, with) {
 		return e, nil
 	}
-	e.Libraries = libraries
+	e.Libraries = with
 	return NewEnvironment(e)
 }
 

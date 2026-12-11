@@ -63,6 +63,8 @@ type lane struct {
 	// gives: a run of the lane starts one for each place its tests run side by side in, and ends them once its tests have
 	// ended (laneRuntimes). None where the tests share nothing.
 	shared func(ctx context.Context) (laneRuntime, error)
+	// ahead are the lanes of its table ahead of it for a test both would list, with the packages each found (lanesOf).
+	ahead []CycleLane
 }
 
 // laneRuntime is a heavy runtime a lane's tests share in a run of the lane, where each had started its own: the webui
@@ -381,7 +383,10 @@ func modelsHostLanePackages(repo string) ([]string, error) {
 }
 
 // lanesOf are the lanes of the run under ctx (lanesIn) as the checkout at repo holds them, the gate's and the
-// re-test's, each with the packages it finds.
+// re-test's, each with the packages it finds, a lane whose packages cannot be found failing them all, and each with the
+// lanes ahead of it for a test both would list: those whose prefix names their tests more closely, and of those whose
+// prefix names them alike, the ones before it in the table. A test so belongs to the first lane that would list it, and
+// to no other (laneTests, SQA-768).
 func lanesOf(ctx context.Context, repo string) ([]lane, error) {
 	found := lanesIn(ctx)
 	for index, candidate := range found {
@@ -390,9 +395,16 @@ func lanesOf(ctx context.Context, repo string) ([]lane, error) {
 		}
 		packages, err := candidate.find(repo)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("the %s lane's packages cannot be found: %w", candidate.name, err)
 		}
 		found[index].packages = packages
+	}
+	for index, candidate := range found {
+		for other, sibling := range found {
+			if closer := len(sibling.testPrefix) - len(candidate.testPrefix); closer > 0 || closer == 0 && other < index {
+				found[index].ahead = append(found[index].ahead, CycleLane{Name: sibling.name, Tags: sibling.tags, TestPrefix: sibling.testPrefix, Packages: sibling.packages})
+			}
+		}
 	}
 	return found, nil
 }
@@ -422,16 +434,23 @@ type CycleLane struct {
 	TestPrefix  string
 	Environment []string
 	Packages    []string
+	// Ahead are the lanes of its table ahead of it (lanesOf), by their names, tags, prefixes and packages: a test one of
+	// them would list is that lane's, and this lane lists it not (laneTests).
+	Ahead []CycleLane
 }
 
 // Tests are the tests of the package pkg (./directory) the lane runs in the checkout at root: those its test files
-// declare under its tags and test prefix (laneTests).
+// declare under its tags and test prefix that no lane ahead of it lists (laneTests).
 func (c CycleLane) Tests(root, pkg string) ([]string, error) {
-	var tags []string
-	if c.Tags != "" {
-		tags = strings.Split(c.Tags, ",")
+	return laneTests(root, pkg, c)
+}
+
+// tags are the lane's build tags, as go's -tags list names them.
+func (c CycleLane) tags() []string {
+	if c.Tags == "" {
+		return nil
 	}
-	return laneTests(root, pkg, tags, c.TestPrefix)
+	return strings.Split(c.Tags, ",")
 }
 
 // Run is the go command's arguments that run the test named of the package pkg alone, its build tags after the
@@ -453,7 +472,7 @@ func (c CycleLane) Run(pkg, test string) []string {
 // cycle is the lane as a CycleLane that runs a test by command.
 func (candidate lane) cycle(command []string) CycleLane {
 	return CycleLane{Name: candidate.name, Command: command, Tags: candidate.tags, TestPrefix: candidate.testPrefix,
-		Environment: candidate.environment, Packages: candidate.packages}
+		Environment: candidate.environment, Packages: candidate.packages, Ahead: candidate.ahead}
 }
 
 // laneTurn names the turn a landing holds while its lanes that use the card run, and a measurement run while its

@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
 
@@ -332,6 +334,82 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		if got := testcheck.Must(journeys.Tests(repo, pkg))(t); !slices.Equal(got, want) {
 			t.Errorf("the journey lane's tests in %s are %v; want %v", pkg, got, want)
 		}
+	}
+}
+
+// TestNoTestBelongsToTwoLanes holds the host's lane table to one lane for each test (SQA-768): over a fixture tree, a
+// journey in a file that builds only under the cycle's tags is the model-journey lane's and no models lane's, a browser
+// test the webui lane's, and a test whose file builds under the cuda lane's tags and the cycle's alike the cuda lane's,
+// the first in the table; the gate's lanes and the re-test's list them alike. A declared inapplicability another lane
+// kept holds for no other lane, by the rule the re-test and -lanes-passed-at read: the models lane had listed a
+// journey, run it without the journeys' switch and kept it inapplicable, and the model-journey lane took that as its own
+// current result.
+func TestNoTestBelongsToTwoLanes(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":                             "module fixture\n\ngo 1.26\n",
+		"cmd/server/main.go":                 "package main\n\nfunc main() {}\n",
+		"internal/cuda/cuda.go":              "// Package cuda is the card.\npackage cuda\n",
+		"internal/webuilane/lane_test.go":    "package webuilane\n\nimport \"testing\"\n\nfunc TestWebUIBrowserLane(t *testing.T) {}\n",
+		"internal/server/journey_test.go":    "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n",
+		"internal/server/served_test.go":     "//go:build modeltest\n\npackage server\n\nimport \"testing\"\n\nfunc TestModelJourneyServed(t *testing.T) {}\n\nfunc TestServedModel(t *testing.T) {}\n",
+		"internal/audio/microphone_test.go":  "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n\nfunc TestModel(t *testing.T) {}\n",
+		"internal/gpu/either_test.go":        "//go:build cudatest || modeltest\n\npackage gpu\n\nimport (\n\t\"testing\"\n\n\t_ \"fixture/internal/cuda\"\n)\n\nfunc TestEither(t *testing.T) {}\n",
+		"internal/gpu/card_test.go":          "//go:build cudatest\n\npackage gpu\n\nimport \"testing\"\n\nfunc TestCard(t *testing.T) {}\n",
+		"internal/gpu/model_on_card_test.go": "//go:build modeltest\n\npackage gpu\n\nimport \"testing\"\n\nfunc TestModelOnCard(t *testing.T) {}\n",
+	})
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	cycles := testcheck.Must(RetestLanes(t.Context(), repo))(t)
+	for _, candidate := range testcheck.Must(lanesOf(t.Context(), repo))(t) {
+		if candidate.gateOnly {
+			cycles = append(cycles, candidate.cycle(nil))
+		}
+	}
+	listed := map[string][]string{}
+	for _, cycle := range cycles {
+		for _, pkg := range cycle.Packages {
+			for _, test := range testcheck.Must(cycle.Tests(repo, pkg))(t) {
+				listed[pkg+" "+test] = append(listed[pkg+" "+test], cycle.Name)
+			}
+		}
+	}
+	want := map[string]string{
+		"./internal/server TestModelJourneyFirstRun": "model-journey", "./internal/server TestModelJourneyServed": "model-journey",
+		"./internal/audio TestModelJourneyMicrophone": "model-journey", "./internal/server TestWebUIBrowserPage": "webui",
+		"./internal/server TestServedModel": "models-host", "./internal/audio TestModel": "models-host",
+		"./internal/gpu TestEither": "cuda", "./internal/gpu TestCard": "cuda", "./internal/gpu TestModelOnCard": "models",
+		"./internal/webuilane TestWebUIBrowserLane": "webui",
+	}
+	for test, lanes := range listed {
+		if len(lanes) != 1 || lanes[0] != want[test] {
+			t.Errorf("%s is listed by lanes %v; want the %s lane alone", test, lanes, cmp.Or(want[test], "no"))
+		}
+	}
+	for test, lane := range want {
+		if _, found := listed[test]; !found {
+			t.Errorf("%s is listed by no lane; want the %s lane", test, lane)
+		}
+	}
+	// The models-host lane, which no longer lists the journey, had kept it inapplicable at the base; the model-journey
+	// lane runs it.
+	key := plan.PassedTest("fixture/internal/audio", "TestModelJourneyMicrophone")
+	results := map[string]plan.TestResult{key: {Commit: base, Lane: "models-host", Inapplicable: true, Reads: map[string]string{}, Ended: time.Now()}}
+	testcheck.NoError(t, plan.RecordTestReaches(repo, map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity()}}))
+	current := testcheck.Must(CurrentTestsAt(t.Context(), repo, "", repo, results))(t)
+	standing := testcheck.Must(StandingResults(t.Context(), repo, repo, results))(t)
+	if !current("models-host", "./internal/audio", key) {
+		t.Error("an inapplicability its own lane kept, nothing changed since, is not current for that lane")
+	}
+	if current("model-journey", "./internal/audio", key) {
+		t.Error("the models-host lane's inapplicability is current for the model-journey lane (-lanes-passed-at, the landing)")
+	}
+	if holds, _ := standing("model-journey", "./internal/audio", key); holds {
+		t.Error("the models-host lane's inapplicability stands for the model-journey lane, whose re-test leaves the journey out")
 	}
 }
 

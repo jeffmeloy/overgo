@@ -63,6 +63,19 @@ func LoadAutoencoderRuntime(directory string) (runtime *AutoencoderRuntime, err 
 	return runtime, err
 }
 
+// UseLibrary loads now the library each half convolves a clip through, which
+// the first clip that takes it would load (routeClip), with the cuBLAS its
+// attention multiplies by: a clip round trip named before its first clip, as an
+// evaluation's environment is, then names the cuDNN and cuBLAS builds its clips
+// run on (devicelibraries.Loaded). A machine without the library keeps the
+// kernels and loads nothing, as at a clip.
+func (r *AutoencoderRuntime) UseLibrary(ctx context.Context) error {
+	if r == nil || r.encoder == nil || r.decoder == nil {
+		return errors.New("latent video: the autoencoder runtime is closed")
+	}
+	return errors.Join(r.encoder.codec.loadLibrary(ctx), r.decoder.loadLibrary(ctx))
+}
+
 // RoundTrip encodes planar signed-unit frames into the normalized latent and
 // decodes that latent back. It returns the frames that come out and the
 // latent's extent. The height and width are multiples of the autoencoder's

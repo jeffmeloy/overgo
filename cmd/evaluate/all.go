@@ -324,7 +324,11 @@ func derivedReady(ctx context.Context, shared manifest, modelPath, family string
 	if err != nil {
 		return err
 	}
-	campaign, err := nativeCampaign(store, description.Identity, shared, func(bool) evaluation.Runtime { return unloadedRuntime{} })
+	environment, err := cudaEnvironment(shared.Device)
+	if err != nil {
+		return err
+	}
+	campaign, err := nativeCampaign(store, description.Identity, shared, environment, func(bool) evaluation.Runtime { return unloadedRuntime{} })
 	if err != nil {
 		return err
 	}

@@ -7,7 +7,9 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/cublas"
 	"overgo/internal/cuda/device"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
@@ -122,7 +124,7 @@ type capabilitySession struct {
 // to the model's manifest.
 func openCapabilitySession(
 	ctx context.Context, store *overgodb.Store, value manifest, source mediacapability.Source, task recipe.Task,
-	requested *artifact.ID,
+	requested *artifact.ID, reading deviceReading,
 	load func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error),
 ) (evaluationSession, error) {
 	modelID := source.Inventory.Manifest.ID
@@ -156,8 +158,9 @@ func openCapabilitySession(
 		return nil, err
 	}
 	// The environment was named before the load, so a card the work cannot run on is refused before anything loads;
-	// once the load has run, it names the libraries the load ran on.
-	if environment, err = environment.Ran(); err != nil {
+	// once the load has run, it names the libraries the work runs on, read from the card where the load left them
+	// unnamed, as a runtime that opens its card at its first question leaves them (deviceReading.named).
+	if environment, err = reading.named(environment, value.Device); err != nil {
 		return nil, errors.Join(err, release(ctx))
 	}
 	campaign, err := evaluation.NewIsolatedCampaign(store, runtime, modelrecipe.ProgramIdentity{
@@ -189,9 +192,55 @@ func capabilityEnvironment(task recipe.Task, definition recipe.Definition, ordin
 	return cudaEnvironment(ordinal)
 }
 
-// cudaEnvironment is the environment of work done on the CUDA device ordinal.
+// cudaBackend is the backend an environment of work on a CUDA card names.
+const cudaBackend = "cuda"
+
+// cudaEnvironment is the environment of work done on the CUDA device ordinal, naming the libraries the process has
+// loaded so far: a campaign binds it once it names the card's (deviceReading.onCard).
 func cudaEnvironment(ordinal int) (runrecord.Environment, error) {
-	return runrecord.CurrentEnvironment(fmt.Sprintf("cuda:%d", ordinal), "cuda")
+	return runrecord.CurrentEnvironment(fmt.Sprintf("cuda:%d", ordinal), cudaBackend)
+}
+
+// deviceReading is what a session names the libraries its work runs on from: what the process's device work has
+// loaded (devicelibraries.Loaded), and a reading of a card that loads nothing on it (cublas.CardLibraries). A session
+// opens with the process's (processReading); a test hands it fixtures, so naming one touches no card.
+type deviceReading struct {
+	loaded func() devicelibraries.Libraries
+	card   func(ordinal int) (devicelibraries.Libraries, error)
+}
+
+// processReading is this process's reading of the libraries its work runs on.
+func processReading() deviceReading {
+	return deviceReading{loaded: devicelibraries.Loaded, card: cublas.CardLibraries}
+}
+
+// named is environment, a campaign's, once it names the libraries the campaign's work runs on, as a campaign binds it
+// (evaluation.NewIsolatedCampaign): what the process has loaded by then (runrecord.Environment.Ran), and for work on the
+// CUDA card ordinal where that names no card or no cuBLASLt build (devicelibraries.Libraries.Partial), what a reading of
+// the card names besides. A judge or a vqa model opens its card at its first question, after its campaign binds, and
+// an autoencoder had loaded cuDNN and cuBLAS at its first clip, where it now loads them as it opens
+// (mediacapability.OpenAutoencoder); their campaigns had named no libraries, or the card with no cuBLASLt or cuDNN, so
+// their answers were kept under an environment no driver, cuBLAS or cuDNN upgrade changed, and looked up there after
+// one (evaluators-name-libraries). Every CUDA campaign evaluate binds is named here.
+func (reading deviceReading) named(environment runrecord.Environment, ordinal int) (runrecord.Environment, error) {
+	environment, err := environment.On(reading.loaded())
+	if err != nil || environment.Backend != cudaBackend || !environment.Libraries.Partial() {
+		return environment, err
+	}
+	card, err := reading.card(ordinal)
+	if err != nil {
+		return environment, fmt.Errorf("evaluate: the libraries of CUDA device %d: %w", ordinal, err)
+	}
+	return environment.On(card)
+}
+
+// onCard is the environment of work on the CUDA device ordinal, naming the libraries that work runs on (named).
+func (reading deviceReading) onCard(ordinal int) (runrecord.Environment, error) {
+	environment, err := cudaEnvironment(ordinal)
+	if err != nil {
+		return environment, err
+	}
+	return reading.named(environment, ordinal)
 }
 
 // capabilitySessions opens a model a manifest names by its task, under the
@@ -216,7 +265,7 @@ func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value ma
 	if err != nil {
 		return nil, false, nil
 	}
-	session, err := openCapabilitySession(ctx, store, value, source, recipe.TaskGeneration, nil, func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	session, err := openCapabilitySession(ctx, store, value, source, recipe.TaskGeneration, nil, processReading(), func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
 		generator, err := thoughtbank.LoadGenerator(path)
 		return thoughtBankRuntime{generator}, generator.Close, err
 	})
@@ -226,28 +275,31 @@ func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value ma
 // openSeq2SeqSession opens the encoder-decoder model at path under its active
 // seq2seq recipe.
 func openSeq2SeqSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
-	path := request.Path
-	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog()[recipe.TaskSeq2Seq].Resolve)
-	if err != nil {
-		return nil, fmt.Errorf("evaluate: %s is no seq2seq model: %w", path, err)
-	}
-	return openCapabilitySession(ctx, store, value, source, recipe.TaskSeq2Seq, nil, func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	return openPathCapability(ctx, store, value, request, recipe.TaskSeq2Seq, func(path string) (evaluation.Runtime, error) {
 		generator, err := seq2seq.LoadGenerator(path)
-		return seq2seqRuntime{generator}, func(context.Context) error { return nil }, err
+		return seq2seqRuntime{generator}, err
 	})
 }
 
 // openForecastSession opens the forecasting model at path under its active
 // forecast recipe.
 func openForecastSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
-	path := request.Path
-	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog()[recipe.TaskForecast].Resolve)
-	if err != nil {
-		return nil, fmt.Errorf("evaluate: %s is no forecast model: %w", path, err)
-	}
-	return openCapabilitySession(ctx, store, value, source, recipe.TaskForecast, nil, func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	return openPathCapability(ctx, store, value, request, recipe.TaskForecast, func(path string) (evaluation.Runtime, error) {
 		model, err := seriesforecast.Load(path)
-		return forecastRuntime{model}, func(context.Context) error { return nil }, err
+		return forecastRuntime{model}, err
+	})
+}
+
+// openPathCapability opens the model at the request's path, identified as a model of task, under its active recipe for
+// task, over the runtime load loads from the path, which holds nothing to release.
+func openPathCapability(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest, task recipe.Task, load func(path string) (evaluation.Runtime, error)) (evaluationSession, error) {
+	source, err := discovery.Identified(ctx, store, request.Path, mediacapability.Catalog()[task].Resolve)
+	if err != nil {
+		return nil, fmt.Errorf("evaluate: %s is no %s model: %w", request.Path, task, err)
+	}
+	return openCapabilitySession(ctx, store, value, source, task, nil, processReading(), func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+		runtime, err := load(request.Path)
+		return runtime, func(context.Context) error { return nil }, err
 	})
 }
 

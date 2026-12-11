@@ -11,12 +11,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -25,7 +29,9 @@ var proofChildOutput = flag.String("out", "", "controlled proof child checkpoint
 
 // TestTrainingProofChild is the real child process for acquisition boundaries;
 // ordinary test execution does nothing. It uses the same typed verification
-// publisher as lifecycle fixtures, rather than printing a claimed success.
+// publisher as lifecycle fixtures, rather than printing a claimed success. A
+// fresh proof's run depends on its session's observation, as a training run's
+// verification does, and a sessionless one's on none.
 func TestTrainingProofChild(t *testing.T) {
 	t.Parallel()
 	mode := os.Getenv("OVERGO_TEST_PROOF_CHILD")
@@ -49,14 +55,20 @@ func TestTrainingProofChild(t *testing.T) {
 		return
 	}
 	var result modelrecipe.Verification
-	testcheck.NoError(t, json.Unmarshal([]byte(os.Getenv("OVERGO_TEST_PROOF_PAIR")), &result))
-	if mode == "fresh" || mode == "missing-with-concurrent-proof" {
+	switch mode {
+	case "fresh", "sessionless", "missing-with-concurrent-proof":
 		store := overgodbtest.Create(t, os.Getenv("OVERGO_TEST_PROOF_STORE"))
 		id := testcheck.Must(artifact.ParseID(os.Getenv("OVERGO_TEST_PROOF_RECIPE")))(t)
-		result = testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "fixture/child/fresh", id))(t)
+		var session []artifact.ID
+		if mode != "sessionless" {
+			session = append(session, publishSession(t, store, id))
+		}
+		result = testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "fixture/child/"+mode, id, session...))(t)
 		if mode == "missing-with-concurrent-proof" {
 			return
 		}
+	default:
+		testcheck.NoError(t, json.Unmarshal([]byte(os.Getenv("OVERGO_TEST_PROOF_PAIR")), &result))
 	}
 	if path := os.Getenv("OVERGO_TRAIN_VERIFICATION"); path != "" {
 		if mode == "malformed" {
@@ -92,7 +104,7 @@ func TestTrainingAcquisitionRequiresItsFreshProof(t *testing.T) {
 			_, before := reader.Head()
 			proved := ModelValidation{Recipe: selected, Location: filepath.Join(root, "model", mode, "model.safetensors")}
 			testcheck.NoError(t, os.MkdirAll(filepath.Dir(proved.Location), 0o700))
-			err = acquireTraining(t.Context(), io.Discard, root, reader, proved, executable,
+			_, err = acquireTraining(t.Context(), io.Discard, root, reader, proved, executable,
 				[]string{"-test.run=^TestTrainingProofChild$", "-out", filepath.Join(root, "shared", "checkpoint")},
 				"OVERGO_TEST_PROOF_CHILD="+mode, "OVERGO_TEST_PROOF_PAIR="+string(encoded), "OVERGO_TEST_PROOF_STORE="+filepath.Join(root, "store"), "OVERGO_TEST_PROOF_RECIPE="+selected.String())
 			if mode == "fresh" {
@@ -135,15 +147,16 @@ func TestTrainingAcquisitionRetainsPrivateScratchUntilCompletion(t *testing.T) {
 	cell := ModelValidation{Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "shared recipe"), Location: filepath.Join(root, "model", "model.safetensors")}
 	done := make(chan error, 1)
 	go func() {
-		done <- acquireTraining(ctx, io.Discard, root, store, cell, executable, args,
+		_, err := acquireTraining(ctx, io.Discard, root, store, cell, executable, args,
 			"OVERGO_TEST_PROOF_CHILD=missing", "OVERGO_TEST_PROOF_CONTROL="+control.Addr().String())
+		done <- err
 		control.Close()
 	}()
 	connection := testcheck.Must(control.Accept())(t)
 	defer connection.Close()
 	path := testcheck.Must(bufio.NewReader(connection).ReadString('\n'))(t)
 	path = strings.TrimSpace(path)
-	if err := acquireTraining(ctx, io.Discard, root, store, cell, executable, args, "OVERGO_TEST_PROOF_CHILD=missing"); err == nil {
+	if _, err := acquireTraining(ctx, io.Discard, root, store, cell, executable, args, "OVERGO_TEST_PROOF_CHILD=missing"); err == nil {
 		t.Error("second missing-proof attempt credited")
 	}
 	if _, err := os.Stat(filepath.Join(path, "owned")); err != nil {
@@ -158,4 +171,20 @@ func TestTrainingAcquisitionRetainsPrivateScratchUntilCompletion(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
 		t.Errorf("completed child's private scratch remains: %v", err)
 	}
+}
+
+// publishSession publishes, into store, a training session's succeeded observation under recipeID, with the model and
+// environment it names, as a training proof's session publishes one before its verification, and returns its identity.
+func publishSession(t *testing.T, store *overgodb.Store, recipeID artifact.ID) artifact.ID {
+	t.Helper()
+	model := testutil.ArtifactID(t, artifact.KindModel, "trained model")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "training environment")
+	if _, err := store.Commit(t.Context(), artifact.Batch{Key: "fixture/child/session", Artifacts: []artifact.Descriptor{{ID: model}, {ID: environment}}}); err != nil {
+		t.Fatal(err)
+	}
+	took := uint64(time.Second)
+	return testcheck.Must(runrecord.PublishServingObservation(t.Context(), store, runrecord.ServingObservation{
+		Model: model, Recipe: recipeID, Environment: environment, Task: recipe.TaskTraining, Outcome: runrecord.OutcomeSucceeded,
+		StartedUnixNS: 1, MeasuredNS: took, Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: took}},
+	}))(t).ID
 }

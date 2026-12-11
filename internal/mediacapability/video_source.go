@@ -2,6 +2,7 @@ package mediacapability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -119,8 +120,13 @@ func reconstructionCapability() Capability {
 }
 
 // OpenAutoencoder loads the autoencoder a directory holds and keeps it until
-// the caller closes it.
-func OpenAutoencoder(path string) (Autoencoder, error) {
+// the caller closes it. An autoencoder on the card loads, as it opens, the
+// library the clips it round-trips convolve through
+// (latentvideo.AutoencoderRuntime.UseLibrary), so an evaluation named once it
+// opens names the cuDNN and cuBLAS its clips run on, where it had named the
+// card with neither, and its answers outlived a cuDNN or cuBLAS upgrade
+// (evaluators-name-libraries).
+func OpenAutoencoder(ctx context.Context, path string) (Autoencoder, error) {
 	_, bridged, err := rae.ResolveBridgedPair(path)
 	if err != nil {
 		return nil, err
@@ -131,6 +137,9 @@ func OpenAutoencoder(path string) (Autoencoder, error) {
 		runtime, err := latentvideo.LoadAutoencoderRuntime(path)
 		if err != nil {
 			return nil, err
+		}
+		if err := runtime.UseLibrary(ctx); err != nil {
+			return nil, errors.Join(err, runtime.Close(ctx))
 		}
 		return runtime, nil
 	}

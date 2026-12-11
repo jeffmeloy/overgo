@@ -77,7 +77,7 @@ func openJudgedSession(ctx context.Context, store *overgodb.Store, value manifes
 	if err != nil || !active {
 		return nil, errors.Join(err, fmt.Errorf("evaluate: %s has no active %s recipe", request.Path, task))
 	}
-	opened, err := openCapabilitySession(ctx, store, value, source, task, nil, func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	opened, err := openCapabilitySession(ctx, store, value, source, task, nil, processReading(), func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
 		// The judge's projector opens first: the judge's expert cache takes the device memory it leaves.
 		judge, _, err := modelcli.ResolveModel(ctx, store, request.Judge)
 		if err != nil {

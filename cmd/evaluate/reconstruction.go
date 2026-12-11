@@ -100,13 +100,20 @@ func openReconstructionSession(ctx context.Context, store *overgodb.Store, value
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no autoencoder: %w", request.Path, err)
 	}
-	return openCapabilitySession(ctx, store, value, source, recipe.TaskReconstruction, nil, func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
-		autoencoder, err := mediacapability.OpenAutoencoder(request.Path)
+	return openCapabilitySession(ctx, store, value, source, recipe.TaskReconstruction, nil, processReading(), reconstructionLoad(ctx, request, mediacapability.OpenAutoencoder))
+}
+
+// reconstructionLoad loads the autoencoder the request names through open (mediacapability.OpenAutoencoder) as its
+// session's runtime, over the clips of the request's media root. An autoencoder on the card loads the library its clips
+// convolve through as it opens, so its session names the cuDNN and cuBLAS builds they run on (deviceReading.named).
+func reconstructionLoad(ctx context.Context, request modelRequest, open func(context.Context, string) (mediacapability.Autoencoder, error)) func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	return func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+		autoencoder, err := open(ctx, request.Path)
 		if err != nil {
 			return nil, nil, err
 		}
 		return reconstructionRuntime{autoencoder: autoencoder, root: request.MediaRoot}, autoencoder.Close, nil
-	})
+	}
 }
 
 // writeClipReconstruction writes the reconstruction suite of cases clips of a directory,

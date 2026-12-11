@@ -61,9 +61,10 @@ func TestEveryLaneRunsThroughOneRunner(t *testing.T) {
 
 // TestALandingLaneRecordsWhatEachTestExecuted verifies that the landing records, under the commit it lands as, what
 // each lane test that passed executed, as the re-test runner does (one-rule-decides-what-runs/lane-tests-recorded):
-// the test that calls the package's function has it among its functions; the one that calls nothing leaves no record,
-// a profile naming no function being none of what ran (SQA-678), so its package reach judges it; and a failing test
-// refuses the lane with no record of its own.
+// the test that calls the package's function has it among its functions; the one that calls nothing keeps the machine
+// it ran on alone, a profile naming no function being none of what ran (SQA-678), so its package reach judges it on that
+// machine and a driver, toolkit or cuDNN change owes it (SQA-769); and a failing test refuses the lane with no record of
+// its own.
 func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -88,9 +89,10 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 	if doubles := reaches[plan.PassedTest("fixture/work", "TestDoubles")]; doubles.Commit != "landed" || !slices.Contains(slices.Collect(doubles.Functions()), "work/work.go Double") {
 		t.Fatalf("the reaches kept read %+v; want TestDoubles to have executed Double, at the landed commit", reaches)
 	}
-	for _, test := range []string{"TestNothing", "TestFails"} {
-		if reach, recorded := reaches[plan.PassedTest("fixture/work", test)]; recorded {
-			t.Errorf("%s, which executed nothing or did not pass, left a record %+v", test, reach)
-		}
+	if nothing := reaches[plan.PassedTest("fixture/work", "TestNothing")]; nothing.Commit != "landed" || nothing.Machine != plan.MachineIdentity() || nothing.Spawns || len(nothing.Executed) > 0 {
+		t.Errorf("TestNothing, which executed nothing, left the record %+v; want the machine it ran on alone, at the landed commit", nothing)
+	}
+	if reach, recorded := reaches[plan.PassedTest("fixture/work", "TestFails")]; recorded {
+		t.Errorf("TestFails, which did not pass, left a record %+v", reach)
 	}
 }

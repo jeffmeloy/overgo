@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/devicelibraries"
 	"overgo/internal/finding"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -119,7 +118,7 @@ func RecordWholeOutput(ctx context.Context, store artifact.Repository, attempt W
 
 // Environment is the one home of the environment a serving attempt is recorded under where its run binds none: the
 // recorder's own, under, or the process's (device process, backend go) where under is none, named as the attempt is
-// recorded, once its work has run, with the device libraries the process has run on by then (devicelibraries.Loaded),
+// recorded, once its work has run, with the device libraries the process has run on by then (runrecord.Environment.Ran),
 // and published in store. The server, its workspaces and the recipe command's run and measure verbs record through
 // it, so an attempt names the card libraries its work loaded wherever it was served. An identical environment from an
 // earlier attempt or serving session is already the stored fact: a restart on the same machine records, it does not
@@ -135,7 +134,7 @@ func Environment(ctx context.Context, store artifact.Repository, under runrecord
 	if err != nil {
 		return environment, err
 	}
-	if environment, err = environment.On(devicelibraries.Loaded()); err != nil {
+	if environment, err = environment.Ran(); err != nil {
 		return environment, err
 	}
 	return environment, environment.Publish(ctx, store, "serving")

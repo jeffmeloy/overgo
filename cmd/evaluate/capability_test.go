@@ -10,12 +10,14 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -38,11 +40,25 @@ type capabilityOpening struct {
 // profile published beside it where the recipe depends on one.
 type capabilityDefiner func(model, profile artifact.ID) (recipe.Definition, error)
 
-// openPublishedCapability publishes a one-file model and a profile in a store
-// of its own, takes the recipe define gives the model through activation when
-// define is given, and opens a capability session over it for task with a
-// runtime that loads nothing. The release of that runtime reports released.
-func openPublishedCapability(t *testing.T, value manifest, task recipe.Task, define capabilityDefiner, released error, explicit bool) *capabilityOpening {
+// fixtureCard is the card a capability session's fixture reading reads (deviceReading): it reads no card.
+var fixtureCard = devicelibraries.Card{Driver: "NVRM version: fixture kernel module 615.78.08", CUDA: 13040, Major: 8, Minor: 9, Processors: 114}
+
+// fixtureCuBLASLt is the cuBLASLt build a fixture reading of fixtureCard names.
+const fixtureCuBLASLt = 130800
+
+// fixtureReading is a reading of a process that has loaded nothing and of a card, any ordinal, that is fixtureCard
+// under fixtureCuBLASLt: a session named with it touches no card.
+func fixtureReading() deviceReading {
+	return deviceReading{
+		loaded: func() devicelibraries.Libraries { return devicelibraries.Libraries{} },
+		card:   func(int) (devicelibraries.Libraries, error) { return fixtureCard.Libraries(fixtureCuBLASLt), nil },
+	}
+}
+
+// publishedCapability publishes a one-file model and a profile in a store of its own, and takes the recipe define
+// gives the model through activation when define is given, or publishes it as a candidate and requests it when
+// explicit is; explicit without define requests a recipe never published.
+func publishedCapability(t *testing.T, define capabilityDefiner, explicit bool) (*overgodb.Store, artifact.Manifest, *artifact.ID) {
 	t.Helper()
 	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
@@ -75,10 +91,20 @@ func openPublishedCapability(t *testing.T, value manifest, task recipe.Task, def
 			testcheck.NoError(t, modelrecipetest.PublishActivation(ctx, store, "capability/active", definition))
 		}
 	}
+	return store, model, requested
+}
+
+// openPublishedCapability publishes a capability model (publishedCapability) and opens a capability session over it
+// for task with a runtime that loads nothing, named with a fixture reading (fixtureReading). The release of that
+// runtime reports released.
+func openPublishedCapability(t *testing.T, value manifest, task recipe.Task, define capabilityDefiner, released error, explicit bool) *capabilityOpening {
+	t.Helper()
+	ctx := t.Context()
+	store, model, requested := publishedCapability(t, define, explicit)
 	opening := &capabilityOpening{}
 	_, before := store.Head()
 	opening.session, opening.err = openCapabilitySession(ctx, store, value,
-		mediacapability.Source{Inventory: modelartifact.Inventory{Manifest: model}}, task, requested,
+		mediacapability.Source{Inventory: modelartifact.Inventory{Manifest: model}}, task, requested, fixtureReading(),
 		func(definition recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
 			if requested != nil && definition.ID != *requested {
 				t.Fatal("loader received another recipe")
@@ -168,6 +194,9 @@ func TestACapabilitySessionNamesTheDeviceItRunsOnAndRefusesOneItCannotSelect(t *
 				t.Fatal(opening.err)
 			}
 			want := testcheck.Must(runrecord.CurrentEnvironment(c.device, c.backend))(t)
+			if c.backend == cudaBackend {
+				want = testcheck.Must(want.On(fixtureCard.Libraries(fixtureCuBLASLt)))(t)
+			}
 			if got := opening.session.(*capabilitySession).campaign.Authorities().Environment.ID; got != want.ID {
 				t.Errorf("the session's environment is %s, want that of %s/%s, %s", got, c.device, c.backend, want.ID)
 			}

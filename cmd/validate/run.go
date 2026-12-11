@@ -459,11 +459,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				keep(plan.TestResult{Lane: suite.Name, Failed: true, Wall: wall, Reads: tested.Reads}, broke...)
 				keep(plan.TestResult{Lane: suite.Name, Inapplicable: true, Wall: wall, Reads: tested.Reads}, inapplicable...)
 				// What the step's test executed is kept beside the result just kept, a failure's as a pass's, so the trunk
-				// is red only while nothing it executed changed (landing.FailingTests). A step go test reported nothing of
+				// is red only while nothing it executed changed (landing.FailingTests), and an inapplicability's as the
+				// machine it ran on alone (landing.LaneTestRun.KeptReach, SQA-769). A step go test reported nothing of
 				// returned above with no result, and keeps no reach either: its profile is empty, which had read as a test
 				// that executed nothing (SQA-678).
-				if !errors.Is(err, testevidence.ErrInapplicable) && step.test != "" {
-					reaches.keep(step.path, step.test, tested)
+				if step.test != "" {
+					reaches.keep(step.path, step.test, tested, err)
 				}
 				// A package's results and reaches are written as it ends, each record once: they had been rewritten whole
 				// after each test, 11.4 MB a test, 26.6% of the cuda lane's time at 1168e7186 (SQA-711). Between its tests
@@ -576,7 +577,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			defer ended()
 			environment := append(slices.Clone(environment), notes...)
 			if sel.Validation == trainingProof {
-				return nil, acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
+				return acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
 			}
 			if timedValidation(sel.Validation) && sel.Validation != projectionProof {
 				return acquireServing(ctx, output, root, name, args, environment...)
@@ -764,9 +765,10 @@ func preflightCells(ctx context.Context, output io.Writer, root, storeRoot strin
 
 // measureCell excludes only the successful observations the admitted command
 // returns, every one it handed off: an inference measurement's longer prompts
-// and warm request beside its first (SQA-739). Failed attempts stay counted,
-// including when cancellation follows publication. Training/projection cells
-// produce no serving observation.
+// and warm request beside its first (SQA-739), and a training proof's session
+// (acquireTraining). Failed attempts stay counted, including when cancellation
+// follows publication. A projection proof hands off none: it publishes no
+// serving observation a cell reads.
 func measureCell(ctx context.Context, output io.Writer, storeRoot string, store *overgodb.Store, measure timedMeasurement, acquireCell func() ([]artifact.ID, error)) (contended bool, err error) {
 	var attempts []artifact.ID
 	reading, err := measure(ctx, output, func() error {
@@ -860,13 +862,15 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 
 // youngCell is a timed cell a run measured, young in the run until the run has taken enough attempts of it: the recipe
 // its attempts are recorded under, whether they are at the size a person asks for, and how it is measured again
-// (measureYoung), with how many attempts of it the run had taken when it last was.
+// (measureYoung), with the newest attempt its cells read when it last was (scorecard.OwnAttempts) and whether that
+// measuring was taken beside other work.
 type youngCell struct {
-	subject  string
-	recipe   artifact.ID
-	userSize bool
-	measure  func() (contended bool, err error)
-	held     int
+	subject   string
+	recipe    artifact.ID
+	userSize  bool
+	measure   func() (contended bool, err error)
+	newest    artifact.ID
+	contended bool
 }
 
 // measureYoung measures again, after the run's other cells, each timed cell the run has taken too few attempts of
@@ -879,9 +883,16 @@ type youngCell struct {
 // straight after its own last: of the store's attempts to 2026-12-11, two of a recipe taken under ten minutes apart
 // moved by a median 1.9% of its load and 15.5% of a whole output, where two taken ten minutes to two hours apart moved
 // by 6.6% and 3.5%, as two in separate runs did (4.9% to 6.8% and 4.7% to 5.4%), so attempts taken back to back would
-// read and judge a cell by a noise its later runs do not keep. A cell is measured again only while its count grows: one
-// whose attempts no cell of its own reads, one set aside as measured beside other work and one whose measurement
-// failed are measured no more, and a failure is recorded with its subject. A run with no store measures nothing again.
+// read and judge a cell by a noise its later runs do not keep. A cell is measured again while its last measuring added an
+// attempt its cells read, which the newest of them says (scorecard.OwnAttempts), and not while the run's count of it
+// grows: a cycle resumed at a newer commit counts its run's attempts from one again, so a cell it credited with two
+// attempts at the commit before read one on its second pass, fewer than on its first, and was dropped short of its
+// attempts (SQA-766).
+// A measuring taken beside other work, whose attempt is set aside, is taken again on the next pass, and a cell measured
+// so twice running fails by name (errMeasuredBesideWork), as a cell the run measured first does; a contended pass had
+// dropped its cell short of its attempts with nothing said. One whose attempts no cell of its own reads is measured no
+// more, and says so, and one whose measuring failed is measured no more, its failure recorded with its subject. A run
+// with no store measures nothing again.
 func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, cells []youngCell, record func(subject string, err error)) error {
 	for len(cells) > 0 && store != nil && ctx.Err() == nil {
 		if err := store.Refresh(ctx); err != nil {
@@ -891,23 +902,34 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 		if err != nil {
 			return err
 		}
-		var pass []youngCell
+		var next []youngCell
 		for _, cell := range cells {
-			held, judged := own(cell.recipe, cell.userSize)
-			if !judged && held > cell.held {
-				cell.held = held
-				pass = append(pass, cell)
+			newest, held, judged := own(cell.recipe, cell.userSize)
+			switch {
+			case judged:
+				continue
+			case newest == cell.newest && !cell.contended:
+				fmt.Fprintf(output, "validate -run: %s is measured no more: its cells read no attempt its last measuring took\n", cell.subject)
+				continue
 			}
-		}
-		for _, cell := range pass {
-			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, cell.held)
-			if contended, err := cell.measure(); err != nil {
+			cell.newest = newest
+			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, held)
+			contended, err := cell.measure()
+			switch {
+			case err != nil:
 				record(cell.subject+", measured again", err)
-			} else if contended {
-				fmt.Fprintf(output, "validate -run: %s was measured again beside other work, and its cells keep the attempts they had\n", cell.subject)
+				continue
+			case contended && cell.contended:
+				fmt.Fprintf(output, "validate -run: %s was measured again beside other work both times, and its cells keep the attempts they had\n", cell.subject)
+				record(cell.subject+", measured again", errMeasuredBesideWork)
+				continue
+			case contended:
+				fmt.Fprintf(output, "validate -run: %s was measured again beside other work, so the next pass takes that measuring again\n", cell.subject)
 			}
+			cell.contended = contended
+			next = append(next, cell)
 		}
-		cells = pass
+		cells = next
 	}
 	return nil
 }
@@ -1131,22 +1153,27 @@ func acquireServing(ctx context.Context, output io.Writer, root, name string, ar
 
 // acquireTraining owns this invocation's scratch until actual child completion,
 // then credits only the exact fresh proof the child handed off. Active aliases
-// and another concurrent same-recipe run cannot substitute for that result.
-func acquireTraining(ctx context.Context, output io.Writer, root string, store *overgodb.Store, cell ModelValidation, name string, args []string, environment ...string) (err error) {
+// and another concurrent same-recipe run cannot substitute for that result. It
+// returns the serving observations the proof's verified run depends on, its
+// session's, which the cell's measurement sets aside when it was taken beside
+// other work as it does a serving cell's (measureCell): a proof that returned
+// none had left its contended session live in its cells (SQA-766). A verified
+// run that depends on none is refused, as a serving producer that names none is.
+func acquireTraining(ctx context.Context, output io.Writer, root string, store *overgodb.Store, cell ModelValidation, name string, args []string, environment ...string) (attempts []artifact.ID, err error) {
 	if store == nil {
-		return errors.New("training proof acquisition requires the selected store")
+		return nil, errors.New("training proof acquisition requires the selected store")
 	}
 	at := slices.Index(args, "-out")
 	if at < 0 || at+1 >= len(args) {
-		return errors.New("training proof command names no checkpoint output")
+		return nil, errors.New("training proof command names no checkpoint output")
 	}
 	scratch, err := os.MkdirTemp("", "overgo-validate-proof-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	if err := store.Refresh(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	_, before := store.Head()
 	args = slices.Clone(args)
@@ -1155,26 +1182,39 @@ func acquireTraining(ctx context.Context, output io.Writer, root string, store *
 	environment = append(slices.Clone(environment), trainingworkflow.VerificationOutputEnvironment+"="+path)
 	err = runCell(ctx, output, root, name, args, environment...)
 	if err = errors.Join(err, store.Refresh(context.WithoutCancel(ctx))); err != nil {
-		return err
+		return nil, err
 	}
 	var handoff modelrecipe.Verification
 	if err := jsonfile.DecodeStrict(path, &handoff); err != nil {
-		return fmt.Errorf("training proof handoff: %w", err)
+		return nil, fmt.Errorf("training proof handoff: %w", err)
 	}
-	if _, err := runrecord.VerifyGateRun(ctx, store, cell.Recipe, handoff.Gate, handoff.Run); err != nil {
-		return fmt.Errorf("training proof handoff: %w", err)
+	verified, err := runrecord.VerifyGateRun(ctx, store, cell.Recipe, handoff.Gate, handoff.Run)
+	if err != nil {
+		return nil, fmt.Errorf("training proof handoff: %w", err)
 	}
 	for _, id := range []artifact.ID{handoff.Gate, handoff.Run} {
 		introduced, found, err := store.ArtifactIntroduction(ctx, id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !found || introduced.Sequence <= before {
-			return errors.New("training proof handoff predates this producer attempt")
+			return nil, errors.New("training proof handoff predates this producer attempt")
 		}
 	}
+	for _, input := range verified.Run.Inputs {
+		described, found, err := store.Artifact(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		if found && described.Schema == runrecord.ServingObservationSchema {
+			attempts = append(attempts, input)
+		}
+	}
+	if len(attempts) == 0 {
+		return nil, fmt.Errorf("training proof handoff: run %s depends on no serving observation of its session", handoff.Run)
+	}
 	fmt.Fprintf(output, "validate -run: acquired training proof %s/%s\n", handoff.Gate, handoff.Run)
-	return nil
+	return attempts, nil
 }
 
 // displayName names a cell by its model name when present, else its identity.
@@ -1336,16 +1376,16 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 	return keptReaches{module: gomodule.Declared(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
 }
 
-// keep keeps what the test of pkg executed, as its run says, at the run's commit; nothing where nothing is kept.
-func (reaches keptReaches) keep(pkg, test string, tested landing.LaneTestRun) {
+// keep keeps the reach of the test of pkg, its run having ended as err says, at the run's commit: what it executed, or
+// the machine it ran on alone (landing.LaneTestRun.KeptReach); nothing where nothing is kept.
+func (reaches keptReaches) keep(pkg, test string, tested landing.LaneTestRun, err error) {
 	if reaches.module == "" {
 		return
 	}
-	if tested.ReachErr != nil {
-		fmt.Fprintf(reaches.output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, tested.ReachErr)
-		return
+	if tested.ReachErr != nil && !errors.Is(err, testevidence.ErrInapplicable) {
+		fmt.Fprintf(reaches.output, "validate -run: what %s %s executed is not read, so its result keeps the machine it ran on alone: %v\n", pkg, test, tested.ReachErr)
 	}
-	reach := tested.Reach
+	reach := tested.KeptReach(err)
 	reach.Commit = reaches.commit
 	reaches.pending[testKey(pkg, test)] = reach
 }

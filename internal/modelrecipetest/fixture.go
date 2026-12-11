@@ -33,11 +33,15 @@ func CandidateExecution(t testing.TB, store artifact.Reader, program recipe.Prog
 	return execution
 }
 
+// PublishVerification publishes a succeeded verification of recipeID, a gate and the run that outputs it, whose run
+// depends on evidence, as a training run's verification depends on its session's observation (trainingworkflow's
+// Observer.Verify).
 func PublishVerification(
 	ctx context.Context,
 	store artifact.Repository,
 	key string,
 	recipeID artifact.ID,
+	evidence ...artifact.ID,
 ) (modelrecipe.Verification, error) {
 	environment, err := runrecord.NewEnvironment(runrecord.Environment{
 		Host: key, OS: "test", Arch: "test", Device: "host", Backend: "go", Driver: "test",
@@ -62,6 +66,10 @@ func PublishVerification(
 		}},
 	)
 	if err != nil {
+		return modelrecipe.Verification{}, err
+	}
+	run := record.Run
+	if record.Run, err = runrecord.NewBoundRun(run.Recipe, run.Outcome, evidence, run.Outputs, run.Failure, run.CodeCommit, run.Environment, run.MeasuredNS, run.Phases); err != nil {
 		return modelrecipe.Verification{}, err
 	}
 	batch, err := record.Batch(key + "/gate")

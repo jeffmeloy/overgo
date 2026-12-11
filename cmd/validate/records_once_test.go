@@ -25,7 +25,7 @@ func TestTheReTestWritesItsRecordsOncePerPackage(t *testing.T) {
 	testcheck.NoError(t, err)
 	reaches := testcheck.Must(reachKeeper(t.Context(), io.Discard, root, kept, true))(t)
 	keep(plan.TestResult{Lane: "cuda", Wall: time.Second}, testKey("./internal/card", "TestOne"), testKey("./internal/card", "TestTwo"))
-	reaches.keep("./internal/card", "TestOne", landing.LaneTestRun{Reach: plan.ExecutedReach{Machine: plan.MachineIdentity(), Functions: []string{"internal/card/card.go Value"}}})
+	reaches.keep("./internal/card", "TestOne", landing.LaneTestRun{Reach: plan.ExecutedReach{Machine: plan.MachineIdentity(), Functions: []string{"internal/card/card.go Value"}}}, nil)
 	if results := testcheck.Must(plan.ReadTestResults(kept))(t); len(results) != 0 {
 		t.Fatalf("a package's results were written before it ended: %v", results)
 	}

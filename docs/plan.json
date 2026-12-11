@@ -40,23 +40,12 @@
             "internal/repoanalysis"
           ],
           "rationale": "SQA-760. 18 TestWebUIBrowser* tests (15 in internal/server, 3 in internal/webuilane) run serially at the tail of sideBySide. Each kept serial names the shared state it mutates."
-        },
-        {
-          "id": "cuda-one-binary",
-          "title": "A cuda package's due lane tests run in one invocation of its test binary on one CUDA context, each test's executed reach still kept apart (coverage counters written and cleared between tests), falling back to a process per test only where reach cannot be kept apart",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestAPackagesDueCudaTestsRunInOneBinary$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/cudatest"
-          ],
-          "rationale": "SQA-760. The cuda lane runs 494 tests one process each through RunLaneTest, paying a cold CUDA driver and context start for 0.3-1.5 s tests (~13.5 min of the card). runtime/coverage can write and clear counters per test inside one process, which keeps per-test executed reach."
         }
       ]
     },
     {
       "id": "server-blast-radius",
-      "title": "The web UI's tests build a small binary of their own, and the records that make up for monolithic packages are compact: internal/server's HTTP and WebUI protocol layer depends on narrow interfaces, its runtime wiring lives apart, and test_passes.json and test_reach.json intern what they repeat",
+      "title": "test_passes.json interns its repeated file paths and digests into one table, as test_reach.json does its functions, and reading test_reach.json does not expand its whole function index into strings for every read",
       "steps": [
         {
           "id": "records-compact",
@@ -68,31 +57,6 @@
             "cmd/validate"
           ],
           "rationale": "SQA-761 (owner: consolidate and prioritize). test_passes.json (6.75 MB) repeats 37,802 inline path/digest entries over 13,351 unique paths, and test_reach.json (8.84 MB) is expanded into full string slices on every ReadTestReach; each landing and flush parses and rewrites ~15.6 MB."
-        },
-        {
-          "id": "server-split",
-          "title": "internal/server's HTTP and WebUI protocol layer depends only on narrow interfaces and request and response types; the concrete runtime, CUDA, training and media wiring lives in a package of its own, so the browser tests' binary stays cached across backend edits",
-          "verify": "go test ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",
-          "files": [
-            "internal/server",
-            "cmd/server"
-          ],
-          "rationale": "SQA-761. internal/server (25,150 production lines, 48,470 test) imports 47 internal packages directly and 117 of 229 transitively, so all 172 browser tests sit in the blast radius of unrelated backend, CUDA and training edits, and its test binary relinks on most landings."
-        }
-      ]
-    },
-    {
-      "id": "park-served-model",
-      "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
-          "verify": "go test ./internal/server -count=1 -run '^TestARunThatFitsAloneParksTheServedModel$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "SQA-762. resident_fit.go:95-105 computes that a device training run fits alone, yet admitDeviceRun (generation_workspace.go:618) refuses whenever it cannot sit beside the served model, so the card's capacity needs a manual unload. Owner's call taken by the lead's standing licence (proceed with recommendations): park and restore automatically, the parked state shown in the UI, no opt-in toggle."
         }
       ]
     },
@@ -114,22 +78,6 @@
       ]
     },
     {
-      "id": "draft-probe-release",
-      "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
-      "steps": [
-        {
-          "id": "do",
-          "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
-          "verify": "go test ./internal/inference -count=1 -run '^TestARefusedDraftLeavesNothingOnTheDevice$'",
-          "files": [
-            "internal/inference",
-            "internal/modelcli"
-          ],
-          "rationale": "After judgeServedDrafts (modelcli/draft_verdict.go:88) refuses drafting, the drafted probe's ~149 MB in 9 allocations (nextn_device_speculation.go:116-145) stays for the runner's life on Qwen3.5-4B, whose verdict is always refused. A first open reads 9905024640 B at 4096 tokens, a second 9762234880: releasing it makes every open the lower one."
-        }
-      ]
-    },
-    {
       "id": "environment-names-libraries",
       "title": "A serving cell's environment names the GPU driver, CUDA and cuBLAS it ran on, so 'the same environment' a comparison requires catches a driver or library change",
       "steps": [
@@ -143,6 +91,81 @@
             "internal/scorecard"
           ],
           "rationale": "Environment e97d8405, under which every Linux serving cell is judged, holds only linux, amd64, device process, backend go, driver process, runtime go1.27.4: no NVIDIA driver, CUDA or cuBLAS. A driver or library upgrade would be compared as the same environment. The exact pins already key on cublas.NumericEnvironment; the serving record should name the same."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-allowances",
+      "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestEveryAllowanceIsDerivedForItsColumn$'",
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "Found by the Qwen3.5-4B study. A memory cell's \"allowed 500000\" is the display floor, half a unit of the 4th printed digit (printedDigits, record.go:646-661), applied because the cell had under fewestReadings (5) readings and borrowed its column's median share. The 8x, 3, 5 and 9 constants (record.go:350-375) were derived by a replay over timing columns and are applied to memory unchanged."
+        }
+      ]
+    },
+    {
+      "id": "selection-cleanup",
+      "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
+      "steps": [
+        {
+          "id": "cuda-one-binary",
+          "title": "A cuda package's due lane tests run in one invocation of its test binary on one CUDA context, each test's executed reach still kept apart (coverage counters written and cleared between tests), falling back to a process per test only where reach cannot be kept apart",
+          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestAPackagesDueCudaTestsRunInOneBinary$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/cudatest"
+          ],
+          "rationale": "SQA-760. The cuda lane runs 494 tests one process each through RunLaneTest, paying a cold CUDA driver and context start for 0.3-1.5 s tests (~13.5 min of the card). runtime/coverage can write and clear counters per test inside one process, which keeps per-test executed reach."
+        },
+        {
+          "id": "real-children",
+          "title": "A spawning test's reach holds what its children of the same covered binary executed, read from its run's coverage folder, where lane walls show its covered run costs less than its package-reach reruns",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAChildsExecutedCodeOwesItsTest$'",
+          "rationale": "After no-measurement-process (95b43ee8c), 38 of the kept reaches spawn, each a real child: audioparity 16 (among them two fresh-process resume proofs), server 7, cmd/validate 3, cmd/evaluate 2, cmd/train 2, and one each in cmd/longform, cmd/generate, cmd/plan, capabilityruntime, cuda/device, diffusionimage, evaluation and overgodb. Weigh their lane walls against covered runs before taking it."
+        },
+        {
+          "id": "do",
+          "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestJudgesEveryTestByWhatItExecuted$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan",
+            "internal/processcontrol"
+          ],
+          "rationale": "Note: Gated on evidence: one-rule-selects running cleanly on real landings, and test_reach.json covering the lanes' tests (259 at bec0ef78f). Package reach goes from the re-test then; spawning tests first get the coverage of what they start (GOCOVERDIR)."
+        },
+        {
+          "id": "tags-decision",
+          "title": "Decide on evidence whether the modeltest, cudatest and integration tags and OVERGO_CUDA_TEST still select anything one rule does not, and remove them only where they do not",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBuildTagSelectsATest$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST. Many tagged files import CUDA and cgo packages, so without tags plain go test ./... compiles them everywhere unless the runner filters them: decide on evidence whether the tags still select anything worth removing, and remove them only if they do not.\n\nNote: 2026-12-08: tags in 566 test files, OVERGO_CUDA_TEST at 43 sites, runtime gates at 226: three selectors of one thing."
+        }
+      ]
+    },
+    {
+      "id": "park-served-model",
+      "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
+          "verify": "go test ./internal/server -count=1 -run '^TestARunThatFitsAloneParksTheServedModel$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "SQA-762. resident_fit.go:95-105 computes that a device training run fits alone, yet admitDeviceRun (generation_workspace.go:618) refuses whenever it cannot sit beside the served model, so the card's capacity needs a manual unload. Owner's call taken by the lead's standing licence (proceed with recommendations): park and restore automatically, the parked state shown in the UI, no opt-in toggle."
         }
       ]
     },
@@ -162,6 +185,59 @@
             "internal/discovery"
           ],
           "rationale": "Owner, 2026-12-09: use the same machinery for all models and modalities. Each cmd/train route takes inputs chosen by hand (the caption-projector route: a capture file, a placeholder, a start bridge, a batch and held videos), so validate's proofs route by objective kind and missed vision-bridge-9b. register/preflight-cells' MeasuredAnywhere is the stopgap this deletes."
+        }
+      ]
+    },
+    {
+      "id": "server-split",
+      "title": "internal/server's HTTP and WebUI protocol layer depends only on narrow interfaces and request and response types; the concrete runtime, CUDA, training and media wiring lives in a package of its own, so the browser tests' binary stays cached across backend edits",
+      "steps": [
+        {
+          "id": "do",
+          "title": "internal/server's HTTP and WebUI protocol layer depends only on narrow interfaces and request and response types; the concrete runtime, CUDA, training and media wiring lives in a package of its own, so the browser tests' binary stays cached across backend edits",
+          "verify": "go test ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",
+          "files": [
+            "internal/server",
+            "cmd/server"
+          ],
+          "rationale": "SQA-761. internal/server (25,150 production lines, 48,470 test) imports 47 internal packages directly and 117 of 229 transitively, so all 172 browser tests sit in the blast radius of unrelated backend, CUDA and training edits, and its test binary relinks on most landings."
+        }
+      ]
+    },
+    {
+      "id": "synthetic-plumbing",
+      "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/inference",
+            "internal/mediacapability",
+            "internal/capabilityruntime",
+            "internal/server",
+            "internal/servingtest",
+            "internal/overgodbtest"
+          ],
+          "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
+        }
+      ]
+    },
+    {
+      "id": "draft-probe-release",
+      "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
+      "steps": [
+        {
+          "id": "do",
+          "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
+          "verify": "go test ./internal/inference -count=1 -run '^TestARefusedDraftLeavesNothingOnTheDevice$'",
+          "files": [
+            "internal/inference",
+            "internal/modelcli"
+          ],
+          "rationale": "After judgeServedDrafts (modelcli/draft_verdict.go:88) refuses drafting, the drafted probe's ~149 MB in 9 allocations (nextn_device_speculation.go:116-145) stays for the runner's life on Qwen3.5-4B, whose verdict is always refused. A first open reads 9905024640 B at 4096 tokens, a second 9762234880: releasing it makes every open the lower one."
         }
       ]
     },
@@ -197,77 +273,6 @@
             "internal/evaluation"
           ],
           "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
-        }
-      ]
-    },
-    {
-      "id": "synthetic-plumbing",
-      "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/inference",
-            "internal/mediacapability",
-            "internal/capabilityruntime",
-            "internal/server",
-            "internal/servingtest",
-            "internal/overgodbtest"
-          ],
-          "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
-        }
-      ]
-    },
-    {
-      "id": "implicit-invariants",
-      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
-      "steps": [
-        {
-          "id": "rest-of-tree",
-          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
-        }
-      ]
-    },
-    {
-      "id": "selection-cleanup",
-      "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
-      "steps": [
-        {
-          "id": "real-children",
-          "title": "A spawning test's reach holds what its children of the same covered binary executed, read from its run's coverage folder, where lane walls show its covered run costs less than its package-reach reruns",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAChildsExecutedCodeOwesItsTest$'",
-          "rationale": "After no-measurement-process (95b43ee8c), 38 of the kept reaches spawn, each a real child: audioparity 16 (among them two fresh-process resume proofs), server 7, cmd/validate 3, cmd/evaluate 2, cmd/train 2, and one each in cmd/longform, cmd/generate, cmd/plan, capabilityruntime, cuda/device, diffusionimage, evaluation and overgodb. Weigh their lane walls against covered runs before taking it."
-        },
-        {
-          "id": "do",
-          "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestJudgesEveryTestByWhatItExecuted$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan",
-            "internal/processcontrol"
-          ],
-          "rationale": "Note: Gated on evidence: one-rule-selects running cleanly on real landings, and test_reach.json covering the lanes' tests (259 at bec0ef78f). Package reach goes from the re-test then; spawning tests first get the coverage of what they start (GOCOVERDIR)."
-        },
-        {
-          "id": "tags-decision",
-          "title": "Decide on evidence whether the modeltest, cudatest and integration tags and OVERGO_CUDA_TEST still select anything one rule does not, and remove them only where they do not",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBuildTagSelectsATest$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST. Many tagged files import CUDA and cgo packages, so without tags plain go test ./... compiles them everywhere unless the runner filters them: decide on evidence whether the tags still select anything worth removing, and remove them only if they do not.\n\nNote: 2026-12-08: tags in 566 test files, OVERGO_CUDA_TEST at 43 sites, runtime gates at 226: three selectors of one thing."
         }
       ]
     },
@@ -338,15 +343,22 @@
             "no-magic-numbers/census",
             "exact-pins-by-environment/do"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "implicit-invariants",
+      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
+      "steps": [
         {
-          "id": "scorecard-allowances",
-          "title": "Each scorecard column's allowance is derived from that column's own readings (memory as well as time), or decided by name, never borrowed from how many digits the scorecard prints",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestEveryAllowanceIsDerivedForItsColumn$'",
+          "id": "rest-of-tree",
+          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
           "files": [
-            "internal/scorecard"
+            "internal",
+            "cmd"
           ],
-          "rationale": "Found by the Qwen3.5-4B study. A memory cell's \"allowed 500000\" is the display floor, half a unit of the 4th printed digit (printedDigits, record.go:646-661), applied because the cell had under fewestReadings (5) readings and borrowed its column's median share. The 8x, 3, 5 and 9 constants (record.go:350-375) were derived by a replay over timing columns and are applied to memory unchanged."
+          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
         }
       ]
     },

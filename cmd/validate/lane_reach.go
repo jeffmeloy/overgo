@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -40,38 +41,91 @@ func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.Te
 }
 
 // dueLane is a cycle lane with the steps it owes (testSteps): its due tests, the tests a standing pass leaves out, by
-// package, and those a standing failure leaves out.
+// package, and those a standing failure leaves out; and whether it holds a due test as near as an edit (holdsEdited).
 type dueLane struct {
 	suite   landing.CycleLane
 	steps   []laneStep
 	left    map[int]int
 	failing map[int][]string
+	edited  bool
 }
 
-// orderLanesCheapestFirst orders the cycle's lanes by what they owe (SQA-720): a lane among whose due tests one last
-// failed first, then by the walls its due tests last took, summed, cheapest first, then the lane finished longest ago,
-// declaration order on ties. The lanes had run oldest finished first, so the Linux baseline's models lane, 471 tests and
-// hours, ran before the cuda lane's minute, whose last run had failed, and a failure surfaced 1 h 33 min in.
-func orderLanesCheapestFirst(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
-	owes := func(lane dueLane) (failed bool, wall time.Duration) {
-		for _, step := range lane.steps {
-			result := results[testKey(step.path, step.test)]
-			failed = failed || result.Failed
-			wall += result.Wall
+// holdsEdited says whether the lane owes a test as near as an edit, as orderStepsNearestFirst tiers a lane's packages
+// (stepTier): one that failed, one never run, or one of a package something in whose folder changed since the commit
+// the test last ran at (near).
+func (lane dueLane) holdsEdited(near nearFunc, results map[string]plan.TestResult) bool {
+	return slices.ContainsFunc(lane.steps, func(step laneStep) bool { return stepTier(near, step, stepResult(step, results)) <= editedTier })
+}
+
+// owes is what the lane owes as the run read it (plan.LaneOwed): its steps of all the tests it holds, those a standing
+// pass leaves out and those a standing failure leaves out, and the oldest pass a test it owes kept in results; less, of
+// steps as it ordered them, those whose test's outcome the run kept (answered): a pass or a declared inapplicability
+// pays the step, and a failure stands in its place.
+func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, answered []bool, verdicts []error) plan.LaneOwed {
+	var owed plan.LaneOwed
+	for _, tests := range lane.failing {
+		owed.Failing += len(tests)
+	}
+	for _, current := range lane.left {
+		owed.Tests += current
+	}
+	owed.Tests += owed.Failing + len(steps)
+	for index, step := range steps {
+		if index < len(answered) && answered[index] {
+			if verdicts[index] != nil && !errors.Is(verdicts[index], testevidence.ErrInapplicable) {
+				owed.Failing++
+			}
+			continue
 		}
-		return failed, wall
+		owed.Owed++
+		if pass := stepResult(step, results).LastPassed(); pass.Commit != "" && (owed.OldestPass.Commit == "" || pass.Ended.Before(owed.OldestPass.Ended)) {
+			owed.OldestPass = pass
+		}
+	}
+	return owed
+}
+
+// orderLanesCheapestFirst orders the cycle's lanes by what they owe, from the records alone, nothing kept of the runs
+// before: a lane among whose due tests one last failed first (SQA-720), then lanes holding a due test as near as an edit
+// (dueLane.edited), as a lane's own packages run (orderStepsNearestFirst), then the cheapest per due test, by the mean of
+// the walls its due tests last took, then the lane finished longest ago, declaration order on ties. A run that yields
+// loses no finished work: a test it passed stays current at the next commit wherever that commit reaches nothing it
+// executed (landing.StandingResults), so the next run takes up the cheap lane where the last left it. Ordered by the
+// walls summed, model-journey's five tests of minutes ran before the cuda lane's 494 of seconds, yielded at each of five
+// landings in a row, and the cuda tests of two changes to the CUDA driver waited behind it (SQA-763); a dear lane a cheap
+// one keeps preempting stays in sight in what it owes (plan.LaneOwed).
+func orderLanesCheapestFirst(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
+	owes := func(lane dueLane) (failed bool, perTest time.Duration) {
+		var walls time.Duration
+		timed := 0
+		for _, step := range lane.steps {
+			result := stepResult(step, results)
+			failed = failed || result.Failed
+			if result.Wall > 0 {
+				walls += result.Wall
+				timed++
+			}
+		}
+		if timed > 0 {
+			perTest = walls / time.Duration(timed)
+		}
+		return failed, perTest
 	}
 	ordered := slices.Clone(lanes)
 	slices.SortStableFunc(ordered, func(a, b dueLane) int {
-		aFailed, aWall := owes(a)
-		bFailed, bWall := owes(b)
+		aFailed, aCost := owes(a)
+		bFailed, bCost := owes(b)
 		switch {
 		case aFailed != bFailed && aFailed:
 			return -1
 		case aFailed != bFailed:
 			return 1
-		case aWall != bWall:
-			return cmp.Compare(aWall, bWall)
+		case a.edited != b.edited && a.edited:
+			return -1
+		case a.edited != b.edited:
+			return 1
+		case aCost != bCost:
+			return cmp.Compare(aCost, bCost)
 		}
 		return results[plan.LaneTest(a.suite.Name)].Ended.Compare(results[plan.LaneTest(b.suite.Name)].Ended)
 	})
@@ -128,12 +182,6 @@ func orderStepsNearestFirst(root string, imports map[string][]string, steps []la
 		tier   int
 		oldest time.Time
 	}
-	stepResult := func(step laneStep) plan.TestResult {
-		if step.test == "" {
-			return plan.TestResult{}
-		}
-		return results[testKey(step.path, step.test)]
-	}
 	near := nearness(root, imports)
 	var groups []pkgGroup
 	indexByPkg := map[int]int{}
@@ -146,27 +194,16 @@ func orderStepsNearestFirst(root string, imports map[string][]string, steps []la
 		}
 		groups[idx].steps = append(groups[idx].steps, step)
 	}
-	const (
-		failedTier = iota
-		neverRunTier
-		editedTier
-		importerTier
-		restTier
-	)
 	for i := range groups {
-		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int { return compareTestsInPackage(stepResult(a), stepResult(b)) })
+		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int {
+			return compareTestsInPackage(stepResult(a, results), stepResult(b, results))
+		})
 		groups[i].tier = restTier
 		for at, step := range groups[i].steps {
-			result := stepResult(step)
-			switch {
-			case result.Failed:
-				groups[i].failed = true
-				groups[i].tier = failedTier
-			case result.Ended.IsZero():
-				groups[i].tier = min(groups[i].tier, neverRunTier)
-			default:
-				groups[i].tier = min(groups[i].tier, near(step.path, result.Commit, editedTier, importerTier, restTier))
-			}
+			result := stepResult(step, results)
+			tier := stepTier(near, step, result)
+			groups[i].failed = groups[i].failed || tier == failedTier
+			groups[i].tier = min(groups[i].tier, tier)
 			if at == 0 || result.Ended.Before(groups[i].oldest) {
 				groups[i].oldest = result.Ended
 			}
@@ -182,10 +219,42 @@ func orderStepsNearestFirst(root string, imports map[string][]string, steps []la
 	return ordered
 }
 
+// The tiers of how near a due test stands (stepTier), nearest first.
+const (
+	failedTier = iota
+	neverRunTier
+	editedTier
+	importerTier
+	restTier
+)
+
+// stepResult is the result kept in results of the step's own test, none for a step that runs its package whole.
+func stepResult(step laneStep, results map[string]plan.TestResult) plan.TestResult {
+	if step.test == "" {
+		return plan.TestResult{}
+	}
+	return results[testKey(step.path, step.test)]
+}
+
+// stepTier is how near a due test stands, its last result given: failed, never run, or as near as its package stands to
+// what changed since the commit it last ran at (near): edited, an importer of an edited package, or neither.
+func stepTier(near nearFunc, step laneStep, result plan.TestResult) int {
+	switch {
+	case result.Failed:
+		return failedTier
+	case result.Ended.IsZero():
+		return neverRunTier
+	}
+	return near(step.path, result.Commit, editedTier, importerTier, restTier)
+}
+
+// nearFunc says how near a package (./dir) stands to what changed since a commit (nearness): edited, importer or far.
+type nearFunc func(pkg, commit string, edited, importer, far int) int
+
 // nearness says how near a package (./dir) stands to what changed between a commit and the checkout at root's HEAD:
 // edited where something in its folder changed, importer where it imports a package so edited (imports, by folder),
 // else far. Each commit's changes are read once; a commit that cannot be compared to reads as no change.
-func nearness(root string, imports map[string][]string) func(pkg, commit string, edited, importer, far int) int {
+func nearness(root string, imports map[string][]string) nearFunc {
 	changed := map[string]map[string]bool{}
 	return func(pkg, commit string, edited, importer, far int) int {
 		if root == "" || commit == "" {

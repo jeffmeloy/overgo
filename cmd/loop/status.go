@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,10 +45,10 @@ type workStatus struct {
 	// MeasurementRun is the measurement run running or last run, as every tool says it (plan.MeasurementRunNotice):
 	// status had said nothing of a measurement holding the card 90 min (SQA-754).
 	MeasurementRun string `json:"measurement_run,omitempty"`
-	// RetestOwes is the commit the re-test is due at with the lanes landings put off that it has not run yet, so testing
-	// put off never piles up unseen (status-shows-owed-retests: at 13:00 on 2026-12-06, 367 of 374 GPU tests were owed a
-	// run at the code they reached and none showed it).
-	RetestOwes *lanesDue `json:"retest_owes,omitempty"`
+	// RetestOwes is what the re-test owes: the commit it is due at, and the tests each lane owed as it last read them, so
+	// testing put off never piles up unseen (status-shows-owed-retests: at 13:00 on 2026-12-06, 367 of 374 GPU tests were
+	// owed a run at the code they reached and none showed it; SQA-763: it had named the commit alone).
+	RetestOwes *retestOwes `json:"retest_owes,omitempty"`
 	// CampaignSize compares the checkout's current written size to the plan's
 	// baseline as pressure, never a gate refusal (SQA-595).
 	CampaignSize *campaignSizeStatus `json:"campaign_size,omitempty"`
@@ -58,63 +59,149 @@ type campaignSizeStatus struct {
 	Baseline plan.CampaignSize `json:"baseline"`
 }
 
-// laneStanding is a cycle lane as the status says it, from the results its tests keep wherever they ran
-// (plan.RecordEachTestResult, lanes-record): how many passed, failed, or yielded, and the newest.
+// laneStanding is a cycle lane as the status says it, from what the re-test keeps (plan.RecordResults, lanes-record):
+// its last run, its last pass, which the yields and failures after it keep, and what it owed as the re-test last read
+// it, with how long ago. Status reads no rule itself: the re-test reads what each lane owes as it starts a run.
 type laneStanding struct {
-	Lane       string          `json:"lane"`
-	Passed     int             `json:"passed"`
-	Failed     int             `json:"failed"`
-	Yielded    int             `json:"yielded,omitzero"`
-	LastPassed string          `json:"last_passed,omitempty"`
-	Newest     plan.TestResult `json:"newest,omitzero"`
+	Lane string `json:"lane"`
+	// Last is the lane's last run as its record keeps it (plan.LaneTest): passed, failed or yielded, at its commit.
+	Last plan.TestResult `json:"last,omitzero"`
+	// LastPassed is the commit of the lane's last pass and LastPassedAt when it ended, which no yield erases
+	// (plan.TestResult.LastPassed, SQA-763).
+	LastPassed   string    `json:"last_passed,omitempty"`
+	LastPassedAt time.Time `json:"last_passed_at,omitzero"`
+	// Owes is what the lane owed as the re-test last read it (plan.LaneOwed), and OwesReadAgo how long before the status.
+	Owes        *plan.LaneOwed `json:"owes,omitempty"`
+	OwesReadAgo time.Duration  `json:"owes_read_ago_ns,omitzero"`
 }
 
-// laneStandings reads where each of the declared lanes of the cycle under ctx stands in the
-// results kept at root, in the cycle's order, from each lane's own run record
-// (plan.LaneTest): a lane that has not finished a run says so, a yielded lane
-// is distinguished from a failed lane (SQA-618), and gate test-stage passes
-// for the same packages are never counted as a lane run (SQA-608).
+// laneStandings reads where each of the declared lanes of the cycle under ctx stands in what the re-test keeps at root,
+// in the cycle's order, as read at now: each lane's own run record (plan.LaneTest), so a lane that has not finished a run
+// says so, a yielded lane is distinguished from a failed lane (SQA-618), and gate test-stage passes for the same
+// packages are never counted as a lane run (SQA-608); and what it owed as the re-test last read it (plan.ReadLanesOwed).
 func laneStandings(ctx context.Context, root string) ([]laneStanding, error) {
+	now := time.Now()
 	results, err := plan.ReadTestResults(root)
 	if err != nil {
 		return nil, err
 	}
-	var standings []laneStanding
-	lanes, err := landing.RetestLanes(ctx, root)
+	owed, err := plan.ReadLanesOwed(root)
 	if err != nil {
 		return nil, err
 	}
-	for _, lane := range lanes {
-		standing := laneStanding{Lane: lane.Name}
-		if result, ok := results[plan.LaneTest(lane.Name)]; ok {
-			switch {
-			case result.Yielded:
-				standing.Yielded = 1
-			case result.Failed:
-				standing.Failed = 1
-			default:
-				standing.Passed = 1
-				standing.LastPassed = result.Commit
-			}
-			standing.Newest = result
+	var standings []laneStanding
+	for _, lane := range landing.RetestLaneNames(ctx) {
+		record := results[plan.LaneTest(lane)]
+		passed := record.LastPassed()
+		standing := laneStanding{Lane: lane, Last: record, LastPassed: passed.Commit, LastPassedAt: passed.Ended}
+		if owes, read := owed[lane]; read {
+			standing.Owes, standing.OwesReadAgo = &owes, now.Sub(owes.Read).Round(time.Second)
 		}
 		standings = append(standings, standing)
 	}
 	return standings, nil
 }
 
-// String is a lane's standing in a line: how many of its results passed and failed and when the newest was taken,
-// whether it yielded before finishing, or that it never ran.
+// String is a lane's standing in a line: what it owed as the re-test last read it, the oldest pass among the tests it
+// owed, its last pass, and its last run where that was no pass.
 func (standing laneStanding) String() string {
-	if standing.Newest.Commit == "" {
-		return "lane " + standing.Lane + ": never run"
+	parts := []string{"what it owes is not read yet"}
+	if owes := standing.Owes; owes != nil {
+		parts[0] = fmt.Sprintf("owes %d of %d tests at %.12s, read %s ago", owes.Owed, owes.Tests, owes.Commit, standing.OwesReadAgo)
+		switch {
+		case owes.Owed > 0 && owes.OldestPass.Commit != "":
+			parts[0] += ", the oldest pass among them " + passSaid(owes.OldestPass)
+		case owes.Owed > 0:
+			parts[0] += ", none of them ever passed"
+		}
+		if owes.Failing > 0 {
+			parts = append(parts, fmt.Sprintf("%d failing at inputs nothing changed since", owes.Failing))
+		}
 	}
-	if standing.Yielded > 0 {
-		return fmt.Sprintf("lane %s: yielded at %.12s, %s", standing.Lane,
-			standing.Newest.Commit, standing.Newest.Ended.Local().Format("Jan 2 15:04"))
+	switch last := standing.Last; {
+	case last.Commit == "":
+		parts = append(parts, "never run")
+	case standing.LastPassed == "":
+		parts = append(parts, "never passed whole")
+	default:
+		parts = append(parts, "last passed whole "+passSaid(plan.Pass{Commit: standing.LastPassed, Ended: standing.LastPassedAt}))
 	}
-	return fmt.Sprintf("lane %s: %d passed, %d failed; the newest at %.12s, %s", standing.Lane, standing.Passed, standing.Failed,
-		standing.Newest.Commit, standing.Newest.Ended.Local().Format("Jan 2 15:04"))
+	switch last := standing.Last; {
+	case last.Yielded:
+		parts = append(parts, "its last run yielded "+passSaid(plan.Pass{Commit: last.Commit, Ended: last.Ended}))
+	case last.Failed:
+		parts = append(parts, "its last run failed "+passSaid(plan.Pass{Commit: last.Commit, Ended: last.Ended}))
+	}
+	return "lane " + standing.Lane + ": " + strings.Join(parts, "; ")
+}
+
+// passSaid says where and when a run ended: at its commit, on its day and time.
+func passSaid(pass plan.Pass) string {
+	return fmt.Sprintf("at %.12s, %s", pass.Commit, pass.Ended.Local().Format("Jan 2 15:04"))
+}
+
+// retestOwes is what the re-test owes (RetestOwes): the commit it is due at where no run there has passed, and the tests
+// each lane owed as the re-test last read them, at the commit of the newest reading and how long ago, with the oldest
+// pass among them.
+type retestOwes struct {
+	Commit     string         `json:"commit,omitempty"`
+	Tests      int            `json:"tests"`
+	Lanes      map[string]int `json:"lanes,omitempty"`
+	At         string         `json:"at,omitempty"`
+	ReadAgo    time.Duration  `json:"read_ago_ns,omitzero"`
+	OldestPass plan.Pass      `json:"oldest_pass,omitzero"`
+}
+
+// retestOwesOf is what the re-test owes (retestOwes) by the lanes' standings and the commit due, none where it owes
+// nothing: no commit is due that a run has not passed, and no lane owed a test as the re-test last read it.
+func retestOwesOf(due string, standings []laneStanding) *retestOwes {
+	owes := retestOwes{Commit: due, Lanes: map[string]int{}}
+	var newest time.Time
+	for _, standing := range standings {
+		lane := standing.Owes
+		if lane == nil {
+			continue
+		}
+		if lane.Owed > 0 {
+			owes.Tests += lane.Owed
+			owes.Lanes[standing.Lane] = lane.Owed
+		}
+		if lane.Read.After(newest) {
+			newest, owes.At, owes.ReadAgo = lane.Read, lane.Commit, standing.OwesReadAgo
+		}
+		if pass := lane.OldestPass; lane.Owed > 0 && pass.Commit != "" && (owes.OldestPass.Commit == "" || pass.Ended.Before(owes.OldestPass.Ended)) {
+			owes.OldestPass = pass
+		}
+	}
+	if owes.Commit == "" && owes.Tests == 0 {
+		return nil
+	}
+	return &owes
+}
+
+// String is what the re-test owes in a line: the tests each lane owed, the oldest pass among them, and the commit due.
+func (owes retestOwes) String() string {
+	said := "re-test owes"
+	switch {
+	case owes.At == "":
+		said += " what is not current: no re-test has read what the lanes owe"
+	default:
+		var lanes []string
+		for _, lane := range slices.Sorted(maps.Keys(owes.Lanes)) {
+			lanes = append(lanes, fmt.Sprintf("%s %d", lane, owes.Lanes[lane]))
+		}
+		said += fmt.Sprintf(" %d tests at %.12s, read %s ago", owes.Tests, owes.At, owes.ReadAgo)
+		if len(lanes) > 0 {
+			said += ": " + strings.Join(lanes, ", ")
+		}
+		if owes.OldestPass.Commit != "" {
+			said += "; the oldest pass among them " + passSaid(owes.OldestPass)
+		}
+	}
+	if owes.Commit != "" {
+		said += fmt.Sprintf("; due at %.12s", owes.Commit)
+	}
+	return said
 }
 
 // statusOf is the status of a checkout whose dispatch line, last commit, plan and pace are given.
@@ -169,9 +256,11 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 		status.RetestRun, status.Retest = &run, run.said(now)
 	}
 	status.MeasurementRun = plan.MeasurementRunNotice(root)
-	if due, completed, err := lanesRecords(root); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.passed()) {
-		status.RetestOwes = &due
+	due, completed, err := lanesRecords(root)
+	if err != nil || completed.Commit == due.Commit && completed.passed() {
+		due.Commit = ""
 	}
+	status.RetestOwes = retestOwesOf(due.Commit, status.Lanes)
 	if document.Baseline != nil {
 		if current, err := plan.MeasureCampaignSize(root); err == nil {
 			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
@@ -227,7 +316,7 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 		}
 	}
 	if owes := status.RetestOwes; owes != nil {
-		if _, err := fmt.Fprintf(said, "re-test owes at %.12s: what is not current there\n", owes.Commit); err != nil {
+		if _, err := fmt.Fprintln(said, owes); err != nil {
 			return err
 		}
 	}

@@ -1,0 +1,71 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+
+	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
+	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
+	"overgo/internal/testcheck"
+)
+
+// TestAYieldKeepsTheLanesLastPass holds a re-test that yields to keeping the lane's last pass and saying what the lane
+// still owes (SQA-763): a lane that passed whole at one commit, its code changed since, yields after its first test at
+// the next; its record keeps the yield and, beside it, the pass before, and the record of what each lane owes says the
+// one test left of two, at the yield's commit, whose oldest pass is the lane's pass before. Writing the yield had erased
+// the pass, status said the cuda and model-journey lanes had passed nothing, and nothing kept what a lane owed.
+func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "only/only.go", "// Package only is a fixture.\npackage only\n\n// Value is the fixture's value.\nfunc Value() int { return 1 }\n")
+	testcheck.WriteTextFile(t, root, "only/only_test.go", "package only\n\nimport \"testing\"\n\n"+
+		"func TestFirst(t *testing.T) { _ = Value() }\n\nfunc TestSecond(t *testing.T) { _ = Value() }\n")
+	passed := commitFixture(t, root, "the fixture's lane")
+	kept := t.TempDir()
+	run := func(yields func() (string, bool)) error {
+		standing := testcheck.Must(reachedStanding(t.Context(), root, kept))(t)
+		lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
+			LanesKept: kept, Standing: standing, Yields: yields}
+		var out bytes.Buffer
+		err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+		t.Log(out.String())
+		return err
+	}
+	testcheck.NoError(t, run(nil))
+	testcheck.WriteTextFile(t, root, "only/only.go", "// Package only is a fixture.\npackage only\n\n// Value is the fixture's value.\nfunc Value() int { return 2 }\n")
+	changed := commitFixture(t, root, "the lane's code changes")
+	asked := 0
+	if err := run(func() (string, bool) { asked++; return "newer", asked > 1 }); !errors.Is(err, processcontrol.ErrIncompleteRun) {
+		t.Fatalf("a run told after its first test that a newer commit is due ended %v; want it yielded", err)
+	}
+	// The record as the re-test keeps it, which status reads.
+	var record struct {
+		Tests map[string]struct {
+			Commit   string `json:"commit"`
+			Yielded  bool   `json:"yielded"`
+			LastPass struct {
+				Commit string `json:"commit"`
+			} `json:"last_pass"`
+		} `json:"tests"`
+		Lanes map[string]struct {
+			Commit     string `json:"commit"`
+			Owed       int    `json:"owed"`
+			Tests      int    `json:"tests"`
+			OldestPass struct {
+				Commit string `json:"commit"`
+			} `json:"oldest_pass"`
+		} `json:"lanes"`
+	}
+	testcheck.NoError(t, jsonfile.Decode(processlock.TestResults.Path(kept), &record))
+	if lane := record.Tests[plan.LaneTest("models")]; !lane.Yielded || lane.Commit != changed || lane.LastPass.Commit != passed {
+		t.Errorf("the lane's record after a yield at %.12s is %+v; want the yield there and its last pass at %.12s kept", changed, lane, passed)
+	}
+	if owes := record.Lanes["models"]; owes.Commit != changed || owes.Owed != 1 || owes.Tests != 2 || owes.OldestPass.Commit != passed {
+		t.Errorf("what the lane owes after its yield is kept as %+v; want 1 of its 2 tests owed at %.12s, the oldest pass among them at %.12s", owes, changed, passed)
+	}
+}

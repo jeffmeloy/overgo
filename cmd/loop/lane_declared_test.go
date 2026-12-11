@@ -26,11 +26,11 @@ func TestTheStatusReadsTheDeclaredLanesAlone(t *testing.T) {
 	for _, standing := range testcheck.Must(laneStandings(t.Context(), root))(t) {
 		said[standing.Lane] = standing.String()
 	}
-	if len(said) != len(testcheck.Must(landing.RetestLanes(t.Context(), root))(t)) || said["passes"] != "" {
-		t.Fatalf("the status reads %v; want the %d declared lanes and no other", said, len(testcheck.Must(landing.RetestLanes(t.Context(), root))(t)))
+	if len(said) != len(landing.RetestLaneNames(t.Context())) || said["passes"] != "" {
+		t.Fatalf("the status reads %v; want the %d declared lanes and no other", said, len(landing.RetestLaneNames(t.Context())))
 	}
-	if said["models"] != "lane models: never run" ||
-		!strings.HasPrefix(said["model-journey"], "lane model-journey: 1 passed, 0 failed; the newest at c1") {
+	if said["models"] != "lane models: what it owes is not read yet; never run" ||
+		!strings.HasPrefix(said["model-journey"], "lane model-journey: what it owes is not read yet; last passed whole at c1") {
 		t.Fatalf("the status says %q and %q", said["models"], said["model-journey"])
 	}
 }
@@ -48,7 +48,7 @@ func TestLaneStandingsReadsLaneOwnRecordOnly(t *testing.T) {
 	for _, standing := range testcheck.Must(laneStandings(t.Context(), root))(t) {
 		said[standing.Lane] = standing.String()
 	}
-	if !strings.HasPrefix(said["models"], "lane models: 0 passed, 1 failed; the newest at lane1") {
+	if !strings.HasPrefix(said["models"], "lane models: what it owes is not read yet; never passed whole; its last run failed at lane1") {
 		t.Fatalf("models standing = %q; want its own lane record at lane1, ignoring gate1 package pass", said["models"])
 	}
 }
@@ -65,10 +65,10 @@ func TestLaneStatusDistinguishesYieldedFromFailed(t *testing.T) {
 	for _, standing := range testcheck.Must(laneStandings(t.Context(), root))(t) {
 		said[standing.Lane] = standing.String()
 	}
-	if !strings.HasPrefix(said["models"], "lane models: yielded at yield1") {
+	if !strings.Contains(said["models"], "; its last run yielded at yield1") || strings.Contains(said["models"], "failed") {
 		t.Fatalf("yielded models standing = %q; want yielded at yield1", said["models"])
 	}
-	if !strings.HasPrefix(said["model-journey"], "lane model-journey: 0 passed, 1 failed; the newest at fail1") {
-		t.Fatalf("failed model-journey standing = %q; want 0 passed, 1 failed", said["model-journey"])
+	if !strings.Contains(said["model-journey"], "; its last run failed at fail1") || strings.Contains(said["model-journey"], "yielded") {
+		t.Fatalf("failed model-journey standing = %q; want failed at fail1", said["model-journey"])
 	}
 }

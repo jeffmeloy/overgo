@@ -39,6 +39,25 @@ type TestResult struct {
 	// One new checkpoint had owed every kept pass, 6,136 of 6,392 keyed on one digest (reads-key-real-data). A test built
 	// without the cycle's tags keeps them empty, kept as an empty list of reads (DataHeld, keptResult).
 	Reads map[string]string `json:"reads,omitzero"`
+	// LastPass is the test's last pass where this result is none: a run that yielded or failed after it keeps it, as
+	// RecordEachTestResult carries it, so a lane's last pass outlives the yields after it (LastPassed). Writing a lane's
+	// yield had erased it, and status said the cuda and model-journey lanes had passed nothing (SQA-763).
+	LastPass Pass `json:"last_pass,omitzero"`
+}
+
+// Pass is a test's pass as a result keeps it: the commit it ran at and when it ended.
+type Pass struct {
+	Commit string    `json:"commit"`
+	Ended  time.Time `json:"ended"`
+}
+
+// LastPassed is the last pass result keeps: its own where it is a pass, else the one carried (LastPass), none where the
+// test never passed.
+func (result TestResult) LastPassed() Pass {
+	if result.Passed() {
+		return Pass{Commit: result.Commit, Ended: result.Ended}
+	}
+	return result.LastPass
 }
 
 // BarredFromData says a test built with tags, go's -tags list, cannot open the live data root: one built without the
@@ -93,6 +112,30 @@ func ReadTestResults(root string) (map[string]TestResult, error) {
 type testResults struct {
 	Reads [][2]string           `json:"reads"`
 	Tests map[string]keptResult `json:"tests"`
+	// Lanes are what each lane owed as the re-test last read it, by lane (LaneOwed).
+	Lanes map[string]LaneOwed `json:"lanes,omitzero"`
+}
+
+// LaneOwed is what a run of the re-test found a lane owes, by the one rule it reads to leave out what holds (cmd/validate
+// testSteps): the commit it ran at and when it read it, how many of the lane's tests it owed a run of all the lane holds,
+// how many failures stood, and the oldest pass a test it owed kept (TestResult.LastPassed). The run keeps it as it
+// starts, for every lane, and again as each lane ends, for what that lane still owes. Status says it as kept, with its
+// age, and reads no rule itself: 494 cuda tests had last passed before two commits that changed the CUDA driver, 421
+// models tests over 7 h before, and status said nothing of either (SQA-763).
+type LaneOwed struct {
+	Commit     string    `json:"commit"`
+	Read       time.Time `json:"read"`
+	Owed       int       `json:"owed"`
+	Tests      int       `json:"tests"`
+	Failing    int       `json:"failing,omitzero"`
+	OldestPass Pass      `json:"oldest_pass,omitzero"`
+}
+
+// ReadLanesOwed reads what each lane owed as the re-test last read it (LaneOwed), kept at root by lane; none where
+// nothing is kept, and an error where the record cannot be read.
+func ReadLanesOwed(root string) (map[string]LaneOwed, error) {
+	kept, err := readTestResults(root)
+	return kept.Lanes, err
 }
 
 // keptResult is a test's result as the record keeps it, its reads by their indices in the record's table; none and an
@@ -153,16 +196,22 @@ func (testResults) entry(result TestResult, read func([2]string) int) keptResult
 	return entry
 }
 
-// RecordEachTestResult keeps each test's result as its last (PassedTest) at root, in one reading and one writing of the
-// record, as a run's tests end, so a run cut short or yielded keeps what it ran (single-source/claim-record,
-// lanes-record), except over a result kept at a commit the result's descends from, on the same data (ancestorOf). A run
-// keeps a package's results so as the package ends, where it had rewritten the whole record after each test (SQA-711),
-// and concurrent writers (a landing and a background lane) serialize read-merge-write under the state directory lock
-// (SQA-573). The record it writes holds no test the checkout at root no longer holds, and, where lanes names the lanes
-// the re-test runs (landing.RetestLaneNames), no lane kept whole that is none of them (pruneRecords), and no read no
-// result it holds read (compactTable).
-func RecordEachTestResult(root string, each map[string]TestResult, lanes ...string) (err error) {
-	if len(each) == 0 {
+// RecordEachTestResult keeps each test's result as its last (PassedTest) at root (RecordResults).
+func RecordEachTestResult(root string, each map[string]TestResult, lanes ...string) error {
+	return RecordResults(root, each, nil, lanes...)
+}
+
+// RecordResults keeps each test's result as its last (PassedTest) at root, and what each lane owes as the re-test read
+// it (LaneOwed), in one reading and one writing of the record, as a run's tests end, so a run cut short or yielded keeps
+// what it ran (single-source/claim-record, lanes-record), except over a result kept at a commit the result's descends
+// from, on the same data (ancestorOf). A result that is no pass keeps the last pass the one it replaces kept
+// (LastPassed), so no yield or failure erases it (SQA-763). A run keeps a package's results so as the package ends,
+// where it had rewritten the whole record after each test (SQA-711), and concurrent writers (a landing and a background
+// lane) serialize read-merge-write under the state directory lock (SQA-573). The record it writes holds no test the
+// checkout at root no longer holds, and, where lanes names the lanes the re-test runs (landing.RetestLaneNames), no lane
+// kept whole or owing that is none of them (pruneRecords), and no read no result it holds read (compactTable).
+func RecordResults(root string, each map[string]TestResult, owed map[string]LaneOwed, lanes ...string) (err error) {
+	if len(each)+len(owed) == 0 {
 		return nil
 	}
 	lock, err := authoritylock.AcquireContext(context.Background(), root)
@@ -180,12 +229,23 @@ func RecordEachTestResult(root string, each map[string]TestResult, lanes ...stri
 	older, read := ancestorOf(root), recordTable(&kept.Reads)
 	for _, test := range slices.Sorted(maps.Keys(each)) {
 		result := each[test]
-		if recorded, known := kept.Tests[test]; known && sameData(kept.result(recorded), result) && older(result.Commit, recorded.Commit) {
+		recorded, known := kept.Tests[test]
+		if known && sameData(kept.result(recorded), result) && older(result.Commit, recorded.Commit) {
 			continue
+		}
+		if known && !result.Passed() && result.LastPass.Commit == "" {
+			result.LastPass = recorded.LastPassed()
 		}
 		kept.Tests[test] = kept.entry(result, read)
 	}
+	if len(owed) > 0 && kept.Lanes == nil {
+		kept.Lanes = map[string]LaneOwed{}
+	}
+	maps.Copy(kept.Lanes, owed)
 	pruneRecords(root, lanes, kept.Tests)
+	if lanes != nil {
+		maps.DeleteFunc(kept.Lanes, func(lane string, _ LaneOwed) bool { return !slices.Contains(lanes, lane) })
+	}
 	kept.Reads, _ = compactTable(kept.Reads, kept.Tests, func(entry *keptResult) *[]int { return &entry.Reads })
 	path, err := processlock.TestResults.Place(root)
 	if err != nil {

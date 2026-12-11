@@ -287,8 +287,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
-	// Each lane's due steps are read before the lanes are ordered, so the lanes run failing first, then cheapest by the
-	// walls their due tests last took (orderLanesCheapestFirst, SQA-720).
+	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
+	// that cannot be listed orders by edits alone, and says so.
+	imports, importsErr := moduleImports(ctx, root)
+	if importsErr != nil {
+		fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
+	}
+	// Each lane's due steps are read before the lanes are ordered, so the lanes run failing first, then those holding a
+	// due test as near as an edit, then the cheapest per due test by the walls they last took (orderLanesCheapestFirst,
+	// SQA-720, SQA-763).
 	lanes := make([]dueLane, len(suites))
 	for index, suite := range suites {
 		var standing func(pkg, test string) (bool, bool)
@@ -298,7 +305,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		lanes[index].suite = suite
 		lanes[index].steps, lanes[index].left, lanes[index].failing = testSteps(root, suite, standing)
 	}
-	lanes, err := orderKept(lanes, selected.LanesKept, orderLanesCheapestFirst)
+	near := nearness(root, imports)
+	lanes, err := orderKept(lanes, selected.LanesKept, func(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
+		for index := range lanes {
+			lanes[index].edited = lanes[index].holdsEdited(near, results)
+		}
+		return orderLanesCheapestFirst(lanes, results)
+	})
 	if err != nil {
 		return err
 	}
@@ -309,6 +322,19 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	keep, flushResults, err := resultKeeper(ctx, output, root, selected.LanesKept, running)
 	if err != nil {
 		return err
+	}
+	// A re-test, which reads the one rule (Plan.Standing), keeps what each lane owes as it read it, every lane's as it
+	// begins and each lane's as it ends, which status says (owedKeeper, SQA-763).
+	owe, owedBefore := func(map[string]plan.LaneOwed) {}, map[string]plan.TestResult(nil)
+	if selected.Standing != nil {
+		if owe, owedBefore, err = owedKeeper(ctx, output, root, selected.LanesKept, running); err != nil {
+			return err
+		}
+		owed := map[string]plan.LaneOwed{}
+		for _, lane := range lanes {
+			owed[lane.suite.Name] = lane.owes(owedBefore, lane.steps, nil, nil)
+		}
+		owe(owed)
 	}
 	reaches, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	// flush writes what the run's tests kept so far, results and reaches, each record once, as a package, a lane or the
@@ -334,12 +360,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
 	var yielded, failedFast string
-	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
-	// that cannot be listed orders by edits alone, and says so.
-	imports, importsErr := moduleImports(ctx, root)
-	if importsErr != nil {
-		fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
-	}
 	for _, lane := range lanes {
 		suite := lane.suite
 		if yielded != "" {
@@ -386,6 +406,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		environment := stepEnvironment(selected, suite.Environment)
 		ranStep := false
+		// answered are the steps whose test's outcome the run kept: a pass or a declared inapplicability pays what the
+		// lane owes for it, and a failure stands in its place.
+		answered := make([]bool, len(steps))
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
@@ -420,6 +443,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					fmt.Fprintf(output, "validate -run: cycle lane %s stops: go test reported nothing, so no test is failed for it: %v\n", suite.Name, err)
 					return stop(index, fmt.Errorf("%w: %w", errNoEvents, err))
 				}
+				answered[index] = true
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
 				passed, broke, inapplicable := plan.ReportResults(report)
@@ -479,6 +503,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			}
 		}
 		err := runSteps(outer, runs)
+		if selected.Standing != nil {
+			owe(map[string]plan.LaneOwed{suite.Name: lane.owes(owedBefore, steps, answered, verdicts)})
+		}
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left, failing)
 		switch {
@@ -1216,6 +1243,36 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 		}
 	}
 	return keep, flush, nil
+}
+
+// owedKeeper keeps what each lane owes as a re-test reads it (plan.LaneOwed), at the commit root holds, in the state of
+// the checkout kept, beside the results (plan.RecordResults), each as it is read: as the run begins, for every lane, and
+// as each lane ends, for what it still owes. It keeps nothing where none is kept, no lane runs (lanes, the names of those
+// the run runs), or the checkout holds uncommitted changes, as resultKeeper keeps no result then. Status says what it
+// keeps, and reads no rule itself (SQA-763).
+func owedKeeper(ctx context.Context, output io.Writer, root, kept string, lanes []string) (owe func(owed map[string]plan.LaneOwed), before map[string]plan.TestResult, err error) {
+	none := func(map[string]plan.LaneOwed) {}
+	if kept == "" || len(lanes) == 0 {
+		return none, nil, nil
+	}
+	commit, clean, err := gitauthority.CleanHead(ctx, root)
+	if err != nil || !clean {
+		return none, nil, err
+	}
+	// The results as the run begins name the last pass of each test a lane owes (dueLane.owes).
+	if before, err = plan.ReadTestResults(kept); err != nil {
+		return none, nil, err
+	}
+	live := slices.Concat(landing.RetestLaneNames(ctx), lanes)
+	return func(owed map[string]plan.LaneOwed) {
+		for lane, owes := range owed {
+			owes.Commit, owes.Read = commit, time.Now()
+			owed[lane] = owes
+		}
+		if err := plan.RecordResults(kept, nil, owed, live...); err != nil {
+			fmt.Fprintf(output, "validate -run: what %d lanes owe is not kept: %v\n", len(owed), err)
+		}
+	}, before, nil
 }
 
 // recordCadence says when a run writes what its tests kept, its results and reaches (write): at each flush, as a

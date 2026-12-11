@@ -102,7 +102,7 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, start))(t)
 	var said bytes.Buffer
 	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
-	if want := "re-test owes at " + closed[:12] + ": what is not current there"; !strings.Contains(said.String(), want) {
+	if want := "re-test owes what is not current: no re-test has read what the lanes owe; due at " + closed[:12]; !strings.Contains(said.String(), want) {
 		t.Fatalf("status with a re-test due says\n%s\nwant %q", said.String(), want)
 	}
 	testcheck.NoError(t, runLanesDue(t.Context(), root, &bytes.Buffer{}, func(string) error { return nil }, start))

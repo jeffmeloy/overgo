@@ -16,38 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest-starvation",
-      "title": "No re-test lane is starved and none hides its backlog: a lane's last pass outlives a yield, status names each lane's owed tests and oldest pass, and lanes run in an order no long lane can hold back for ever",
-      "steps": [
-        {
-          "id": "last-passed-survives",
-          "title": "A yielded run keeps each lane's last pass, and loop -status and status.json name, per lane, the tests owed and the commit of its oldest standing pass",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAYieldKeepsTheLanesLastPass$'",
-          "files": [
-            "cmd/loop/lane_declared_test.go",
-            "cmd/loop/lane_last_pass_test.go",
-            "cmd/loop/lanes_run_test.go",
-            "cmd/loop/status.go",
-            "cmd/validate/lane_last_pass_test.go",
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/run.go",
-            "internal/plan/test_passes.go"
-          ],
-          "rationale": "SQA-763. Writing Yielded overwrites plan.LaneTest, so status drops last_passed; retest_owes prints a placeholder with no counts. 494 of 494 cuda tests last passed before d782f0f47 and ea332b321, 421 models tests at fc0a24612 (over 7 h), and nothing said so."
-        },
-        {
-          "id": "fair-lane-order",
-          "title": "The re-test orders lanes so a lane that yielded on the run before cannot keep older owed lanes waiting, lanes holding directly edited packages run first, and a yield carries the lane's untouched owed tests to the next commit instead of starting it over",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestNoLaneIsStarvedByOneThatYields$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing"
-          ],
-          "rationale": "SQA-763. orderLanesCheapestFirst lets model-journey (5 min tests) start and yield at every landing, five times in a row, while 0.5-2 s cuda tests of an edited CUDA package wait. linux-rebaseline's cycle starts only once the lanes are green, so starved lanes hold back the measurement too."
-        }
-      ]
-    },
-    {
       "id": "scorecard-history-boundary",
       "title": "No caller reads or compares a published scorecard without the store's judgement: Moves, the newest record and reachedFrom take a History that only ReadHistory makes",
       "steps": [

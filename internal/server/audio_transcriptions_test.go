@@ -202,6 +202,7 @@ func TestAudioTranscriptionsAcceptance(t *testing.T) {
 }
 
 func testAudioTranscriptionsFLAC(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	// Independently encoded and round-trip checked against Wave's 128 PCM samples:
 	// SoundFile 0.14.0, libsndfile 1.2.2; SHA256
@@ -218,6 +219,7 @@ func testAudioTranscriptionsFLAC(t *testing.T) {
 }
 
 func testAudioTranscriptionsNative(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	attempts := make(map[artifact.ID]bool)
 	operations := make(map[artifact.ID]bool)
@@ -269,6 +271,7 @@ func testAudioTranscriptionsNative(t *testing.T) {
 }
 
 func testAudioTranscriptionsAuthentication(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	request := fixture.request(t, fixture.wave, nil)
 	request.Header.Del("Authorization")
@@ -282,6 +285,7 @@ func testAudioTranscriptionsAuthentication(t *testing.T) {
 }
 
 func testAudioTranscriptionsInvalid(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	for _, name := range []string{"language", "prompt", "timestamp_granularities[]", "temperature"} {
 		t.Run(name, func(t *testing.T) {
@@ -318,6 +322,7 @@ func testAudioTranscriptionsInvalid(t *testing.T) {
 }
 
 func testAudioTranscriptionsLimits(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, func(policy *TranscriptionPolicy) { policy.Inspection.MaximumSamples = 1 })
 	for _, test := range []struct {
 		data []byte
@@ -346,6 +351,7 @@ func (workspace observedTranscriptionWorkspace) ExecuteWorkflow(ctx context.Cont
 }
 
 func testAudioTranscriptionsCancellation(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	lease, err := fixture.workspace.sessions.Lease(t.Context())
 	testcheck.NoError(t, err)

@@ -312,9 +312,6 @@ func (h *Handler) characterizeGGUF(ctx context.Context, path string, file *gguf.
 	return profiles, state, pass, nil
 }
 
-// measureGGUF is the full measuring pass; a test counts the passes through it.
-var measureGGUF = modelartifact.MeasureGGUF
-
 // tensorPass is one inventory's measurement: the sampled profiles answer at
 // once, and the full pass (minutes on a served model) runs once in the
 // background; done closes when full or failure is set. A finished
@@ -386,7 +383,7 @@ func (h *Handler) tensorMeasurement(ctx context.Context, path string, inventory 
 	} else {
 		// The sampling pass names no spectral extent, so it computes no spectra.
 		sampling := modelartifact.MeasurementPolicy{MaxSamplesPerTensor: policy.MaxSamplesPerTensor, MaxReadBytes: policy.MaxReadBytes}
-		sampled, err := measureGGUF(inventory, file, sampling)
+		sampled, err := h.measureGGUF(inventory, file, sampling)
 		if err != nil {
 			return nil, err
 		}
@@ -410,7 +407,7 @@ func (h *Handler) completeTensorPass(pass *tensorPass, path string, inventory mo
 			return err
 		}
 		defer file.Close()
-		pass.full, pass.failure = measureGGUF(inventory, file, policy)
+		pass.full, pass.failure = h.measureGGUF(inventory, file, policy)
 		return pass.failure
 	}
 	if measured() == nil {

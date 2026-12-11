@@ -26,13 +26,12 @@ import (
 // refusing image-1-bottom's " D", and the cells phase ended 2 h 43 min later with no failed entry, the cause only in the
 // run's terminal error.
 func TestABrokenProofIsRecordedInItsPhase(t *testing.T) {
-	// Serial: it names a run record and a credit file of its own in the process environment.
+	t.Parallel()
 	directory := t.TempDir()
-	t.Setenv(clioptions.CycleCreditEnvironment, filepath.Join(directory, "credit.json"))
 	record := filepath.Join(directory, "run.json")
+	ctx := withRecords(t.Context(), runRecords{record: record, credit: filepath.Join(directory, "credit.json")})
 	began := time.Date(2026, 11, 28, 3, 32, 0, 0, time.UTC)
 	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
-	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
 	proof := Selected{ModelValidation: ModelValidation{
 		Model: testutil.ArtifactID(t, artifact.KindModel, "flash"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "flash"),
@@ -44,7 +43,7 @@ func TestABrokenProofIsRecordedInItsPhase(t *testing.T) {
 		return landing.Reading{}, cause
 	}
 	var out bytes.Buffer
-	if err := executeMeasured(t.Context(), &out, recipeModule(t), "C:/stores/selected", nil, Plan{Run: []Selected{proof}}, scopeCells, measure); err == nil {
+	if err := executeMeasured(ctx, &out, recipeModule(t), "C:/stores/selected", nil, Plan{Run: []Selected{proof}}, scopeCells, measure); err == nil {
 		t.Fatalf("a broken proof ended its run as passed\n%s", out.String())
 	}
 	var run plan.MeasurementRun

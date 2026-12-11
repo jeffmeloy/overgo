@@ -20,12 +20,9 @@ import (
 // of the machine taken again. Every build, test and commit was once held for a
 // run by a written rule.
 func TestALandingBesideARunWaitsOnlyForTheDevice(t *testing.T) {
-	// Serial: it names the lane turn the tests take, not the host's own.
-	turn := laneTurn
-	laneTurn = func() (string, error) { return "overgo-test-lane-turn", nil }
-	t.Cleanup(func() { laneTurn = turn })
+	t.Parallel()
 	const machine = "overgo-test-quiet-machine-lanes"
-	ctx := t.Context()
+	ctx := atLaneTurn(t.Context(), "overgo-test-lane-turn")
 	l := &landing{Options: Options{Log: io.Discard}}
 	release := testcheck.Must(l.holdQuiet(ctx, machine))(t)
 	l.quiet, l.quietMachine = release, machine
@@ -33,7 +30,7 @@ func TestALandingBesideARunWaitsOnlyForTheDevice(t *testing.T) {
 	held, let := make(chan struct{}), make(chan struct{})
 	ran := make(chan bool, 1)
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	group.Go(func() {
 		if err := l.holdCard(ctx); err != nil {

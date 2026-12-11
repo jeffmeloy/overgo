@@ -16,7 +16,7 @@ import (
 func TestALaneNamesEachTestAsItStarts(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	watch := newLaneWatch(&out)
+	watch := newLaneWatch(t.Context(), &out)
 	test := func(name, action string, elapsed time.Duration) testevidence.TestProgress {
 		return testevidence.TestProgress{Package: "overgo/internal/server", Test: name, Action: action, Elapsed: elapsed}
 	}

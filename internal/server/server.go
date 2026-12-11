@@ -29,7 +29,9 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/discovery"
+	"overgo/internal/gguf"
 	"overgo/internal/inference"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/objectstore"
 	"overgo/internal/operation"
@@ -527,6 +529,9 @@ type workbenchWorkspace struct {
 	// tensorPasses holds each served inventory's measurement pass under the
 	// configured policy, so the Tensors tab measures a model once per process.
 	tensorPasses sync.Map
+	// measureGGUF is the measuring pass the handler's tensor passes run (modelartifact.MeasureGGUF): a test counts the
+	// passes through its own handler's, beside the other tests' handlers.
+	measureGGUF func(modelartifact.TensorInventoryDocument, *gguf.File, modelartifact.MeasurementPolicy) (modelartifact.TensorMeasurementDocument, error)
 	// tensorInventories holds each model file's inventory by the file's
 	// identity on disk, so a request never hashes an unchanged model again.
 	tensorInventories sync.Map
@@ -759,6 +764,7 @@ func New(config Config, generator Generator) (*Handler, error) {
 			publishMemo: func(ctx context.Context) error {
 				return discovery.PublishMemo(ctx, config.Repository, catalogMemo)
 			},
+			measureGGUF: modelartifact.MeasureGGUF,
 		},
 	}
 	handler.templateReasoning = sync.OnceValue(handler.probeTemplateReasoning)

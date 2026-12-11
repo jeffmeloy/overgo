@@ -43,6 +43,7 @@ func TestTranscriptionResourceEvidenceContract(t *testing.T) {
 }
 
 func testTranscriptionResourcesNativeExecution(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionResourceFixture(t)
 	report := testcheck.Must(EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,
 		fixture.model, fixture.inputs, TranscriptionResourceOptions{WarmupRuns: 1, TimedRuns: 2}, 1<<20))(t)
@@ -120,6 +121,7 @@ func testTranscriptionResourcesNativeExecution(t *testing.T) {
 }
 
 func testTranscriptionResourcesStableOutput(t *testing.T) {
+	t.Parallel()
 	stable := transcriptionExecutionSignature{outcome: runrecord.OutcomeSucceeded, output: testutil.ArtifactID(t, artifact.KindOutput, "stable")}
 	for _, changed := range []transcriptionExecutionSignature{
 		{outcome: runrecord.OutcomeSucceeded, output: testutil.ArtifactID(t, artifact.KindOutput, "changed")},
@@ -135,6 +137,7 @@ func testTranscriptionResourcesStableOutput(t *testing.T) {
 }
 
 func testTranscriptionResourcesFailureDenominators(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionResourceFixture(t)
 	suite := fixture.compiled.suite
 	suite.Cases = slices.Clone(suite.Cases)
@@ -159,6 +162,7 @@ func testTranscriptionResourcesFailureDenominators(t *testing.T) {
 }
 
 func testTranscriptionResourcesUnknownCounters(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionResourceFixture(t)
 	attempt := testutil.ArtifactID(t, artifact.KindRun, "observed zero wall")
 	fitness := testcheck.Must(transcriptionResourceFitness(fixture.plan, fixture.model, attempt, 0))(t)
@@ -170,6 +174,7 @@ func testTranscriptionResourcesUnknownCounters(t *testing.T) {
 }
 
 func testTranscriptionResourcesRunAuthority(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionResourceFixture(t)
 	testCase := fixture.compiled.suite.Cases[0]
 	run := testcheck.Must(runrecord.NewBoundRun(fixture.plan.body.RuntimeRecipe, runrecord.OutcomeFailed,
@@ -214,6 +219,7 @@ func testTranscriptionResourcesRunAuthority(t *testing.T) {
 }
 
 func testTranscriptionResourcesModelMismatch(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionResourceFixture(t)
 	other := testutil.ArtifactID(t, artifact.KindModel, "foreign model")
 	if _, err := EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,

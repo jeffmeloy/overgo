@@ -2,6 +2,7 @@ package landing
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -32,12 +33,12 @@ func TestLaneTurnHolder(t *testing.T) {
 	testcheck.NoError(t, errors.Join(err, release()))
 }
 
-// heldTurn holds the lane turn for a test's goroutine, from a process of its own as a run holds it (holdTurnNamed). A
-// turn held in the test's own process was ridden by the landing it ran, which then went on without waiting, so the
-// commit a test made "during the wait" raced it.
-func heldTurn(t *testing.T, held, let chan struct{}) func() {
+// heldTurn holds the lane turn of the run under ctx (laneTurn) for a test's goroutine, from a process of its own as a
+// run holds it (holdTurnNamed). A turn held in the test's own process was ridden by the landing it ran, which then went
+// on without waiting, so the commit a test made "during the wait" raced it.
+func heldTurn(t *testing.T, ctx context.Context, held, let chan struct{}) func() {
 	return func() {
-		name, err := laneTurn()
+		name, err := laneTurn(ctx)
 		if err != nil {
 			t.Error(err)
 			close(held)
@@ -45,6 +46,18 @@ func heldTurn(t *testing.T, held, let chan struct{}) func() {
 		}
 		holdTurnNamed(t, name, held, let)
 	}
+}
+
+// withLanes is ctx with the landings and re-tests run under it taking table, a test's fixture's, in place of the host's
+// lanes (lanesIn), so landings over different fixtures run at once.
+func withLanes(ctx context.Context, table []lane) context.Context {
+	return context.WithValue(ctx, laneTableKey{}, table)
+}
+
+// atLaneTurn is ctx with the landings and lanes run under it taking the turn named in place of the card's own
+// (laneTurn), so a test holds and waits on a turn of its own beside the other tests and any run on the card.
+func atLaneTurn(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, laneTurnKey{}, name)
 }
 
 // holdTurnNamed holds the turn named from a process of this test binary (TestLaneTurnHolder): it closes held once the

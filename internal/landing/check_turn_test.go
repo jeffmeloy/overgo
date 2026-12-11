@@ -15,11 +15,8 @@ import (
 // change reaching a card lane, and tabfm-cases/do's check, its trainer stepping on the card, took the card per context,
 // each waiting out a render's clip.
 func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return "overgo-test-check-turn", nil }
-	lanes = nil
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+	t.Parallel()
+	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-check-turn"), nil)
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items[0].Steps[0].Verify = "go test -tags modeltest ./internal/p -run '^TestA$' -count=1"
@@ -30,14 +27,14 @@ func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
 	fixture.write("internal/p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n")
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	freed := make(chan struct{})
 	var said strings.Builder
 	var before string
 	landed := make(chan error, 1)
 	group.Go(func() {
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do",
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do",
 			Log:     freedLog{freed: sync.OnceFunc(func() { before = said.String(); close(freed) }), said: &said},
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err

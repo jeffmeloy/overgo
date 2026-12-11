@@ -384,8 +384,15 @@ func heldTurns() map[string]uint32 {
 	return held
 }
 
+// heldTurnsMu orders the changes to the turns this process names to the processes it starts (setHeldTurn): each reads
+// the variable whole and writes it back, and two turns taken at once, as two landings in one process take theirs,
+// had each written back what it read before the other wrote, the first turn's name lost.
+var heldTurnsMu sync.Mutex
+
 // setHeldTurn names this process as the turn's holder to the processes it starts from now, or stops naming it.
 func setHeldTurn(name string, held bool) error {
+	heldTurnsMu.Lock()
+	defer heldTurnsMu.Unlock()
 	turns := heldTurns()
 	if held {
 		turns[name] = uint32(os.Getpid())

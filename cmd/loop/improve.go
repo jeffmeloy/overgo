@@ -252,11 +252,13 @@ func (w *improvement) movedSince() (last string, moved int, err error) {
 // measurementPhases is what a measurement run holds the card's turn for, which a process waiting on it reads.
 const measurementPhases = "a measurement run's timed cells on the card"
 
-// cardTurn runs work holding the card's whole turn (landing.HoldLaneTurn): the timed cells and the background
-// benchmarks alone take it. The dry run, the preflight and the publication run on the host, and the cycle's lanes take
-// the card a test at a time (landing.ShareLaneTurn), so a landing beside the run takes turns with them; the whole run
-// had held it, a landing waiting 2 h 9 min behind 13 min of host work and the untimed lanes (SQA-693).
-func cardTurn(work func() error) error { return landing.HoldLaneTurn(measurementPhases, work) }
+// cardTurn runs work of the run under ctx holding the card's whole turn (landing.HoldLaneTurn): the timed cells and the
+// background benchmarks alone take it. The dry run, the preflight and the publication run on the host, and the cycle's
+// lanes take the card a test at a time (landing.ShareLaneTurn), so a landing beside the run takes turns with them; the
+// whole run had held it, a landing waiting 2 h 9 min behind 13 min of host work and the untimed lanes (SQA-693).
+func cardTurn(ctx context.Context) func(work func() error) error {
+	return func(work func() error) error { return landing.HoldLaneTurn(ctx, measurementPhases, work) }
+}
 
 // onTheHost runs work in no turn of the card: a phase of the measurement nothing times (cardTurn).
 func onTheHost(work func() error) error { return work() }
@@ -268,10 +270,10 @@ func improvementFor(ctx context.Context, store string) improvement {
 	return improvement{
 		ctx: ctx, watch: true, root: loopWorktree, plan: plan.Path, records: scorecard.Directory(store), store: store, run: run,
 		measure: func(checkout string, published func() error) error {
-			return measureScorecard(ctx, checkout, store, published, run, loopWorktree, validateTo, cardTurn)
+			return measureScorecard(ctx, checkout, store, published, run, loopWorktree, validateTo, cardTurn(ctx))
 		},
 		fill: func(checkout string) error {
-			return cardTurn(func() error { return fillCycle(ctx, checkout, store, run, validateTo) })
+			return cardTurn(ctx)(func() error { return fillCycle(ctx, checkout, store, run, validateTo) })
 		},
 	}
 }

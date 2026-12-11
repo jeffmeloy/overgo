@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/gguf"
@@ -11,23 +12,28 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// countFullPasses counts the measuring passes that compute spectra (the
-// minutes-long ones on a served model) and lets release hold each one back.
-func countFullPasses(t *testing.T, release <-chan struct{}) *int {
-	t.Helper()
-	passes := 0
-	measure := measureGGUF
-	measureGGUF = func(inventory modelartifact.TensorInventoryDocument, file *gguf.File, policy modelartifact.MeasurementPolicy) (modelartifact.TensorMeasurementDocument, error) {
+// fullPasses counts the measuring passes that compute spectra (the
+// minutes-long ones on a served model) of the handlers it counts through, and
+// lets release hold each one back.
+type fullPasses struct {
+	count   atomic.Int32
+	release <-chan struct{}
+}
+
+// through counts the full passes handler runs, its own measuring pass
+// (Handler.measureGGUF) taken in, and returns it.
+func (passes *fullPasses) through(handler *Handler) *Handler {
+	measure := handler.measureGGUF
+	handler.measureGGUF = func(inventory modelartifact.TensorInventoryDocument, file *gguf.File, policy modelartifact.MeasurementPolicy) (modelartifact.TensorMeasurementDocument, error) {
 		if policy.SpectralMaxDim != 0 {
-			passes++
-			if release != nil {
-				<-release
+			passes.count.Add(1)
+			if passes.release != nil {
+				<-passes.release
 			}
 		}
 		return measure(inventory, file, policy)
 	}
-	t.Cleanup(func() { measureGGUF = measure })
-	return &passes
+	return handler
 }
 
 func requestTensors(t *testing.T, handler *Handler, query string) analyzeTensorsResponse {
@@ -46,19 +52,19 @@ func requestTensors(t *testing.T, handler *Handler, query string) analyzeTensors
 // answer the same inventory without another full pass, with the same profile.
 // A full pass over a served model took minutes on every Tensors tab mount.
 func TestAnalyzeTensorsIsBounded(t *testing.T) {
-	// Serial: it swaps the package measurement function.
-	passes := countFullPasses(t, nil)
+	t.Parallel()
+	var passes fullPasses
 	store := overgodbtest.Open(t, t.TempDir())
 	path := writeTensorFixture(t)
-	serving := newTestHandlerForRepository(t, store, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: path})
+	serving := passes.through(newTestHandlerForRepository(t, store, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: path}))
 	defer serving.Close()
 	first := requestTensors(t, serving, "?wait=spectra")
 	again := requestTensors(t, serving, "")
-	restarted := newTestHandlerForRepository(t, store, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: path})
+	restarted := passes.through(newTestHandlerForRepository(t, store, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: path}))
 	defer restarted.Close()
 	later := requestTensors(t, restarted, "")
-	if *passes != 1 {
-		t.Fatalf("full passes = %d over a repeat request and a restart, want 1", *passes)
+	if counted := passes.count.Load(); counted != 1 {
+		t.Fatalf("full passes = %d over a repeat request and a restart, want 1", counted)
 	}
 	for _, result := range []analyzeTensorsResponse{first, again, later} {
 		if result.Spectra != spectraComplete || len(result.Tensors) != 1 || result.Tensors[0].LMoments != first.Tensors[0].LMoments {
@@ -72,10 +78,10 @@ func TestAnalyzeTensorsIsBounded(t *testing.T) {
 // measurement once it ends: the Tensors tab showed nothing for minutes while
 // every effective rank was computed.
 func TestAnalyzeTensorsProfilesBeforeSpectra(t *testing.T) {
-	// Serial: it swaps the package measurement function.
+	t.Parallel()
 	release := make(chan struct{})
-	countFullPasses(t, release)
-	handler := newTestHandler(t, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: writeTensorFixture(t)})
+	passes := fullPasses{release: release}
+	handler := passes.through(newTestHandler(t, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: writeTensorFixture(t)}))
 	first := requestTensors(t, handler, "")
 	if first.Spectra != spectraPending || first.Count != 1 || first.Tensors[0].Name != "blk.0.weight" {
 		t.Fatalf("first view = %s with %d tensors, want pending sampled profiles", first.Spectra, first.Count)

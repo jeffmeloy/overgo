@@ -1278,7 +1278,7 @@ func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes code
 // answers for a test (what its run executed, retries-keep-passes), its answer replaces package reach for the code, and
 // the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
-func StillHolds(root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
+func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
 	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
 	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
 	// reach again for every commit a pass was kept at).
@@ -1289,7 +1289,7 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest func
 		tags string
 	}
 	index := sync.OnceValues(func() (laneIndex, error) {
-		all, err := lanesOf(root)
+		all, err := lanesOf(ctx, root)
 		if err != nil {
 			return laneIndex{}, err
 		}
@@ -1480,7 +1480,7 @@ func resultsHolding(ctx context.Context, root, at, kept string, results map[stri
 		return nil, err
 	}
 	// The whole data root is walked once, and only where a result asks for it: one that kept no reads (StillHolds).
-	holds := StillHolds(root, results, sync.OnceValues(plan.CurrentDataDigest), func(base string) ([]string, error) {
+	holds := StillHolds(ctx, root, results, sync.OnceValues(plan.CurrentDataDigest), func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
 	}, judge, readers)

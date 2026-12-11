@@ -20,7 +20,7 @@ func TestTheModelLanesRunEachPackageAlone(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
 		testcheck.NoError(t, os.WriteFile(full, []byte("//go:build modeltest\n\npackage fixture\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n"), 0o644))
 	}
-	modelPackagesRunAlone(t, testcheck.Must(RetestLanes(fixture))(t), testcheck.Must(modelsLanePackages(fixture))(t))
+	modelPackagesRunAlone(t, testcheck.Must(RetestLanes(t.Context(), fixture))(t), testcheck.Must(modelsLanePackages(fixture))(t))
 }
 
 // modelPackagesRunAlone holds the re-test's model lanes, on the card and on the host, to running every package with a

@@ -246,12 +246,12 @@ func run() error {
 		)
 	case "measure":
 		if selectedTask == recipe.TaskInference {
-			return measureRunner(repository, path, *journey)
+			return measureRunner(context.Background(), repository, path, *journey)
 		}
 		if !capabilityKnown || capability.Execute == nil {
 			return fmt.Errorf("task %q has no registered runtime", selectedTask)
 		}
-		return measureCapability(repository, path, selectedTask, capability, *userSize)
+		return measureCapability(context.Background(), repository, path, selectedTask, capability, *userSize)
 	case "status":
 		return status(repository, path, selectedTask)
 	case "policy":
@@ -496,7 +496,7 @@ func attemptCapability(
 	output, err := capability.Execute(ctx, store, path, selected, input)
 	end, _ := processmeasure.Counter()
 	measured, _ := output.(capabilityruntime.Measured)
-	peak, peakMeasured := devicePeak(processDevicePeak(), measured, err)
+	peak, peakMeasured := devicePeak(processDevicePeak(ctx), measured, err)
 	defer processmeasure.Stage(ctx, "serving attempt recorded")()
 	recorded, recordErr := servingattempt.RecordWholeOutput(context.WithoutCancel(ctx), store, servingattempt.WholeOutput{
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
@@ -526,9 +526,34 @@ func stagedParts(stages *processmeasure.Stages, wall time.Duration) []processmea
 	return append(parts, processmeasure.Part{Name: unnamedPart, Wall: max(unnamed, 0), Times: 1})
 }
 
-// processDevicePeak reads the device memory the process has peaked at; a
-// test stands in for the device.
-var processDevicePeak = driver.ProcessPeakBytes
+// devicePeakKey keys, in a run's context, what the run reads the device memory its process peaked at from, in place of
+// the device's own reading (processDevicePeak): a test's, so tests that stand in for the device with different peaks
+// run at once. The key is the package's own.
+type devicePeakKey struct{}
+
+// processDevicePeak is the device memory the process of the run under ctx has peaked at: the device's reading
+// (driver.ProcessPeakBytes), unless the run's context names another (devicePeakKey).
+func processDevicePeak(ctx context.Context) uint64 {
+	if peak, named := ctx.Value(devicePeakKey{}).(func() uint64); named {
+		return peak()
+	}
+	return driver.ProcessPeakBytes()
+}
+
+// handoffKey keys, in a run's context, the file the run hands its parent the attempts it published in, in place of
+// the one the process's environment names (handoffFile): a test's, so tests that read different handoffs run at once.
+// The key is the package's own.
+type handoffKey struct{}
+
+// handoffFile is the file the run under ctx hands its parent what it published in: the one its context names
+// (handoffKey), else the one its parent names in the process's environment (servingattempt.OutputEnvironment), none
+// where neither does.
+func handoffFile(ctx context.Context) string {
+	if path, named := ctx.Value(handoffKey{}).(string); named {
+		return path
+	}
+	return os.Getenv(servingattempt.OutputEnvironment)
+}
 
 // devicePeak is the device memory a capability attempt peaked at, and
 // whether that is a measurement even when it is zero. The command runs one
@@ -552,9 +577,9 @@ func devicePeak(process uint64, measured capabilityruntime.Measured, cause error
 // meet it, and prints the output. Its fresh operation runs the model even
 // when verification already retained the identical request's output. With
 // userSize the request is the one a person's would be (mediacapability.PersonRequest), and a
-// model whose verification states no size has none to measure.
-func measureCapability(repository, path string, task recipe.Task, capability mediacapability.Capability, userSize bool) error {
-	ctx := context.Background()
+// model whose verification states no size has none to measure. It hands its parent what it published
+// (handoffAttempt), and measures what its run's context reads (processDevicePeak).
+func measureCapability(ctx context.Context, repository, path string, task recipe.Task, capability mediacapability.Capability, userSize bool) error {
 	store, err := overgodb.Open(repository)
 	if err != nil {
 		return err
@@ -587,7 +612,7 @@ func measureCapability(repository, path string, task recipe.Task, capability med
 			fmt.Fprintln(os.Stderr, "recipe: "+reason)
 			// The handoff says so, so the run that asked takes the cell as measuring nothing, not as a lost attempt
 			// (user-size-inapplicable).
-			return servingattempt.NoLargerRequest(reason)
+			return servingattempt.NoLargerRequest(handoffFile(ctx), reason)
 		}
 		request = sized
 	}
@@ -597,7 +622,7 @@ func measureCapability(repository, path string, task recipe.Task, capability med
 	ctx, stages := processmeasure.WithDeviceStages(capabilityruntime.FreshRun(ctx), driver.StagePeakBytes, driver.ResetStagePeakBytes)
 	clock := processmeasure.NewStopwatch()
 	output, attempt, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, request, userSize, stages)
-	if err = errors.Join(err, handoffAttempt([]artifact.ID{attempt.ID})); err != nil {
+	if err = errors.Join(err, handoffAttempt(ctx, []artifact.ID{attempt.ID})); err != nil {
 		return err
 	}
 	// Where the measured request's time and device memory went goes beside its
@@ -875,13 +900,13 @@ func registerModels(args []string) error {
 }
 
 // handoffAttempt preserves the public output while returning every exact
-// published observation, in the order published, to this command's parent
-// (servingattempt.OutputEnvironment); an attempt that was not published is
+// published observation, in the order published, to the parent of the run
+// under ctx (handoffFile); an attempt that was not published is
 // left out, and none published hands off nothing. The parent owns this unique
 // path until child completion; exclusive creation refuses stale or repeated
 // handoffs.
-func handoffAttempt(attempts []artifact.ID) error {
-	path := os.Getenv(servingattempt.OutputEnvironment)
+func handoffAttempt(ctx context.Context, attempts []artifact.ID) error {
+	path := handoffFile(ctx)
 	published := slices.DeleteFunc(slices.Clone(attempts), func(attempt artifact.ID) bool { return !attempt.Valid() })
 	if path == "" || len(published) == 0 {
 		return nil

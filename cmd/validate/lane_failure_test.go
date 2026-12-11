@@ -37,6 +37,8 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 		{Name: "preflight", Started: started, Ended: started, Passed: true}, {Name: "lanes", Started: started},
 	}}
 	testcheck.NoError(t, jsonfile.Write(record, running, clioptions.PrivateFileMode))
+	// Serial: the process environment names the run record, as the loop names it to validate, and the lane's own tests
+	// must not inherit it (testEnvironment); the run reads it from its context, as run reads it once.
 	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
 	kept := t.TempDir()
@@ -55,7 +57,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	}
 	var output bytes.Buffer
 	head = commitFixture(t, root, "the fixture's packages")
-	err := executeRun(t.Context(), &output, root, "C:/stores/selected", nil, suites, scopeLanes)
+	err := executeRun(withRecords(t.Context(), runRecords{record: record}), &output, root, "C:/stores/selected", nil, suites, scopeLanes)
 	reported := output.String()
 	if err == nil || !strings.Contains(err.Error(), "TestFails") {
 		t.Fatalf("executeRun = %v; want failure naming TestFails\n%s", err, reported)
@@ -136,6 +138,7 @@ func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
 // process ends, with how it ended, and recorded in the run, where ten tests the run at f46760944 ended at its bound
 // reached the lanes log only in the run's summary, 8h32m after the run began.
 func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	write("go.mod", "module lanefixture\n\ngo 1.26\n")
@@ -149,10 +152,9 @@ func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	started := time.Now()
 	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started,
 		Phases: []plan.MeasurementPhase{{Name: "lanes", Started: started}}}, clioptions.PrivateFileMode))
-	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
 	var output bytes.Buffer
-	_, err := acquire(t.Context(), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=0", "./ran", "./ended"})
+	_, err := acquire(withRecords(t.Context(), runRecords{record: record}), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=0", "./ran", "./ended"})
 	reported := output.String()
 	if err == nil || !strings.Contains(reported, "fail\tlanefixture/ended\tTestEndsItsRun\t") ||
 		!strings.Contains(reported, "validate -run: lanefixture/ended TestEndsItsRun ended without its result: ") {

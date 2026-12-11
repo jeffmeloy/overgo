@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,11 +16,10 @@ import (
 )
 
 func TestRxBrainProductionParity(t *testing.T) {
-	// Serial: overrides package-level vqaCodeCommit for the synthetic build identity check.
-	// Production commands still require the actual clean executable revision.
-	resolveCommit := vqaCodeCommit
-	t.Cleanup(func() { vqaCodeCommit = resolveCommit })
-	vqaCodeCommit = func(string) (string, error) { return strings.Repeat("ef", 20), nil }
+	t.Parallel()
+	// Its verification records a synthetic build identity; production commands still require the actual clean
+	// executable revision.
+	ctx := context.WithValue(t.Context(), vqaRuntimeKey{}, vqaRuntime{codeCommit: func(string) (string, error) { return strings.Repeat("ef", 20), nil }})
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	privateRoots, privateStore := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	testcheck.NoError(t, privateStore.Close())
@@ -30,6 +30,6 @@ func TestRxBrainProductionParity(t *testing.T) {
 		modelDir: model, fixturesDir: referenceFixtures(roots),
 	}
 	testcheck.NoError(t, verifyActivateVQA(
-		l, privateRoots.Store, image, "What objects are on the stovetop, and where is the green toy?",
+		l, ctx, privateRoots.Store, image, "What objects are on the stovetop, and where is the green toy?",
 	))
 }

@@ -30,7 +30,7 @@ func TestTensorMeasurementLookupStopsAtItsMatch(t *testing.T) {
 	defer file.Close()
 	model := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
 	policy := modelartifact.MeasurementPolicy{MaxSamplesPerTensor: testAnalysisPolicy.TensorSamples, MaxReadBytes: testAnalysisPolicy.TensorReadBytes}
-	measured := testcheck.Must(measureGGUF(model.TensorInventory, file, policy))(t)
+	measured := testcheck.Must(modelartifact.MeasureGGUF(model.TensorInventory, file, policy))(t)
 	testcheck.NoError(t, publishTensorMeasurement(t.Context(), store, model.TensorInventory, measured))
 	found, ok, err := findTensorMeasurement(t.Context(), store, model.TensorInventory.ID, policy)
 	if err != nil || !ok || found.ID != measured.ID {

@@ -18,6 +18,7 @@ import (
 )
 
 func testAudioTranscriptionsLifecycle(t *testing.T) {
+	t.Parallel()
 	_, store := overgodbtest.DataRoot(t)
 	candidate := publishTranscriptionFixture(t, store, "../speechrecognition/testdata/encoder.json")
 	policy := TranscriptionPolicy{Recipe: candidate.Definition.ID, MemoryBytes: 1 << 20, Inspection: candidate.Policy}
@@ -57,6 +58,7 @@ func testAudioTranscriptionsLifecycle(t *testing.T) {
 }
 
 func testAudioTranscriptionsMultipart(t *testing.T) {
+	t.Parallel()
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	for _, name := range []string{"file", "model", "response_format", "stream"} {
 		t.Run("duplicate-"+name, func(t *testing.T) {

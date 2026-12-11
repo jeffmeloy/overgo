@@ -15,12 +15,9 @@ import (
 // or taking the card turn; on a passing test stage, host tests run without the
 // card turn before verify takes it.
 func TestAnOnTheCardCheckRunsAfterTheTestStage(t *testing.T) {
-	// Serial: overrides package-level laneTurn and lanes.
+	t.Parallel()
 	const name = "overgo-test-verify-last-turn"
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return name, nil }
-	lanes = nil
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+	ctx := withLanes(atLaneTurn(t.Context(), name), nil)
 	modelTest := "//go:build modeltest\n\npackage p\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
 		"func TestA(t *testing.T) {\n\tif os.Getenv(\"OVERGO_CUDA_TEST\") != \"1\" {\n\t\tt.Fatal(\"gate did not set OVERGO_CUDA_TEST=1 on cycle-tag check\")\n\t}\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n"
 	hostTest := func(failHost bool) string {
@@ -45,7 +42,7 @@ func TestAnOnTheCardCheckRunsAfterTheTestStage(t *testing.T) {
 		fixture.write("internal/p/p_test.go", hostTest(failHost))
 		fixture.write("internal/p/p_model_test.go", modelTest)
 		var said strings.Builder
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said, Preflight: preflight,
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: &said, Preflight: preflight,
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		return said.String(), err
 	}

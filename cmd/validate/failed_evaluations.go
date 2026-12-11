@@ -1,13 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/scorecard"
@@ -27,8 +26,8 @@ const cellFailure = "cell "
 // take one. Any other cell is named by subject, what it measures, and the first line of its cause: Flash-Next's broken
 // projection proof at 3a7b3877d reached only the run's terminal error, its cells phase ending 2 h 43 min later with no
 // failed entry (proof-failure-recorded, SQA-528).
-func noteFailedCell(output io.Writer, cell ModelValidation, subject string, broke error) {
-	path := os.Getenv(clioptions.MeasurementRunEnvironment)
+func noteFailedCell(ctx context.Context, output io.Writer, cell ModelValidation, subject string, broke error) {
+	path := recordsOf(ctx).record
 	if path == "" {
 		return
 	}
@@ -42,10 +41,10 @@ func noteFailedCell(output io.Writer, cell ModelValidation, subject string, brok
 	}
 }
 
-// withoutFailedEvaluations is rows with each quality the measurement run under way failed to evaluate said to be
-// unmeasured (scorecard.Record.NotEvaluated), and rows as they are outside a run.
-func withoutFailedEvaluations(rows []scorecard.Row) ([]scorecard.Row, error) {
-	path := os.Getenv(clioptions.MeasurementRunEnvironment)
+// withoutFailedEvaluations is rows with each quality the measurement run of the phase under ctx (recordsOf) failed to
+// evaluate said to be unmeasured (scorecard.Record.NotEvaluated), and rows as they are outside a run.
+func withoutFailedEvaluations(ctx context.Context, rows []scorecard.Row) ([]scorecard.Row, error) {
+	path := recordsOf(ctx).record
 	if path == "" {
 		return rows, nil
 	}

@@ -29,6 +29,7 @@ const cellCauseChild = "OVERGO_TEST_CELL_CAUSE_CHILD"
 // Main's error path is named by the last line it printed. The cell had failed with its standard error whole, which the
 // record cut to its first line: the calibration line stood for an Unlimited-OCR projection proof's failure.
 func TestACellsFailureIsTheErrorItsCommandEndedOn(t *testing.T) {
+	t.Parallel()
 	if mode := os.Getenv(cellCauseChild); mode != "" {
 		fmt.Fprintln(os.Stderr, "[hostmath-dispatch-calibration] task=124ns f32=0.3361ns/mac f64=0.4968ns/mac workers=32")
 		if mode != "main" {
@@ -38,13 +39,12 @@ func TestACellsFailureIsTheErrorItsCommandEndedOn(t *testing.T) {
 		clioptions.Main(func() error { return errors.New("the projection proof refused: the projector is absent") })
 		return
 	}
-	// Serial: it names a run record of its own in the process environment.
 	record := filepath.Join(t.TempDir(), "run.json")
 	began := time.Date(2026, 12, 8, 15, 13, 17, 0, time.UTC)
 	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
-	t.Setenv(clioptions.MeasurementRunEnvironment, record)
+	ctx := withRecords(t.Context(), runRecords{record: record})
 	producer := func(mode string) error {
-		return runCell(t.Context(), io.Discard, t.TempDir(), os.Args[0], []string{"-test.run=^TestACellsFailureIsTheErrorItsCommandEndedOn$"}, cellCauseChild+"="+mode)
+		return runCell(ctx, io.Discard, t.TempDir(), os.Args[0], []string{"-test.run=^TestACellsFailureIsTheErrorItsCommandEndedOn$"}, cellCauseChild+"="+mode)
 	}
 	failed := producer("main")
 	if failed == nil || !strings.Contains(failed.Error(), "the projector is absent") || strings.Contains(failed.Error(), "calibration") {
@@ -52,7 +52,7 @@ func TestACellsFailureIsTheErrorItsCommandEndedOn(t *testing.T) {
 	}
 	proof := ModelValidation{Model: testutil.ArtifactID(t, artifact.KindModel, "unlimited-ocr"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "unlimited-ocr"),
 		ModelName: "Unlimited-OCR-bf16.gguf", Kind: recipe.TaskProjection, Validation: projectionProof}
-	noteFailedCell(io.Discard, proof, "Unlimited-OCR-bf16.gguf "+projectionProof, failed)
+	noteFailedCell(ctx, io.Discard, proof, "Unlimited-OCR-bf16.gguf "+projectionProof, failed)
 	var run plan.MeasurementRun
 	testcheck.NoError(t, jsonfile.Decode(record, &run))
 	if named := run.Phases[0].Failed; len(named) != 1 || !strings.Contains(named[0], "the projector is absent") || strings.Contains(named[0], "calibration") {

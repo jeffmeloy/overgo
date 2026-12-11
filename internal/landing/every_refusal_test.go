@@ -65,11 +65,9 @@ func TestEveryStageRefusalIsRecorded(t *testing.T) {
 // (while waiting on the card turn at verify) and verifies that its stage and
 // cause are promoted into landing_refusals.json once without duplication.
 func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
-	// Serial: sets package-level laneTurn.
+	t.Parallel()
 	const turnName = "overgo-test-killed-refusal"
-	turn := laneTurn
-	laneTurn = func() (string, error) { return turnName, nil }
-	t.Cleanup(func() { laneTurn = turn })
+	ctx := atLaneTurn(t.Context(), turnName)
 
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
@@ -82,14 +80,14 @@ func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	t.Cleanup(func() {
 		close(let)
 		group.Wait()
 	})
 
-	proc := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestFixtureLanding$")
+	proc := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestFixtureLanding$")
 	proc.Env = append(os.Environ(), fixtureLandingRepository+"="+fixture.repo, fixtureLandingTurn+"="+turnName)
 	proc.Stderr = os.Stderr
 	output := testcheck.Must(proc.StdoutPipe())(t)

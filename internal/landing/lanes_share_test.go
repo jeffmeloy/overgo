@@ -14,17 +14,15 @@ import (
 // and its failure is its answer, and work one of whose processes was refused memory that other runs held runs again
 // with the whole card, the second run its answer, since the refusal says nothing of what the work checks.
 func TestCardLanesShareTheCard(t *testing.T) {
-	// Serial: it names the lane turn the tests take, not the host's own, and the environment the turn is passed in.
+	t.Parallel()
 	const name = processcontrol.CardTurnPrefix + "test-lanes-share"
-	turn := laneTurn
-	laneTurn = func() (string, error) { return name, nil }
-	t.Cleanup(func() { laneTurn = turn })
+	ctx := atLaneTurn(t.Context(), name)
 	failure := errors.New("the work failed")
 	// ran runs a lane's work whose first run fails, a process of it refused memory where refused says so, and answers
 	// how many times the work ran and how it ended.
 	ran := func(refused bool) (int, error) {
 		runs := 0
-		err := ShareLaneTurn("a lane of the test", func() error {
+		err := ShareLaneTurn(ctx, "a lane of the test", func() error {
 			if !strings.Contains(uncachedHeldTurns(), name) {
 				t.Errorf("the work's processes start in %q, want them to ride the lane's place on %s", uncachedHeldTurns(), name)
 			}
@@ -46,7 +44,7 @@ func TestCardLanesShareTheCard(t *testing.T) {
 	}
 	// Passing work never reruns with the whole card even if a subtest exercised and noted a card refusal (SQA-626).
 	passedRuns := 0
-	testcheck.NoError(t, ShareLaneTurn("a lane of the test", func() error {
+	testcheck.NoError(t, ShareLaneTurn(ctx, "a lane of the test", func() error {
 		passedRuns++
 		processcontrol.NoteCardRefusal(name)
 		return nil

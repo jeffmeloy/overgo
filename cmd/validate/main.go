@@ -59,7 +59,25 @@ func run() error {
 	if err := refuseHandPublication(publishing(os.Args[1:])); err != nil {
 		return err
 	}
+	ctx = context.WithValue(ctx, runRecordsKey{}, runRecords{record: os.Getenv(clioptions.MeasurementRunEnvironment), credit: os.Getenv(clioptions.CycleCreditEnvironment)})
 	return runArgs(ctx, os.Args[1:], dataroot.Resolve, os.Stdout)
+}
+
+// runRecords are the files of the measurement run a run of validate is a phase of, which the run reads and writes: its
+// record (clioptions.MeasurementRunEnvironment) and the cycle's credit (clioptions.CycleCreditEnvironment), none where
+// no run names them. The process's environment names them, read once as the command starts (run), and every reader
+// takes them from the run's context (recordsOf), so in-process tests each name their own and run at once.
+type runRecords struct {
+	record, credit string
+}
+
+// runRecordsKey keys a run's records in its context (recordsOf). The key is the package's own.
+type runRecordsKey struct{}
+
+// recordsOf are the records of the run under ctx (runRecords): none where its context names none.
+func recordsOf(ctx context.Context) runRecords {
+	records, _ := ctx.Value(runRecordsKey{}).(runRecords)
+	return records
 }
 
 // publishing says args ask for a scorecard's publication (-publish, -publish=true).
@@ -341,11 +359,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			if err != nil {
 				return err
 			}
-			suites, err := cycleSuites(*root, kept)
+			suites, err := cycleSuites(ctx, *root, kept)
 			if err != nil {
 				return err
 			}
-			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine}
+			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine}
 			if *reached {
 				if lanes.Standing, err = reachedStanding(ctx, *root, kept); err != nil {
 					return err
@@ -392,7 +410,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	if err != nil {
 		return err
 	}
-	if plan.Suites, err = cycleSuites(*root, trunk); err != nil {
+	if plan.Suites, err = cycleSuites(ctx, *root, trunk); err != nil {
 		return err
 	}
 	if listed {
@@ -422,7 +440,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 	}
 	if *execute {
-		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, landing.ShareLaneTurn, shareQuietMachine
+		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine
 		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 	}
 	return clioptions.WritePrettyJSON(output, plan)

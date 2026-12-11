@@ -11,6 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/vqaserve"
 	"overgo/internal/workflowruntime"
 )
@@ -22,8 +23,36 @@ type vqaExecution struct {
 	walls  []workflowruntime.NodeWall
 }
 
-// prepareVQA and answerVQA supply the processor and decoder for parity execution.
-var prepareVQA, answerVQA = vqaserve.Prepare, vqaserve.Answer
+// vqaRuntime is what a parity run of the VQA recipe executes: its processor and decoder (vqaserve.Prepare,
+// vqaserve.Answer) and the code revision its verification records (runrecord.ExecutableCodeCommit), each the run's
+// context's where it names one (vqaRuntimeKey). They had been package variables a test replaced, so each such test ran
+// alone.
+type vqaRuntime struct {
+	prepare    func(modelDir string, image []byte, question string) (vqaserve.Prepared, error)
+	answer     func(ctx context.Context, modelDir string, prepared vqaserve.Prepared, steps int, log func(string)) (vqaserve.Result, string, error)
+	codeCommit func(dir string) (string, error)
+}
+
+// vqaRuntimeKey keys, in a parity run's context, what the run executes in place of the real processor, decoder or code
+// revision (vqaRuntimeOf): a test's stand-ins, so tests that name different ones run at once.
+type vqaRuntimeKey struct{}
+
+// vqaRuntimeOf is what the parity run under ctx executes: each part its context names (vqaRuntimeKey), the real one
+// where it names none.
+func vqaRuntimeOf(ctx context.Context) vqaRuntime {
+	named, _ := ctx.Value(vqaRuntimeKey{}).(vqaRuntime)
+	runtime := vqaRuntime{prepare: vqaserve.Prepare, answer: vqaserve.Answer, codeCommit: runrecord.ExecutableCodeCommit}
+	if named.prepare != nil {
+		runtime.prepare = named.prepare
+	}
+	if named.answer != nil {
+		runtime.answer = named.answer
+	}
+	if named.codeCommit != nil {
+		runtime.codeCommit = named.codeCommit
+	}
+	return runtime
+}
 
 func executeVQAProgram(
 	l *campaignContext, ctx context.Context,
@@ -44,10 +73,11 @@ func executeVQAProgram(
 		return vqaExecution{}, err
 	}
 	var execution vqaExecution
+	runtime := vqaRuntimeOf(ctx)
 	answer, result, err := vqaserve.RunProgram(
 		capabilityruntime.FreshRun(ctx), store, modelID, program, "recipe/vqa/"+strings.ToLower(tag), image, question,
 		func(image []byte, question string) (vqaserve.Prepared, error) {
-			prepared, prepareErr := prepareVQA(l.modelDir, image, question)
+			prepared, prepareErr := runtime.prepare(l.modelDir, image, question)
 			if prepareErr == nil {
 				l.Log(fmt.Sprintf("RECIPE serve %s PROCESSOR image=%s grid=[%d,%d,%d] promptLen=%d imageTokens=%d question=%q",
 					tag, filepath.Base(imagePath), prepared.GridT, prepared.GridH, prepared.GridW,
@@ -56,7 +86,7 @@ func executeVQAProgram(
 			return prepared, prepareErr
 		},
 		func(executeContext context.Context, prepared vqaserve.Prepared) (string, error) {
-			result, text, answerErr := answerVQA(executeContext, l.modelDir, prepared, vqaserve.Policy.DecodeMaxSteps, l.Log)
+			result, text, answerErr := runtime.answer(executeContext, l.modelDir, prepared, vqaserve.Policy.DecodeMaxSteps, l.Log)
 			if answerErr != nil {
 				return "", answerErr
 			}

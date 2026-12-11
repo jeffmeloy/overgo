@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -210,10 +211,10 @@ func (plan Plan) OnlyTrained() Plan {
 	}
 }
 
-// cycleSuites lists the improvement cycle's lanes under root that have a package to run (landing.RetestLanes): a lane
-// that found none is listed for status and -lanes-passed-at alone.
-func cycleSuites(root, kept string) ([]landing.CycleLane, error) {
-	lanes, err := landing.RetestLanes(root)
+// cycleSuites lists the improvement cycle's lanes of the run under ctx under root that have a package to run
+// (landing.RetestLanes): a lane that found none is listed for status and -lanes-passed-at alone.
+func cycleSuites(ctx context.Context, root, kept string) ([]landing.CycleLane, error) {
+	lanes, err := landing.RetestLanes(ctx, root)
 	return slices.DeleteFunc(lanes, func(lane landing.CycleLane) bool { return len(lane.Packages) == 0 }), err
 }
 

@@ -356,7 +356,7 @@ func (o *Observer) Verify(ctx context.Context, recipeID artifact.ID, evidence ..
 	} else if err := modelrecipe.ActivateCapability(ctx, o.store, definition, verification, recipe.EvidenceVerified, trainingVerificationReason); err != nil {
 		return err
 	}
-	if path := os.Getenv(VerificationOutputEnvironment); path != "" {
+	if path := handoffFile(ctx, VerificationOutputEnvironment); path != "" {
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, clioptions.PrivateFileMode)
 		if err != nil {
 			return fmt.Errorf("training verification handoff: %w", err)
@@ -482,6 +482,20 @@ func (o *Observer) publishRouterTrainingEvidence(
 // test's, so that workflows at different revisions run at once. The key is the package's own, so no caller outside it
 // names the revision a run binds (TestTrainingRequestCannotOverrideExecutableCodeRevision).
 type codeRevisionKey struct{}
+
+// handoffKey keys, in a run's context, the file the run hands its starter what the environment variable it names
+// carries (VerificationOutputEnvironment, rewardStepsEnvironment), in place of the file the process's environment
+// names (handoffFile): a test's, so runs that hand off to different files run at once. The key is the package's own.
+type handoffKey string
+
+// handoffFile is the file the run under ctx hands its starter what variable carries: the one its context names
+// (handoffKey), else the one the process's environment names, none where neither does.
+func handoffFile(ctx context.Context, variable string) string {
+	if path, named := ctx.Value(handoffKey(variable)).(string); named {
+		return path
+	}
+	return os.Getenv(variable)
+}
 
 // executableCodeCommit is the commit the run under ctx executes: the one the executable was built from
 // (runrecord.ExecutableCodeCommit), unless ctx names another (codeRevisionKey).

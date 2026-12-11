@@ -37,10 +37,9 @@ const OutputEnvironment = "OVERGO_SERVING_ATTEMPT_OUTPUT"
 // clip and SimpleDiffusion's picture, for the attempt none of them wrote.
 const noLargerSuffix = ".no-larger"
 
-// NoLargerRequest writes, beside the handoff file OutputEnvironment names, why the invocation measured no request at
-// the size a person asks for; with no handoff named it writes nothing.
-func NoLargerRequest(reason string) error {
-	path := os.Getenv(OutputEnvironment)
+// NoLargerRequest writes, beside the handoff file at path, the one OutputEnvironment names to the invocation, why the
+// invocation measured no request at the size a person asks for; with no handoff named it writes nothing.
+func NoLargerRequest(path, reason string) error {
 	if path == "" {
 		return nil
 	}

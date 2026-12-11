@@ -49,7 +49,7 @@ func startupChanged(base, tree treeAt, file string, imports []string) (bool, err
 	if len(before) == 0 || len(after) == 0 {
 		return false, nil
 	}
-	for _, tags := range laneBuildContexts() {
+	for _, tags := range laneBuildContexts(tree.ctx) {
 		before, err := base.closure(directory, test, tags)
 		if err != nil {
 			return true, err

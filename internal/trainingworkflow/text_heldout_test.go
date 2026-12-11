@@ -273,17 +273,17 @@ func TestFrozenLexicalTextRunRecordsItsFrozenPlan(t *testing.T) {
 // remains at the proof's output and the store names no location for the
 // checkpoint. It scores neither model, so no held-out verdict publishes and
 // the full run's stays the newest, the one the recipe's held-out quality
-// reads. The proof hands its producer the verification through the process's
-// environment, so it runs alone.
+// reads. The proof hands its producer the verification in the file its run
+// names.
 func TestTextObjectiveProofReverifiesWithoutAVerdict(t *testing.T) {
+	t.Parallel()
 	resultPath := filepath.Join(t.TempDir(), "verification.json")
-	t.Setenv("OVERGO_TRAIN_VERIFICATION", resultPath)
 	var documents []string
 	for index := range 8 {
 		documents = append(documents, strings.Repeat("abcd", 3)[:4+index])
 	}
 	text := registerTextObjective(t, documents, trainingprogram.MetricTokenAccuracy)
-	ctx := atCodeRevision(t.Context(), strings.Repeat("e7", 20), nil)
+	ctx := handingOffTo(atCodeRevision(t.Context(), strings.Repeat("e7", 20), nil), VerificationOutputEnvironment, resultPath)
 	run := func(output string, steps int, proof bool) HeldoutResult {
 		t.Helper()
 		result := testcheck.Must(RunTextHeldout(ctx, text.store, TextHeldoutRequest{

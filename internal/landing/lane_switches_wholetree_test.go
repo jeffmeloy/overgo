@@ -91,14 +91,14 @@ func TestATestALaneSwitchesOnIsNamedAndPlacedForItsLane(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.RepoRoot(t)
 	shared := map[string]bool{}
-	for _, candidate := range lanes {
+	for _, candidate := range hostLanes() {
 		for _, entry := range candidate.environment {
 			key, _, _ := strings.Cut(entry, "=")
 			shared[key] = shared[key] || candidate.testPrefix == ""
 		}
 	}
 	switches := map[string]lane{}
-	for _, candidate := range lanes {
+	for _, candidate := range hostLanes() {
 		if candidate.testPrefix == "" {
 			continue
 		}

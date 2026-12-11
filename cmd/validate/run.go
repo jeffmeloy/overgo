@@ -223,7 +223,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	cells, suites := selected.Run, selected.Suites
 	if scope == scopeCells || scope == scopeCycle {
-		noteChosen(output, selected)
+		noteChosen(ctx, output, selected)
 	}
 	switch scope {
 	case scopeBackground:
@@ -404,7 +404,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// though another process waits for the card's turn, which passes to it between steps (HoldsCard): a test
 				// stopped for a waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06,
 				// so a handoff costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
-				options, ended := watchedRun(output)
+				options, ended := watchedRun(ctx, output)
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
 					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options})
 				report := tested.Report
@@ -572,7 +572,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		settle := func(err error) {
 			broke := record(subject, err)
 			if broke {
-				noteFailedCell(output, sel.ModelValidation, subject, err)
+				noteFailedCell(ctx, output, sel.ModelValidation, subject, err)
 			}
 			if err == nil {
 				acquiredOf[sel.Model]++
@@ -733,6 +733,12 @@ func measureCell(ctx context.Context, output io.Writer, storeRoot string, store 
 	return true, errors.Join(err, asideErr, writable.Close())
 }
 
+// shareCardTurn runs a lane's work of the run under ctx in the card's turn for purpose (landing.ShareLaneTurn): a cycle
+// lane on the card (Plan.HoldsCard).
+func shareCardTurn(ctx context.Context) func(purpose string, work func() error) error {
+	return func(purpose string, work func() error) error { return landing.ShareLaneTurn(ctx, purpose, work) }
+}
+
 // shareQuietMachine runs work on the quiet machine's shared side for purpose, as overgo's workloads run
 // (quietmachine.Workload): a cycle lane's step (Plan.SharesMachine).
 func shareQuietMachine(purpose string, work func() error) error {
@@ -804,11 +810,11 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 // machine (contended-credit, SQA-481). It is neither a failure of the cell nor a measurement of it.
 var errMeasuredBesideWork = errors.New("measured beside other work both times, the scorecard keeping the times it had and a resumed cycle measuring them again")
 
-// watchedRun is how a go test run of the lanes or the cells is watched on output: each test named as it starts and each
-// long test's wall reported, one that fails reported, and recorded in the run this is a phase of, as it fails
-// (laneWatch); and, called once a run failed, what it left without a result and its diagnostics.
-func watchedRun(output io.Writer) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
-	watch := newLaneWatch(output)
+// watchedRun is how a go test run of the lanes or the cells, under ctx, is watched on output: each test named as it
+// starts and each long test's wall reported, one that fails reported, and recorded in the run this is a phase of, as it
+// fails (laneWatch); and, called once a run failed, what it left without a result and its diagnostics.
+func watchedRun(ctx context.Context, output io.Writer) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
+	watch := newLaneWatch(ctx, output)
 	options := testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
 		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		watch.ran(done)
@@ -862,7 +868,7 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	if !slices.Contains(testArgs, "-failfast") {
 		testArgs = slices.Insert(testArgs, 2, "-failfast")
 	}
-	options, ended := watchedRun(output)
+	options, ended := watchedRun(ctx, output)
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: name, Args: testArgs, Dir: root, Env: testEnvironment(environment)}, options)
 	if err != nil && ctx.Err() == nil {
 		ended(report, err)
@@ -1082,7 +1088,7 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	if kept == "" || len(lanes) == 0 {
 		return none, func() {}, nil
 	}
-	live := slices.Concat(landing.RetestLaneNames(), lanes)
+	live := slices.Concat(landing.RetestLaneNames(ctx), lanes)
 	commit, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
 		return nil, nil, err

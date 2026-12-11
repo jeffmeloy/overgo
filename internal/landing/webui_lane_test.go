@@ -17,11 +17,9 @@ import (
 // process a test started had discarded its reach, rerunning it at every commit). The lane had its own runner, cmd/webui-lane, which ran all 168
 // browser tests by -count=1 at every landing that reached them and kept no pass of any.
 func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
-	// Serial: it names the lanes the landings take, not the host's own.
-	gated := lanes
-	lanes = []lane{{name: "webui", packages: []string{"./internal/p"}, command: []string{"test", "-json"},
-		environment: []string{"OVERGO_WEBUI_LANE=1"}, testPrefix: "TestWebUIBrowser", gateOnly: true}}
-	t.Cleanup(func() { lanes = gated })
+	t.Parallel()
+	ctx := withLanes(t.Context(), []lane{{name: "webui", packages: []string{"./internal/p"}, command: []string{"test", "-json"},
+		environment: []string{"OVERGO_WEBUI_LANE=1"}, testPrefix: "TestWebUIBrowser", gateOnly: true}})
 	browserTest := "package p\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\nfunc TestWebUIBrowserPage(t *testing.T) {\n\tif os.Getenv(\"OVERGO_WEBUI_LANE\") != \"1\" {\n\t\tt.Skip(\"a browser test runs in its lane\")\n\t}\n\tif err := exec.Command(\"git\", \"--version\").Run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_ = b()\n}\n"
 	source := func(answer string) string {
 		return "package p\n\nfunc a() string { return \"" + answer + "\" }\n\nfunc b() string { return \"page\" }\n"
@@ -31,7 +29,7 @@ func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 		t.Helper()
 		fixture.write("internal/p/p.go", source(answer))
 		var said strings.Builder
-		if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
+		if _, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")}); err != nil {
 			t.Fatalf("the landing was refused: %v\n%s", err, said.String())
 		}
@@ -49,7 +47,7 @@ func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 	// The next change edits what the browser test did not run: the one rule finds its kept pass current.
 	fixture.write("internal/p/p.go", source("shipped again"))
 	next := &landing{Options: Options{Repo: fixture.repo, Ref: "row/next", Log: io.Discard}, paths: []string{"internal/p/p.go"}, details: map[string]string{}}
-	resolved, skipped, err := next.resolveLanes(t.Context())
+	resolved, skipped, err := next.resolveLanes(ctx)
 	if err != nil || len(resolved) != 0 || !slices.Contains(skipped, "webui") {
 		t.Errorf("a change to what the browser test did not run resolved the lanes %+v, skipping %v (%v); want the webui lane skipped", resolved, skipped, err)
 	}

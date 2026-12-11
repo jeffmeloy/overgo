@@ -126,9 +126,11 @@ func (fixture *protocolFixture) Close() error {
 // one, cancellation included, the gate and run are published with the run
 // binding the observation; when one case is answered wrongly nothing is.
 func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
+	t.Parallel()
 	document := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "fixtures", "protocol_acceptance.json")))(t)
 	for _, wrong := range []string{"", "43"} {
 		t.Run("wrong="+wrong, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			roots, store := overgodbtest.DataRoot(t)
 			if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {

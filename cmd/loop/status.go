@@ -69,18 +69,18 @@ type laneStanding struct {
 	Newest     plan.TestResult `json:"newest,omitzero"`
 }
 
-// laneStandings reads where each of the cycle's declared lanes stands in the
+// laneStandings reads where each of the declared lanes of the cycle under ctx stands in the
 // results kept at root, in the cycle's order, from each lane's own run record
 // (plan.LaneTest): a lane that has not finished a run says so, a yielded lane
 // is distinguished from a failed lane (SQA-618), and gate test-stage passes
 // for the same packages are never counted as a lane run (SQA-608).
-func laneStandings(root string) ([]laneStanding, error) {
+func laneStandings(ctx context.Context, root string) ([]laneStanding, error) {
 	results, err := plan.ReadTestResults(root)
 	if err != nil {
 		return nil, err
 	}
 	var standings []laneStanding
-	lanes, err := landing.RetestLanes(root)
+	lanes, err := landing.RetestLanes(ctx, root)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 	if status.Worklist, err = landing.Worklist(root); err != nil {
 		return err
 	}
-	if status.Lanes, err = laneStandings(root); err != nil {
+	if status.Lanes, err = laneStandings(ctx, root); err != nil {
 		return err
 	}
 	if status.Failing, err = landing.FailingTests(ctx, root); err != nil {

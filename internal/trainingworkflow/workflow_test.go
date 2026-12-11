@@ -228,6 +228,13 @@ func atCodeRevision(ctx context.Context, commit string, unnamed error) context.C
 	return context.WithValue(ctx, codeRevisionKey{}, func() (string, error) { return commit, unnamed })
 }
 
+// handingOffTo is ctx with the runs under it handing their starter what variable carries in the file at path
+// (handoffFile), as a starter names it in the environment of the command it starts. Each test's runs hand off to
+// their own file, so tests that read a handoff run at once.
+func handingOffTo(ctx context.Context, variable, path string) context.Context {
+	return context.WithValue(ctx, handoffKey(variable), path)
+}
+
 func moeWorkflowFixture(t *testing.T) (string, string, string, *overgodb.Store, artifact.ID) {
 	t.Helper()
 	roots, store := overgodbtest.DataRoot(t)
@@ -333,11 +340,10 @@ func testTokenResume(t *testing.T) {
 // stands at the proof's output, and the store holds the checkpoint's document
 // and names no place for it. The same session not run as a proof trains the
 // same checkpoint and publishes it at its output, as before. The proof hands
-// its producer the verification through the process's environment, so it runs
-// alone.
+// its producer the verification in the file its run names.
 func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) {
+	t.Parallel()
 	resultPath := filepath.Join(t.TempDir(), "verification.json")
-	t.Setenv(VerificationOutputEnvironment, resultPath)
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 	})
@@ -346,7 +352,7 @@ func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) 
 	writeModel(t, model, weights, shapes)
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcd"), 0o600))
 	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
-	ctx := atCodeRevision(t.Context(), strings.Repeat("f1", 20), nil)
+	ctx := handingOffTo(atCodeRevision(t.Context(), strings.Repeat("f1", 20), nil), VerificationOutputEnvironment, resultPath)
 	request := Request{
 		Repository: store, Recipe: recipeID, Observations: store, ModelDirectory: model, DatasetPath: dataset,
 		OutputDirectory: filepath.Join(roots.Checkpoints, "proof"), Steps: 2, Host: true, Proof: true,

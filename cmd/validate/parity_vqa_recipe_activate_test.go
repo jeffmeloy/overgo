@@ -46,9 +46,6 @@ func cudaEnvironment() (runrecord.Environment, error) {
 	})
 }
 
-// vqaCodeCommit resolves the build identity recorded by the verification command.
-var vqaCodeCommit = runrecord.ExecutableCodeCommit
-
 func publishVQAVerification(
 	ctx context.Context,
 	store artifact.Repository,
@@ -60,7 +57,7 @@ func publishVQAVerification(
 	if err != nil {
 		return modelrecipe.Verification{}, err
 	}
-	revision, err := vqaCodeCommit(".")
+	revision, err := vqaRuntimeOf(ctx).codeCommit(".")
 	if err != nil {
 		return modelrecipe.Verification{}, err
 	}
@@ -101,9 +98,9 @@ func publishVQAVerification(
 	return modelrecipe.Verification{Gate: record.Result.ID, Run: record.Run.ID}, nil
 }
 
-// verifyActivateVQA: real processor/device proof, promotion, active replay, in the store at repo, the caller's own.
-func verifyActivateVQA(l *campaignContext, repo, imagePath, question string) error {
-	ctx := context.Background()
+// verifyActivateVQA: real processor/device proof, promotion, active replay, in the store at repo, the caller's own,
+// executing what the run under ctx executes (vqaRuntimeOf).
+func verifyActivateVQA(l *campaignContext, ctx context.Context, repo, imagePath, question string) error {
 	store, err := overgodb.Open(repo)
 	if err != nil {
 		return err

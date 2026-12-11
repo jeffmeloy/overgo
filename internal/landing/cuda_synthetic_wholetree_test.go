@@ -25,7 +25,7 @@ func TestTheGateRunsNoRealModelTest(t *testing.T) {
 	tagged := build.Default
 	tagged.BuildTags = strings.Split(CycleTags, ",")
 	run := map[string]bool{}
-	for _, candidate := range testcheck.Must(RetestLanes(repo))(t) {
+	for _, candidate := range testcheck.Must(RetestLanes(t.Context(), repo))(t) {
 		if candidate.TestPrefix == "" {
 			for _, pkg := range candidate.Packages {
 				run[pkg] = true
@@ -62,8 +62,9 @@ const crashHarnessTag = "crashpoints"
 func TestEveryTestFileBuildsWhereARunBuildsIt(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	contexts := make([]build.Context, 0, len(laneBuildContexts())+1)
-	for _, tags := range append(slices.Clone(laneBuildContexts()), []string{crashHarnessTag}) {
+	runs := laneBuildContexts(t.Context())
+	contexts := make([]build.Context, 0, len(runs)+1)
+	for _, tags := range append(slices.Clone(runs), []string{crashHarnessTag}) {
 		context := build.Default
 		context.BuildTags = tags
 		contexts = append(contexts, context)
@@ -83,7 +84,7 @@ func TestEveryTestFileBuildsWhereARunBuildsIt(t *testing.T) {
 					return nil
 				}
 			}
-			t.Errorf("%s builds where no run of tests builds it, with none of %v alone: give it one run's tags", testcheck.Must(filepath.Rel(repo, name))(t), laneBuildContexts())
+			t.Errorf("%s builds where no run of tests builds it, with none of %v alone: give it one run's tags", testcheck.Must(filepath.Rel(repo, name))(t), runs)
 			return nil
 		}))
 	}

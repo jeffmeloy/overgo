@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,9 +10,9 @@ import (
 )
 
 // reportPreflightHolders logs any active measurement run, live card and
-// quiet-machine holders, and which lanes and resources a full landing of this
-// change would wait on.
-func (l *landing) reportPreflightHolders() {
+// quiet-machine holders, and which lanes of the run under ctx and resources a
+// full landing of this change would wait on.
+func (l *landing) reportPreflightHolders(ctx context.Context) {
 	if note := plan.MeasurementRunNotice(l.Repo); note != "" {
 		fmt.Fprintf(l.Log, "land: %s\n", note)
 	}
@@ -28,7 +29,7 @@ func (l *landing) reportPreflightHolders() {
 		fmt.Fprintf(l.Log, "land: landing lanes: none (plan-only change; will not wait on the card)\n")
 		return
 	}
-	hit, err := l.reachedLanes()
+	hit, err := l.reachedLanes(ctx)
 	if err != nil {
 		fmt.Fprintf(l.Log, "land: landing lanes: unread (%v)\n", err)
 		return

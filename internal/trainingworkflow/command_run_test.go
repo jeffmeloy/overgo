@@ -35,12 +35,12 @@ import (
 // the command, and each refused one does not get that far. And a context
 // that has already ended returns its own error, with nothing started.
 func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
+	t.Parallel()
 	// The run names a code revision, as one from a clean tree does, so that
 	// it verifies its recipe whatever state this tree is in.
-	ctx := atCodeRevision(t.Context(), strings.Repeat("d4", 20), nil)
 	root, request := orderedRewardFixture(t, "c", "d")
 	handoff := filepath.Join(root, "steps.json")
-	t.Setenv(rewardStepsEnvironment, handoff)
+	ctx := handingOffTo(atCodeRevision(t.Context(), strings.Repeat("d4", 20), nil), rewardStepsEnvironment, handoff)
 	request.Host, request.Device, request.Observations = false, hostWeightedStep, request.Repository.(artifact.Repository)
 	request.Steps, request.OutputDirectory = 1, filepath.Join(root, "first")
 	result := testcheck.Must(Execute(ctx, request))(t)
@@ -62,10 +62,9 @@ func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
 	// A run that fails hands nothing over: here one refused for the objective
 	// scale a reward session does not take.
 	unwritten := filepath.Join(root, "unwritten.json")
-	t.Setenv(rewardStepsEnvironment, unwritten)
 	failed := request
 	failed.ObjectiveScale, failed.OutputDirectory = 1, filepath.Join(root, "failed")
-	if _, err := Execute(ctx, failed); err == nil {
+	if _, err := Execute(handingOffTo(ctx, rewardStepsEnvironment, unwritten), failed); err == nil {
 		t.Fatal("a reward session with an objective scale ran; want it refused")
 	}
 	if _, err := os.Stat(unwritten); !os.IsNotExist(err) {

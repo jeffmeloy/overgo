@@ -26,14 +26,12 @@ import (
 // refuses a change reaching no failing test and admits one reaching it, which runs the failing package before its
 // commit, and a plan-only change; while green it admits any.
 func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
-	// Serial: the rows read the lane table, set here to the fixture's, and the data root, none but where a row sets one.
+	// Serial: the data root is none but where a row sets one.
 	t.Setenv("OVERGO_DATA_ROOT", "")
-	previous := lanes
-	t.Cleanup(func() { lanes = previous })
-	lanes = []lane{{
+	ctx := withLanes(t.Context(), []lane{{
 		name: "models", tags: CycleTags, command: []string{"test", "-json", "-p=1", "-timeout=0"},
 		find: func(string) ([]string, error) { return []string{"./shared", "./consumer", "./unrelated"}, nil },
-	}}
+	}})
 	key := plan.PassedTest("overgo/consumer", "TestConsumerModel")
 	ran := plan.ExecutedReach{Machine: plan.MachineIdentity(), Functions: []string{"shared/shared.go Value"}}
 	const (
@@ -116,22 +114,22 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
 			row.record(t, root, at)
 
-			if failing := testcheck.Must(FailingTests(t.Context(), root))(t); (len(failing) > 0) != row.red || row.red && !slices.Equal(failing, []string{key}) {
+			if failing := testcheck.Must(FailingTests(ctx, root))(t); (len(failing) > 0) != row.red || row.red && !slices.Equal(failing, []string{key}) {
 				t.Fatalf("the trunk fails %v; want red %t on %s", failing, row.red, key)
 			}
 			unrelated := &landing{Options: Options{Repo: root, Ref: "other/do"}, paths: []string{"unrelated/unrelated.go"}}
-			if err := unrelated.checkRedRetest(t.Context()); (err != nil) != row.red || row.red && !strings.Contains(err.Error(), key) {
+			if err := unrelated.checkRedRetest(ctx); (err != nil) != row.red || row.red && !strings.Contains(err.Error(), key) {
 				t.Fatalf("a change reaching no failing test reads %v; want it refused %t, naming %s", err, row.red, key)
 			}
 			planOnly := &landing{Options: Options{Repo: root, Ref: PlanOnlyRef}, paths: []string{plan.Path}}
-			if err := planOnly.checkRedRetest(t.Context()); err != nil {
+			if err := planOnly.checkRedRetest(ctx); err != nil {
 				t.Fatalf("a plan-only change was refused: %v", err)
 			}
 			if !row.red {
 				return
 			}
 			fix := &landing{Options: Options{Repo: root, Ref: "fix/do", Log: &bytes.Buffer{}}, paths: []string{"shared/shared.go"}, details: map[string]string{}}
-			testcheck.NoError(t, fix.checkRedRetest(t.Context()))
+			testcheck.NoError(t, fix.checkRedRetest(ctx))
 		})
 	}
 }
@@ -142,10 +140,8 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 // longer runs, a retired lane's and one kept with a package, keeping the lane it runs. Six deleted tests' failures had
 // kept every reading of the trunk's red off its fast path, and 87 retired lane keys stayed in test_passes.json.
 func TestADeletedTestLeavesTheRecords(t *testing.T) {
-	// Serial: it names the lanes the re-test runs, the fixture's.
-	previous := lanes
-	t.Cleanup(func() { lanes = previous })
-	lanes = []lane{{name: "models", tags: CycleTags, command: []string{"test", "-json"}, packages: []string{"./internal/p"}}}
+	t.Parallel()
+	ctx := withLanes(t.Context(), []lane{{name: "models", tags: CycleTags, command: []string{"test", "-json"}, packages: []string{"./internal/p"}}})
 	source := func(answer string) string { return "package p\n\nfunc a() string { return \"" + answer + "\" }\n" }
 	// The module is overgo's, whose import paths name a failing test's package (moduleRelativePackage).
 	fixture := newCheckedFixture(t, map[string]string{
@@ -160,12 +156,12 @@ func TestADeletedTestLeavesTheRecords(t *testing.T) {
 	testcheck.NoError(t, plan.RecordEachTestResult(fixture.repo, map[string]plan.TestResult{deleted: failure, gone: failure,
 		live: {Commit: head, Ended: time.Now()}, retired: {Commit: head, Ended: time.Now()}, perPackage: {Commit: head, Ended: time.Now()}}))
 	testcheck.NoError(t, plan.RecordTestReaches(fixture.repo, map[string]plan.ExecutedReach{deleted: {Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"internal/p/p.go a"}}}))
-	if failing := testcheck.Must(FailingTests(t.Context(), fixture.repo))(t); len(failing) != 0 {
+	if failing := testcheck.Must(FailingTests(ctx, fixture.repo))(t); len(failing) != 0 {
 		t.Errorf("the trunk is red with %v, tests it no longer has", failing)
 	}
 	fixture.write("internal/p/p.go", source("shipped"))
 	var said strings.Builder
-	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
+	if _, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
 		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")}); err != nil {
 		t.Fatalf("the landing was refused: %v\n%s", err, said.String())
 	}

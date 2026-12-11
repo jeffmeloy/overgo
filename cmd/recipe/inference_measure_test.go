@@ -25,7 +25,6 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/servingattempt"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -190,13 +189,13 @@ func measuredFixture(t *testing.T) (directory, path string, model *servedFixture
 // measured beside other work sets aside what was handed off, and a measurement that handed off its first alone had left
 // its longer prompts and warm requests live in the scorecard (SQA-739).
 func TestInferenceMeasurement(t *testing.T) {
-	// Serial: the handoff file is named in the process environment, as the parent names it.
+	t.Parallel()
 	directory, path, model, _, _ := measuredFixture(t)
 	model.context = uint32(evaluation.PromptLengths[1] - 1)
 	handoff := filepath.Join(t.TempDir(), "attempts.json")
-	t.Setenv(servingattempt.OutputEnvironment, handoff)
-	_, attempts, err := measureInference(t.Context(), directory, path, func(context.Context) (servedModel, error) { return model, nil })
-	testcheck.NoError(t, errors.Join(err, handoffAttempt(attempts)))
+	ctx := handingOffTo(t.Context(), handoff)
+	_, attempts, err := measureInference(ctx, directory, path, func(context.Context) (servedModel, error) { return model, nil })
+	testcheck.NoError(t, errors.Join(err, handoffAttempt(ctx, attempts)))
 	observed := servingAttempts(t, directory)
 	slices.Reverse(observed)
 	published := make([]artifact.ID, len(observed))

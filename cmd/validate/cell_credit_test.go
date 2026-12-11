@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/fsatomic/fsatomictest"
@@ -265,14 +264,14 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 // again once the file has changed. The fixture's command ends at once, failed, which is how the
 // test sees that it was started.
 func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
-	// Serial: it names the cycle's credit file in the process environment.
+	t.Parallel()
 	root, _ := fixtureRepository(t)
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "cmd/longform/main.go", "package main\n\nimport \"os\"\n\nfunc main() { os.Exit(1) }\n")
 	roots, store := overgodbtest.DataRoot(t)
 	storeRoot := testcheck.Must(filepath.Abs(roots.Store))(t)
 	kept, weights := filepath.Join(t.TempDir(), "cycle_credit.json"), filepath.Join(roots.Models, "model.gguf")
-	t.Setenv(clioptions.CycleCreditEnvironment, kept)
+	ctx := withRecords(t.Context(), runRecords{credit: kept})
 	testcheck.NoError(t, os.WriteFile(weights, []byte("weights"), 0o600))
 	model := creditModel(t, store, weights)
 	bound := func() Plan {
@@ -286,14 +285,14 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 	}
 	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, storeRoot, cellCode(t.Context(), root, storeRoot)))(t).record(bound().Run[0].ModelValidation, false))
 	var out bytes.Buffer
-	if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err != nil || !strings.Contains(out.String(), "kept credited") {
+	if err := executeRun(ctx, &out, root, storeRoot, nil, bound(), scopeCells); err != nil || !strings.Contains(out.String(), "kept credited") {
 		t.Fatalf("a cell whose weights are as they were was started again: %v\n%s", err, out.String())
 	}
 	before := testcheck.Must(os.Stat(weights))(t)
 	testcheck.NoError(t, os.WriteFile(weights, []byte("changed"), 0o600))
 	testcheck.NoError(t, os.Chtimes(weights, before.ModTime().Add(time.Second), before.ModTime().Add(time.Second)))
 	out.Reset()
-	if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err == nil || !strings.Contains(err.Error(), "1 failed") || strings.Contains(out.String(), "credited") {
+	if err := executeRun(ctx, &out, root, storeRoot, nil, bound(), scopeCells); err == nil || !strings.Contains(err.Error(), "1 failed") || strings.Contains(out.String(), "credited") {
 		t.Fatalf("a cell whose weights changed was not started again: %v\n%s", err, out.String())
 	}
 }
@@ -306,7 +305,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 // by the whole data root's digest, read once a run, and the reading the upscale-reading cell wrote at 15:28 voided all
 // 109 cells a cycle measured, 3h20m of the card, its own among them.
 func TestACellsCreditOutlivesUnrelatedDataWrites(t *testing.T) {
-	// Serial: it names the cycle's credit file and the data root in the process environment.
+	// Serial: it names the data root in the process environment.
 	root, _ := fixtureRepository(t)
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "cmd/longform/main.go", `package main
@@ -331,7 +330,7 @@ func main() {
 	roots, store := overgodbtest.DataRoot(t)
 	base, storeRoot := filepath.Dir(roots.Store), testcheck.Must(filepath.Abs(roots.Store))(t)
 	t.Setenv(dataroot.Env, base)
-	t.Setenv(clioptions.CycleCreditEnvironment, filepath.Join(t.TempDir(), "cycle_credit.json"))
+	ctx := withRecords(t.Context(), runRecords{credit: filepath.Join(t.TempDir(), "cycle_credit.json")})
 	weights := filepath.Join(roots.Models, "model.gguf")
 	testcheck.NoError(t, os.WriteFile(weights, []byte("weights"), 0o600))
 	model := creditModel(t, store, weights)
@@ -343,14 +342,14 @@ func main() {
 			Model: model, ModelName: "reader", Kind: recipe.TaskInference, Validation: guardValidation,
 			Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "reader"), Location: weights,
 		}}
-		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
+		testcheck.NoError(t, bindCells(ctx, testcheck.RepoRoot(t), store, cells))
 		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
 	}
 	// credited runs the cycle's cells and says whether the cell was credited; one that was not is measured and credited.
 	credited := func() bool {
 		t.Helper()
 		var out bytes.Buffer
-		if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err != nil {
+		if err := executeRun(ctx, &out, root, storeRoot, nil, bound(), scopeCells); err != nil {
 			t.Fatalf("the cycle's cells: %v\n%s", err, out.String())
 		}
 		return strings.Contains(out.String(), "reader credited")

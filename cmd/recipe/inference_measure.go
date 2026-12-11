@@ -48,8 +48,8 @@ type servedModel interface {
 // resolves, as every serving command opens it, with the draft its active
 // speculation recipe binds, as the server opens it, and prints the request's
 // result. Asked for the journey, it prints where a first request's time goes
-// and records nothing (journeyInference).
-func measureRunner(repository, path string, journey bool) error {
+// and records nothing (journeyInference). It hands its parent what it published (handoffAttempt).
+func measureRunner(ctx context.Context, repository, path string, journey bool) error {
 	open := func(ctx context.Context) (servedModel, error) {
 		runner, err := modelcli.OpenServedRunner(ctx, repository, path, inference.OpenOptions{})
 		if err != nil {
@@ -58,10 +58,10 @@ func measureRunner(repository, path string, journey bool) error {
 		return runner, nil
 	}
 	if journey {
-		return journeyInference(context.Background(), repository, path, open, os.Stdout)
+		return journeyInference(ctx, repository, path, open, os.Stdout)
 	}
-	result, attempts, err := measureInference(context.Background(), repository, path, open)
-	if err = errors.Join(err, handoffAttempt(attempts)); err != nil {
+	result, attempts, err := measureInference(ctx, repository, path, open)
+	if err = errors.Join(err, handoffAttempt(ctx, attempts)); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)

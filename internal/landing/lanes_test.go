@@ -111,7 +111,7 @@ func TestLaneReachSkipsOtherPackagesTests(t *testing.T) {
 func TestLaneSelectionUsesTheLaneBuildContext(t *testing.T) {
 	t.Parallel()
 	var tagged []string
-	for _, candidate := range lanes {
+	for _, candidate := range hostLanes() {
 		if slices.Contains(candidate.command, "-tags") {
 			t.Errorf("lane %s's command names its own tags; its build context belongs in the descriptor", candidate.name)
 		}
@@ -287,8 +287,9 @@ func TestModelsPartitionSplitsCardFromHostByImports(t *testing.T) {
 // context without OVERGO_CUDA_TEST=1, so the lane that runs the journeys sets it.
 func TestTheModelJourneyLaneAdmitsTheCard(t *testing.T) {
 	t.Parallel()
-	index := slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == "model-journey" })
-	if index < 0 || !slices.Contains(lanes[index].environment, cudaTestEnvironment) {
+	table := hostLanes()
+	index := slices.IndexFunc(table, func(candidate lane) bool { return candidate.name == "model-journey" })
+	if index < 0 || !slices.Contains(table[index].environment, cudaTestEnvironment) {
 		t.Fatalf("the model-journey lane runs without %s; its Library validation is refused the card", cudaTestEnvironment)
 	}
 }
@@ -308,7 +309,7 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n",
 		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n\nfunc TestModel(t *testing.T) {}\n",
 	})
-	cycles := testcheck.Must(RetestLanes(repo))(t)
+	cycles := testcheck.Must(RetestLanes(t.Context(), repo))(t)
 	index := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == "model-journey" })
 	if index < 0 {
 		t.Fatal("no model-journey lane")
@@ -349,7 +350,7 @@ func TestAServedBinaryChangeReachesEveryJourney(t *testing.T) {
 		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n",
 		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n",
 	})
-	cycles := testcheck.Must(lanesOf(repo))(t)
+	cycles := testcheck.Must(lanesOf(t.Context(), repo))(t)
 	journeys := cycles[slices.IndexFunc(cycles, func(candidate lane) bool { return candidate.name == "model-journey" })]
 	reaches := testcheck.Must(discover(repo, nil, journeys))(t)
 	for _, changed := range []string{"cmd/server/main.go", "internal/serve/serve.go"} {
@@ -368,10 +369,8 @@ func TestAServedBinaryChangeReachesEveryJourney(t *testing.T) {
 // two thirds outside the recorded stage walls). After the first resolution the fixture landing's paths are cleared,
 // which a fresh resolution would find reaching no lane; the lanes read as first resolved.
 func TestALandingResolvesItsLanesOnce(t *testing.T) {
-	// Serial: it names the lanes the landing takes, not the host's own.
-	gated := lanes
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/a"}, command: []string{"test", "-json"}, gateOnly: true}}
-	t.Cleanup(func() { lanes = gated })
+	t.Parallel()
+	ctx := withLanes(t.Context(), []lane{{name: "fixture", packages: []string{"./internal/a"}, command: []string{"test", "-json"}, gateOnly: true}})
 	repo := t.TempDir()
 	writeModule(t, repo, map[string]string{
 		"go.mod":               "module fixture\n\ngo 1.26\n",
@@ -385,12 +384,12 @@ func TestALandingResolvesItsLanesOnce(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 	testcheck.WriteTextFile(t, repo, "internal/a/a.go", "package a\n\n// A is two.\nfunc A() int { return 2 }\n")
 	l := &landing{Options: Options{Repo: repo}, paths: []string{"internal/a/a.go"}}
-	first := testcheck.Must(l.reachedLanes())(t)
+	first := testcheck.Must(l.reachedLanes(ctx))(t)
 	if len(first) != 1 {
 		t.Fatalf("a change to the lane's package reached lanes %v; want the fixture lane", first)
 	}
 	l.paths = nil
-	if again, _, err := l.resolveLanes(t.Context()); err != nil || len(again) != len(first) {
+	if again, _, err := l.resolveLanes(ctx); err != nil || len(again) != len(first) {
 		t.Fatalf("the lanes stage resolved %d lanes (%v); want the first resolution", len(again), err)
 	}
 }

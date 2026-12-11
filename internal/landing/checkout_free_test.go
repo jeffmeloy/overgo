@@ -35,11 +35,8 @@ func (f freedLog) Write(p []byte) (int, error) {
 // lead's two edits are left uncommitted as edited; and the worktree the stages read is kept in the checkout's process
 // state, for the next landing.
 func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return "overgo-test-checkout-free-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+	t.Parallel()
+	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-checkout-free-turn"), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
 	answer := func(value string) string {
 		return "package p\n\nfunc a() string { return \"" + value + "\" }\n"
 	}
@@ -51,13 +48,13 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	freed := make(chan struct{})
 	log := freedLog{freed: sync.OnceFunc(func() { close(freed) })}
 	landed := make(chan error, 1)
 	group.Go(func() {
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: log,
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: log,
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	})
@@ -95,16 +92,13 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 // found free can be taken before the landing takes it, and the landing would then wait for the card holding the commit
 // turn; and it lands.
 func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return "overgo-test-free-card-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+	t.Parallel()
+	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-free-card-turn"), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedOnTheCard)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	freed := false
-	_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: func() { freed = true }},
+	_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: func() { freed = true }},
 		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 	if err != nil {
 		t.Fatalf("the landing with the card free refused: %v", err)
@@ -118,27 +112,24 @@ func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 }
 
 // landBesideACommit lands a change whose lane is reached while another holds the lane turn, and once the landing lets
-// the checkout go takes the repository's commit turn it gave up and commits, as another session's report does. It
-// returns the fixture, the commit made, what the landing said and how it ended.
-func landBesideACommit(t *testing.T) (fixture *repoFixture, moved, said string, landing error) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return "overgo-test-commit-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}}
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+// the checkout go takes the repository's commit turn it gave up and commits, as another session's report does. The
+// lane turn is the one named, the test's own. It returns the fixture, the commit made, what the landing said and how
+// it ended.
+func landBesideACommit(t *testing.T, turn string) (fixture *repoFixture, moved, said string, landing error) {
+	ctx := withLanes(atLaneTurn(t.Context(), turn), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
 	fixture = newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedOnTheCard)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	freed := make(chan struct{})
 	var log strings.Builder
 	landed := make(chan error, 1)
 	group.Go(func() {
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: sync.OnceFunc(func() { close(freed) }), said: &log},
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: sync.OnceFunc(func() { close(freed) }), said: &log},
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	})
@@ -172,7 +163,8 @@ func landBesideACommit(t *testing.T) (fixture *repoFixture, moved, said string, 
 // landing's checks would pass on, so the landing refuses, publishes nothing and leaves the trunk as the other commit
 // left it.
 func TestALandingWaitingOnTheDeviceGivesUpItsCommitTurn(t *testing.T) {
-	fixture, moved, _, err := landBesideACommit(t)
+	t.Parallel()
+	fixture, moved, _, err := landBesideACommit(t, "overgo-test-commit-turn-device")
 	if err == nil || !strings.Contains(err.Error(), "while this waited for the device") {
 		t.Fatalf("a landing whose trunk moved during the wait = %v, want it refused", err)
 	}
@@ -186,7 +178,8 @@ func TestALandingWaitingOnTheDeviceGivesUpItsCommitTurn(t *testing.T) {
 // once, and the commit its test made "during the wait" raced the landing's taking its commit turn back (admission-words
 // was refused on 2026-11-13 by TestALandingWaitingOnTheDeviceGivesUpItsCommitTurn).
 func TestALandingWaitsForALaneTurnAnotherProcessHolds(t *testing.T) {
-	_, _, said, _ := landBesideACommit(t)
+	t.Parallel()
+	_, _, said, _ := landBesideACommit(t, "overgo-test-commit-turn-waits")
 	if !strings.Contains(said, "waits for the turn") {
 		t.Fatalf("the landing said no wait for the lane turn another process held:\n%s", said)
 	}
@@ -197,7 +190,8 @@ func TestALandingWaitsForALaneTurnAnotherProcessHolds(t *testing.T) {
 // starts. On 2026-11-12 the landing had given the commit turn up for its whole run, and a commit another session made
 // 30 minutes into process-identity/start's checks refused it after its lanes.
 func TestALandingTakesItsCommitTurnBackOnceTheCardIsItsOwn(t *testing.T) {
-	_, _, said, err := landBesideACommit(t)
+	t.Parallel()
+	_, _, said, err := landBesideACommit(t, "overgo-test-commit-turn-back")
 	if err == nil || !strings.Contains(err.Error(), "card turn: land: ") || !strings.Contains(err.Error(), "while this waited for the device") {
 		t.Fatalf("a landing whose trunk moved during its card wait = %v, want it refused at the card's turn", err)
 	}

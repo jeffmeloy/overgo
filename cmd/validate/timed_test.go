@@ -67,6 +67,7 @@ func TestOnlyTheCellsThatReadTimesTakeTheQuietMachine(t *testing.T) {
 // prompts and warm request beside its first (SQA-739), and none published around them; a producer's handoff names
 // serving observations alone.
 func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
+	t.Parallel()
 	// The same fixture is the isolated producer for the result-file boundary.
 	if result := os.Getenv("OVERGO_TEST_SERVING_RESULT"); result != "" {
 		if result == "missing" {
@@ -93,10 +94,9 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 		return
 	}
 
-	// Serial: it names a credit file of its own in the process environment, so no cell of this fixture is
-	// credited to a measurement run that started the test, and the credit the run keeps is read below.
-	creditFile := filepath.Join(t.TempDir(), "credit.json")
-	t.Setenv(clioptions.CycleCreditEnvironment, creditFile)
+	// The run names a credit file of its own, so no cell of this fixture is credited to a measurement run that started
+	// the test, and the credit the run keeps is read below.
+	ctx := withRecords(t.Context(), runRecords{credit: filepath.Join(t.TempDir(), "credit.json")})
 	cell := func(name string) Selected {
 		return Selected{ModelValidation: ModelValidation{Model: testutil.ArtifactID(t, artifact.KindModel, name), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, name), ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Location: "C:/models/" + name + ".gguf"}}
 	}
@@ -117,12 +117,12 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 	}
 	var out bytes.Buffer
 	root := recipeModule(t)
-	err := executeMeasured(t.Context(), &out, root, "C:/stores/selected", nil, plan, scopeCells, measure)
+	err := executeMeasured(ctx, &out, root, "C:/stores/selected", nil, plan, scopeCells, measure)
 	if err == nil || !strings.Contains(err.Error(), "re-acquired 2 cell(s); 1 failed") || !strings.Contains(err.Error(), "busy-and-failed") || !strings.Contains(err.Error(), failure.Error()) ||
 		!strings.Contains(err.Error(), "1 measured beside other work both times") || !strings.Contains(err.Error(), ":\n  busy-twice") {
 		t.Fatalf("the run ended %v, want two cells acquired, the failed one named with its failure and the twice-contended one reported\n%s", err, out.String())
 	}
-	credit := testcheck.Must(cycleCellCredit(t.Context(), root, "C:/stores/selected"))(t)
+	credit := testcheck.Must(cycleCellCredit(ctx, root, "C:/stores/selected"))(t)
 	for _, cell := range plan.Run {
 		if want := cell.ModelName == "busy-once" || cell.ModelName == "quiet"; creditedTo(t, credit, cell.ModelValidation) != want {
 			t.Errorf("%s is credited %t to a resumed cycle, want %t: only a cell measured on a quiet machine earns credit", cell.ModelName, !want, want)

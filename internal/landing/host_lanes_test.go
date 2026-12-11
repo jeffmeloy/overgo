@@ -20,18 +20,16 @@ func uncachedHeldTurns() string {
 // step's check on the card, to riding on its place (card-handover/lane-turn), so none of their tests waits for the
 // card on its own, nested go tests included; once the landing gives the turn back, nothing it starts rides on it.
 func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
-	// Serial: it names the lane turn the tests take, not the host's own, and the environment the turn is passed in.
+	t.Parallel()
 	const name = "overgo-test-landing-card-turn"
-	turn := laneTurn
-	laneTurn = func() (string, error) { return name, nil }
-	t.Cleanup(func() { laneTurn = turn })
+	ctx := atLaneTurn(t.Context(), name)
 	rides := func() bool {
 		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}))(t), func(variable string) bool {
 			return strings.HasPrefix(variable, processcontrol.TurnEnvironment+"=") && strings.Contains(variable, name)
 		})
 	}
 	l := &landing{Options: Options{Log: io.Discard, Ref: "row/step"}}
-	testcheck.NoError(t, l.holdCard(t.Context()))
+	testcheck.NoError(t, l.holdCard(ctx))
 	if !rides() || !strings.Contains(uncachedHeldTurns(), name) {
 		t.Errorf("a process starts in %q, want it to ride on the landing's card turn", uncachedHeldTurns())
 	}
@@ -39,7 +37,7 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	fixture := newRowFixture(t, map[string]string{
 		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestRides(t *testing.T) {\n\tif !strings.Contains(os.Getenv(\"" + processcontrol.TurnEnvironment + "\"), \"" + name + "\") {\n\t\tt.Fatalf(\"missing inherited turn in %q\", os.Getenv(\"" + processcontrol.TurnEnvironment + "\"))\n\t}\n}\n",
 	})
-	if _, err := fixture.candidate().goTests(t.Context(), "test", []string{"-count=1", "./p"}); err != nil {
+	if _, err := fixture.candidate().goTests(ctx, "test", []string{"-count=1", "./p"}); err != nil {
 		t.Errorf("goTests did not inherit %s: %v", processcontrol.TurnEnvironment, err)
 	}
 	// The landing gives the turn back as it ends (Run), and nothing it starts after rides on it.
@@ -55,23 +53,21 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 // that edits a package of each lands while another holds the card's turn, without waiting for it, and runs neither. A
 // step's check on the card still runs, after the host's tests and before the lanes (verify-first/do).
 func TestALandingRunsNoCycleLane(t *testing.T) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
+	t.Parallel()
 	const name = "overgo-test-landing-no-card-lane"
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return name, nil }
 	// The host's lane is the table's own, its packages the fixture's.
-	host := lanes[slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == "models-host" })]
+	table := hostLanes()
+	host := table[slices.IndexFunc(table, func(candidate lane) bool { return candidate.name == "models-host" })]
 	host.packages, host.find, host.tags, host.command = []string{"./internal/p"}, nil, "", []string{"test", "-json"}
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}, host}
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+	ctx := withLanes(atLaneTurn(t.Context(), name), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}, host})
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	var said strings.Builder
-	commit, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
+	commit, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
 		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 	close(let)
 	group.Wait()

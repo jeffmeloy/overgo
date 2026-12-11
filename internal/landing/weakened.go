@@ -3,6 +3,7 @@ package landing
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -28,8 +29,9 @@ const weakensACheck = "weakens a check"
 // file that built where a lane runs it and builds nowhere a lane runs after the change. On 2026-12-05 two failing
 // outputs were passed by raising their bounds by hand (relative L2 5e-4, MAE 3.5), reversed only because the owner
 // noticed. A test the change adds, or one it removes, weakens none. base holds each changed file as the trunk held it,
-// origin naming the trunk's path of a file the change renamed.
-func weakenedChecks(base, candidate gosyntax.Snapshot, origin map[string]string) ([]string, error) {
+// origin naming the trunk's path of a file the change renamed. A lane runs where the run under ctx has its lanes
+// (laneBuildContexts).
+func weakenedChecks(ctx context.Context, base, candidate gosyntax.Snapshot, origin map[string]string) ([]string, error) {
 	// A file the change leaves as it was holds the same declarations on both sides and alters none of them.
 	held := map[string]string{}
 	for _, file := range base.Files {
@@ -57,7 +59,7 @@ func weakenedChecks(base, candidate gosyntax.Snapshot, origin map[string]string)
 		weakened = append(weakened, alteredNumbers(held, now)...)
 		weakened = append(weakened, addedSkips(held, now)...)
 	}
-	excluded, err := excludedTestFiles(base, candidate, origin)
+	excluded, err := excludedTestFiles(ctx, base, candidate, origin)
 	return append(weakened, excluded...), err
 }
 
@@ -521,9 +523,10 @@ func unclassifiedSkip(call *ast.CallExpr) bool {
 	return !classified
 }
 
-// excludedTestFiles names each test file the trunk built where a run of tests builds it (laneBuildContexts) that builds
-// in none of them after the change: a build constraint or a file name that holds its tests out of every run.
-func excludedTestFiles(base, candidate gosyntax.Snapshot, origin map[string]string) ([]string, error) {
+// excludedTestFiles names each test file the trunk built where a run of tests of the run under ctx builds it
+// (laneBuildContexts) that builds in none of them after the change: a build constraint or a file name that holds its
+// tests out of every run.
+func excludedTestFiles(ctx context.Context, base, candidate gosyntax.Snapshot, origin map[string]string) ([]string, error) {
 	held := map[string]gosyntax.File{}
 	for _, file := range base.Files {
 		held[file.Path] = file
@@ -534,11 +537,11 @@ func excludedTestFiles(base, candidate gosyntax.Snapshot, origin map[string]stri
 		if !strings.HasSuffix(file.Path, "_test.go") || !found || before.ContentID == file.ContentID && origin[file.Path] == "" {
 			continue
 		}
-		ran, err := runsInALane(cmp.Or(origin[file.Path], file.Path), before.Data)
+		ran, err := runsInALane(ctx, cmp.Or(origin[file.Path], file.Path), before.Data)
 		if err != nil {
 			return nil, err
 		}
-		runs, err := runsInALane(file.Path, file.Data)
+		runs, err := runsInALane(ctx, file.Path, file.Data)
 		if err != nil {
 			return nil, err
 		}
@@ -550,10 +553,10 @@ func excludedTestFiles(base, candidate gosyntax.Snapshot, origin map[string]stri
 	return excluded, nil
 }
 
-// runsInALane says the test file at name, holding data, builds on this host with the tags of one run of tests
-// (laneBuildContexts), each run's alone.
-func runsInALane(name string, data []byte) (bool, error) {
-	for _, tags := range laneBuildContexts() {
+// runsInALane says the test file at name, holding data, builds on this host with the tags of one run of tests of the
+// run under ctx (laneBuildContexts), each run's alone.
+func runsInALane(ctx context.Context, name string, data []byte) (bool, error) {
+	for _, tags := range laneBuildContexts(ctx) {
 		context := build.Default
 		context.BuildTags = tags
 		context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }

@@ -25,13 +25,12 @@ import (
 // MOSS's image cell after a change confined to cmd/server. Its cells phase keeps its choice in the run's record, and
 // the run's publication marks MOSS's row unchosen and the chosen Qwen3.5-4B's not, both on the measured models list.
 func TestACellTheRunDidNotChooseOwesNoReading(t *testing.T) {
-	// Serial: it names a run record and a credit file of its own in the process environment.
+	t.Parallel()
 	directory := t.TempDir()
-	t.Setenv(clioptions.CycleCreditEnvironment, filepath.Join(directory, "credit.json"))
 	record := filepath.Join(directory, "run.json")
+	ctx := withRecords(t.Context(), runRecords{record: record, credit: filepath.Join(directory, "credit.json")})
 	began := time.Date(2026, 11, 28, 3, 32, 0, 0, time.UTC)
 	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
-	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
 	cell := func(name string, task recipe.Task, validation string) Selected {
 		return Selected{ModelValidation: ModelValidation{
@@ -43,12 +42,12 @@ func TestACellTheRunDidNotChooseOwesNoReading(t *testing.T) {
 	measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) { return landing.Reading{}, nil }
 	var out bytes.Buffer
 	chosen := Plan{Run: []Selected{qwen}, NotChosen: []Selected{moss}}
-	testcheck.NoError(t, executeMeasured(t.Context(), &out, recipeModule(t), "C:/stores/selected", nil, chosen, scopeCells, measure))
+	testcheck.NoError(t, executeMeasured(ctx, &out, recipeModule(t), "C:/stores/selected", nil, chosen, scopeCells, measure))
 
 	root := t.TempDir()
 	testcheck.WriteTextFile(t, root, "docs/verification/measured_models.json", `{"models": [{"name": "MOSS"}, {"name": "Qwen3.5-4B"}]}`, 0o600)
 	rows := []scorecard.Row{{Model: moss.Model, Name: "MOSS", Task: recipe.TaskImageGen}, {Model: qwen.Model, Name: "Qwen3.5-4B", Task: recipe.TaskInference}}
-	marked := testcheck.Must(markUnchosen(t.Context(), overgodbtest.Create(t, t.TempDir()), root, rows))(t)
+	marked := testcheck.Must(markUnchosen(ctx, overgodbtest.Create(t, t.TempDir()), root, rows))(t)
 	for _, row := range marked {
 		if want := row.Model == moss.Model; row.Unchosen != want {
 			t.Errorf("%s %s is marked unchosen %t, want %t: the run chose Qwen's cell alone\n%s", row.Name, row.Task, row.Unchosen, want, out.String())

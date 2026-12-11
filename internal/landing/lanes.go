@@ -71,51 +71,69 @@ type reach struct {
 // webuiLanePackages are the packages that hold the page's browser tests.
 var webuiLanePackages = []string{"./internal/server", "./internal/webuilane"}
 
-var lanes = []lane{
-	{
-		// The page's assets, browser tests and page declarations. Its tests run by go test as every lane's do
-		// (RunLaneTest), the ones the one rule finds not current, each in a process of its own kept with its reach, under
-		// the switch that runs them (clioptions.WebUILaneEnvironment), the parallel ones side by side (laneTestRuns,
-		// SQA-714) and each test's own subtests one at a time (SQA-689: a runner of its own, cmd/webui-lane, ran all 168
-		// by -count=1 at every landing that reached them, keeping none).
-		name: "webui", packages: webuiLanePackages, find: func(string) ([]string, error) { return webuiLanePackages, nil },
-		prefixes: []string{"internal/server/webui/", "internal/server/webui_", "internal/webuilane/",
-			"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
-		command:     []string{"test", "-json", "-parallel=1", "-timeout=0"},
-		environment: []string{clioptions.WebUILaneEnvironment + "=1"},
-		gateOnly:    true,
-		// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.
-		testPrefix: clioptions.BrowserTestPrefix,
-	},
-	{
-		// The CUDA suites that build their own inputs: the device packages,
-		// programs on synthetic weights, the trainers and the kernels only
-		// they call, found in the checkout (cudaLanePackages).
-		name: "cuda", tags: cudaTag, find: cudaLanePackages,
-		environment: []string{cudaTestEnvironment},
-	},
-	{
-		// Host-only model and integration suites whose test closures import no
-		// CUDA package.
-		name: "models-host", tags: CycleTags, find: modelsHostLanePackages,
-	},
-	{
-		// Card-using model and integration suites whose test closures import
-		// internal/cuda/....
-		name: "models", tags: CycleTags, find: modelsCardLanePackages,
-		environment: []string{cudaTestEnvironment},
-	},
-	{
-		// Served-model browser journeys: packages declaring TestModelJourney* plus
-		// cmd/server, which they build and serve, are discovered from the tree (journeyLanePackages). Each journey runs
-		// as its own go test process through the re-test's per-test runner, its -run naming the lane's tests
-		// (LaneTests), so a yield keeps every finished journey and each keeps its pass and reach (SQA-665: one
-		// cmd/webui-lane process ran all five, about 11 minutes, and was killed mid-run 11 times). The journeys switch
-		// themselves on by clioptions.ModelJourneyEnvironment and find the browser themselves.
-		name: "model-journey", tags: CycleTags, find: journeyLanePackages,
-		testPrefix:  "TestModelJourney",
-		environment: []string{cudaTestEnvironment, clioptions.ModelJourneyEnvironment + "=1"},
-	},
+// hostLanes are the host's lanes: the table the gate runs a landing's lanes from and the re-test lists, unless the
+// run's context names another (lanesIn). It is a function, so no test replaces the table every landing in the process
+// reads: a test's fixture names its own lanes in its landing's context (laneTableKey), and fixtures' landings run at
+// once.
+func hostLanes() []lane {
+	return []lane{
+		{
+			// The page's assets, browser tests and page declarations. Its tests run by go test as every lane's do
+			// (RunLaneTest), the ones the one rule finds not current, each in a process of its own kept with its reach, under
+			// the switch that runs them (clioptions.WebUILaneEnvironment), the parallel ones side by side (laneTestRuns,
+			// SQA-714) and each test's own subtests one at a time (SQA-689: a runner of its own, cmd/webui-lane, ran all 168
+			// by -count=1 at every landing that reached them, keeping none).
+			name: "webui", packages: webuiLanePackages, find: func(string) ([]string, error) { return webuiLanePackages, nil },
+			prefixes: []string{"internal/server/webui/", "internal/server/webui_", "internal/webuilane/",
+				"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
+			command:     []string{"test", "-json", "-parallel=1", "-timeout=0"},
+			environment: []string{clioptions.WebUILaneEnvironment + "=1"},
+			gateOnly:    true,
+			// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.
+			testPrefix: clioptions.BrowserTestPrefix,
+		},
+		{
+			// The CUDA suites that build their own inputs: the device packages,
+			// programs on synthetic weights, the trainers and the kernels only
+			// they call, found in the checkout (cudaLanePackages).
+			name: "cuda", tags: cudaTag, find: cudaLanePackages,
+			environment: []string{cudaTestEnvironment},
+		},
+		{
+			// Host-only model and integration suites whose test closures import no
+			// CUDA package.
+			name: "models-host", tags: CycleTags, find: modelsHostLanePackages,
+		},
+		{
+			// Card-using model and integration suites whose test closures import
+			// internal/cuda/....
+			name: "models", tags: CycleTags, find: modelsCardLanePackages,
+			environment: []string{cudaTestEnvironment},
+		},
+		{
+			// Served-model browser journeys: packages declaring TestModelJourney* plus
+			// cmd/server, which they build and serve, are discovered from the tree (journeyLanePackages). Each journey runs
+			// as its own go test process through the re-test's per-test runner, its -run naming the lane's tests
+			// (LaneTests), so a yield keeps every finished journey and each keeps its pass and reach (SQA-665: one
+			// cmd/webui-lane process ran all five, about 11 minutes, and was killed mid-run 11 times). The journeys switch
+			// themselves on by clioptions.ModelJourneyEnvironment and find the browser themselves.
+			name: "model-journey", tags: CycleTags, find: journeyLanePackages,
+			testPrefix:  "TestModelJourney",
+			environment: []string{cudaTestEnvironment, clioptions.ModelJourneyEnvironment + "=1"},
+		},
+	}
+}
+
+// laneTableKey keys, in a run's context, the lanes a landing runs and the re-test lists in place of the host's
+// (hostLanes): a test's fixture's. The key is the package's own, so no caller outside it names another table.
+type laneTableKey struct{}
+
+// lanesIn are the lanes of the run under ctx: the table its context names (laneTableKey), else the host's.
+func lanesIn(ctx context.Context) []lane {
+	if table, named := ctx.Value(laneTableKey{}).([]lane); named {
+		return slices.Clone(table)
+	}
+	return hostLanes()
 }
 
 // retestRun is the command the re-test runs every lane's packages by, each alone and test by test: -count=1, since go
@@ -142,10 +160,10 @@ const checkedTags = CycleTags + "," + wholeTreeTag + "," + cudaTag
 // where one of them builds it (runsInALane), and a change's test binaries are built with each (startupChanged). Two
 // tables had stood, and the rules stage's read every tag at once (checkedTags), admitting a constraint no run builds,
 // cudatest && modeltest, and refusing one a run builds, cudatest && !modeltest (SQA-737). They are read from the lanes
-// as they stand at each call, which a test may set to a fixture's.
-func laneBuildContexts() [][]string {
+// of the run under ctx (lanesIn), a test's fixture's where it names them.
+func laneBuildContexts(ctx context.Context) [][]string {
 	contexts := [][]string{nil, {wholeTreeTag}}
-	for _, candidate := range lanes {
+	for _, candidate := range lanesIn(ctx) {
 		var tags []string
 		if candidate.tags != "" {
 			tags = strings.Split(candidate.tags, ",")
@@ -336,9 +354,10 @@ func modelsHostLanePackages(repo string) ([]string, error) {
 	return host, err
 }
 
-// lanesOf are the lanes as the checkout at repo holds them, the gate's and the re-test's, each with the packages it finds.
-func lanesOf(repo string) ([]lane, error) {
-	found := slices.Clone(lanes)
+// lanesOf are the lanes of the run under ctx (lanesIn) as the checkout at repo holds them, the gate's and the
+// re-test's, each with the packages it finds.
+func lanesOf(ctx context.Context, repo string) ([]lane, error) {
+	found := lanesIn(ctx)
 	for index, candidate := range found {
 		if candidate.find == nil {
 			continue
@@ -414,14 +433,25 @@ func (candidate lane) cycle(command []string) CycleLane {
 // laneTurn names the turn a landing holds while its lanes that use the card run, and a measurement run while its
 // phases on the card run (HoldLaneTurn): the card's own turn (driver.CardTurnOf), which every context is created in, so
 // the processes of those lanes and phases ride on the holder's place, and a render beside them gives the card up once
-// for them all, where each test had waited out a picture (card-handover/lane-turn); a test names its own.
-var laneTurn = func() (string, error) { return driver.CardTurnOf(0) }
+// for them all, where each test had waited out a picture (card-handover/lane-turn); the run's context can name another
+// (laneTurnKey).
+func laneTurn(ctx context.Context) (string, error) {
+	if name, named := ctx.Value(laneTurnKey{}).(string); named {
+		return name, nil
+	}
+	return driver.CardTurnOf(0)
+}
 
-// takeLaneTurn takes the lane turn for purpose, saying on output, once, whom it waits for and how long it waited: the
-// whole card, or where share is asked a share of it, for work nothing times (processcontrol.TakeCardShare). It says
-// whether what it took is a share.
-func takeLaneTurn(purpose string, share bool, output io.Writer) (release func() error, shared bool, err error) {
-	name, err := laneTurn()
+// laneTurnKey keys, in a run's context, the turn its lanes and checks on the card take in place of the card's own
+// (laneTurn): a test's, so landings and lanes that take different turns run at once. The key is the package's own, so
+// no caller outside it takes another turn than the card's.
+type laneTurnKey struct{}
+
+// takeLaneTurn takes the lane turn of the run under ctx for purpose, saying on output, once, whom it waits for and how
+// long it waited: the whole card, or where share is asked a share of it, for work nothing times
+// (processcontrol.TakeCardShare). It says whether what it took is a share.
+func takeLaneTurn(ctx context.Context, purpose string, share bool, output io.Writer) (release func() error, shared bool, err error) {
+	name, err := laneTurn(ctx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -434,32 +464,33 @@ func takeLaneTurn(purpose string, share bool, output io.Writer) (release func() 
 	return release, false, err
 }
 
-// HoldLaneTurn runs work in the host's lane turn for purpose, the whole card its own: a measurement run's phases that
-// use the device hold it, so a landing beside the run runs its host stages and its lanes wait for the device in code,
-// where every build, test and commit was once held for the run by a written rule.
-func HoldLaneTurn(purpose string, work func() error) error {
-	release, _, err := takeLaneTurn(purpose, false, os.Stderr)
+// HoldLaneTurn runs work in the lane turn of the run under ctx (laneTurn) for purpose, the whole card its own: a
+// measurement run's phases that use the device hold it, so a landing beside the run runs its host stages and its lanes
+// wait for the device in code, where every build, test and commit was once held for the run by a written rule.
+func HoldLaneTurn(ctx context.Context, purpose string, work func() error) error {
+	release, _, err := takeLaneTurn(ctx, purpose, false, os.Stderr)
 	if err != nil {
 		return err
 	}
 	return errors.Join(work(), release())
 }
 
-// ShareLaneTurn runs work in the host's lane turn for purpose, holding a share of the card where the machine marks it
-// as shared and the whole card where it does not: a run of the cycle's lanes holds it while a lane on the card runs
-// (OnCard), so a render beside it gives the card up once for the lane, where each test had waited out a picture, and a
-// lane's tests, which nothing times, run beside a served model and another commit's tests (card-held/lanes). A process
+// ShareLaneTurn runs work in the lane turn of the run under ctx (laneTurn) for purpose, holding a share of the card
+// where the machine marks it as shared and the whole card where it does not: a run of the cycle's lanes holds it while
+// a lane on the card runs (OnCard), so a render beside it gives the card up once for the lane, where each test had
+// waited out a picture, and a lane's tests, which nothing times, run beside a served model and another commit's tests
+// (card-held/lanes). A process
 // of the work can then be refused memory that another run holds, which says nothing of what the work checks: where
 // one was, the work runs again holding the whole card, and that run is its answer.
-func ShareLaneTurn(purpose string, work func() error) error {
-	release, shared, err := takeLaneTurn(purpose, true, os.Stderr)
+func ShareLaneTurn(ctx context.Context, purpose string, work func() error) error {
+	release, shared, err := takeLaneTurn(ctx, purpose, true, os.Stderr)
 	if err != nil {
 		return err
 	}
 	ran := work()
 	refused, err := false, error(nil)
 	if shared {
-		refused, err = laneRefused()
+		refused, err = laneRefused(ctx)
 	}
 	if err := errors.Join(err, release()); err != nil {
 		return errors.Join(ran, err)
@@ -468,13 +499,13 @@ func ShareLaneTurn(purpose string, work func() error) error {
 		return ran
 	}
 	fmt.Fprintf(os.Stderr, "%s was refused memory of the card that other runs held: it runs again with the whole card\n", purpose)
-	return HoldLaneTurn(purpose, work)
+	return HoldLaneTurn(ctx, purpose, work)
 }
 
-// laneRefused says whether a process under the share of the card this process holds was refused memory since it was
-// last asked (processcontrol.CardRefused).
-func laneRefused() (bool, error) {
-	name, err := laneTurn()
+// laneRefused says whether a process under the share of the card this process holds, in the lane turn of the run under
+// ctx, was refused memory since it was last asked (processcontrol.CardRefused).
+func laneRefused(ctx context.Context) (bool, error) {
+	name, err := laneTurn(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -544,7 +575,7 @@ func (l *landing) holdCard(ctx context.Context) error {
 		}
 	}
 	waiting := time.Now()
-	release, _, err := takeLaneTurn("the commit checks of "+l.Ref, false, l.Log)
+	release, _, err := takeLaneTurn(ctx, "the commit checks of "+l.Ref, false, l.Log)
 	if err != nil {
 		return err
 	}
@@ -601,7 +632,7 @@ func (l *landing) census() census {
 
 // resolveLanesNow resolves the lanes the change reaches (resolveLanes).
 func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane, skipped []string, err error) {
-	all, err := lanesOf(l.stageRoot())
+	all, err := lanesOf(ctx, l.stageRoot())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -691,9 +722,9 @@ func (l *landing) reachedTests(candidate lane, packages []string, current func(l
 	return selected, nil
 }
 
-// reachedLanes returns the gate lanes reached by the change's paths.
-func (l *landing) reachedLanes() ([]lane, error) {
-	resolved, _, err := l.resolveLanes(context.Background())
+// reachedLanes returns the gate lanes of the run under ctx reached by the change's paths.
+func (l *landing) reachedLanes(ctx context.Context) ([]lane, error) {
+	resolved, _, err := l.resolveLanes(ctx)
 	if err != nil {
 		return nil, err
 	}

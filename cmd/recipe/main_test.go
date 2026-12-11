@@ -29,7 +29,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/servingattempt"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/textgeneration"
@@ -251,6 +250,7 @@ func TestCapabilityVerificationActivatesCandidate(t *testing.T) {
 // gap reported before the executor runs or any serving attempt is recorded,
 // and a request another run of the recipe retained never stands in for it.
 func TestMeasurementNeedsExecutableInput(t *testing.T) {
+	t.Parallel()
 	whole := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"verified"}`)
 	unrelated := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"another run's"}`)
 	for name, test := range map[string]struct {
@@ -265,12 +265,13 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 		"nothing at all":   {},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			roots, created := overgodbtest.DataRoot(t)
 			testcheck.NoError(t, created.Close())
 			directory := roots.Store
 			inventory := measuredModel(t, roots.Models)
 			handoff := filepath.Join(t.TempDir(), "attempt.json")
-			t.Setenv(servingattempt.OutputEnvironment, handoff)
+			ctx := handingOffTo(t.Context(), handoff)
 			// Another run of the recipe retained a whole request; it is not
 			// the accepted verification's.
 			head, sequence := activateMeasured(t, directory, recipe.TaskSeq2Seq, inventory, unrelated, test.accepted)
@@ -284,7 +285,7 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 					return "measured", test.cause
 				},
 			}
-			err := measureCapability(directory, "fixture-path", recipe.TaskSeq2Seq, capability, false)
+			err := measureCapability(ctx, directory, "fixture-path", recipe.TaskSeq2Seq, capability, false)
 			reopened, openErr := overgodb.Create(directory)
 			if openErr != nil {
 				t.Fatal(openErr)
@@ -330,6 +331,7 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 // records it as a sample of the device at its finish; one that failed, or
 // served a recorded answer and loaded nothing, records no peak at all.
 func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
+	t.Parallel()
 	const executorPeak, processPeak = 3 << 30, 5 << 30
 	failed := errors.New("fixture execution failed")
 	verified := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"verified"}`)
@@ -349,11 +351,10 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 		"a failure on the host":             {loads: true, cause: failed},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			// Tests share one process, whose own ledger a device test
-			// before this one leaves raised.
-			previous := processDevicePeak
-			processDevicePeak = func() uint64 { return test.process }
-			t.Cleanup(func() { processDevicePeak = previous })
+			// before this one leaves raised: each run reads its own peak.
+			ctx := context.WithValue(t.Context(), devicePeakKey{}, func() uint64 { return test.process })
 			outcome := runrecord.OutcomeSucceeded
 			if test.cause != nil {
 				outcome = runrecord.OutcomeFailed
@@ -379,7 +380,7 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 					return capabilityruntime.Measured{Output: "measured", Load: load, PeakDeviceBytes: test.executor}, test.cause
 				},
 			}
-			if err := measureCapability(directory, "fixture-path", recipe.TaskSeq2Seq, capability, false); !errors.Is(err, test.cause) {
+			if err := measureCapability(ctx, directory, "fixture-path", recipe.TaskSeq2Seq, capability, false); !errors.Is(err, test.cause) {
 				t.Fatalf("measurement = %v, want %v", err, test.cause)
 			}
 			observed := servingAttempts(t, directory)
@@ -449,7 +450,7 @@ func TestCapabilityMeasurementRunsTheModel(t *testing.T) {
 	}{{runs: 1}, {runs: 1}, {measure: true, runs: 2}, {measure: true, runs: 3}, {runs: 3}, {fresh: true, runs: 4}, {runs: 4}} {
 		var err error
 		if step.measure {
-			err = measureCapability(directory, "fixture-path", recipe.TaskForecast, capability, false)
+			err = measureCapability(t.Context(), directory, "fixture-path", recipe.TaskForecast, capability, false)
 		} else {
 			err = executeCapability(directory, "fixture-path", "", "", modelrecipe.SessionWarm, recipe.TaskForecast, capability, request, step.fresh)
 		}
@@ -476,7 +477,7 @@ func TestCapabilityMeasurementRunsTheModel(t *testing.T) {
 	testcheck.NoError(t, store.Close())
 	for _, cause := range []error{errors.New("fixture forecast failed"), context.Canceled} {
 		terminal = cause
-		if err := measureCapability(directory, "fixture-path", recipe.TaskForecast, capability, false); !errors.Is(err, cause) {
+		if err := measureCapability(t.Context(), directory, "fixture-path", recipe.TaskForecast, capability, false); !errors.Is(err, cause) {
 			t.Fatalf("terminal measurement = %v; want %v", err, cause)
 		}
 	}
@@ -573,7 +574,7 @@ func TestCapabilityMeasurementRecordsDecodeAndOutputTokens(t *testing.T) {
 			return output, err
 		},
 	}
-	testcheck.NoError(t, measureCapability(directory, "fixture-path", recipe.TaskSeq2Seq, capability, false))
+	testcheck.NoError(t, measureCapability(t.Context(), directory, "fixture-path", recipe.TaskSeq2Seq, capability, false))
 	observed := servingAttempts(t, directory)
 	if len(observed) != 1 || observed[0].Task != recipe.TaskSeq2Seq || observed[0].Outcome != runrecord.OutcomeSucceeded {
 		t.Fatalf("serving attempts = %+v; want one succeeded attempt of the capability", observed)
@@ -714,4 +715,10 @@ func TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
 	if gotFallback.Manifest.ID != wantHF.Manifest.ID {
 		t.Fatalf("fallback inference dir manifest = %s, want HF %s", gotFallback.Manifest.ID, wantHF.Manifest.ID)
 	}
+}
+
+// handingOffTo is ctx with the runs under it handing their parent what they published in the file at path
+// (handoffFile), as a parent names it to the command.
+func handingOffTo(ctx context.Context, path string) context.Context {
+	return context.WithValue(ctx, handoffKey{}, path)
 }

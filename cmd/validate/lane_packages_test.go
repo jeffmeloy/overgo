@@ -16,6 +16,7 @@ import (
 // TestTheRunRecordHoldsEachPackagesWall runs a lane over a module of two packages, one at a time as the long lanes run
 // theirs. Each package is added to the running phase of the run record as it ends, with the wall go test measured.
 func TestTheRunRecordHoldsEachPackagesWall(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixture := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	writeFixture("go.mod", "module lanefixture\n\ngo 1.26\n")
@@ -27,10 +28,9 @@ func TestTheRunRecordHoldsEachPackagesWall(t *testing.T) {
 		{Name: "preflight", Started: started, Ended: started, Passed: true}, {Name: "lanes", Started: started},
 	}}
 	testcheck.NoError(t, jsonfile.Write(record, running, clioptions.PrivateFileMode))
-	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
 	var output bytes.Buffer
-	if _, err := acquire(t.Context(), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=10m", "./small", "./other"}); err != nil {
+	if _, err := acquire(withRecords(t.Context(), runRecords{record: record}), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=10m", "./small", "./other"}); err != nil {
 		t.Fatalf("the lane failed: %v\n%s", err, output.String())
 	}
 	var kept plan.MeasurementRun

@@ -1,16 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"overgo/internal/clioptions"
 	"overgo/internal/plan"
 	"overgo/internal/testevidence"
 )
@@ -22,7 +21,7 @@ const reportedTestWall = time.Minute
 // laneWatch watches a lane's go test run: it names each top-level test as it starts, so the lane's last line names the
 // test that runs, reports each test that took reportedTestWall or more when it passes, and reports each test that fails,
 // with its output, when it fails, adding it to the run record at record where a measurement run gives one
-// (clioptions.MeasurementRunEnvironment). A stall report armed from walls an earlier run kept said nothing from 04:10 to
+// (recordsOf). A stall report armed from walls an earlier run kept said nothing from 04:10 to
 // 10:20 on 2026-11-14, its record empty, while a journey waited: the running test's name says where a lane stands.
 type laneWatch struct {
 	output io.Writer
@@ -32,9 +31,10 @@ type laneWatch struct {
 	open map[string]time.Time
 }
 
-// newLaneWatch watches a run, reporting to output.
-func newLaneWatch(output io.Writer) *laneWatch {
-	return &laneWatch{output: output, record: os.Getenv(clioptions.MeasurementRunEnvironment), open: map[string]time.Time{}}
+// newLaneWatch watches a run, under ctx, reporting to output and adding its failures to the record of the measurement
+// run it is a phase of (recordsOf).
+func newLaneWatch(ctx context.Context, output io.Writer) *laneWatch {
+	return &laneWatch{output: output, record: recordsOf(ctx).record, open: map[string]time.Time{}}
 }
 
 // observe takes one top-level test's start or end (testevidence.GoTestOptions.Tests).

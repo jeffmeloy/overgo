@@ -22,7 +22,7 @@ func TestTheReTestRunsWhatNoLandingRan(t *testing.T) {
 	t.Parallel()
 	root, kept := retestFixture(t)
 	standing, steps := testcheck.Must(reachedStanding(t.Context(), root, kept))(t), map[string][]string{}
-	for _, lane := range testcheck.Must(cycleSuites(root, kept))(t) {
+	for _, lane := range testcheck.Must(cycleSuites(t.Context(), root, kept))(t) {
 		laneSteps, _, _ := testSteps(root, lane, func(pkg, test string) (bool, bool) { return standing(lane.Name, pkg, test) })
 		for _, step := range laneSteps {
 			steps[lane.Name] = append(steps[lane.Name], step.path+" "+step.test)
@@ -46,7 +46,7 @@ func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{testKey("./internal/card", "TestPutOff"): failure}))
 	run := func() (string, error) {
 		lanes := Plan{LanesKept: kept, Standing: testcheck.Must(reachedStanding(t.Context(), root, kept))(t)}
-		for _, lane := range testcheck.Must(cycleSuites(root, kept))(t) {
+		for _, lane := range testcheck.Must(cycleSuites(t.Context(), root, kept))(t) {
 			if lane.Name == "cuda" {
 				lanes.Suites = append(lanes.Suites, lane)
 			}

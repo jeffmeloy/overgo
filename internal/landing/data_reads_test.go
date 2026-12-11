@@ -98,14 +98,12 @@ func TestAPassHoldsADataReadByItsSizeAndTime(t *testing.T) {
 // digest of the whole root, and a file written under the data root leaves each current. They had kept the whole root's
 // digest, and a reference image written there ran all 172 browser tests again, 2 min 20 s of a 3 min 36 s gate.
 func TestAPassBarredFromDataReadsNone(t *testing.T) {
-	// Serial: the data root and the lanes are the test's own.
+	// Serial: the data root is the test's own.
 	data := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(data, "overgodb-store"), 0o700))
 	t.Setenv("OVERGO_DATA_ROOT", data)
-	gated := lanes
-	lanes = []lane{{name: "webui", packages: []string{"./internal/p"}, command: []string{"test", "-json"},
-		environment: []string{"OVERGO_WEBUI_LANE=1"}, testPrefix: "TestWebUIBrowser", gateOnly: true}}
-	t.Cleanup(func() { lanes = gated })
+	ctx := withLanes(t.Context(), []lane{{name: "webui", packages: []string{"./internal/p"}, command: []string{"test", "-json"},
+		environment: []string{"OVERGO_WEBUI_LANE=1"}, testPrefix: "TestWebUIBrowser", gateOnly: true}})
 	starts := "if err := exec.Command(\"git\", \"--version\").Run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
 	source := func(answer string) string { return "package p\n\nfunc a() string { return \"" + answer + "\" }\n" }
 	fixture := newCheckedFixture(t, map[string]string{
@@ -116,7 +114,7 @@ func TestAPassBarredFromDataReadsNone(t *testing.T) {
 	}, shippedCheck)
 	fixture.write("internal/p/p.go", source("shipped"))
 	var said strings.Builder
-	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
+	if _, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
 		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")}); err != nil {
 		t.Fatalf("the landing was refused: %v\n%s", err, said.String())
 	}
@@ -131,17 +129,17 @@ func TestAPassBarredFromDataReadsNone(t *testing.T) {
 	readsNone("the gate", host)
 	readsNone("the gate's web UI lane", browser)
 	testcheck.WriteTextFile(t, filepath.Join(data, "references", "wan"), "frame.png", "a new reference")
-	standing := testcheck.Must(StandingResults(t.Context(), fixture.repo, fixture.repo, testcheck.Must(plan.ReadTestResults(fixture.repo))(t)))(t)
+	standing := testcheck.Must(StandingResults(ctx, fixture.repo, fixture.repo, testcheck.Must(plan.ReadTestResults(fixture.repo))(t)))(t)
 	for lane, key := range map[string]string{"": host, "webui": browser} {
 		if held, _ := standing(lane, "./internal/p", key); !held {
 			t.Errorf("%s is owed a rerun once a file was written under the data root it cannot read", key)
 		}
 	}
-	_, err := RunLikeLanding(t.Context(), RunLikeOptions{Repo: fixture.repo, Packages: []string{"./internal/p"}, Log: io.Discard})
+	_, err := RunLikeLanding(ctx, RunLikeOptions{Repo: fixture.repo, Packages: []string{"./internal/p"}, Log: io.Discard})
 	testcheck.NoError(t, err)
 	readsNone("a run like a landing's", host)
 	cuda := CycleLane{Name: "cuda", Command: []string{"test", "-count=1"}, Tags: "cudatest"}
-	tested, err := RunLaneTest(t.Context(), LaneTest{Root: fixture.repo, Module: "fixture", Scratch: t.TempDir(), Lane: cuda,
+	tested, err := RunLaneTest(ctx, LaneTest{Root: fixture.repo, Module: "fixture", Scratch: t.TempDir(), Lane: cuda,
 		Package: "./internal/p", Test: "TestCardSpawns", Spawns: true, Reads: true})
 	testcheck.NoError(t, err)
 	if tested.Reads == nil || len(tested.Reads) != 0 {

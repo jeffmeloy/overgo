@@ -18,11 +18,8 @@ import (
 // taken and recorded the wait under the stage before it: on 2026-11-14 a wait of 130 minutes sits in
 // landing_waits.json under "test".
 func TestACardWaitIsRecordedUnderItsStage(t *testing.T) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
-	turn, gated := laneTurn, lanes
-	laneTurn = func() (string, error) { return "overgo-test-card-wait-outcome", nil }
-	lanes = nil
-	t.Cleanup(func() { laneTurn, lanes = turn, gated })
+	t.Parallel()
+	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-card-wait-outcome"), nil)
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items[0].Steps[0].Verify = "go test -tags modeltest ./internal/p -run '^TestA$' -count=1"
@@ -33,12 +30,12 @@ func TestACardWaitIsRecordedUnderItsStage(t *testing.T) {
 	fixture.write("internal/p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n")
 	held, let := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	group.Go(heldTurn(t, held, let))
+	group.Go(heldTurn(t, ctx, held, let))
 	<-held
 	freed := make(chan struct{})
 	landed := make(chan error, 1)
 	group.Go(func() {
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: sync.OnceFunc(func() { close(freed) })},
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: sync.OnceFunc(func() { close(freed) })},
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	})

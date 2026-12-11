@@ -22,8 +22,10 @@ import (
 )
 
 func TestDeterministicImportAcrossFamilies(t *testing.T) {
+	t.Parallel()
 	for _, family := range []string{"moss", "krea", "gguf"} {
 		t.Run(family, func(t *testing.T) {
+			t.Parallel()
 			roots, store := overgodbtest.DataRoot(t)
 			storeRoot := roots.Store
 			var root string

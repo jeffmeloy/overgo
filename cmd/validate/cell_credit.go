@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/clioptions"
 	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
@@ -620,10 +619,10 @@ func producerReads(root string, cell ModelValidation) ([]string, error) {
 	return nil, nil
 }
 
-// cycleCellCredit is the credit of this run: the file the cycle named and the store the cells go to, each cell's code
-// read in the checkout at root (cellCode); none where no file is named.
+// cycleCellCredit is the credit of the run under ctx: the file the cycle named (recordsOf) and the store the cells go
+// to, each cell's code read in the checkout at root (cellCode); none where no file is named.
 func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, error) {
-	path := os.Getenv(clioptions.CycleCreditEnvironment)
+	path := recordsOf(ctx).credit
 	if path == "" {
 		return openCellCredit("", "", nil)
 	}

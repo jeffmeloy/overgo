@@ -118,7 +118,7 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: ended}
 			}
 		}
-		if recordErr = plan.RecordEachTestResult(kept, each, RetestLaneNames()...); recordErr == nil {
+		if recordErr = plan.RecordEachTestResult(kept, each, RetestLaneNames(ctx)...); recordErr == nil {
 			ran.Recorded = len(each)
 		}
 	}

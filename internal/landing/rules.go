@@ -43,7 +43,7 @@ func (l *landing) rules(ctx context.Context) error {
 			origin[entry.Path] = entry.OriginalPath
 		}
 	}
-	weakened, err := weakenedChecks(base, candidate, origin)
+	weakened, err := weakenedChecks(ctx, base, candidate, origin)
 	if err != nil {
 		return err
 	}

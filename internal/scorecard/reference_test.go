@@ -30,7 +30,7 @@ import (
 // another environment is another cell's.
 //
 // A held-out quality, a count of setup steps and a failed share need no repeats: one earlier record
-// judges each, the first two by any move the printed digits show, the third by its attempts.
+// judges each, the first two by any move their readings state, the third by its attempts.
 func TestScorecardUsesCompatibleFixedReferencesAndMetricSpecificEvidence(t *testing.T) {
 	t.Parallel()
 	model := testutil.ArtifactID(t, artifact.KindModel, "judged")

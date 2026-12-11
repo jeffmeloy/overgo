@@ -159,11 +159,9 @@ type Cell struct {
 	// allowed and unjudged are a reference's alone (Reference) and are never
 	// published: how far, in the cell's unit, a later reading may stand worse
 	// than the reference's value, and why nothing is judged against it, said
-	// where its earlier readings are too few to say what the cell holds;
-	// borrowed says where its allowance came from when its column's gave it.
+	// where its earlier readings are too few to say what the cell holds.
 	allowed  float64
 	unjudged string
-	borrowed string
 }
 
 // Motion is a suite's clips' similarity of each frame's image embedding to the next: the mean over its clips of each

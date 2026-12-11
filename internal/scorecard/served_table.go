@@ -305,7 +305,7 @@ func (c Cell) againstConstant() (constantStanding, bool) {
 	}
 	advantage, directed := c.Direction.Advantage(c.Value, *c.Constant)
 	switch {
-	case !worse(c.Direction, *c.Constant, c.Value, 0):
+	case !worse(c.Direction, *c.Constant, c.Value, c.allows(metric.Quality, *c.Constant)):
 		return noBetter, true
 	case directed && advantage < noiseDeviates*c.Noise:
 		return withinNoise, true

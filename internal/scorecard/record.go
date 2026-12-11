@@ -184,14 +184,14 @@ func (record Record) explained() error {
 // declines is judged against where the cell stood before them, not against the
 // reading before the last. What a later reading is allowed is noiseMultiple times the
 // median distance between consecutive readings, which a step among them does not
-// widen. Fewer than fewestReadings say neither: such a cell holds its newest value and
-// is allowed, as a share of it, the median share its column's judged cells are allowed,
-// so a model new to the records, or one whose readings a change of recipe has just begun,
-// is judged from its second reading; with no judged cell in its column it is Unknown,
-// never holding. A level leaves with the window, so a decline that stands is a decline
-// until then. A held-out quality repeats to the digit, so it has no noise to take a median
-// over: it is judged against the best of the same newest readings (held). Nil when no record
-// is earlier.
+// widen. Fewer than fewestReadings say neither: such a cell holds its newest value and is
+// Unknown, never holding, and allowed nothing another cell's readings or the scorecard's
+// printed digits say (fewestReadings). A decline it makes is filed once it has five
+// readings, where two of three consecutive ones held the level it fell from. A level
+// leaves with the window, so a decline that stands is a decline until then. A held-out
+// quality repeats to the digit, so it has no noise to take a median over: it is judged
+// against the best of the same newest readings (held), allowed no more than its logits
+// state (Cell.allows). Nil when no record is earlier.
 func Reference(history History) *Record {
 	reference := Earlier(history)
 	if reference == nil {
@@ -231,43 +231,7 @@ func Reference(history History) *Record {
 			row.Heldout[index] = held(earlier, row, cell)
 		}
 	}
-	shares := map[metric.Name][]float64{}
-	for _, row := range reference.Rows {
-		for _, column := range repeated {
-			if cell := row.Cells[column]; cell.Measured() && cell.unjudged == "" && cell.Value != 0 {
-				shares[column] = append(shares[column], cell.allowed/math.Abs(cell.Value))
-			}
-		}
-	}
-	for _, row := range reference.Rows {
-		for _, column := range repeated {
-			if cell := row.Cells[column]; cell.Measured() {
-				cell.borrow(column, shares[column])
-				row.Cells[column] = cell
-			}
-		}
-		for index, cell := range row.Lengths {
-			row.Lengths[index].borrow(lengthColumn(cell), shares[lengthColumn(cell)])
-		}
-		for index, cell := range row.Warm {
-			row.Warm[index].borrow(warmColumn(cell), shares[warmColumn(cell)])
-		}
-	}
 	return reference
-}
-
-// borrow gives a cell whose own readings are too few to judge it (judged) the median share of its value its column's
-// judged cells are allowed, and says so; a cell judged by its own readings, or one whose column has no judged cell,
-// keeps its verdict.
-func (c *Cell) borrow(column metric.Name, shares []float64) {
-	if c.unjudged == "" || len(shares) == 0 || c.Value == 0 {
-		return
-	}
-	share := median(slices.Clone(shares))
-	c.allowed = share * math.Abs(c.Value)
-	c.borrowed = fmt.Sprintf("%s, so it is allowed the %.3g of its value that the median of its column's %d judged %s cells is",
-		c.unjudged, share, len(shares), column)
-	c.unjudged = ""
 }
 
 // judged is a reference's measured cell of a repeated column with what it
@@ -359,6 +323,33 @@ var repeated = []metric.Name{metric.FirstOutput, metric.Throughput, metric.Load,
 // two columns with 5 back, and at four times 29 with 7 back. At ten times it files
 // 5 with 1 back and loses two of the load-time cells. Those readings were taken
 // beside other work, so they are the noisiest the cells will be judged on.
+//
+// The same replay over the 58 records published to 2026-12-11, each reading as the store
+// judges it now, files from four to twelve times the noise 144, 82, 54, 40 and 25 load-time
+// readings with 44, 33, 19, 18 and 8 back at target by the next, 69, 41, 30, 25 and 19
+// first-output readings with 39, 25, 18, 17 and 12 back, and 21, 13, 12, 10 and 8
+// throughput readings with 14, 9, 8, 6 and 5 back. Declines are filed and fixed since
+// 2026-10-13, so a reading back by the next is no longer a false decline alone, and no
+// multiple in that range parts the two better than eight. The replay of peak memory
+// decides none of the four, so it is judged by the four the timings are. A peak memory is
+// the bytes the work allocated, and 583 of its 685 consecutive readings repeat to the byte
+// where 41 of 906 first outputs do: a cell that repeats has no noise to multiply, and four
+// to twelve times file 81, 78, 77, 77 and 76 readings with 17 or 18 back. Five readings
+// judge it as three, four or six do (78, 77 and 76 filed, 17 back at each); three hold a
+// level where one or two file 8 and 5 more with none fewer back; and a window of thirteen
+// files 17 more readings than nine, one of five 7 fewer with 2 fewer back.
+//
+// A cell with fewer than fewestReadings readings of its own is Unknown in every repeated
+// column. The rule before it allowed such a cell the median share its column's
+// judged cells were allowed, or half a unit of the fourth digit the scorecard prints where
+// that was more. It filed 35 declines of young cells in the 58 records; 20 were of cells
+// that later had five readings of their own, and 17 of those 20 moved by less than those
+// readings allow, where 18 of the 150 declines judged by a cell's own readings did:
+// Qwen3.8 Flash Next's first output went from 1128 to 1742 ms against a borrowed 352 ms,
+// and its own readings allow it 6703. A peak memory's column allows a share of zero, so its
+// young cells were allowed only the printed digit: the 500000 and 5000000 bytes that filed
+// Qwen3.5-4B's quiet peaks at 4096 and 16384 tokens in scorecard-20261211T004147Z against
+// a newest reading taken beside other work.
 const (
 	// referenceWindow is how many of a cell's newest distinct readings judge it: wide
 	// enough that eight small declines in a row are judged against the first, and
@@ -580,8 +571,8 @@ func ContractDifference(now, then Contract) string {
 
 // holds reports how now holds the reference's measured cell then of a column,
 // and why when it does not. It has regressed when now measured it on the same
-// contract and direction and it got worse by more than the reference allows (see
-// worse); now's own readings count the step being judged and allow nothing. A
+// contract and direction and it got worse by more than the reference allows
+// (Cell.allows); now's own readings count the step being judged and allow nothing. A
 // failed share regresses when more attempts failed than the earlier share predicts
 // for the attempts counted now, by more than one. It is Unknown when now is not
 // measured, measured only another contract, then has no contract, a serving cell's
@@ -613,13 +604,14 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 	case then.unjudged != "":
 		return Unknown, then.unjudged
 	}
-	declined := worse(cmp.Or(now.Direction, columnDirections[column]), now.Value, then.Value, then.allowed)
+	allowed := then.allows(column, now.Value)
+	declined := worse(cmp.Or(now.Direction, columnDirections[column]), now.Value, then.Value, allowed)
 	if column == metric.Failures {
 		declined = now.Value*float64(now.Attempts)-then.Value*float64(now.Attempts) > failureNoise
 	}
 	if declined {
 		why := fmt.Sprintf("%.9g to %.9g (%+.9g, %+.1f%%, allowed %.9g; %s)", then.Value, now.Value, now.Value-then.Value, percent*(now.Value-then.Value)/then.Value,
-			max(then.allowed, unread(min(math.Abs(now.Value), math.Abs(then.Value)))), now.Label)
+			allowed, now.Label)
 		if now.Contract.Scope != then.Contract.Scope {
 			why += fmt.Sprintf("; measured under %s, the reference under %s", now.Contract.Scope, then.Contract.Scope)
 		}
@@ -628,46 +620,52 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 		if now.Policy != then.Policy {
 			why += fmt.Sprintf("; run under policy %s, the reference under %s", now.Policy, then.Policy)
 		}
-		if then.borrowed != "" {
-			why += "; " + then.borrowed
-		}
 		return regressed, why
 	}
 	return holding, ""
 }
 
 // worse reports whether value is worse than reference in direction by more than
-// allowed, or by more than the scorecard's printed digits show of the smaller of the
-// two (unread), whichever is more. What is allowed is the reference's, measured before
-// the value judged existed, so a value's own step never widens it. A value with no
-// direction never is.
+// allowed (Cell.allows). What is allowed is the reference's, measured before the value
+// judged existed, so a value's own step never widens it. A value with no direction
+// never is.
 func worse(direction runrecord.Direction, value, reference, allowed float64) bool {
 	advantage, directed := direction.Advantage(value, reference)
-	return directed && -advantage > max(allowed, unread(min(math.Abs(value), math.Abs(reference))))
+	return directed && -advantage > allowed
 }
 
-// printedDigits is how many significant digits the scorecard prints of a value
-// (QualityText, and the table and the moves of the validate command).
-const printedDigits = 4
-
-// unread is half a unit of the last digit the scorecard prints of value: a move
-// smaller than it is one no reader of the scorecard sees, and is no decline. It is
-// what keeps a held-out quality computed from float32 logits in another order of
-// summation, a re-measured perplexity that moves by parts in a billion, and a peak
-// memory a few hundred bytes larger from reading as declines, while one case lost
-// of ten thousand still is one. Zero has no digit and allows nothing.
-func unread(value float64) float64 {
-	if value == 0 {
-		return 0
+// allows is how far a reading of value in column may stand worse than the reference cell c and hold. A cell of a
+// repeated column is allowed what its own readings say (Reference), so a peak memory whose readings repeat to the byte
+// is allowed nothing, and a count of setup steps is allowed nothing, as its readings move by nothing. A held-out quality
+// is allowed float32's spacing at the smaller of the two (logitStep): it is computed from float32 logits
+// (inference.negativeLogProbability), so two readings closer than that differ by the order the logits were summed in,
+// not by what the model answered. Of the 58 records published to 2026-12-11 one quality moved so:
+// Carbon-500M's DNA perplexity read 910.3211336 and then 910.3211401, 7.2e-9 of it, with no case outcomes and no
+// standard error to judge it by. The next least move is the same perplexity's to 910.3178864, 3.6e-6 of it and better,
+// and every accuracy that moved moved by a case of its suite or more, which Supported judges by its cases.
+// Nothing is allowed for how many digits the scorecard prints: that hid the 508 bytes Qwen2.5-0.5B's peak memory grew by
+// after reading the same 5650920832 bytes nine times, and stood as the 500000 bytes a young peak was allowed.
+func (c Cell) allows(column metric.Name, value float64) float64 {
+	if column == metric.Quality {
+		return logitStep(min(math.Abs(value), math.Abs(c.Value)))
 	}
-	return half * math.Pow10(int(math.Floor(math.Log10(math.Abs(value))))-printedDigits+1)
+	return c.allowed
+}
+
+// logitStep is float32's spacing at value: the least move a held-out quality, computed from float32 logits, states.
+func logitStep(value float64) float64 {
+	single := float32(value)
+	return float64(math.Nextafter32(single, float32(math.Inf(1))) - single)
 }
 
 // percent renders a change as users read it.
 const percent = 100
 
 // failureNoise is how many failures beyond the earlier share's prediction, at the
-// attempts counted now, are chance: one more failed attempt is not a decline.
+// attempts counted now, are chance: one more failed attempt is not a decline. It is
+// decided by name, as no reading derives it: the 1312 failed shares of the 58 records
+// published to 2026-12-11 hold 5 failed attempts, never two in one share, so it has
+// decided no decline, and a failed share above zero files its own row (metric.Failing).
 const failureNoise = 1
 
 // taskGapKinds are the kinds of gap that name a task, each the middle of a gap's
@@ -738,13 +736,13 @@ func KnownGapKey(key string) bool {
 }
 
 // Restored reports whether the cell a decline's key names, read from rows, is
-// back at target: measured, and not worse than it by more than the scorecard's
-// printed digits show. A target already holds what the cell's readings allowed
-// (Gap). found says whether a cell carries the key at all: by its own keys
+// back at target: measured, and not worse than it by more than a reading of its
+// column states (Cell.allows). A target already holds what the cell's readings
+// allowed (Gap). found says whether a cell carries the key at all: by its own keys
 // first, then by those of a model it took the place of.
 func Restored(rows []Row, key string, target float64) (restored, found bool) {
 	_, column, cell, found := cellByKey(rows, key)
-	return found && !worse(cmp.Or(cell.Direction, columnDirections[column]), cell.Value, target, 0), found
+	return found && !worse(cmp.Or(cell.Direction, columnDirections[column]), cell.Value, target, Cell{Value: target}.allows(column, cell.Value)), found
 }
 
 // cellByKey is the measured cell a decline's key names in rows, with its row
@@ -884,7 +882,7 @@ func (record Record) gaps(reference *Record) []Gap {
 				add(metric.Failing, row, column, cell.Label)
 			}
 		}
-		if cell := row.Cells[metric.Quality]; cell.Measured() && cell.Base != nil && worse(cell.Direction, cell.Value, *cell.Base, 0) {
+		if cell := row.Cells[metric.Quality]; cell.Measured() && cell.Base != nil && worse(cell.Direction, cell.Value, *cell.Base, Cell{Value: *cell.Base}.allows(metric.Quality, cell.Value)) {
 			add(metric.BelowBase, row, metric.Quality, cell.QualityText())
 		}
 		if row.PathUnchecked() {

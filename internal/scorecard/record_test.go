@@ -410,12 +410,13 @@ func TestEarlierIsEachCellsNewestEarlierMeasurement(t *testing.T) {
 
 // TestADeclineMustPassWhatItsReferenceAllows holds each column to what a decline is in it. A
 // timing or a peak memory declines by more than its reference allows, each side of the line,
-// and is Unknown against a reference whose readings are too few. A quality, a count of setup
-// steps and a memory whose reference allows nothing decline by any move the scorecard's four
-// printed digits show and by none they do not: one case lost of ten thousand is a decline, a
-// perplexity that moved by parts in a billion and a peak memory a few hundred bytes larger
-// are not. A failed share declines by more than one failure beyond what the earlier share
-// predicts at the attempts counted now, and not at all when either share lost its attempts.
+// and is Unknown against a reference whose readings are too few. A count of setup steps and a
+// memory whose reference allows nothing decline by any move: a peak memory a few hundred bytes
+// larger than readings that repeat to the byte is a decline, and one against readings that move
+// by a thousand is not. A quality declines by any move its float32 logits state: one case lost
+// of ten thousand is a decline, a perplexity that moved by parts in a billion is not. A failed
+// share declines by more than one failure beyond what the earlier share predicts at the attempts
+// counted now, and not at all when either share lost its attempts.
 func TestADeclineMustPassWhatItsReferenceAllows(t *testing.T) {
 	t.Parallel()
 	contract := Contract{Metric: "rate", Origin: originServing}
@@ -448,8 +449,8 @@ func TestADeclineMustPassWhatItsReferenceAllows(t *testing.T) {
 		{"throughput faster", metric.Throughput, allowing(40, 6), cell(80), holding, ""},
 		{"load inside what its reference allows", metric.Load, allowing(5000, 2500), cell(7000), holding, ""},
 		{"load beyond it", metric.Load, allowing(5000, 2500), cell(8000), regressed, ""},
-		{"peak memory a few hundred bytes more", metric.PeakMemory, cell(5650920830), cell(5650921340), holding, ""},
-		{"peak memory a printed digit more", metric.PeakMemory, cell(5650920830), cell(5652000000), regressed, "allowed 500000;"},
+		{"peak memory a few hundred bytes more than readings that repeat", metric.PeakMemory, cell(5650920830), cell(5650921340), regressed, "+510, +0.0%, allowed 0;"},
+		{"peak memory a few hundred bytes more than readings that move", metric.PeakMemory, allowing(5650920830, 1000), cell(5650921340), holding, ""},
 		{"a quality one case in ten thousand lower", metric.Quality, scored(0.2855, runrecord.DirectionMaximize), scored(0.2854, runrecord.DirectionMaximize), regressed, ""},
 		{"a full quality one case in ten thousand lower", metric.Quality, scored(1, runrecord.DirectionMaximize), scored(0.9999, runrecord.DirectionMaximize), regressed, ""},
 		{"a quality a summation order lower", metric.Quality, scored(0.2855, runrecord.DirectionMaximize), scored(0.2855*(1-1e-8), runrecord.DirectionMaximize), holding, ""},

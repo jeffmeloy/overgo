@@ -63,7 +63,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	}
 	// The model's peak reads quiet in the fourth record and beside other work in the fifth; its peak at the prompt reads
 	// quiet in each but the fourth, read beside other work. The steady model's peak reads the same in all five, the
-	// column's one judged cell, which allows nothing.
+	// column's one judged cell, which allows nothing and lends a young peak no share of it.
 	var records []Record
 	var aside []artifact.ID
 	for index, read := range [][2]float64{{0, quiet}, {0, quiet}, {0, quiet}, {quiet, contended}, {contended, quiet}} {
@@ -98,10 +98,11 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	if len(lengths) != 1 {
 		t.Fatalf("the reference reads the peak at %d tokens as %+v, want one cell", prompt, lengths)
 	}
-	// The four quiet readings, all of one value, move nothing. With the contended reading among them the median of the
-	// four moves is half of 142789760 bytes, and eight times it 571159040.
-	if at := lengths[0]; at.allowed != 0 || at.Value != quiet || !strings.Contains(at.borrowed, "4 earlier readings") {
-		t.Errorf("the peak at %d tokens holds %.0f bytes and is allowed %.0f (%s); want the quiet %d allowed nothing, as its four quiet readings say",
-			prompt, at.Value, at.allowed, cmp.Or(at.borrowed, "judged by its own readings"), int64(quiet))
+	// The four quiet readings, all of one value, move nothing, and are too few to judge the cell, which is Unknown and
+	// takes no share from the steady model's. With the contended reading among them the five would judge it: the median
+	// of their four moves is half of 142789760 bytes, and eight times it 571159040.
+	if at := lengths[0]; at.allowed != 0 || at.Value != quiet || !strings.Contains(at.unjudged, "4 earlier readings") {
+		t.Errorf("the peak at %d tokens holds %.0f bytes and is allowed %.0f (%s); want the quiet %d, unknown for its four quiet readings",
+			prompt, at.Value, at.allowed, cmp.Or(at.unjudged, "judged by its own readings"), int64(quiet))
 	}
 }

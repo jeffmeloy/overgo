@@ -1,3 +1,4 @@
+// Package overgodb_test verifies external OvergoDB contracts.
 package overgodb_test
 
 import (
@@ -41,12 +42,10 @@ func TestHighFanoutReadsAreBatched(t *testing.T) {
 	}
 	counting := &repositorytest.CountingRepository{Repository: store}
 	visited := make([]artifact.ID, 0, fanout)
-	if err := artifact.ReadContents(ctx, counting, reversed, func(content artifact.Content) error {
+	testcheck.NoError(t, artifact.ReadContents(ctx, counting, reversed, func(content artifact.Content) error {
 		visited = append(visited, content.Descriptor.ID)
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if counting.Batches != 1 || counting.Opens != 0 {
 		t.Fatalf("batched read used batches=%d opens=%d", counting.Batches, counting.Opens)
 	}

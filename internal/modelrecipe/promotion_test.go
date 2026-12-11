@@ -1,4 +1,4 @@
-package runrecord_test
+package modelrecipe_test
 
 import (
 	"testing"

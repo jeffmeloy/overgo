@@ -1,6 +1,6 @@
 //go:build modeltest
 
-package inference_test
+package evaluation_test
 
 import (
 	"context"
@@ -32,6 +32,7 @@ import (
 // so chain windows must stay k-aligned. Drafter wall is measured per token
 // to price the future pair.
 func TestCarbonSpeculativeChain(t *testing.T) {
+	// Serial: the model is loaded alone on the card.
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Carbon-500M-f16-ropefix.gguf")
 	if _, err := os.Stat(modelPath); err != nil {

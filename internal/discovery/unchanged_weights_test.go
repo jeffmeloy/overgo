@@ -1,6 +1,5 @@
-// Package modelartifact_test holds the model inventories to what they are given from outside the package: the store's
-// digest memo (discovery), which imports this package.
-package modelartifact_test
+// Package discovery_test holds the store's digest memo to the model inventories it gives (modelartifact).
+package discovery_test
 
 import (
 	"os"

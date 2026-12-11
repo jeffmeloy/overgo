@@ -13,8 +13,7 @@ import (
 	"strings"
 
 	"overgo/internal/envsetting"
-	"overgo/internal/processcontrol"
-	"overgo/internal/testevidence"
+	"overgo/internal/testlog"
 )
 
 // OwnReads ends a held suite's run, as its TestMain ends it with what m.Run returned (code): it returns code, or 1
@@ -47,7 +46,7 @@ func OwnReads(code int, dependencies ...string) int {
 		}
 		root = filepath.Dir(root)
 	}
-	reads, err := testevidence.LoggedReads(logged.Value.String(), directory)
+	reads, err := testlog.Read(logged.Value.String(), directory)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "suitetest: the suite's test log is not read: %v\n", err)
 		return 1
@@ -57,7 +56,7 @@ func OwnReads(code int, dependencies ...string) int {
 
 // held is OwnReads over what a suite run in directory, of the module at root, read: it says each read outside its
 // package (outside) to said and returns code, or 1 for a passing run that read one.
-func held(code int, reads testevidence.Reads, root, directory string, dependencies []string, said io.Writer) int {
+func held(code int, reads testlog.Reads, root, directory string, dependencies []string, said io.Writer) int {
 	outside := outside(reads, root, directory, dependencies)
 	for _, read := range outside {
 		fmt.Fprintf(said, "suitetest: the tests in %s read %s, outside their package: go test runs the suite again whenever it changes\n", directory, read)
@@ -71,19 +70,19 @@ func held(code int, reads testevidence.Reads, root, directory string, dependenci
 // perLanding are the settings every landing gives a value of its own, each with what it is said as, which a held suite
 // reads not at all: go test keeps a pass under the value each setting its log names held where go test was started, so
 // a suite that read one ran again at every landing. The tree's identity (envsetting.TreeIdentity) is read by a test
-// that starts go on the module's packages (SQA-721); the turns a landing holds (processcontrol.TurnEnvironment) name
+// that starts go on the module's packages (SQA-721); the turns a landing holds (envsetting.TurnEnvironment) name
 // the landing's own process, and t.Setenv reads them where a test sets them, which testcheck.SetenvUnlogged does
 // without (SQA-750: cmd/validate's suite and processcontrol's had run again at every landing). The quiet machine's
 // hold (quietmachine.HeldEnvironment) is no such setting: every command a landing runs is given it held.
 var perLanding = []struct{ name, said string }{
 	{envsetting.TreeIdentity, "the tree's identity"},
-	{processcontrol.TurnEnvironment, "the turns held"},
+	{envsetting.TurnEnvironment, "the turns held"},
 }
 
 // outside are the files of the module at root that reads names opened or looked at outside directory, from the root
 // with forward slashes, less the go.mod files on the way up to the root and dependencies, and each setting every
 // landing gives a value of its own (perLanding) where reads names it read, sorted.
-func outside(reads testevidence.Reads, root, directory string, dependencies []string) []string {
+func outside(reads testlog.Reads, root, directory string, dependencies []string) []string {
 	var named []string
 	for _, setting := range perLanding {
 		if _, read := reads.Environment[setting.name]; read {

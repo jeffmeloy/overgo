@@ -1149,7 +1149,7 @@
      "role": "source"
     },
     {
-     "path": "internal/capabilityruntime/native_asr_session_model_test.go",
+     "path": "internal/speechrecognition/native_asr_session_model_test.go",
      "contains": "func TestNativeASRSessionAcceptance(",
      "role": "artifact"
     },
@@ -1197,7 +1197,7 @@
      "role": "source"
     },
     {
-     "path": "internal/capabilityruntime/native_asr_session_model_test.go",
+     "path": "internal/speechrecognition/native_asr_session_model_test.go",
      "contains": "func TestNativeASRSessionAcceptance(",
      "role": "artifact"
     },

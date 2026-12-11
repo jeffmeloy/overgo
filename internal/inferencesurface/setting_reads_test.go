@@ -1,6 +1,6 @@
-// Package envsetting_test holds envsetting to what a count of the tree reads of it, through the identity's exported
-// linker flag, so it builds whether or not the identity reads settings through envsetting.
-package envsetting_test
+// Package inferencesurface_test holds the identity's count of the settings a tree reads through envsetting, through
+// its exported linker flag.
+package inferencesurface_test
 
 import (
 	"strings"

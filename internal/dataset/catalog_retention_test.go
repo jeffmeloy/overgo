@@ -1,10 +1,12 @@
-package overgodb_test
+// Package dataset_test holds the dataset catalog to what survives a store's release.
+package dataset_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
@@ -21,7 +23,7 @@ func TestDatasetCatalogCompactionRetainsAuthorityAndLocation(t *testing.T) {
 	if _, err := dataset.RegisterDirectoryDataset(ctx, source, "fixture", datasetsDir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := overgodb.Release(ctx, source, nil, overgodb.RetentionPolicy{}, releaseEverything); err != nil {
+	if _, err := overgodb.Release(ctx, source, nil, overgodb.RetentionPolicy{}, func(artifact.Descriptor) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	coverage := testcheck.Must(dataset.InspectCatalog(ctx, source))(t)

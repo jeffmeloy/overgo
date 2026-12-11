@@ -1,6 +1,5 @@
-// Package runrecord_test verifies run records through packages that import
-// runrecord, which an internal test would turn into an import cycle.
-package runrecord_test
+// Package benchmarkrecord_test holds the benchmark comparison document to the contract its run-record consumers read.
+package benchmarkrecord_test
 
 import (
 	"strings"

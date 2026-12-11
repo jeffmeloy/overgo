@@ -1,5 +1,6 @@
-// Package overgodb_test verifies external OvergoDB contracts.
-package overgodb_test
+// Package modelrecipe_test holds the recipe catalogs to the store's contracts through the package's exported surface:
+// a release keeps the architecture profiles, and an evaluation promotes a capability recipe.
+package modelrecipe_test
 
 import (
 	"path/filepath"

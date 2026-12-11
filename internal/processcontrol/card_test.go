@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/testcheck"
 )
 
@@ -53,7 +54,7 @@ func cardCommand(t *testing.T, probe cardProbe, settings ...string) *exec.Cmd {
 	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCardProcess$", "-test.timeout=0")
 	command.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{"OVERGO_BACKGROUND", CardClaimEnvironment, cardProbeEnvironment}, name) || !probe.Ride && name == TurnEnvironment
+		return slices.Contains([]string{"OVERGO_BACKGROUND", CardClaimEnvironment, cardProbeEnvironment}, name) || !probe.Ride && name == envsetting.TurnEnvironment
 	}), cardProbeEnvironment+"="+string(testcheck.Must(json.Marshal(probe))(t)))
 	command.Env = append(command.Env, settings...)
 	return command

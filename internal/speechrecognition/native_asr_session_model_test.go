@@ -1,7 +1,8 @@
 //go:build modeltest
 
-// Package capabilityruntime_test verifies native capability runtime sessions.
-package capabilityruntime_test
+// Package speechrecognition_test holds native transcription sessions to their acceptance through the package's
+// exported surface, a fresh process's reload of a persisted stream among them.
+package speechrecognition_test
 
 import (
 	"context"

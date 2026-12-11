@@ -23,7 +23,7 @@ const (
 // orders, as many as the steps taken allow), and draws fresh noise of scale αt·√(λt² − r²λs²). From σ = 1, where λs is
 // unbounded, r·λs and r/αs both vanish, so the step is the prediction and noise of scale σt. A step to σ = 0 lands on
 // the data prediction and draws nothing. Plan gives each step's arithmetic, which samplingcuda.ERSDEDevice applies on
-// the card, held bit for bit to HostERSDE, the same arithmetic on the host, beside the tests.
+// the card, held bit for bit to samplingtest.HostERSDE, the same arithmetic on the host.
 type ERSDE struct {
 	sigmas []float64
 	stages int

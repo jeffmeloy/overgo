@@ -1,4 +1,9 @@
-package repoanalysis_test
+//go:build wholetree
+
+// Package landing_test holds every test of the tree to running in some lane of the measurement run (RetestLanes). It
+// reads the whole tree, so it is built apart, under the whole-tree tag, and the invariants stage runs it at every
+// landing.
+package landing_test
 
 import (
 	"go/ast"
@@ -10,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/gosyntax"
 	"overgo/internal/landing"
-	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -22,6 +27,16 @@ var awaitingPin = []string{"OVERGO_GGML_BASE_ORACLE", "OVERGO_GGUF_HASH_ORACLE",
 
 // skipCalls name the calls that hold a test out: testing's skips and testskip's.
 var skipCalls = []string{"Skip", "Skipf", "SkipNow", "NotApplicable"}
+
+// readsEnvironment says a call's function is os.Getenv, a read of the process environment a guard can decide on.
+func readsEnvironment(function ast.Expr) bool {
+	selector, ok := function.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	owner, ok := selector.X.(*ast.Ident)
+	return ok && owner.Name == "os" && selector.Sel.Name == "Getenv"
+}
 
 // gatedVariables are the environment variables a file's guards skip on: a guard whose condition reads a variable the
 // file names, as a literal, a constant of the file or a name the file assigned from the environment, and whose body
@@ -188,7 +203,7 @@ func TestEveryTestRunsSomewhere(t *testing.T) {
 			set[name] = true
 		}
 	}
-	tree := testcheck.Must(repoanalysis.LiveTree())(t)
+	tree := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
 	gates := map[string][]string{}
 	for _, file := range tree.Files {
 		syntax := testcheck.Must(file.Syntax())(t)

@@ -16,11 +16,6 @@ import (
 	"overgo/internal/envsetting"
 )
 
-// TurnEnvironment carries the turns a process holds to the processes it starts, each turn's name to its holder's
-// process id: a process started while its holder has the turn uses it in the holder's place, as
-// quietmachine.HeldEnvironment does for the quiet machine, so a child its holder waits on never waits for its parent.
-const TurnEnvironment = "OVERGO_TURNS_HELD"
-
 // CardTurnPrefix begins the name of every graphics card's turn (driver.CardTurn), by which a reader finds the card's
 // holder without opening the card (TurnsHeld).
 const CardTurnPrefix = "overgo-card-turn:"
@@ -101,12 +96,13 @@ var (
 	turns  = map[string]*turnHold{}
 )
 
-// TakeTurn takes the turn named, one place every user of a resource queues for (a card's, taken where a CUDA context
-// is created): the process holds it until the release it returns runs as many times as TakeTurn was called, or until
-// the process ends, which the system learns as the turn's abandonment and hands the turn on. While another process
-// holds it the call waits, saying on output which process holds it, for what and since when, again each time the turn
-// passes to another, and when it is taken, how long it waited; nothing ends the wait on a clock. A process its holder started takes it in the holder's
-// place without waiting (TurnEnvironment), and later holds in one process share its place.
+// TakeTurn takes the turn named, one place every user of a resource queues for (a card's, taken where a CUDA context is
+// created): the process holds it until the release it returns runs as many times as TakeTurn was called, or until the
+// process ends, which the system learns as the turn's abandonment and hands the turn on. While another process holds it
+// the call waits, saying on output which process holds it, for what and since when, again each time the turn passes to
+// another, and when it is taken, how long it waited; nothing ends the wait on a clock. A process its holder started
+// takes it in the holder's place without waiting (envsetting.TurnEnvironment), and later holds in one process share its
+// place.
 func TakeTurn(name, purpose string, output io.Writer) (func() error, error) {
 	if !validResourceName(name) {
 		return nil, errors.New("processcontrol: invalid turn name")
@@ -247,8 +243,8 @@ func ownTurns() map[string]*turnHold {
 	return own
 }
 
-// ridesTurn says this process's starter holds the turn named for it (TurnEnvironment), and holds it still: it has the
-// turn's record open (turnUsers), whatever the record reads while its count is rewritten.
+// ridesTurn says this process's starter holds the turn named for it (envsetting.TurnEnvironment), and holds it still:
+// it has the turn's record open (turnUsers), whatever the record reads while its count is rewritten.
 func ridesTurn(name string) (bool, error) {
 	holder, riding := heldTurns()[name]
 	if !riding {
@@ -260,9 +256,9 @@ func ridesTurn(name string) (bool, error) {
 
 // takePlace gives this process a place on the turn: its holder's, where the holder started it, and nothing to give up
 // or count, else its own, waited for, how it is given up and how its count is recorded. The holder named to it
-// (TurnEnvironment) holds the turn where it holds the turn's record open (turnUsers), whatever the record reads while
-// its count is rewritten (TurnCount): a child that read a record cut short by a rewrite took its holder for gone and
-// waited for the turn its own parent held (SQA-394).
+// (envsetting.TurnEnvironment) holds the turn where it holds the turn's record open (turnUsers), whatever the record
+// reads while its count is rewritten (TurnCount): a child that read a record cut short by a rewrite took its holder for
+// gone and waited for the turn its own parent held (SQA-394).
 func takePlace(name, purpose string, output io.Writer) (give func() error, count func(done, total int) error, err error) {
 	if rides, err := ridesTurn(name); err != nil || rides {
 		return nil, nil, err
@@ -374,11 +370,11 @@ func enterTurn(name string) (leave func() error, err error) {
 	}
 }
 
-// heldTurns reads the turns this process's starter held for it (TurnEnvironment)
+// heldTurns reads the turns this process's starter held for it (envsetting.TurnEnvironment)
 // without logging a getenv to go test's cache key (SQA-609).
 func heldTurns() map[string]uint32 {
 	held := map[string]uint32{}
-	if value := envsetting.UncachedNeutral(TurnEnvironment, "passes a turn's holder to the processes it starts"); value != "" {
+	if value := envsetting.UncachedNeutral(envsetting.TurnEnvironment, "passes a turn's holder to the processes it starts"); value != "" {
 		_ = json.Unmarshal([]byte(value), &held)
 	}
 	return held
@@ -400,13 +396,13 @@ func setHeldTurn(name string, held bool) error {
 		delete(turns, name)
 	}
 	if len(turns) == 0 {
-		return os.Unsetenv(TurnEnvironment)
+		return os.Unsetenv(envsetting.TurnEnvironment)
 	}
 	encoded, err := json.Marshal(turns)
 	if err != nil {
 		return err
 	}
-	return os.Setenv(TurnEnvironment, string(encoded))
+	return os.Setenv(envsetting.TurnEnvironment, string(encoded))
 }
 
 // turnPurposeLimit bounds the purpose a holder records: a command line can run long, and the waiter prints it.

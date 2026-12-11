@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
@@ -28,7 +29,7 @@ const readingTurn = "overgo-test-reading-turn"
 func readingWaiter(t *testing.T) (*exec.Cmd, func() string) {
 	t.Helper()
 	waiter := exec.Command(os.Args[0], "-test.run=^TestAReadingGivesTheCardUpBetweenPicturesToAWaiter$", "-test.timeout=0")
-	waiter.Env = append(os.Environ(), processcontrol.TurnEnvironment+"=", readingWaiterEnvironment+"="+readingTurn)
+	waiter.Env = append(os.Environ(), envsetting.TurnEnvironment+"=", readingWaiterEnvironment+"="+readingTurn)
 	output := bufio.NewReader(testcheck.Must(waiter.StdoutPipe())(t))
 	waiter.Stderr = os.Stderr
 	testcheck.NoError(t, waiter.Start())

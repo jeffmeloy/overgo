@@ -36,3 +36,10 @@ func UncachedNeutral(name, because string) string {
 // not what its child built or listed, keeps its pass only while that tree stands. The tree's commands' build identity
 // had missed the test files a child go test compiles (SQA-692).
 const TreeIdentity = "OVERGO_TREE_IDENTITY"
+
+// TurnEnvironment carries the turns a process holds to the processes it starts, each turn's name to its holder's
+// process id (processcontrol's turns): a process started while its holder has the turn uses it in the holder's place,
+// as quietmachine.HeldEnvironment does for the quiet machine, so a child its holder waits on never waits for its
+// parent. It is named here, beside the tree's identity, so what holds a suite to not reading either (suitetest) names
+// it without importing processcontrol (SQA-765).
+const TurnEnvironment = "OVERGO_TURNS_HELD"

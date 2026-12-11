@@ -13,7 +13,7 @@ import (
 func CardTurn(uuid string) string { return processcontrol.CardTurnPrefix + uuid }
 
 // CardTurnOf names the turn of the card of ordinal (CardTurn), for a job that takes it once for the processes it runs
-// on the card, which ride on its place (processcontrol.TurnEnvironment): a landing's lanes and a measurement run's
+// on the card, which ride on its place (envsetting.TurnEnvironment): a landing's lanes and a measurement run's
 // phases on the card, where each test had waited out a picture of a render beside them (card-handover/lane-turn).
 func CardTurnOf(ordinal int) (name string, err error) {
 	library, err := Open()

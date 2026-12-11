@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/testcheck"
 )
 
@@ -23,7 +24,7 @@ func TestWatchTurnWaitersNotifiesHolder(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
-	testcheck.SetenvUnlogged(t, TurnEnvironment, "")
+	testcheck.SetenvUnlogged(t, envsetting.TurnEnvironment, "")
 	const turnName = "overgo-test-waiter-watch"
 	release := testcheck.Must(TakeTurn(turnName, "holder", io.Discard))(t)
 	defer func() { _ = release() }()
@@ -33,7 +34,7 @@ func TestWatchTurnWaitersNotifiesHolder(t *testing.T) {
 	defer stop()
 
 	exe := testcheck.Must(os.Executable())(t)
-	childEnv := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, TurnEnvironment+"=") })
+	childEnv := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, envsetting.TurnEnvironment+"=") })
 	childDone := make(chan error, 1)
 	go func() {
 		var out bytes.Buffer

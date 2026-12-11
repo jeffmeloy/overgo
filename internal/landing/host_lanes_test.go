@@ -8,12 +8,11 @@ import (
 	"testing"
 
 	"overgo/internal/envsetting"
-	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
 func uncachedHeldTurns() string {
-	return envsetting.UncachedNeutral(processcontrol.TurnEnvironment, "test checks inherited turn without keying go test cache")
+	return envsetting.UncachedNeutral(envsetting.TurnEnvironment, "test checks inherited turn without keying go test cache")
 }
 
 // TestAStepCheckRidesOnTheCardTurnItTakes holds the processes a landing starts once it holds the card's turn, for a
@@ -25,7 +24,7 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	ctx := atLaneTurn(t.Context(), name)
 	rides := func() bool {
 		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}))(t), func(variable string) bool {
-			return strings.HasPrefix(variable, processcontrol.TurnEnvironment+"=") && strings.Contains(variable, name)
+			return strings.HasPrefix(variable, envsetting.TurnEnvironment+"=") && strings.Contains(variable, name)
 		})
 	}
 	l := &landing{Options: Options{Log: io.Discard, Ref: "row/step"}}
@@ -33,12 +32,12 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	if !rides() || !strings.Contains(uncachedHeldTurns(), name) {
 		t.Errorf("a process starts in %q, want it to ride on the landing's card turn", uncachedHeldTurns())
 	}
-	// goTests must also inherit TurnEnvironment so nested cmd/gate tests ride the landing's card turn.
+	// goTests must also inherit envsetting.TurnEnvironment so nested cmd/gate tests ride the landing's card turn.
 	fixture := newRowFixture(t, map[string]string{
-		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestRides(t *testing.T) {\n\tif !strings.Contains(os.Getenv(\"" + processcontrol.TurnEnvironment + "\"), \"" + name + "\") {\n\t\tt.Fatalf(\"missing inherited turn in %q\", os.Getenv(\"" + processcontrol.TurnEnvironment + "\"))\n\t}\n}\n",
+		"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestRides(t *testing.T) {\n\tif !strings.Contains(os.Getenv(\"" + envsetting.TurnEnvironment + "\"), \"" + name + "\") {\n\t\tt.Fatalf(\"missing inherited turn in %q\", os.Getenv(\"" + envsetting.TurnEnvironment + "\"))\n\t}\n}\n",
 	})
 	if _, err := fixture.candidate().goTests(ctx, "test", []string{"-count=1", "./p"}); err != nil {
-		t.Errorf("goTests did not inherit %s: %v", processcontrol.TurnEnvironment, err)
+		t.Errorf("goTests did not inherit %s: %v", envsetting.TurnEnvironment, err)
 	}
 	// The landing gives the turn back as it ends (Run), and nothing it starts after rides on it.
 	testcheck.NoError(t, l.card())

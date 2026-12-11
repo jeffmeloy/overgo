@@ -20,6 +20,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/testevidence"
+	"overgo/internal/testlog"
 )
 
 // LaneTest is one test of a lane's package run alone, as the gate's lanes and the re-test run each (RunLaneTest): the
@@ -332,7 +333,7 @@ func (l *landing) recordReaches(root, landed string) error {
 // the package's folder, each by what its pass holds it by: what it opened by what it read (plan.DataReadDigest), a
 // folder by its listing, and what it only looked at by that look (plan.LookedReadDigest), a folder as one (SQA-745).
 func dataReads(base, packageDir, testLog string) (map[string]string, error) {
-	logged, err := testevidence.LoggedReads(testLog, packageDir)
+	logged, err := testlog.Read(testLog, packageDir)
 	if err != nil {
 		return nil, fmt.Errorf("the test's log of what it read: %w", err)
 	}

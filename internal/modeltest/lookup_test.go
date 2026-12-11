@@ -13,7 +13,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
+	"overgo/internal/testlog"
 	"overgo/internal/testutil"
 )
 
@@ -68,7 +68,7 @@ func TestATestStatsOnlyTheModelItNames(t *testing.T) {
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Fatalf("the lookup failed: %v\n%s", err, output)
 	}
-	reads := testcheck.Must(testevidence.LoggedReads(testLog, testcheck.Must(os.Getwd())(t)))(t)
+	reads := testcheck.Must(testlog.Read(testLog, testcheck.Must(os.Getwd())(t)))(t)
 	for _, paths := range []map[string]bool{reads.Opened, reads.Looked} {
 		for path := range paths {
 			if strings.Contains(path, filepath.Join(roots.Models, "other")) {

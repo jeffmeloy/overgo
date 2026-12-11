@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/plan"
-	"overgo/internal/processcontrol"
 )
 
 // TestAnOnTheCardCheckRunsAfterTheTestStage holds SQA-601: a card-bound step
@@ -27,7 +27,7 @@ func TestAnOnTheCardCheckRunsAfterTheTestStage(t *testing.T) {
 		}
 		return "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
 			"func TestB(t *testing.T) {\n" + failLine +
-			"\tif held := os.Getenv(\"" + processcontrol.TurnEnvironment + "\"); strings.Contains(held, \"" + name + "\") {\n" +
+			"\tif held := os.Getenv(\"" + envsetting.TurnEnvironment + "\"); strings.Contains(held, \"" + name + "\") {\n" +
 			"\t\tt.Fatalf(\"a test the test stage runs rides on the card's turn %q\", held)\n\t}\n}\n"
 	}
 	run := func(t *testing.T, value string, failHost, preflight bool) (string, error) {

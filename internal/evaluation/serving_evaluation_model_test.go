@@ -1,7 +1,7 @@
 //go:build modeltest
 
-// Package inference_test verifies compiled serving against external evidence.
-package inference_test
+// Package evaluation_test verifies compiled serving against external evidence.
+package evaluation_test
 
 import (
 	"context"
@@ -40,6 +40,7 @@ var servingGoldenCases = []servingGoldenCase{
 }
 
 func TestServingGoldenEvidenceCatalog(t *testing.T) {
+	t.Parallel()
 	for _, test := range servingGoldenCases {
 		t.Run(test.Name, func(t *testing.T) {
 			readServingGolden(t, test)
@@ -48,6 +49,7 @@ func TestServingGoldenEvidenceCatalog(t *testing.T) {
 }
 
 func TestServingGoldenEvidence(t *testing.T) {
+	// Serial: each model is loaded alone on the card.
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	for _, test := range servingGoldenCases {
 		t.Run(test.Name, func(t *testing.T) {

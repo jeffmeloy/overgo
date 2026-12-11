@@ -1,4 +1,6 @@
-package sampling
+// Package sampling_test holds the samplers to their references through the package's exported surface: ER-SDE's host
+// stepper (samplingtest.HostERSDE), which the card's steps are held to too, to ComfyUI's.
+package sampling_test
 
 import (
 	"math"
@@ -6,6 +8,8 @@ import (
 
 	"overgo/internal/checked"
 	"overgo/internal/jsonfile"
+	"overgo/internal/sampling"
+	"overgo/internal/sampling/samplingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -38,7 +42,7 @@ func TestERSDEDrawsNoiseAsTorchDoes(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Decode("testdata/comfy_er_sde_trajectories.json", &golden))
 	worst := erSDEOff
 	for _, c := range golden.Cases {
-		solver := testcheck.Must(NewHostERSDE(c.Sigmas, ERSDEStages))(t)
+		solver := testcheck.Must(samplingtest.NewHostERSDE(c.Sigmas, sampling.ERSDEStages))(t)
 		x, drawn := c.X0, 0
 		for step := range solver.Steps() {
 			if off := worst(x, c.Trajectory[step]); off > erSDETolerance {
@@ -98,7 +102,7 @@ func TestTheERSDEComparisonRefusesANonfiniteError(t *testing.T) {
 
 // TestERSDETakesItsStepsInOrder holds the solver's bounds: a step with noise where none is drawn, or past the last.
 func TestERSDETakesItsStepsInOrder(t *testing.T) {
-	solver := testcheck.Must(NewHostERSDE([]float32{1, 0.5, 0}, ERSDEStages))(t)
+	solver := testcheck.Must(samplingtest.NewHostERSDE([]float32{1, 0.5, 0}, sampling.ERSDEStages))(t)
 	x := []float32{1, 2}
 	if _, err := solver.Step(x, x, nil); err == nil {
 		t.Error("a drawing step was taken without noise")
@@ -108,7 +112,7 @@ func TestERSDETakesItsStepsInOrder(t *testing.T) {
 	if _, err := solver.Step(x, x, nil); err == nil {
 		t.Error("a step past the last was taken")
 	}
-	if _, err := NewERSDE([]float32{1, 0}, 4); err == nil {
+	if _, err := sampling.NewERSDE([]float32{1, 0}, 4); err == nil {
 		t.Error("four stages were taken")
 	}
 }

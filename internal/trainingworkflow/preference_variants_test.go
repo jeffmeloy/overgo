@@ -1,4 +1,4 @@
-package trainingprogram_test
+package trainingworkflow_test
 
 import (
 	"bytes"
@@ -34,6 +34,7 @@ import (
 // own mode keeps the policy encoding, and so the program identities, it had
 // before modes existed.
 func TestPreferenceLossVariantsShareTheDPOPath(t *testing.T) {
+	t.Parallel()
 	fixture := newPreferenceVariantFixture(t)
 	views, programs := map[artifact.ID]bool{}, map[artifact.ID]bool{}
 	for _, variant := range []struct {

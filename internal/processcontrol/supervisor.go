@@ -312,9 +312,10 @@ func Run(ctx context.Context, command Command) (Receipt, error) {
 }
 
 // detachedEnvironment is environment, this process's where it is none, as a process that outlives its starter takes it:
-// without what says its starter holds a turn or the quiet machine for it (an OVERGO_..._HELD setting: TurnEnvironment,
-// quietmachine's), since the starter's hold ends before such a process does (SQA-682: three generations of re-test
-// runners rode a commit attempt's turn from a process 14 hours dead, so none yielded to a commit attempt).
+// without what says its starter holds a turn or the quiet machine for it (an OVERGO_..._HELD setting:
+// envsetting.TurnEnvironment, quietmachine's), since the starter's hold ends before such a process does (SQA-682: three
+// generations of re-test runners rode a commit attempt's turn from a process 14 hours dead, so none yielded to a commit
+// attempt).
 func detachedEnvironment(environment []string) []string {
 	if environment == nil {
 		environment = os.Environ()

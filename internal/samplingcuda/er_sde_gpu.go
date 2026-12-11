@@ -17,9 +17,10 @@ const (
 	erSDEThreads = 256
 )
 
-// ERSDEDevice takes ER-SDE's steps on the card (er_sde_step_f32, kernels/cuda/ops_native.cu), each as the host step
-// internal/sampling's tests hold it to takes it (HostERSDE), bit for bit, so a sampling keeps its latent, its
-// predictions, their divided differences and its noise on the card (moss-step-copies). Its handles are valid in the worker that loaded them, which Close unloads them in.
+// ERSDEDevice takes ER-SDE's steps on the card (er_sde_step_f32, kernels/cuda/ops_native.cu), each as the host step its
+// tests hold it to takes it (samplingtest.HostERSDE), bit for bit, so a sampling keeps its latent, its predictions,
+// their divided differences and its noise on the card (moss-step-copies). Its handles are valid in the worker that
+// loaded them, which Close unloads them in.
 type ERSDEDevice struct {
 	module, function uintptr
 	loaded           bool

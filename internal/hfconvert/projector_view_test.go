@@ -1,6 +1,6 @@
-// Package gemma4convert_test holds the Gemma 4 converter to what it serves through the packages that open models: a
+// Package hfconvert_test holds the Gemma 4 conversion to what it serves through the packages that open models: a
 // projector opened from a checkpoint's own directory is the one its conversion writes.
-package gemma4convert_test
+package hfconvert_test
 
 import (
 	"image"

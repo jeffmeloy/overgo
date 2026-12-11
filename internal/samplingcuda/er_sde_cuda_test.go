@@ -1,7 +1,7 @@
 //go:build cudatest
 
-// Package sampling_test holds the samplers' steps on the card (internal/samplingcuda) to their host steps here.
-package sampling_test
+// Package samplingcuda_test holds the samplers' steps on the card to their host steps (internal/sampling).
+package samplingcuda_test
 
 import (
 	"math"
@@ -11,6 +11,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/sampling"
+	"overgo/internal/sampling/samplingtest"
 	"overgo/internal/samplingcuda"
 	"overgo/internal/testcheck"
 )
@@ -32,7 +33,7 @@ func TestERSDEStepsOnTheCardAsOnTheHost(t *testing.T) {
 		values[7], values[11] = math.Float32frombits(3), -math.Float32frombits(0x007fffff)
 		return values
 	}
-	host := testcheck.Must(sampling.NewHostERSDE(sigmas, sampling.ERSDEStages))(t)
+	host := testcheck.Must(samplingtest.NewHostERSDE(sigmas, sampling.ERSDEStages))(t)
 	card := testcheck.Must(sampling.NewERSDE(sigmas, sampling.ERSDEStages))(t)
 	var stepper samplingcuda.ERSDEDevice
 	worker := testcheck.Must(device.New(0))(t)

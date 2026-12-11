@@ -7,7 +7,7 @@
       "use": "to draft tokens for a larger Carbon model that checks them, so the pair generates DNA faster with the larger model's output unchanged",
       "source": "its model card: \"intended primarily as a draft model for speculative decoding\", paired with Carbon-3B or Carbon-8B, and \"not designed to be competitive with the 3B/8B Carbon models on downstream benchmarks\"",
       "measured": "how well it predicts DNA text read alone, a perplexity; a drafter is judged by how many of its tokens the larger model accepts and the time that saves",
-      "needs": "a larger Carbon model for it to draft for. None is on this machine; Carbon-3B is a download of roughly 6 GB, an estimate from its size at bfloat16, and is the owner's to approve. The drafting itself is built, and internal/inference TestCarbonSpeculativeChain holds the draft side alone until then"
+      "needs": "a larger Carbon model for it to draft for. None is on this machine; Carbon-3B is a download of roughly 6 GB, an estimate from its size at bfloat16, and is the owner's to approve. The drafting itself is built, and internal/evaluation TestCarbonSpeculativeChain holds the draft side alone until then"
     },
     {
       "model": "Qwen2.5-0.5B",

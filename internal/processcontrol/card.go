@@ -340,9 +340,9 @@ func holdCard(name string, capacity uint64, need int, carry bool, purpose string
 	}), hold.shared && hold.give != nil, nil
 }
 
-// shareTurn names, among the turns a process hands to those it starts (TurnEnvironment), that its place on the card
-// named is a share: a process that rides the place reads so that its memory is held to parts it takes itself, where
-// one that rides a holder of the whole card is held to nothing.
+// shareTurn names, among the turns a process hands to those it starts (envsetting.TurnEnvironment), that its place on
+// the card named is a share: a process that rides the place reads so that its memory is held to parts it takes itself,
+// where one that rides a holder of the whole card is held to nothing.
 func shareTurn(name string) string { return name + "#share" }
 
 // shareCarryTurn names, among the turns a delegating share holder (TakeCardShare) hands to its children, that the

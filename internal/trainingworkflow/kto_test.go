@@ -1,4 +1,6 @@
-package trainingprogram_test
+// Package trainingworkflow_test holds the preference trainings to the workflow that runs them, through the
+// package's exported surface.
+package trainingworkflow_test
 
 import (
 	"fmt"
@@ -32,6 +34,7 @@ import (
 // held-out judge, scoring the records training never read, passes it on
 // KTO's held-out loss, and the margin rises there too.
 func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
+	t.Parallel()
 	reference := testutil.ArtifactID(t, artifact.KindModel, "reference")
 	t.Run("loss matches hand-computed values", func(t *testing.T) {
 		// With β = 1/2, λ_D = 2 and λ_U = 1, one desirable completion's

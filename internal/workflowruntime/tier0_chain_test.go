@@ -1,5 +1,5 @@
-// Package workflowrecipe_test verifies public recipe execution contracts.
-package workflowrecipe_test
+// Package workflowruntime_test verifies public recipe execution contracts.
+package workflowruntime_test
 
 import (
 	"context"

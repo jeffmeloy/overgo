@@ -1,4 +1,4 @@
-package capabilityruntime_test
+package speechrecognition_test
 
 import (
 	"testing"

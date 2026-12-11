@@ -1,3 +1,5 @@
+// Package runrecord_test verifies run records through the helpers that open stores (overgodbtest), which an internal
+// test would turn into an import cycle.
 package runrecord_test
 
 import (

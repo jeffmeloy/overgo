@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"overgo/internal/envsetting"
 	"overgo/internal/landing"
 	"path/filepath"
 	"slices"
@@ -31,9 +32,9 @@ func TestAHandoffKeepsTheRunningTestsResult(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
-	// The test holds no turn its starter held for it (TurnEnvironment), which reads empty as unset; set unread, as a
-	// read of it keys go test's cache on the landing that ran the suite (SQA-750).
-	testcheck.SetenvUnlogged(t, processcontrol.TurnEnvironment, "")
+	// The test holds no turn its starter held for it (envsetting.TurnEnvironment), which reads empty as unset; set
+	// unread, as a read of it keys go test's cache on the landing that ran the suite (SQA-750).
+	testcheck.SetenvUnlogged(t, envsetting.TurnEnvironment, "")
 	root, head := fixtureRepository(t)
 	noopStop := testcheck.Must(processcontrol.WatchTurnWaiters(func() {}))(t)
 	noopStop()
@@ -84,7 +85,7 @@ func TestRunsAfterWaiter(t *testing.T) {}
 		}
 		defer stop()
 		var out bytes.Buffer
-		childEnv := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, processcontrol.TurnEnvironment+"=") })
+		childEnv := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, envsetting.TurnEnvironment+"=") })
 		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
 			Path:   exe,
 			Args:   []string{"-test.run=^TestAHandoffKeepsTheRunningTestsResult$"},

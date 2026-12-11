@@ -1,5 +1,6 @@
 //go:build modeltest
 
+// Package gemma4convert_test holds a published Gemma 4 projector to the files it is read from.
 package gemma4convert_test
 
 import (

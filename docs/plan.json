@@ -16,23 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "staging-keeps-provenance",
-      "title": "A staged model keeps what proves where it came from: its git metadata, without its LFS object store or download caches",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A staged model keeps what proves where it came from: its git metadata, without its LFS object store or download caches",
-          "verify": "go test ./internal/overgodbtest -count=1 -run '^TestAStagedCheckoutKeepsItsProvenance$'",
-          "files": [
-            "internal/dataroot/inputs.go",
-            "internal/overgodbtest/overgodbtest.go",
-            "internal/overgodbtest/overgodbtest_test.go"
-          ],
-          "rationale": "cell-credit-resumes/admin-dirs (793695fbd) staged models without .git, but registration reads the source commit, origin and tracked bytes from it: the models lane's TestASRCPUBaselineAcceptance failed at 1a58a108d ('source repository, commit or tracked bytes differ'), which held linux-rebaseline's cycle. A staged checkout keeps its git metadata and leaves out only the LFS store and caches."
-        }
-      ]
-    },
-    {
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [

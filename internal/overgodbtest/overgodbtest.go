@@ -148,7 +148,7 @@ func linkDir(dstDir, srcDir string) (string, error) {
 	if err := os.MkdirAll(dstDir, 0o700); err != nil {
 		return "", err
 	}
-	if err := dataroot.WalkData(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
+	if err := walkCheckout(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -166,6 +166,23 @@ func linkDir(dstDir, srcDir string) (string, error) {
 		return "", err
 	}
 	return dstDir, nil
+}
+
+// walkCheckout walks a checkout at root as filepath.WalkDir does, as a copy of it that must still prove where it came
+// from reads it: its git metadata kept, since registration reads the source commit, origin and tracked bytes from it,
+// and its LFS object store (.git/lfs, a second copy of the weights) and download caches (.cache) left out (SQA-752).
+// Staging a model without .git had refused every registration a test made of it (TestASRCPUBaselineAcceptance at
+// 1a58a108d).
+func walkCheckout(root string, fn fs.WalkDirFunc) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case entry == nil || path == root || !entry.IsDir():
+			return fn(path, entry, err)
+		case entry.Name() == ".cache" || entry.Name() == "lfs" && filepath.Base(filepath.Dir(path)) == ".git":
+			return filepath.SkipDir
+		}
+		return fn(path, entry, err)
+	})
 }
 
 // StageDir mirrors srcDir's directory tree at dstDir inside a private data root.

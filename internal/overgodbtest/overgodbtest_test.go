@@ -66,13 +66,14 @@ func TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot(t *testing.T) {
 	}
 }
 
-// TestAdminTreesAreNotData holds a staged model to its own files (SQA-752): its checkout's administration, .git and
-// .cache at any depth, is not linked into the test's scratch, where thousands of .git/lfs and .cache/huggingface files
-// had been.
-func TestAdminTreesAreNotData(t *testing.T) {
+// TestAStagedCheckoutKeepsItsProvenance holds a staged model to what a copy of its checkout needs to prove where it
+// came from: its git metadata, which registration reads (the source commit, origin and tracked bytes), at any depth,
+// and not its LFS object store or download caches, of which thousands of files had been linked into test scratch
+// (SQA-752). Staging without .git had refused every registration a test made of a staged model.
+func TestAStagedCheckoutKeepsItsProvenance(t *testing.T) {
 	t.Parallel()
 	source, staged := t.TempDir(), filepath.Join(t.TempDir(), "model")
-	for _, name := range []string{"model.safetensors", ".git/lfs/objects/weights", ".cache/huggingface/download/model.metadata", "source/.git/HEAD", "source/train.py"} {
+	for _, name := range []string{"model.safetensors", ".git/HEAD", ".git/lfs/objects/weights", ".cache/huggingface/download/model.metadata", "source/.git/HEAD", "source/train.py"} {
 		testcheck.WriteTextFile(t, source, name, "x")
 	}
 	StageDir(t, staged, source)
@@ -83,7 +84,7 @@ func TestAdminTreesAreNotData(t *testing.T) {
 		}
 		return err
 	}))
-	if want := []string{"model.safetensors", "source", "source/train.py"}; !slices.Equal(linked, want) {
-		t.Errorf("staged %q, want the model's own files %q", linked, want)
+	if want := []string{".git", ".git/HEAD", "model.safetensors", "source", "source/.git", "source/.git/HEAD", "source/train.py"}; !slices.Equal(linked, want) {
+		t.Errorf("staged %q, want the model's files and its git metadata %q", linked, want)
 	}
 }

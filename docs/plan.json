@@ -122,18 +122,19 @@
       ]
     },
     {
-      "id": "server-split",
-      "title": "internal/server's HTTP and WebUI protocol layer depends only on narrow interfaces and request and response types; the concrete runtime, CUDA, training and media wiring lives in a package of its own, so the browser tests' binary stays cached across backend edits",
+      "id": "runtime-types-apart",
+      "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
       "steps": [
         {
           "id": "do",
-          "title": "internal/server's HTTP and WebUI protocol layer depends only on narrow interfaces and request and response types; the concrete runtime, CUDA, training and media wiring lives in a package of its own, so the browser tests' binary stays cached across backend edits",
-          "verify": "go test ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",
+          "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
+          "verify": "go test -tags wholetree ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",
           "files": [
-            "internal/server",
-            "cmd/server"
+            "internal",
+            "cmd",
+            "docs"
           ],
-          "rationale": "SQA-761. internal/server (25,150 production lines, 48,470 test) imports 47 internal packages directly and 117 of 229 transitively, so all 172 browser tests sit in the blast radius of unrelated backend, CUDA and training edits, and its test binary relinks on most landings."
+          "rationale": "The first stage of server-split (e47b40ffb in overgo-split, 432 files): the types the web UI layer shares with the runtimes move beneath them (modelapi, devicestats, evidenceindex; devicelibraries names, dynlib loads), so capabilityruntime and eight packages' test binaries link no CUDA (cmd/release, cmd/sbom, agentloop, envsetting, inferencesurface, modelartifact, modelswap, remoterelay). Lands after the rows in flight, whose files it overlaps."
         }
       ]
     },

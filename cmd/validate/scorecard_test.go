@@ -61,8 +61,8 @@ func TestScorecardRowsEveryServableModel(t *testing.T) {
 	}
 	// Columns: model, task, first output, throughput, quality, failures,
 	// load, peak memory, setup steps.
-	if got := forecastRow[2]; got != "20 ms" {
-		t.Errorf("first output = %q, want the newest success's sample, 20 ms", got)
+	if got := forecastRow[2]; got != "25 ms" {
+		t.Errorf("first output = %q, want 25 ms, midway between its two successes' samples of 30 and 20 ms", got)
 	}
 	if got := forecastRow[5]; got != "20% (1 failed and 1 cancelled of the newest 5 attempts)" {
 		t.Errorf("failures = %q, want the newest attempts of the active recipe alone", got)

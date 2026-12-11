@@ -117,7 +117,9 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 // read from an older one, and one an older attempt did not take is no
 // reading of zero beside the newer's. A stale benchmark record is read only
 // where no attempt measured the cell. A recipe whose attempts never timed a
-// load reads its newest success.
+// load reads the median of its run's the same way, each joining the newest
+// (SQA-777): its newest success had stood alone, so its run held one attempt
+// however many it took.
 func TestServingTimingsReadTheMedianOfTheNewestMeasuredAttempts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -198,8 +200,8 @@ func TestServingTimingsReadTheMedianOfTheNewestMeasuredAttempts(t *testing.T) {
 	if cell := failureCell(summary); cell.Value != 0 || cell.Source != latest {
 		t.Errorf("failure cell = %+v, want none failed since the newest success, read from the latest attempt", cell)
 	}
-	if cell := firstOutputCell(recipe.TaskInference, stale, true, summaries[served]); cell.Value != 5 || cell.Source != page {
-		t.Errorf("first output of a recipe no attempt loaded = %+v, want its newest success", cell)
+	if cell := firstOutputCell(recipe.TaskInference, stale, true, summaries[served]); cell.Value != 6 || cell.Source != page || cell.Spread != 1.0/6 {
+		t.Errorf("first output of a recipe no attempt loaded = %+v, want the 6 ms midway between its attempts of 7 and 5 ms, named by the newer", cell)
 	}
 	if cell := loadCell(stale, true, summaries[served]); cell.Value != stale.LoadMS || cell.Contract.Origin != originBenchmark {
 		t.Errorf("load of a recipe no attempt loaded = %+v, want the benchmark's", cell)

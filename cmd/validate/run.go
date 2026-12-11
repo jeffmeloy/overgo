@@ -262,7 +262,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	var unbound, failed, inapplicable, incomplete, besideWork, unsized, unserved []string
 	acquired := 0
 	// acquiredOf counts each model's cells, which say when a trained model has had its one measurement.
-	acquiredOf := map[artifact.ID]int{}
+	acquiredOf := modelCells{}
 	// record counts what became of a lane or cell, and says whether it broke: one that measured nothing as declared
 	// (inapplicable, beside other work, no larger request, a protocol its model cannot serve) or yielded did not.
 	record := func(subject string, err error) (broke bool) {
@@ -594,8 +594,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// enough attempts of it, unless it is a projection proof, which records no serving attempt for a cell of its own to
 		// read.
 		measured := func() {
-			if timedValidation(sel.Validation) && sel.Validation != projectionProof {
-				young = append(young, youngCell{subject: subject, recipe: sel.Recipe, userSize: sel.Validation == videoUserSize || sel.Validation == imageUserSize, measure: measureTimed})
+			if cell, again := acquiredOf.acquire(sel, subject, measureTimed); again {
+				young = append(young, cell)
 			}
 		}
 		passed, _, err := credit.standing(sel.ModelValidation)
@@ -606,7 +606,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if passed {
 			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: a run of this cycle measured it under the inputs it has now, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
 			acquired++
-			acquiredOf[sel.Model]++
 			measured()
 			continue
 		}
@@ -619,9 +618,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			if broke {
 				noteFailedCell(ctx, output, sel.ModelValidation, subject, err)
 			}
-			if err == nil {
-				acquiredOf[sel.Model]++
-			}
 			if err != nil && !broke {
 				return
 			}
@@ -632,6 +628,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if !timedValidation(sel.Validation) {
 			_, err := acquireCell()
 			settle(err)
+			if err == nil {
+				measured()
+			}
 			continue
 		}
 		contended, err := measureTimed()
@@ -862,16 +861,42 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 
 // youngCell is a timed cell a run measured, young in the run until the run has taken enough attempts of it: the recipe
 // its attempts are recorded under, whether they are at the size a person asks for, and how it is measured again
-// (measureYoung), with the newest attempt its cells read when it last was (scorecard.OwnAttempts) and whether that
-// measuring was taken beside other work.
+// (measureYoung), with what its cells held when it last was (scorecard.OwnAttempts) and whether that measuring was
+// taken beside other work. acquired counts it among its model's cells once it owes no attempt more, which a trained
+// model's one measurement waits for (measuredCells).
 type youngCell struct {
 	subject   string
 	recipe    artifact.ID
 	userSize  bool
 	measure   func() (contended bool, err error)
-	newest    artifact.ID
+	acquired  func()
+	last      scorecard.Own
 	contended bool
 }
+
+// modelCells counts each model's acquired cells, which say when a trained model has had its one measurement
+// (measuredCells).
+type modelCells map[artifact.ID]int
+
+// acquire counts a cell a run acquired, or one a run of its cycle credits, among its model's: at once, or, for a timed
+// cell the run measures again (measureYoung), once it owes no attempt more, as the young cell it returns does when again
+// says so. A projection proof records no serving attempt for a cell of its own to read, so it is counted at once. A
+// timed cell counted at its first measuring had stayed counted when a later one failed, so a trained model was marked
+// measured over a failed repeat (SQA-777).
+func (cells modelCells) acquire(sel Selected, subject string, measure func() (contended bool, err error)) (young youngCell, again bool) {
+	if !timedValidation(sel.Validation) || sel.Validation == projectionProof {
+		cells[sel.Model]++
+		return youngCell{}, false
+	}
+	return youngCell{
+		subject: subject, recipe: sel.Recipe, userSize: sel.Validation == videoUserSize || sel.Validation == imageUserSize,
+		measure: measure, acquired: func() { cells[sel.Model]++ },
+	}, true
+}
+
+// errNoProgress marks a timed cell whose run holds no more attempts after one was taken and read: its cells cannot
+// reach the attempts that read and judge them, so it is measured no more and fails by name.
+var errNoProgress = errors.New("its run holds no more attempts after another was taken")
 
 // measureYoung measures again, after the run's other cells, each timed cell the run has taken too few attempts of
 // (scorecard.OwnAttempts), one pass over them at a time, until each holds enough: as many as its reading is the median
@@ -884,17 +909,29 @@ type youngCell struct {
 // moved by a median 1.9% of its load and 15.5% of a whole output, where two taken ten minutes to two hours apart moved
 // by 6.6% and 3.5%, as two in separate runs did (4.9% to 6.8% and 4.7% to 5.4%), so attempts taken back to back would
 // read and judge a cell by a noise its later runs do not keep. A cell is measured again while its last measuring added an
-// attempt its cells read, which the newest of them says (scorecard.OwnAttempts), and not while the run's count of it
-// grows: a cycle resumed at a newer commit counts its run's attempts from one again, so a cell it credited with two
-// attempts at the commit before read one on its second pass, fewer than on its first, and was dropped short of its
-// attempts (SQA-766).
+// attempt its cells read, which the newest of them says (scorecard.OwnAttempts), and its run's count of it grew with
+// it. The count alone does not say so: a cycle resumed at a newer commit counts its run's attempts from one again, so
+// a cell it credited with two attempts at the commit before read one on its second pass, fewer than on its first, and
+// was dropped short of its attempts (SQA-766). The newest alone does not either: a cell whose run held one attempt
+// however many it took, as one whose requests time no load apart did, read a new newest each pass and was measured
+// without end (SQA-777), so a cell whose run, the same as before its last measuring, holds no more than it did fails
+// by name (errNoProgress).
 // A measuring taken beside other work, whose attempt is set aside, is taken again on the next pass, and a cell measured
 // so twice running fails by name (errMeasuredBesideWork), as a cell the run measured first does; a contended pass had
 // dropped its cell short of its attempts with nothing said. One whose attempts no cell of its own reads is measured no
-// more, and says so, and one whose measuring failed is measured no more, its failure recorded with its subject. A run
-// with no store measures nothing again.
+// more, and says so, and one whose measuring failed is measured no more, its failure recorded with its subject.
+// A cell that owes no attempt more is counted among its model's (youngCell.acquired); one that failed, or that a run
+// cancelled or a store unread left young, is not, so no trained model whose repeat failed has had its one measurement
+// (SQA-777). A run with no store measures nothing again, and a run cancelled returns why: it had returned nothing, as
+// a run that took every attempt does.
 func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, cells []youngCell, record func(subject string, err error)) error {
-	for len(cells) > 0 && store != nil && ctx.Err() == nil {
+	if store == nil {
+		for _, cell := range cells {
+			cell.acquired()
+		}
+		return nil
+	}
+	for len(cells) > 0 {
 		if err := store.Refresh(ctx); err != nil {
 			return err
 		}
@@ -904,16 +941,25 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 		}
 		var next []youngCell
 		for _, cell := range cells {
-			newest, held, judged := own(cell.recipe, cell.userSize)
+			holds := own(cell.recipe, cell.userSize)
 			switch {
-			case judged:
+			case holds.Judged:
+				cell.acquired()
 				continue
-			case newest == cell.newest && !cell.contended:
+			case holds.Newest == cell.last.Newest && !cell.contended:
 				fmt.Fprintf(output, "validate -run: %s is measured no more: its cells read no attempt its last measuring took\n", cell.subject)
+				cell.acquired()
+				continue
+			case !cell.contended && holds.Run == cell.last.Run && holds.Held <= cell.last.Held:
+				record(cell.subject+", measured again", fmt.Errorf("%w: %d before it and %d after, of the run at %q, so its cells never hold the attempts that read and judge them", errNoProgress, cell.last.Held, holds.Held, holds.Run))
 				continue
 			}
-			cell.newest = newest
-			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, held)
+			// A run cancelled takes no attempt more, and the cells still young stay owed.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			cell.last = holds
+			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, holds.Held)
 			contended, err := cell.measure()
 			switch {
 			case err != nil:

@@ -3,12 +3,14 @@ package scorecard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 )
 
 // setAside reports whether a record that takes a serving attempt out of the
@@ -99,20 +101,29 @@ func servingReading(cell Cell) bool {
 	return cell.Measured() && cell.Contract.Origin == originServing && cell.Source.Valid()
 }
 
-// judgedHistory is the records with each serving reading the store has set aside taken out (History): a row's cell of a
-// column becomes a gap that says so, and a cell of a longer prompt or of the warm request is dropped, as one no attempt
-// read. Each attempt is judged once, however many records carry its reading.
+// unnamedMedian says a serving reading is the median of attempts its record does not name: published before cells named
+// every attempt they read (Cell.RepeatSources), with a spread, so read from more than one. The store may since have set
+// aside any of them but the one it names (Source), and its attempts are not named, so the store cannot judge them: it is
+// no reference, setting no allowance (readingsOf) and judging no later cell (holds). Such a reading with no spread read
+// one attempt, its Source, which a history judges (judgedHistory), and stays a reference.
+func (c Cell) unnamedMedian() bool {
+	return servingReading(c) && len(c.RepeatSources) == 0 && c.Spread > 0
+}
+
+// judgedHistory is the records with each serving attempt the store has set aside taken out (History). A cell that names
+// its attempts (Cell.RepeatSources) loses each set-aside one from its repeats and is read again from those of its run
+// that survive (fromRun), as Build reads it; one whose run's attempts are all set aside, or one of an older record
+// that names only its Source when that is set aside, is no reading: a row's cell of a column becomes a gap that says
+// so, and a cell of a longer prompt or of the warm request is dropped, as one no attempt read. Each attempt is judged
+// once, however many records carry it.
 func judgedHistory(ctx context.Context, store *overgodb.Store, records []Record) (History, error) {
 	judged := map[artifact.ID]bool{}
-	aside := func(cell Cell) (bool, error) {
-		if !servingReading(cell) {
-			return false, nil
-		}
-		if out, read := judged[cell.Source]; read {
+	aside := func(attempt artifact.ID) (bool, error) {
+		if out, read := judged[attempt]; read {
 			return out, nil
 		}
-		out, err := setAside(ctx, store, cell.Source)
-		judged[cell.Source] = out
+		out, err := setAside(ctx, store, attempt)
+		judged[attempt] = out
 		return out, err
 	}
 	history := History{records: slices.Clone(records)}
@@ -130,31 +141,70 @@ func judgedHistory(ctx context.Context, store *overgodb.Store, records []Record)
 	return history, nil
 }
 
-// withoutAside is the row with each reading aside says the store has set aside taken out (judgedHistory).
-func (row Row) withoutAside(aside func(Cell) (bool, error)) (Row, error) {
+// withoutAside is the row with each attempt aside says the store has set aside taken out of its cells (judgedHistory).
+func (row Row) withoutAside(aside func(artifact.ID) (bool, error)) (Row, error) {
 	cells := maps.Clone(row.Cells)
 	for column, cell := range row.Cells {
-		out, err := aside(cell)
+		judged, err := cell.withoutAside(column, aside)
 		if err != nil {
 			return row, err
 		}
-		if out {
-			cells[column] = gap("set aside since it was published: a gate's result or a record of a contended reading depends on " + cell.Source.String() + ", the attempt it was read from")
-		}
+		cells[column] = judged
 	}
 	row.Cells = cells
-	for _, listed := range []*[]Cell{&row.Lengths, &row.Warm} {
+	for _, listed := range []struct {
+		cells  *[]Cell
+		column func(Cell) metric.Name
+	}{{&row.Lengths, lengthColumn}, {&row.Warm, warmColumn}} {
 		var kept []Cell
-		for _, cell := range *listed {
-			out, err := aside(cell)
+		for _, cell := range *listed.cells {
+			judged, err := cell.withoutAside(listed.column(cell), aside)
 			if err != nil {
 				return row, err
 			}
-			if !out {
-				kept = append(kept, cell)
+			if judged.Measured() || !cell.Measured() {
+				kept = append(kept, judged)
 			}
 		}
-		*listed = kept
+		*listed.cells = kept
 	}
 	return row, nil
+}
+
+// withoutAside is a cell of column with each attempt aside says the store has set aside taken out (judgedHistory): read
+// again from the attempts of its run that survive where it names them, a gap where none does, and, of an older record's
+// cell that names only its Source, a gap where that is set aside.
+func (c Cell) withoutAside(column metric.Name, aside func(artifact.ID) (bool, error)) (Cell, error) {
+	if !servingReading(c) {
+		return c, nil
+	}
+	if len(c.RepeatSources) == 0 {
+		out, err := aside(c.Source)
+		if err != nil || !out {
+			return c, err
+		}
+		return gap("set aside since it was published: a gate's result or a record of a contended reading depends on " + c.Source.String() + ", the attempt it was read from"), nil
+	}
+	if len(c.RepeatSources) != len(c.Repeats) || c.RunRepeats > len(c.Repeats) {
+		return c, fmt.Errorf("the serving reading from %s names %d attempts for %d repeats, %d of them its run's", c.Source, len(c.RepeatSources), len(c.Repeats), c.RunRepeats)
+	}
+	judged := c
+	judged.Repeats, judged.RepeatSources, judged.RunRepeats = nil, nil, 0
+	for index, attempt := range c.RepeatSources {
+		out, err := aside(attempt)
+		if err != nil {
+			return c, err
+		}
+		if out {
+			continue
+		}
+		judged.Repeats, judged.RepeatSources = append(judged.Repeats, c.Repeats[index]), append(judged.RepeatSources, attempt)
+		if index < c.RunRepeats {
+			judged.RunRepeats++
+		}
+	}
+	if len(judged.RepeatSources) == len(c.RepeatSources) {
+		return c, nil
+	}
+	return judged.fromRun(readingOf(column)), nil
 }

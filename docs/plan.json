@@ -40,43 +40,6 @@
       "title": "Make baseline readings, repeats and retained history agree",
       "steps": [
         {
-          "id": "attempts",
-          "title": "Finish eligible runs without a separate load reading",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestYoungCellWithoutLoadMakesProgress$'",
-          "files": [
-            "cmd/validate/run.go",
-            "cmd/validate/own_run_test.go",
-            "cmd/validate/one_machine_test.go",
-            "cmd/validate/scorecard_test.go",
-            "internal/scorecard/scorecard.go",
-            "internal/scorecard/own_attempts_test.go",
-            "internal/scorecard/scorecard_test.go"
-          ],
-          "rationale": "SQA-777. RxBrain VQA stayed at one eligible attempt after nine successes without PhaseLoad. Count matching observations in servingByRecipe and check held-count progress in measureYoung even when IDs change. Exercise no-load, loaded, resumed and contended cells. A stall must name the unmet obligation and cancellation must return the context error. Reconcile actual progress and reuse valid cycle credit before retrying."
-        },
-        {
-          "id": "repeat-credit",
-          "title": "Grant measurement credit only after every required repeat succeeds",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestFailedRepeatLeavesTrainedModelOwed$'",
-          "files": [
-            "cmd/validate/run.go",
-            "cmd/validate/own_run_test.go"
-          ],
-          "rationale": "SQA-777. First success followed by a failed repeat currently earns a permanent recipe.measured alias. Reconcile acquiredOf and markMeasured after all repeats. A mixed batch must retain independent successes and leave failed models owed. Check restart, successful retry and previously unsupported credit."
-        },
-        {
-          "id": "history",
-          "title": "Exclude invalid observations from historical aggregates",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestSetAsideInvalidatesEveryAffectedMedian$'",
-          "files": [
-            "internal/scorecard/record.go",
-            "internal/scorecard/scorecard.go",
-            "internal/scorecard/set_aside.go",
-            "internal/scorecard/set_aside_reference_test.go"
-          ],
-          "rationale": "SQA-777. Removing the 90 ms observation from a 90 and 10 ms pair left a stale published 50 ms median. Check every constituent beyond cell.Source. Recompute the surviving 10 ms reading or withhold a reference with incomplete provenance. Compare live and reopened history, repeats, allowances and the all-excluded case."
-        },
-        {
           "id": "progress",
           "title": "Show which cell is running and whether repeats advance",
           "verify": "go test ./internal/plan -count=1 -run '^TestMeasurementReportShowsCellProgress$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCellProgressSurvivesResumeAndRepeats$'",

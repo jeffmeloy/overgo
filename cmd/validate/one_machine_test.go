@@ -85,8 +85,8 @@ func TestAPublishedScorecardHoldsOneEnvironment(t *testing.T) {
 	if forecastRow == nil {
 		t.Fatalf("the published record has no forecast row:\n%s", output.String())
 	}
-	if first := forecastRow.Cells[metric.FirstOutput]; first.Value != 20 || first.Environment != here.ID {
-		t.Errorf("first output = %v under %s, want this machine's 20 ms under %s, not the 1 ms taken on another machine", first.Value, first.Environment, here.ID)
+	if first := forecastRow.Cells[metric.FirstOutput]; first.Value != 25 || first.Environment != here.ID {
+		t.Errorf("first output = %v under %s, want the 25 ms midway between this machine's attempts of 30 and 20 ms under %s, not the 1 ms taken on another machine", first.Value, first.Environment, here.ID)
 	}
 	if failures := forecastRow.Cells[metric.Failures]; failures.Attempts != 5 {
 		t.Errorf("failure share counts %d attempts, want this machine's 5 and none of the other's", failures.Attempts)

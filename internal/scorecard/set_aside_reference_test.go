@@ -6,10 +6,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/evaluation"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/runrecordtest"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
@@ -92,4 +96,185 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 		t.Errorf("the peak at %d tokens holds %.0f bytes and is allowed %.0f (%s); want the quiet %d, unknown for its four quiet readings",
 			prompt, at.Value, at.allowed, cmp.Or(at.unjudged, "judged by its own readings"), int64(quiet))
 	}
+}
+
+// TestSetAsideInvalidatesEveryAffectedMedian holds a published serving reading to every attempt it was read from
+// (SQA-777): a timing is the median of its run's attempts but names one of them (Cell.Source), so a record that named
+// only that one kept a median the store had since taken an attempt out of. A run of 10 and 90 ms published 50 ms, and
+// with the 90 ms attempt set aside the history still read 50 where a live Build reads 10. A cell now names each of its
+// attempts (Cell.RepeatSources), and a reopened history reads it again from those the store has not set aside, as
+// Build does: its value, its repeats and what Reference computes from them agree with a live Build's, and a cell none
+// of whose run's attempts survives is a gap that says so. A record published before cells named their attempts cannot
+// be read again: its single-attempt reading stays a reference, and its median sets no allowance and judges nothing.
+func TestSetAsideInvalidatesEveryAffectedMedian(t *testing.T) {
+	t.Parallel()
+	model := testutil.ArtifactID(t, artifact.KindModel, "median-model")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "median-environment")
+	served := testutil.ArtifactID(t, artifact.KindRecipe, "median-recipe")
+	const millisecond, megabyte = uint64(time.Millisecond), uint64(1 << 20)
+	// measured commits one run's attempts, oldest first, each timing its load, its prefill at the given milliseconds
+	// and its peak at as many megabytes, and returns the store and the attempts, oldest first.
+	measured := func(t *testing.T, prefills ...uint64) (*overgodb.Store, []artifact.ID) {
+		store := overgodbtest.Open(t, t.TempDir())
+		testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "median/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: environment}, {ID: served}}}))(t)
+		var attempts []artifact.ID
+		for index, prefill := range prefills {
+			observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{
+				Model: model, Recipe: served, Environment: environment, Task: recipe.TaskInference, CodeCommit: strings.Repeat("a", 40),
+				Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: int64(index + 1), MeasuredNS: prefill * millisecond,
+				Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: prefill * millisecond, DevicePeakBytes: prefill * megabyte}},
+				Phases:   []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: millisecond}},
+			}))(t)
+			testcheck.Must(store.Commit(t.Context(), testcheck.Must(observation.Batch("median/"+observation.ID.String()))(t)))(t)
+			attempts = append(attempts, observation.ID)
+		}
+		return store, attempts
+	}
+	// row is the model's row of cells, every other column a gap, as a record publishes it.
+	row := func(cells map[metric.Name]Cell) []Row {
+		for _, column := range metric.Columns {
+			if _, read := cells[column]; !read {
+				cells[column] = gap("not read")
+			}
+		}
+		return []Row{{Model: model, Name: "median", Task: recipe.TaskInference, Cells: cells}}
+	}
+	// live is the record Build reads from the store now: the row's first output and peak memory.
+	live := func(t *testing.T, store *overgodb.Store) Record {
+		summaries := testcheck.Must(servingByRecipe(t.Context(), store, onMachine{environment: true}))(t)
+		return Record{Commit: "live", Rows: row(map[metric.Name]Cell{
+			metric.FirstOutput: firstOutputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, summaries[served]),
+			metric.PeakMemory:  peakMemoryCell(evaluation.BenchmarkSummary{}, false, summaries[served]),
+		})}
+	}
+	// reopened publishes what Build reads, sets the attempts at aside aside, and returns the history reopened from the
+	// published records and the record a live Build reads after.
+	reopened := func(t *testing.T, store *overgodb.Store, attempts []artifact.ID, aside ...int) (History, Record) {
+		directory := t.TempDir()
+		testcheck.Must(Publish(directory, time.Unix(1, 0), live(t, store)))(t)
+		var out []artifact.ID
+		for _, at := range aside {
+			out = append(out, attempts[at])
+		}
+		testcheck.Must(SetAsideContended(t.Context(), store, out, []string{"go.exe"}))(t)
+		return testcheck.Must(ReadHistory(t.Context(), store, directory))(t), live(t, store)
+	}
+	newestCell := func(t *testing.T, history History, column metric.Name) Cell {
+		newest, found := history.Newest()
+		if !found || len(newest.Rows) != 1 {
+			t.Fatalf("the reopened history's newest record is %+v, want the one published", newest)
+		}
+		return newest.Rows[0].Cells[column]
+	}
+
+	for _, test := range []struct {
+		name      string
+		aside     int
+		surviving float64
+	}{
+		{"a constituent other than the one it names", 0, 10},
+		{"the constituent it names", 1, 90},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			store, attempts := measured(t, 90, 10)
+			published := live(t, store).Rows[0].Cells[metric.FirstOutput]
+			if published.Value != 50 || published.Source != attempts[1] {
+				t.Fatalf("the run of 90 and 10 ms publishes %v ms named %s, want their median 50 named by the newer %s", published.Value, published.Source, attempts[1])
+			}
+			if named := attempts[test.aside] == published.Source; named != (test.aside == 1) {
+				t.Fatalf("the attempt set aside is the one the cell names: %t, want %t", named, test.aside == 1)
+			}
+			history, now := reopened(t, store, attempts, test.aside)
+			for _, column := range []metric.Name{metric.FirstOutput, metric.PeakMemory} {
+				judged, built := newestCell(t, history, column), now.Rows[0].Cells[column]
+				if judged.Value != built.Value || judged.Source != built.Source || judged.Spread != built.Spread {
+					t.Errorf("%s: the reopened history reads %v from %s (spread %v), a live Build %v from %s (spread %v)",
+						column, judged.Value, judged.Source, judged.Spread, built.Value, built.Source, built.Spread)
+				}
+				if judged.Source == attempts[test.aside] || len(judged.Repeats) != 1 || !slices.Equal(judged.Repeats, built.Repeats) {
+					t.Errorf("%s: the reopened history's repeats are %v, read from %s, want the live Build's %v without the attempt set aside",
+						column, judged.Repeats, judged.Source, built.Repeats)
+				}
+			}
+			if cell := newestCell(t, history, metric.FirstOutput); cell.Value != test.surviving {
+				t.Errorf("the reopened first output reads %v ms, want the surviving %v", cell.Value, test.surviving)
+			}
+		})
+	}
+
+	t.Run("every constituent set aside", func(t *testing.T) {
+		t.Parallel()
+		store, attempts := measured(t, 90, 10)
+		history, _ := reopened(t, store, attempts, 0, 1)
+		for _, column := range []metric.Name{metric.FirstOutput, metric.PeakMemory} {
+			if cell := newestCell(t, history, column); cell.Measured() || !strings.Contains(cell.Reason, "set aside since it was published") {
+				t.Errorf("%s with every attempt of its run set aside reads %+v, want a gap that says they were set aside", column, cell)
+			}
+		}
+	})
+
+	t.Run("repeats and allowance", func(t *testing.T) {
+		t.Parallel()
+		// Six attempts of one run, the third read beside other work: Reference judges the cell by its own repeats,
+		// five or more, and the reopened history's must be the live Build's, without the contended one.
+		store, attempts := measured(t, 10, 12, 400, 11, 13, 10)
+		history, now := reopened(t, store, attempts, 2)
+		judged := Reference(history.Then(Record{Commit: "next"}))
+		built := Reference(History{records: []Record{now, {Commit: "next"}}})
+		if judged == nil || built == nil {
+			t.Fatal("no reference from one earlier record")
+		}
+		for _, column := range []metric.Name{metric.FirstOutput, metric.PeakMemory} {
+			from, want := judged.Rows[0].Cells[column], built.Rows[0].Cells[column]
+			if slices.Contains(from.Repeats, 400) || slices.Contains(from.Repeats, float64(400*megabyte)) || len(from.Repeats) != 5 {
+				t.Errorf("%s: the reference's repeats are %v, want the five not set aside", column, from.Repeats)
+			}
+			if from.Value != want.Value || from.allowed != want.allowed || from.unjudged != want.unjudged {
+				t.Errorf("%s: the reopened reference holds %v allowed %v (%s), a live Build's %v allowed %v (%s)",
+					column, from.Value, from.allowed, from.unjudged, want.Value, want.allowed, want.unjudged)
+			}
+		}
+	})
+
+	t.Run("a record from before cells named their attempts", func(t *testing.T) {
+		t.Parallel()
+		store := overgodbtest.Open(t, t.TempDir())
+		attempt := runrecordtest.ServingAttempts(t, store, served, environment, model)
+		directory := t.TempDir()
+		// Five records of a single-attempt load and a median first output, each as an older record published them:
+		// one attempt named, none of the repeats.
+		for index, value := range []float64{100, 101, 100, 101, 100} {
+			cells := map[metric.Name]Cell{
+				metric.Load:        {Value: value, Unit: "ms", Source: attempt(model), Environment: environment, Contract: Contract{Metric: "load phase", Origin: originServing, Scope: served}},
+				metric.FirstOutput: {Value: value, Spread: 0.1, Unit: "ms", Source: attempt(model), Environment: environment, Contract: Contract{Metric: "time to prefill", Origin: originServing, Scope: served}},
+			}
+			testcheck.Must(Publish(directory, time.Unix(int64(index+1), 0), Record{Commit: fmt.Sprint("legacy ", index), Rows: row(cells)}))(t)
+		}
+		history := testcheck.Must(ReadHistory(t.Context(), store, directory))(t)
+		next := Record{Commit: "next", Rows: row(map[metric.Name]Cell{
+			metric.Load:        {Value: 300, Unit: "ms", Source: attempt(model), Environment: environment, Contract: Contract{Metric: "load phase", Origin: originServing, Scope: served}},
+			metric.FirstOutput: {Value: 300, Unit: "ms", Source: attempt(model), Environment: environment, Contract: Contract{Metric: "time to prefill", Origin: originServing, Scope: served}},
+		})}
+		reference := Reference(history.Then(next))
+		if reference == nil {
+			t.Fatal("no reference from five earlier records")
+		}
+		if verdict, why := holds(metric.Load, reference.Rows[0].Cells[metric.Load], next.Rows[0].Cells[metric.Load]); verdict != regressed {
+			t.Errorf("a load of 300 ms against five single-attempt readings of about 100 is %v (%s), want a decline", verdict, why)
+		}
+		first := reference.Rows[0].Cells[metric.FirstOutput]
+		if readings := readingsOf(history.records, next.Rows[0], next.Rows[0].Cells[metric.FirstOutput], func(row Row) Cell { return row.Cells[metric.FirstOutput] }, func(Cell) bool { return true }); len(readings) != 0 {
+			t.Errorf("the unnamed medians give %d earlier readings, want none: their attempts are not named", len(readings))
+		}
+		if first.allowed != 0 {
+			t.Errorf("an unnamed median's reference is allowed %v, want nothing", first.allowed)
+		}
+		if verdict, why := holds(metric.FirstOutput, first, next.Rows[0].Cells[metric.FirstOutput]); verdict != Unknown || !strings.Contains(why, "does not name") {
+			t.Errorf("a first output of 300 ms against unnamed medians of about 100 is %v (%s), want Unknown for attempts the store cannot judge", verdict, why)
+		}
+		if moves := Moves(history.Then(next)); slices.ContainsFunc(moves, func(move Move) bool { return move.Column == metric.FirstOutput && move.Kind != MoveUnknown }) {
+			t.Errorf("an unnamed median judged a later first output: %+v", moves)
+		}
+	})
 }

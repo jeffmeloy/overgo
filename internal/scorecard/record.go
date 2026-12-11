@@ -309,7 +309,8 @@ func readingsOf(earlier []Record, row Row, cell Cell, read func(Row) Cell, count
 		// A reading under another runtime policy is another population; one from before cells named a policy is of
 		// none known and joins, or every serving reference would stand unjudged for its window after the field came.
 		samePolicy := !one.Policy.Valid() || one.Policy == cell.Policy
-		if one.Measured() && counts(one) && one.Contract.measures(cell.Contract) && one.Environment == cell.Environment && samePolicy && one.Direction == cell.Direction && one.Preset == cell.Preset && (!one.Source.Valid() || !slices.Contains(seen[one.Source], one.Value)) {
+		// A median whose attempts its record does not name sets no allowance (unnamedMedian).
+		if one.Measured() && !one.unnamedMedian() && counts(one) && one.Contract.measures(cell.Contract) && one.Environment == cell.Environment && samePolicy && one.Direction == cell.Direction && one.Preset == cell.Preset && (!one.Source.Valid() || !slices.Contains(seen[one.Source], one.Value)) {
 			readings = append(readings, one)
 			if one.Source.Valid() {
 				seen[one.Source] = append(seen[one.Source], one.Value)
@@ -663,6 +664,8 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 		return Unknown, fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
 	case column == metric.Failures && (then.Attempts == 0 || now.Attempts == 0):
 		return Unknown, "the failed share was published without the attempts it counts"
+	case then.unnamedMedian():
+		return Unknown, "the reference is a median of attempts its record does not name, so the store cannot judge them"
 	case then.unjudged != "":
 		return Unknown, then.unjudged
 	}

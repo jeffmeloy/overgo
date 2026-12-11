@@ -2,6 +2,7 @@ package scorecard
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
@@ -57,6 +58,20 @@ func ReadHistory(ctx context.Context, store *overgodb.Store, directory string) (
 		return History{}, err
 	}
 	return judgedHistory(ctx, store, published)
+}
+
+// OpenHistory is the records published beside the store at storeRoot (Directory) as the store judges them now
+// (ReadHistory), for a caller that holds no open store: it opens the store read-only once for the read. The records
+// are those of the store it opens, so no caller judges one store's records with another. The loop's cycle and
+// validate's reach had each opened the store for it, two openers of one judgement; a cell whose only reading the store
+// set aside after its record was published is read by no record, so a run measures it again (SQA-764).
+func OpenHistory(ctx context.Context, storeRoot string) (History, error) {
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return History{}, err
+	}
+	history, err := ReadHistory(ctx, store, Directory(storeRoot))
+	return history, errors.Join(err, store.Close())
 }
 
 // Then is the history with current as its newest record: a record built from the store now (Build), which reads no

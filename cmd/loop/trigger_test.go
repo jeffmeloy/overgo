@@ -21,7 +21,9 @@ import (
 // continues once lanes are green.
 func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	t.Parallel()
-	repository, records := t.TempDir(), filepath.Join(t.TempDir(), "scorecards")
+	// The store is never opened here: the trigger reads only the records published beside it.
+	repository, store := t.TempDir(), filepath.Join(t.TempDir(), "overgodb-store")
+	records := scorecard.Directory(store)
 	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
 	land := func(file, message string) {
 		t.Helper()
@@ -32,7 +34,7 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	surface := func(context.Context, string) (map[string]bool, error) {
 		return map[string]bool{"internal/evaluation": true}, nil
 	}
-	world := &improvement{ctx: t.Context(), watch: true, root: repository, records: records, surface: surface}
+	world := &improvement{ctx: t.Context(), watch: true, root: repository, store: store, surface: surface}
 	fix := plan.Dispatch{Item: "run-lanes", Step: "do", Verify: "go test ./internal/evaluation -run '^TestTheFix$'"}
 	gap := plan.Dispatch{Item: "scorecard-regressed-x", Step: proposalStep, Verify: "go run ./cmd/validate -scorecard -gap scorecard-regressed-x -target 1"}
 	closing := plan.Dispatch{Item: "campaign-close", Step: "run", Verify: "go run ./cmd/validate -scorecard | grep -c '| image-gen |' && go run ./cmd/validate -readme"}

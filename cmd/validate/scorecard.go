@@ -141,7 +141,7 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		_, err = fmt.Fprintf(output, "\nPublished %s, the first record: nothing to compare with.\n", path)
 		return err
 	}
-	if moved := scorecardMoves(*scorecard.Earlier(published.Then(current)), current); len(moved) != 0 {
+	if moved := movedLines(scorecard.Moves(published.Then(current))); len(moved) != 0 {
 		_, err = fmt.Fprintf(output, "\nPublished %s. Since the previous record:\n%s\n", path, strings.Join(moved, "\n"))
 		return err
 	}
@@ -166,7 +166,7 @@ func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record
 	if err != nil {
 		return nil, err
 	}
-	history, err := publishedHistory(ctx, storeRoot)
+	history, err := scorecard.OpenHistory(ctx, storeRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -177,18 +177,6 @@ func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record
 		}
 	}
 	return nil, nil
-}
-
-// publishedHistory is the records published beside the store at storeRoot as the store judges them now
-// (scorecard.ReadHistory), read over one read-only open of it: a cell whose only reading the store set aside after its
-// record was published is read by no record, so a run measures it again (SQA-764).
-func publishedHistory(ctx context.Context, storeRoot string) (scorecard.History, error) {
-	store, err := overgodb.OpenReadOnly(storeRoot)
-	if err != nil {
-		return scorecard.History{}, err
-	}
-	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
-	return history, errors.Join(err, store.Close())
 }
 
 // modelNamed answers whether a cell is of the model name names: by the name its scorecard row shows, which a decline's
@@ -406,60 +394,34 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 	return err
 }
 
-// scorecardMoves lists what moved from the previous record to the current,
-// by the scorecard's comparison of rows of one model and task: each cell
-// measured on the same contract whose value changed, each cell that gained
-// its measure, each the comparison cannot judge and why, and each row that
-// is new or gone.
-func scorecardMoves(previous, current scorecard.Record) []string {
-	var moved []string
-	for _, pair := range current.Pairs(previous) {
-		switch {
-		case pair.Before == nil:
-			moved = append(moved, "- "+pair.After.Name+" "+string(pair.After.Task)+": new")
-			continue
-		case pair.After == nil:
-			moved = append(moved, "- "+pair.Before.Name+" "+string(pair.Before.Task)+": gone")
-			continue
-		}
-		for _, column := range metric.Columns {
-			now, then := pair.After.Cells[column], pair.Before.Cells[column]
-			heading := pair.After.Name + " " + string(pair.After.Task) + ", " + scorecardHeadings[column]
-			unknown := false
-			for _, compared := range pair.Compare(column) {
-				if compared.Verdict == scorecard.Unknown {
-					moved, unknown = append(moved, "- "+heading+promptText(compared.Then)+": "+compared.Why), true
-				}
-			}
-			switch {
-			case unknown:
-			case now.Measured() && !then.Measured():
-				moved = append(moved, fmt.Sprintf("- %s: now measured, %.4g %s", heading, now.Value, now.Unit))
-			case then.Measured() && now.Contract != then.Contract:
-				// Two headline cells of two contracts, as when a row's headline suite changed, are no difference.
-				moved = append(moved, "- "+heading+": "+scorecard.ContractDifference(now.Contract, then.Contract))
-			case now.Value != then.Value:
-				moved = append(moved, fmt.Sprintf("- %s: %.4g to %.4g %s (%+.4g)", heading, then.Value, now.Value, now.Unit, now.Value-then.Value))
-			}
-		}
-		// A longer prompt's first output or peak memory that is newly measured or moved on its contract;
-		// one it no longer holds is Unknown above.
-		for _, column := range scorecard.LengthColumns {
-			before := pair.Before.LengthCells(column)
-			for _, now := range pair.After.LengthCells(column) {
-				heading := pair.After.Name + " " + string(pair.After.Task) + ", " + scorecardHeadings[column] + promptText(now)
-				at := slices.IndexFunc(before, func(then scorecard.Cell) bool { return then.Prompt == now.Prompt })
-				switch {
-				case at < 0:
-					moved = append(moved, fmt.Sprintf("- %s: now measured, %.4g %s", heading, now.Value, now.Unit))
-				case before[at].Contract == now.Contract && before[at].Value != now.Value:
-					then := before[at]
-					moved = append(moved, fmt.Sprintf("- %s: %.4g to %.4g %s (%+.4g)", heading, then.Value, now.Value, now.Unit, now.Value-then.Value))
-				}
-			}
+// movedLines prints what moved to the record being published since the one before it, as the scorecard compares them
+// (scorecard.Moves), one line a move: a row that is new or gone, a cell that gained or lost its measure, one the
+// comparison cannot judge and why, and a change on one contract with its difference. The publication had compared the
+// rows with the earlier readings of every record before it in a comparison of its own: it printed as gone each row that
+// had left an earlier record, not the one before it, and a line for each earlier held-out contract. Over the 58 records
+// published by 2026-12-11 it would have printed 422 lines, 9 of them rows gone that had left long before, where the
+// comparison moves 34 and none gone (scorecard-history-boundary/one-comparison).
+func movedLines(moves []scorecard.Move) []string {
+	lines := make([]string, len(moves))
+	for index, move := range moves {
+		row := "- " + move.Name + " " + move.Task
+		cell := row + ", " + scorecardHeadings[move.Column] + promptText(move.Prompt)
+		switch move.Kind {
+		case scorecard.MoveAdded:
+			lines[index] = row + ": new"
+		case scorecard.MoveRemoved:
+			lines[index] = row + ": gone"
+		case scorecard.MoveMeasured:
+			lines[index] = fmt.Sprintf("%s: now measured, %.4g %s", cell, move.After, move.Unit)
+		case scorecard.MoveUnmeasured:
+			lines[index] = cell + ": no longer measured: " + move.Reason
+		case scorecard.MoveUnknown:
+			lines[index] = cell + ": " + move.Reason
+		case scorecard.MoveChanged:
+			lines[index] = fmt.Sprintf("%s: %.4g to %.4g %s (%+.4g)", cell, move.Before, move.After, move.Unit, move.After-move.Before)
 		}
 	}
-	return moved
+	return lines
 }
 
 // presetText is what a generated picture's or clip's time was a time of, after it: its preset where its attempts
@@ -471,13 +433,13 @@ func presetText(column metric.Name, cell scorecard.Cell) string {
 	return " (" + cell.Preset.String() + ")"
 }
 
-// promptText names the prompt a longer prompt's first output was read at,
-// and nothing for every other cell.
-func promptText(cell scorecard.Cell) string {
-	if cell.Prompt == 0 {
+// promptText names the prompt of the length given a longer prompt's first output was read at,
+// and nothing for every other cell, whose length is zero.
+func promptText(prompt int) string {
+	if prompt == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" at a %d-token prompt", cell.Prompt)
+	return fmt.Sprintf(" at a %d-token prompt", prompt)
 }
 
 // printScorecard writes the record's table, the declaration share, the gaps and the notes beneath them: among them, each

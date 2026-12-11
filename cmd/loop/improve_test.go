@@ -182,7 +182,8 @@ func TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain(t *testing.T) {
 	measured := gitFixture(t, repository, "rev-parse", "HEAD")
 
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-no-main-reference")
-	records := filepath.Join(t.TempDir(), "scorecards")
+	store := judgingStore(t)
+	records := scorecard.Directory(store)
 	published := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
 	publish := func(accuracy float64) error {
 		published = published.Add(time.Hour)
@@ -190,7 +191,7 @@ func TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain(t *testing.T) {
 		return err
 	}
 	testcheck.NoError(t, publish(0.5))
-	improver := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), records: records, measure: func(string, func() error) error { return publish(0.4) }, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, measure: func(string, func() error) error { return publish(0.4) }, fill: func(string) error { return nil }}
 	added, err := loop.Improve(improver)
 	if err != nil || added != 1 {
 		t.Fatalf("a cycle against the record before it proposed %d row(s), %v; want the one decline", added, err)
@@ -222,9 +223,10 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 	mainCheckout := git(repository, "rev-parse", "--show-toplevel")
 
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-cycle-worktree")
-	records := filepath.Join(t.TempDir(), "scorecards")
+	store := judgingStore(t)
+	records := scorecard.Directory(store)
 	published := time.Date(2026, time.October, 2, 12, 0, 0, 0, time.UTC)
-	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: judgingStore(t), records: records}
+	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: store}
 	var cycle string
 	for round, failure := range []error{nil, errors.New("a background suite failed")} {
 		measured := git(repository, "rev-parse", "HEAD")
@@ -341,12 +343,13 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	begun := git(repository, "rev-parse", "HEAD")
 
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-cycle-continued")
-	records := filepath.Join(t.TempDir(), "scorecards")
+	store := judgingStore(t)
+	records := scorecard.Directory(store)
 	published := time.Date(2026, time.October, 9, 12, 0, 0, 0, time.UTC)
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	cut := errors.New("the run was cut short")
 	var measured []string
-	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: judgingStore(t), records: records, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: store, fill: func(string) error { return nil }}
 	improver.measure = func(checkout string, _ func() error) error {
 		at := git(checkout, "rev-parse", "HEAD")
 		measured = append(measured, at)
@@ -381,7 +384,7 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	if want := []string{begun, moved, moved}; !slices.Equal(measured, want) {
 		t.Fatalf("the runs measured at %v; want the unfinished cycle continued at the commit the checkout moved to, as the cycle after it: %v", measured, want)
 	}
-	history, err := improver.history()
+	history, err := scorecard.OpenHistory(t.Context(), improver.store)
 	held := history.Records()
 	if err != nil || len(held) != 2 || held[0].Commit != moved || held[1].Commit != moved {
 		t.Fatalf("the published records are of %+v (%v); want both of the commit the fix landed as", held, err)
@@ -404,14 +407,15 @@ func judgingStore(t *testing.T) string {
 // Improve filed the earlier record's gaps and ran the fill, which removed this cycle's state and credit.
 func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 	t.Parallel()
-	repository, records := t.TempDir(), filepath.Join(t.TempDir(), "scorecards")
+	repository, store := t.TempDir(), judgingStore(t)
+	records := scorecard.Directory(store)
 	gitFixture(t, repository, "init", "-q", "-b", "master")
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
 	commit := gitFixture(t, repository, "rev-parse", "HEAD")
 	testcheck.Must(scorecard.Publish(records, time.Date(2026, time.November, 24, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: commit}))(t)
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	failed := errors.New("cycle lane models: test process exited with status 1")
-	world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), records: records, fill: func(string) error { return nil },
+	world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, fill: func(string) error { return nil },
 		measure: func(checkout string, _ func() error) error {
 			credit := fmt.Sprintf(`{"commit": %q, "store": "store", "cells": ["a measured cell"]}`, commit)
 			return errors.Join(failed, os.WriteFile(kept, []byte(credit), cycleStateMode))
@@ -511,7 +515,7 @@ func TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets(t *testing.T) {
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "the trunk as the run starts")
 	runner := testcheck.Must(processlock.Acquire(testcheck.Must(processlock.LanesLock.Place(repository))(t), clioptions.PrivateFileMode))(t)
 	measured := make(chan string, 1)
-	world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), records: filepath.Join(t.TempDir(), "scorecards"), fill: func(string) error { return nil },
+	world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), fill: func(string) error { return nil },
 		measure: func(checkout string, _ func() error) error {
 			head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
 			measured <- strings.TrimSpace(string(head))

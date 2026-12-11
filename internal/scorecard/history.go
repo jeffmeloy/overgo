@@ -16,13 +16,20 @@ import (
 // contracts; "added", a row that is new; or "removed", one that is gone.
 type MoveKind string
 
+// The kinds of move (MoveKind), as a caller that prints or groups a move reads them.
 const (
-	moveChanged    MoveKind = "changed"
-	moveMeasured   MoveKind = "measured"
-	moveUnmeasured MoveKind = "unmeasured"
-	moveUnknown    MoveKind = "unknown"
-	moveAdded      MoveKind = "added"
-	moveRemoved    MoveKind = "removed"
+	// MoveChanged is a cell both records measure on one contract, whose value changed.
+	MoveChanged MoveKind = "changed"
+	// MoveMeasured is a cell that gained its measure.
+	MoveMeasured MoveKind = "measured"
+	// MoveUnmeasured is a cell that lost its measure.
+	MoveUnmeasured MoveKind = "unmeasured"
+	// MoveUnknown is a cell both records measure that nothing compares, as on different contracts.
+	MoveUnknown MoveKind = "unknown"
+	// MoveAdded is a row that is new.
+	MoveAdded MoveKind = "added"
+	// MoveRemoved is a row that is gone.
+	MoveRemoved MoveKind = "removed"
 )
 
 // Move is one thing that moved from a previous record to the current one: a
@@ -47,7 +54,7 @@ type Move struct {
 // positive when it improved, negative when it got worse, zero when its
 // metric names no direction or the move is not a change on one contract.
 func (move Move) Advantage() float64 {
-	if move.Kind != moveChanged {
+	if move.Kind != MoveChanged {
 		return 0
 	}
 	advantage, _ := move.Direction.Advantage(move.After, move.Before)
@@ -88,12 +95,12 @@ func Moves(history History) []Move {
 		row := cmp.Or(pair.After, pair.Before)
 		switch {
 		case pair.After == nil && held(*pair.Before):
-			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: moveRemoved})
+			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: MoveRemoved})
 			continue
 		case pair.After == nil:
 			continue
 		case pair.Before == nil || predecessor(previous.Rows, *pair.After) < 0:
-			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: moveAdded})
+			moves = append(moves, Move{Name: row.Name, Task: string(row.Task), Kind: MoveAdded})
 			continue
 		}
 		for _, column := range metric.Columns {
@@ -126,19 +133,19 @@ func cellMove(row Row, column metric.Name, now, then Cell, comparisons []Compari
 	})
 	switch {
 	case now.Measured() && !then.Measured():
-		move.Kind = moveMeasured
+		move.Kind = MoveMeasured
 	case then.Measured() && !now.Measured():
-		move.Kind, move.Reason = moveUnmeasured, now.Reason
+		move.Kind, move.Reason = MoveUnmeasured, now.Reason
 	case !now.Measured():
 		return move, false
 	case unknown >= 0:
-		move.Kind, move.Reason = moveUnknown, comparisons[unknown].Why
+		move.Kind, move.Reason = MoveUnknown, comparisons[unknown].Why
 	case now.Contract != then.Contract:
 		// The two headline cells are of two contracts, as when a row's headline suite changed and
 		// the earlier one is still measured beside it. Their difference is no move of either.
-		move.Kind, move.Reason = moveUnknown, ContractDifference(now.Contract, then.Contract)
+		move.Kind, move.Reason = MoveUnknown, ContractDifference(now.Contract, then.Contract)
 	case now.Value != then.Value:
-		move.Kind = moveChanged
+		move.Kind = MoveChanged
 	default:
 		return move, false
 	}

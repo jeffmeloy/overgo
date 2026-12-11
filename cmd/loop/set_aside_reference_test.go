@@ -69,7 +69,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 			{Model: model, Name: "Qwen3.5-4B", Task: recipe.TaskInference, Cells: cells, Lengths: []scorecard.Cell{peak(length, source, lengthMetric, prompt)}},
 		}}
 	}
-	records := filepath.Join(t.TempDir(), "scorecards")
+	records := scorecard.Directory(storeRoot)
 	published := time.Date(2026, time.December, 10, 6, 29, 2, 0, time.UTC)
 	for index, read := range [][2]float64{{0, quiet}, {0, quiet}, {0, quiet}, {quiet, contended}, {contended, quiet}, {0, contended}, {0, quiet}, {quiet, larger}} {
 		testcheck.Must(scorecard.Publish(records, published.Add(time.Duration(index)*time.Hour), record("measured", read[0], read[1])))(t)
@@ -77,7 +77,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	testcheck.Must(scorecard.SetAsideContended(ctx, store, aside, []string{"go.exe"}))(t)
 	testcheck.NoError(t, store.Close())
 
-	world := improvement{ctx: ctx, root: t.TempDir(), plan: emptyPlan(t), records: records, store: storeRoot}
+	world := improvement{ctx: ctx, root: t.TempDir(), plan: emptyPlan(t), store: storeRoot}
 	testcheck.NoError(t, world.file("measured"))
 	document := testcheck.Must(plan.Load(world.plan))(t)
 	filed := slices.DeleteFunc(document.Items, func(item plan.Item) bool { return !strings.HasPrefix(item.ID, "scorecard-regressed-") })

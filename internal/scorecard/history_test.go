@@ -61,7 +61,7 @@ func TestServingEnvironmentChangeIsUnknown(t *testing.T) {
 		return Row{Model: model, Name: "served", Task: recipe.TaskInference, Cells: cells}
 	}
 	moves := Moves(History{records: []Record{{Commit: "a", Rows: []Row{row(cell(40, process))}}, {Commit: "b", Rows: []Row{row(cell(45, device))}}}})
-	if len(moves) != 1 || moves[0].Kind != moveUnknown {
+	if len(moves) != 1 || moves[0].Kind != MoveUnknown {
 		t.Fatalf("moves = %+v, want the one throughput move read as unknown, not changed", moves)
 	}
 }

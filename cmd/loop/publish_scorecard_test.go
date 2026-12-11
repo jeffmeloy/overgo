@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -57,7 +56,8 @@ func TestPublishingByHandKeepsTheRunRecord(t *testing.T) {
 		gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
 		head := gitFixture(t, repository, "rev-parse", "HEAD")
 		source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-publish-keeps-run-record")
-		records := filepath.Join(t.TempDir(), "scorecards")
+		store := judgingStore(t)
+		records := scorecard.Directory(store)
 		published := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
 		publish := func(accuracy float64) error {
 			published = published.Add(time.Hour)
@@ -79,7 +79,7 @@ func TestPublishingByHandKeepsTheRunRecord(t *testing.T) {
 			cycle = running.run
 		}
 		// The world improvementFor builds for -publish-scorecard: its recorder begins no run.
-		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), records: records, run: &runRecorder{root: repository}}
+		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: &runRecorder{root: repository}}
 		testcheck.NoError(t, publishThenFile(head, func([]string) error { return publish(0.4) }, world.file))
 		if rows := testcheck.Must(plan.Load(world.plan))(t).Items; len(rows) != 1 {
 			t.Fatalf("with %s record kept, the publication by hand filed %d rows, want the decline it found", kept, len(rows))
@@ -128,9 +128,10 @@ func TestAPublicationFilesNoReferenceRowOfAnotherMachine(t *testing.T) {
 		gitFixture(t, repository, "init", "-q", "-b", "master")
 		gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
 		head := gitFixture(t, repository, "rev-parse", "HEAD")
-		records := filepath.Join(t.TempDir(), "scorecards")
+		store := judgingStore(t)
+		records := scorecard.Directory(store)
 		testcheck.Must(scorecard.Publish(records, time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: head, Machine: machine, Rows: rows}))(t)
-		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), records: records, run: &runRecorder{root: repository}}
+		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: &runRecorder{root: repository}}
 		testcheck.NoError(t, world.file(head))
 		filed := testcheck.Must(plan.Load(world.plan))(t).Items
 		want := 0

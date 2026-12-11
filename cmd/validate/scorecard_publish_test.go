@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,21 +13,21 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 // TestScheduledScorecardPublishesDeltas publishes two scorecards into one
 // directory, reads them back oldest first, and holds the second to what
-// moved since the first, rows paired by model and task: a changed value with
-// its delta, under the model's new name; a cell that gained its measure; a
-// cell that lost it; a first output in the same unit from another kind of
-// record, which does not compare; a new row and a gone row, though the two
-// share a name.
+// moved since the first as the publication prints it (movedLines), rows
+// paired by model and task: a changed value with its delta, under the model's
+// new name; a cell that gained its measure; a cell that lost it; a first
+// output in the same unit from another kind of record, which does not
+// compare; a new row and a gone row, though the two share a name. A
+// benchmark reading published without its comparison authority is no
+// baseline for one with it.
 func TestScheduledScorecardPublishesDeltas(t *testing.T) {
 	t.Parallel()
-	storeRoot := filepath.Join(t.TempDir(), "overgodb-store")
-	overgodbtest.Create(t, storeRoot)
-	directory := scorecard.Directory(storeRoot)
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "scorecard-deltas")
 	comparison := testutil.ArtifactID(t, artifact.KindProfile, "benchmark-execution")
 	decode := scorecard.Contract{Metric: "decode rate, median", Origin: "benchmark", Comparison: comparison}
@@ -56,25 +57,14 @@ func TestScheduledScorecardPublishesDeltas(t *testing.T) {
 		}),
 		row("beta", "beta", map[metric.Name]scorecard.Cell{metric.Throughput: {Value: 30, Unit: "tok/s", Source: source, Contract: decode}}),
 	}}
-	published := time.Date(2026, time.September, 28, 10, 0, 0, 0, time.UTC)
-	for index, record := range []scorecard.Record{before, after} {
-		if _, err := scorecard.Publish(directory, published.Add(time.Duration(index)*time.Hour), record); err != nil {
-			t.Fatal(err)
-		}
-	}
-	history, err := publishedHistory(t.Context(), storeRoot)
-	records := history.Records()
-	if err != nil || len(records) != 2 || records[0].Commit != "a" || records[1].Commit != "b" {
-		t.Fatalf("records = %+v, %v; want the two publishes, oldest first", records, err)
-	}
 	want := []string{
 		"- alpha-renamed inference, Throughput: 40 to 45 tok/s (+5)",
 		"- alpha-renamed inference, Held-out quality: now measured, 0.7 accuracy",
-		"- alpha-renamed inference, Peak memory: no current value: no benchmark record",
+		"- alpha-renamed inference, Peak memory: no longer measured: no benchmark record",
 		"- beta inference: new",
 		"- beta inference: gone",
 	}
-	moved := scorecardMoves(records[0], records[1])
+	moved := publishedMoves(t, before, after)
 	// The user needs both incompatible metrics and origins, named in words.
 	if len(moved) != len(want)+1 || !strings.HasPrefix(moved[0], "- alpha-renamed inference, First output: measured on another contract: ") ||
 		!strings.Contains(moved[0], `the measure is "time to prefill", the reference's "time to first token, median"`) ||
@@ -82,10 +72,32 @@ func TestScheduledScorecardPublishesDeltas(t *testing.T) {
 		!slices.Equal(moved[1:], want) {
 		t.Fatalf("moved =\n%q\nwant\n%q", moved, want)
 	}
-	legacy := records[0].Rows[0].Cells[metric.Throughput]
-	legacy.Contract.Comparison = artifact.ID{}
-	records[0].Rows[0].Cells[metric.Throughput] = legacy
-	if moved := scorecardMoves(records[0], records[1]); !slices.Contains(moved, "- alpha-renamed inference, Throughput: benchmark comparison authority is unknown") {
+	legacy := before
+	legacy.Rows = slices.Clone(before.Rows)
+	legacy.Rows[0].Cells = maps.Clone(before.Rows[0].Cells)
+	throughput := legacy.Rows[0].Cells[metric.Throughput]
+	throughput.Contract.Comparison = artifact.ID{}
+	legacy.Rows[0].Cells[metric.Throughput] = throughput
+	if moved := publishedMoves(t, legacy, after); !slices.Contains(moved, "- alpha-renamed inference, Throughput: benchmark comparison authority is unknown") {
 		t.Fatalf("legacy benchmark reports %q, want an unknown comparison instead of a numerical delta", moved)
 	}
+}
+
+// publishedMoves publishes the records, oldest first, beside a store of their own, reads them back as the store judges
+// them (scorecard.OpenHistory), and prints what moved to the newest since the one before it as a publication does
+// (movedLines).
+func publishedMoves(t *testing.T, records ...scorecard.Record) []string {
+	t.Helper()
+	storeRoot := filepath.Join(t.TempDir(), "overgodb-store")
+	overgodbtest.Create(t, storeRoot)
+	published := time.Date(2026, time.September, 28, 10, 0, 0, 0, time.UTC)
+	for index, record := range records {
+		testcheck.Must(scorecard.Publish(scorecard.Directory(storeRoot), published.Add(time.Duration(index)*time.Hour), record))(t)
+	}
+	history := testcheck.Must(scorecard.OpenHistory(t.Context(), storeRoot))(t)
+	read := history.Records()
+	if len(read) != len(records) || read[0].Commit != records[0].Commit || read[len(read)-1].Commit != records[len(records)-1].Commit {
+		t.Fatalf("records = %+v; want the %d publishes, oldest first", read, len(records))
+	}
+	return movedLines(scorecard.Moves(history))
 }

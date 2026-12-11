@@ -71,7 +71,7 @@ func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 	}
 	publish(1, rows...)
 	testcheck.NoError(t, run("-readme"))
-	newest := testcheck.Must(publishedHistory(t.Context(), roots.Store))(t).Records()[0].Name
+	newest := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()[0].Name
 	table := "Read from the record `" + strings.TrimSuffix(newest, ".json") + "`.\n\n" +
 		"| Model | Modality | Input → output | Held-out quality | Peak device memory |\n| --- | --- | --- | --- | --- |\n" +
 		"| Qwen3.5-9B (Q8_0) | text | text → text | — | 9.0 GiB |\n" +

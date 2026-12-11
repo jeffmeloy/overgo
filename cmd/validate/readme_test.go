@@ -52,7 +52,7 @@ func TestTheReadmeTableIsWrittenFromTheScorecard(t *testing.T) {
 		t.Fatal("-readme -check passed a hand-typed speed table")
 	}
 	testcheck.NoError(t, run("-readme"))
-	all := testcheck.Must(publishedHistory(t.Context(), roots.Store))(t).Records()
+	all := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()
 	want := opening + readmeSpeedBegin + "\n" + all[len(all)-1].SpeedTable() + readmeSpeedEnd + closing
 	if got := string(testcheck.Must(os.ReadFile(readme))(t)); got != want {
 		t.Fatalf("the README after -readme =\n%s\nwant\n%s", got, want)

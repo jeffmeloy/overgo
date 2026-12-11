@@ -16,42 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-history-boundary",
-      "title": "No caller reads or compares a published scorecard without the store's judgement: Moves, the newest record and reachedFrom take a History that only ReadHistory makes",
-      "steps": [
-        {
-          "id": "one-comparison",
-          "title": "One comparison and one opener: validate's publication prints its moves from scorecard.Moves, and a caller holding only a scorecard folder opens its judged history through one scorecard function",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAPublicationPrintsTheMovesOfOneComparison$'",
-          "files": [
-            "cmd/loop/failed_cycle_test.go",
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/loop/publish_scorecard_test.go",
-            "cmd/loop/run_record_test.go",
-            "cmd/loop/set_aside_reference_test.go",
-            "cmd/loop/trigger_test.go",
-            "cmd/validate/decline_owner_test.go",
-            "cmd/validate/one_comparison_test.go",
-            "cmd/validate/one_machine_test.go",
-            "cmd/validate/readme_served_test.go",
-            "cmd/validate/readme_test.go",
-            "cmd/validate/scorecard.go",
-            "cmd/validate/scorecard_length_test.go",
-            "cmd/validate/scorecard_publish_test.go",
-            "cmd/validate/scorecard_suite_test.go",
-            "cmd/validate/scorecard_test.go",
-            "internal/scorecard/headline_suite_test.go",
-            "internal/scorecard/history.go",
-            "internal/scorecard/history_test.go",
-            "internal/scorecard/length_test.go",
-            "internal/scorecard/set_aside.go"
-          ],
-          "rationale": "scorecard-history-boundary/do left two duplicates: cmd/validate's scorecardMoves repeats scorecard.Moves as strings against Earlier, so a publication likely prints rows that left earlier records as \"gone\" (about 9 in the live data); and cmd/loop's history() and cmd/validate's publishedHistory() are two root-only openers of one judgement."
-        }
-      ]
-    },
-    {
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [

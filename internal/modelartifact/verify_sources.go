@@ -45,7 +45,7 @@ func (i Inventory) VerifySources(ctx context.Context) error {
 		if !ok {
 			return fmt.Errorf("model artifact: file location has no source descriptor for %s", location.Artifact)
 		}
-		actual, _, err := identifyFileContext(ctx, location.Value, expected.ID.Kind(), expected.MediaType)
+		actual, _, err := identifyFileContext(ctx, location.Value, expected.ID.Kind(), expected.MediaType, nil)
 		if err != nil {
 			return fmt.Errorf("model artifact: verify source %s: %w", expected.ID, err)
 		}

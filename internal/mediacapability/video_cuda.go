@@ -180,7 +180,7 @@ func editExecutor(director *editDirector, err error) capabilityruntime.Executor 
 		})
 }
 
-func resolveVideoSource(ctx context.Context, path string) (Source, error) {
+func resolveVideoSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
 	generation := func(modelID, profileID artifact.ID) (recipe.Definition, error) {
 		return modelrecipe.GenerationDefinition(modelrecipe.ModuleLatentVideoPrepare, modelID, profileID)
 	}
@@ -191,7 +191,7 @@ func resolveVideoSource(ctx context.Context, path string) (Source, error) {
 		if err != nil {
 			return Source{}, err
 		}
-		return compositeSource(path, sharedDirectory(path, wan), []modelartifact.FileSpec{
+		return compositeSource(ctx, path, sharedDirectory(path, wan), identify, []modelartifact.FileSpec{
 			{Path: checkpoint, Name: "student/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: latentvideo.AutoencoderWeights(wan), Name: "wan/vae", Role: artifact.ComponentWeights},
@@ -202,7 +202,7 @@ func resolveVideoSource(ctx context.Context, path string) (Source, error) {
 		// The edit composite genuinely spans two sibling repositories --
 		// the LiveEdit weights and the Wan denoiser they condition on --
 		// so the inventory roots at their common parent.
-		return compositeSource(path, filepath.Dir(path), []modelartifact.FileSpec{
+		return compositeSource(ctx, path, filepath.Dir(path), identify, []modelartifact.FileSpec{
 			{Path: filepath.Join(path, "ar-forcing_002000.pt"), Name: "liveedit/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: filepath.Join(wan, "diffusion_pytorch_model.safetensors"), Name: "wan/weights", Role: artifact.ComponentWeights},
@@ -216,25 +216,25 @@ func resolveVideoSource(ctx context.Context, path string) (Source, error) {
 		for _, file := range latentvideo.OfficialModelFiles(path) {
 			specs = append(specs, modelartifact.FileSpec{Path: file.Path, Name: file.Name, Role: artifact.ComponentWeights})
 		}
-		inventory, err := modelartifact.FromFiles(path, specs)
+		inventory, err := modelartifact.FromFiles(ctx, path, specs, identify)
 		return Source{Inventory: inventory, Define: profiledDefinition(path, generation)}, err
 	}
 	if latentvideo.IsWan(path) {
-		inventory, err := modelartifact.FromFiles(path, []modelartifact.FileSpec{
+		inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
 			{Path: filepath.Join(path, "config.json"), Name: "config", Role: artifact.ComponentConfig},
 			{Path: filepath.Join(path, "diffusion_pytorch_model.safetensors"), Name: "denoiser/weights", Role: artifact.ComponentWeights},
 			{Path: latentvideo.AutoencoderWeights(path), Name: "vae/weights", Role: artifact.ComponentWeights},
-		})
+		}, identify)
 		return Source{Inventory: inventory, Define: profiledDefinition(path, generation)}, err
 	}
-	return resolveDeclaredVideoSource(ctx, path)
+	return resolveDeclaredVideoSource(ctx, path, identify)
 }
 
 // compositeSource inventories a model whose files span its own directory and its base's, rooted at root, which holds
 // both. The capability resolves only from the model's own directory, so that is recorded beside the root; the
 // identity is the components' alone.
-func compositeSource(path, root string, specs []modelartifact.FileSpec, define func(artifact.ID) (recipe.Definition, []artifact.Content, error)) (Source, error) {
-	inventory, err := modelartifact.FromFiles(root, specs)
+func compositeSource(ctx context.Context, path, root string, identify modelartifact.Identifier, specs []modelartifact.FileSpec, define func(artifact.ID) (recipe.Definition, []artifact.Content, error)) (Source, error) {
+	inventory, err := modelartifact.FromFiles(ctx, root, specs, identify)
 	if err == nil {
 		var own artifact.Location
 		own, err = artifact.CanonicalLocalLocation(inventory.Manifest.ID, artifact.LocationDirectory, path)

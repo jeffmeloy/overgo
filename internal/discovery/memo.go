@@ -1,21 +1,24 @@
 package discovery
 
 import (
+	"context"
+	"fmt"
 	"maps"
 	"os"
 	"sync"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelartifact"
 )
 
-// Memo remembers file digests across Servable calls for interactive surfaces.
+// Memo remembers file digests across the passes that judge a file's bytes: the
+// catalog's, a cell's binding and its producer's inventory (Identify).
 // A remembered identity is reused only while the file's size and modification
 // time are unchanged since it was hashed, so the claim it carries is exact:
 // this is the digest of these bytes as last read. Callers assume immutable
 // artifact files; a size or modification-time change forces hashing again.
-// Callers without a memo hash every file. Catalog and report consumers can
-// reuse it to avoid reading unchanged model files on each invocation.
+// Callers without a memo hash every file.
 type Memo struct {
 	mu      sync.Mutex
 	entries map[string]memoEntry
@@ -78,6 +81,40 @@ func (m *Memo) Claim(path string) (artifact.ID, uint64, bool) {
 	}
 	identity, found := m.lookup(path+"\x00"+artifact.KindTensorSet.String(), info)
 	return identity.id, identity.size, found && identity.present
+}
+
+// Identify is the identity of kind of the regular file at path, and its size, as a modelartifact.Identifier: the one
+// the memo remembers while the file's size and modification time are those it was read under, else its bytes read
+// whole (modelartifact.ReadIdentity) and remembered under the stat they were read under. Every judge of a file's bytes
+// a cell consumes reads them through it, so unchanged weights are read once and not at every judging of them: the
+// catalog's, a cell's binding (cmd/validate's consumedFiles) and its producer's inventory (cmd/recipe), where each had
+// read them again, a measurement's dry run 230.95 GB and its preflight some 550 GB more (SQA-756).
+func (m *Memo) Identify(ctx context.Context, path string, kind artifact.Kind) (artifact.ID, uint64, error) {
+	identity, err := m.identify(ctx, path, kind)
+	return identity.id, identity.size, err
+}
+
+// identify is Identify's identity of the regular file at path, remembered under path and kind; a directory is no
+// file, whatever a view of it is remembered as (identifyDirectory).
+func (m *Memo) identify(ctx context.Context, path string, kind artifact.Kind) (fileIdentity, error) {
+	key := path + "\x00" + kind.String()
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileIdentity{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return fileIdentity{}, fmt.Errorf("discovery: %s is no regular file", path)
+	}
+	if remembered, hit := m.lookup(key, info); hit {
+		return remembered, nil
+	}
+	id, read, err := modelartifact.ReadIdentity(ctx, path, kind)
+	if err != nil {
+		return fileIdentity{}, err
+	}
+	identity := fileIdentity{id: id, size: uint64(read.Size()), present: true}
+	m.record(key, read, identity)
+	return identity, nil
 }
 
 // record remembers one hashed identity under the stat that held while hashing.

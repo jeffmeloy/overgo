@@ -99,7 +99,7 @@ func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
 	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
-	capability := mediacapability.Capability{Resolve: func(context.Context, string) (mediacapability.Source, error) {
+	capability := mediacapability.Capability{Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 		return mediacapability.Source{Inventory: inventory}, nil
 	}}
 	want := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSeq2Seq, inventory.Manifest.ID))(t)
@@ -172,7 +172,7 @@ func TestModelFactsFollowTheModel(t *testing.T) {
 		group := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 			Role: artifact.ComponentWeights, Name: "group/weights", Artifact: inventory.Components[0].ID,
 		}}))(t)
-		capability := mediacapability.Capability{Resolve: func(context.Context, string) (mediacapability.Source, error) {
+		capability := mediacapability.Capability{Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 			return mediacapability.Source{Inventory: inventory, Manifests: []artifact.Manifest{group},
 				Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
 					definition, err := modelrecipe.CapabilityDefinition(recipe.TaskSeq2Seq, modelID)
@@ -276,7 +276,7 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 			head, sequence := activateMeasured(t, directory, recipe.TaskSeq2Seq, inventory, unrelated, test.accepted)
 			var ran []string
 			capability := mediacapability.Capability{
-				Resolve: func(context.Context, string) (mediacapability.Source, error) {
+				Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 					return mediacapability.Source{Inventory: inventory}, nil
 				},
 				Execute: func(_ context.Context, _ artifact.Repository, _ string, _ modelrecipe.CapabilityEvidenceSelection, input string) (any, error) {
@@ -365,7 +365,7 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 			activateMeasured(t, directory, recipe.TaskSeq2Seq, inventory, verified)
 			var load time.Duration
 			capability := mediacapability.Capability{
-				Resolve: func(context.Context, string) (mediacapability.Source, error) {
+				Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 					return mediacapability.Source{Inventory: inventory}, nil
 				},
 				Execute: func(context.Context, artifact.Repository, string, modelrecipe.CapabilityEvidenceSelection, string) (any, error) {
@@ -424,7 +424,7 @@ func TestCapabilityMeasurementRunsTheModel(t *testing.T) {
 	var runs atomic.Int32
 	var terminal error
 	capability := mediacapability.Capability{
-		Resolve: func(context.Context, string) (mediacapability.Source, error) {
+		Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 			return mediacapability.Source{Inventory: inventory}, nil
 		},
 		Execute: capabilityruntime.JSONScalar[[]float32, int, []float32](
@@ -561,7 +561,7 @@ func TestCapabilityMeasurementRecordsDecodeAndOutputTokens(t *testing.T) {
 	// The walls the executor measured, by the node that took them.
 	walls := map[recipe.NodeID]uint64{}
 	capability := mediacapability.Capability{
-		Resolve: func(context.Context, string) (mediacapability.Source, error) {
+		Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 			return mediacapability.Source{Inventory: inventory}, nil
 		},
 		Execute: func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, input string) (any, error) {
@@ -705,11 +705,12 @@ func TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
 		return nil, errors.New("not a viewed inference directory")
 	})
 
-	gotViewed := testcheck.Must(taskModelInventory(viewedDir, recipe.TaskInference))(t)
+	store := overgodbtest.Create(t, t.TempDir())
+	gotViewed := testcheck.Must(taskModelInventory(t.Context(), store, viewedDir, recipe.TaskInference))(t)
 	if gotViewed.Manifest.ID != wantGGUF.Manifest.ID {
 		t.Fatalf("viewed inference dir manifest = %s, want GGUF view %s", gotViewed.Manifest.ID, wantGGUF.Manifest.ID)
 	}
-	gotFallback := testcheck.Must(taskModelInventory(fallbackDir, recipe.TaskInference))(t)
+	gotFallback := testcheck.Must(taskModelInventory(t.Context(), store, fallbackDir, recipe.TaskInference))(t)
 	if gotFallback.Manifest.ID != wantHF.Manifest.ID {
 		t.Fatalf("fallback inference dir manifest = %s, want HF %s", gotFallback.Manifest.ID, wantHF.Manifest.ID)
 	}

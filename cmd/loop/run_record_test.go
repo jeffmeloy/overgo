@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -23,7 +22,7 @@ import (
 
 // TestAPhaseInTheCycleCheckoutReachesTheRunRecord holds the record a cycle gives its phases to the one it keeps: on
 // 2026-11-08 the run at fdd4ab1ce named it relative to the main checkout, ".", and each phase, run by go -C in the
-// cycle checkout, found no record there, so the failures, packages and digests it recorded were lost and the
+// cycle checkout, found no record there, so the failures and packages it recorded were lost and the
 // publication could not read the run's failed evaluations.
 func TestAPhaseInTheCycleCheckoutReachesTheRunRecord(t *testing.T) {
 	t.Parallel()
@@ -63,10 +62,8 @@ func TestARunRecordsItsEnd(t *testing.T) {
 						if err := plan.RecordFailure(record, "overgo/cmd/benchmark TestACellMeasures"); err != nil {
 							t.Error(err)
 						}
-						if err := plan.RecordPackage(record, plan.PackageRun{Package: "overgo/cmd/benchmark", Wall: time.Minute}); err != nil {
-							t.Error(err)
-						}
-						if err := plan.RecordDigests(record, map[string]string{fmt.Sprintf("run-%d.gguf", runs): "digest"}); err != nil {
+						// Each run's package ran a wall of its own, so a record that kept another run's is seen.
+						if err := plan.RecordPackage(record, plan.PackageRun{Package: "overgo/cmd/benchmark", Wall: time.Duration(runs) * time.Minute}); err != nil {
 							t.Error(err)
 						}
 					}
@@ -108,8 +105,8 @@ func TestARunRecordsItsEnd(t *testing.T) {
 		t.Fatalf("the cells phase records failures %v and the lanes %v, want the one test its process recorded, in the cells alone", cells.Failed, first.Phases[1].Failed)
 	}
 	// What a phase process wrote beside its failures outlives the phase's end and the phases after it.
-	if cells := first.Phases[2]; len(cells.Packages) != 1 || cells.Packages[0].Package != "overgo/cmd/benchmark" || first.Digests["run-1.gguf"] != "digest" {
-		t.Fatalf("the run keeps the cells phase's packages %+v and digests %v, want what its process recorded", cells.Packages, first.Digests)
+	if cells := first.Phases[2]; len(cells.Packages) != 1 || cells.Packages[0].Package != "overgo/cmd/benchmark" || cells.Packages[0].Wall != time.Minute {
+		t.Fatalf("the run keeps the cells phase's packages %+v, want what its process recorded", cells.Packages)
 	}
 	// The wall a phase ran is whatever the host took, so the report is read for the verdict beside it.
 	if report := first.Report(); !strings.Contains(report, "; cells ran ") || !strings.Contains(report, " and did not pass") || !strings.Contains(report, "filing 0 rows") ||
@@ -123,8 +120,8 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	}
 	second, _, err := plan.ReadMeasurementRun(repository)
 	testcheck.NoError(t, err)
-	if _, carried := second.Digests["run-1.gguf"]; carried || second.Digests["run-2.gguf"] != "digest" {
-		t.Fatalf("the run begun again kept the first run's digests %v, want its own", second.Digests)
+	if cells := second.Phases[2]; len(cells.Packages) != 1 || cells.Packages[0].Wall != 2*time.Minute {
+		t.Fatalf("the run begun again keeps the cells phase's packages %+v, want its own alone", cells.Packages)
 	}
 	if second.Filed != 1 || second.Ended.IsZero() || !second.Started.After(first.Started) {
 		t.Fatalf("the second run's record = %+v, want the decline it filed and its end", second)

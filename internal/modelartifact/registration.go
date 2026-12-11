@@ -149,7 +149,7 @@ func registrationInventory(ctx context.Context, root string, specification model
 			}
 			component.Path = filepath.Join(directory, filepath.FromSlash(component.Path))
 		}
-		inventory, err = FromFiles(directory, specification.Components)
+		inventory, err = FromFiles(ctx, directory, specification.Components, nil)
 	}
 	if err != nil {
 		return empty, noLicense, err

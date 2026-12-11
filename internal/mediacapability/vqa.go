@@ -20,8 +20,8 @@ import (
 // page serves the activation the harness proved.
 func vqaCapability() Capability {
 	return Capability{
-		Resolve: func(ctx context.Context, path string) (Source, error) {
-			inventory, err := modelartifact.FromHFPathContext(ctx, path)
+		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+			inventory, err := modelartifact.FromHFPathContext(ctx, path, identify)
 			return definitionSource(inventory, err, func(modelID artifact.ID) (recipe.Definition, error) {
 				return modelrecipe.CapabilityDefinition(recipe.TaskVQA, modelID)
 			})

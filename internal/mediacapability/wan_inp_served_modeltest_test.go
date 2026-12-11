@@ -112,7 +112,7 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 
 	// 2. Resolve wan-official through videoCapability, store the start and end
 	// picture artifacts in overgodb, and count heldfile.Session opens.
-	src := testcheck.Must(resolveVideoSource(ctx, wanRoot))(t)
+	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-inp-served")
 	definition, extraContents, err := src.Define(modelID)
 	testcheck.NoError(t, err)

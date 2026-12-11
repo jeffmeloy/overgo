@@ -50,10 +50,10 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	defer store.Close()
 	publication := audioPublication{store: store}
 	modelRoot := stageDirInRoot(t, filepath.Join(roots.Models, "speaker"), liveModelRoot)
-	inventory, err := modelartifact.FromFiles(modelRoot, []modelartifact.FileSpec{
+	inventory, err := modelartifact.FromFiles(t.Context(), modelRoot, []modelartifact.FileSpec{
 		{Path: filepath.Join(modelRoot, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
 		{Path: filepath.Join(modelRoot, "config.json"), Name: "config.json", Role: artifact.ComponentConfig},
-	})
+	}, nil)
 	testcheck.NoError(t, err)
 	batch, err := inventory.Batch("speaker/model")
 	publication.commit(t, batch, err)

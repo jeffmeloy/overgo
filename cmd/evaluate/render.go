@@ -18,6 +18,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
@@ -250,7 +251,7 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 		err = errors.Join(err, releaseErr)
 	}()
 	capability := mediacapability.Catalog[task]
-	source, err := capability.Resolve(ctx, path)
+	source, err := discovery.Identified(ctx, store, path, capability.Resolve)
 	if err != nil {
 		return nil, err
 	}

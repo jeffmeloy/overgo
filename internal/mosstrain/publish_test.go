@@ -2,6 +2,7 @@ package mosstrain
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,5 +81,44 @@ func TestAServedTargetIsRefusedBeforeTraining(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(empty, 0o755))
 	if err := CheckServedTarget(empty, filepath.Join(root, "other")); err == nil {
 		t.Fatal("a base with no file passes")
+	}
+}
+
+// TestAdminTreesAreNotData holds a published model to the base's own files (SQA-752): the base's checkout's
+// administration, .git and .cache at any depth, beside its components or in its transformer, is linked into no served
+// model, and a base holding nothing else has no file to serve from.
+func TestAdminTreesAreNotData(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	base, served := filepath.Join(root, "base"), filepath.Join(root, "served")
+	transformer := filepath.Join(base, transformerDirectory)
+	const module = "layers.0.proj.q"
+	weight := module + ".weight"
+	testcheck.NoError(t, os.MkdirAll(transformer, 0o755))
+	testcheck.NoError(t, safetensors.Save(filepath.Join(transformer, "diffusion_pytorch_model.safetensors"), map[string][]float32{weight: {1, 2, 3, 4}}, map[string][]int{weight: {2, 2}}, nil))
+	for _, name := range []string{
+		"transformer/config.json", "vae/config.json", ".git/lfs/objects/weights", ".cache/huggingface/download/vae.metadata",
+		"vae/.git/HEAD", "transformer/.cache/huggingface/download/config.json.lock",
+	} {
+		testcheck.WriteTextFile(t, base, name, "{}")
+	}
+	adapter := peft.Adapter{
+		Config:  peft.Config{BaseModel: "base/model", Rank: 1, Alpha: 1},
+		Modules: map[string]peft.Module{module: {Rank: 1, In: 2, Out: 2, Alpha: 1, Down: []float32{1, 0}, Up: []float32{1, 0}}},
+	}
+	testcheck.NoError(t, PublishServed(base, served, adapter))
+	testcheck.NoError(t, filepath.WalkDir(served, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && (entry.Name() == ".git" || entry.Name() == ".cache") {
+			t.Errorf("the served model holds the base's administration %s", path)
+		}
+		return err
+	}))
+	if _, err := os.Stat(filepath.Join(served, "vae", "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	administration := filepath.Join(root, "administration")
+	testcheck.WriteTextFile(t, administration, ".git/lfs/objects/weights", "weights")
+	if err := CheckServedTarget(administration, filepath.Join(root, "other")); err == nil {
+		t.Error("a base holding only its checkout's administration passes as one with a file to serve from")
 	}
 }

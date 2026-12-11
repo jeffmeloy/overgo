@@ -17,13 +17,13 @@ import (
 	"overgo/internal/routedlm"
 )
 
-func resolveImageSource(ctx context.Context, path string) (Source, error) {
+func resolveImageSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
 	collection, held, err := rae.ResolveCollection(path)
 	if err != nil {
 		return Source{}, err
 	}
 	if held {
-		return raeImageSource(path, collection)
+		return raeImageSource(ctx, path, collection, identify)
 	}
 	identity, err := hfrepo.InspectIdentity(path)
 	if err != nil {
@@ -37,9 +37,9 @@ func resolveImageSource(ctx context.Context, path string) (Source, error) {
 	var inventory modelartifact.Inventory
 	switch source.Inventory {
 	case modelrecipe.SourceInventoryHF:
-		inventory, err = modelartifact.FromHFPathContext(ctx, path)
+		inventory, err = modelartifact.FromHFPathContext(ctx, path, identify)
 	case modelrecipe.SourceInventoryRootSafetensors:
-		inventory, err = imageGenInventory(path)
+		inventory, err = modelartifact.FromSafetensorsDirectory(ctx, "image-gen", path, "config.json", identify)
 	default:
 		return Source{}, fmt.Errorf("image-gen: unsupported inventory strategy %q", source.Inventory)
 	}
@@ -92,12 +92,12 @@ func resolveImageSource(ctx context.Context, path string) (Source, error) {
 // reviewed sampler reads, on the profile-free RAE topology. A collection
 // carries no Hugging Face configuration, so it is recognized by the
 // sampler's checkpoint rather than by a source profile's selector.
-func raeImageSource(path string, collection rae.Collection) (Source, error) {
-	inventory, err := modelartifact.FromFiles(path, []modelartifact.FileSpec{
+func raeImageSource(ctx context.Context, path string, collection rae.Collection, identify modelartifact.Identifier) (Source, error) {
+	inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
 		{Path: collection.Checkpoint, Name: "dit", Role: artifact.ComponentWeights},
 		{Path: collection.Decoder, Name: "decoder", Role: artifact.ComponentWeights},
 		{Path: collection.Statistics, Name: "statistics", Role: artifact.ComponentWeights},
-	})
+	}, identify)
 	return definitionSource(inventory, err, func(modelID artifact.ID) (recipe.Definition, error) {
 		return modelrecipe.GenerationDefinition(modelrecipe.ModuleRAEImagePrepare, modelID, artifact.ID{})
 	})

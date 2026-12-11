@@ -113,7 +113,7 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	}
 
 	// 2. Store the held source clip, start picture, and recorded Canny control clip.
-	src := testcheck.Must(resolveVideoSource(ctx, wanRoot))(t)
+	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-control-served")
 	definition, extraContents, err := src.Define(modelID)
 	testcheck.NoError(t, err)

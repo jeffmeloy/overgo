@@ -115,7 +115,7 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 	if err != nil {
 		return result, err
 	}
-	inventory, err := speechsynth.Inventory(directory)
+	inventory, err := speechsynth.Inventory(ctx, directory, nil)
 	if err != nil || inventory.Manifest.ID != base.Model {
 		return result, errors.Join(errors.New("speech training: base inventory differs"), err)
 	}

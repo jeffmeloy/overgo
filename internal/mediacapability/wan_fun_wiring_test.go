@@ -65,7 +65,7 @@ func TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults(t *test
 		testcheck.NoError(t, safetensors.Save(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
 		testcheck.NoError(t, safetensors.Save(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
 
-		source := testcheck.Must(resolveVideoSource(t.Context(), dir))(t)
+		source := testcheck.Must(resolveVideoSource(t.Context(), dir, nil))(t)
 		modelID := source.Inventory.Manifest.ID
 		if prev, dup := seenIDs[modelID]; dup {
 			t.Fatalf("%s shared model ID %s with %s", tc.name, modelID, prev)
@@ -119,7 +119,7 @@ func TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults(t *test
 	testcheck.NoError(t, os.WriteFile(filepath.Join(shared, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
 	testcheck.NoError(t, safetensors.Save(filepath.Join(shared, "vae", "wan_2.1_vae.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
 	testcheck.NoError(t, safetensors.Save(filepath.Join(shared, "clip_vision", "clip_vision_h.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
-	sharedSource := testcheck.Must(resolveVideoSource(t.Context(), shared))(t)
+	sharedSource := testcheck.Must(resolveVideoSource(t.Context(), shared, nil))(t)
 	for _, namespace := range []string{"denoiser/t2v", "denoiser/fun_inp", "denoiser/fun_control", "denoiser/fun_camera"} {
 		if _, ok := sharedSource.Inventory.TensorInventory.Tensor(namespace + "/blocks.0.self_attn.q.weight"); !ok {
 			t.Fatalf("wan-official inventory missing %s/blocks.0.self_attn.q.weight", namespace)

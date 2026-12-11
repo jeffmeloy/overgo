@@ -139,7 +139,7 @@ func pairFiles(collection Collection, encoder string) []modelartifact.FileSpec {
 // latent statistics it decodes under and the encoder beside the collection.
 // Serving and training name a pair by this one inventory, so a model trained
 // is the model served. held is false when directory is neither.
-func PairInventory(directory string) (inventory modelartifact.Inventory, held bool, err error) {
+func PairInventory(ctx context.Context, directory string, identify modelartifact.Identifier) (inventory modelartifact.Inventory, held bool, err error) {
 	bridged, isBridged, err := ResolveBridgedPair(directory)
 	if err != nil {
 		return inventory, isBridged, err
@@ -161,7 +161,7 @@ func PairInventory(directory string) (inventory modelartifact.Inventory, held bo
 			Path: filepath.Join(bridged.Collection.encoder, processorConfig), Name: "decoder/processor", Role: artifact.ComponentConfig,
 		})
 	}
-	inventory, err = modelartifact.FromFiles(filepath.Dir(filepath.Clean(directory)), files)
+	inventory, err = modelartifact.FromFiles(ctx, filepath.Dir(filepath.Clean(directory)), files, identify)
 	if err == nil {
 		var own artifact.Location
 		own, err = artifact.CanonicalLocalLocation(inventory.Manifest.ID, artifact.LocationDirectory, directory)

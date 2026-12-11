@@ -103,23 +103,22 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 
 // TestFailedFirstReadsEachCellOnce holds SQA-690's first part: the cells are put in order by each one's standing, read
 // once a cell, and a standing that cannot be read is the order's error. The sort had read two standings a comparison,
-// each walking the data root, and dropped their errors.
+// each walking the data root, and dropped their errors. A cell's inputs are read only where its last ending passed, as
+// one that failed or never ran is credited under none (SQA-757).
 func TestFailedFirstReadsEachCellOnce(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
-	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "ordered"), testutil.ArtifactID(t, artifact.KindRecipe, "ordered")
-	cell := func(name string) Selected {
-		return Selected{ModelValidation: ModelValidation{Model: model, ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Recipe: recipeID, Location: "/models/" + name}}
-	}
+	cell := servingCells(t, "ordered")
 	reads := 0
 	code := func(ModelValidation) (string, error) { reads++; return "v1", nil }
 	credit := testcheck.Must(openCellCredit(path, "store", code))(t)
 	testcheck.NoError(t, credit.record(cell("failed").ModelValidation, true))
-	cells := []Selected{cell("a"), cell("b"), cell("failed"), cell("c"), cell("d")}
+	testcheck.NoError(t, credit.record(cell("passed").ModelValidation, false))
+	cells := []Selected{cell("a"), cell("b"), cell("failed"), cell("passed"), cell("c")}
 	reads = 0
 	ordered := testcheck.Must(failedFirst(cells, credit))(t)
-	if reads != len(cells) || ordered[0].ModelName != "failed" {
-		t.Errorf("the order read %d standings for %d cells and put %s first; want one a cell and the failed first", reads, len(cells), ordered[0].ModelName)
+	if reads != 1 || ordered[0].ModelName != "failed" {
+		t.Errorf("the order read the inputs of %d cells and put %s first; want those of the one whose last ending passed and the failed first", reads, ordered[0].ModelName)
 	}
 	broken := testcheck.Must(openCellCredit(path, "store", func(ModelValidation) (string, error) { return "", os.ErrPermission }))(t)
 	if _, err := failedFirst(cells, broken); !errors.Is(err, os.ErrPermission) {

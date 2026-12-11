@@ -103,7 +103,7 @@ func testServedSpeech(t *testing.T, fixtureName, directory string, prepareVoice 
 		t.Fatal("the fixture holds no text")
 	}
 	synth := testcheck.Must(LoadSynthesizer(directory))(t)
-	inventory := testcheck.Must(Inventory(synth.directory))(t)
+	inventory := testcheck.Must(Inventory(t.Context(), synth.directory, nil))(t)
 	weightMatch := false
 	for _, component := range inventory.Manifest.Components {
 		if component.Role == artifact.ComponentWeights && component.Artifact.DigestHex() == fixture.WeightsSHA256 {
@@ -125,7 +125,7 @@ func testServedSpeech(t *testing.T, fixtureName, directory string, prepareVoice 
 		liveRoots := testcheck.Must(dataroot.Resolve())(t)
 		privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 		stagedDir := overgodbtest.StageModel(t, privateRoots, directory)
-		stagedInventory := testcheck.Must(Inventory(stagedDir))(t)
+		stagedInventory := testcheck.Must(Inventory(t.Context(), stagedDir, nil))(t)
 		batch := testcheck.Must(stagedInventory.Batch("voice-reference-model"))(t)
 		if _, err := artifact.Publish(t.Context(), store, batch); err != nil {
 			t.Fatal(err)

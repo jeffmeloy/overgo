@@ -32,7 +32,7 @@ func TestLiveEditRecordsItsOwnDirectory(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(wan, "config.json"), []byte(`{}`), 0o600))
 	testcheck.NoError(t, safetensors.Save(filepath.Join(wan, "diffusion_pytorch_model.safetensors"),
 		map[string][]float32{"weight": {1}}, map[string][]int{"weight": {1}}, nil))
-	source := testcheck.Must(resolveVideoSource(t.Context(), edit))(t)
+	source := testcheck.Must(resolveVideoSource(t.Context(), edit, nil))(t)
 	model := source.Inventory.Manifest.ID
 	for _, directory := range []string{parent, edit} {
 		want := artifact.Location{Artifact: model, Kind: artifact.LocationDirectory, Value: directory}

@@ -29,10 +29,10 @@ func TestTheSelectionKeepsTheIdentitiesItHashed(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(root, 0o755))
 	testcheck.NoError(t, os.WriteFile(config, []byte(`{"model_type":"un0"}`), 0o600))
 	testcheck.NoError(t, safetensors.Save(weights, map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
-	inventory := testcheck.Must(modelartifact.FromFiles(root, []modelartifact.FileSpec{
+	inventory := testcheck.Must(modelartifact.FromFiles(t.Context(), root, []modelartifact.FileSpec{
 		{Path: config, Name: "config", Role: artifact.ComponentConfig},
 		{Path: weights, Name: "weights", Role: artifact.ComponentWeights},
-	}))(t)
+	}, nil))(t)
 	batch := testcheck.Must(inventory.Batch("fixture/model/un0"))(t)
 	testcheck.NoError(t, modelrecipe.PublishFacts(ctx, store, batch))
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskGeneration, inventory.Manifest.ID))(t)

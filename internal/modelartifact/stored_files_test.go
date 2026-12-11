@@ -18,7 +18,7 @@ func TestReinspectStoredFilesRefusesPhysicalDrift(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	path := filepath.Join(root, "model.safetensors")
 	writeSafetensor(t, path, "first")
-	inventory := testcheck.Must(FromFiles(root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}))(t)
+	inventory := testcheck.Must(FromFiles(t.Context(), root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}, nil))(t)
 	batch := testcheck.Must(inventory.Batch("test/model"))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)

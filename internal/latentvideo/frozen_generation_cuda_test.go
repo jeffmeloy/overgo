@@ -340,7 +340,7 @@ func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 		}
 		wantModel, wantRecipe = "67c7b0c56742b6f7477ec2c414ae8a337ace22e311b4f03f55860916706314df", "7cd66ed08ebee5e566dca3682e7d6d9f0b06f8384f19b1f1dfb416a272126965"
 	}
-	inventory, err := modelartifact.FromFiles(inventoryRoot, files)
+	inventory, err := modelartifact.FromFiles(t.Context(), inventoryRoot, files, nil)
 	testcheck.NoError(t, err)
 	if inventory.Manifest.ID.String() != "model:sha256:"+wantModel {
 		t.Fatal("frozen model changed", inventory.Manifest.ID)

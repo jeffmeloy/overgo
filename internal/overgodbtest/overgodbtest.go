@@ -137,7 +137,9 @@ func StageFile(t testing.TB, dst, src string) string {
 	return testcheck.Must(linkFile(dst, src))(t)
 }
 
-// linkDir mirrors srcDir's directory tree at dstDir via linkFile.
+// linkDir mirrors srcDir's directory tree at dstDir via linkFile, its checkout's administration left out
+// (dataroot.WalkData): no model reads it, and linked it had staged thousands of .git/lfs and .cache/huggingface files
+// into test scratch (SQA-752).
 func linkDir(dstDir, srcDir string) (string, error) {
 	realSrc, err := pathidentity.Canonical(srcDir)
 	if err != nil {
@@ -146,7 +148,7 @@ func linkDir(dstDir, srcDir string) (string, error) {
 	if err := os.MkdirAll(dstDir, 0o700); err != nil {
 		return "", err
 	}
-	if err := filepath.WalkDir(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
+	if err := dataroot.WalkData(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}

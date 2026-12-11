@@ -95,8 +95,11 @@ func TestARememberedPassKeepsWhatItHashed(t *testing.T) {
 
 // TestARememberedPassAnswersAStoreItCannotWrite holds a listing over a store opened
 // for reading to answering: a model registered since the memo was last kept is hashed, the catalog
-// names it present, and the pass does not fail because it cannot keep the digest. The scorecard
-// reads the store this way, and it read "store is read-only" after every registration.
+// names it present, and the pass does not fail because its store cannot write. The scorecard
+// reads the store this way, and it read "store is read-only" after every registration. What the
+// pass hashed is kept through a writer of the store's own, which the reading store then reads:
+// validate reads its store so, and a pass over it had kept nothing, so each of its processes read
+// again every file the last had read (SQA-756).
 func TestARememberedPassAnswersAStoreItCannotWrite(t *testing.T) {
 	ctx := t.Context()
 	roots := dataroot.ForBase(t.TempDir())
@@ -109,8 +112,8 @@ func TestARememberedPassAnswersAStoreItCannotWrite(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Model != manifest.ID || !entries[0].Present {
 		t.Fatalf("a read-only listing = (%+v, %v), want the forecast model present", entries, err)
 	}
-	if _, bound, err := artifact.ResolveAlias(ctx, reader, IdentityEvidenceAlias); err != nil || bound {
-		t.Fatalf("a read-only listing kept identity evidence (%t, %v)", bound, err)
+	if _, bound, err := artifact.ResolveAlias(ctx, reader, IdentityEvidenceAlias); err != nil || !bound {
+		t.Fatalf("a read-only listing kept no identity evidence (%t, %v)", bound, err)
 	}
 }
 

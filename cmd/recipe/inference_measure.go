@@ -71,16 +71,17 @@ func measureRunner(repository, path string, journey bool) error {
 // inference recipe and the requests that recipe's verification ran, in its
 // order and at least one. A measurement runs the first.
 func measuredRequest(ctx context.Context, repository, path string) (model, active artifact.ID, requests []evaluation.ExactCase, err error) {
-	inventory, err := taskModelInventory(path, recipe.TaskInference)
-	if err != nil {
-		return model, active, requests, err
-	}
 	reader, err := overgodb.OpenReadOnly(repository)
 	if err != nil {
 		return model, active, requests, err
 	}
+	defer func() { err = errors.Join(err, reader.Close()) }()
+	inventory, err := taskModelInventory(ctx, reader, path, recipe.TaskInference)
+	if err != nil {
+		return model, active, requests, err
+	}
 	active, requests, err = verifiedCase(ctx, reader, inventory.Manifest.ID)
-	return inventory.Manifest.ID, active, requests, errors.Join(err, reader.Close())
+	return inventory.Manifest.ID, active, requests, err
 }
 
 // journeyInference prints where the time of a first request goes on the model

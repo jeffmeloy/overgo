@@ -8,8 +8,10 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
 )
@@ -59,11 +61,10 @@ func CapabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 }
 
 // Remembered runs pass over the store's own digest memo and keeps what it hashed (keepMemo), so the next pass, in this
-// process or another, answers each registered file from its stat instead of reading its bytes again; a pass that
-// hashed nothing publishes nothing. A store opened for reading cannot keep what the pass hashed: the pass is whole all
-// the same, and the next pass that can write keeps it. A catalog or servable listing given no memo runs so: a memo
-// loaded and not kept, or none given, had each validate read the registered Safetensors weights again, a dry selection
-// 89.6 GB in two minutes and a measurement's preflight 610 GB (catalog-memo, SQA-722).
+// process or another, answers each file it judged from its stat instead of reading its bytes again; a pass that
+// hashed nothing publishes nothing. A catalog or servable listing given no memo runs so: a memo loaded and not kept,
+// or none given, had each validate read the registered Safetensors weights again, a dry selection 89.6 GB in two
+// minutes and a measurement's preflight 610 GB (catalog-memo, SQA-722).
 func Remembered(ctx context.Context, store *overgodb.Store, pass func(memo *Memo) error) error {
 	memo := LoadMemo(ctx, store)
 	if err := pass(memo); err != nil {
@@ -72,12 +73,41 @@ func Remembered(ctx context.Context, store *overgodb.Store, pass func(memo *Memo
 	return keepMemo(ctx, store, memo)
 }
 
-// keepMemo publishes what memo hashed to store (PublishMemo); a store opened for reading keeps nothing.
+// Identified is what resolve names the files at path as, each judged through the store's own digest memo, kept
+// (Remembered): a file whose size and modification time are those an earlier judging read it under is named by what
+// that judging read, and is not read again. A capability model's measurement and evaluation name it so
+// (mediacapability.Capability.Resolve): each had read its weights whole to name it, a measurement's preflight some
+// 550 GB and its cells as much again (SQA-756).
+func Identified[T any](ctx context.Context, store *overgodb.Store, path string, resolve func(context.Context, string, modelartifact.Identifier) (T, error)) (named T, err error) {
+	err = Remembered(ctx, store, func(memo *Memo) (err error) {
+		named, err = resolve(ctx, path, memo.Identify)
+		return err
+	})
+	return named, err
+}
+
+// keepMemo publishes what memo hashed to store (PublishMemo). A store opened for reading keeps it through a writer of
+// the same store opened for the keeping alone and closed at once, without waiting for another: one another process
+// writes keeps nothing, and the next pass that hashes keeps it. The reading store then reads what was kept, so the
+// process's next pass claims it too. A store opened for reading had kept nothing, and validate reads its store so,
+// leaving the producers it starts the writer: every phase of a measurement hashed again what its last had hashed, and
+// a model directory's files no catalog judges, every binding (SQA-756).
 func keepMemo(ctx context.Context, store *overgodb.Store, memo *Memo) error {
-	if err := PublishMemo(ctx, store, memo); err != nil && !errors.Is(err, overgodb.ErrReadOnly) {
+	err := PublishMemo(ctx, store, memo)
+	if !errors.Is(err, overgodb.ErrReadOnly) {
 		return err
 	}
-	return nil
+	writer, err := overgodb.Open(store.DataRoots().Store)
+	if errors.Is(err, processlock.ErrBusy) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(PublishMemo(ctx, writer, memo), writer.Close()); err != nil {
+		return err
+	}
+	return store.Refresh(ctx)
 }
 
 // ModelCatalog is the catalog a person reads and picks from: every model whose bytes are here, activated or not, and every

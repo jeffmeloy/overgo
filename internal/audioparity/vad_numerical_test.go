@@ -141,7 +141,7 @@ func loadVADArtifactsFor(t *testing.T, store, target *overgodb.Store, model vadN
 			for i := range components {
 				components[i].Path = filepath.Join(root, components[i].Path)
 			}
-			inventory, err := modelartifact.FromFiles(root, components)
+			inventory, err := modelartifact.FromFiles(t.Context(), root, components, nil)
 			if err != nil || inventory.Manifest.ID != registration.Model || inventory.TensorInventory.ID != registration.Tensors {
 				t.Fatalf("VAD physical identity differs: %v", err)
 			}

@@ -3,19 +3,16 @@ package main
 import (
 	"cmp"
 	"context"
-	"maps"
-	"os"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 
 	"overgo/internal/artifact"
-	"overgo/internal/clioptions"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
-	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
@@ -143,7 +140,8 @@ func proofCost(ctx context.Context, store *overgodb.Store, cell ModelValidation)
 // its exclusion by its model's declared domains; a training or projection
 // proof the wall of the run its activation accepted, then the grounding the
 // training and projection routes take, then what the files its command is given
-// are (consumedFiles). A read of a record that fails fails the command:
+// are (consumedFiles), or, where one cannot be judged, why its credit is
+// withheld (Withheld). A read of a record that fails fails the command:
 // an unread record is no reason to spend a device re-acquiring blind.
 func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation) error {
 	var benchmarks *benchmarkEvidence
@@ -169,38 +167,23 @@ func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []
 	if err := groundProjection(ctx, root, store, cells); err != nil {
 		return err
 	}
-	// Last, since the grounding decides which paths a cell's command is given. A run's later phases read the digests
-	// its earlier ones took, so a model's bytes are read once a run, not once a phase.
-	listed := runDigests()
-	for index, cell := range cells {
-		cells[index].Consumed = consumedFiles(ctx, store, cell, listed)
-	}
-	keepDigests(listed)
-	return nil
-}
-
-// runDigests are the file digests the measurement run this phase belongs to has taken (clioptions.MeasurementRunEnvironment),
-// none outside a run.
-func runDigests() map[string]string {
-	var run plan.MeasurementRun
-	if path := os.Getenv(clioptions.MeasurementRunEnvironment); path == "" || jsonfile.Decode(path, &run) != nil || run.Digests == nil {
-		return map[string]string{}
-	}
-	return run.Digests
-}
-
-// keepDigests adds the digests this phase took to its run's record, for the phases after it. A file that could not be
-// hashed stands for no digest (consumedFiles), and is hashed again by the next phase that binds it.
-func keepDigests(listed map[string]string) {
-	path := os.Getenv(clioptions.MeasurementRunEnvironment)
-	if path == "" {
-		return
-	}
-	_ = plan.RecordDigests(path, maps.Collect(func(yield func(string, string) bool) {
-		for file, digest := range listed {
-			if artifact.ValidHexDigest(digest) && !yield(file, digest) {
-				return
+	// Last, since the grounding decides which paths a cell's command is given. Each file is judged through the store's
+	// digest memo, kept (discovery.Remembered), so a file whose size and modification time are those an earlier judging
+	// read it under, in this phase, an earlier one or an earlier run, is not read again, and one whose are not is. A run's
+	// phases had kept the digests they took in the run's record, by path alone: a run's dry selection and its preflight
+	// each read every consumed file (230.95 GB in 3m24s at fc0a24612), and a file changed during a run was judged as it
+	// was when the run first read it (SQA-756).
+	return discovery.Remembered(ctx, store, func(memo *discovery.Memo) error {
+		for index, cell := range cells {
+			consumed, err := consumedFiles(ctx, store, cell, memo.Identify)
+			switch {
+			case errors.Is(err, errUnjudged):
+				cells[index].Withheld = err.Error()
+			case err != nil:
+				return err
 			}
+			cells[index].Consumed = consumed
 		}
-	}))
+		return nil
+	})
 }

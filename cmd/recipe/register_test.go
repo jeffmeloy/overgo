@@ -107,10 +107,11 @@ func TestModelRegistrationIsAtomicIdempotentAndInactive(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repository, "objects")); !os.IsNotExist(err) {
 		t.Fatalf("registration copied objects: %v", err)
 	}
-	if _, err := taskModelInventory("missing", recipe.Task("unsupported")); err == nil {
+	store := overgodbtest.Create(t, t.TempDir())
+	if _, err := taskModelInventory(t.Context(), store, "missing", recipe.Task("unsupported")); err == nil {
 		t.Fatal("unknown task was inferred as a GGUF")
 	}
-	fromStatus, err := taskModelInventory(filepath.Join(root, specification.Directory), recipe.TaskVQA)
+	fromStatus, err := taskModelInventory(t.Context(), store, filepath.Join(root, specification.Directory), recipe.TaskVQA)
 	if err != nil || fromStatus.Manifest.ID != specification.Model {
 		t.Fatalf("shared task inventory differs: %v", err)
 	}

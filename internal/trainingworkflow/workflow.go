@@ -680,9 +680,9 @@ func identifyWeights(ctx context.Context, input string) (artifact.ID, artifact.B
 		if _, bridged, pairErr := rae.ResolveBridgedPair(directory); pairErr != nil {
 			return artifact.ID{}, artifact.Batch{}, pairErr
 		} else if bridged {
-			inventory, _, err = rae.PairInventory(directory)
+			inventory, _, err = rae.PairInventory(ctx, directory, nil)
 		} else if pipeline && len(candidates) == 0 {
-			inventory, err = modelartifact.FromHFPathContext(ctx, directory)
+			inventory, err = modelartifact.FromHFPathContext(ctx, directory, nil)
 		} else if info.IsDir() || len(candidates) > 1 || len(indexes) > 0 {
 			inventory, err = modelartifact.FromSafetensorsPath(directory)
 		}

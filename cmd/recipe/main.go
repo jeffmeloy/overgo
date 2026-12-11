@@ -19,6 +19,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
 	"overgo/internal/gguf"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
@@ -447,7 +448,7 @@ func executeCapability(
 	} else if selection == modelrecipe.SessionSpillover || compatibility.Valid() {
 		return errors.New("recipe: spillover requires an evidence-bound alias")
 	}
-	source, err := capability.Resolve(ctx, path)
+	source, err := discovery.Identified(ctx, store, path, capability.Resolve)
 	if err != nil {
 		return err
 	}
@@ -559,7 +560,7 @@ func measureCapability(repository, path string, task recipe.Task, capability med
 		return err
 	}
 	defer store.Close()
-	source, err := capability.Resolve(ctx, path)
+	source, err := discovery.Identified(ctx, store, path, capability.Resolve)
 	if err != nil {
 		return err
 	}
@@ -728,15 +729,15 @@ func retire(
 // exactly as committed.
 func ensurePolicy(repository, path string, task recipe.Task, reason string) error {
 	ctx := context.Background()
-	inventory, err := taskModelInventory(path, task)
-	if err != nil {
-		return err
-	}
 	store, err := overgodb.Open(repository)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	inventory, err := taskModelInventory(ctx, store, path, task)
+	if err != nil {
+		return err
+	}
 	activation, active, err := modelrecipe.ActiveRecord(ctx, store, inventory.Manifest.ID, task)
 	if err != nil {
 		return err
@@ -755,30 +756,37 @@ func ensurePolicy(repository, path string, task recipe.Task, reason string) erro
 	return nil
 }
 
-// taskModelInventory shares task-specific identity resolution between status
-// and policy operations through the existing capability source owners.
-func taskModelInventory(path string, task recipe.Task) (modelartifact.Inventory, error) {
-	if task == recipe.TaskVQA {
-		return modelartifact.FromHFPath(path)
-	}
+// taskModelInventory shares task-specific identity resolution between status, policy and measurement operations
+// through the existing capability source owners, over store's own digest memo, kept (discovery.Remembered): weights
+// unchanged since a judging of them are named by what it read, a GGUF's shards by the claims the memo makes of them,
+// which a runner that serves them proves (modelartifact.FromGGUFClaimed). Each had read the model's weights whole, a
+// measurement's preflight over every inference model some 200 GB (SQA-756).
+func taskModelInventory(ctx context.Context, store *overgodb.Store, path string, task recipe.Task) (inventory modelartifact.Inventory, err error) {
 	if capability, known := mediacapability.Catalog[task]; known && capability.Resolve != nil {
-		source, err := capability.Resolve(context.Background(), path)
-		if err != nil {
-			return modelartifact.Inventory{}, err
-		}
-		return source.Inventory, nil
+		source, err := discovery.Identified(ctx, store, path, capability.Resolve)
+		return source.Inventory, err
 	}
 	if task != recipe.TaskInference && task != recipe.TaskProjection {
 		return modelartifact.Inventory{}, fmt.Errorf("unsupported model recipe task %q", task)
 	}
+	err = discovery.Remembered(ctx, store, func(memo *discovery.Memo) (err error) {
+		inventory, err = languageInventory(ctx, memo, path, task)
+		return err
+	})
+	return inventory, err
+}
+
+// languageInventory is an inference or projection model's inventory over memo: a GGUF's, or a view's, its shards
+// claimed where memo remembers them, or else, for inference, a Hugging Face directory's.
+func languageInventory(ctx context.Context, memo *discovery.Memo, path string, task recipe.Task) (modelartifact.Inventory, error) {
 	file, err := gguf.Open(path)
 	if err == nil {
-		defer file.Close()
-		return modelartifact.FromGGUF(file, artifact.KindModel)
+		inventory, _, inventoryErr := modelartifact.FromGGUFClaimedContext(ctx, file, artifact.KindModel, memo.Claim)
+		return inventory, errors.Join(inventoryErr, file.Close())
 	}
 	if task == recipe.TaskInference {
 		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
-			return modelartifact.FromHFPath(path)
+			return modelartifact.FromHFPathContext(ctx, path, memo.Identify)
 		}
 	}
 	return modelartifact.Inventory{}, err
@@ -786,15 +794,15 @@ func taskModelInventory(path string, task recipe.Task) (modelartifact.Inventory,
 
 func status(repository, path string, task recipe.Task) error {
 	ctx := context.Background()
-	inventory, err := taskModelInventory(path, task)
-	if err != nil {
-		return err
-	}
 	store, err := overgodb.OpenReadOnly(repository)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	inventory, err := taskModelInventory(ctx, store, path, task)
+	if err != nil {
+		return err
+	}
 	activation, active, err := modelrecipe.ActiveRecord(ctx, store, inventory.Manifest.ID, task)
 	if err != nil {
 		return err

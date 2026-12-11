@@ -1,9 +1,12 @@
 package latentvideo
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
@@ -42,5 +45,31 @@ func TestTheDefaultUpscaleLevelIsTheReadingsBest(t *testing.T) {
 	}
 	if UpscaleLevel("").Default() != "high" {
 		t.Fatalf("a reading refused for a level the effect has not replaced the one kept: a page shows %q", UpscaleLevel("").Default())
+	}
+}
+
+// TestAnUnchangedReadingLeavesItsFile holds the data root's upscale reading to what it reads (SQA-757): taken again on
+// another day, reading what the kept one does, it leaves the file as it is, its bytes and its time, so nothing that read
+// it is held to read it again; one that reads otherwise is written, with its own day. Stamped with the day it was
+// taken, every reading had been a new file, and the one the cycle took at 15:28 voided all its cells and lane passes.
+func TestAnUnchangedReadingLeavesItsFile(t *testing.T) {
+	t.Parallel()
+	roots, _ := overgodbtest.DataRoot(t)
+	reading := UpscaleReading{Read: "2026-12-10", Levels: []LevelReading{{Level: "high", Factor: 2, VMAF: 99}}}
+	testcheck.Must(WriteUpscaleReading(roots, reading))(t)
+	path := UpscaleReadingPath(roots)
+	older := time.Now().Add(-time.Hour).Truncate(time.Second)
+	testcheck.NoError(t, os.Chtimes(path, older, older))
+	kept := testcheck.Must(os.ReadFile(path))(t)
+	again := reading
+	again.Read = "2026-12-11"
+	testcheck.Must(WriteUpscaleReading(roots, again))(t)
+	if info := testcheck.Must(os.Stat(path))(t); !info.ModTime().Equal(older) || !bytes.Equal(testcheck.Must(os.ReadFile(path))(t), kept) {
+		t.Fatalf("the reading taken again, reading what the kept one does, wrote its file anew at %v", info.ModTime())
+	}
+	again.Levels = []LevelReading{{Level: "high", Factor: 2, VMAF: 98}}
+	testcheck.Must(WriteUpscaleReading(roots, again))(t)
+	if written, kept, err := ReadUpscaleReading(roots); err != nil || !kept || written.Read != again.Read || written.Levels[0].VMAF != 98 {
+		t.Fatalf("a reading of other levels kept %+v (%t, %v); want it written with its own day", written, kept, err)
 	}
 }

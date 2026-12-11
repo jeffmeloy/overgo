@@ -94,7 +94,7 @@ func ReadPipelineComponents(directory string) ([]PipelineComponent, error) {
 
 // fromHFPipeline inventories declared components without importing their source.
 // A config.json component requires safetensors and every shard index is checked by FromFiles.
-func fromHFPipeline(ctx context.Context, directory string) (Inventory, error) {
+func fromHFPipeline(ctx context.Context, directory string, identify Identifier) (Inventory, error) {
 	components, err := ReadPipelineComponents(directory)
 	if err != nil {
 		return Inventory{}, err
@@ -159,7 +159,7 @@ func fromHFPipeline(ctx context.Context, directory string) (Inventory, error) {
 	for _, name := range names {
 		specs = append(specs, FileSpec{Path: filepath.Join(directory, filepath.FromSlash(name)), Name: name, Role: files[name]})
 	}
-	return fromFilesContext(ctx, directory, specs)
+	return FromFiles(ctx, directory, specs, identify)
 }
 
 func pipelineConfig(path string) (map[string]json.RawMessage, error) {

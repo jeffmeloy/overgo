@@ -37,7 +37,7 @@ const reconstructionFloorDB = 30
 func TestPictureRoundTripsThroughAnInstalledAutoencoder(t *testing.T) {
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	capability := Catalog[recipe.TaskReconstruction]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskReconstruction, modelID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

@@ -1,8 +1,10 @@
 package overgodbtest
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -61,5 +63,27 @@ func TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot(t *testing.T) {
 	t.Setenv(dataroot.Env, liveBase)
 	if _, err := linkFile(filepath.Join(t.TempDir(), "weights.bin"), liveFile); err == nil {
 		t.Fatal("linkFile accepted staging a live OVERGO_DATA_ROOT file outside scratch")
+	}
+}
+
+// TestAdminTreesAreNotData holds a staged model to its own files (SQA-752): its checkout's administration, .git and
+// .cache at any depth, is not linked into the test's scratch, where thousands of .git/lfs and .cache/huggingface files
+// had been.
+func TestAdminTreesAreNotData(t *testing.T) {
+	t.Parallel()
+	source, staged := t.TempDir(), filepath.Join(t.TempDir(), "model")
+	for _, name := range []string{"model.safetensors", ".git/lfs/objects/weights", ".cache/huggingface/download/model.metadata", "source/.git/HEAD", "source/train.py"} {
+		testcheck.WriteTextFile(t, source, name, "x")
+	}
+	StageDir(t, staged, source)
+	var linked []string
+	testcheck.NoError(t, filepath.WalkDir(staged, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && path != staged {
+			linked = append(linked, filepath.ToSlash(testcheck.Must(filepath.Rel(staged, path))(t)))
+		}
+		return err
+	}))
+	if want := []string{"model.safetensors", "source", "source/train.py"}; !slices.Equal(linked, want) {
+		t.Errorf("staged %q, want the model's own files %q", linked, want)
 	}
 }

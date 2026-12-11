@@ -32,21 +32,13 @@ type ClipRuntimes struct {
 // RecordClipRuntimesCommand is the command that writes the record, which a refusal for a runtime not found names.
 const RecordClipRuntimesCommand = "go run ./cmd/generate -clip-runtimes -ffmpeg <FFmpeg executable> -effects <directory of NVIDIA's Video Effects runtime>"
 
-// clipRuntimesPath is where the current data root keeps the record.
-func clipRuntimesPath() (string, error) {
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return "", err
-	}
-	return roots.File(dataroot.ClipRuntimes), nil
-}
-
 // ReadClipRuntimes reads the record the current data root keeps, empty where it keeps none, and where it is.
 func ReadClipRuntimes() (ClipRuntimes, string, error) {
-	path, err := clipRuntimesPath()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return ClipRuntimes{}, "", err
 	}
+	path := roots.File(dataroot.ClipRuntimes)
 	held, err := clipRuntimesAt(path)
 	return held, path, err
 }
@@ -73,10 +65,11 @@ func RecordClipRuntimes(runtimes ClipRuntimes, files []string) (string, error) {
 			return "", err
 		}
 	}
-	path, err := clipRuntimesPath()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return "", err
 	}
+	path := roots.Destination(dataroot.ClipRuntimes)
 	return path, jsonfile.Write(path, runtimes, fs.FileMode(0o644))
 }
 

@@ -31,10 +31,11 @@ import (
 )
 
 // Capability is one task the catalog can register and execute: Resolve reads a
-// model path into its inventory and recipe definition; Execute runs the
+// model path into its inventory and recipe definition, each file identified by
+// the Identifier it is given (a nil one reads every file whole); Execute runs the
 // compiled program against the model bytes with a JSON input.
 type Capability struct {
-	Resolve func(context.Context, string) (Source, error)
+	Resolve func(context.Context, string, modelartifact.Identifier) (Source, error)
 	Execute capabilityruntime.Executor
 	// ValidationInput derives a bounded functional request from source geometry.
 	// It establishes executable output and repeatability rather than model quality.
@@ -86,12 +87,12 @@ func definitionSource(
 }
 
 func inventoryCapability(
-	inventory func(string) (modelartifact.Inventory, error),
+	inventory func(context.Context, string, modelartifact.Identifier) (modelartifact.Inventory, error),
 	execute capabilityruntime.Executor,
 ) Capability {
 	return Capability{
-		Resolve: func(_ context.Context, path string) (Source, error) {
-			resolved, err := inventory(path)
+		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+			resolved, err := inventory(ctx, path, identify)
 			return Source{Inventory: resolved}, err
 		},
 		Execute: execute,
@@ -121,8 +122,8 @@ func thoughtBankCapability() Capability {
 		thoughtbank.RegisterRuntime,
 	)
 	return Capability{
-		Resolve: func(_ context.Context, path string) (Source, error) {
-			inventory, inventoryErr := thoughtBankInventory(path)
+		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+			inventory, inventoryErr := thoughtBankInventory(ctx, path, identify)
 			return definitionSource(inventory, inventoryErr, func(modelID artifact.ID) (recipe.Definition, error) {
 				return modelrecipe.CapabilityDefinition(recipe.TaskGeneration, modelID)
 			})
@@ -134,7 +135,7 @@ func thoughtBankCapability() Capability {
 // Projection is the projection capability for one projector file: the model
 // and the projector bind into a projection recipe (no executor).
 func Projection(ctx context.Context, store overgodb.DocumentReader, projectorPath string) Capability {
-	return Capability{Resolve: func(_ context.Context, modelPath string) (Source, error) {
+	return Capability{Resolve: func(_ context.Context, modelPath string, _ modelartifact.Identifier) (Source, error) {
 		candidate, err := modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath)
 		if err != nil {
 			return Source{}, err
@@ -183,7 +184,7 @@ func activityCapability() Capability {
 // forecastCapability is a forecasting model's capability: its answer is one flat list, read in steps by the levels
 // its model declares.
 func forecastCapability() Capability {
-	capability := inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[[]float32, *seriesforecast.Model, seriesforecast.Forecast](
+	capability := inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[[]float32, *seriesforecast.Model, seriesforecast.Forecast](
 		"forecast", seriesforecast.ValidateRequest,
 		capabilityruntime.IgnoreInput[[]float32](seriesforecast.Load), seriesforecast.RegisterRuntime))
 	capability.Levels = seriesforecast.Levels
@@ -200,7 +201,7 @@ var Catalog = map[recipe.Task]Capability{
 		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, request tabularicl.Request) (*tabularicl.Model, error) {
 			return tabularicl.LoadTask(path, request.Task)
 		}, tabularicl.RegisterRuntime)),
-	recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
+	recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
 		"seq2seq", textgeneration.Validate,
 		capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)),
 	recipe.TaskSpeech:            speechCapability(speechsynth.LoadSynthesizer),
@@ -209,7 +210,7 @@ var Catalog = map[recipe.Task]Capability{
 	recipe.TaskImageGen:          imageCapability(),
 	recipe.TaskVideoGen:          videoCapability(),
 	recipe.TaskVQA:               vqaCapability(),
-	recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
+	recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
 		"image-embedding", vitencoder.ValidateEmbeddingRequest,
 		capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)),
 	recipe.TaskReconstruction: reconstructionCapability(),
@@ -226,8 +227,8 @@ var Catalog = map[recipe.Task]Capability{
 // the CPU recipe its streams need.
 func transcriptionCapability() Capability {
 	return Capability{
-		Resolve: func(ctx context.Context, path string) (Source, error) {
-			inventory, err := modelartifact.FromHFPathContext(ctx, path)
+		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+			inventory, err := modelartifact.FromHFPathContext(ctx, path, identify)
 			if err != nil {
 				return Source{}, err
 			}
@@ -349,11 +350,11 @@ func loadRecognizer(ctx context.Context, _ artifact.Repository, path string, pro
 
 // activityInventory is a whole-recording activity checkpoint: its weights and
 // the feature statistics its frontend was declared from.
-func activityInventory(path string) (modelartifact.Inventory, error) {
-	return modelartifact.FromFiles(path, []modelartifact.FileSpec{
+func activityInventory(ctx context.Context, path string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {
+	return modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
 		{Path: filepath.Join(path, activityWeights), Name: "weights", Role: artifact.ComponentWeights},
 		{Path: filepath.Join(path, "cmvn.ark"), Name: "cmvn", Role: artifact.ComponentPreprocessor},
-	})
+	}, identify)
 }
 
 // activityWeights is the checkpoint file an activity model directory holds.
@@ -363,7 +364,7 @@ const activityWeights = "model.pth.tar"
 // the checkpoint's weights and refuses weights no reviewed declaration
 // answers for, rather than binding them to another checkpoint's tensors.
 func loadActivityDetector(ctx context.Context, _ artifact.Repository, path string, _ recipe.Program, request speechactivity.DetectionRequest) (*speechactivity.OfflineDetector, error) {
-	inventory, err := activityInventory(path)
+	inventory, err := activityInventory(ctx, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("activity detection: checkpoint: %w", err)
 	}
@@ -442,11 +443,7 @@ func speechCapability(load func(string) (*speechsynth.Synthesizer, error)) Capab
 			"speech", speechsynth.ValidateSynthesisRequest, loaded, speechsynth.RegisterWholeText)))
 }
 
-func imageGenInventory(path string) (modelartifact.Inventory, error) {
-	return modelartifact.FromSafetensorsDirectory("image-gen", path, "config.json")
-}
-
-func tabularInventory(path string) (modelartifact.Inventory, error) {
+func tabularInventory(ctx context.Context, path string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {
 	var specs []modelartifact.FileSpec
 	for _, head := range tabularicl.Tasks() {
 		specs = append(specs,
@@ -454,13 +451,13 @@ func tabularInventory(path string) (modelartifact.Inventory, error) {
 			modelartifact.FileSpec{Path: filepath.Join(path, head, "model.safetensors"), Name: head + "/weights", Role: artifact.ComponentWeights},
 		)
 	}
-	return modelartifact.FromFiles(path, specs)
+	return modelartifact.FromFiles(ctx, path, specs, identify)
 }
 
-func thoughtBankInventory(path string) (modelartifact.Inventory, error) {
-	return modelartifact.FromFiles(path, []modelartifact.FileSpec{
+func thoughtBankInventory(ctx context.Context, path string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {
+	return modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
 		{Path: filepath.Join(path, "model.pt"), Name: "weights", Role: artifact.ComponentWeights},
 		{Path: filepath.Join(path, "tokenizer.json"), Name: "tokenizer", Role: artifact.ComponentTokenizer},
 		{Path: filepath.Join(path, "generation_config.json"), Name: "generation", Role: artifact.ComponentConfig},
-	})
+	}, identify)
 }

@@ -38,7 +38,7 @@ func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 			t.Fatal(err)
 		}
 	}
-	inventory := testcheck.Must(speechsynth.Inventory(directory))(t)
+	inventory := testcheck.Must(speechsynth.Inventory(t.Context(), directory, nil))(t)
 	batch := testcheck.Must(inventory.Batch("model"))(t)
 	commit(batch)
 	base := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, inventory.Manifest.ID))(t)

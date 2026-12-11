@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,9 +19,11 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/nvvfx"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
@@ -31,27 +33,47 @@ import (
 // cellCreditMode keeps a cycle's credit private to the checkout's owner.
 const cellCreditMode = 0o600
 
-// cellCredit is how each cell this cycle measured last ended, kept in a file so a killed run's work survives it, by the
-// cell's inputs: what it consumes (cellKey) and the code its command runs (code). A cell is credited where it passed
-// under the inputs it has now, whatever the commit, so a rerun after a fix runs only the cells the fix reached, those
-// that failed and those never run, the failed first (cells-resume-by-inputs: credit kept by commit had gone with every
-// fix, and a 3h15m cells phase that failed on one cell ran whole again). A credit for another store is none.
+// cellCredit is how each cell this cycle measured last ended, kept in a file so a killed run's work survives it: one
+// ending a cell, by what the cell is (cellIdentity), under the inputs it ended under, what it consumes (cellKey) and the
+// code its command runs (code), with what its run read of the data root (Reads). A cell is credited where it passed
+// under the inputs it has now and the data root is as it was where it read it, whatever the commit, so a rerun after a
+// fix runs only the cells the fix reached, those that failed and those never run, the failed first
+// (cells-resume-by-inputs: credit kept by commit had gone with every fix, and a 3h15m cells phase that failed on one
+// cell ran whole again). A cell's ending replaces its last, under whatever inputs: kept by their inputs, a cell's every
+// ending had been kept, 292 for about 213 cells, and a cell that had failed twice ran first, failed, for ever after it
+// passed (SQA-757). A credit for another store is none.
 type cellCredit struct {
 	path  string
 	Store string             `json:"store"`
 	Cells map[string]cellEnd `json:"cells"`
 	code  func(ModelValidation) (string, error)
+	// noted is what the data root's files the last run of a cell noted it read (reading), kept for its ending (record);
+	// none where no run noted any since an ending was last kept.
+	noted *notes
+	// trees holds the digest of each tree a cell is held by (heldTrees) until a cell has run, which may write under one.
+	trees map[string]string
 }
 
-// cellEnd is how a cell's measurement ended under the inputs it was kept by.
+// cellEnd is how a cell's measurement ended, under the inputs it was kept by, and what its run read of the data root.
 type cellEnd struct {
-	Failed bool      `json:"failed,omitzero"`
-	Ended  time.Time `json:"ended"`
+	Inputs string `json:"inputs"`
+	// Reads are the data root's entries the run is held by, each by what it was when the run ended: every tree a cell is
+	// held by (heldTrees) and each file the run noted it read (dataroot.ReadsEnvironment).
+	Reads  map[string]string `json:"reads,omitempty"`
+	Failed bool              `json:"failed,omitzero"`
+	Ended  time.Time         `json:"ended"`
+}
+
+// notes are the data root's files a run noted it read, or why what it read is not known.
+type notes struct {
+	files []string
+	err   error
 }
 
 // openCellCredit reads the credit at path for store, a cell's code named by code; an absent path keeps none, a file
-// kept for another store holds none, as does one kept by commit before cells were kept by their inputs, which names no
-// inputs; and one that cannot be read is an error, which the credit's next cell would otherwise write over (SQA-685).
+// kept for another store holds none, as does one kept by commit before cells were kept by their inputs, or an ending
+// kept by its inputs before cells were kept by what they are, which names none; and one that cannot be read is an
+// error, which the credit's next cell would otherwise write over (SQA-685).
 func openCellCredit(path, store string, code func(ModelValidation) (string, error)) (*cellCredit, error) {
 	credit := &cellCredit{path: path, Store: store, Cells: map[string]cellEnd{}, code: code}
 	if path == "" {
@@ -75,7 +97,15 @@ func openCellCredit(path, store string, code func(ModelValidation) (string, erro
 	if err := json.Unmarshal(kept.Cells, &credit.Cells); err != nil {
 		return nil, fmt.Errorf("the cycle's cell credit %s cannot be read: %w", path, err)
 	}
+	maps.DeleteFunc(credit.Cells, func(_ string, end cellEnd) bool { return end.Inputs == "" })
 	return credit, nil
+}
+
+// cellIdentity names what a cell is, whatever it consumes and runs: its model, task, validation and protocol and the
+// files its command is given by the catalog, so each of its endings replaces the last (cellCredit).
+func cellIdentity(cell ModelValidation) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{cell.Model.String(), string(cell.Kind), cell.Validation, cell.Protocol, cell.Location, cell.Directory}, "\x00")))
+	return hex.EncodeToString(sum[:])
 }
 
 // cellKey names a cell by what a run of it consumes: its model, task, validation, protocol,
@@ -83,8 +113,12 @@ func openCellCredit(path, store string, code func(ModelValidation) (string, erro
 // files its command is given were when it was bound, and not by what a run changes (the cost
 // it measured, why it is scheduled), so a changed input is a different cell and a measured one is the same. Its
 // model and recipe are read by their text, which their JSON spells, and none where a cell has none, as the upscale
-// reading, of no model, has none: an identity that is none had failed the key, which kept the cell no credit.
+// reading, of no model, has none: an identity that is none had failed the key, which kept the cell no credit. A cell
+// whose inputs binding could not judge has no key (Withheld), so it is neither credited nor kept.
 func cellKey(cell ModelValidation) string {
+	if cell.Withheld != "" {
+		return ""
+	}
 	consumed, err := json.Marshal([]any{
 		cell.Model.String(), cell.Kind, cell.Validation, cell.Recipe.String(), cell.Protocol, cell.Location, cell.Directory,
 		cell.Grounding, cell.Objective, cell.Conditioning, cell.Projector, cell.Consumed,
@@ -96,143 +130,136 @@ func cellKey(cell ModelValidation) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// consumedFiles qualifies resume credit by declared model components and explicit file inputs.
-//   - Every component is read through artifact identity once per binding
+// errUnjudged is an input a cell consumes that binding cannot judge: a declared component with no live file, a path
+// its command is given that is absent or is a link to no regular file, bytes that are not the ones its manifest
+// declares, an effects runtime that cannot be named. Its error names the input, and withholds the cell's credit
+// (Withheld): the cell runs again, as one whose inputs changed does.
+var errUnjudged = errors.New("an input its command is given cannot be judged")
+
+// consumedFiles names what the files cell's command is given are, the same at every binding while their bytes are,
+// each judged by identify (modelartifact.Identifier), the store's digest memo where a binding runs (bindCells):
+//   - Every declared component is held to the digest its manifest declares
 //   - A view's component is an image no file holds: what it consumes is its directory's files, each read by its bytes
-//   - A directory containing undeclared files or directory links authorizes no credit
-//   - Missing content authorizes no credit
-//   - Relative command inputs are the checkout's, which the cell's code names (repositoryInputs)
+//   - A directory its command is given is every regular file under it (modelFiles): a declared component by the digest
+//     its manifest declares, every other file, a README, a training command, a side weights file, by its bytes
+//   - Relative command inputs are the checkout's, which the cell's code names (repositoryInputs); an empty location
+//     names none
 //   - The upscale reading's is the effects runtime it reads, which no manifest declares, by what it is (nvvfx.Identity)
+//
+// An input it cannot judge, a file that cannot be read among them, is an error naming it (errUnjudged); a store that
+// cannot be read and a binding cancelled are errors of their own. Each had been answered by a fresh nonce, a file its
+// manifest does not declare among them, which every real model directory holds, so the 23 directory capability models'
+// cells and the cycle's obligations were keyed anew at each binding: no retried cycle resumed a phase or a cell of
+// theirs, and their credit grew keys no run would find again (SQA-755).
 //
 // What the code a cell's command runs is, is no input it consumes: every key had hashed the execution identity of
 // internal/mediacapability, which reaches 38 model packages, so an edit to one voided every cell's credit (SQA-688).
-func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidation, listed map[string]string) string {
+func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidation, identify modelartifact.Identifier) (string, error) {
 	_, given, err := reacquireCommand(cell, "")
 	if err != nil {
-		return ""
-	}
-	if store == nil {
-		return rand.Text()
+		// An unbound cell runs no command, which its run reports, and is given no file.
+		return "", nil
 	}
 	if cell.Validation == upscaleReading {
-		// The clips it reads are the data's, which its code holds (cellCode); a runtime that cannot be named authorizes no
-		// credit, as missing content does, and its command refuses it by name.
-		if runtime, err := nvvfx.Identity(store.DataRoots()); err == nil {
-			return runtime
+		// The clips it reads are the data's, which its code holds (cellCode); its command refuses a runtime that cannot
+		// be named.
+		runtime, err := nvvfx.Identity(store.DataRoots())
+		if err != nil {
+			return "", fmt.Errorf("%w: the effects runtime: %w", errUnjudged, err)
 		}
-		return rand.Text()
+		return runtime, nil
 	}
 	manifest, found, err := store.Manifest(ctx, cell.Model)
-	if err != nil || !found {
-		return rand.Text()
+	if err != nil {
+		return "", err
 	}
-	inputs := map[string]string{}
+	if !found {
+		return "", fmt.Errorf("%w: the model %s has no manifest", errUnjudged, cell.Model)
+	}
+	inputs := map[string]artifact.ID{}
 	for _, component := range manifest.Components {
 		path, err := artifact.AvailablePath(ctx, store, component.Artifact, artifact.LocationFile)
 		if err == nil {
-			inputs[path] = component.Artifact.DigestHex()
+			inputs[path] = component.Artifact
 			continue
 		}
 		directory, err := artifact.AvailablePath(ctx, store, component.Artifact, artifact.LocationDirectory)
-		if err != nil || viewFiles(directory, inputs) != nil {
-			return rand.Text()
+		if err != nil {
+			return "", fmt.Errorf("%w: the component %s: %w", errUnjudged, component.Name, err)
+		}
+		if err := modelFiles(directory, inputs); err != nil {
+			return "", err
 		}
 	}
 	for _, path := range append(given, cell.Location) {
-		if path != cell.Location && !filepath.IsAbs(path) {
+		if path == "" || path != cell.Location && !filepath.IsAbs(path) {
 			continue
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return rand.Text()
-		}
-		if info.IsDir() {
-			err = eachModelFile(path, func(canonical string) error {
-				if _, declared := inputs[canonical]; !declared {
-					return errors.New("consumed directory has an undeclared input")
-				}
-				return nil
-			})
-			if err != nil {
-				return rand.Text()
-			}
-		} else {
-			if !info.Mode().IsRegular() {
-				return rand.Text()
-			}
-			canonical, err := pathidentity.Canonical(path)
-			if err != nil {
-				return rand.Text()
-			}
-			if _, known := inputs[canonical]; !known {
-				inputs[canonical] = ""
-			}
+		if err := modelFiles(path, inputs); err != nil {
+			return "", err
 		}
 	}
-	paths := make([]string, 0, len(inputs))
-	for path := range inputs {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
 	named := sha256.New()
-	for _, path := range paths {
-		if ctx.Err() != nil {
-			return rand.Text()
+	for _, path := range slices.Sorted(maps.Keys(inputs)) {
+		// A declared component is judged as the kind its manifest declares, which is the kind the catalog judged it as;
+		// any other file as a file. A digest names the bytes alike under every kind.
+		declared, kind := inputs[path], artifact.KindFile
+		if declared.Valid() {
+			kind = declared.Kind()
 		}
-		identity, read := listed[path]
-		if !read {
-			content, err := artifact.IdentifyFile(artifact.KindFile, path)
-			if err != nil {
-				identity = rand.Text()
-			} else {
-				identity = content.DigestHex()
-			}
-			listed[path] = identity
+		identity, _, err := identify(ctx, path, kind)
+		switch {
+		case ctx.Err() != nil:
+			return "", ctx.Err()
+		case err != nil:
+			return "", fmt.Errorf("%w: %w", errUnjudged, err)
+		case declared.Valid() && identity != declared:
+			return "", fmt.Errorf("%w: %s holds %s, its manifest declares %s", errUnjudged, path, identity.DigestHex(), declared.DigestHex())
 		}
-		if expected := inputs[path]; expected != "" && identity != expected {
-			return rand.Text()
-		}
-		fmt.Fprintln(named, path, identity)
+		fmt.Fprintln(named, path, identity.DigestHex())
 	}
-	return hex.EncodeToString(named.Sum(nil))
+	return hex.EncodeToString(named.Sum(nil)), nil
 }
 
-// viewFiles declares every regular file under a view's directory as consumed, with no digest to expect: the view's
-// image is no file's bytes, so each file's own identity keys the credit. A README changing costs a credit, which is
-// the safe way round; a file that is no regular file has no authority.
-func viewFiles(directory string, inputs map[string]string) error {
-	return eachModelFile(directory, func(canonical string) error {
-		inputs[canonical] = ""
-		return nil
-	})
-}
-
-// gitAdministration is where a model's checkout keeps its version control: no model reads it, and walked as the
-// model's files it named 127 paths and 15.65 GB in the run at efa59bd59, two of them a second copy of Gemma's weight
-// shards, so a changed git log changed a cell's key and the obligations a retry is credited under (SQA-518).
-const gitAdministration = ".git"
-
-// eachModelFile calls each with the canonical path of every regular file under directory, its git administration left
-// out, and refuses a file that is no regular file.
-func eachModelFile(directory string, each func(canonical string) error) error {
-	return filepath.Walk(directory, func(file string, entry fs.FileInfo, walkErr error) error {
+// modelFiles adds to inputs, by its canonical path, every regular file path is: the file itself, or every one under a
+// directory, its checkout's administration left out (dataroot.WalkData), a file not already declared there expected to
+// be nothing in particular (no identity), so its own bytes key the credit and a README changing costs it, which is the
+// safe way round. A path absent, or a file under it that is no regular file, as a broken link or a link to a
+// directory, is an input not judged, by its name (errUnjudged). Walked as the model's files, its git administration
+// had named 127 paths and 15.65 GB in the run at efa59bd59, two of them a second copy of Gemma's weight shards
+// (SQA-518).
+func modelFiles(path string, inputs map[string]artifact.ID) error {
+	// A path that is not absolute, as a remote model's URL or another machine's C:/models/..., names no file here: it is
+	// judged by nothing, and resolving it against the working folder had read the checkout's own folders.
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%w: %s is no path on this machine", errUnjudged, path)
+	}
+	root, err := pathidentity.Canonical(path)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %w", errUnjudged, path, err)
+	}
+	return dataroot.WalkData(root, func(file string, entry fs.DirEntry, walkErr error) error {
 		switch {
 		case walkErr != nil:
-			return walkErr
-		case entry.Name() == gitAdministration && entry.IsDir():
-			return filepath.SkipDir
-		case entry.Name() == gitAdministration, entry.IsDir():
+			return fmt.Errorf("%w: %w", errUnjudged, walkErr)
+		case entry.IsDir():
 			return nil
 		}
 		target, err := os.Stat(file)
-		if err != nil || !target.Mode().IsRegular() {
-			return errors.New("a model's directory holds a file with no regular authority")
+		if err != nil {
+			return fmt.Errorf("%w: %w", errUnjudged, err)
+		}
+		if !target.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s is no regular file", errUnjudged, file)
 		}
 		canonical, err := pathidentity.Canonical(file)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", errUnjudged, err)
 		}
-		return each(canonical)
+		if _, declared := inputs[canonical]; !declared {
+			inputs[canonical] = artifact.ID{}
+		}
+		return nil
 	})
 }
 
@@ -246,29 +273,151 @@ func (credit *cellCredit) inputs(cell ModelValidation) (string, error) {
 	return key + " " + code, err
 }
 
-// standing says whether cell passed under the inputs it has now, which credits it, and whether it failed last under any
-// inputs, which runs it among the first.
+// standing says whether cell passed under the inputs it has now, the data root as it was where its run read it, which
+// credits it, and whether its last ending, under whatever inputs, failed, which runs it among the first.
 func (credit *cellCredit) standing(cell ModelValidation) (passed, failed bool, err error) {
+	end, kept := credit.Cells[cellIdentity(cell)]
+	if !kept || end.Failed {
+		return false, end.Failed, nil
+	}
 	key, err := credit.inputs(cell)
-	if err != nil || key == "" {
+	if err != nil || key != end.Inputs {
 		return false, false, err
 	}
-	end, kept := credit.Cells[key]
-	consumed := cellKey(cell) + " "
-	for held, other := range credit.Cells {
-		failed = failed || other.Failed && (held == key || strings.HasPrefix(held, consumed))
-	}
-	return kept && !end.Failed, failed, nil
+	passed, err = credit.holds(end.Reads)
+	return passed, false, err
 }
 
-// record keeps how cell's measurement ended under its inputs; with no file the credit is not kept.
+// record keeps how cell's measurement ended under its inputs, and, for a pass, what its run read of the data root
+// (reads), in place of the cell's last ending; with no file the credit is not kept. A pass whose run's reads are not
+// known is kept by none, and the cell's last ending goes with it.
 func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
+	noted := credit.noted
+	credit.noted = nil
 	key, err := credit.inputs(cell)
 	if err != nil || key == "" || credit.path == "" {
 		return err
 	}
-	credit.Cells[key] = cellEnd{Failed: failed, Ended: time.Now()}
+	identity := cellIdentity(cell)
+	end := cellEnd{Inputs: key, Failed: failed, Ended: time.Now()}
+	if !failed {
+		if end.Reads, err = credit.reads(noted); err != nil {
+			delete(credit.Cells, identity)
+			return errors.Join(fmt.Errorf("what its run read of the data root is not known, so its pass is kept by none: %w", err),
+				jsonfile.Write(credit.path, credit, cellCreditMode))
+		}
+	}
+	credit.Cells[identity] = end
 	return jsonfile.Write(credit.path, credit, cellCreditMode)
+}
+
+// reading names the file a cell's run notes the data root's files it reads in (dataroot.ReadsEnvironment), as the
+// environment entry its command runs under, made empty; and ended, which, the run ended, keeps what it noted for the
+// cell's ending (record), removes the file and has the trees read again, as the run may have written under one. A
+// credit that is not kept names none.
+func (credit *cellCredit) reading() (environment []string, ended func(), err error) {
+	credit.noted = nil
+	if credit.path == "" {
+		return nil, func() { credit.trees = nil }, nil
+	}
+	file, err := os.CreateTemp("", "overgo-cell-reads-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	path := file.Name()
+	if err := file.Close(); err != nil {
+		return nil, nil, errors.Join(err, os.Remove(path))
+	}
+	ended = func() {
+		data, err := os.ReadFile(path)
+		if removed := os.Remove(path); !errors.Is(removed, fs.ErrNotExist) {
+			err = errors.Join(err, removed)
+		}
+		credit.noted, credit.trees = &notes{files: strings.Fields(string(data)), err: err}, nil
+	}
+	return []string{dataroot.ReadsEnvironment + "=" + path}, ended, nil
+}
+
+// reads are what a run read of the data root, each by what it is now: every tree a cell is held by, and each file the
+// run noted (noted), by what a pass that read it holds it by (plan.DataReadDigest), its size and time, which a file
+// written again with the bytes it holds keeps (jsonfile.Write). Where no notes were named, none was read; notes that
+// cannot be read, or that name no file of the data root's, say nothing of what was.
+func (credit *cellCredit) reads(noted *notes) (map[string]string, error) {
+	trees, err := credit.heldTrees()
+	if err != nil {
+		return nil, err
+	}
+	read := maps.Clone(trees)
+	if noted == nil {
+		return read, nil
+	}
+	if noted.err != nil {
+		return nil, noted.err
+	}
+	_, files := dataroot.Inputs()
+	for _, name := range noted.files {
+		if !slices.Contains(files, name) {
+			return nil, fmt.Errorf("its run noted %q, which is no file of the data root's", name)
+		}
+		read[name] = plan.DataReadDigest(filepath.Join(filepath.Dir(credit.Store), name))
+	}
+	return read, nil
+}
+
+// holds says the data root is as it was where a run read it (reads): every tree a cell is held by now, each of which
+// the run must have kept, and each file it read.
+func (credit *cellCredit) holds(read map[string]string) (bool, error) {
+	trees, err := credit.heldTrees()
+	if err != nil {
+		return false, err
+	}
+	for tree, digest := range trees {
+		if read[tree] != digest {
+			return false, nil
+		}
+	}
+	for name, digest := range read {
+		if _, tree := trees[name]; !tree && plan.DataReadDigest(filepath.Join(filepath.Dir(credit.Store), name)) != digest {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// heldTrees are the data root's input trees every cell is held by whole, each by its digest (plan.TreeDigest), read
+// once until a cell runs: every one but the weights' (models, checkpoints), whose files a cell reads are what its
+// binding judges it consumes, by their bytes (consumedFiles). No read of a tree is noted, as a file's is: its readers
+// reach it through the store's locations and the data root's fields, which name no tree, so no cell's notes could say
+// it read none. The data root is the store's, the one the cell's command is given (cellCommand). Every cell had been
+// held by the whole data root, read once a run, so a cell's own write, the upscale reading, and a training command
+// written beside another model's weights voided every cell a cycle measured (SQA-757).
+func (credit *cellCredit) heldTrees() (map[string]string, error) {
+	if credit.trees != nil {
+		return credit.trees, nil
+	}
+	base, held := filepath.Dir(credit.Store), map[string]string{}
+	// A data root that is not there, as one named for another machine's C:/stores, holds a cell by nothing: resolving
+	// its links had read every folder above it, the checkout's own among them.
+	if _, err := os.Stat(base); errors.Is(err, fs.ErrNotExist) {
+		credit.trees = held
+		return held, nil
+	}
+	if err := dataroot.Admit(base); err != nil {
+		return nil, err
+	}
+	trees, _ := dataroot.Inputs()
+	for _, tree := range trees {
+		if tree == string(dataroot.RoleModels) || tree == string(dataroot.RoleCheckpoints) {
+			continue
+		}
+		digest, err := plan.TreeDigest(base, tree)
+		if err != nil {
+			return nil, err
+		}
+		held[tree] = digest
+	}
+	credit.trees = held
+	return held, nil
 }
 
 // failedFirst orders cells so those that failed last run first, the rest in the order given, so a rerun after a fix
@@ -293,14 +442,15 @@ func failedFirst(cells []Selected, credit *cellCredit) ([]Selected, error) {
 
 // cellCode names what a cell's command runs and reads in the checkout at root: the build identity of the binary its go
 // command builds, with its build tags and, for go test, its tests (gosource.BuildIdentity over commandBuild); every
-// repository file it reads, by its bytes (repositoryInputs); and the machine and the data it reads, which a cell's
-// measurement depends on as much as on its code. Each build and file is read once. The test verb and the tags had been
-// dropped and relative inputs skipped, so an edited test, a tagged file, a changed corpus or oracle left a cell's pass
-// credited (SQA-687).
+// repository file it reads, by its bytes (repositoryInputs); and the machine, which a cell's measurement depends on as
+// much as on its code. Each build and file is read once. The test verb and the tags had been dropped and relative
+// inputs skipped, so an edited test, a tagged file, a changed corpus or oracle left a cell's pass credited (SQA-687).
+// What it reads of the data root is the credit's to hold (cellCredit.reads): the whole root's digest had been read
+// here, once a run, which a cell's own write left stale (SQA-757).
 func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation) (string, error) {
 	identities, files := map[string]string{}, map[string]string{}
-	// The machine and the data are read once a run: every cell's code had walked the data root again (SQA-690).
-	data, machine := sync.OnceValues(plan.CurrentDataDigest), sync.OnceValue(plan.MachineIdentity)
+	// The machine is read once a run (SQA-690).
+	machine := sync.OnceValue(plan.MachineIdentity)
 	return func(cell ModelValidation) (string, error) {
 		_, args, _, err := cellCommand(cell, storeRoot)
 		if err != nil {
@@ -322,8 +472,7 @@ func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation)
 		if err != nil {
 			return "", err
 		}
-		digest, err := data()
-		return strings.Join([]string{identity, inputs, machine(), digest}, " "), err
+		return strings.Join([]string{identity, inputs, machine()}, " "), nil
 	}
 }
 

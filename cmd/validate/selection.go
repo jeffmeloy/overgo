@@ -46,6 +46,9 @@ type ModelValidation struct {
 	Conditioning string `json:"conditioning,omitzero"`
 	Projector    string `json:"projector,omitzero"`
 	Consumed     string `json:"consumed,omitzero"` // what binding found the files its command is given to be (consumedFiles)
+	// Withheld names the input binding could not judge (consumedFiles), which withholds the cell's credit: it keeps none
+	// and is credited none (cellKey), so it runs again whatever an earlier run of it found.
+	Withheld string `json:"withheld,omitzero"`
 	// Due says why a cell of no model, the machine's own (the upscale reading), is measured though no change reaches
 	// it: the reading it writes was not read on the runtime and machine there are now; empty where its reading stands,
 	// which leaves it unchosen where no change reaches it (readBefore).

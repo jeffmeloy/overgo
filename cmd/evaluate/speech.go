@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/media"
@@ -129,7 +130,7 @@ func openSpeechSession(ctx context.Context, store *overgodb.Store, value manifes
 	if err != nil {
 		return nil, err
 	}
-	source, err := mediacapability.Catalog[recipe.TaskSpeech].Resolve(ctx, request.Path)
+	source, err := discovery.Identified(ctx, store, request.Path, mediacapability.Catalog[recipe.TaskSpeech].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no speech model: %w", request.Path, err)
 	}

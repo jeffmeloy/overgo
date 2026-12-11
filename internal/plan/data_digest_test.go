@@ -91,3 +91,49 @@ func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 		t.Fatalf("DataDigest(nonexistent) = %q, want empty", got)
 	}
 }
+
+// TestAdminTreesAreNotData holds a pass to the data root's data, a checkout's administration under its trees left out
+// (SQA-752): a fetch that writes under a model's .git or a dataset's .cache changes no data digest, no read of either is
+// held, and a model folder's listing a pass holds names neither, while a change to the data beside them still counts.
+// Walked as data, 3,913 such files, 29.5% of models/, had been hashed into every digest, and 3,408 of the 18,903 data
+// reads fc0a24612's test passes held were under them.
+func TestAdminTreesAreNotData(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	model := filepath.Join(root, "models", "demo")
+	testcheck.WriteTextFile(t, model, "model.safetensors", "weights")
+	testcheck.WriteTextFile(t, model, ".git/lfs/objects/aa/weights", "weights")
+	testcheck.WriteTextFile(t, root, "datasets/clips/.cache/huggingface/download/clip.mp4.metadata", "fetched")
+	testcheck.WriteTextFile(t, root, "models/nested/source/train.py", "code")
+	first := testcheck.Must(DataDigest(root))(t)
+	listing := DataReadDigest(model)
+	later := time.Now().Add(2 * time.Second)
+	for _, written := range []string{
+		"models/demo/.git/logs/HEAD",
+		"models/demo/.git/lfs/objects/bb/weights",
+		"models/nested/source/.git/HEAD",
+		"datasets/clips/.cache/huggingface/download/clip.mp4.lock",
+		"references/upstream/.git",
+	} {
+		testcheck.WriteTextFile(t, root, written, "a fetch")
+		if after := testcheck.Must(DataDigest(root))(t); after != first {
+			t.Errorf("DataDigest changed after %s was written", written)
+		}
+		if IsDataRead(root, filepath.Join(root, filepath.FromSlash(written))) {
+			t.Errorf("IsDataRead holds %s, a checkout's administration", written)
+		}
+	}
+	for _, administration := range []string{filepath.Join(model, ".git"), filepath.Join(root, "datasets", "clips", ".cache")} {
+		testcheck.NoError(t, os.Chtimes(administration, later, later))
+		if IsDataRead(root, administration) {
+			t.Errorf("IsDataRead holds %s, a checkout's administration", administration)
+		}
+	}
+	if after := DataReadDigest(model); after != listing {
+		t.Errorf("a model folder's listing changed with its .git: %q != %q", after, listing)
+	}
+	testcheck.WriteTextFile(t, model, "README.md", "beside the weights")
+	if testcheck.Must(DataDigest(root))(t) == first || DataReadDigest(model) == listing || !IsDataRead(root, filepath.Join(model, "README.md")) {
+		t.Error("a file of the model's beside its administration was not held as data")
+	}
+}

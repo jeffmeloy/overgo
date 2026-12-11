@@ -30,7 +30,7 @@ func TestFromFilesPyTorchCompoundSuffix(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "model"+suffix)
 			testcheck.NoError(t, os.WriteFile(path, encoded.Bytes(), 0o600))
-			inventory := testcheck.Must(FromFiles(root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}))(t)
+			inventory := testcheck.Must(FromFiles(t.Context(), root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}, nil))(t)
 			fact, found := inventory.TensorInventory.Tensor("weights/weight")
 			if !found || fact.Storage != "f32" || fact.Bytes != 4 || len(fact.Shape) != 1 || fact.Shape[0] != 1 {
 				t.Fatalf("tensor facts: %+v", inventory.TensorInventory)
@@ -40,7 +40,7 @@ func TestFromFilesPyTorchCompoundSuffix(t *testing.T) {
 			}
 			expected = inventory.Manifest.ID
 			testcheck.NoError(t, os.WriteFile(path, []byte("not a ZIP checkpoint"), 0o600))
-			if _, err := FromFiles(root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}); err == nil {
+			if _, err := FromFiles(t.Context(), root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}, nil); err == nil {
 				t.Fatal("accepted invalid PyTorch container")
 			}
 		})
@@ -57,11 +57,11 @@ func TestFromFilesInventoriesIndexedShardsOnce(t *testing.T) {
 	}))(t)
 	indexPath := filepath.Join(directory, "model.safetensors.index.json")
 	testcheck.NoError(t, os.WriteFile(indexPath, index, 0o600))
-	inventory := testcheck.Must(FromFiles(directory, []FileSpec{
+	inventory := testcheck.Must(FromFiles(t.Context(), directory, []FileSpec{
 		{Path: indexPath, Name: "shard-index", Role: artifact.ComponentShardIndex},
 		{Path: filepath.Join(directory, shards[0]), Name: "weights-0", Role: artifact.ComponentWeightsShard},
 		{Path: filepath.Join(directory, shards[1]), Name: "weights-1", Role: artifact.ComponentWeightsShard},
-	}))(t)
+	}, nil))(t)
 	if len(inventory.TensorInventory.Tensors) != len(shards) {
 		t.Fatalf("tensor facts = %d, want %d", len(inventory.TensorInventory.Tensors), len(shards))
 	}
@@ -84,11 +84,11 @@ func TestFromFilesInventoriesNonstandardIndexedShards(t *testing.T) {
 	}))(t)
 	indexPath := filepath.Join(directory, "diffusion_pytorch_model.safetensors.index.json")
 	testcheck.NoError(t, os.WriteFile(indexPath, index, 0o600))
-	inventory := testcheck.Must(FromFiles(directory, []FileSpec{
+	inventory := testcheck.Must(FromFiles(t.Context(), directory, []FileSpec{
 		{Path: indexPath, Name: "shard-index", Role: artifact.ComponentShardIndex},
 		{Path: filepath.Join(directory, shards[0]), Name: "weights-0", Role: artifact.ComponentWeightsShard},
 		{Path: filepath.Join(directory, shards[1]), Name: "weights-1", Role: artifact.ComponentWeightsShard},
-	}))(t)
+	}, nil))(t)
 	if len(inventory.TensorInventory.Tensors) != 2 {
 		t.Fatalf("tensor facts = %d, want 2", len(inventory.TensorInventory.Tensors))
 	}
@@ -109,7 +109,7 @@ func TestFromFilesNamespacesDualHeadTensors(t *testing.T) {
 			FileSpec{Path: filepath.Join(headDir, "model.safetensors"), Name: head + "/weights", Role: artifact.ComponentWeights},
 		)
 	}
-	inventory := testcheck.Must(FromFiles(directory, specs))(t)
+	inventory := testcheck.Must(FromFiles(t.Context(), directory, specs, nil))(t)
 	if len(inventory.Components) != 4 || len(inventory.Manifest.Components) != 4 || len(inventory.Locations) != 5 {
 		t.Fatalf("inventory shape = %d/%d/%d", len(inventory.Components), len(inventory.Manifest.Components), len(inventory.Locations))
 	}
@@ -144,7 +144,7 @@ func TestFromFilesNamespacesDualHeadTensors(t *testing.T) {
 			FileSpec{Path: filepath.Join(headDir, "model.safetensors"), Name: head + "/weights", Role: artifact.ComponentWeights},
 		)
 	}
-	relocated := testcheck.Must(FromFiles(other, otherSpecs))(t)
+	relocated := testcheck.Must(FromFiles(t.Context(), other, otherSpecs, nil))(t)
 	if relocated.Manifest.ID != inventory.Manifest.ID || relocated.TensorInventory.ID != inventory.TensorInventory.ID {
 		t.Fatalf("relocated identities differ: %s != %s", relocated.Manifest.ID, inventory.Manifest.ID)
 	}
@@ -161,17 +161,17 @@ func TestFromFilesReadsExplicitSafetensorsWithSiblings(t *testing.T) {
 	writeSafetensor(t, first, "shared.weight")
 	writeSafetensor(t, second, "shared.weight")
 
-	single := testcheck.Must(FromFiles(directory, []FileSpec{
+	single := testcheck.Must(FromFiles(t.Context(), directory, []FileSpec{
 		{Path: first, Name: "primary", Role: artifact.ComponentWeights},
-	}))(t)
+	}, nil))(t)
 	if len(single.TensorInventory.Tensors) != 1 || single.TensorInventory.Tensors[0].Name != "primary/shared.weight" {
 		t.Fatalf("single-file inventory = %+v, want only primary/shared.weight", single.TensorInventory.Tensors)
 	}
 
-	both := testcheck.Must(FromFiles(directory, []FileSpec{
+	both := testcheck.Must(FromFiles(t.Context(), directory, []FileSpec{
 		{Path: first, Name: "primary", Role: artifact.ComponentWeights},
 		{Path: second, Name: "secondary", Role: artifact.ComponentWeights},
-	}))(t)
+	}, nil))(t)
 	for _, want := range []string{"primary/shared.weight", "secondary/shared.weight"} {
 		if _, ok := both.TensorInventory.Tensor(want); !ok {
 			t.Fatalf("tensor fact %q absent from %+v", want, both.TensorInventory.Tensors)

@@ -76,7 +76,7 @@ func InspectImport(ctx context.Context, path string, output hfgguf.LanguageOutpu
 		}
 		return finishImportInspection(ctx, inventory, []importComponent{component}, []modelrecipe.ProfileDocument{profile})
 	}
-	inventory, err := modelartifact.FromHFPathContext(ctx, path)
+	inventory, err := modelartifact.FromHFPathContext(ctx, path, nil)
 	if err != nil {
 		return ImportInspection{}, err
 	}

@@ -101,7 +101,7 @@ func verifyRegisteredAudioModels(ctx context.Context, reader artifact.Reader, ro
 			for index := range entry.Components {
 				entry.Components[index].Path = filepath.Join(directory, entry.Components[index].Path)
 			}
-			inventory, err = modelartifact.FromFiles(directory, entry.Components)
+			inventory, err = modelartifact.FromFiles(ctx, directory, entry.Components, nil)
 		}
 		if err != nil || inventory.Manifest.ID != entry.Model || inventory.TensorInventory.ID != entry.Tensors {
 			return fmt.Errorf("physical inventory differs: %s: %v", entry.Model, err)

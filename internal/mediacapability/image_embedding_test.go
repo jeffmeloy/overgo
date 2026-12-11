@@ -35,7 +35,7 @@ func TestImageEmbeddingCapability(t *testing.T) {
 	capability := Catalog[recipe.TaskImageEmbedding]
 	embed := func(t *testing.T, directory string, encoded []byte) ([]float32, error) {
 		t.Helper()
-		source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
+		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskImageEmbedding, source.Inventory.Manifest.ID))(t)
 		program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 		request := testcheck.Must(json.Marshal(map[string]any{"image": encoded}))(t)

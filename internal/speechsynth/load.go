@@ -20,6 +20,7 @@
 package speechsynth
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"math"
@@ -37,9 +38,10 @@ import (
 	"overgo/internal/tensorcatalog"
 )
 
-// Inventory binds the complete speech weights, configuration and tokenizer.
-func Inventory(directory string) (modelartifact.Inventory, error) {
-	return modelartifact.FromSafetensorsDirectory("speech", directory, "pockettts_config.json",
+// Inventory binds the complete speech weights, configuration and tokenizer, each file identified by identify
+// (modelartifact.Identifier).
+func Inventory(ctx context.Context, directory string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {
+	return modelartifact.FromSafetensorsDirectory(ctx, "speech", directory, "pockettts_config.json", identify,
 		modelartifact.FileSpec{Path: "tokenizer.model", Name: "tokenizer", Role: artifact.ComponentTokenizer})
 }
 

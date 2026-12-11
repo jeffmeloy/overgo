@@ -163,3 +163,22 @@ func TestRegisterModalitySetAndDeclaration(t *testing.T) {
 		t.Fatalf("single-modality entry = %+v, want video primary and set", entry)
 	}
 }
+
+// TestAdminTreesAreNotData holds a dataset's inventory to its own files (SQA-752): its checkout's administration, .git
+// and .cache at any depth, is no file of it, so a fetch is no new version of the dataset.
+func TestAdminTreesAreNotData(t *testing.T) {
+	t.Parallel()
+	root := registerFixtureIn(t, t.TempDir())
+	for _, name := range []string{".git/lfs/objects/clip", ".cache/huggingface/download/clip-a.mp4.metadata", "nested/.git/HEAD"} {
+		testcheck.WriteTextFile(t, root, name, "fetched")
+	}
+	files, _, _, err := walkDirectoryInventory(root)
+	testcheck.NoError(t, err)
+	var paths []string
+	for _, file := range files {
+		paths = append(paths, file.Path)
+	}
+	if want := []string{"captions.json", "clip-a.mp4", "clip-b.mp4"}; !slices.Equal(paths, want) {
+		t.Errorf("the inventory holds %q, want the dataset's own files %q", paths, want)
+	}
+}

@@ -214,7 +214,7 @@ func testPreparedVoiceBinding(t *testing.T, fixture codecFixture, shapes map[str
 		tensors[name] = f32of(value.Values)
 	}
 	testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "model.safetensors"), tensors, shapes, nil))
-	inventory := testcheck.Must(Inventory(directory))(t)
+	inventory := testcheck.Must(Inventory(t.Context(), directory, nil))(t)
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, inventory.Manifest.ID))(t)
 	store := testcheck.Must(overgodb.Create(filepath.Join(base, "overgodb-store")))(t)
 	defer store.Close()

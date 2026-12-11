@@ -32,7 +32,7 @@ func TestVQAActivation(t *testing.T) {
 		t.Fatalf("UNAVAILABLE: RxBrain demo image: %v", err)
 	}
 	capability := vqaCapability()
-	source := testcheck.Must(capability.Resolve(t.Context(), model))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), model, nil))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition, _, err := source.Define(modelID)
 	testcheck.NoError(t, err)

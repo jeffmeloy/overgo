@@ -34,7 +34,7 @@ func TestPipelineInventoryCancellationDuringHashing(t *testing.T) {
 			var inventory Inventory
 			var err error
 			if format == "pipeline" {
-				inventory, err = FromHFPathContext(observed, pipelineFixture(t))
+				inventory, err = FromHFPathContext(observed, pipelineFixture(t), nil)
 			} else {
 				file, openErr := gguf.Open(testutil.QuantizedDenseGGUF(t, 1))
 				if openErr != nil {

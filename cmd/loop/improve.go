@@ -184,15 +184,13 @@ func (r *runRecorder) write() {
 		r.run.Fall = r.fall()
 	}
 	// What the run's phases wrote into the record as they ran is kept: each phase's failed tests and packages
-	// (plan.RecordFailure, plan.RecordPackage) and the run's file digests (plan.RecordDigests). A run begun again is a
-	// record of its own, so it hashes every file again.
+	// (plan.RecordFailure, plan.RecordPackage). A run begun again is a record of its own.
 	kept, read, err := plan.ReadMeasurementRun(r.root)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "loop: the measurement run's record is left as it is, unread and unwritten: %v\n", err)
 		return
 	}
 	if read && kept.Started.Equal(r.run.Started) {
-		r.run.Digests = kept.Digests
 		for at := range min(len(kept.Phases), len(r.run.Phases)) {
 			r.run.Phases[at].Failed, r.run.Phases[at].Packages = kept.Phases[at].Failed, kept.Phases[at].Packages
 		}
@@ -645,7 +643,9 @@ func keptCycleState(path string) (cycleState, bool, error) {
 // leaves to the background, the root its inventory was registered from, the
 // committed data its training and projection runs read (grounding, objective,
 // conditioning, projector), what validate found the files its command is given to be
-// (consumed), and why it is scheduled so, without what a run itself changes (the cost it measured).
+// (consumed) or which of them it could not judge (withheld), and why it is scheduled so, without what a run itself
+// changes (the cost it measured). Validate finds the same files the same while their bytes are, so a cycle retried
+// over unchanged models resumes at its first unpassed phase (SQA-755).
 func obligationsDigest(plan []byte) (string, error) {
 	var decoded struct {
 		Run        []map[string]any `json:"run"`
@@ -658,7 +658,7 @@ func obligationsDigest(plan []byte) (string, error) {
 	for bucket, cells := range map[string][]map[string]any{"run": decoded.Run, "background": decoded.Background} {
 		for _, cell := range cells {
 			parts := []string{bucket}
-			for _, field := range []string{"model", "kind", "validation", "protocol", "recipe", "location", "directory", "grounding", "objective", "conditioning", "projector", "consumed", "promotion"} {
+			for _, field := range []string{"model", "kind", "validation", "protocol", "recipe", "location", "directory", "grounding", "objective", "conditioning", "projector", "consumed", "withheld", "promotion"} {
 				parts = append(parts, fmt.Sprint(cell[field]))
 			}
 			lines = append(lines, strings.Join(parts, "\x00"))
@@ -677,11 +677,11 @@ func obligationsDigest(plan []byte) (string, error) {
 // scorecard publishes regardless and the failure is returned beside it with
 // the final error the command wrote to its error file, so the cycle names
 // each cell or check validate -run acquired nothing for, and why. Every
-// validate it starts (start, validateTo in a run) is given the run's record,
-// which keeps the digests of the files its cells bind, so an unchanged file is
-// hashed once a run: the dry run that keys the cycle had been started without
-// it and hashed every model file again beside the preflight, 311 paths and
-// 233.8 GB by size at 3a7b3877d (SQA-525).
+// validate it starts (start, validateTo in a run) is given the run's record.
+// The files its cells bind are judged through the store's digest memo, so an
+// unchanged file is read once and not once a phase: the dry run that keys the
+// cycle had read every model file again beside the preflight, 311 paths and
+// 233.8 GB by size at 3a7b3877d (SQA-525, SQA-756).
 // validateStart starts cmd/validate from checkout into store under ctx, as validateTo does.
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 

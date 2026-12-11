@@ -27,7 +27,7 @@ import (
 func TestATypedNegativePromptGuidesTheStudentByNAG(t *testing.T) {
 	directory := modeltest.Directory(t, "Self-Forcing")
 	capability := testVideoCapability(t)
-	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition, _, err := source.Define(modelID)
 	testcheck.NoError(t, err)

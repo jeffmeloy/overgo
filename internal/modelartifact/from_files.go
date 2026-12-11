@@ -25,15 +25,12 @@ type FileSpec struct {
 
 // FromFiles builds an Inventory from an explicit component list, for
 // artifacts whose directory layout no repository walker owns (e.g. a
-// multi-sub-model directory holding one safetensors file per head).
+// multi-sub-model directory holding one safetensors file per head), each
+// file identified by identify (Identifier), with cancellation between reads.
 // Safetensors weights get tensor facts namespaced "<name>/<tensor>" so
 // heads with identical tensor names stay distinct. PyTorch ZIP weights
 // (.pth/.pt, including .tar-suffixed checkpoint names) use the same namespaces.
-func FromFiles(directory string, specs []FileSpec) (inventory Inventory, err error) {
-	return fromFilesContext(context.Background(), directory, specs)
-}
-
-func fromFilesContext(ctx context.Context, directory string, specs []FileSpec) (inventory Inventory, err error) {
+func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify Identifier) (inventory Inventory, err error) {
 	if directory == "" || len(specs) == 0 {
 		return Inventory{}, errors.New("model artifact: file inventory requires a directory and components")
 	}
@@ -63,7 +60,7 @@ func fromFilesContext(ctx context.Context, directory string, specs []FileSpec) (
 	hasSafetensors, hasPyTorch := false, false
 	for _, spec := range specs {
 		kind, mediaType := fileContract(spec.Role, spec.Path)
-		descriptor, absolute, err := identifyFileContext(ctx, spec.Path, kind, mediaType)
+		descriptor, absolute, err := identifyFileContext(ctx, spec.Path, kind, mediaType, identify)
 		if err != nil {
 			return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.Name, err)
 		}
@@ -228,8 +225,9 @@ func shardTensorFacts(source *safetensors.Source, base, namespace string) []Tens
 	return facts
 }
 
-// FromSafetensorsDirectory inventories one weight file and its declared companions.
-func FromSafetensorsDirectory(context, path, config string, companions ...FileSpec) (Inventory, error) {
+// FromSafetensorsDirectory inventories one weight file and its declared companions, each identified by identify
+// (Identifier).
+func FromSafetensorsDirectory(ctx context.Context, label, path, config string, identify Identifier, companions ...FileSpec) (Inventory, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return Inventory{}, err
@@ -240,12 +238,12 @@ func FromSafetensorsDirectory(context, path, config string, companions ...FileSp
 			continue
 		}
 		if weights != "" {
-			return Inventory{}, fmt.Errorf("%s Inventory: multiple safetensors files in %s", context, path)
+			return Inventory{}, fmt.Errorf("%s Inventory: multiple safetensors files in %s", label, path)
 		}
 		weights = entry.Name()
 	}
 	if weights == "" {
-		return Inventory{}, fmt.Errorf("%s Inventory: no safetensors weights in %s", context, path)
+		return Inventory{}, fmt.Errorf("%s Inventory: no safetensors weights in %s", label, path)
 	}
 	specs := []FileSpec{
 		{Path: filepath.Join(path, config), Name: "config", Role: artifact.ComponentConfig},
@@ -255,5 +253,5 @@ func FromSafetensorsDirectory(context, path, config string, companions ...FileSp
 		companion.Path = filepath.Join(path, companion.Path)
 		specs = append(specs, companion)
 	}
-	return FromFiles(path, specs)
+	return FromFiles(ctx, path, specs, identify)
 }

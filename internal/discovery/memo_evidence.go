@@ -210,7 +210,8 @@ func publishMemoRows(ctx context.Context, repository artifact.Repository, memo *
 	dirty := memo.dirty
 	rows := make([]identityRow, 0, len(memo.entries))
 	for key, entry := range memo.entries {
-		if !entry.identity.present {
+		// An empty file is no row the evidence holds (validateIdentityEvidence): reading it again reads nothing.
+		if !entry.identity.present || entry.identity.size == 0 {
 			continue
 		}
 		path, kind, ok := strings.Cut(key, "\x00")

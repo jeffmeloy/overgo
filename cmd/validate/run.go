@@ -544,8 +544,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			continue
 		}
 		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
+		if sel.Withheld != "" {
+			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
+		}
 		environment = cellEnvironment(sel.Validation, environment)
 		acquireCell := func() ([]artifact.ID, error) {
+			// Each attempt notes what it reads of the data root's files, which the cell's ending is kept by.
+			notes, ended, err := credit.reading()
+			if err != nil {
+				return nil, err
+			}
+			defer ended()
+			environment := append(slices.Clone(environment), notes...)
 			if sel.Validation == trainingProof {
 				return nil, acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
 			}
@@ -555,7 +565,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			if benchmark(sel.ModelValidation) {
 				return nil, acquireEvaluation(ctx, output, root, name, args, environment...)
 			}
-			_, err := acquire(ctx, output, root, name, args, environment...)
+			_, err = acquire(ctx, output, root, name, args, environment...)
 			return nil, err
 		}
 		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)

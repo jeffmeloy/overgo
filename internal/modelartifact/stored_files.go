@@ -36,7 +36,7 @@ func ReinspectFiles(ctx context.Context, repository artifact.Repository, modelID
 		}
 		specs = append(specs, FileSpec{Path: path, Name: component.Name, Role: component.Role})
 	}
-	inventory, err := FromFiles(root, specs)
+	inventory, err := FromFiles(ctx, root, specs, nil)
 	if err != nil || inventory.Manifest.ID != modelID {
 		return Inventory{}, errors.Join(errors.New("model artifact: physical files differ from stored manifest"), err)
 	}

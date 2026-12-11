@@ -128,7 +128,7 @@ func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
 	base := digest("")
 	for field, value := range map[string]string{
 		"directory": "d:/models/a", "grounding": "dataset:1", "objective": "objective.registered.text-text", "conditioning": "d:/video-stack", "projector": "d:/mmproj.gguf",
-		"consumed": "what the files a command is given were",
+		"consumed": "what the files a command is given were", "withheld": "a file a command is given could not be judged",
 	} {
 		changed := digest(`,"` + field + `":"` + value + `"`)
 		if changed == base {

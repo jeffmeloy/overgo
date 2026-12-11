@@ -2,9 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +14,10 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
 	"overgo/internal/fsatomic/fsatomictest"
+	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
@@ -76,12 +79,13 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 			t.Errorf("%s credited a cell it did not acquire", name)
 		}
 	}
-	// A run under another code keeps its own credit beside the earlier code's, which a change back to it finds standing
-	// (cells-resume-by-inputs): credit is kept by what a cell runs, not by the commit it ran at.
+	// A run under another code replaces the cell's ending, which credits that code and no longer the earlier: a cell
+	// keeps one ending, its last, whatever inputs it ended under (SQA-757).
 	other := testcheck.Must(openCellCredit(path, "store-a", codeOf("code-b")))(t)
 	testcheck.NoError(t, other.record(cell, false))
-	if !creditedTo(t, testcheck.Must(openCellCredit(path, "store-a", codeOf("code-a")))(t), cell) {
-		t.Error("the credit kept under the earlier code was lost to a run under the next")
+	if !creditedTo(t, testcheck.Must(openCellCredit(path, "store-a", codeOf("code-b")))(t), cell) ||
+		creditedTo(t, testcheck.Must(openCellCredit(path, "store-a", codeOf("code-a")))(t), cell) || len(other.Cells) != 1 {
+		t.Errorf("a run under another code kept %d endings of one cell, or did not credit that code alone", len(other.Cells))
 	}
 
 	roots, store := overgodbtest.DataRoot(t)
@@ -92,14 +96,15 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		t.Helper()
 		testcheck.NoError(t, errors.Join(os.MkdirAll(filepath.Dir(path), 0700), os.WriteFile(path, []byte(text), 0600)))
 	}
+	// replace gives path other bytes under a modification time of their own, a second after the one it had, as any
+	// rewrite of a file a cell consumes has: a file is judged through the store's digest memo, read again once its size
+	// or time moves (SQA-756). Bytes replaced under both the size and the time they had are judged as the bytes they
+	// replaced, as the catalog judges a model's presence: each binding had read every declared file whole to see them.
 	replace := func(path, text string) {
 		t.Helper()
-		info, err := os.Stat(path)
-		testcheck.NoError(t, err)
+		info := testcheck.Must(os.Stat(path))(t)
 		write(path, text)
-		if err = os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.Chtimes(path, info.ModTime().Add(time.Second), info.ModTime().Add(time.Second)))
 	}
 	write(weights, "weights")
 	write(beside, "{}")
@@ -158,7 +163,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	}
 	replace(weights, "changed")
 	if resumed(serving()) || resumed(smoke()) || resumed(proof()) {
-		t.Fatal("same-size same-time replacement retained credit")
+		t.Fatal("same-size replacement retained credit")
 	}
 	model = creditModel(t, store, weights)
 	directoryModel = creditModel(t, store, weights, beside)
@@ -174,9 +179,12 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	directoryModel = creditModel(t, store, weights, beside)
 	acquire(proof())
 	write(filepath.Join(directory, "unlisted.bin"), "unknown")
-	acquire(proof())
 	if resumed(proof()) {
-		t.Fatal("undeclared directory content retained credit")
+		t.Fatal("added undeclared directory content retained credit")
+	}
+	acquire(proof())
+	if !resumed(proof()) {
+		t.Fatal("a directory holding undeclared content could not earn credit")
 	}
 	testcheck.NoError(t, os.Remove(filepath.Join(directory, "unlisted.bin")))
 	linked := filepath.Join(roots.References(), "tokenizer.json")
@@ -194,8 +202,11 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		if resumed(proof()) {
 			t.Fatal("changed file-link target retained credit")
 		}
-		testcheck.NoError(t, os.Remove(link))
 		testcheck.NoError(t, os.Remove(linked))
+		if withheld := proof().Withheld; !strings.Contains(withheld, link) {
+			t.Fatalf("a broken file link was withheld as %q, naming no %s", withheld, link)
+		}
+		testcheck.NoError(t, os.Remove(link))
 	}
 	directoryModel = creditModel(t, store, weights, beside)
 	acquire(proof())
@@ -208,17 +219,26 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		if resumed(proof()) {
 			t.Fatal("unresolved directory link retained credit")
 		}
+		if withheld := proof().Withheld; !strings.Contains(withheld, link) {
+			t.Fatalf("a directory link was withheld as %q, naming no %s", withheld, link)
+		}
 		write(filepath.Join(target, "new.bin"), "changed")
 		if resumed(proof()) {
 			t.Fatal("changed directory-link target retained credit")
 		}
 	}
+	// An input binding cannot judge withholds credit by its name, and a run of it keeps no key no later run finds.
 	for _, location := range []string{filepath.Join(directory, "absent.gguf"), "https://provider.example/v1/models/remote"} {
 		c := serving()
 		c.Location = location
-		acquire(bound(c))
-		if resumed(bound(c)) {
-			t.Fatalf("unknown input retained credit: %s", location)
+		c = bound(c)
+		kept := len(acquired.Cells)
+		acquire(c)
+		if resumed(bound(c)) || len(acquired.Cells) != kept {
+			t.Fatalf("unknown input retained or kept credit: %s", location)
+		}
+		if again := bound(c).Withheld; again != c.Withheld || !strings.Contains(again, filepath.Base(location)) {
+			t.Fatalf("unknown input %s was withheld as %q, then %q", location, c.Withheld, again)
 		}
 	}
 	apart := filepath.Join(roots.Models, "apart", "config.json")
@@ -271,10 +291,137 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 	}
 	before := testcheck.Must(os.Stat(weights))(t)
 	testcheck.NoError(t, os.WriteFile(weights, []byte("changed"), 0o600))
-	testcheck.NoError(t, os.Chtimes(weights, before.ModTime(), before.ModTime()))
+	testcheck.NoError(t, os.Chtimes(weights, before.ModTime().Add(time.Second), before.ModTime().Add(time.Second)))
 	out.Reset()
 	if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err == nil || !strings.Contains(err.Error(), "1 failed") || strings.Contains(out.String(), "credited") {
 		t.Fatalf("a cell whose weights changed was not started again: %v\n%s", err, out.String())
+	}
+}
+
+// TestACellsCreditOutlivesUnrelatedDataWrites holds a cycle's cell to what it read of the data root (SQA-757). A guard
+// whose command reads the upscale reading, noting it as the data root's reader does (dataroot.ReadsEnvironment), keeps
+// its credit through a training command written beside another model's weights, a checkpoint written, a change to a
+// file of the data root it does not read and the reading taken again on another day reading what it did; a change to
+// the reading it read, or to a tree every cell is held by, a dataset added, measures it again. Every cell had been held
+// by the whole data root's digest, read once a run, and the reading the upscale-reading cell wrote at 15:28 voided all
+// 109 cells a cycle measured, 3h20m of the card, its own among them.
+func TestACellsCreditOutlivesUnrelatedDataWrites(t *testing.T) {
+	// Serial: it names the cycle's credit file and the data root in the process environment.
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/longform/main.go", `package main
+
+import "os"
+
+// main notes that it reads the data root's upscale reading, as the data root's reader does, and passes.
+func main() {
+	notes := os.Getenv("OVERGO_DATA_READS")
+	if notes == "" {
+		return
+	}
+	file, err := os.OpenFile(notes, os.O_WRONLY|os.O_APPEND, 0)
+	if err == nil {
+		_, err = file.WriteString("upscale-reading.json\n")
+	}
+	if err != nil || file.Close() != nil {
+		os.Exit(1)
+	}
+}
+`)
+	roots, store := overgodbtest.DataRoot(t)
+	base, storeRoot := filepath.Dir(roots.Store), testcheck.Must(filepath.Abs(roots.Store))(t)
+	t.Setenv(dataroot.Env, base)
+	t.Setenv(clioptions.CycleCreditEnvironment, filepath.Join(t.TempDir(), "cycle_credit.json"))
+	weights := filepath.Join(roots.Models, "model.gguf")
+	testcheck.NoError(t, os.WriteFile(weights, []byte("weights"), 0o600))
+	model := creditModel(t, store, weights)
+	reading := latentvideo.UpscaleReading{Read: "2026-12-10", Levels: []latentvideo.LevelReading{{Level: "high", Factor: 2, VMAF: 99}}}
+	testcheck.Must(latentvideo.WriteUpscaleReading(roots, reading))(t)
+	bound := func() Plan {
+		t.Helper()
+		cells := []ModelValidation{{
+			Model: model, ModelName: "reader", Kind: recipe.TaskInference, Validation: guardValidation,
+			Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "reader"), Location: weights,
+		}}
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
+		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
+	}
+	// credited runs the cycle's cells and says whether the cell was credited; one that was not is measured and credited.
+	credited := func() bool {
+		t.Helper()
+		var out bytes.Buffer
+		if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err != nil {
+			t.Fatalf("the cycle's cells: %v\n%s", err, out.String())
+		}
+		return strings.Contains(out.String(), "reader credited")
+	}
+	if credited() || !credited() {
+		t.Fatal("the cell was credited before a run measured it, or not after")
+	}
+	for _, unrelated := range []struct {
+		what  string
+		write func()
+	}{
+		{"a training command written beside another model's weights", func() {
+			testcheck.WriteTextFile(t, roots.Models, "other/training-command.json", "{\"args\": []}\n")
+		}},
+		{"a checkpoint written", func() { testcheck.WriteTextFile(t, roots.Checkpoints, "trained/model.safetensors", "trained") }},
+		{"a change to a file of the data root it does not read", func() { testcheck.WriteTextFile(t, base, "transcription_policy.json", "{}\n") }},
+		{"the reading taken again on another day, reading what it did", func() {
+			again := reading
+			again.Read = "2026-12-11"
+			testcheck.Must(latentvideo.WriteUpscaleReading(roots, again))(t)
+		}},
+	} {
+		unrelated.write()
+		if !credited() {
+			t.Errorf("%s measured the cell again", unrelated.what)
+		}
+	}
+	for _, read := range []struct {
+		what  string
+		write func()
+	}{
+		{"a change to the reading it read", func() {
+			changed := reading
+			changed.Levels = []latentvideo.LevelReading{{Level: "high", Factor: 2, VMAF: 98}}
+			testcheck.Must(latentvideo.WriteUpscaleReading(roots, changed))(t)
+		}},
+		{"a dataset added", func() { testcheck.WriteTextFile(t, roots.Datasets, "added/rows.jsonl", "{}\n") }},
+	} {
+		read.write()
+		if credited() {
+			t.Errorf("the cell was credited after %s", read.what)
+		}
+	}
+}
+
+// TestAPassClearsACellsEarlierFailure holds a cell's credit to its last ending (SQA-757): a pass after a failure, under
+// other inputs, replaces it, so the cell is credited, stands failed nowhere and is not run first, and the credit keeps
+// one ending of it; a failure after a pass withdraws the pass, whatever inputs it was kept under. Kept by their inputs,
+// every ending had stayed, and a cell that had failed twice ran first, failed, after a pass.
+func TestAPassClearsACellsEarlierFailure(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "cycle_credit.json")
+	cell := servingCells(t, "cleared")
+	code := map[string]string{"cleared": "v1", "never": "v1"}
+	codeOfCell := func(c ModelValidation) (string, error) { return code[c.ModelName], nil }
+	credit := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)
+	testcheck.NoError(t, credit.record(cell("cleared").ModelValidation, true))
+	code["cleared"] = "v2"
+	testcheck.NoError(t, credit.record(cell("cleared").ModelValidation, false))
+	rerun := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)
+	passed, failed, err := rerun.standing(cell("cleared").ModelValidation)
+	ordered := testcheck.Must(failedFirst([]Selected{cell("never"), cell("cleared")}, rerun))(t)
+	if err != nil || !passed || failed || ordered[0].ModelName != "never" || len(rerun.Cells) != 1 {
+		t.Errorf("a pass after a failure stands passed %t, failed %t (%v), runs %s first and keeps %d endings; want passed, not failed, the cells in their order and one ending",
+			passed, failed, err, ordered[0].ModelName, len(rerun.Cells))
+	}
+	code["cleared"] = "v3"
+	testcheck.NoError(t, rerun.record(cell("cleared").ModelValidation, true))
+	code["cleared"] = "v2"
+	if creditedTo(t, testcheck.Must(openCellCredit(path, "store", codeOfCell))(t), cell("cleared").ModelValidation) {
+		t.Error("a pass kept under earlier inputs outlived the failure that followed it")
 	}
 }
 
@@ -298,7 +445,7 @@ func creditView(t *testing.T, store *overgodb.Store, directory string) artifact.
 // TestCellCreditCoversADirectoryView holds resume credit for a model registered as
 // a native view: its image is no file, so the credit rests on the directory's
 // files. Unchanged files earn the same credit; a changed or an added one does not,
-// and a view whose directory is gone earns none.
+// and a view whose directory is gone cannot be judged, which withholds it any.
 func TestCellCreditCoversADirectoryView(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
@@ -314,7 +461,7 @@ func TestCellCreditCoversADirectoryView(t *testing.T) {
 	cell := ModelValidation{Model: model, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "view"), Kind: recipe.TaskImageGen, Validation: "image-proof", Location: directory, Directory: directory}
 	consumed := func() string {
 		t.Helper()
-		return consumedFiles(t.Context(), store, cell, map[string]string{})
+		return testcheck.Must(consumedFiles(t.Context(), store, cell, discovery.NewMemo().Identify))(t)
 	}
 	first := consumed()
 	if first == "" || first != consumed() {
@@ -334,43 +481,61 @@ func TestCellCreditCoversADirectoryView(t *testing.T) {
 		t.Fatal("an added file kept the view's credit")
 	}
 	testcheck.NoError(t, os.RemoveAll(directory))
-	if consumed() == consumed() {
-		t.Fatal("a view whose directory is gone earned a stable credit")
+	if _, err := consumedFiles(t.Context(), store, cell, discovery.NewMemo().Identify); !errors.Is(err, errUnjudged) {
+		t.Fatalf("a view whose directory is gone was judged: %v", err)
 	}
 }
 
-// TestAModelViewNamesNoGitAdministration holds a view's credit to the model's files, its checkout's git administration
-// left out (SQA-518): a changed git log keeps the credit and reads nothing under .git, where the run at efa59bd59 had
-// hashed 127 paths and 15.65 GB there, two of them a second copy of Gemma's weight shards; a changed weight costs it.
-func TestAModelViewNamesNoGitAdministration(t *testing.T) {
+// TestAdminTreesAreNotData holds what validate reads of a model's directory to the model's files, its checkout's
+// administration, .git and .cache at any depth, left out (SQA-518, SQA-752). A view's credit reads nothing under either,
+// where the run at efa59bd59 had hashed 127 paths and 15.65 GB under .git, two of them a second copy of Gemma's weight
+// shards, and pocket-tts's .cache had been read as its files: a changed git log or download lock keeps the credit, and a
+// changed weight costs it. The inventory takes no administration for a model directory, nor weights under one for the
+// directory's.
+func TestAdminTreesAreNotData(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	directory := filepath.Join(roots.Models, "git-view")
 	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
-	weights, log := filepath.Join(directory, "model.safetensors"), filepath.Join(directory, ".git", "logs", "HEAD")
+	weights, log, lock := filepath.Join(directory, "model.safetensors"), filepath.Join(directory, ".git", "logs", "HEAD"), filepath.Join(directory, ".cache", "huggingface", "download", "model.safetensors.lock")
 	write := func(path, text string) {
 		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)
 	}
 	write(weights, "weights")
 	write(log, "checkout")
+	write(lock, "downloading")
 	write(filepath.Join(directory, ".git", "lfs", "objects", "weights"), "weights")
 	cell := ModelValidation{Model: creditView(t, store, directory), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "git-view"), Kind: recipe.TaskImageGen, Validation: "image-proof", Location: directory, Directory: directory}
 	consumed := func() (string, []string) {
 		t.Helper()
-		listed := map[string]string{}
-		return consumedFiles(t.Context(), store, cell, listed), slices.Sorted(maps.Keys(listed))
+		var read []string
+		identify := func(ctx context.Context, path string, kind artifact.Kind) (artifact.ID, uint64, error) {
+			read = append(read, path)
+			return discovery.NewMemo().Identify(ctx, path, kind)
+		}
+		return testcheck.Must(consumedFiles(t.Context(), store, cell, identify))(t), read
 	}
 	first, read := consumed()
 	if want := []string{testcheck.Must(pathidentity.Canonical(weights))(t)}; !slices.Equal(read, want) {
 		t.Fatalf("a view read %q, want only its weights %q", read, want)
 	}
 	write(log, "checkout and a pull")
+	write(lock, "downloaded")
 	if again, _ := consumed(); again != first {
-		t.Error("a changed git log cost the view's credit")
+		t.Error("a changed git log or download lock cost the view's credit")
 	}
 	write(weights, "changed")
 	if changed, _ := consumed(); changed == first {
 		t.Error("changed weights kept the view's credit")
+	}
+
+	inventoried := t.TempDir()
+	testcheck.WriteTextFile(t, inventoried, ".cache/huggingface/download/model.safetensors.metadata", "fetched")
+	testcheck.WriteTextFile(t, inventoried, "Fetched/.git/lfs/objects/model.safetensors", "weights")
+	testcheck.WriteTextFile(t, inventoried, "Fetched/README.md", "not yet pulled")
+	directories := testcheck.Must(modelDirectories([]string{inventoried}))(t)
+	if len(directories) != 1 || filepath.Base(directories[0].Path) != "Fetched" || directories[0].Weights {
+		t.Errorf("the inventory read %+v, want Fetched alone, holding no weights of its own", directories)
 	}
 }
 
@@ -395,6 +560,14 @@ func creditModel(t *testing.T, store *overgodb.Store, paths ...string) artifact.
 	return manifest.ID
 }
 
+// servingCells makes serving cells of one model and recipe, both named label, each cell named and located by its name.
+func servingCells(t *testing.T, label string) func(name string) Selected {
+	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, label), testutil.ArtifactID(t, artifact.KindRecipe, label)
+	return func(name string) Selected {
+		return Selected{ModelValidation: ModelValidation{Model: model, ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Recipe: recipeID, Location: "/models/" + name}}
+	}
+}
+
 // codeOf is a cell's code read as the one named, whatever the cell.
 func codeOf(code string) func(ModelValidation) (string, error) {
 	return func(ModelValidation) (string, error) { return code, nil }
@@ -415,10 +588,7 @@ func creditedTo(t *testing.T, credit *cellCredit, cell ModelValidation) bool {
 func TestARerunMeasuresOnlyWhatFailedOrChanged(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
-	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "rerun"), testutil.ArtifactID(t, artifact.KindRecipe, "rerun")
-	cell := func(name string) Selected {
-		return Selected{ModelValidation: ModelValidation{Model: model, ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Recipe: recipeID, Location: "d:/models/" + name}}
-	}
+	cell := servingCells(t, "rerun")
 	code := map[string]string{"passed": "v1", "failed": "v1", "changed": "v0", "never": "v1"}
 	codeOfCell := func(c ModelValidation) (string, error) { return code[c.ModelName], nil }
 	first := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)

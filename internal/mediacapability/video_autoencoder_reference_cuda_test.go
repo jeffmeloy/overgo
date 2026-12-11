@@ -67,7 +67,7 @@ type videoAutoencoderReference struct {
 // autoencoder in directory is served from, its recipe the catalog's.
 func servedReconstruction(t *testing.T, directory string) servedPictures {
 	t.Helper()
-	resolved := testcheck.Must(Catalog[recipe.TaskReconstruction].Resolve(t.Context(), directory))(t)
+	resolved := testcheck.Must(Catalog[recipe.TaskReconstruction].Resolve(t.Context(), directory, nil))(t)
 	modelID := resolved.Inventory.Manifest.ID
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskReconstruction, modelID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

@@ -31,10 +31,10 @@ func TestPresencePrefersComponentInsideManifestDirectory(t *testing.T) {
 		denoiser := filepath.Join(dir, "diffusion_models", "model.safetensors")
 		testcheck.NoError(t, safetensors.Save(clip, map[string][]float32{"shared": {1, 2}}, map[string][]int{"shared": {2}}, nil))
 		testcheck.NoError(t, safetensors.Save(denoiser, map[string][]float32{"w": {unique}}, map[string][]int{"w": {1}}, nil))
-		inv := testcheck.Must(modelartifact.FromFiles(dir, []modelartifact.FileSpec{
+		inv := testcheck.Must(modelartifact.FromFiles(t.Context(), dir, []modelartifact.FileSpec{
 			{Path: clip, Name: "clip_vision/weights", Role: artifact.ComponentWeights},
 			{Path: denoiser, Name: "denoiser/weights", Role: artifact.ComponentWeights},
-		}))(t)
+		}, nil))(t)
 		batch := testcheck.Must(inv.Batch("test/" + name))(t)
 		testcheck.Must(artifact.CommitBatch(ctx, store, batch))(t)
 		return inv.Manifest.ID

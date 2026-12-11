@@ -381,28 +381,9 @@ func identifyLocation(path string, kind artifact.Kind, view directoryView, ident
 		identities[key] = identity
 		return identity
 	}
-	if err != nil {
-		identities[key] = identity
-		return identity
-	}
-	if remembered, ok := memo.lookup(key, before); ok {
-		identities[key] = remembered
-		return remembered
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		identities[key] = identity
-		return identity
-	}
-	id, size, identifyErr := artifact.Identify(kind, file)
-	closeErr := file.Close()
-	after, statErr := os.Stat(path)
-	if errors.Join(identifyErr, closeErr, statErr) == nil &&
-		before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && size == uint64(after.Size()) {
-		identity = fileIdentity{id: id, size: size, present: true}
-	}
-	if identity.present {
-		memo.record(key, after, identity)
+	if err == nil {
+		// A file absent, unreadable or changed while read names no present bytes.
+		identity, _ = memo.identify(context.Background(), path, kind)
 	}
 	identities[key] = identity
 	return identity

@@ -156,7 +156,7 @@ func (spec publishSpec) candidate(ctx context.Context, store *overgodb.Store) (c
 		return compositeCandidate{}, err
 	}
 	candidate.files, candidate.lineage = append(candidate.files, inventoryContent), inventory.Lineage()
-	source, err := mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve(ctx, spec.Encoder)
+	source, err := mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve(ctx, spec.Encoder, nil)
 	if err != nil {
 		return compositeCandidate{}, err
 	}

@@ -112,7 +112,7 @@ func (s *Synthesizer) BindVoice(ctx context.Context, store artifact.Repository, 
 	if definition.Task != recipe.TaskSpeech || s.boundRecipe != definition.ID {
 		return artifact.ID{}, errors.New("speechsynth: voice recipe differs from loaded speech surface")
 	}
-	inventory, err := Inventory(s.directory)
+	inventory, err := Inventory(ctx, s.directory, nil)
 	if err != nil || inventory.Manifest.ID != definition.Model {
 		return artifact.ID{}, errors.Join(errors.New("speechsynth: prepared voice model inventory differs"), err)
 	}

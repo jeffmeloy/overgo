@@ -43,10 +43,10 @@ func TestFrozenUn0Modalities(t *testing.T) {
 		data := testcheck.Must(os.ReadFile(filepath.Join(directory, name)))(t)
 		testcheck.NoError(t, os.WriteFile(filepath.Join(staged, name), data, 0o600))
 	}
-	inventory := testcheck.Must(modelartifact.FromFiles(staged, []modelartifact.FileSpec{
+	inventory := testcheck.Must(modelartifact.FromFiles(t.Context(), staged, []modelartifact.FileSpec{
 		{Path: filepath.Join(staged, "config.json"), Name: "config", Role: artifact.ComponentConfig},
 		{Path: filepath.Join(staged, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
-	}))(t)
+	}, nil))(t)
 	if got := inventory.Manifest.ID.String(); got != "model:sha256:04097c8ba3345cdb75cb258c4424643da57dd649cb0b46fb1bad63640303bb81" {
 		t.Fatalf("frozen model changed: %s", got)
 	}

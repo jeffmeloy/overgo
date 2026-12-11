@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/media"
@@ -70,7 +71,7 @@ func openEmbeddingSession(ctx context.Context, store *overgodb.Store, value mani
 	if request.MediaRoot == "" {
 		return nil, fmt.Errorf("evaluate: %s embeds the pictures of a media root, and the request names none", request.Path)
 	}
-	source, err := mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve(ctx, request.Path)
+	source, err := discovery.Identified(ctx, store, request.Path, mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no image encoder: %w", request.Path, err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
@@ -41,7 +42,7 @@ func openCompositionSession(ctx context.Context, store *overgodb.Store, value ma
 	if request.Placeholder == "" {
 		return nil, fmt.Errorf("evaluate: %s sees images through a composition, and the request names no placeholder token", request.Path)
 	}
-	source, err := mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve(ctx, request.Encoder)
+	source, err := discovery.Identified(ctx, store, request.Encoder, mediacapability.Catalog[recipe.TaskImageEmbedding].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no image encoder: %w", request.Encoder, err)
 	}

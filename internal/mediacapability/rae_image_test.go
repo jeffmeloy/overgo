@@ -62,7 +62,7 @@ func TestRAEImageCapabilityGenerates(t *testing.T) {
 	}
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog[recipe.TaskImageGen]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 	definition, _, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

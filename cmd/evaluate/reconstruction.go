@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/latentvideo"
@@ -95,7 +96,7 @@ func openReconstructionSession(ctx context.Context, store *overgodb.Store, value
 	if request.MediaRoot == "" {
 		return nil, fmt.Errorf("evaluate: %s reconstructs the clips of a media root, and the request names none", request.Path)
 	}
-	source, err := mediacapability.Catalog[recipe.TaskReconstruction].Resolve(ctx, request.Path)
+	source, err := discovery.Identified(ctx, store, request.Path, mediacapability.Catalog[recipe.TaskReconstruction].Resolve)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no autoencoder: %w", request.Path, err)
 	}

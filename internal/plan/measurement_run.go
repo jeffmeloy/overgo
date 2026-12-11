@@ -2,7 +2,6 @@ package plan
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -29,9 +28,6 @@ type MeasurementRun struct {
 	Phases       []MeasurementPhase `json:"phases"`
 	Ended        time.Time          `json:"ended,omitzero"`
 	Filed        int                `json:"filed,omitzero"`
-	// Digests is each model file's digest as the run hashed it, by path, which its later phases read instead of
-	// hashing the file again (RecordDigests).
-	Digests map[string]string `json:"digests,omitempty"`
 	// Fall is the greatest fall of free space the run saw (landing.WatchFall), which a landing's space floor reads.
 	Fall uint64 `json:"space_fall,omitzero"`
 	// Chosen is each model and task the run's cells were chosen for, as its cells phase records them (RecordChosen),
@@ -79,20 +75,6 @@ type MeasurementPhase struct {
 type PackageRun struct {
 	Package string        `json:"package"`
 	Wall    time.Duration `json:"wall_ns"`
-}
-
-// RecordDigests keeps the file digests a phase of the run recorded at path took, beside the phases' before: each phase
-// is a process of its own, and each hashed every model file it bound again, three or four full reads a run.
-func RecordDigests(path string, digests map[string]string) error {
-	var run MeasurementRun
-	if err := jsonfile.Decode(path, &run); err != nil {
-		return err
-	}
-	if run.Digests == nil {
-		run.Digests = map[string]string{}
-	}
-	maps.Copy(run.Digests, digests)
-	return jsonfile.Write(path, run, runRecordMode)
 }
 
 // RecordPackage adds a package a lane ran to the phase of the run recorded at path that is running.

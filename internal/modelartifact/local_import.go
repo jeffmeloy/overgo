@@ -102,7 +102,7 @@ func ImportLocal(ctx context.Context, declaration LocalImport, from, root string
 		}
 		specs = append(specs, FileSpec{Path: target, Name: strings.TrimSuffix(file.Path, filepath.Ext(file.Path)), Role: role})
 	}
-	inventory, err := fromFilesContext(ctx, folder, specs)
+	inventory, err := FromFiles(ctx, folder, specs, nil)
 	if err != nil {
 		return refuse(err)
 	}

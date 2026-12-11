@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"slices"
 
 	"overgo/internal/dataroot"
@@ -21,8 +22,10 @@ const upscaleReadingMode fs.FileMode = 0o644
 // upscale runs at, where a request names none, is read from (UpscaleReading): beside the record of the runtime it is
 // read on, since a reading is of the machine's runtime, card and clips and of no checkout. ReadUpscaleLevelsCommand
 // writes it; cmd/validate's upscale-reading cell runs that when the code it runs, the runtime or the machine changes.
+// It names the file for its writer and in what is said of it, which read none of it: a reader reads it by
+// ReadUpscaleReading, which the data root notes as read (dataroot.Roots.File).
 func UpscaleReadingPath(roots dataroot.Roots) string {
-	return roots.File(dataroot.UpscaleReading)
+	return roots.Destination(dataroot.UpscaleReading)
 }
 
 // UpscaleReading is a reading of the effect's upscaling levels and its repairs on source clips with a ground truth:
@@ -31,7 +34,8 @@ func UpscaleReadingPath(roots dataroot.Roots) string {
 // the data root's reading scores highest (Default), so the default moves only when a reading taken again on another
 // runtime, other clips or other code says it does.
 type UpscaleReading struct {
-	// Read is the day the reading was taken, and Source how: the command and what it read on.
+	// Read is the day the reading was first taken that reads what this one does (WriteUpscaleReading), and Source how:
+	// the command and what it read on.
 	Read   string `json:"read"`
 	Source string `json:"source"`
 	// Runtime and Machine are what the reading was read on: NVIDIA's Video Effects runtime (nvvfx.Identity) and the
@@ -99,24 +103,40 @@ func (reading UpscaleReading) Default() (UpscaleLevel, error) {
 // ReadUpscaleReading reads the reading the data root roots keeps, and whether it keeps one; one that cannot be read, or
 // names a field the reading has not, is an error.
 func ReadUpscaleReading(roots dataroot.Roots) (UpscaleReading, bool, error) {
+	return upscaleReadingAt(roots.File(dataroot.UpscaleReading))
+}
+
+// upscaleReadingAt reads the reading kept at path, and whether one is kept there.
+func upscaleReadingAt(path string) (UpscaleReading, bool, error) {
 	var reading UpscaleReading
-	switch err := jsonfile.DecodeStrict(UpscaleReadingPath(roots), &reading); {
+	switch err := jsonfile.DecodeStrict(path, &reading); {
 	case errors.Is(err, fs.ErrNotExist):
 		return UpscaleReading{}, false, nil
 	case err != nil:
-		return UpscaleReading{}, false, fmt.Errorf("latent video: the upscale reading %s: %w", UpscaleReadingPath(roots), err)
+		return UpscaleReading{}, false, fmt.Errorf("latent video: the upscale reading %s: %w", path, err)
 	}
 	return reading, true, nil
 }
 
 // WriteUpscaleReading writes reading as the one the data root roots keeps, once it names a default level, and says
-// which.
+// which. A reading taken again that reads what the kept one does, on another day, is the kept one: it keeps the kept
+// day, so the file is left as it is (jsonfile.Write leaves bytes it holds untouched) and nothing that read it is held to
+// read it again. Stamped with the day it was taken, every reading had been a new file, which voided every cell and
+// lane pass the data root's inputs held (SQA-757).
 func WriteUpscaleReading(roots dataroot.Roots, reading UpscaleReading) (UpscaleLevel, error) {
 	level, err := reading.Default()
 	if err != nil {
 		return "", err
 	}
-	return level, jsonfile.Write(UpscaleReadingPath(roots), reading, upscaleReadingMode)
+	path := UpscaleReadingPath(roots)
+	if kept, found, err := upscaleReadingAt(path); err == nil && found {
+		again := reading
+		again.Read = kept.Read
+		if reflect.DeepEqual(again, kept) {
+			reading = again
+		}
+	}
+	return level, jsonfile.Write(path, reading, upscaleReadingMode)
 }
 
 // upscaleDefault is the level the current data root's reading names as the default (UpscaleReading.Default), or why it

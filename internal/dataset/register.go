@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 )
 
 // modalityByExtension maps file formats to their modality class; a
@@ -120,11 +121,14 @@ func RegisterDirectoryDatasetAs(
 	return result, nil
 }
 
+// walkDirectoryInventory inventories every file under root, by its path beneath it, its modality, format, size and
+// digest, its checkout's administration left out (dataroot.WalkData): .git and .cache are no files of the dataset, and
+// registered as its own they had made a fetch another version of it (SQA-752).
 func walkDirectoryInventory(root string) ([]InventoryFile, []string, uint64, error) {
 	var files []InventoryFile
 	formats := map[string]bool{}
 	var total uint64
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := dataroot.WalkData(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}

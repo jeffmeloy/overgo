@@ -18,7 +18,7 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-func resolveDeclaredVideoSource(ctx context.Context, path string) (Source, error) {
+func resolveDeclaredVideoSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
 	identity, err := hfrepo.InspectIdentity(path)
 	if err != nil {
 		return Source{}, err
@@ -27,7 +27,7 @@ func resolveDeclaredVideoSource(ctx context.Context, path string) (Source, error
 	if err != nil {
 		return Source{}, err
 	}
-	inventory, err := imageGenInventory(path)
+	inventory, err := modelartifact.FromSafetensorsDirectory(ctx, "image-gen", path, "config.json", identify)
 	if err != nil {
 		return Source{}, err
 	}
@@ -47,23 +47,23 @@ type Autoencoder interface {
 
 // autoencoderInventory reads the one file an autoencoder is, whichever
 // generator's directory it sits in: the round trip loads nothing else.
-func autoencoderInventory(path string) (modelartifact.Inventory, error) {
-	return modelartifact.FromFiles(path, []modelartifact.FileSpec{
+func autoencoderInventory(ctx context.Context, path string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {
+	return modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
 		{Path: latentvideo.AutoencoderWeights(path), Name: "vae/weights", Role: artifact.ComponentWeights},
-	})
+	}, identify)
 }
 
 // resolveAutoencoder reads a directory as the autoencoder it holds, on the
 // host topology: a bridged pair or a representation autoencoder's collection,
 // by the files rae names it by. Any other directory is read as a Wan
 // release's one autoencoder file, on the device topology.
-func resolveAutoencoder(_ context.Context, path string) (Source, error) {
-	inventory, held, err := rae.PairInventory(path)
+func resolveAutoencoder(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+	inventory, held, err := rae.PairInventory(ctx, path, identify)
 	if err != nil {
 		return Source{}, err
 	}
 	if !held {
-		inventory, err := autoencoderInventory(path)
+		inventory, err := autoencoderInventory(ctx, path, identify)
 		return Source{Inventory: inventory}, err
 	}
 	return definitionSource(inventory, nil, modelrecipe.RepresentationReconstructionDefinition)

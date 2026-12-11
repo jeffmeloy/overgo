@@ -70,7 +70,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	}
 
 	// 2. Store the start picture artifact and instrument heldfile.Session.Open.
-	src := testcheck.Must(resolveVideoSource(ctx, wanRoot))(t)
+	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-camera-served")
 	definition, extraContents, err := src.Define(modelID)
 	testcheck.NoError(t, err)

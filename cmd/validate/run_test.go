@@ -117,11 +117,11 @@ func TestRunBindsMediaMeasurement(t *testing.T) {
 	// with the base model beside it, which records its own directory there.
 	composite := func(path string) (modelartifact.Inventory, error) {
 		base := filepath.Join(filepath.Dir(path), "Wan2.1-T2V-1.3B")
-		inventory, err := modelartifact.FromFiles(filepath.Dir(path), []modelartifact.FileSpec{
+		inventory, err := modelartifact.FromFiles(t.Context(), filepath.Dir(path), []modelartifact.FileSpec{
 			{Path: filepath.Join(path, "model.safetensors"), Name: "liveedit/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(base, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: filepath.Join(base, "model.safetensors"), Name: "wan/weights", Role: artifact.ComponentWeights},
-		})
+		}, nil)
 		if err != nil {
 			return inventory, err
 		}
@@ -130,10 +130,10 @@ func TestRunBindsMediaMeasurement(t *testing.T) {
 		return inventory, err
 	}
 	rootWeights := func(root string) (modelartifact.Inventory, error) {
-		return modelartifact.FromFiles(root, []modelartifact.FileSpec{
+		return modelartifact.FromFiles(t.Context(), root, []modelartifact.FileSpec{
 			{Path: filepath.Join(root, "config.json"), Name: "config", Role: artifact.ComponentConfig},
 			{Path: filepath.Join(root, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
-		})
+		}, nil)
 	}
 	heads := func(root string) (modelartifact.Inventory, error) {
 		var specs []modelartifact.FileSpec
@@ -142,7 +142,7 @@ func TestRunBindsMediaMeasurement(t *testing.T) {
 				modelartifact.FileSpec{Path: filepath.Join(root, head, "config.json"), Name: head + "/config", Role: artifact.ComponentConfig},
 				modelartifact.FileSpec{Path: filepath.Join(root, head, "model.safetensors"), Name: head + "/weights", Role: artifact.ComponentWeights})
 		}
-		return modelartifact.FromFiles(root, specs)
+		return modelartifact.FromFiles(t.Context(), root, specs, nil)
 	}
 	register := func(name string, inventory func(string) (modelartifact.Inventory, error), files map[string]string) artifact.ID {
 		t.Helper()

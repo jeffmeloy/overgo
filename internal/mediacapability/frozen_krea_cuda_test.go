@@ -53,7 +53,7 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	testcheck.NoError(t, err)
 	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	directory := overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "Krea-2-Turbo"))
-	source, err := resolveImageSource(t.Context(), directory)
+	source, err := resolveImageSource(t.Context(), directory, nil)
 	testcheck.NoError(t, err)
 	modelID := source.Inventory.Manifest.ID
 	if modelID.String() != "model:sha256:4ad720595938a39340a70f4298398a8201b5ea6e214883c9e166b4a0d3af8401" {

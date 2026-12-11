@@ -33,13 +33,14 @@ type Inventory struct {
 	Locations       []artifact.Location
 }
 
-// FromHFPath inventories one Hugging Face repository directory.
+// FromHFPath inventories one Hugging Face repository directory, reading each file whole.
 func FromHFPath(path string) (Inventory, error) {
-	return FromHFPathContext(context.Background(), path)
+	return FromHFPathContext(context.Background(), path, nil)
 }
 
-// FromHFPathContext inventories an HF source with cancellation between hash reads.
-func FromHFPathContext(ctx context.Context, path string) (Inventory, error) {
+// FromHFPathContext inventories an HF source with cancellation between hash reads, each file identified by identify
+// (Identifier).
+func FromHFPathContext(ctx context.Context, path string, identify Identifier) (Inventory, error) {
 	if ctx == nil {
 		return Inventory{}, errors.New("model artifact: inventory requires a context")
 	}
@@ -47,7 +48,7 @@ func FromHFPathContext(ctx context.Context, path string) (Inventory, error) {
 		return Inventory{}, err
 	}
 	if _, err := os.Stat(filepath.Join(path, "model_index.json")); err == nil {
-		return fromHFPipeline(ctx, path)
+		return fromHFPipeline(ctx, path, identify)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Inventory{}, err
 	}
@@ -55,7 +56,7 @@ func FromHFPathContext(ctx context.Context, path string) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
-	inventory, inventoryErr := fromHFRepository(ctx, repository)
+	inventory, inventoryErr := fromHFRepository(ctx, repository, identify)
 	return inventory, errors.Join(inventoryErr, repository.Close())
 }
 
@@ -133,7 +134,7 @@ func describeShard(ctx context.Context, path string, size uint64, claimer Claime
 			}
 		}
 	}
-	descriptor, absolute, err = identifyFileContext(ctx, path, artifact.KindTensorSet, ggufMediaType)
+	descriptor, absolute, err = identifyFileContext(ctx, path, artifact.KindTensorSet, ggufMediaType, nil)
 	return descriptor, absolute, false, err
 }
 
@@ -299,10 +300,10 @@ func tensorBearingKind(kind artifact.Kind) bool {
 
 // FromHFRepository: inventory from an already-validated Safetensors repository
 func FromHFRepository(repository *hfrepo.Repository) (Inventory, error) {
-	return fromHFRepository(context.Background(), repository)
+	return fromHFRepository(context.Background(), repository, nil)
 }
 
-func fromHFRepository(ctx context.Context, repository *hfrepo.Repository) (Inventory, error) {
+func fromHFRepository(ctx context.Context, repository *hfrepo.Repository, identify Identifier) (Inventory, error) {
 	if repository == nil || repository.Tensors == nil || repository.Directory == "" {
 		return Inventory{}, errors.New("model artifact: incomplete Hugging Face repository")
 	}
@@ -354,7 +355,7 @@ func fromHFRepository(ctx context.Context, repository *hfrepo.Repository) (Inven
 	descriptors := make([]artifact.Descriptor, 0, len(specs))
 	locations := make([]artifact.Location, 0, len(specs)+1)
 	for _, spec := range specs {
-		descriptor, absolute, err := identifyFileContext(ctx, spec.path, spec.kind, spec.mediaType)
+		descriptor, absolute, err := identifyFileContext(ctx, spec.path, spec.kind, spec.mediaType, identify)
 		if err != nil {
 			return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.name, err)
 		}
@@ -383,8 +384,13 @@ func fromHFRepository(ctx context.Context, repository *hfrepo.Repository) (Inven
 }
 
 func identifyFile(path string, kind artifact.Kind, mediaType string) (artifact.Descriptor, string, error) {
-	return identifyFileContext(context.Background(), path, kind, mediaType)
+	return identifyFileContext(context.Background(), path, kind, mediaType, nil)
 }
+
+// Identifier is the identity of kind of the regular file at an absolute path, and its size: its bytes read whole
+// (ReadIdentity), or the identity a stat-validated memo of them remembers (discovery.Memo.Identify), so unchanged
+// weights are read once and not at every inventory of them. A nil Identifier reads every file whole.
+type Identifier func(ctx context.Context, path string, kind artifact.Kind) (artifact.ID, uint64, error)
 
 type inventoryReader struct {
 	ctx    context.Context
@@ -399,7 +405,50 @@ func (r inventoryReader) Read(data []byte) (int, error) {
 	return r.reader.Read(data)
 }
 
-func identifyFileContext(ctx context.Context, path string, kind artifact.Kind, mediaType string) (artifact.Descriptor, string, error) {
+// ReadIdentity is the identity of kind of the regular file at path, its bytes read whole with cancellation between
+// reads, and the stat it held while they were read: a directory is none, and bytes whose size or modification time
+// changed while they were read are none.
+func ReadIdentity(ctx context.Context, path string, kind artifact.Kind) (artifact.ID, os.FileInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return artifact.ID{}, nil, err
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		return artifact.ID{}, nil, err
+	}
+	if before.IsDir() {
+		return artifact.ID{}, nil, errors.New("component is a directory")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return artifact.ID{}, nil, err
+	}
+	id, size, hashErr := artifact.Identify(kind, inventoryReader{ctx: ctx, reader: file})
+	if err := errors.Join(hashErr, file.Close()); err != nil {
+		return artifact.ID{}, nil, err
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		return artifact.ID{}, nil, err
+	}
+	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != uint64(after.Size()) {
+		return artifact.ID{}, nil, errors.New("component changed while hashing")
+	}
+	return id, after, nil
+}
+
+// readWhole is the Identifier that remembers nothing: every file read whole (ReadIdentity).
+func readWhole(ctx context.Context, path string, kind artifact.Kind) (artifact.ID, uint64, error) {
+	id, info, err := ReadIdentity(ctx, path, kind)
+	if err != nil {
+		return artifact.ID{}, 0, err
+	}
+	return id, uint64(info.Size()), nil
+}
+
+// identifyFileContext describes the file at path, canonical, as identify names it (Identifier), its bytes read whole
+// where identify is nil.
+func identifyFileContext(ctx context.Context, path string, kind artifact.Kind, mediaType string, identify Identifier) (artifact.Descriptor, string, error) {
 	if err := ctx.Err(); err != nil {
 		return artifact.Descriptor{}, "", err
 	}
@@ -407,31 +456,12 @@ func identifyFileContext(ctx context.Context, path string, kind artifact.Kind, m
 	if err != nil {
 		return artifact.Descriptor{}, "", err
 	}
-	before, err := os.Stat(absolute)
+	if identify == nil {
+		identify = readWhole
+	}
+	id, size, err := identify(ctx, absolute, kind)
 	if err != nil {
 		return artifact.Descriptor{}, "", err
-	}
-	if before.IsDir() {
-		return artifact.Descriptor{}, "", errors.New("component is a directory")
-	}
-	file, err := os.Open(absolute)
-	if err != nil {
-		return artifact.Descriptor{}, "", err
-	}
-	id, size, hashErr := artifact.Identify(kind, inventoryReader{ctx: ctx, reader: file})
-	closeErr := file.Close()
-	if hashErr != nil {
-		return artifact.Descriptor{}, "", hashErr
-	}
-	if closeErr != nil {
-		return artifact.Descriptor{}, "", closeErr
-	}
-	after, err := os.Stat(absolute)
-	if err != nil {
-		return artifact.Descriptor{}, "", err
-	}
-	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != uint64(after.Size()) {
-		return artifact.Descriptor{}, "", errors.New("component changed while hashing")
 	}
 	return artifact.Descriptor{ID: id, Size: size, MediaType: mediaType}, absolute, nil
 }

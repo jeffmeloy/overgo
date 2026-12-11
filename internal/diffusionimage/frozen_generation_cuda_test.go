@@ -37,10 +37,10 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 	if err != nil || len(weights) != 1 {
 		t.Fatalf("required single-checkpoint inventory: files=%v error=%v", weights, err)
 	}
-	inventory, err := modelartifact.FromFiles(directory, []modelartifact.FileSpec{
+	inventory, err := modelartifact.FromFiles(t.Context(), directory, []modelartifact.FileSpec{
 		{Path: filepath.Join(directory, "config.json"), Name: "config", Role: artifact.ComponentConfig},
 		{Path: weights[0], Name: "weights", Role: artifact.ComponentWeights},
-	})
+	}, nil)
 	testcheck.NoError(t, err)
 	if inventory.Manifest.ID.String() != "model:sha256:5641a228dd9f9991ede664f1988615c62839896e51016777d1d301766278b939" {
 		t.Fatal("frozen model changed", inventory.Manifest.ID)

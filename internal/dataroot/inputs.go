@@ -1,8 +1,15 @@
 package dataroot
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+
+	"overgo/internal/envsetting"
 )
 
 // The data root's directories, beside its store, that are no role a location names (Role): the libraries and runtimes
@@ -47,13 +54,81 @@ var dataFileNames = [dataFiles]string{
 	TranscriptionPolicy: "transcription_policy.json",
 }
 
-// File is where the data root keeps file, beside its store.
+// ReadsEnvironment names a file a process notes each of the data root's files it reads in, its name a line (File), as
+// do the processes it starts, which inherit it: what a cycle's cell read of the data root is what the cycle's credit of
+// it is held by (cmd/validate's cellCredit), so a file no run of the cell read changes none of its credit. Every cell
+// had been held by the whole data root, and the upscale reading one cell writes voided all 109 cells a cycle had
+// measured (SQA-757). The file is made by the one that reads the notes; a note that cannot be added removes it, so the
+// notes it held are not taken for all.
+const ReadsEnvironment = "OVERGO_DATA_READS"
+
+// noted holds each note this process added, by the notes' file and the file read, so each is added once.
+var noted sync.Map
+
+// File is where the data root keeps file, beside its store, for a reader of it, which it notes (ReadsEnvironment): the
+// way every reader takes a file's path (DataFile), so a read is noted where its path is taken. A writer, which reads
+// none, takes it from Destination.
 func (r Roots) File(file DataFile) string {
+	noteRead(file)
+	return r.Destination(file)
+}
+
+// Destination is where the data root keeps file, beside its store, for the one that writes it, whose writing is no read
+// of it.
+func (r Roots) Destination(file DataFile) string {
 	return filepath.Join(filepath.Dir(r.Store), dataFileNames[file])
+}
+
+// noteRead adds file's name to the notes the environment names (ReadsEnvironment), once a process; one that cannot be
+// added removes the notes, whose reader then holds nothing by them.
+func noteRead(file DataFile) {
+	notes := envsetting.Neutral(ReadsEnvironment, "names where a process notes the data root's files it reads; it changes nothing it computes")
+	if notes == "" {
+		return
+	}
+	if _, added := noted.LoadOrStore(notes+"\x00"+dataFileNames[file], true); added {
+		return
+	}
+	log, err := os.OpenFile(notes, os.O_WRONLY|os.O_APPEND, 0)
+	if err == nil {
+		_, err = log.WriteString(dataFileNames[file] + "\n")
+		err = errors.Join(err, log.Close())
+	}
+	if err != nil {
+		// Notes that missed a read are none: removed, they hold their reader to nothing.
+		fmt.Fprintf(os.Stderr, "dataroot: the read of %s is not noted in %s, so the notes are removed: %v\n", dataFileNames[file], notes, errors.Join(err, os.Remove(notes)))
+	}
 }
 
 // Inputs are the data root's entries a test's pass depends on, by their slash-separated names under it: the directories
 // every file under which it reads (inputTrees), and its files (DataFile).
 func Inputs() (trees, files []string) {
 	return slices.Clone(inputTrees), slices.Clone(dataFileNames[:])
+}
+
+// adminNames are what a checkout of a model, dataset or reference keeps its administration under, beside its data:
+// git's (.git: its objects and LFS store, a second copy of the weights) and Hugging Face's downloads' (.cache: their
+// metadata and locks). No reader reads them as data. Walked as data, 3,913 of their files, 29.5% of models/, had been
+// hashed into every data digest, hard-linked into test scratch and published models and registered into dataset
+// inventories, and 3,408 of the 18,903 data reads fc0a24612's test passes held were under them (SQA-752).
+var adminNames = []string{".git", ".cache"}
+
+// IsAdmin says an entry of the data root named name, a directory or a file, is a checkout's administration and no data
+// (adminNames).
+func IsAdmin(name string) bool {
+	return slices.Contains(adminNames, name)
+}
+
+// WalkData walks the tree at root as filepath.WalkDir does, its administration left out (IsAdmin): fn is called for no
+// entry so named and nothing under one. root itself is walked whatever its name.
+func WalkData(root string, fn fs.WalkDirFunc) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case entry == nil || path == root || !IsAdmin(entry.Name()):
+			return fn(path, entry, err)
+		case entry.IsDir():
+			return filepath.SkipDir
+		}
+		return nil
+	})
 }

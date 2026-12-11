@@ -32,7 +32,7 @@ func retireOrphan(repository, modelID string, task recipe.Task, reason string) e
 	var bound func(path string) (artifact.ID, error)
 	if task != recipe.TaskTraining {
 		bound = func(path string) (artifact.ID, error) {
-			inventory, err := taskModelInventory(path, task)
+			inventory, err := taskModelInventory(context.Background(), store, path, task)
 			if err != nil {
 				return artifact.ID{}, err
 			}

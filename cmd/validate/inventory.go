@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 )
@@ -90,12 +91,13 @@ type DirectoryInventory struct {
 }
 
 // readModelDirectory reads the facts of one directory: whether it holds
-// weights, the architecture its config declares, and the digests of the config
+// weights, its checkout's administration left out (dataroot.WalkData), the
+// architecture its config declares, and the digests of the config
 // files a conversion records -- the content by which a converted model is
 // tied back to the directory it was converted from, wherever its file lives.
 func readModelDirectory(path string) (modelDirectory, error) {
 	directory := modelDirectory{Path: path}
-	err := filepath.WalkDir(path, func(_ string, entry os.DirEntry, walkErr error) error {
+	err := dataroot.WalkData(path, func(_ string, entry os.DirEntry, walkErr error) error {
 		if walkErr == nil && !entry.IsDir() && slices.Contains(weightExtensions, strings.ToLower(filepath.Ext(entry.Name()))) {
 			directory.Weights = true
 			return filepath.SkipAll
@@ -227,7 +229,8 @@ func directoryStanding(directory modelDirectory, models []InventoryModel, store 
 	return standingOrder[best], commands
 }
 
-// modelDirectories reads every immediate subdirectory of the roots. A root is
+// modelDirectories reads every immediate subdirectory of the roots that is no
+// checkout's administration (dataroot.IsAdmin). A root is
 // made absolute first, because registrations record absolute locations and a
 // relative root would tie no model to its directory.
 func modelDirectories(roots []string) ([]modelDirectory, error) {
@@ -242,7 +245,7 @@ func modelDirectories(roots []string) ([]modelDirectory, error) {
 			return nil, err
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() {
+			if !entry.IsDir() || dataroot.IsAdmin(entry.Name()) {
 				continue
 			}
 			directory, err := readModelDirectory(filepath.Join(root, entry.Name()))

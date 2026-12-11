@@ -58,7 +58,7 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	capability := Catalog[recipe.TaskActivityDetection]
 	detect := func(t *testing.T, directory, policy string) ([]recipecontract.ActivitySegment, error) {
 		t.Helper()
-		source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
+		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)
 		program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 		request := testcheck.Must(json.Marshal(map[string]any{
@@ -89,7 +89,7 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	// is (page-voice/hears-stop).
 	kept := artifact.Content{Descriptor: artifact.Descriptor{ID: testutil.ArtifactBytesID(t, artifact.KindFile, recording), Size: uint64(len(recording)), MediaType: "audio/wav"}, Data: recording}
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "activity/recording", Contents: []artifact.Content{kept}}))(t)
-	source := testcheck.Must(capability.Resolve(t.Context(), offline))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), offline, nil))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)))(t)
 	named := testcheck.Must(capability.Execute(t.Context(), store, offline, modelrecipe.CapabilityEvidenceSelection{Program: program}, `{"recording":"`+kept.Descriptor.ID.String()+`"}`))(t)
 	if spans, _ := capabilityruntime.Unwrap(named).([]recipecontract.ActivitySegment); !slices.Equal(spans, defaults) {

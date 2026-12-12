@@ -52,15 +52,13 @@ fetch_lora() {
 register_and_validate() {
   local model_dir="$1"
   echo "Registering $model_dir in overgo-swap ($SWAP_URL)..."
-  curl -fsSL -X POST "$SWAP_URL/library/register" \
+  curl -sS -w "\nHTTP %{http_code}\n" -X POST "$SWAP_URL/library/register" \
     -H "Content-Type: application/json" \
     -d "{\"kind\":\"model\",\"path\":\"$model_dir\"}"
-  echo ""
   echo "Validating & activating $model_dir on L4 GPU..."
-  curl -fsSL -X POST "$SWAP_URL/library/validate" \
+  curl -sS -w "\nHTTP %{http_code}\n" -X POST "$SWAP_URL/library/validate" \
     -H "Content-Type: application/json" \
     -d "{\"path\":\"$model_dir\"}"
-  echo ""
 }
 
 download_h3_loras() {

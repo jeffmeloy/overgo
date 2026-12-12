@@ -23,7 +23,7 @@ def req(method, url, body=None):
     with urllib.request.urlopen(r, timeout=60) as resp:
         return json.loads(resp.read().decode())
 
-examples = req("GET", f"{studio_url}/api/examples")
+examples = req("GET", f"{studio_url}/api/examples")["examples"]
 ex = next(e for e in examples if e["id"] == "monkeys-paw-opening")
 
 cfg = req("GET", f"{studio_url}/api/health")["default_cfg"]

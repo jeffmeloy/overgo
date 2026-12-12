@@ -1,16 +1,16 @@
 package drama3
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 )
 
-// Snake1dInPlace applies the periodic Snake activation used throughout ModifiedDAC:
+// Snake1dInPlace applies the periodic Snake activation:
 //
 //	y[c, t] = x[c, t] + (1 / alpha[c]) * sin^2(alpha[c] * x[c, t])
 //
 // Layout: x is channel-major [channels * length], alpha is [channels].
-// Near-zero alpha values gracefully degrade to identity (lim_{a->0} sin^2(ax)/a = 0).
 func Snake1dInPlace(x, alpha []float32, channels, length int) error {
 	if channels <= 0 || length < 0 {
 		return fmt.Errorf("drama3: invalid Snake1d shape [%d, %d]", channels, length)
@@ -29,6 +29,37 @@ func Snake1dInPlace(x, alpha []float32, channels, length int) error {
 			v := float64(x[base+t])
 			s := math.Sin(a * v)
 			x[base+t] = float32(v + s*s*invA)
+		}
+	}
+	return nil
+}
+
+// SnakeBeta1dInPlace applies ModifiedDAC's parameterized SnakeBeta activation:
+//
+//	y[c, t] = x[c, t] + (1 / (betaScale + 1e-9)) * sin^2(alphaScale * x[c, t])
+//
+// When logScale is true (standard BigVGAN/ModifiedDAC parameterization), alphaScale = exp(alpha[c])
+// and betaScale = exp(beta[c]). Layout: x is channel-major [channels * length].
+func SnakeBeta1dInPlace(x, alpha, beta []float32, channels, length int, logScale bool) error {
+	if channels <= 0 || length < 0 {
+		return fmt.Errorf("drama3: invalid SnakeBeta1d shape [%d, %d]", channels, length)
+	}
+	if len(alpha) < channels || len(beta) < channels || len(x) < channels*length {
+		return fmt.Errorf("drama3: SnakeBeta1d buffer too small")
+	}
+	for c := 0; c < channels; c++ {
+		a := float64(alpha[c])
+		b := float64(beta[c])
+		if logScale {
+			a = math.Exp(a)
+			b = math.Exp(b)
+		}
+		invB := 1.0 / (b + 1e-9)
+		base := c * length
+		for t := 0; t < length; t++ {
+			v := float64(x[base+t])
+			s := math.Sin(a * v)
+			x[base+t] = float32(v + s*s*invB)
 		}
 	}
 	return nil
@@ -93,4 +124,209 @@ func DualCodebookFeedback(textEmb, q0Emb, q1Emb []float32) ([]float32, error) {
 		out[i] = textEmb[i] + q0Emb[i] + q1Emb[i]
 	}
 	return out, nil
+}
+
+// CausalConv1d runs a 1D causal convolution (left-padded by dilation*(kernel-1)) on channel-major
+// input [cIn, length] with GGUF weight layout [cOut, cIn/groups, kernel] (GGUF dims [kernel, cIn/groups, cOut]).
+func CausalConv1d(x []float32, cIn, length int, w, bias []float32, cOut, kernel, stride, dilation, groups int) []float32 {
+	if stride <= 0 {
+		stride = 1
+	}
+	if dilation <= 0 {
+		dilation = 1
+	}
+	if groups <= 0 {
+		groups = 1
+	}
+	padLeft := dilation * (kernel - 1)
+	outLen := (length+padLeft-dilation*(kernel-1)-1)/stride + 1
+	if length == 0 {
+		return nil
+	}
+	out := make([]float32, cOut*outLen)
+	cInPerG := cIn / groups
+	cOutPerG := cOut / groups
+	for oc := 0; oc < cOut; oc++ {
+		g := oc / cOutPerG
+		icStart := g * cInPerG
+		bVal := float32(0)
+		if len(bias) > oc {
+			bVal = bias[oc]
+		}
+		outBase := oc * outLen
+		for t := 0; t < outLen; t++ {
+			sum := bVal
+			tCenter := t*stride - padLeft
+			for icLocal := 0; icLocal < cInPerG; icLocal++ {
+				inBase := (icStart + icLocal) * length
+				wBase := (oc*cInPerG + icLocal) * kernel
+				for k := 0; k < kernel; k++ {
+					ti := tCenter + k*dilation
+					if ti >= 0 && ti < length {
+						sum += x[inBase+ti] * w[wBase+k]
+					}
+				}
+			}
+			out[outBase+t] = sum
+		}
+	}
+	return out
+}
+
+// CausalConvTranspose1d runs a 1D causal transposed convolution upsampling [cIn, length]
+// by stride to [cOut, length*stride], trimming right-side causal overhang (kernel - stride).
+// GGUF weight layout: [cIn, cOut, kernel] (GGUF dims [kernel, cOut, cIn]).
+func CausalConvTranspose1d(x []float32, cIn, length int, w, bias []float32, cOut, kernel, stride int) []float32 {
+	if length == 0 || stride <= 0 {
+		return nil
+	}
+	outLen := length * stride
+	fullLen := (length-1)*stride + kernel
+	out := make([]float32, cOut*outLen)
+	for oc := 0; oc < cOut; oc++ {
+		if len(bias) > oc && bias[oc] != 0 {
+			bVal := bias[oc]
+			base := oc * outLen
+			for t := 0; t < outLen; t++ {
+				out[base+t] = bVal
+			}
+		}
+	}
+	// Right-trim overhang = fullLen - outLen = kernel - stride (causal alignment).
+	_ = fullLen
+	for ic := 0; ic < cIn; ic++ {
+		inBase := ic * length
+		for t := 0; t < length; t++ {
+			xv := x[inBase+t]
+			if xv == 0 {
+				continue
+			}
+			tOut0 := t * stride
+			for oc := 0; oc < cOut; oc++ {
+				wBase := (ic*cOut + oc) * kernel
+				outBase := oc * outLen
+				for k := 0; k < kernel; k++ {
+					to := tOut0 + k
+					if to < outLen {
+						out[outBase+to] += xv * w[wBase+k]
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// RMSNormVec applies RMS normalization (with optional zero-centered gamma: 1+w).
+func RMSNormVec(dst, src, w []float32, eps float32, zeroCentered bool) {
+	var ss float64
+	for _, v := range src {
+		ss += float64(v) * float64(v)
+	}
+	inv := float32(1.0 / math.Sqrt(ss/float64(len(src))+float64(eps)))
+	for i, v := range src {
+		g := w[i]
+		if zeroCentered {
+			g += 1.0
+		}
+		dst[i] = v * inv * g
+	}
+}
+
+// LayerNormVec applies standard LayerNorm over a vector of length len(src).
+func LayerNormVec(dst, src, w, b []float32, eps float32) {
+	n := float64(len(src))
+	var mean float64
+	for _, v := range src {
+		mean += float64(v)
+	}
+	mean /= n
+	var vr float64
+	for _, v := range src {
+		d := float64(v) - mean
+		vr += d * d
+	}
+	inv := float32(1.0 / math.Sqrt(vr/n+float64(eps)))
+	m32 := float32(mean)
+	for i, v := range src {
+		val := (v - m32) * inv
+		if len(w) > i {
+			val *= w[i]
+		}
+		if len(b) > i {
+			val += b[i]
+		}
+		dst[i] = val
+	}
+}
+
+// MatVec computes y[outDim] = W[outDim, inDim] * x[inDim] (GGUF dims [inDim, outDim]).
+func MatVec(w []float32, outDim, inDim int, x []float32) []float32 {
+	out := make([]float32, outDim)
+	for r := 0; r < outDim; r++ {
+		row := w[r*inDim : (r+1)*inDim]
+		var sum float64
+		for c := 0; c < inDim; c++ {
+			sum += float64(row[c]) * float64(x[c])
+		}
+		out[r] = float32(sum)
+	}
+	return out
+}
+
+// ApplyRoPEInPlace applies rotary positional embedding over the first rotDim dimensions of each head.
+func ApplyRoPEInPlace(vec []float32, heads, headDim, rotDim, pos int, base float64, interleaved bool) {
+	if rotDim <= 0 || rotDim > headDim {
+		rotDim = headDim
+	}
+	half := rotDim / 2
+	for h := 0; h < heads; h++ {
+		hBase := h * headDim
+		for i := 0; i < half; i++ {
+			freq := 1.0 / math.Pow(base, float64(2*i)/float64(rotDim))
+			ang := float64(pos) * freq
+			cs, sn := float32(math.Cos(ang)), float32(math.Sin(ang))
+			if interleaved {
+				x0, x1 := vec[hBase+2*i], vec[hBase+2*i+1]
+				vec[hBase+2*i] = x0*cs - x1*sn
+				vec[hBase+2*i+1] = x0*sn + x1*cs
+			} else {
+				x0, x1 := vec[hBase+i], vec[hBase+i+half]
+				vec[hBase+i] = x0*cs - x1*sn
+				vec[hBase+i+half] = x0*sn + x1*cs
+			}
+		}
+	}
+}
+
+// EncodeMonoWAV encodes mono float32 PCM samples in [-1, 1] into a standard 16-bit PCM WAV byte slice.
+func EncodeMonoWAV(samples []float32, sampleRate int) []byte {
+	if sampleRate <= 0 {
+		sampleRate = SampleRateHz
+	}
+	dataBytes := len(samples) * 2
+	buf := make([]byte, 44+dataBytes)
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+dataBytes))
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buf[16:20], 16)
+	binary.LittleEndian.PutUint16(buf[20:22], 1) // PCM
+	binary.LittleEndian.PutUint16(buf[22:24], 1) // mono
+	binary.LittleEndian.PutUint32(buf[24:28], uint32(sampleRate))
+	binary.LittleEndian.PutUint32(buf[28:32], uint32(sampleRate*2))
+	binary.LittleEndian.PutUint16(buf[32:34], 2)
+	binary.LittleEndian.PutUint16(buf[34:36], 16)
+	copy(buf[36:40], "data")
+	binary.LittleEndian.PutUint32(buf[40:44], uint32(dataBytes))
+	for i, s := range samples {
+		if s > 1 {
+			s = 1
+		} else if s < -1 {
+			s = -1
+		}
+		v := int16(math.Round(float64(s) * 32767.0))
+		binary.LittleEndian.PutUint16(buf[44+i*2:], uint16(v))
+	}
+	return buf
 }

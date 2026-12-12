@@ -126,7 +126,7 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "Use the reserved card for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind Linux machine, kernels and matched Q/K/V. Trace actual tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Separate self and cross attention, preparation, transfers and kernels. Verify the records on the host. Refresh changed inputs before comparison. Windows timings are historical. Require numerical parity before adoption."
+          "rationale": "Reserve the card for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind machine, kernels, masks and matched Q/K/V. Trace tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse sampled captures across lengths, heads and stages. Separate fit and held-out clips before tuning. Check records on host. Refresh changed inputs and require parity."
         }
       ]
     },
@@ -659,6 +659,20 @@
       "title": "Improve Wan layout, scheduling and precision independently",
       "steps": [
         {
+          "id": "robust-quantization",
+          "title": "Replay Wan captures offline with the paired-clips operator metrics. Test 64-token per-channel V scales first at fixed Q/K and accumulation. Then isolate V centering, sequence-wide K centering and paired signed Hadamard Q/K rotation.",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$'",
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Compare existing V block maxima with global scaling. Screen zero, mean, midpoint and the existing K anchor. For V scale s and center c fold N = alpha*N + s*(P8 @ V8)/448 + m*c and L = alpha*L + m with FP32 tile mass m, online rescaling alpha and P8 scaled by 448. Return N/L or zero for L=0. Check constant V, sparse spikes and masks. Advance only for lower held-out output error at similar cost or cheaper parity. Defer block medians and runtime routing.",
+          "depends_on": [
+            "wan-baseline/profile"
+          ]
+        },
+        {
           "id": "packing",
           "title": "Remove redundant preparation and reuse invariant text K/V",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$'",
@@ -667,7 +681,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Show the passes or bytes removed from the scheduled operation and measure their end-to-end contribution under the same numerical mode.",
+          "rationale": "Measure passes, bytes and end-to-end savings at fixed numerics. Reuse staging and invariant text K/V only under matching inputs and precision. Tile V scales can skip the global V reduction while global K statistics still need theirs. Count preparation, metadata reads, per-tile arithmetic and scratch against the incumbent. Keep only measured savings.",
           "depends_on": [
             "wan-baseline/profile"
           ]
@@ -681,7 +695,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Keep the smallest scheduling change with a measured gain for its shape and the existing reference agreement.",
+          "rationale": "Use the profiled shapes and fixed numerics. Measure load overlap, register pressure, shared memory and occupancy, including any admitted tile metadata. Keep the smallest change with measured end-to-end benefit and reference agreement.",
           "depends_on": [
             "wan-baseline/profile"
           ]
@@ -695,21 +709,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Hold Q/K policy fixed. Derive the 64 × 448 × 2.25 partial bound including rounding and fold into FP32 on the measured cadence. Test tails, cancellation, masked rows and extreme scales. Adopt a P/V mode only with paired operator and served-clip evidence.",
-          "depends_on": [
-            "wan-baseline/profile"
-          ]
-        },
-        {
-          "id": "robust-quantization",
-          "title": "Screen distribution-free centering and scale selection on real Wan operands",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$'",
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Advance a robust scale or center only if it improves quality at comparable cost or permits a cheaper precision mode at equivalent quality. Prefer one rule that survives multiple lengths, heads and stages. Cancel an expensive runtime estimator when offline calibration or the existing scale achieves the intended result.",
+          "rationale": "Isolate accumulation at fixed Q/K and V policy. Derive the 64 × 448 × 2.25 FP16 bound including rounding and verify the FP32 fold cadence. Centering leaves the rescaled worst case unchanged. Match restoration to the actual P scale. Check tails, cancellation, masked rows, changing online maxima and extreme scales against the reference. Require paired operator and served-clip evidence.",
           "depends_on": [
             "wan-baseline/profile"
           ]
@@ -722,13 +722,13 @@
       "steps": [
         {
           "id": "paired-clips",
-          "title": "Compare the winning single changes and their useful combination",
+          "title": "Compare the incumbent, surviving single changes and their useful combination on matched clips. Screen sampled rows first by streaming softmax total variation, top-mass overlap and attention output error. Limit KendallTauB to the bounded union of top tokens.",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
           "files": [
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Test survivors and the incumbent against matched clips, including the robust arm only after wan-experiments/robust-quantization qualifies it. Preserve the 22 dB mean-frame floor. Record actual dispatch, elapsed time, failure rate and peak memory. Require matching held-out evidence for a wider claim. A negative screen can retain the incumbent. Revalidate affected baselines after changes to kernels or pins. Apply the same bounds to any later robust scale.",
+          "rationale": "Include only qualified robust variants. Check V-only changes by output error. Freeze a worst-frame PSNR floor from separate matched controls before held-out evaluation. Enforce it alongside the 22 dB mean floor per clip. Pair by prompt and seed. Record dispatch, elapsed time, failure-rate and peak-device-memory. Keep the incumbent on a miss. Recheck affected baselines after kernel or pin changes. Apply both bounds to later scales and require held-out evidence for wider claims.",
           "depends_on": [
             "wan-experiments/packing",
             "wan-experiments/ada-scheduling",
@@ -744,7 +744,7 @@
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Bind only validated choices. If the robust arm is still running, keep the incumbent scale. A later scale change must repeat the affected paired checks, descriptor validation and downstream evidence before adoption. The normal Wan request executes its admitted precision and layout with compatible scratch by construction. Reuse that descriptor and allocation path for the next model. Compare whole clips and peak-device-memory. Drop superseded special cases once shared coverage and parity hold.",
+          "rationale": "Bind the simplest validated fixed policy per recipe with compatible layout and scratch. Allow offline stage or KV-group choices only for measured gains including fallback and shared K/V costs. Keep the incumbent scale until qualified. Repeat affected paired checks, descriptor validation and downstream evidence on change. Verify actual dispatch, whole clips and peak-device-memory. Reuse the descriptor and allocation path. Drop superseded cases after parity.",
           "depends_on": [
             "wan-integration/paired-clips",
             "linux-close/close"
@@ -775,7 +775,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Record exactly which prompt lengths, cache formats, masks and numerical policies gain from the shared method. Compare first-output, throughput and peak-device-memory on real requests. Prefer one shared implementation where it covers the same inputs. Keep a separate specialization only for a measured gain or required compatibility.",
+          "rationale": "Verify prefix invariance across future suffixes and chunk boundaries, including scale selection and masking. Restore any per-page K offset as a query-dependent logit correction before the online maximum. Compare first-output, throughput and peak-device-memory by prompt length, cache format, mask and precision on real requests. Share implementations unless measured benefit or compatibility requires specialization.",
           "depends_on": [
             "wan-integration/compile-binding"
           ]
@@ -787,7 +787,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Promote a cache-aware variant only when append validity follows from its storage contract and an end-to-end decode advantage survives the workload quality checks.",
+          "rationale": "When decode is bandwidth limited, compare sealed pages with fixed local V scales and a writable tail against the incumbent. Reuse qualified mass restoration only with causal parity. Check append, page sealing, partial pages, reuse and rollback against reference decode. Require valid storage by construction, held-out-quality and an end-to-end decode gain including metadata, tail conversion and peak-device-memory.",
           "depends_on": [
             "general-inference/language-prefill"
           ]

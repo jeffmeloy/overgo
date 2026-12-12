@@ -42,6 +42,21 @@
       ]
     },
     {
+      "id": "lane-turn-wait-test",
+      "title": "The landing's test of a wait for another process's lane turn holds its order by a held step",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Find the order landBesideACommit leaves to scheduling, reproduce the miss with a held step, and hold it by a handshake",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingWaitsForALaneTurnAnotherProcessHolds$'",
+          "files": [
+            "internal/landing/checkout_free_test.go"
+          ],
+          "rationale": "TestALandingWaitsForALaneTurnAnotherProcessHolds failed once in the whole-tree invariants at load average 33 (checkout_free_test.go:185, the landing said no wait for the lane turn another process held) and passed alone. The gate runs it at every landing that reaches internal/landing, so each miss costs a gate run. Name the two events whose order is not held, reproduce without load by a channel, no sleep or retry, and fix the fixture or the landing, whichever leaves the order open."
+        }
+      ]
+    },
+    {
       "id": "selection-cleanup",
       "title": "Reduce re-tests using complete execution records and retain conservative selection for unknowns",
       "steps": [
@@ -132,6 +147,23 @@
             "internal/latentimage/vae_program_test.go"
           ],
           "rationale": "The synthetic-image test decodes the same seeded 32x32 latent twice and the CUDA comparison decodes it again. Fold size, range, finite values and pixel count into parity. Use the existing host fixture for exact repeatability if it catches the same fault, otherwise retain a real host repeat. Retire redundant work only after demonstrating equivalent checks. Check exact repeats in TestVAEProgramReferenceMatchesHost. Compare host decodes, elapsed time and card reservation."
+        }
+      ]
+    },
+    {
+      "id": "history-list-one-head",
+      "title": "The history list answers from one head of the store whatever commits beside it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A list of conversations reads its nested records at one head, so a turn committed during the walk refuses nothing and drops nothing",
+          "verify": "go test ./internal/server -count=1 -run '^TestTheHistoryListAnswersWhileATurnCommits$'",
+          "files": [
+            "internal/overgodb",
+            "internal/server/workspace_conversations.go",
+            "internal/server/conversation_history_test.go"
+          ],
+          "rationale": "Found by interaction-listed-once-shown/do: /interactions takes the store head, walks children, aliases and labels, and answers 409 history_changed when a commit landed meanwhile (workspace_conversations.go:143). A person whose history rail loads while a reply commits sees an error and Reload history. The head check is needed today: without it a mid-walk commit can drop a conversation. Give the list one consistent read and delete the refusal and the page's retry path."
         }
       ]
     },

@@ -16,6 +16,9 @@ import (
 
 	"overgo/internal/bookstudio/cudastream"
 	"overgo/internal/bookstudio/drama3"
+	"overgo/internal/dataroot"
+	"overgo/internal/modelrecipetest"
+	"overgo/internal/overgodb"
 )
 
 func main() {
@@ -27,8 +30,14 @@ func main() {
 	dramaMMProj := flag.String("drama3-mmproj", "", "Optional path to mmproj-drama3-*.gguf to inspect / smoke-vocode")
 	dramaWavOut := flag.String("drama3-wav-out", "", "If set with -drama3-mmproj, runs real Codebook-MTP + ModifiedDAC 44.1 kHz synthesis and writes a smoke WAV")
 	dramaFrames := flag.Int("drama3-frames", 4, "Number of 21.53 Hz frames (~46.4 ms each) to synthesize in Drama 3 vocoder smoke")
+	seedStore := flag.Bool("seed-overgodb", false, "Publish Overgo's built-in architecture profiles into OVERGO_DATA_ROOT/overgodb-store")
 	asJSON := flag.Bool("json", false, "Output JSON report")
 	flag.Parse()
+
+	if *seedStore {
+		seedOvergoDBProfiles()
+		return
+	}
 
 	if *dramaBackbone != "" || *dramaMMProj != "" {
 		runDrama3Check(*dramaBackbone, *dramaMMProj, *dramaWavOut, *dramaFrames)
@@ -118,4 +127,22 @@ func runDrama3Check(backbonePath, mmprojPath, wavOut string, frames int) {
 	}
 	fmt.Printf("ModifiedDAC decoded %d frames -> %d samples (%.3fs @ 44.1 kHz) in %s -> %s (%d bytes)\n",
 		frames, len(pcm), float64(len(pcm))/float64(drama3.SampleRateHz), time.Since(tVoc).Round(time.Millisecond), wavOut, len(wav))
+}
+
+func seedOvergoDBProfiles() {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		log.Fatalf("seed-overgodb: %v", err)
+	}
+	store, err := overgodb.Create(roots.Store)
+	if err != nil {
+		log.Fatalf("seed-overgodb: open store %s: %v", roots.Store, err)
+	}
+	defer store.Close()
+	pub, err := modelrecipetest.PublishArchitectureProfileCatalog(context.Background(), store)
+	if err != nil {
+		log.Fatalf("seed-overgodb: publish architecture profiles: %v", err)
+	}
+	fmt.Printf("OvergoDB architecture profiles ready in %s: %d/%d published (changed=%v)\n",
+		roots.Store, pub.Coverage.Published, pub.Coverage.Registered, pub.Changed)
 }

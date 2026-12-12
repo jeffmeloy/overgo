@@ -30,6 +30,18 @@ export CGO_ENABLED=1
 go build -o bin/overgo-bookstudio ./cmd/bookstudio
 go build -o bin/overgo-bookstudio-bench ./cmd/bookstudio-bench
 
+# Seed OvergoDB architecture profile catalog on fresh Colab NVMe stores before overgo-swap opens it.
+if ! curl -fsSI "http://${OVERGO_SWAP_ADDR:-127.0.0.1:8085}/health" 2>/dev/null | grep -qi "X-Overgo-Swap-Proxy"; then
+  "$WORKDIR/bin/overgo-bookstudio-bench" -seed-overgodb
+else
+  # Refresh profiles by stopping idle swap briefly only if profiles aren't seeded yet
+  if [ ! -f /content/.overgodb_profiles_seeded ]; then
+    pkill -f "bin/overgo-swap " 2>/dev/null || true
+    sleep 0.5
+    "$WORKDIR/bin/overgo-bookstudio-bench" -seed-overgodb && touch /content/.overgodb_profiles_seeded
+  fi
+fi
+
 # Ensure overgo-swap (:8085 — avoids Colab's built-in :8080 service) is running with OVERGO_DATA_ROOT
 SWAP_ADDR="${OVERGO_SWAP_ADDR:-127.0.0.1:8085}"
 if ! curl -fsSI "http://${SWAP_ADDR}/health" 2>/dev/null | grep -qi "X-Overgo-Swap-Proxy"; then

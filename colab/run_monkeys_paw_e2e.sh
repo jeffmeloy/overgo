@@ -46,7 +46,7 @@ else:
 
 proj = req("POST", f"{studio_url}/api/projects", {
     "title": title,
-    "book_text": ex["text"],
+    "book_text": ex["book_text"],
     "config": cfg,
 })
 pid = proj["id"]

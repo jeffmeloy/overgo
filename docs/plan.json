@@ -87,7 +87,7 @@
             "internal/composition",
             "internal/dataset"
           ],
-          "rationale": "Use existing readers and approved local cases only. Bind terms, source and recipe digests, kernels, prompts, seeds, relation swaps and protected cases. Group duplicates and related examples before separating fit, development, fresh comparison and sealed audit families. Deny audit reads. Fix the candidate pool, order, budgets, quality and retention margins before search. Record a scoped decline on missing permissions, inputs or usable splits. No download, training or publication.",
+          "rationale": "Use approved local cases and existing readers. Bind terms, source and recipe digests, kernels, prompts, seeds, relation swaps and protected cases. Group related cases and duplicates before splitting fit, development, fresh comparison and sealed audit families. Deny audit reads. Predeclare pool, fixed order, tie breaks, budgets, primary endpoint, uncertainty rule and retention margins. Decline on missing permissions, inputs or usable splits. No download, training or publication.",
           "depends_on": [
             "reference-ready/pin"
           ]
@@ -100,7 +100,7 @@
             "internal/evaluation",
             "internal/composition"
           ],
-          "rationale": "Run paired MOSS renders. Freeze an ordering using only first-round receipts including failures. Compare with fixed order on unseen families at equal candidates, seeds, stopping rule and budgets. Charge capture, fits, evaluation, elapsed and GPU time, memory and human input. Replay the next choice. Require lower cost to matched quality or higher yield at fixed cost with retention intact. Keep fixed order on loss or uncertainty. Record a scoped decline if the slice is unavailable.",
+          "rationale": "Run paired MOSS renders. Freeze a reproducible ordering from first-round receipts including failures. Compare against fixed order on unseen families with identical candidates, seeds, initial cache state, stop rule and budgets. Charge capture, fits and evaluation. Report elapsed and GPU time, memory and human input. Require lower cost to matched quality or higher yield at fixed cost with retention intact. Keep fixed order on loss or uncertainty. Decline explicitly if inputs are unavailable.",
           "depends_on": [
             "planokeys-pilot/select",
             "cell-credit-by-executed-code/do",
@@ -1278,7 +1278,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Use existing runner records for matched native renders and candidates. Screen cheaply on cached development inputs. Check survivors on paired whole outputs with the same seeds and fallback. Reuse identical native records across pilots. Report held-out-quality, first-output, peak-device-memory, failure-rate and off-target losses. Refuse mismatched evidence and keep development scores outside the scorecard. Both pilots and combined recipes share this comparison.",
+          "rationale": "Screen cached development pairs cheaply. Reuse the existing runner for matched native and candidate renders with identical seeds and fallback. Share identical native records across pilots. Record task quality, first-output, peak-device-memory, failure-rate and off-target losses. Refuse mismatched evidence. Reserve held-out-quality and scorecard credit for qualified runs. Reuse the same comparison for combined recipes.",
           "depends_on": [
             "control-study/slice"
           ]
@@ -1360,7 +1360,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Study https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming paired statistics, layer selection and UTF-8 span alignment. Capture encoders sequentially on identical fit prompts. Bind templates, token roles, special tokens, masks, positions and layer identities. Compare exact and cross-tokenizer alignment, report exclusions and reject ambiguous pairs. Reuse one immutable capture per admitted pairing or record a scoped decline.",
+          "rationale": "Study https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer selection and UTF-8 span alignment. Replay recorded pairs offline. At control-study/compare capture encoders sequentially on identical fit prompts. Bind templates, token roles, special tokens, masks, positions and layers. Compare exact and cross-tokenizer alignment, report exclusions and reject ambiguous pairs. Reuse one immutable capture per pairing or record a scoped decline.",
           "depends_on": [
             "forward-fit/capture-path"
           ]
@@ -1598,7 +1598,7 @@
             "internal/landing",
             "cmd/validate"
           ],
-          "rationale": "SQA-785. Keep capture untimed and retain package reach for uninstrumented inputs. Measure child coverage cost against saved package reruns for the 38 spawning tests, including audioparity fresh-process resume, server, validate, evaluate and train. Keep conservative selection when execution evidence is incomplete.",
+          "rationale": "SQA-785. Keep capture untimed and retain package reach for uninstrumented inputs. Measure child coverage cost against saved package reruns for the 38 spawning tests, including audioparity fresh-process resume, server, validate, evaluate and train. SQA-788 follow-up. At 0c769192c a CUDA test passed but writing coverage failed. Verify the scratch lock protects lane output through collection. Reject incomplete runs and keep package reach on missing evidence.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]

@@ -51,7 +51,21 @@ const (
 	// fails is added to it as it fails. The cycle sets it; a run by hand does
 	// not, and records nothing.
 	MeasurementRunEnvironment = "OVERGO_MEASUREMENT_RUN"
+	// RecordExactPinsEnvironment names the setting, "1", under which a test a
+	// person runs by hand records an exact output pin its checkout lacks, where
+	// the output's parity with its reference holds (mediatest.HoldExactPin).
+	// Without it a test reads the pins and writes nothing. No check carries it:
+	// a landing's gate and validate drop it as they start (ChecksRecordNothing).
+	RecordExactPinsEnvironment = "OVERGO_RECORD_EXACT_PINS"
 )
+
+// ChecksRecordNothing drops from this process's environment the setting that
+// lets a test write to its checkout (RecordExactPinsEnvironment), so nothing
+// the process starts inherits it from the session that started the process:
+// a check runs in a checkout that is thrown away, and a record written there
+// passes the check and is lost. A landing's gate and validate call it as they
+// start.
+func ChecksRecordNothing() error { return os.Unsetenv(RecordExactPinsEnvironment) }
 
 // preflight is whether this command runs to its Ready and no further.
 var preflight bool

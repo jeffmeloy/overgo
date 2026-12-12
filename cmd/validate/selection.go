@@ -93,9 +93,9 @@ type Plan struct {
 	// Suites are the lanes the run runs, each a set of packages run test by test (landing.CycleLane).
 	Suites []landing.CycleLane `json:"suites"`
 	// Standing says whether a test of a package of a lane has a result that still holds and whether it failed, which a
-	// re-test leaves out, a pass as current and a failure as failing again (reachedStanding, lanes-record); nil where
-	// every test runs, as a measurement's lanes run them all.
-	Standing func(lane, pkg, test string) (holds, failed bool) `json:"-"`
+	// re-test leaves out, a pass as current and a failure as failing again, and why its package reach judged it where it
+	// did (reachedStanding, lanes-record); nil where every test runs, as a measurement's lanes run them all.
+	Standing func(lane, pkg, test string) landing.Standing `json:"-"`
 	// LanesKept is the checkout whose state keeps each lane test's result (plan.RecordEachTestResult): the trunk's for a
 	// run of the lanes, none for a plan that keeps nothing, as a test's fixture lanes keep nothing: run through the
 	// runner, they had written their seven lanes into the trunk's record and the status printed them (lane-record/do).

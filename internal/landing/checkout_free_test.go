@@ -12,16 +12,21 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// freedLog is a landing's log that says, once, when the landing let the checkout go, and keeps what it said when said
-// is set.
+// freedLog is a landing's log that says when the landing let the checkout go where freed is set, and when it said it
+// waits for the turn named where waits is set, and keeps what it said when said is set.
 type freedLog struct {
 	freed func()
+	turn  string
+	waits func()
 	said  *strings.Builder
 }
 
 func (f freedLog) Write(p []byte) (int, error) {
-	if bytes.Contains(p, []byte("the checkout is free")) {
+	if f.freed != nil && bytes.Contains(p, []byte("the checkout is free")) {
 		f.freed()
+	}
+	if f.waits != nil && bytes.Contains(p, []byte("waits for the turn "+f.turn+",")) {
+		f.waits()
 	}
 	if f.said != nil {
 		f.said.Write(p)
@@ -112,10 +117,11 @@ func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 	}
 }
 
-// landBesideACommit lands a change whose lane is reached while another holds the lane turn, and once the landing lets
-// the checkout go takes the repository's commit turn it gave up and commits, as another session's report does. The
-// lane turn is the one named, the test's own. It returns the fixture, the commit made, what the landing said and how
-// it ended.
+// landBesideACommit lands a change whose lane is reached while another holds the lane turn, and once the landing says
+// it waits for that turn takes the repository's commit turn it gave up and commits, as another session's report does,
+// and lets the turn go. The landing says the checkout is free before it looks at the turn, so a turn let go on that
+// line alone could be gone by the look, and the landing took it without a wait. The lane turn is the one named, the
+// test's own. It returns the fixture, the commit made, what the landing said and how it ended.
 func landBesideACommit(t *testing.T, turn string) (fixture *repoFixture, moved, said string, landing error) {
 	ctx := withLanes(atLaneTurn(t.Context(), turn), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
 	fixture = newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedOnTheCard)
@@ -126,20 +132,20 @@ func landBesideACommit(t *testing.T, turn string) (fixture *repoFixture, moved, 
 	var group sync.WaitGroup
 	group.Go(heldTurn(t, ctx, held, let))
 	<-held
-	freed := make(chan struct{})
+	waiting := make(chan struct{})
 	var log strings.Builder
 	landed := make(chan error, 1)
 	group.Go(func() {
-		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{freed: sync.OnceFunc(func() { close(freed) }), said: &log},
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{turn: turn, waits: sync.OnceFunc(func() { close(waiting) }), said: &log},
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	})
 	select {
-	case <-freed:
+	case <-waiting:
 	case err := <-landed:
 		close(let)
 		group.Wait()
-		t.Fatalf("the landing ended, %v, without waiting on the lane turn", err)
+		t.Fatalf("the landing ended, %v, without waiting on the lane turn:\n%s", err, log.String())
 	}
 	path := filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingTurnLock.Name())
 	lock, err := processlock.Acquire(path, clioptions.PrivateFileMode)

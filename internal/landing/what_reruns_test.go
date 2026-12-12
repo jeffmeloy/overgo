@@ -318,7 +318,7 @@ func TestAMachineChangeOwesEveryLaneResult(t *testing.T) {
 			if currentAt("cuda", "./internal/work", key(test)) {
 				current = append(current, test)
 			}
-			if holds, _ := standingAt("cuda", "./internal/work", key(test)); holds {
+			if standingAt("cuda", "./internal/work", key(test)).Holds {
 				standing = append(standing, test)
 			}
 		}

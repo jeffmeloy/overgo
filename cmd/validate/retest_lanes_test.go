@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"overgo/internal/landing"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestTheReTestRunsWhatNoLandingRan(t *testing.T) {
 	root, kept := retestFixture(t)
 	standing, steps := testcheck.Must(reachedStanding(t.Context(), root, testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)))(t), map[string][]string{}
 	for _, lane := range testcheck.Must(cycleSuites(t.Context(), root))(t) {
-		laneSteps, _, _ := testSteps(root, lane, func(pkg, test string) (bool, bool) { return standing(lane.Name, pkg, test) })
+		laneSteps, _, _ := testSteps(root, lane, func(pkg, test string) landing.Standing { return standing(lane.Name, pkg, test) })
 		for _, step := range laneSteps {
 			steps[lane.Name] = append(steps[lane.Name], step.path+" "+step.test)
 		}

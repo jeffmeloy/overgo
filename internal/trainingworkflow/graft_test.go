@@ -46,14 +46,26 @@ func TestCompositeSynthesisUsesComponentSessionLifetimes(t *testing.T) {
 		Artifacts: []artifact.Descriptor{{ID: derivation}}}); err != nil {
 		t.Fatal(err)
 	}
+	decider := recipe.Decider{CodeCommit: strings.Repeat("a", 40), Derivation: derivation}
 	outcome := testcheck.Must(SynthesizeBridge(store, proposal, GraftConfig{
 		TargetDir: targetDir, DonorDir: donorDir, GraftLayer: -1, DonorLayer: -1,
 		Seeds: []int64{7}, Steps: 1, BaseLR: 0.01, Momentum: 0.9,
 		Train: [][]int{{1, 2, 3, 4}, {2, 3, 4, 1}}, HeldOut: []int{1, 3, 2, 4},
-	}, recipe.Decider{CodeCommit: strings.Repeat("a", 40), Derivation: derivation}))(t)
+	}, decider))(t)
 	want := recipe.DecisionRefused
 	if outcome.Result.Ship {
 		want = recipe.DecisionAccepted
+	}
+	// The decision is bound to the proposal and its decider, and durable: the store gives back the decision it holds.
+	if outcome.Decision.Subject != proposal.ID || outcome.Decision.Decider != decider {
+		t.Fatalf("decision binding = %+v, want the proposal %s and decider %+v", outcome.Decision, proposal.ID, decider)
+	}
+	stored, found, err := artifact.ReadContent(t.Context(), store, outcome.Decision.ID)
+	if err != nil || !found {
+		t.Fatalf("the decision %s is not in the store: found=%t err=%v", outcome.Decision.ID, found, err)
+	}
+	if parsed, err := recipe.ParseDecision(stored.Data); err != nil || parsed.ID != outcome.Decision.ID {
+		t.Fatalf("the stored decision reads back as %+v (%v), want %s", parsed, err, outcome.Decision.ID)
 	}
 	if outcome.Decision.Outcome != want || outcome.Record.TrainingPlan != outcome.Result.Recipe ||
 		outcome.Record.Parents[0] != target || outcome.Result.DonorTensor != synthesisComponentTensor ||

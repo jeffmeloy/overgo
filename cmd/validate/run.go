@@ -295,9 +295,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// lane whose owed tests have waited longest for a verdict first (orderLanesWaitedLongestFirst, plan.CompareWaited).
 	lanes := make([]dueLane, len(suites))
 	for index, suite := range suites {
-		var standing func(pkg, test string) (bool, bool)
+		var standing func(pkg, test string) landing.Standing
 		if selected.Standing != nil {
-			standing = func(pkg, test string) (bool, bool) { return selected.Standing(suite.Name, pkg, test) }
+			standing = func(pkg, test string) landing.Standing { return selected.Standing(suite.Name, pkg, test) }
 		}
 		lanes[index].suite = suite
 		lanes[index].steps, lanes[index].left, lanes[index].failing = testSteps(root, suite, standing)
@@ -388,6 +388,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		for _, tests := range failing {
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s: %v\n", suite.Name, strings.Join(tests, ", "), errStandingFailure)
+		}
+		// A test its package reach owes, as what its last run executed cannot judge it, says why, so the re-test's cost of
+		// the fallback is read from its log (selection-cleanup).
+		for _, step := range steps {
+			if step.fallback != "" {
+				fmt.Fprintf(output, "validate -run: cycle lane %s owes %s by its package reach: %s\n", suite.Name, testKey(step.path, step.test), step.fallback)
+			}
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		// stop ends the lane's steps at from, each from there on taking why as its verdict: a step the run will not

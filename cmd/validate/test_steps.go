@@ -10,12 +10,14 @@ import (
 )
 
 // laneStep is one go test run of a lane: its arguments, the package it runs and its place among the lane's packages,
-// and the one test it runs, none where it runs its package whole.
+// the one test it runs, none where it runs its package whole, and why its lane's package reach owed it where what its
+// last run executed could not judge it (landing.ReachFallback).
 type laneStep struct {
 	arguments []string
 	path      string
 	pkg       int
 	test      string
+	fallback  landing.ReachFallback
 }
 
 // testSteps are the steps a lane takes (lanes-yield): each of its packages' tests one at a time, as the lane lists and
@@ -27,7 +29,7 @@ type laneStep struct {
 // at the inputs it failed at). A package whose tests cannot be read runs whole, its run saying what failed; one that
 // holds none of the lane's tests, as cmd/server in the model-journey lane, takes no step. The steps run in the lane's
 // own order (laneVerdict).
-func testSteps(root string, lane landing.CycleLane, standing func(pkg, test string) (holds, failed bool)) (steps []laneStep, left map[int]int, failing map[int][]string) {
+func testSteps(root string, lane landing.CycleLane, standing func(pkg, test string) landing.Standing) (steps []laneStep, left map[int]int, failing map[int][]string) {
 	left, failing = map[int]int{}, map[int][]string{}
 	for index, pkg := range lane.Packages {
 		names, err := lane.Tests(root, pkg)
@@ -36,17 +38,17 @@ func testSteps(root string, lane landing.CycleLane, standing func(pkg, test stri
 			continue
 		}
 		for _, name := range names {
-			holds, failed := false, false
+			var stands landing.Standing
 			if standing != nil {
-				holds, failed = standing(pkg, name)
+				stands = standing(pkg, name)
 			}
 			switch {
-			case holds && failed:
+			case stands.Holds && stands.Failed:
 				failing[index] = append(failing[index], testKey(pkg, name))
-			case holds:
+			case stands.Holds:
 				left[index]++
 			default:
-				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name})
+				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name, fallback: stands.Fallback})
 			}
 		}
 	}

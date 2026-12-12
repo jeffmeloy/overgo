@@ -71,6 +71,8 @@ func (p executorPin) hold(t *testing.T) {
 //     where that parity does not hold, and recorded where it does
 //   - a pin of unknown provenance, and an output whose inputs are unknown, are held to the reference at every run as
 //     well as to the pin, and a pin of unknown provenance takes the output's inputs where both hold
+//   - a run that records nothing refuses every output a recording run would write, a first pin and one whose inputs
+//     changed alike, and leaves the record as it was
 func TestPinReuseRequiresMatchingNumericalInputs(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	libraries := testcheck.Must(cublas.CardLibraries(cudaFixtureDevice))(t)
@@ -88,12 +90,20 @@ func TestPinReuseRequiresMatchingNumericalInputs(t *testing.T) {
 	// The record's folder stands in a checkout; the run writes the record, never its folder.
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(record), 0o755))
 	const name, run = "executor/one-block-one-row", "TestPinReuseRequiresMatchingNumericalInputs"
-	// check runs CheckExactPin and holds what it wrote, whether it consulted the reference and whether it refused.
+	// check runs CheckExactPin and holds what it wrote, whether it consulted the reference and whether it refused. A run
+	// records only what it is told it may: what a recording run would write, a run that records nothing refuses first,
+	// the record left as it was, and every other outcome is that of a run that records nothing.
 	check := func(rule string, on devicelibraries.Libraries, pinCase, digest string, inputs mediatest.NumericalInputs, parity mediatest.Parity, wrote, consulted, refused bool) {
 		t.Helper()
 		before, _ := os.ReadFile(record)
+		if wrote {
+			recorded, err := mediatest.CheckExactPin(root, on, pinCase, digest, inputs, run, false, func() mediatest.Parity { return parity })
+			if after, _ := os.ReadFile(record); recorded || err == nil || !bytes.Equal(after, before) {
+				t.Errorf("%s, by a run that records nothing: wrote %v, failed with %v, the record now:\n%s\nwant it refused and the record as it was", rule, recorded, err, after)
+			}
+		}
 		asked := false
-		recorded, err := mediatest.CheckExactPin(root, on, pinCase, digest, inputs, run, func() mediatest.Parity { asked = true; return parity })
+		recorded, err := mediatest.CheckExactPin(root, on, pinCase, digest, inputs, run, wrote, func() mediatest.Parity { asked = true; return parity })
 		if recorded != wrote || asked != consulted || (err != nil) != refused {
 			t.Errorf("%s: wrote %v, consulted the reference %v, failed with %v; want %v, %v, refused %v", rule, recorded, asked, err, wrote, consulted, refused)
 		}

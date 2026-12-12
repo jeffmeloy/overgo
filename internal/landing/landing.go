@@ -219,6 +219,11 @@ func IsPlanOnlyRef(reference string) bool {
 // candidate; the first that fails refuses the landing and nothing is
 // committed.
 func Run(ctx context.Context, options Options) (landed string, err error) {
+	// The gate's checks run in a candidate's checkout, which is thrown away: none records a pin there, whatever the
+	// session that started the landing set.
+	if err := clioptions.ChecksRecordNothing(); err != nil {
+		return "", err
+	}
 	if _, err := rows(options.Ref); err != nil {
 		return "", err
 	}

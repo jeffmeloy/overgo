@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -143,5 +144,25 @@ func TestTheGeneratorsDeriveStrictlyInTheCandidateWorktree(t *testing.T) {
 	}
 	if got := fixture.read("docs/api_manifest.json"); got != "hand-edit\n" {
 		t.Fatalf("landing overwrote unrelated hand-edit in docs/api_manifest.json: got %q, want hand-edit", got)
+	}
+}
+
+// TestAGateCheckInheritsNoRecordingSetting holds a landing's checks to recording nothing (SQA-798: a pin a check wrote
+// in the candidate's checkout, which is thrown away, passed the check and was lost). The session that starts the
+// landing holds clioptions.RecordExactPinsEnvironment, and the change's test, which fails while its environment names
+// the setting, passes in the gate: the landing dropped the setting before it started anything.
+func TestAGateCheckInheritsNoRecordingSetting(t *testing.T) {
+	t.Setenv(clioptions.RecordExactPinsEnvironment, "1")
+	fixture := newCheckedFixture(t, map[string]string{"cmd/x/x.go": "package main\n\nfunc main() {}\n"}, "grep -q println cmd/x/x.go")
+	editPlan(t, fixture, func(document *plan.Plan) { document.Items[0].Steps[0].Files = []string{"cmd/x"} })
+	fixture.git("add", "-A")
+	fixture.git("commit", "-q", "-m", "a step that lists its files")
+	fixture.write("cmd/x/x.go", "package main\n\nfunc main() { println() }\n")
+	fixture.write("cmd/x/x_test.go", "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestX(t *testing.T) {\n\tif set := os.Getenv(\""+
+		clioptions.RecordExactPinsEnvironment+"\"); set != \"\" {\n\t\tt.Fatalf(\"a check inherited the recording setting %q\", set)\n\t}\n}\n")
+	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
+	var said bytes.Buffer
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: &said}); err != nil {
+		t.Fatalf("the landing was refused: %v\n%s", err, said.String())
 	}
 }

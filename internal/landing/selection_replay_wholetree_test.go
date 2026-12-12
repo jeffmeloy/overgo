@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +27,9 @@ import (
 // go test -tags wholetree -run TestReachInvariants ./internal/landing -args -selection-replay=300
 // -reach-records=<checkout whose records it reads>.
 var selectionReplay = flag.Int("selection-replay", 0, "replay the one rule's selection of every lane test over the last n trunk commits: package reach alone, the rule as it stands, and executed reach alone, and every changed result the runners' log holds")
+
+// selectionSplit splits the replay's tallies at a commit: those it descends from, and those since it.
+var selectionSplit = flag.String("selection-replay-split", "", "split the replay's tallies into the commits up to this one and those since")
 
 // replayedTest is a lane test the replay judges: its lane, package (./directory), name, the key its result and reach are
 // kept under, the wall its last result took, and why its reach is not complete, none where it is.
@@ -107,17 +111,17 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 				test := replayedTest{lane: candidate.name, pkg: pkg, name: name, key: key, wall: results[key].Wall}
 				recorded, held := reaches[key]
 				test.reach = recorded
+				// The re-test's own reason (reachFallback), told apart further where the replay can say more.
+				fallback := reachFallback(recorded, held, results[key])
 				switch {
-				case !held:
-					test.fallback = "no record"
-				case recorded.Spawns && plan.TestSpawns(repo, pkg, name):
+				case fallback == fallbackSpawns && plan.TestSpawns(repo, pkg, name):
 					test.fallback = "spawns: its own source starts the module's code by a program it does not name"
-				case recorded.Spawns:
+				case fallback == fallbackSpawns:
 					test.fallback = "spawns: a child it started left no coverage its run could read, recorded at " + recorded.Commit[:9]
-				case len(recorded.Executed) == 0 && results[key].Inapplicable:
+				case fallback == fallbackNamesNothing && results[key].Inapplicable:
 					test.fallback = "names no function: kept declaring itself inapplicable"
-				case len(recorded.Executed) == 0:
-					test.fallback = "names no function"
+				default:
+					test.fallback = string(fallback)
 				}
 				tests = append(tests, test)
 			}
@@ -134,6 +138,27 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 	for _, candidate := range lanes {
 		count := len(slices.DeleteFunc(slices.Clone(tests), func(test replayedTest) bool { return test.lane != candidate.name }))
 		t.Logf("coverage %s: %d of %d lane tests have a complete record", candidate.name, complete[candidate.name], count)
+	}
+	// children counts, by lane and how, the tests that start a process of the module's code: through processcontrol's
+	// covered child, whose code the record holds, or by a call of their own source the record cannot see.
+	children := map[[2]string]int{}
+	for _, test := range tests {
+		how := ""
+		switch {
+		case test.fallback == "" && slices.Contains(slices.Collect(test.reach.Functions()), "internal/processcontrol/covered_child.go nameStarted"):
+			how = "processcontrol covered child, held by the record"
+		case strings.HasPrefix(test.fallback, "spawns: its own source"):
+			how = "own source: " + ownStarter(t, repo, test.pkg)
+		case strings.HasPrefix(test.fallback, "spawns: a child"):
+			how = "a child left no readable coverage"
+		}
+		if how != "" {
+			children[[2]string{test.lane, how}]++
+			t.Logf("child %s %s %s: %s", test.lane, test.pkg, test.name, how)
+		}
+	}
+	for _, at := range slices.SortedFunc(maps.Keys(children), func(a, b [2]string) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) }) {
+		t.Logf("children %s: %d by %s", at[0], children[at], at[1])
 	}
 	// judge is the three rules' selection of each test at one change.
 	judge := func(changes codeChanges) []selected {
@@ -191,8 +216,21 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 		for _, name := range changes.paths {
 			kinds = append(kinds, changeKinds(name)...)
 		}
+		if methodSetChanged(t, repo, commit, changes.paths) {
+			kinds = append(kinds, "method-set")
+		}
 		slices.Sort(kinds)
 		kinds = slices.Compact(kinds)
+		if *selectionSplit != "" {
+			span := "since " + *selectionSplit
+			if _, err := gitauthority.Query(ctx, repo, "merge-base", "--is-ancestor", commit, *selectionSplit); err == nil {
+				span = "to " + *selectionSplit
+			}
+			for index, kind := range kinds {
+				kinds[index] = span + " " + kind
+			}
+			kinds = append(kinds, "all")
+		}
 		for index, pick := range judge(changes) {
 			test := tests[index]
 			for _, kind := range kinds {
@@ -247,6 +285,50 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 		executed := own || !reachStillHolds(test.reach, test.pkg, changes) || len(elsewhere) > 0 && enters(discovered(candidate, elsewhere), test.pkg)
 		return own || enters(discovered(candidate, whole), test.pkg), executed
 	})
+}
+
+// methodSetChanged says the commit changes a method set of a package of the module's code (methodSetChanges): a method
+// added, removed or whose signature changed, in a Go file other than a test's.
+func methodSetChanged(t *testing.T, repo, commit string, paths []string) bool {
+	t.Helper()
+	before, after := map[string]map[string][]byte{}, map[string]map[string][]byte{}
+	for _, name := range paths {
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		directory := path.Dir(name)
+		for _, side := range []struct {
+			at    string
+			files map[string]map[string][]byte
+		}{{commit + "^1", before}, {commit, after}} {
+			if side.files[directory] == nil {
+				side.files[directory] = map[string][]byte{}
+			}
+			source, _ := gitauthority.Query(t.Context(), repo, "show", side.at+":"+name)
+			side.files[directory][name] = source
+		}
+	}
+	changed, err := methodSetChanges(before, after, map[string]string{})
+	return err == nil && len(changed) > 0
+}
+
+// ownStarter names how the test files of the package directory pkg start a process by their own call: exec of the
+// test binary (os.Args[0] or os.Executable), of go, or of another program the call does not name.
+func ownStarter(t *testing.T, repo, pkg string) string {
+	t.Helper()
+	var held strings.Builder
+	files := testcheck.Must(filepath.Glob(filepath.Join(repo, strings.TrimPrefix(pkg, "./"), "*_test.go")))(t)
+	for _, file := range files {
+		held.Write(testcheck.Must(os.ReadFile(file))(t))
+	}
+	source := held.String()
+	switch {
+	case strings.Contains(source, "os.Args[0]") || strings.Contains(source, "os.Executable()"):
+		return "exec of the test binary"
+	case strings.Contains(source, `"go",`) || strings.Contains(source, `"go")`):
+		return "exec of go"
+	}
+	return "exec of another program"
 }
 
 // outcome names a logged result.

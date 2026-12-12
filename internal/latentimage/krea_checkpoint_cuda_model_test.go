@@ -367,6 +367,10 @@ func TestSeededInitLatentKreaGeometry(t *testing.T) {
 // (fixtures carry the decoded RGB but not the latent that produced it -- see
 // TestVAEExactFinalLatentIsHookGap), so this runs a deterministic synthetic
 // latent at the g3 geometry ([16,32,32] -> 256x256) and reports peak memory.
+// Its one host decode is the real decoder's reference: spatially 8x, one value
+// per output channel and pixel, finite and within [-1,1]. That the host decode
+// repeats itself exactly is held off the card on the host fixture
+// (TestVAEProgramReferenceMatchesHost), whose decode runs the same kernels.
 func TestVAEDecodeCUDARealModelMatchesHost(t *testing.T) {
 	dir := kreaDirOrSkip(t)
 	d, err := loadVAEDecoder(dir, kreaProfileOrSkip(t).Classes.VAE)
@@ -398,17 +402,23 @@ func TestVAEDecodeCUDARealModelMatchesHost(t *testing.T) {
 	if doh != hoh || dow != how {
 		t.Fatalf("geometry device %dx%d != host %dx%d", dow, doh, how, hoh)
 	}
-	if doh != 256 || dow != 256 {
-		t.Fatalf("expected 256x256 (32*8) got %dx%d", dow, doh)
+	if doh != lh*8 || dow != lw*8 {
+		t.Fatalf("expected %dx%d (8x the latent) got %dx%d", lw*8, lh*8, dow, doh)
+	}
+	if len(hostPix) != d.OutChannels*hoh*how || len(devPix) != len(hostPix) {
+		t.Fatalf("pixel count host=%d device=%d want %d", len(hostPix), len(devPix), d.OutChannels*hoh*how)
 	}
 	maxAbs := 0.0
 	u8Diff := 0
 	for i := range hostPix {
-		g := float64(devPix[i])
+		h, g := float64(hostPix[i]), float64(devPix[i])
+		if math.IsNaN(h) || math.IsInf(h, 0) || h < -1 || h > 1 {
+			t.Fatalf("host pixel[%d]=%g is not finite within [-1,1]", i, h)
+		}
 		if math.IsNaN(g) || math.IsInf(g, 0) {
 			t.Fatalf("device pixel[%d] non-finite", i)
 		}
-		if a := math.Abs(float64(hostPix[i]) - g); a > maxAbs {
+		if a := math.Abs(h - g); a > maxAbs {
 			maxAbs = a
 		}
 		if media.SignedUnitF32ToU8(hostPix[i]) != media.SignedUnitF32ToU8(devPix[i]) {

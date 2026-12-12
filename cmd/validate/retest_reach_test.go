@@ -1,10 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"overgo/internal/landing"
 
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -44,5 +52,89 @@ func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	}
 	if !plan.StillSpawns(root, pkg, reaches.known[now]) {
 		t.Errorf("%s, marked spawning by the rule now in a package unchanged since, runs with coverage again", now)
+	}
+}
+
+// TestTheReTestJudgesEveryTestByWhatItExecuted holds the re-test to the split selection-cleanup measured: a test whose
+// record of what its run executed is complete is run again only where a change reaches what it executed, its package
+// reach owing it nothing (TestB, beside the changed A in its package), and any other falls back to its lane's package
+// reach and the re-test says why: a test with no record, one whose record was kept at another commit than its result,
+// one that started a process whose code its coverage could not read, and one whose record names no function. Over 318
+// trunk commits the 26 lane tests so judged cost the re-test 43.9 h, and its log had named none of them.
+func TestTheReTestJudgesEveryTestByWhatItExecuted(t *testing.T) {
+	t.Parallel()
+	root, first := fixtureRepository(t)
+	kept := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+	write := func(a int) {
+		testcheck.WriteTextFile(t, root, "p/p.go", fmt.Sprintf("// Package p is a fixture.\npackage p\n\n// A is changed by the landing.\nfunc A() int { return %d }\n\n// B is not.\nfunc B() int { return 2 }\n", a))
+	}
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	write(1)
+	fallbacks := map[string]string{
+		"TestNone":   "no record of what its run executed",
+		"TestStale":  "its record of what it executed was kept at another commit than its result",
+		"TestSpawns": "it started a process whose code its coverage could not read",
+		"TestEmpty":  "its record names no function it executed",
+	}
+	source := "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n\nfunc TestB(t *testing.T) { _ = B() }\n"
+	for _, test := range slices.Sorted(maps.Keys(fallbacks)) {
+		source += "\nfunc " + test + "(t *testing.T) { _ = B() }\n"
+	}
+	testcheck.WriteTextFile(t, root, "p/p_test.go", source)
+	head := commitFixture(t, root, "the fixture's lane")
+	lanes := []landing.CycleLane{{Name: "host", Command: []string{"test", "-count=1"}, Packages: []string{"./p"}}}
+	run := func() string {
+		t.Helper()
+		selected := Plan{Suites: lanes, LanesKept: kept, Standing: testcheck.Must(reachedStanding(t.Context(), root, kept))(t)}
+		var out bytes.Buffer
+		if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, selected, scopeLanes); err != nil {
+			t.Fatalf("the re-test failed: %v\n%s", err, out.String())
+		}
+		return out.String()
+	}
+	run()
+	// Each fallback's record as the runs that leave one keep it.
+	path := processlock.TestReach.Path(kept)
+	var record map[string]any
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &record))
+	tests := record["tests"].(map[string]any)
+	reach := func(test string) map[string]any {
+		got, held := tests[testKey("./p", test)].(map[string]any)
+		if !held || got["executed"] == nil {
+			t.Fatalf("the first run kept no complete record of %s: %v", test, tests[testKey("./p", test)])
+		}
+		return got
+	}
+	for test := range fallbacks {
+		reach(test)
+	}
+	delete(tests, testKey("./p", "TestNone"))
+	reach("TestStale")["commit"] = first
+	spawned := reach("TestSpawns")
+	spawned["spawns"], spawned["executed"] = true, nil
+	reach("TestEmpty")["executed"] = nil
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(record))(t), 0o600))
+	write(3)
+	landed := commitFixture(t, root, "a landing changes A")
+	out := run()
+	var ran []string
+	for key, result := range testcheck.Must(plan.ReadTestResults(kept))(t) {
+		if pkg, test, found := strings.Cut(key, " "); found && pkg == "overgo/p" && result.Commit == landed {
+			ran = append(ran, test)
+		}
+	}
+	slices.Sort(ran)
+	if want := []string{"TestA", "TestEmpty", "TestNone", "TestSpawns", "TestStale"}; !slices.Equal(ran, want) {
+		t.Errorf("after A changed since %.9s, the re-test ran %v; want %v: TestA, which executed A, and each test whose record cannot judge it", head, ran, want)
+	}
+	for test, reason := range fallbacks {
+		if line := "cycle lane host owes " + testKey("./p", test) + " by its package reach: " + reason; !strings.Contains(out, line) {
+			t.Errorf("the re-test's log does not say why its package reach owed %s; want %q in:\n%s", test, line, out)
+		}
+	}
+	for _, test := range []string{"TestA", "TestB"} {
+		if strings.Contains(out, testKey("./p", test)+" by its package reach") {
+			t.Errorf("the re-test judged %s, whose record is complete, by its package reach:\n%s", test, out)
+		}
 	}
 }

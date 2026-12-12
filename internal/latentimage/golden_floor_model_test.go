@@ -208,16 +208,6 @@ func holdGoldenFloors(t *testing.T, root string, profile Profile, cases []golden
 // final latent's with its input changed.
 type goldenReading struct{ latent, picture, control float64 }
 
-// readGoldenCases reads each case in turn (readGoldenCase).
-func readGoldenCases(t *testing.T, root string, profile Profile, cases []goldenCase) map[string]goldenReading {
-	t.Helper()
-	readings := map[string]goldenReading{}
-	for _, golden := range cases {
-		readings[golden.name] = readGoldenCase(t, root, profile, golden)
-	}
-	return readings
-}
-
 // readGoldenCase draws a case as its recording asks it, and with its input changed, on the root, and reads its
 // agreement with its recording. Its generator is closed as it returns, whatever stops it, and the changed draw keeps
 // its final latent alone, its picture never decoded (SQA-410).

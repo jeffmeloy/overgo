@@ -77,18 +77,18 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 		"TestQuiet": true, "TestStaleData": false, "TestReached": false,
 		"TestFailed": true, "TestUnreadable": false, "TestMissing": false,
 	} {
-		if got := current("models", "./internal/latentimage", testKey("./internal/latentimage", test)); got != want {
+		if got, _ := current("models", "./internal/latentimage", testKey("./internal/latentimage", test)); got != want {
 			t.Errorf("the models lane's %s holds: %t; want %t", test, got, want)
 		}
 	}
-	if !current("model-journey", "", testKey("", "model-journey")) {
+	if held, _ := current("model-journey", "", testKey("", "model-journey")); !held {
 		t.Error("model-journey, passed at a commit since which only the plan changed with matching data digest, is run again; want it left out")
 	}
 	// Changing external data invalidates the whole-lane pass even with no code diff.
 	stale := landing.StillHolds(t.Context(), root, results, dataAt("sha256:changed"), func(string) ([]string, error) {
 		return []string{"docs/plan.json"}, nil
 	}, nil, nil)
-	if stale("model-journey", "", testKey("", "model-journey")) {
+	if held, _ := stale("model-journey", "", testKey("", "model-journey")); held {
 		t.Error("model-journey stayed current after external data digest changed; want it run again")
 	}
 }
@@ -114,11 +114,11 @@ func TestARepositoryDataFileReachesTheLanesThatReadIt(t *testing.T) {
 		pkg, test string
 		current   bool
 	}{{"./internal/seq2seq", "TestNeedle", false}, {"./internal/latentimage", "TestCheckpoint", false}, {"./internal/mediacapability", "TestCap", true}} {
-		if got := current("models", check.pkg, testKey(check.pkg, check.test)); got != check.current {
+		if got, _ := current("models", check.pkg, testKey(check.pkg, check.test)); got != check.current {
 			t.Errorf("after a change to %s and %s, models' %s %s is current: %t, want %t", needle, moss, check.pkg, check.test, got, check.current)
 		}
 	}
-	if !current("model-journey", "", testKey("", "model-journey")) {
+	if held, _ := current("model-journey", "", testKey("", "model-journey")); !held {
 		t.Error("model-journey's pass is not current after fixtures none of its packages reads changed; want it left current")
 	}
 }
@@ -142,7 +142,8 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	current := func(deleted string) bool {
 		t.Helper()
 		since := func(string) ([]string, error) { return []string{deleted}, nil }
-		return landing.StillHolds(t.Context(), root, map[string]plan.TestResult{key: {Commit: "before"}}, dataAt(""), since, nil, nil)("models", "./internal/seq2seq", key)
+		held, _ := landing.StillHolds(t.Context(), root, map[string]plan.TestResult{key: {Commit: "before"}}, dataAt(""), since, nil, nil)("models", "./internal/seq2seq", key)
+		return held
 	}
 	if current("fixtures/needle_upstream_calls.json") {
 		t.Error("seq2seq's pass, its fixture deleted since while its test names it, is current; want it run again")

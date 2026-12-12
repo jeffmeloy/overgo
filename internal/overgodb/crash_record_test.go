@@ -19,7 +19,7 @@ import (
 // The crash recorder sees every durable operation the store makes: TestEveryDurableOperationIsACrashPoint builds the
 // package with its production files rewritten so that each durable call reaches it (crashOverlay), and only under the
 // crashpoints tag, so an ordinary build has neither the recorder nor the rewritten calls. A call on a path no attached
-// recorder's root holds passes straight through.
+// recorder's root holds passes straight through, but for a flush (crashFlush), which the harness never makes.
 
 var errCrashInjected = errors.New("injected durable-operation failure")
 
@@ -165,7 +165,9 @@ func (crashOSType) Rename(from, to string) error {
 }
 
 func (crashOSType) Replace(from, to string) error {
-	return crashRun(crashOp{kind: crashReplace, path: from, to: to}, func() error { return fsatomic.Replace(from, to) })
+	// fsatomic.Replace is a rename and the flush of each directory it touched (crashFlush), which the recorder takes as
+	// one durable replace.
+	return crashRun(crashOp{kind: crashReplace, path: from, to: to}, func() error { return os.Rename(from, to) })
 }
 
 func (crashOSType) Remove(path string) error {
@@ -240,30 +242,24 @@ func (crashOSType) OpenFile(path string, flag int, mode fs.FileMode) (*os.File, 
 	return file, err
 }
 
-func (crashOSType) SyncDirectory(path string) error {
-	if recorder, _ := crashFind(path); recorder == nil {
-		return fsatomic.SyncDirectory(path)
-	}
-	return crashRun(crashOp{kind: crashDirSync, path: path}, func() error { return nil })
-}
+func (crashOSType) SyncDirectory(path string) error { return crashFlush(crashDirSync, path) }
 
-func (crashOSType) SyncFile(path string) error {
-	if recorder, _ := crashFind(path); recorder == nil {
-		return fsatomic.SyncFile(path)
-	}
-	return crashRun(crashOp{kind: crashFsync, path: path}, func() error { return nil })
-}
+func (crashOSType) SyncFile(path string) error { return crashFlush(crashFsync, path) }
 
 func crashSync(target interface{ Sync() error }) error {
 	file, ok := target.(*os.File)
 	if !ok {
 		return target.Sync()
 	}
-	if recorder, _ := crashFind(file.Name()); recorder == nil {
-		return file.Sync()
-	}
-	// A real flush adds nothing to a simulated crash and costs milliseconds.
-	return crashRun(crashOp{kind: crashFsync, path: file.Name()}, func() error { return nil })
+	return crashFlush(crashFsync, file.Name())
+}
+
+// crashFlush records a flush of path where a recorder holds it, and makes none: the harness's crash states are built
+// from the operations recorded, never from what a disk kept, so a real flush changes no state it checks and no byte a
+// read on the same machine sees. The flushes of the stores a kill state reopens, which no recorder holds, had taken 96%
+// of a lifecycle run's time on the lanes' btrfs volume: TestLongStoreLifecycles ran 290 s there against 19 s on tmpfs.
+func crashFlush(kind crashOpKind, path string) error {
+	return crashRun(crashOp{kind: kind, path: path}, func() error { return nil })
 }
 
 func crashTruncate(file *os.File, size int64) error {

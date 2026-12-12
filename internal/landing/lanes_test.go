@@ -408,7 +408,7 @@ func TestNoTestBelongsToTwoLanes(t *testing.T) {
 	if current("model-journey", "./internal/audio", key) {
 		t.Error("the models-host lane's inapplicability is current for the model-journey lane (-lanes-passed-at, the landing)")
 	}
-	if holds, _ := standing("model-journey", "./internal/audio", key); holds {
+	if standing("model-journey", "./internal/audio", key).Holds {
 		t.Error("the models-host lane's inapplicability stands for the model-journey lane, whose re-test leaves the journey out")
 	}
 }

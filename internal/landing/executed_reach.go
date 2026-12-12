@@ -1345,9 +1345,10 @@ func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool
 // cannot read never hold (lanes-record). Where judge
 // answers for a test (the reach its run kept: the machine it ran on, and what it executed, retries-keep-passes), its
 // answer replaces package reach for the code, and
-// the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before.
+// the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before;
+// where it does not, it says why (ReachFallback), which the judgment of the result then names.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
-func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) bool {
+func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) (bool, ReachFallback) {
 	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
 	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
 	// reach again for every commit a pass was kept at).
@@ -1436,42 +1437,77 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 		}
 		return digest
 	}
-	return func(lane, pkg, key string) bool {
+	return func(lane, pkg, key string) (bool, ReachFallback) {
 		// A declared inapplicability is the lane's that kept it, under its switches and on its machine: another lane's,
 		// or one kept by no lane, says nothing of what the test does here (SQA-768: the models lane's run of a journey
 		// without the journeys' switch held for the model-journey lane, which then owed 4 of its 5 tests).
 		result, held := results[key]
 		if !held || result.Yielded || result.Commit == "" || result.Inapplicable && result.Lane != lane {
-			return false
+			return false, ""
 		}
 		// A pass that kept what it read of the data holds while each path holds as it did, one that read none whatever
 		// the data; one that kept nothing holds while the whole data root does (reads-key-real-data).
 		if result.Reads != nil {
 			for path, held := range result.Reads {
 				if dataRead(path, held) != held {
-					return false
+					return false, ""
 				}
 			}
 		} else if digest, err := dataDigest(); err != nil || digest != "" && result.DataDigest != digest {
-			return false
+			return false, ""
 		}
+		var fallback ReachFallback
 		if judge != nil && pkg != "" {
-			if judged, holds, elsewhere := judge(pkg, key, result); judged {
+			var holds bool
+			var elsewhere []string
+			if fallback, holds, elsewhere = judge(pkg, key, result); fallback == "" {
 				if !holds || len(elsewhere) == 0 {
-					return holds
+					return holds, ""
 				}
-				return !reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })(pkg)
+				return !reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })(pkg), ""
 			}
 		}
-		return !reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })(pkg)
+		return !reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })(pkg), fallback
 	}
 }
 
-// ReachJudge answers, for a test of pkg kept under key whose result is result, whether the reach its run kept decides
-// it (judged), whether the result holds across what changed in the code and the machine since, and which changed paths
-// its lane's reach decides: those outside any package, left to the lane's reads, and those that changed a package at
-// its level, which reach the test where its test imports the package (SQA-667).
-type ReachJudge func(pkg, key string, result plan.TestResult) (judged, holds bool, elsewhere []string)
+// ReachJudge answers, for a test of pkg kept under key whose result is result, why the reach its run kept does not
+// decide it (fallback, its lane's package reach judging it instead), none where it does; whether the result holds across
+// what changed in the code and the machine since, and which changed paths its lane's reach decides: those outside any
+// package, left to the lane's reads, and those that changed a package at its level, which reach the test where its test
+// imports the package (SQA-667).
+type ReachJudge func(pkg, key string, result plan.TestResult) (fallback ReachFallback, holds bool, elsewhere []string)
+
+// ReachFallback is why a kept result's lane judges it by its package reach rather than by what its run executed: the
+// reach its run kept is missing, kept at another commit than the result, started a process whose code its coverage could
+// not read, or names no function. Each names its reason where the re-test runs the test (selection-cleanup: 26 lane tests
+// fell back without a word and cost the re-test 43.9 h over 318 commits).
+type ReachFallback string
+
+// The reasons a result falls back to its lane's package reach (reachFallback).
+const (
+	fallbackNoRecord     ReachFallback = "no record of what its run executed"
+	fallbackStale        ReachFallback = "its record of what it executed was kept at another commit than its result"
+	fallbackSpawns       ReachFallback = "it started a process whose code its coverage could not read"
+	fallbackNamesNothing ReachFallback = "its record names no function it executed"
+)
+
+// reachFallback is why the reach kept for a result (recorded where one is) does not decide it, none where it does.
+func reachFallback(reach plan.TestReach, recorded bool, result plan.TestResult) ReachFallback {
+	switch {
+	case !recorded:
+		return fallbackNoRecord
+	case reach.Commit != result.Commit:
+		return fallbackStale
+	case reach.Spawns:
+		return fallbackSpawns
+	// A record that names no function and starts no process names what ran nowhere: a run cut short, by a binary built
+	// before its writer refused one, one that ran no code of the module, or an inapplicability (SQA-678).
+	case len(reach.Executed) == 0:
+		return fallbackNamesNothing
+	}
+	return ""
+}
 
 // executedReach is the ReachJudge of the records kept at kept, over the changes since each result's commit as changes
 // reads them. A result holds only on the machine its run kept with its reach: one whose reach at its commit names
@@ -1486,22 +1522,19 @@ func executedReach(changes func(base string) (codeChanges, error), kept processl
 		return nil, err
 	}
 	machine := plan.MachineIdentity()
-	return func(pkg, key string, result plan.TestResult) (bool, bool, []string) {
+	return func(pkg, key string, result plan.TestResult) (ReachFallback, bool, []string) {
 		reach, recorded := reaches[key]
 		atCommit := recorded && reach.Commit == result.Commit
-		switch {
-		case atCommit && reach.Machine != machine, !atCommit && result.Inapplicable:
-			return true, false, nil
-		// A record that names no function and starts no process names what ran nowhere: a run cut short, by a binary
-		// built before its writer refused one, one that ran no code of the module, or an inapplicability, is judged by
-		// its lane's package reach (SQA-678).
-		case !atCommit || reach.Spawns || len(reach.Executed) == 0:
-			return false, false, nil
+		if atCommit && reach.Machine != machine || !atCommit && result.Inapplicable {
+			return "", false, nil
+		}
+		if fallback := reachFallback(reach, recorded, result); fallback != "" {
+			return fallback, false, nil
 		}
 		// A pass whose changes since cannot be read holds nothing.
 		changed, err := changes(result.Commit)
 		holds, elsewhere := holdsAcross(reach, pkg, changed)
-		return true, err == nil && holds, elsewhere
+		return "", err == nil && holds, elsewhere
 	}, nil
 }
 
@@ -1582,12 +1615,16 @@ func holdingAt(ctx context.Context, root, at string, kept processlock.Trunk, res
 	if err != nil {
 		return nil, err
 	}
-	return func(lane, pkg, key string) bool { return results[key].Failed == failed && holds(lane, pkg, key) }, nil
+	return func(lane, pkg, key string) bool {
+		held, _ := holds(lane, pkg, key)
+		return results[key].Failed == failed && held
+	}, nil
 }
 
 // resultsHolding is the one rule whatever a result says (holdingAt): whether the result kept under key, a pass or a
-// failure, still says what the test does at the commit at of the checkout at root.
-func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) bool, error) {
+// failure, still says what the test does at the commit at of the checkout at root, and why its lane's package reach
+// judged it where what its run executed did not (ReachFallback).
+func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) (bool, ReachFallback), error) {
 	tree := newTreeAt(ctx, root, at)
 	if readers != nil {
 		tree.readers = readers
@@ -1602,24 +1639,36 @@ func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk
 		changed, err := changes(base)
 		return changed.wholePaths(), err
 	}, judge, tree.readers)
-	return func(lane, pkg, key string) bool {
-		if !holds(lane, pkg, key) {
-			return false
+	return func(lane, pkg, key string) (bool, ReachFallback) {
+		held, fallback := holds(lane, pkg, key)
+		if !held {
+			return false, fallback
 		}
 		changed, err := changes(results[key].Commit)
 		_, test, _ := strings.Cut(key, " ")
-		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test]
+		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test], fallback
 	}, nil
 }
 
+// Standing is what the one rule says of a kept result as a re-test reads it (StandingResults): whether it still holds,
+// whether it is a failure, and why its lane's package reach judged it where what its run executed did not, none where
+// that decided.
+type Standing struct {
+	Holds, Failed bool
+	Fallback      ReachFallback
+}
+
 // StandingResults is the one rule as a re-test reads it at the checkout at root, whose HEAD its tests run at, against
-// the results and reaches kept at kept: whether the result kept under key still holds, and whether it is a failure. A
-// pass that holds is current (CurrentTestsAt), and a failure that holds fails again at the inputs it failed at, so the
-// re-test runs neither (no-rerun-at-same-inputs).
-func StandingResults(ctx context.Context, root string, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) (holds, failed bool), error) {
+// the results and reaches kept at kept: whether the result kept under key still holds, whether it is a failure, and why
+// its package reach judged it, where it did (Standing). A pass that holds is current (CurrentTestsAt), and a failure that
+// holds fails again at the inputs it failed at, so the re-test runs neither (no-rerun-at-same-inputs).
+func StandingResults(ctx context.Context, root string, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) Standing, error) {
 	holds, err := resultsHolding(ctx, root, "", kept, results, nil)
 	if err != nil {
 		return nil, err
 	}
-	return func(lane, pkg, key string) (bool, bool) { return holds(lane, pkg, key), results[key].Failed }, nil
+	return func(lane, pkg, key string) Standing {
+		held, fallback := holds(lane, pkg, key)
+		return Standing{Holds: held, Failed: results[key].Failed, Fallback: fallback}
+	}, nil
 }

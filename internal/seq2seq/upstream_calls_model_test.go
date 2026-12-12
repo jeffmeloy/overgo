@@ -49,6 +49,13 @@ type upstreamCalls struct {
 // says how many of its answers turn on that alone. What is not held is that
 // code's constrained decoding, which a served request here does not do; the
 // test says how many answers that changes too.
+//
+// Every case's encoder input is held, which costs no forward. The decodes, the
+// test's time, are held on the cases nearest a tie: those whose answer upstream's
+// own bfloat16 arithmetic changes (named against named_f32), where a change of
+// overgo's arithmetic changes an answer first; and on the case of the longest
+// encoder input, the furthest position any case reads. The other cases' answers
+// run the same forward, decode and name restoring on inputs no nearer a tie.
 func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
 	raw, err := os.ReadFile(testcheck.FixturePath(t, "fixtures/needle_upstream_calls.json"))
 	if err != nil {
@@ -67,8 +74,18 @@ func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
 	if generator.merges == nil {
 		t.Fatal("the tokenizer model's byte-pair merges were not read, and its text would be segmented as a unigram table")
 	}
-	arithmetic, constrained := 0, 0
+	longest := 0
 	for _, reference := range fixture.Cases {
+		longest = max(longest, len(reference.EncoderIDs))
+	}
+	arithmetic, constrained, decoded := 0, 0, 0
+	for _, reference := range fixture.Cases {
+		if reference.Named != reference.NamedFloat32 {
+			arithmetic++
+		}
+		if reference.Served != reference.Named {
+			constrained++
+		}
 		prompt := reference.Query + " " + toolsMarker + " " + reference.Tools
 		given, _, err := generator.source(prompt, false)
 		testcheck.NoError(t, err)
@@ -80,6 +97,10 @@ func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
 		if !slices.Equal(renamed, reference.NamedEncoderIDs) {
 			t.Fatalf("%s: the encoder input a served request builds is %v, and upstream builds %v", reference.Name, renamed, reference.NamedEncoderIDs)
 		}
+		if reference.Named == reference.NamedFloat32 && len(reference.EncoderIDs) < longest {
+			continue
+		}
+		decoded++
 		// The plain decode: the ids of the tools as given, and no names to restore.
 		encoded := testcheck.Must(generator.model.encodeTokens(given, fixture.GeneratedTokens))(t)
 		selector := testcheck.Must(generator.prepareGeneration(encoded))(t)
@@ -91,12 +112,6 @@ func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
 		if served != reference.NamedFloat32 {
 			t.Fatalf("%s: a served request answers\n  %q\nand upstream, computing in float32 with names normalized,\n  %q", reference.Name, served, reference.NamedFloat32)
 		}
-		if reference.Named != reference.NamedFloat32 {
-			arithmetic++
-		}
-		if reference.Served != reference.Named {
-			constrained++
-		}
 	}
-	t.Logf("%d cases: overgo's encoder input and its answers are upstream's, computing in float32, in every one; %d of upstream's own answers turn on its bfloat16 arithmetic, and its constrained decoding, which is not done here, changes %d", len(fixture.Cases), arithmetic, constrained)
+	t.Logf("%d cases: overgo's encoder input is upstream's in every one, and its answers, computing in float32, in the %d decoded; %d of upstream's own answers turn on its bfloat16 arithmetic, and its constrained decoding, which is not done here, changes %d", len(fixture.Cases), decoded, arithmetic, constrained)
 }

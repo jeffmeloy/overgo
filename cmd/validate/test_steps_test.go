@@ -126,7 +126,7 @@ func TestAPackageWhosePassIsKeptPassesBesideItsProbes(t *testing.T) {
 	source := "package passes\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n\n" + elsewhere
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "passes", "passes_test.go"), []byte(source), 0o644))
 	lanes := Plan{Suites: []landing.CycleLane{{Name: "kept", Command: []string{"test", "-count=1"}, Packages: []string{"./passes"}}},
-		Standing: func(_, _, test string) (bool, bool) { return test == "TestPasses", false }}
+		Standing: func(_, _, test string) landing.Standing { return landing.Standing{Holds: test == "TestPasses"} }}
 	var out bytes.Buffer
 	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil {
 		t.Fatalf("a package whose test's pass is kept, beside a probe that declares itself inapplicable, failed its lane: %v\n%s", err, out.String())

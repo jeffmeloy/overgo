@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"slices"
 	"testing"
 
 	"overgo/internal/checked"
@@ -117,7 +118,13 @@ func containsSub(s, sub string) bool {
 
 // TestVAEProgramReferenceMatchesHost proves the backend-agnostic decode graph
 // reproduces the host vae.go reference op-for-op on the reference backend (both
-// f64 accumulation). This is the CI oracle: no checkpoint, pure logic.
+// f64 accumulation). This is the CI oracle: no checkpoint, pure logic. It also
+// holds the host decode to repeating itself bit for bit, for the real Krea
+// decoder too (TestVAEDecodeCUDARealModelMatchesHost): the decode writes only
+// buffers it allocates, and its convolution, resize, channel-mix and attention
+// kernels fan out across the host's workers for the fixture's extents as for
+// the real decoder's, so a decode that left state behind or a fan-out whose
+// result depends on scheduling differs here between the two decodes.
 func TestVAEProgramReferenceMatchesHost(t *testing.T) {
 	d := syntheticVAEDecoder(t)
 	const lh, lw = 6, 5
@@ -131,6 +138,13 @@ func TestVAEProgramReferenceMatchesHost(t *testing.T) {
 	wantPix, woh, wow, err := d.DecodeImage(z, lh, lw)
 	if err != nil {
 		t.Fatalf("host DecodeImage: %v", err)
+	}
+	againPix, _, _, err := d.DecodeImage(z, lh, lw)
+	if err != nil {
+		t.Fatalf("host DecodeImage, again: %v", err)
+	}
+	if !slices.EqualFunc(wantPix, againPix, func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+		t.Fatal("the host decode of one latent differs between two decodes")
 	}
 	prog, err := CompileVAEProgram(d, lh, lw, dtype.F32)
 	if err != nil {

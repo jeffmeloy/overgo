@@ -60,6 +60,10 @@ func run() error {
 	if err := refuseHandPublication(publishing(os.Args[1:])); err != nil {
 		return err
 	}
+	// A lane, a cell and a receipt check a checkout and record nothing in it, whatever the session that started them set.
+	if err := clioptions.ChecksRecordNothing(); err != nil {
+		return err
+	}
 	ctx = context.WithValue(ctx, runRecordsKey{}, runRecords{record: os.Getenv(clioptions.MeasurementRunEnvironment), credit: os.Getenv(clioptions.CycleCreditEnvironment)})
 	return runArgs(ctx, os.Args[1:], dataroot.Resolve, os.Stdout)
 }

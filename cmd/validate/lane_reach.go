@@ -281,7 +281,7 @@ func moduleImports(ctx context.Context, root string) (map[string][]string, error
 // failing again at the inputs it failed at. What the landings put off is owed so, by the same rule, recorded nowhere
 // else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650), a pass at any commit but HEAD had not
 // counted (SQA-668), and a put-off lane had been read from a record the gate never wrote (SQA-680).
-func reachedStanding(ctx context.Context, root string, kept processlock.Trunk) (func(lane, pkg, test string) (holds, failed bool), error) {
+func reachedStanding(ctx context.Context, root string, kept processlock.Trunk) (func(lane, pkg, test string) landing.Standing, error) {
 	results, err := plan.ReadTestResults(kept)
 	if err != nil {
 		return nil, err
@@ -290,5 +290,5 @@ func reachedStanding(ctx context.Context, root string, kept processlock.Trunk) (
 	if err != nil {
 		return nil, err
 	}
-	return func(lane, pkg, test string) (bool, bool) { return standing(lane, pkg, testKey(pkg, test)) }, nil
+	return func(lane, pkg, test string) landing.Standing { return standing(lane, pkg, testKey(pkg, test)) }, nil
 }

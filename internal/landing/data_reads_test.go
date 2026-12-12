@@ -48,8 +48,7 @@ func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 	holds := func(key string) bool {
 		t.Helper()
 		standing := testcheck.Must(StandingResults(t.Context(), root, trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
-		held, _ := standing("models", "./p", key)
-		return held
+		return standing("models", "./p", key).Holds
 	}
 	if !holds(keyed) || !holds(kept) {
 		t.Fatalf("with nothing changed the passes stand %t and %t; want both", holds(keyed), holds(kept))
@@ -133,7 +132,7 @@ func TestAPassBarredFromDataReadsNone(t *testing.T) {
 	testcheck.WriteTextFile(t, filepath.Join(data, "references", "wan"), "frame.png", "a new reference")
 	standing := testcheck.Must(StandingResults(ctx, fixture.repo, trunkAt(t, fixture.repo), testcheck.Must(plan.ReadTestResults(trunkAt(t, fixture.repo)))(t)))(t)
 	for lane, key := range map[string]string{"": host, "webui": browser} {
-		if held, _ := standing(lane, "./internal/p", key); !held {
+		if !standing(lane, "./internal/p", key).Holds {
 			t.Errorf("%s is owed a rerun once a file was written under the data root it cannot read", key)
 		}
 	}
@@ -184,8 +183,7 @@ func TestAStatOnlyDirectoryHoldsByExistence(t *testing.T) {
 	holds := func() bool {
 		t.Helper()
 		standing := testcheck.Must(StandingResults(t.Context(), root, trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
-		held, _ := standing("models", "./p", key)
-		return held
+		return standing("models", "./p", key).Holds
 	}
 	if !holds() {
 		t.Fatalf("with nothing changed the pass, which kept %v, is owed a rerun", reads)

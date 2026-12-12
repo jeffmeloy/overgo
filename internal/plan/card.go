@@ -44,10 +44,12 @@ func JudgedByEveryModel(verify string) bool {
 }
 
 // NeedsTheCard says the step's work needs the graphics card: its check builds with a card tag (OnTheCard, SQA-620),
-// or it is a full measurement whose work is a cycle of every model (JudgedByEveryModel, SQA-774). A gap read
-// (-scorecard -gap) and a host check need none. This orders work only; what a landing holds for the check is OnTheCard's.
+// it is a full measurement whose work is a cycle of every model (JudgedByEveryModel, SQA-774), or it is marked as live
+// card work its host check cannot show (CardWork: a profile whose verifier reads the receipts it recorded). A gap read
+// (-scorecard -gap) and an unmarked host check need none. This orders work only; what a landing holds for the check is
+// OnTheCard's.
 func (step Step) NeedsTheCard() bool {
-	return OnTheCard(step.Verify) || JudgedByEveryModel(step.Verify)
+	return step.CardWork || OnTheCard(step.Verify) || JudgedByEveryModel(step.Verify)
 }
 
 // cardHolder names who holds the graphics card at this reading: the measurement

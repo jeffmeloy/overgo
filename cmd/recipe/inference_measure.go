@@ -17,6 +17,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -71,17 +72,23 @@ func measureRunner(ctx context.Context, repository, path string, journey bool) e
 // inference recipe and the requests that recipe's verification ran, in its
 // order and at least one. A measurement runs the first.
 func measuredRequest(ctx context.Context, repository, path string) (model, active artifact.ID, requests []evaluation.ExactCase, err error) {
+	inventory, active, requests, err := measuredInventory(ctx, repository, path)
+	return inventory.Manifest.ID, active, requests, err
+}
+
+// measuredInventory is measuredRequest with the model's inventory in place of its identity: the files its load reads.
+func measuredInventory(ctx context.Context, repository, path string) (inventory modelartifact.Inventory, active artifact.ID, requests []evaluation.ExactCase, err error) {
 	reader, err := overgodb.OpenReadOnly(repository)
 	if err != nil {
-		return model, active, requests, err
+		return inventory, active, requests, err
 	}
 	defer func() { err = errors.Join(err, reader.Close()) }()
-	inventory, err := taskModelInventory(ctx, reader, path, recipe.TaskInference)
+	inventory, err = taskModelInventory(ctx, reader, path, recipe.TaskInference)
 	if err != nil {
-		return model, active, requests, err
+		return inventory, active, requests, err
 	}
 	active, requests, err = verifiedCase(ctx, reader, inventory.Manifest.ID)
-	return inventory.Manifest.ID, active, requests, err
+	return inventory, active, requests, err
 }
 
 // journeyInference prints where the time of a first request goes on the model
@@ -143,13 +150,19 @@ func journeyInference(ctx context.Context, repository, path string, open func(co
 // longer prompts and the warm request are read on the same loaded model, beside
 // the same work (SQA-739).
 func measureInference(ctx context.Context, repository, path string, open func(context.Context) (servedModel, error)) (evaluation.ExactResult, []artifact.ID, error) {
-	model, active, requests, err := measuredRequest(ctx, repository, path)
+	inventory, active, requests, err := measuredInventory(ctx, repository, path)
 	if err == nil {
 		err = clioptions.Ready()
+	}
+	var cache runrecord.LoadCache
+	if err == nil {
+		// The load starts from its files dropped from the page cache, wherever an earlier cell left them.
+		cache, err = droppedLoad(inventory)
 	}
 	if err != nil {
 		return evaluation.ExactResult{}, nil, err
 	}
+	model := inventory.Manifest.ID
 	var lengths []runrecord.ServingObservation
 	var policy modelrecipe.RuntimePolicy
 	// A failed preparation is published with the readings before it, after the model closes, and fails the run.
@@ -163,6 +176,8 @@ func measureInference(ctx context.Context, repository, path string, open func(co
 		}
 	})
 	cause = errors.Join(cause, prepared)
+	// The first attempt timed the load; the others ran on the model it loaded.
+	observation.LoadCache = cache
 	store, err := overgodb.Open(repository)
 	if err != nil {
 		return result, nil, errors.Join(cause, err)

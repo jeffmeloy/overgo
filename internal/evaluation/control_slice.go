@@ -2,27 +2,31 @@ package evaluation
 
 import (
 	"cmp"
+	"crypto/sha1"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
 	"overgo/internal/dataset"
 	"overgo/internal/englishnorm"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 )
 
 // The control slice freezes, before any bridge search explores, which cases a search may fit on, develop on and be
 // compared on, and which stay sealed for the one audit (control-study/slice): the task, native MOSS and the Qwen3.5-4B
-// control by their store identities, the terms of every source, the cases with their prompts, seeds, relation swaps
-// and protected cases, the families they group into and the view each family belongs to, and the protocol a search is
-// judged by. Its digest is what later steps bind to.
+// control by their store identities, the terms and the owner's permit of every model and source, the cases with their
+// prompts, seeds, relation swaps and protected cases, the families they group into and the view each family belongs
+// to, and the protocol a search is judged by (control-study/bind). Its digest is what later steps bind to.
 const (
 	// ControlSliceMediaType is the media type a frozen slice is stored and digested under.
 	ControlSliceMediaType = "application/vnd.overgo.control-slice+json"
@@ -38,50 +42,80 @@ const (
 	// (evaluation.AdmitPreset): on the protected and relation-swap families, a candidate is refused when the grouped
 	// sign tail finds a loss beyond chance, and no margin beyond that is declared.
 	ControlSliceRetention = "evaluation.AdmitPreset: no loss beyond chance on protected and relation-swap families"
+	// ControlSlicePermitUse is the one use the owner permits of the study's models and case source (decision
+	// control-slice-permits): local, unpublished evaluation. A permit for any other use permits nothing here.
+	ControlSlicePermitUse = "local unpublished evaluation in the control study"
+	// ControlSlicePrimaryEndpoint is the endpoint that decides control-study/compare (decision
+	// control-slice-primary-endpoint).
+	ControlSlicePrimaryEndpoint = "GPU seconds to reach the fixed order's generated-image task quality on unseen families"
+	// ControlSliceSecondaryEndpoint is the endpoint reported beside the primary one and deciding nothing.
+	ControlSliceSecondaryEndpoint = "generated-image task quality reached at the fixed order's GPU seconds"
+	// ControlSliceBudget is the one-pass cap rule (decision control-slice-budget), which ControlSlice.SearchCap applies
+	// to a measured fixed-order pass.
+	ControlSliceBudget = "each whole search, across all levels and the fixed order's included, is capped at the GPU seconds measured for one complete fixed-order pass on the slice, capture, fitting, failures and evaluation charged alike; CPU and wall seconds are recorded beside them"
+	// ControlSliceAdvancement is how a search moves through the progression and when it stops, frozen before any
+	// search: each level's target, the rule only development families steer, and the owner's keeping of promotion.
+	ControlSliceAdvancement = "a search advances to the next level only when a candidate reaches the level's target, the fixed order's generated-image task quality on the level's development families, with retention intact; it stops when its GPU seconds across all levels reach the cap or no candidate reaches the level's target; only development families steer it, comparison families judge the frozen searches once, audit families stay sealed, and promotion and new scope stay with the owner"
 )
 
 // SliceModel is a model the slice binds: its store identity (the source digest), the recipe it runs by, the licence
-// the store records with it, and the record that permits this local evaluation use of it.
+// that applies to it, the lineage that carries that licence to it where the store records the licence on another
+// model, and the owner's permit of this use of it.
 type SliceModel struct {
-	Model   artifact.ID `json:"model,omitzero"`
-	Recipe  artifact.ID `json:"recipe,omitzero"`
-	Licence artifact.ID `json:"licence,omitzero"`
-	Permit  artifact.ID `json:"permit,omitzero"`
+	Model   artifact.ID   `json:"model,omitzero"`
+	Recipe  artifact.ID   `json:"recipe,omitzero"`
+	Licence artifact.ID   `json:"licence,omitzero"`
+	Lineage *ModelLineage `json:"lineage,omitempty"`
+	Permit  SlicePermit   `json:"permit,omitzero"`
 }
 
-// CaseSource is a source of cases: its name, the digest of its content, the terms the store records for it, and the
-// record that permits this local evaluation use of it.
+// ModelLineage carries a licence to a model from the model whose store record depends on it (Holder), by digest
+// alone: the architecture file and every weight file the model's own store records read, each one of the holder's
+// components. A name never carries a licence; a lineage without its files carries none.
+type ModelLineage struct {
+	Holder  artifact.ID   `json:"holder"`
+	Config  artifact.ID   `json:"config"`
+	Weights []artifact.ID `json:"weights"`
+}
+
+// SlicePermit is the owner's permit of one model's or source's use: the answered decision, the plan commit that
+// records its answer, and the use it permits, which is ControlSlicePermitUse or permits nothing here.
+type SlicePermit struct {
+	Decision string `json:"decision"`
+	Commit   string `json:"commit"`
+	Use      string `json:"use"`
+}
+
+// CaseSource is a source of cases: its name, the digest of its content, the question categories its content records,
+// the terms the store records for it, and the owner's permit of this use of it.
 type CaseSource struct {
-	Name    string      `json:"name"`
-	Content artifact.ID `json:"content,omitzero"`
-	Licence artifact.ID `json:"licence,omitzero"`
-	Permit  artifact.ID `json:"permit,omitzero"`
+	Name       string      `json:"name"`
+	Content    artifact.ID `json:"content,omitzero"`
+	Categories []string    `json:"categories,omitempty"`
+	Licence    artifact.ID `json:"licence,omitzero"`
+	Permit     SlicePermit `json:"permit,omitzero"`
 }
 
 // SliceCase is one case: its name, its source and the source's own item it belongs to (cases of one item are
-// related), the prompt and seed it is drawn with, the case whose spatial relation it reverses, and whether it is a
-// protected rare case.
+// related), the source's categories of the questions it is judged by, the prompt and seed it is drawn with, the case
+// whose spatial relation it reverses, and whether it is a protected rare case.
 type SliceCase struct {
-	Name      string `json:"name"`
-	Source    string `json:"source"`
-	Item      string `json:"item,omitempty"`
-	Prompt    string `json:"prompt"`
-	Seed      uint64 `json:"seed"`
-	Swaps     string `json:"swaps,omitempty"`
-	Protected bool   `json:"protected,omitempty"`
+	Name       string   `json:"name"`
+	Source     string   `json:"source"`
+	Item       string   `json:"item,omitempty"`
+	Categories []string `json:"categories,omitempty"`
+	Prompt     string   `json:"prompt"`
+	Seed       uint64   `json:"seed"`
+	Swaps      string   `json:"swaps,omitempty"`
+	Protected  bool     `json:"protected,omitempty"`
 }
 
-// OwnerDecision is a protocol field the owner decides: decided, or undecided with the question the owner must answer.
-// The slice is not ready while any is undecided.
-type OwnerDecision[T any] struct {
-	Decided  *T     `json:"decided,omitempty"`
-	Question string `json:"question,omitempty"`
-}
-
-// SearchBudget is what one search may spend, in one unit, charging capture, fits and evaluation alike.
-type SearchBudget struct {
-	Unit   string `json:"unit"`
-	Amount uint64 `json:"amount"`
+// ProgressionLevel is one level of the progression, easier levels first: its name, and the question categories a case
+// at it is judged on, one group a constraint: a case meets the level when each group holds one of its categories.
+// Every category is one a source records; the levels name none of their own.
+type ProgressionLevel struct {
+	Name     string     `json:"name"`
+	Requires [][]string `json:"requires"`
 }
 
 // UncertaintyRule is the rule a comparison on the slice is judged by, as its owner states it: the statistic, with
@@ -91,15 +125,20 @@ type UncertaintyRule struct {
 	FewestFamilies int    `json:"fewest_families"`
 }
 
-// SliceProtocol is predeclared before any search: the candidate pool in its fixed order, the tie break, the budget,
-// the primary endpoint, the uncertainty rule and the retention rule.
+// SliceProtocol is predeclared before any search: the candidate pool in its fixed order, the tie break, the one-pass
+// cap rule, the primary and secondary endpoints, the progression with its advancement and stop rule, the native
+// development results that confirm its levels grow harder, the uncertainty rule and the retention rule.
 type SliceProtocol struct {
-	Pool            []string                    `json:"pool"`
-	TieBreak        string                      `json:"tie_break"`
-	Budget          OwnerDecision[SearchBudget] `json:"budget"`
-	PrimaryEndpoint OwnerDecision[string]       `json:"primary_endpoint"`
-	Uncertainty     UncertaintyRule             `json:"uncertainty"`
-	Retention       string                      `json:"retention"`
+	Pool              []string           `json:"pool"`
+	TieBreak          string             `json:"tie_break"`
+	Budget            string             `json:"budget"`
+	PrimaryEndpoint   string             `json:"primary_endpoint"`
+	SecondaryEndpoint string             `json:"secondary_endpoint"`
+	Progression       []ProgressionLevel `json:"progression"`
+	Advancement       string             `json:"advancement"`
+	NativeDevelopment artifact.ID        `json:"native_development,omitzero"`
+	Uncertainty       UncertaintyRule    `json:"uncertainty"`
+	Retention         string             `json:"retention"`
 }
 
 // ControlSliceInputs is what a slice is frozen from.
@@ -177,16 +216,17 @@ var controlSliceCodec = sync.OnceValue(func() artifact.DocumentCodec[ControlSlic
 	)
 })
 
-// mossControlSliceJSON is what the tree records today for the MOSS control slice: the store identities found for
-// native MOSS and Qwen3.5-4B, the case sources an image task could be frozen from with the terms the store keeps for
-// them, and the protocol with the owner's open decisions.
+// mossControlSliceJSON is what the tree records for the MOSS control slice: native MOSS-Image-SFT and the serving
+// Qwen3.5-4B by model and recipe digest, each with the licence the store records for its weights (the Qwen's through
+// the digest lineage of its store records) and the owner's permit, the kernels, TIFA v1.0 by content digest with the
+// owner's permit, and the protocol as the owner decided it.
 //
 //go:embed moss_control_slice.json
 var mossControlSliceJSON []byte
 
 // FreezeMOSSControlSlice freezes the slice of the one authorized local MOSS task from what the tree records, judged by
-// rule (the evaluation package's grouped gain rule). Until the owner records the permits, inputs and decisions it
-// lacks, it declines and names each.
+// rule (the evaluation package's grouped gain rule). While a permit, a source's terms or an input is missing, it
+// declines and names each.
 func FreezeMOSSControlSlice(rule UncertaintyRule) (ControlSlice, error) {
 	var inputs ControlSliceInputs
 	if err := strictjson.DecodeBytes(mossControlSliceJSON, &inputs); err != nil {
@@ -196,10 +236,12 @@ func FreezeMOSSControlSlice(rule UncertaintyRule) (ControlSlice, error) {
 	return FreezeControlSlice(inputs)
 }
 
-// FreezeControlSlice freezes a slice: every source and both models must carry recorded terms and a permit, every input
-// must be bound, related cases and duplicates group into families first (dataset.GroupRelated), and each whole family
-// goes to the view its digest indexes. A slice whose views hold too few families for the uncertainty rule, or lack a
-// protected or relation-swap family where retention is judged, declines.
+// FreezeControlSlice freezes a slice: every source and both models must carry recorded terms and the owner's permit
+// of local unpublished evaluation, a licence recorded on another model must reach a model through its digest lineage,
+// the protocol must state the owner's endpoints and cap rule, every input must be bound, related cases and duplicates
+// group into families first (dataset.GroupRelated), and each whole family goes to the view its digest indexes. A slice
+// whose views hold too few families for the uncertainty rule, or lack a protected or relation-swap family where
+// retention is judged, declines.
 func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 	decline := &ControlSliceDecline{}
 	for _, model := range []struct {
@@ -207,6 +249,9 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 		model SliceModel
 	}{{"native", inputs.Native}, {"control", inputs.Control}} {
 		decline.Permissions = append(decline.Permissions, permission(model.role, model.model.Licence, model.model.Permit)...)
+		if lineage := model.model.Lineage; lineage != nil && !lineage.carries(model.model.Model) {
+			decline.Permissions = append(decline.Permissions, model.role+": a licence recorded on another model, with no digest lineage to it")
+		}
 		if model.model.Model.Kind() != artifact.KindModel {
 			decline.Inputs = append(decline.Inputs, model.role+" model identity")
 		}
@@ -214,12 +259,12 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 			decline.Inputs = append(decline.Inputs, model.role+" recipe identity")
 		}
 	}
-	sources := map[string]bool{}
+	sources, categories := map[string]bool{}, map[string][]string{}
 	for _, source := range inputs.Sources {
 		if source.Name == "" || sources[source.Name] || !source.Content.Valid() {
 			decline.Inputs = append(decline.Inputs, fmt.Sprintf("source %q content digest or a name of its own", source.Name))
 		}
-		sources[source.Name] = true
+		sources[source.Name], categories[source.Name] = true, source.Categories
 		decline.Permissions = append(decline.Permissions, permission("source "+source.Name, source.Licence, source.Permit)...)
 	}
 	if inputs.Task != recipe.TaskImageGen {
@@ -238,10 +283,14 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 	if protocol.Uncertainty.Statistic == "" || protocol.Uncertainty.FewestFamilies <= 0 {
 		decline.Inputs = append(decline.Inputs, "the uncertainty rule from its owner")
 	}
-	if !oneOf(protocol.Budget) || !oneOf(protocol.PrimaryEndpoint) {
-		decline.Inputs = append(decline.Inputs, "each owner decision decided or undecided with its question, not both or neither")
+	if protocol.Budget != ControlSliceBudget || protocol.PrimaryEndpoint != ControlSlicePrimaryEndpoint || protocol.SecondaryEndpoint != ControlSliceSecondaryEndpoint || protocol.Advancement != ControlSliceAdvancement {
+		decline.Inputs = append(decline.Inputs, "the endpoints, the one-pass cap and the advancement rule as the owner decided them")
 	}
-	decline.Inputs = append(decline.Inputs, caseInputs(inputs.Cases, sources)...)
+	decline.Inputs = append(decline.Inputs, progressionInputs(protocol.Progression, slices.Concat(slices.Collect(maps.Values(categories))...))...)
+	if protocol.NativeDevelopment.Kind() != artifact.KindEvaluation {
+		decline.Inputs = append(decline.Inputs, "native MOSS's judged development results by level, which confirm each level is harder than the one before and merge levels they cannot tell apart")
+	}
+	decline.Inputs = append(decline.Inputs, caseInputs(inputs.Cases, categories)...)
 	if decline.declined() {
 		return ControlSlice{}, decline
 	}
@@ -316,46 +365,78 @@ func (slice ControlSlice) Cases(view composition.SearchView) []SliceCase {
 	return slices.Clone(slice.search[view])
 }
 
-// Ready says whether the owner has decided every protocol field; until then a search may not run on the slice, and
-// the error asks each open question.
-func (slice ControlSlice) Ready() error {
-	var open []string
-	protocol := slice.Declaration.Protocol
-	for _, question := range []string{protocol.Budget.Question, protocol.PrimaryEndpoint.Question} {
-		if question != "" {
-			open = append(open, question)
-		}
+// SearchCap is the GPU time one whole search on the slice may spend across all levels (ControlSliceBudget): the GPU
+// time pass measured, pass being the resource record of one complete fixed-order pass on this slice, its workload the
+// slice's digest. A live comparison starts only from such a receipt: a pass measured on another workload, or without
+// its GPU or wall time, yields no cap.
+func (slice ControlSlice) SearchCap(pass runrecord.ResourceFitness) (time.Duration, error) {
+	if err := pass.Validate(); err != nil {
+		return 0, fmt.Errorf("evaluation: control slice fixed-order pass: %w", err)
 	}
-	if len(open) > 0 {
-		return fmt.Errorf("evaluation: control slice %s is not ready; undecided, owner's decision: %s", slice.Declaration.ID, strings.Join(open, " "))
+	if !slice.Declaration.ID.Valid() || pass.Scope.Workload != slice.Declaration.ID {
+		return 0, fmt.Errorf("evaluation: the fixed-order pass %s was measured on %s, not on the control slice %s", pass.Scope.Attempt, pass.Scope.Workload, slice.Declaration.ID)
 	}
-	return nil
+	gpu, measured := pass.Measure(runrecord.ResourceGPUNS)
+	if _, walled := pass.Measure(runrecord.ResourceWallNS); !measured || gpu == 0 || !walled {
+		return 0, fmt.Errorf("evaluation: the fixed-order pass %s records no GPU time or no wall time, and the cap is the GPU time one measured pass spent", pass.Scope.Attempt)
+	}
+	return time.Duration(gpu), nil
 }
 
-// permission names what a party lacks: the terms the store records for it, and the record that permits this use.
-func permission(party string, licence, permit artifact.ID) []string {
+// permission names what a party lacks: the terms recorded for it, and the owner's permit of this use.
+func permission(party string, licence artifact.ID, permit SlicePermit) []string {
 	switch {
 	case !licence.Valid():
 		return []string{party + ": no terms recorded"}
-	case !permit.Valid():
-		return []string{party + ": terms recorded (" + licence.String() + "), and no record permits this local evaluation"}
+	case !permit.grants():
+		return []string{party + ": terms recorded (" + licence.String() + "), and no owner decision permits " + ControlSlicePermitUse}
 	}
 	return nil
 }
 
-// oneOf says an owner decision is exactly one of decided and asked.
-func oneOf[T any](decision OwnerDecision[T]) bool {
-	return (decision.Decided == nil) != (decision.Question == "")
+// grants says the permit names an answered decision, the plan commit recording it, and the one permitted use.
+func (permit SlicePermit) grants() bool {
+	commit, err := hex.DecodeString(permit.Commit)
+	return permit.Decision != "" && err == nil && len(commit) == sha1.Size && permit.Use == ControlSlicePermitUse
 }
 
-// caseInputs names what the cases lack: at least one, each named once from a declared source with a prompt, every
-// relation swap reversed by the case it names, and at least one protected case and one relation swap.
-func caseInputs(cases []SliceCase, sources map[string]bool) []string {
+// carries says the lineage reaches model from another model by an architecture file and at least one weight file.
+func (lineage ModelLineage) carries(model artifact.ID) bool {
+	return lineage.Holder.Kind() == artifact.KindModel && lineage.Holder != model && lineage.Config.Kind() == artifact.KindFile &&
+		len(lineage.Weights) > 0 && !slices.ContainsFunc(lineage.Weights, func(weights artifact.ID) bool { return weights.Kind() != artifact.KindTensorSet })
+}
+
+// progressionInputs names what the progression lacks: at least one level, each named once and distinct, each of its
+// constraints a non-empty group of categories some source records.
+func progressionInputs(levels []ProgressionLevel, recorded []string) []string {
+	var missing []string
+	if len(levels) == 0 {
+		missing = append(missing, "a progression of levels from the sources' recorded question categories")
+	}
+	seen := map[string]bool{}
+	for _, level := range levels {
+		requires := fmt.Sprint(level.Requires)
+		if level.Name == "" || seen[level.Name] || seen[requires] || len(level.Requires) == 0 || slices.ContainsFunc(level.Requires, func(group []string) bool {
+			return len(group) == 0 || slices.ContainsFunc(group, func(category string) bool { return !slices.Contains(recorded, category) })
+		}) {
+			missing = append(missing, fmt.Sprintf("level %q named once, its constraints its own and each a group of categories a source records", level.Name))
+		}
+		seen[level.Name], seen[requires] = true, true
+	}
+	return missing
+}
+
+// caseInputs names what the cases lack: at least one, each named once from a declared source with a prompt and only
+// categories its source records, every relation swap reversed by the case it names, and at least one protected case
+// and one relation swap.
+func caseInputs(cases []SliceCase, categories map[string][]string) []string {
 	var missing []string
 	byName := map[string]SliceCase{}
 	for _, item := range cases {
-		if item.Name == "" || byName[item.Name].Name != "" || !sources[item.Source] || strings.TrimSpace(item.Prompt) == "" {
-			missing = append(missing, fmt.Sprintf("case %q named once, from a declared source, with a prompt", item.Name))
+		recorded, declared := categories[item.Source]
+		if item.Name == "" || byName[item.Name].Name != "" || !declared || strings.TrimSpace(item.Prompt) == "" ||
+			slices.ContainsFunc(item.Categories, func(category string) bool { return !slices.Contains(recorded, category) }) {
+			missing = append(missing, fmt.Sprintf("case %q named once, from a declared source, with a prompt and its source's categories", item.Name))
 		}
 		byName[item.Name] = item
 	}

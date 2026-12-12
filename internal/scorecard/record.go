@@ -302,7 +302,8 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 }
 
 // readingsOf is what the earlier records hold of a reference's cell (Reference): the newest referenceWindow readings on its
-// contract, environment, direction and preset that counts takes, each source once and oldest first.
+// contract, environment, page-cache start (Cell.Start), direction and preset that counts takes, each source once and
+// oldest first.
 func readingsOf(earlier []Record, row Row, cell Cell, read func(Row) Cell, counts func(Cell) bool) []Cell {
 	var readings []Cell
 	seen := make(map[artifact.ID][]float64)
@@ -315,8 +316,10 @@ func readingsOf(earlier []Record, row Row, cell Cell, read func(Row) Cell, count
 		// A reading under another runtime policy is another population; one from before cells named a policy is of
 		// none known and joins, or every serving reference would stand unjudged for its window after the field came.
 		samePolicy := !one.Policy.Valid() || one.Policy == cell.Policy
+		// A load's reading from another page-cache state is another population, and one that recorded none is of none
+		// known, which joins no recorded one: it was read as the cell before it left the cache.
 		// A median whose attempts its record does not name sets no allowance (unnamedMedian).
-		if one.Measured() && !one.unnamedMedian() && counts(one) && one.Contract.measures(cell.Contract) && one.Environment == cell.Environment && samePolicy && one.Direction == cell.Direction && one.Preset == cell.Preset && (!one.Source.Valid() || !slices.Contains(seen[one.Source], one.Value)) {
+		if one.Measured() && !one.unnamedMedian() && counts(one) && one.Contract.measures(cell.Contract) && one.Environment == cell.Environment && samePolicy && one.Start == cell.Start && one.Direction == cell.Direction && one.Preset == cell.Preset && (!one.Source.Valid() || !slices.Contains(seen[one.Source], one.Value)) {
 			readings = append(readings, one)
 			if one.Source.Valid() {
 				seen[one.Source] = append(seen[one.Source], one.Value)
@@ -451,8 +454,8 @@ func Earlier(history History) *Record {
 	reference := Record{Commit: newest.Commit, Name: newest.Name}
 	prefer := func(kept, candidate Cell, targets []Cell) bool {
 		return candidate.Measured() && (!kept.Measured() && !kept.NotApplicable || slices.ContainsFunc(targets, func(now Cell) bool {
-			return now.Measured() && candidate.Contract.measures(now.Contract) && candidate.Environment == now.Environment && candidate.Direction == now.Direction && candidate.Preset == now.Preset &&
-				(!kept.Measured() || !kept.Contract.measures(now.Contract) || kept.Environment != now.Environment || kept.Direction != now.Direction || kept.Preset != now.Preset)
+			return now.Measured() && candidate.Contract.measures(now.Contract) && candidate.Environment == now.Environment && candidate.Direction == now.Direction && candidate.Preset == now.Preset && candidate.Start == now.Start &&
+				(!kept.Measured() || !kept.Contract.measures(now.Contract) || kept.Environment != now.Environment || kept.Direction != now.Direction || kept.Preset != now.Preset || kept.Start != now.Start)
 		}))
 	}
 	for _, record := range slices.Backward(earlier) {
@@ -666,6 +669,10 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 		// steps and SimpleDiffusion's 256 x 256 in 8 were filed at 3a7b3877d as declines from readings of 2026-10-31
 		// that recorded no request (preset-reference).
 		return Unknown, fmt.Sprintf("measured at %s, the reference at %s", presetText(now.Preset), presetText(then.Preset))
+	case now.Start != then.Start:
+		// A load timed from its files dropped from the page cache is no reference for one timed from whatever the cell
+		// before it left resident, nor the other way (Cell.Start).
+		return Unknown, fmt.Sprintf("its load started from %s, the reference's from %s", startText(now.Start), startText(then.Start))
 	case now.Direction != then.Direction:
 		return Unknown, fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
 	case column == metric.Failures && (then.Attempts == 0 || now.Attempts == 0):
@@ -1104,4 +1111,12 @@ func presetText(preset media.Preset) string {
 		return "a request it did not record"
 	}
 	return preset.String()
+}
+
+// startText says in words the page-cache state a load started from (Cell.Start).
+func startText(start runrecord.LoadStart) string {
+	if start == "" {
+		return "a state its attempts did not record"
+	}
+	return "its files " + string(start)
 }

@@ -4,27 +4,51 @@
   "model": "model:sha256:bef32d2c315a289576f2a6828d27edb16bb316a4d85c271f2d794045f3ea668d",
   "recipe": "recipe:sha256:bef32d2c315a289576f2a6828d27edb16bb316a4d85c271f2d794045f3ea668d",
   "licence": "file:sha256:b5f787caeaf17d3a27849806863bdf76187f1d5c27589541605799d41a3c336b",
-  "permit": "evidence:sha256:656c2eead29fb1713e13360dae3bcff516b1be353f7d16858e9c122829f1ccfb"
+  "permit": {
+   "decision": "fixture-permit",
+   "commit": "656c2eead29fb1713e13360dae3bcff516b1be35",
+   "use": "local unpublished evaluation in the control study"
+  }
  },
  "control": {
   "model": "model:sha256:0fcd568a5cb9bdb4677b69354b11ee415af8f784519cff3da49a26f84eaee7f2",
   "recipe": "recipe:sha256:0fcd568a5cb9bdb4677b69354b11ee415af8f784519cff3da49a26f84eaee7f2",
   "licence": "file:sha256:d0575193f283b808d0a412544cadd7dcf5622200ebae34f3bd7739c969192830",
-  "permit": "evidence:sha256:043e8762d138a2334aabb11665ccac20579686837a87ec66d47eabb5e9f4ff46"
+  "permit": {
+   "decision": "fixture-permit",
+   "commit": "043e8762d138a2334aabb11665ccac2057968683",
+   "use": "local unpublished evaluation in the control study"
+  }
  },
  "kernels": "file:sha256:e98f56f907c45b8a6621bdf148bdb5afdd9cba932fd4d9898890733e094d9f45",
  "sources": [
   {
    "name": "captions",
    "content": "file:sha256:dcb3eeed0f2b911bb615f4707c3fa6d775624d8f2c3f4cc66924afbbe7946234",
+   "categories": [
+    "color",
+    "spatial"
+   ],
    "licence": "file:sha256:22ddf023281151f49ec59cc8823bf228bee94bc77e92c828ae363cdfd58ced91",
-   "permit": "evidence:sha256:76e0a9fb873050af80bd98aac3b7fc2aa58ce32bd786a22acad3c5fd991fec91"
+   "permit": {
+    "decision": "fixture-permit",
+    "commit": "76e0a9fb873050af80bd98aac3b7fc2aa58ce32b",
+    "use": "local unpublished evaluation in the control study"
+   }
   },
   {
    "name": "panel",
    "content": "file:sha256:320e00e73a7d24a9a44cde87e98d150e10e72b05ccffb74e7332354fdd85c5e5",
+   "categories": [
+    "color",
+    "spatial"
+   ],
    "licence": "file:sha256:9b8f35e3141365d3badf5a14325d7c632000031b90784fb730743fed05197564",
-   "permit": "evidence:sha256:407e73609258f2e8ce4697996831a4c99f85aaa633612afd08289e7d4fa5f6f5"
+   "permit": {
+    "decision": "fixture-permit",
+    "commit": "407e73609258f2e8ce4697996831a4c99f85aaa6",
+    "use": "local unpublished evaluation in the control study"
+   }
   }
  ],
  "cases": [
@@ -203,15 +227,40 @@
    "ridge"
   ],
   "tie_break": "composition.ScoreCompositeSelection",
-  "budget": {
-   "decided": {
-    "unit": "renders",
-    "amount": 1
+  "budget": "each whole search, across all levels and the fixed order's included, is capped at the GPU seconds measured for one complete fixed-order pass on the slice, capture, fitting, failures and evaluation charged alike; CPU and wall seconds are recorded beside them",
+  "primary_endpoint": "GPU seconds to reach the fixed order's generated-image task quality on unseen families",
+  "secondary_endpoint": "generated-image task quality reached at the fixed order's GPU seconds",
+  "progression": [
+   {
+    "name": "colours",
+    "requires": [
+     [
+      "color"
+     ]
+    ]
+   },
+   {
+    "name": "relations",
+    "requires": [
+     [
+      "spatial"
+     ]
+    ]
+   },
+   {
+    "name": "both",
+    "requires": [
+     [
+      "color"
+     ],
+     [
+      "spatial"
+     ]
+    ]
    }
-  },
-  "primary_endpoint": {
-   "question": "Which endpoint?"
-  },
+  ],
+  "advancement": "a search advances to the next level only when a candidate reaches the level's target, the fixed order's generated-image task quality on the level's development families, with retention intact; it stops when its GPU seconds across all levels reach the cap or no candidate reaches the level's target; only development families steer it, comparison families judge the frozen searches once, audit families stay sealed, and promotion and new scope stay with the owner",
+  "native_development": "evaluation:sha256:f200fe336b8f92d5356fd65494cf3efc47ac0aee72063f9328a22a56c48255f8",
   "uncertainty": {
    "statistic": "fixture grouped tail",
    "fewest_families": 3

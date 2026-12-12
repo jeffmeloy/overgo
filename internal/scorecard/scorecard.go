@@ -55,9 +55,13 @@ type Cell struct {
 	// Policy is the runtime policy a serving cell's attempts ran under, none for a record from before it or a cell of
 	// another origin. A reading under one policy is compared with its predecessor under another, its verdict naming
 	// both, and the earlier readings that set a reference's allowance are its own policy's.
-	Policy        artifact.ID `json:"policy,omitzero"`
-	Reason        string      `json:"reason,omitzero"`
-	NotApplicable bool        `json:"not_applicable,omitzero"`
+	Policy artifact.ID `json:"policy,omitzero"`
+	// Start is the page-cache state the loads a timing includes started from (runrecord.LoadCache.Start): its load
+	// phase's, or a whole output's, which includes its load. A reading is compared only with readings whose loads started
+	// from the same state, and none is one: a record from before attempts recorded it, or a cell of any other timing.
+	Start         runrecord.LoadStart `json:"start,omitzero"`
+	Reason        string              `json:"reason,omitzero"`
+	NotApplicable bool                `json:"not_applicable,omitzero"`
 	// Proposed marks a held-out quality that is not applicable only because its
 	// task's held-out evaluation is proposed and not yet defined: the one case that
 	// is work to do, and the one the cycle files a row for.
@@ -888,12 +892,16 @@ type servingSummary struct {
 	// policies' attempts is neither's (on 2026-11-09 two older attempts at 100 tokens a second under one policy outvoted
 	// the newest at 1 under another, the owner's review).
 	policy artifact.ID
+	// start is the page-cache state the measured attempt's load started from (runrecord.LoadCache.Start), which an attempt
+	// that joins its window started from too: a load from dropped files is no repeat of one from whatever an earlier
+	// cell left resident.
+	start runrecord.LoadStart
 	// preset is what the measured attempt ran, which an attempt that joins its window ran too, and stages where its
 	// wall went.
 	preset media.Preset
 	stages []processmeasure.Part
 	// window is the measured attempt and, after it, the next older ones that timed their load under its
-	// environment and policy, referenceWindow at most: an attempt under another is no repeat of it. A timing is read
+	// environment and policy and from its page-cache start, referenceWindow at most: an attempt under another is no repeat of it. A timing is read
 	// from those its run took (run), and every one of them is the cell's own repeats (Cell.Repeats).
 	window []servingSample
 	// lengths reads, by each of evaluation.PromptLengths, the successes whose prompt was of about that
@@ -1116,7 +1124,12 @@ func (summary *servingSummary) timed(timing int, unit, metric, label string) (Ce
 	if summary == nil || len(summary.window) == 0 || summary.window[0].took[timing] <= 0 {
 		return Cell{}, false
 	}
-	return summary.readRun(func(sample servingSample) float64 { return sample.took[timing] }, medianOfRun, unit, metric, label), true
+	cell := summary.readRun(func(sample servingSample) float64 { return sample.took[timing] }, medianOfRun, unit, metric, label)
+	// A load's time, and a whole output's, which includes its load, is of the page-cache state the load started from.
+	if timing == timingLoad || timing == timingWholeOutput {
+		cell.Start = summary.start
+	}
+	return cell, true
 }
 
 // peakCell is the cell of the device memory the window's newest attempt held, which it read as peak (newestOfRun),
@@ -1141,7 +1154,7 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 	}
 	read := summary.lengths[length]
 	if read == nil {
-		read = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, peakDeviceBytes: observedPeak(observation)}
+		read = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, start: observation.LoadCache.Start(), peakDeviceBytes: observedPeak(observation)}
 		summary.lengths[length] = read
 	}
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
@@ -1163,7 +1176,7 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 // its prompt's read through the cache, and its rate its decode's.
 func (summary *servingSummary) readWarm(observation runrecord.ServingObservation) {
 	if summary.warm == nil {
-		summary.warm = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy}
+		summary.warm = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, start: observation.LoadCache.Start()}
 	}
 	read := summary.warm
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
@@ -1197,7 +1210,7 @@ func (summary *servingSummary) readUserSize(observation runrecord.ServingObserva
 	if summary.userSize == nil {
 		summary.userSize = &servingSummary{
 			measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy,
-			peakDeviceBytes: observation.Resources.PeakDeviceBytes, preset: observation.Preset, stages: observation.Stages,
+			start: observation.LoadCache.Start(), peakDeviceBytes: observation.Resources.PeakDeviceBytes, preset: observation.Preset, stages: observation.Stages,
 		}
 	}
 	read := summary.userSize
@@ -1275,9 +1288,9 @@ func observedPeak(observation runrecord.ServingObservation) uint64 {
 }
 
 // repeatedBy says an older attempt is a repeat of the one that opened the summary's window, so it joins the median:
-// it ran under the same environment and the same runtime policy.
+// it ran under the same environment and the same runtime policy, and its load started from the same page-cache state.
 func (summary *servingSummary) repeatedBy(observation runrecord.ServingObservation) bool {
-	return observation.Environment == summary.environment && observation.Policy == summary.policy
+	return observation.Environment == summary.environment && observation.Policy == summary.policy && observation.LoadCache.Start() == summary.start
 }
 
 // cell is a value read from source, an attempt of the summary's window or
@@ -1367,7 +1380,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		if observation.Outcome != runrecord.OutcomeSucceeded || summary.loaded && len(summary.window) >= referenceWindow {
 			return nil
 		}
-		measured := servingSummary{measured: observation.ID, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, preset: observation.Preset, lengths: summary.lengths, warm: summary.warm, userSize: summary.userSize}
+		measured := servingSummary{measured: observation.ID, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, start: observation.LoadCache.Start(), preset: observation.Preset, lengths: summary.lengths, warm: summary.warm, userSize: summary.userSize}
 		timings := sampleOf(observation)
 		timings.peak = float64(observedPeak(observation))
 		for _, sample := range observation.Hardware {

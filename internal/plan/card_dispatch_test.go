@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -102,6 +103,59 @@ func TestFullScorecardDispatchYieldsToReadyHostWork(t *testing.T) {
 		{"once the hold is released", ended, true, []Item{measure, after, cycleTag, gapRead, host}, "rebaseline/measure"},
 	} {
 		if given := dispatched(reading.run, reading.recorded, reading.items...); given.Item+"/"+given.Step != reading.want || given.Waiting != "" {
+			t.Errorf("%s dispatch gave %s/%s (waiting %q); want %s", reading.name, given.Item, given.Step, given.Waiting, reading.want)
+		}
+	}
+}
+
+// TestLiveWorkWithAHostCheckYieldsDuringMeasurement holds dispatch to the live card work a step is marked with
+// (card_work) when its check only reads the receipts that work recorded on the host: wan-baseline/profile reserves the
+// card to profile Wan while its verifier reads the profile, so dispatch read its host check alone, offered it while a
+// measurement held the card and kept ready host work behind it. The mark is read from the plan's JSON as a plan file
+// carries it. Its check stays off the card (OnTheCard), while its work needs it (NeedsTheCard). With the card free the
+// marked step is dispatched in order and a step depending on it waits behind it; while a measurement holds the card a
+// ready host prerequisite and ready host work behind it go first; with only card work left the marked step is given
+// without waiting, as before.
+func TestLiveWorkWithAHostCheckYieldsDuringMeasurement(t *testing.T) {
+	t.Parallel()
+	var items []Item
+	testcheck.NoError(t, json.Unmarshal([]byte(`[
+		{"id": "wan", "title": "wan", "steps": [
+			{"id": "profile", "title": "profile", "verify": "go test ./internal/p -count=1 -run '^TestProfile$'", "card_work": true},
+			{"id": "compare", "title": "compare", "verify": "go test ./internal/p -run '^TestCompare$'", "depends_on": ["wan/profile", "prep/do"]}]},
+		{"id": "prep", "title": "prep", "steps": [{"id": "do", "title": "do", "verify": "go test ./internal/p -run '^TestPrep$'"}]},
+		{"id": "after", "title": "after", "steps": [{"id": "do", "title": "do", "verify": "go test ./internal/p -run '^TestAfter$'", "depends_on": ["wan/profile"]}]},
+		{"id": "render", "title": "render", "steps": [{"id": "do", "title": "do", "verify": "go test -tags modeltest ./internal/p -run '^TestA$'"}]},
+		{"id": "host", "title": "host", "steps": [{"id": "do", "title": "do", "verify": "go test ./internal/p -run '^TestB$'"}]}
+	]`), &items))
+	wan, prep, after, render, host := items[0], items[1], items[2], items[3], items[4]
+	profile := wan.Steps[0]
+	if OnTheCard(profile.Verify) || !profile.NeedsTheCard() {
+		t.Errorf("a marked step with a host check: OnTheCard=%t NeedsTheCard=%t; want false, true", OnTheCard(profile.Verify), profile.NeedsTheCard())
+	}
+	if unmarked := (Step{Verify: profile.Verify}); unmarked.NeedsTheCard() {
+		t.Fatal("an unmarked host check needs the card; only the mark or the check may say so")
+	}
+
+	running := MeasurementRun{Process: os.Getpid(), Started: time.Now()}
+	ended := running
+	ended.Ended = time.Now()
+	for _, reading := range []struct {
+		name     string
+		run      MeasurementRun
+		recorded bool
+		items    []Item
+		want     string
+	}{
+		{"with the card free", MeasurementRun{}, false, []Item{wan, prep, after, host}, "wan/profile"},
+		{"while a measurement holds the card, its objective's host prerequisite", running, true, []Item{wan, prep, after, host}, "prep/do"},
+		{"while a measurement holds the card, ready host work behind it", running, true, []Item{wan, after, host}, "host/do"},
+		{"while a measurement holds the card, host work past it and a check on the card", running, true, []Item{wan, after, render, host}, "host/do"},
+		{"while a measurement holds the card with only card work", running, true, []Item{wan, after, render}, "wan/profile"},
+		{"once the measurement ends", ended, true, []Item{wan, prep, after, host}, "wan/profile"},
+	} {
+		document := Plan{Campaign: "fixture", Items: reading.items, cardHolder: cardHolder(reading.run, reading.recorded)}
+		if given := testcheck.Must(selectDispatch(document, ""))(t); given.Item+"/"+given.Step != reading.want || given.Waiting != "" {
 			t.Errorf("%s dispatch gave %s/%s (waiting %q); want %s", reading.name, given.Item, given.Step, given.Waiting, reading.want)
 		}
 	}

@@ -37,6 +37,10 @@ type Step struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Verify string `json:"verify,omitzero"`
+	// CardWork says the step's work is live work on the graphics card that its check cannot show: the check runs on the
+	// host (it reads receipts the work recorded) while producing them takes the card. Dispatch orders it as card work
+	// (NeedsTheCard); where the check runs is still OnTheCard's.
+	CardWork bool `json:"card_work,omitzero"`
 	// Run, of a run step, is the command that does its work and Record the file it writes, which Verify reads: the
 	// driver runs it and lands the record with no worker.
 	Run    string `json:"run,omitzero"`

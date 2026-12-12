@@ -106,9 +106,43 @@ type ServingObservation struct {
 	// Policy is the runtime policy the attempt ran under, the model's declared sampling overlaid on the catalog's, which the
 	// recipe's identity does not carry and a later declaration can change. A record from before this field holds none.
 	Policy artifact.ID `json:"policy,omitzero"`
+	// LoadCache is the page-cache state the attempt's load started from, which its measuring process set. A record from
+	// before this field, and an attempt whose process dropped nothing, holds none.
+	LoadCache LoadCache `json:"load_cache,omitzero"`
 	// Causal explains why the serving execution occurred.
 	Causal *CausalContext `json:"causal,omitempty"`
 	ID     artifact.ID    `json:"-"`
+}
+
+// LoadCache is the page-cache state a measured load started from: the bytes of the files the load reads, which the
+// measuring process dropped from the page cache before the load's clock, and how many of those bytes were resident
+// after the drop, as a dirty page or another process's mapping keeps them.
+type LoadCache struct {
+	FileBytes     uint64 `json:"file_bytes"`
+	ResidentBytes uint64 `json:"resident_bytes"`
+}
+
+// LoadStart names the state a load started from (LoadCache.Start): a load's timing is compared only with timings of
+// loads that started from the same one. None is the state of a load whose attempt records none, as the work before it
+// left the cache.
+type LoadStart string
+
+const (
+	// LoadStartDropped is a load that started with none of its files' bytes resident.
+	LoadStartDropped LoadStart = "dropped"
+	// LoadStartResident is a load some of whose files' bytes stayed resident through the drop: no load from dropped files.
+	LoadStartResident LoadStart = "partly resident"
+)
+
+// Start is the state the load started from: none where the attempt recorded no drop.
+func (cache LoadCache) Start() LoadStart {
+	switch {
+	case cache == LoadCache{}:
+		return ""
+	case cache.ResidentBytes == 0:
+		return LoadStartDropped
+	}
+	return LoadStartResident
 }
 
 func ParseServingObservation(content []byte) (ServingObservation, error) {

@@ -11,15 +11,16 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// stepFields are what a step of the live plan holds beside its id: its title, its check (verify), the files it may
-// write, its order (depends_on), and its cause and what it serves (rationale).
-var stepFields = []string{"id", "title", "verify", "files", "depends_on", "rationale"}
+// stepFields are what a step of the live plan holds beside its id: its title, its check (verify), the live card work
+// its host check cannot show (card_work), the files it may write, its order (depends_on), and its cause and what it
+// serves (rationale).
+var stepFields = []string{"id", "title", "verify", "card_work", "files", "depends_on", "rationale"}
 
-// TestAStepHoldsItsSixFields holds every step of the live plan, as the plan reads it, to its id and six fields, and
-// every item to no owner and no status (single-source/step-fields): all 76 open steps held status "open" and all 45
-// items status "open" and owner "master-lead", the plan's own lane, so neither field told one row from another, while
-// dispatch read them on every call.
-func TestAStepHoldsItsSixFields(t *testing.T) {
+// TestAStepHoldsOnlyItsFields holds every step of the live plan, as the plan reads it, to its id and fields
+// (stepFields), and every item to no owner and no status (single-source/step-fields): all 76 open steps held status
+// "open" and all 45 items status "open" and owner "master-lead", the plan's own lane, so neither field told one row from
+// another, while dispatch read them on every call.
+func TestAStepHoldsOnlyItsFields(t *testing.T) {
 	t.Parallel()
 	document := testcheck.Must(Load(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(Path))))(t)
 	for _, item := range document.Items {
@@ -35,7 +36,7 @@ func TestAStepHoldsItsSixFields(t *testing.T) {
 			testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(step))(t), &fields))
 			for _, name := range slices.Sorted(maps.Keys(fields)) {
 				if !slices.Contains(stepFields, name) {
-					t.Errorf("step %s/%s holds %s, beside its id and six fields", item.ID, step.ID, name)
+					t.Errorf("step %s/%s holds %s, beside its id and fields %v", item.ID, step.ID, name, stepFields)
 				}
 			}
 		}

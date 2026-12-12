@@ -468,7 +468,7 @@ func executeCapability(
 			return err
 		}
 	}
-	output, _, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, input, false, nil)
+	output, _, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, input, false, nil, runrecord.LoadCache{})
 	if err != nil {
 		return err
 	}
@@ -483,7 +483,7 @@ func executeCapability(
 // load phase, the device memory the process peaked at as the attempt's, and
 // the tokens a token-decoding model gave with the wall of their decode, the
 // attempt's decode phase, and, where stages hold the request's ledger, the walls of
-// its named parts with what none names (stagedParts).
+// its named parts with what none names (stagedParts), and the page-cache state its load started from (cache).
 func attemptCapability(
 	ctx context.Context,
 	store *overgodb.Store,
@@ -495,6 +495,7 @@ func attemptCapability(
 	input string,
 	userSize bool,
 	stages *processmeasure.Stages,
+	cache runrecord.LoadCache,
 ) (any, runrecord.ServingObservation, error) {
 	started := time.Now()
 	begin, _ := processmeasure.Counter()
@@ -506,7 +507,8 @@ func attemptCapability(
 	recorded, recordErr := servingattempt.RecordWholeOutput(context.WithoutCancel(ctx), store, servingattempt.WholeOutput{
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
 		Load: measured.Load, Decode: measured.Decode, OutputTokens: measured.OutputTokens,
-		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: stagedParts(stages, end-begin), Cause: err,
+		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: stagedParts(stages, end-begin),
+		LoadCache: cache, Cause: err,
 	})
 	return output, recorded, errors.Join(err, recordErr)
 }
@@ -624,9 +626,15 @@ func measureCapability(ctx context.Context, repository, path string, task recipe
 	if err := clioptions.Ready(); err != nil {
 		return err
 	}
+	// The load starts from its files dropped from the page cache, wherever an earlier cell, the proof before a
+	// person's request among them, left them, and the attempt records what stayed resident.
+	cache, err := droppedLoad(append([]modelartifact.Inventory{source.Inventory}, source.Related...)...)
+	if err != nil {
+		return err
+	}
 	ctx, stages := processmeasure.WithDeviceStages(capabilityruntime.FreshRun(ctx), driver.StagePeakBytes, driver.ResetStagePeakBytes)
 	clock := processmeasure.NewStopwatch()
-	output, attempt, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, request, userSize, stages)
+	output, attempt, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, request, userSize, stages, cache)
 	if err = errors.Join(err, handoffAttempt(ctx, []artifact.ID{attempt.ID})); err != nil {
 		return err
 	}

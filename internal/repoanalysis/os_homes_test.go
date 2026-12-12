@@ -33,7 +33,7 @@ var osHomes = map[string]string{
 	"internal/fsatomic/":       "atomic file replacement, file/volume sync, volume free space, open-file rename semantics, supported systems list, and directory-link and page-cache eviction test fixtures",
 	"internal/processcontrol/": "process supervision, turns, process listing, and directory change watches",
 	"internal/processlock/":    "OS file locks",
-	"internal/processmeasure/": "OS process memory and CPU counters",
+	"internal/processmeasure/": "OS process memory and CPU counters, and a file's page-cache drop and residency",
 }
 
 // TestOperatingSystemCodeLivesInItsHomes verifies os-homes/homes-held,

@@ -22,6 +22,7 @@ import (
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
+	"overgo/internal/runrecord"
 	"overgo/internal/trainingworkflow"
 )
 
@@ -42,12 +43,13 @@ func run() error {
 	fit := flags.String("fit-bridge", "", "cheap baseline specification JSON path ({capture, source, held, output}): write a capture's closed-form seam adapter, fitted over the samples a run trains on, as a bridge")
 	rank := flags.String("rank", "", "captured seam representations, a safetensors file of target [N,t], groups [N] and source/<name> [N,w] each: rank each source by its held-out residual against the target, beside its pairing with another group's target")
 	publish := flags.String("publish", "", "judged composite specification JSON path ({encoder, text_model, adapter, encoder_tokens, held_out_split, regression_set, evaluator, training_policy, policy, trials}): publish the image composite to the store as an inactive candidate and print its composition recipe")
-	controlSlice := flags.Bool("control-slice", false, "freeze the slice of the one authorized local MOSS task from what the tree records, and print its digest, its views' case counts and whether the owner has decided its protocol, or the decline that names what it lacks")
+	controlSlice := flags.Bool("control-slice", false, "freeze the slice of the one authorized local MOSS task from what the tree records, and print its digest and its views' case counts, or the decline that names what it lacks")
+	fixedOrderPass := flags.String("fixed-order-pass", "", "with -control-slice: the resource record (JSON) of one measured fixed-order pass on the slice; print the GPU time each search may spend, or why the pass sets no cap")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
 	}
 	if *controlSlice {
-		return printControlSlice(os.Stdout)
+		return printControlSlice(os.Stdout, *fixedOrderPass)
 	}
 	if strings.TrimSpace(*capture) != "" {
 		return captureSeams(context.Background(), *capture)
@@ -344,8 +346,9 @@ func selectComposites(scoresPath string) error {
 }
 
 // printControlSlice freezes the MOSS control slice under the evaluation package's grouped gain rule and prints its
-// digest, each search view's case count and its readiness; a declined slice returns its decline.
-func printControlSlice(out io.Writer) error {
+// digest and each search view's case count, and with a measured fixed-order pass at passPath the GPU time each search
+// may spend; a declined slice returns its decline, and a pass that sets no cap returns why.
+func printControlSlice(out io.Writer, passPath string) error {
 	slice, err := evaluation.FreezeMOSSControlSlice(evaluation.GroupedGainRule())
 	if err != nil {
 		return err
@@ -354,10 +357,18 @@ func printControlSlice(out io.Writer) error {
 	for _, view := range []composition.SearchView{composition.FitView, composition.DevelopmentView, composition.ComparisonView} {
 		fmt.Fprintf(out, "%s: %d cases\n", view.View(), len(slice.Cases(view)))
 	}
-	if err := slice.Ready(); err != nil {
-		fmt.Fprintln(out, err)
+	if passPath == "" {
+		return nil
 	}
-	return nil
+	var pass runrecord.ResourceFitness
+	if err := jsonfile.DecodeStrict(passPath, &pass); err != nil {
+		return err
+	}
+	limit, err := slice.SearchCap(pass)
+	if err == nil {
+		fmt.Fprintf(out, "search cap: %s of GPU time, one measured fixed-order pass\n", limit)
+	}
+	return err
 }
 
 // emitPromotion emits one fit composite through the existing ablation-

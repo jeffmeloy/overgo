@@ -122,10 +122,11 @@ func RunConversationSFT(ctx context.Context, store *overgodb.Store, request Conv
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	records, skipped, err := conversationRecords(ctx, store, request.Dataset, request.Render, request.Prompts, tokens)
+	inventory, err := conversationRecords(ctx, store, request.Dataset, request.Render, request.Prompts, tokens)
 	if err != nil {
 		return HeldoutResult{}, err
 	}
+	records, skipped := inventory.records, inventory.skipped
 	if len(skipped) > 0 && request.Progress != nil {
 		fmt.Fprintf(request.Progress, "skipped %d of %d conversations the run cannot learn from; the first, %s: %s\n",
 			len(skipped), len(skipped)+len(records), skipped[0].File, skipped[0].Reason)
@@ -156,52 +157,65 @@ func RunConversationSFT(ctx context.Context, store *overgodb.Store, request Conv
 	return result, err
 }
 
+// conversationInventory is what a run reads of a conversation dataset: its records, in file order, each with the
+// files that render to its bytes (the first, then each later one that renders the same and so coalesces into it),
+// and the conversations skipped as unusable, with their reasons. Every file of the dataset is a source of one
+// record or a skip.
+type conversationInventory struct {
+	records [][]byte
+	sources [][]string
+	skipped []SkippedConversation
+}
+
 // conversationRecords reads each conversation of the dataset, in file order,
 // renders it and cuts it into segments, and encodes each as the record a run
-// reads. A conversation that renders the same as an earlier one is dropped:
-// the inventory keeps one record for identical bytes. A conversation the model's
-// template or tokenizer cannot cut into a stretch to learn and the stretches
+// reads. A conversation that renders the same as an earlier one coalesces into
+// it: the inventory keeps one record for identical bytes and names both
+// sources. A conversation the model's template or tokenizer cannot cut into a
+// stretch to learn and the stretches
 // before it, or whose reply the window does not reach, is skipped and returned
 // with its reason, so one such record does not end the run; the records are the
 // ones that remain, and a dataset of fewer than two distinct ones cannot hold
 // one out to judge the others by.
-func conversationRecords(ctx context.Context, store *overgodb.Store, source artifact.ID, render ConversationRenderer, prompts bool, tokens trainableTokenizer) ([][]byte, []SkippedConversation, error) {
+func conversationRecords(ctx context.Context, store *overgodb.Store, source artifact.ID, render ConversationRenderer, prompts bool, tokens trainableTokenizer) (conversationInventory, error) {
 	files, err := conversationFiles(ctx, store, source)
 	if err != nil {
-		return nil, nil, err
+		return conversationInventory{}, err
 	}
-	var records [][]byte
-	var skipped []SkippedConversation
-	seen := map[string]bool{}
+	var inventory conversationInventory
+	seen := map[string]int{}
 	for _, file := range files {
 		segments, err := conversationSegments(file, render, prompts)
 		if err == nil {
 			err = learnable(tokens, segments)
 		}
 		if _, ok := errors.AsType[unusableConversation](err); ok {
-			skipped = append(skipped, SkippedConversation{File: filepath.Base(file), Reason: err.Error()})
+			inventory.skipped = append(inventory.skipped, SkippedConversation{File: filepath.Base(file), Reason: err.Error()})
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return conversationInventory{}, err
 		}
 		record, err := json.Marshal(conversationRecord{Segments: segments})
 		if err != nil {
-			return nil, nil, err
+			return conversationInventory{}, err
 		}
-		if !seen[string(record)] {
-			seen[string(record)] = true
-			records = append(records, record)
+		if index, held := seen[string(record)]; held {
+			inventory.sources[index] = append(inventory.sources[index], filepath.Base(file))
+			continue
 		}
+		seen[string(record)] = len(inventory.records)
+		inventory.records = append(inventory.records, record)
+		inventory.sources = append(inventory.sources, []string{filepath.Base(file)})
 	}
-	if len(records) < conversationMinimum {
+	if len(inventory.records) < conversationMinimum {
 		reason := ""
-		if len(skipped) > 0 {
-			reason = fmt.Sprintf("; the %d skipped as unusable, the first %s: %s", len(skipped), skipped[0].File, skipped[0].Reason)
+		if len(inventory.skipped) > 0 {
+			reason = fmt.Sprintf("; the %d skipped as unusable, the first %s: %s", len(inventory.skipped), inventory.skipped[0].File, inventory.skipped[0].Reason)
 		}
-		return nil, nil, fmt.Errorf("training workflow: %d distinct conversations: a run holds one out to judge the rest, so it needs at least %d%s", len(records), conversationMinimum, reason)
+		return conversationInventory{}, fmt.Errorf("training workflow: %d distinct conversations: a run holds one out to judge the rest, so it needs at least %d%s", len(inventory.records), conversationMinimum, reason)
 	}
-	return records, skipped, nil
+	return inventory, nil
 }
 
 // learnable holds a rendered conversation to what a run needs of its record under

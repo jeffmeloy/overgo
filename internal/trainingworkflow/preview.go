@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 
-	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 )
 
@@ -75,9 +74,8 @@ func PreviewDataset(objective trainingprogram.ObjectiveKind, modelInput, dataset
 		}
 		preview.Records = len(documents)
 		for index, document := range documents {
-			prefix := trainingdata.CommonTokenPrefix(document.encoded.Chosen, document.encoded.Rejected)
 			record := PreviewRecord{ID: document.id, Sequences: []PreviewSequence{
-				sequence("chosen", document.encoded.Chosen, prefix), sequence("rejected", document.encoded.Rejected, prefix),
+				sequence("chosen", document.encoded.Chosen, document.encoded.Prompt), sequence("rejected", document.encoded.Rejected, document.encoded.Prompt),
 			}}
 			if paged(index) {
 				preview.Page = append(preview.Page, record)

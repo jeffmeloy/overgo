@@ -94,8 +94,11 @@ type preferenceDocument struct {
 	ID, Group, Prompt, Chosen, Rejected string
 }
 
+// encodedPreference is a pair as tokens: each response's whole encoding, the first Prompt
+// tokens of each the prompt's own.
 type encodedPreference struct {
 	Chosen, Rejected []int
+	Prompt           int
 }
 
 type preparedPreference struct {
@@ -171,12 +174,8 @@ func groupedRolloutBatchesResume(ctx context.Context, raw []byte, steps int, enc
 		}
 		rollouts := make([]trainingdata.Rollout, len(encoded.Rollouts))
 		for index, rollout := range encoded.Rollouts {
-			completion := make([]bool, len(rollout.Tokens))
-			for token := encoded.Prefix; token < len(completion); token++ {
-				completion[token] = true
-			}
 			rollouts[index] = trainingdata.Rollout{ID: rollout.ID, Reward: rollout.Reward,
-				Sequence: trainingdata.PreferenceSequence{Tokens: rollout.Tokens, Completion: completion}}
+				Sequence: trainingdata.PreferenceSequence{Tokens: rollout.Tokens, Completion: completionMask(len(rollout.Tokens), encoded.Prefix)}}
 		}
 		result[step], err = trainingdata.NewRolloutGroup(encoded.ID, encoded.Evaluator, batch.State, rollouts)
 		if err != nil {
@@ -194,6 +193,7 @@ func parseRollouts(raw []byte, encode func(string) ([]int, error)) ([]encodedRol
 	decoder.DisallowUnknownFields()
 	var order []string
 	groups := make(map[string]*encodedRolloutGroup)
+	prompts := make(map[string]string)
 	for {
 		var document rolloutDocument
 		if err := decoder.Decode(&document); err != nil {
@@ -203,23 +203,27 @@ func parseRollouts(raw []byte, encode func(string) ([]int, error)) ([]encodedRol
 			return nil, nil, fmt.Errorf("training workflow: decode rollout: %w", err)
 		}
 		evaluator, err := artifact.ParseID(document.Evaluator)
-		if document.ID == "" || document.Group == "" || document.Prompt == "" || document.Completion == "" ||
+		if document.ID == "" || document.Group == "" ||
 			err != nil || evaluator.Kind() != artifact.KindEvidence || math.IsNaN(document.Reward) || math.IsInf(document.Reward, 0) {
 			return nil, nil, errors.New("training workflow: rollout facts are incomplete")
 		}
-		tokens, err := encode(document.Prompt + document.Completion)
+		prompt, tokens, err := encodeAtPrompt(encode, document.Prompt, document.Completion)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("rollout %q: %w", document.ID, err)
 		}
 		group := groups[document.Group]
 		if group == nil {
-			group = &encodedRolloutGroup{ID: document.Group, Evaluator: evaluator}
-			groups[document.Group], order = group, append(order, document.Group)
+			group = &encodedRolloutGroup{ID: document.Group, Evaluator: evaluator, Prefix: len(prompt)}
+			groups[document.Group], order, prompts[document.Group] = group, append(order, document.Group), document.Prompt
 		}
 		if group.Evaluator != evaluator {
 			return nil, nil, errors.New("training workflow: rollout group evaluator differs")
 		}
-		group.Rollouts = append(group.Rollouts, encodedRollout{ID: document.ID, Tokens: tokens, Reward: document.Reward})
+		// A group's rollouts answer one prompt, so the tokens a run learns start at one boundary.
+		if prompts[document.Group] != document.Prompt {
+			return nil, nil, fmt.Errorf("training workflow: rollout %q answers another prompt than its group %q", document.ID, document.Group)
+		}
+		group.Rollouts = append(group.Rollouts, encodedRollout{ID: document.ID, Tokens: tokens[0], Reward: document.Reward})
 	}
 	result := make([]encodedRolloutGroup, len(order))
 	evaluatorSet := make(map[artifact.ID]struct{})
@@ -228,16 +232,6 @@ func parseRollouts(raw []byte, encode func(string) ([]int, error)) ([]encodedRol
 		if len(group.Rollouts) < 2 {
 			return nil, nil, errors.New("training workflow: rollout group needs multiple candidates")
 		}
-		prefix := len(group.Rollouts[0].Tokens)
-		for _, rollout := range group.Rollouts[1:] {
-			prefix = min(prefix, trainingdata.CommonTokenPrefix(group.Rollouts[0].Tokens, rollout.Tokens))
-		}
-		for _, rollout := range group.Rollouts {
-			if prefix == 0 || prefix >= len(rollout.Tokens) {
-				return nil, nil, fmt.Errorf("training workflow: rollout group lacks exact prompt prefix (%d of %d)", prefix, len(rollout.Tokens))
-			}
-		}
-		group.Prefix = prefix
 		result[index] = *group
 		evaluatorSet[group.Evaluator] = struct{}{}
 	}
@@ -271,7 +265,11 @@ func preferenceBatchesResume(ctx context.Context, raw []byte, steps int, encode 
 			if err := json.Unmarshal(record.Data, &encoded); err != nil {
 				return trainingdata.Example{}, err
 			}
-			chosen, rejected, err := trainingdata.PreferenceTokenValues(encoded.Chosen, encoded.Rejected)
+			chosen, err := trainingdata.TokenValue(trainingdata.RoleChosen, encoded.Chosen, completionMask(len(encoded.Chosen), encoded.Prompt))
+			if err != nil {
+				return trainingdata.Example{}, err
+			}
+			rejected, err := trainingdata.TokenValue(trainingdata.RoleRejected, encoded.Rejected, completionMask(len(encoded.Rejected), encoded.Prompt))
 			return trainingdata.Example{ID: record.ID, Group: record.Group, Values: []trainingdata.Value{chosen, rejected}}, err
 		})
 	if err != nil {
@@ -314,27 +312,94 @@ func parsePreferences(raw []byte, encode func(string) ([]int, error)) ([]prepare
 			}
 			return nil, fmt.Errorf("training workflow: decode preference: %w", err)
 		}
-		if document.ID == "" || document.Prompt == "" || document.Chosen == "" || document.Rejected == "" {
+		if document.ID == "" {
 			return nil, errors.New("training workflow: preference requires id, prompt, chosen, and rejected")
 		}
-		chosen, err := encode(document.Prompt + document.Chosen)
+		encoded, err := encodePreference(encode, document)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("preference %q: %w", document.ID, err)
 		}
-		rejected, err := encode(document.Prompt + document.Rejected)
-		if err != nil {
-			return nil, err
-		}
-		prefix := trainingdata.CommonTokenPrefix(chosen, rejected)
-		if prefix == 0 || prefix >= len(chosen) || prefix >= len(rejected) {
-			return nil, errors.New("training workflow: preference responses need exact shared prefix and distinct suffixes")
-		}
-		result = append(result, preparedPreference{id: document.ID, group: document.Group, encoded: encodedPreference{Chosen: chosen, Rejected: rejected}})
+		result = append(result, preparedPreference{id: document.ID, group: document.Group, encoded: encoded})
 	}
 	if len(result) == 0 {
 		return nil, errors.New("training workflow: preference dataset empty")
 	}
 	return result, nil
+}
+
+// encodePreference encodes a pair at its declared prompt boundary: both responses' encodings begin
+// with exactly the prompt's tokens, and they differ, or the pair is declined with its reason.
+func encodePreference(encode func(string) ([]int, error), document preferenceDocument) (encodedPreference, error) {
+	prompt, whole, err := encodeAtPrompt(encode, document.Prompt, document.Chosen, document.Rejected)
+	if err != nil {
+		return encodedPreference{}, err
+	}
+	if slices.Equal(whole[0], whole[1]) {
+		return encodedPreference{}, declined{declineCollapsed, "both responses encode to the same tokens"}
+	}
+	return encodedPreference{Chosen: whole[0], Rejected: whole[1], Prompt: len(prompt)}, nil
+}
+
+// declineReason names why a reader cannot read a record at its declared prompt boundary.
+type declineReason string
+
+const (
+	// declineEmptyCompletion is a completion with no text: nothing follows the prompt to learn.
+	declineEmptyCompletion declineReason = "empty-completion"
+	// declinePromptBoundary is a prompt whose own tokens do not begin the encoding of the prompt
+	// and its completion: a token spans the boundary (a merge, whitespace, a special token), so
+	// no token can be said to be the completion's first.
+	declinePromptBoundary declineReason = "prompt-boundary"
+	// declineCollapsed is a pair whose two responses encode to the same tokens.
+	declineCollapsed declineReason = "collapsed-responses"
+)
+
+// declined is a record a reader cannot read at its declared prompt boundary, with its reason.
+type declined struct {
+	reason declineReason
+	detail string
+}
+
+// Error says what was declined and why.
+func (record declined) Error() string {
+	return "training workflow: " + record.detail + " (" + string(record.reason) + ")"
+}
+
+// encodeAtPrompt encodes the prompt alone and the prompt followed by each completion, the
+// boundary every reader of prompted records keeps: each whole encoding must begin with exactly the
+// prompt's tokens and go on past them, so the tokens after the prompt's are the completion's and
+// only those are learned. A record that cannot keep it is declined (declined) with its reason.
+func encodeAtPrompt(encode func(string) ([]int, error), prompt string, completions ...string) ([]int, [][]int, error) {
+	if prompt == "" {
+		return nil, nil, declined{declinePromptBoundary, "the record has no prompt"}
+	}
+	head, err := encode(prompt)
+	if err != nil {
+		return nil, nil, err
+	}
+	whole := make([][]int, len(completions))
+	for index, completion := range completions {
+		if completion == "" {
+			return nil, nil, declined{declineEmptyCompletion, fmt.Sprintf("completion %d is empty", index+1)}
+		}
+		if whole[index], err = encode(prompt + completion); err != nil {
+			return nil, nil, err
+		}
+		if len(head) == 0 || len(whole[index]) <= len(head) || !slices.Equal(whole[index][:len(head)], head) {
+			return nil, nil, declined{declinePromptBoundary, fmt.Sprintf("the prompt's %d tokens do not begin the encoding of completion %d after it", len(head), index+1)}
+		}
+	}
+	return head, whole, nil
+}
+
+// completionMask marks the tokens of a sequence of length tokens that follow its prompt's first
+// prompt tokens: the ones a run learns.
+func completionMask(length, prompt int) []bool {
+	mask := make([]bool, length)
+	for index := prompt; index < length; index++ {
+		mask[index] = true
+	}
+	return mask
 }
 
 // recordStream materializes a dataset's prepared records through process
@@ -427,14 +492,11 @@ func unpairedBatchesResume(ctx context.Context, raw []byte, steps int, encode fu
 			if err := json.Unmarshal(record.Data, &encoded); err != nil {
 				return trainingdata.Example{}, err
 			}
-			role, mask := trainingdata.RoleRejected, make([]bool, len(encoded.Tokens))
+			role := trainingdata.RoleRejected
 			if encoded.Desirable {
 				role = trainingdata.RoleChosen
 			}
-			for index := encoded.Prompt; index < len(mask); index++ {
-				mask[index] = true
-			}
-			value, err := trainingdata.TokenValue(role, encoded.Tokens, mask)
+			value, err := trainingdata.TokenValue(role, encoded.Tokens, completionMask(len(encoded.Tokens), encoded.Prompt))
 			return trainingdata.Example{ID: record.ID, Group: record.Group, Values: []trainingdata.Value{value}}, err
 		})
 	if err != nil {
@@ -488,21 +550,14 @@ func parseUnpaired(raw []byte, encode func(string) ([]int, error)) ([]trainingda
 			}
 			return nil, nil, fmt.Errorf("training workflow: decode unpaired preference: %w", err)
 		}
-		if document.ID == "" || document.Prompt == "" || document.Completion == "" || document.Label == nil {
+		if document.ID == "" || document.Label == nil {
 			return nil, nil, errors.New("training workflow: unpaired preference requires id, prompt, completion, and label")
 		}
-		prompt, err := encode(document.Prompt)
+		prompt, tokens, err := encodeAtPrompt(encode, document.Prompt, document.Completion)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("unpaired preference %q: %w", document.ID, err)
 		}
-		tokens, err := encode(document.Prompt + document.Completion)
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(prompt) == 0 || len(tokens) <= len(prompt) || trainingdata.CommonTokenPrefix(prompt, tokens) != len(prompt) {
-			return nil, nil, fmt.Errorf("training workflow: unpaired preference %q: the prompt's tokens must be an exact prefix of the prompt and completion's", document.ID)
-		}
-		data, err := json.Marshal(encodedUnpaired{Tokens: tokens, Prompt: len(prompt), Desirable: *document.Label})
+		data, err := json.Marshal(encodedUnpaired{Tokens: tokens[0], Prompt: len(prompt), Desirable: *document.Label})
 		if err != nil {
 			return nil, nil, err
 		}

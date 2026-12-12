@@ -527,18 +527,6 @@
       "title": "Map contracts and prove conformance on the first reader. Land its receipt with intake when the fixtures match",
       "steps": [
         {
-          "id": "reader-contracts",
-          "title": "Project the pinned reference exports through Overgo's existing readers",
-          "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestExportReadersPreserveAllFourWireAndTokenBoundaries$'",
-          "files": [
-            "internal/trainingworkflow"
-          ],
-          "rationale": "All four exports have defined wire and token boundaries. The SFT projection names the rendered inventory row that the training reader opens. The feedback projections bind labels, numeric rewards and evaluator identity.",
-          "depends_on": [
-            "bind/crosswalk"
-          ]
-        },
-        {
           "id": "real-slice",
           "title": "Bind the inputs and model roles of the real qualification slice",
           "verify": "go test ./internal/dataset -count=1 -run '^TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies$'",

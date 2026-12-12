@@ -72,11 +72,11 @@ func TestAssistantOnlyLoss(t *testing.T) {
 	// Each run's held-out examples are judged on the tokens it learns.
 	tokens := testcheck.Must(loadTrainableTokenizerFor(run.model, true))(t)
 	for _, prompts := range []bool{false, true} {
-		records, skipped, err := conversationRecords(ctx, run.store, run.source, letters, prompts, tokens)
-		if err != nil || len(skipped) != 0 {
-			t.Fatalf("records = %d, skipped %v, err %v: want every conversation usable", len(records), skipped, err)
+		inventory, err := conversationRecords(ctx, run.store, run.source, letters, prompts, tokens)
+		if err != nil || len(inventory.skipped) != 0 {
+			t.Fatalf("records = %d, skipped %v, err %v: want every conversation usable", len(inventory.records), inventory.skipped, err)
 		}
-		registered := testcheck.Must(registerRecords(ctx, run.store, run.work, records))(t)
+		registered := testcheck.Must(registerRecords(ctx, run.store, run.work, inventory.records))(t)
 		objective := testcheck.Must(LoadObjectiveAlias(ctx, run.store, conversationAliasPrefix+registered.Dataset.DigestHex()[:conversationNameDigits]))(t)
 		data, held, err := textObjectiveData(ctx, run.store, objective, tokens, conversationWindow, true, 0)
 		testcheck.NoError(t, err)

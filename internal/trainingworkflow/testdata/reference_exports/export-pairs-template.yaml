@@ -1,0 +1,11 @@
+end: '<|end|>
+
+  '
+generation: '<|assistant|>
+
+  '
+message: '<|{role}|>
+
+  {content}
+
+  '

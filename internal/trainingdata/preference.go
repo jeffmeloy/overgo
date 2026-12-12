@@ -212,26 +212,6 @@ func TokenValue(role ValueRole, tokens []int, completion []bool) (Value, error) 
 	}, nil
 }
 
-func PreferenceTokenValues(chosenTokens, rejectedTokens []int) (Value, Value, error) {
-	prefix := CommonTokenPrefix(chosenTokens, rejectedTokens)
-	if prefix == 0 || prefix >= len(chosenTokens) || prefix >= len(rejectedTokens) {
-		return Value{}, Value{}, errors.New("training data: preference tokens require shared prefix and distinct suffixes")
-	}
-	mask := func(length int) []bool {
-		result := make([]bool, length)
-		for index := prefix; index < length; index++ {
-			result[index] = true
-		}
-		return result
-	}
-	chosen, err := TokenValue(RoleChosen, chosenTokens, mask(len(chosenTokens)))
-	if err != nil {
-		return Value{}, Value{}, err
-	}
-	rejected, err := TokenValue(RoleRejected, rejectedTokens, mask(len(rejectedTokens)))
-	return chosen, rejected, err
-}
-
 func TokenIDs(value Value) ([]int, error) {
 	if value.Encoding != EncodingTokenIDs || len(value.Data) == 0 || len(value.Data)%binaryschema.Uint64Bytes != 0 {
 		return nil, errors.New("training data: invalid token ID payload")

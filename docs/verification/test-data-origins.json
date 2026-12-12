@@ -168,6 +168,51 @@
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/spec/uniform_vectors.json, sha256 c632011dd91ac8eab865ed3816514b918f9b13995b79743d37d6e4373044875c"
       ],
       "recorded": "a ustar archive (sorted names, owner 0, mode 0644, mtime 0) of those files' bytes unchanged, compressed with gzip -9n; its test holds each member to the digest named here, the pin's inventory digest for the golden m1 files"
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/pairs.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-pairs/pairs/train.jsonl, sha256 9b45d6533193cb5badece32401cc01e337ec220c4937bb499250e2920be93764, line 1",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-pairs/pairs/test.jsonl, sha256 eaf27d5dad8b65f56a3ef753b7073d22c348620137e823ee0ba58233497c3e67, line 1"
+      ]
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/pairs.rendered.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-pairs/pairs/train.rendered.jsonl, sha256 ba98dbe860cfcbe676525e4ae8d4279d04f04e4baa86b5b6e980a0f1b94d606b, line 1",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-pairs/pairs/test.rendered.jsonl, sha256 a878596709185efc49b8775142a975449ed70ea028b352ff5fc468c84a58c49a, line 1"
+      ]
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/unpaired.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-unpaired/unpaired/test.jsonl, sha256 b0dc1f48f9812e76610cf589af813b0d2742067343ffe251f7cd640ea0549dcc, lines 1-2"
+      ]
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/rollouts.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-rollouts/rollouts/train.jsonl, sha256 1efe90ffc823e7d6b55fdb902667ec340c4753794324119cf4770dfffe5944a4, line 165",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-rollouts/rollouts/test.jsonl, sha256 dbc717d9d65aa05d23f401dd12b729fa559f19741e390bb586d7cb67dd8527a5, line 1"
+      ]
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/rollouts.manifest.json",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-rollouts/manifest.json, sha256 dde4abfa18cc1baf7ad088f068338907d1b81b89e56fa0276a8dcf912ba4132b, the whole file"
+      ]
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/sft.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-sft/openai_messages/test.jsonl, sha256 769f2e0cc871d196510458d0ddd79f7d6fd3d8e5fbfee348d2adced630c33eea, lines 1, 2 and 7"
+      ]
+    },
+    {
+      "path": "internal/trainingworkflow/testdata/reference_exports/export-pairs-template.yaml",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/export-pairs-template.yaml, sha256 6616717dcd1975e606a8897a59b36a7ddfa27c28241c95651b2a10fa6ae2483f, the whole file"
+      ]
     }
   ]
 }

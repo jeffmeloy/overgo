@@ -16,15 +16,50 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "browser-idle-follows-the-stream",
+      "title": "A browser wait is not judged idle while the activity stream still owes the page an event",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The lane's idle verdict counts the activity stream while the server holds an unsent event or a reconnect lacks its snapshot",
+          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/webuilane -count=1 -run '^TestAWaitOnAStreamedEventOutlastsASlowServer$'",
+          "files": [
+            "internal/webuilane",
+            "internal/server"
+          ],
+          "rationale": "On the clean trunk (14db93aa2 and before) under load the browser lane failed 1 run in 4, a different test each time (ServingStream, TaskEffort, VideoComparesTwoClips), each 'the page is idle and the predicate does not hold'. idle.go leaves /runtime/activity/stream uncounted, so a wait on a pushed event ends when the server is slow to push. Reproduce with a delayed push, then count the stream until it has delivered what the server published. No timeout."
+        }
+      ]
+    },
+    {
+      "id": "card-check-tags",
+      "title": "A check that builds a device tag reaches the card or is refused when it is set",
+      "steps": [
+        {
+          "id": "do",
+          "title": "One rule says which build tags give a step's check the card, and -setverify refuses a check the landing would run off it",
+          "verify": "go test ./internal/plan -count=1 -run '^TestACheckBuiltForTheDeviceIsOnTheCardOrRefused$'",
+          "files": [
+            "internal/plan",
+            "internal/runrecord",
+            "cmd/plan"
+          ],
+          "rationale": "exact-pins-by-environment/executor-pins named a -tags=cudatest test. plan.OnTheCard knows modeltest and integration only (runrecord.CycleTags), so the landing ran the check off the card, where the test refuses to reach it, and -setverify had accepted it: one refused landing. Give a cudatest check the card as a cycle-tag check gets it, or refuse it at -setverify with the reason."
+        }
+      ]
+    },
+    {
       "id": "method-set-reach",
       "title": "A method added or removed owes the tests of code that asks for its method set",
       "steps": [
         {
           "id": "do",
           "title": "Executed reach follows a method-set change to the assertions, switches and conversions that can see it",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAMethodSetChangeOwesTheTestsThatAskForIt$'",
+          "verify": "go test ./internal/landing -count=1 -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet)$'",
           "files": [
-            "internal/landing"
+            "internal/landing/executed_reach.go",
+            "internal/landing/method_set_reach.go",
+            "internal/landing/method_set_reach_test.go"
           ],
           "rationale": "Adding or removing a method changes its type's method set, but executed reach marks no name of the type changed: code that asserts or switches on an interface declaring the method (v.(interface{ M() })) can change what it does while no test that ran it is owed. An under-selection, so a red can stand unseen: mark the functions whose assertions, switches or conversions name an interface declaring the method."
         }
@@ -37,9 +72,12 @@
         {
           "id": "do",
           "title": "Measure what moves cost the re-test, then owe an unchanged moved declaration nothing where its bindings are shown the same",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAMovedDeclarationWithTheSameBindingsOwesNoTest$'",
+          "verify": "go test ./internal/landing -count=1 -run '^TestADataFileBeneathAPackageOwesWhatMayReadIt$'",
           "files": [
-            "internal/landing"
+            "internal/landing/lanes.go",
+            "internal/landing/nested_data_reach_test.go",
+            "internal/landing/package_level_reach_test.go",
+            "internal/repoanalysis/tracked_documents.go"
           ],
           "rationale": "e8eee2345 moved nfc and nfd from internal/tokenizer to internal/unicodenorm with their bodies unchanged and the re-test's cuda lane then owed 444 of 494 tests, 173 the commit after (type-change-reach's replay; the row's own rationale had the two commits swapped). Measure first what moved declarations cost over the recorded commits, then owe a move nothing where the declaration's text and every name it resolves are the same; keep today's reach wherever that cannot be shown."
         }

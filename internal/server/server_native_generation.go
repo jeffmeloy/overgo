@@ -63,8 +63,8 @@ func (h *Handler) runNativeCompletion(
 	promptTokensEstimate := 0
 	if prompt.TokenIDs != nil {
 		promptTokensEstimate = len(prompt.TokenIDs)
-	} else if api, ok := h.generator.(tokenizationAPI); ok {
-		if promptIDs, err := api.TokenizeText(prompt.Text, true, false); err == nil {
+	} else if api := h.host.tokenization; api != nil {
+		if promptIDs, err := api.tokenizeText(prompt.Text, true, false); err == nil {
 			promptTokensEstimate = len(promptIDs)
 		}
 	}
@@ -227,10 +227,8 @@ func (h *Handler) runNativeCompletion(
 		time.Since(started),
 	)
 	truncated := false
-	if api, ok := h.generator.(modelPropertiesAPI); ok {
-		contextLength := api.ModelProperties().ContextLength
-		truncated = contextLength > 0 && len(ids) > int(contextLength)
-	}
+	contextLength := h.host.properties().ContextLength
+	truncated = contextLength > 0 && len(ids) > int(contextLength)
 	tokens := []tokenizer.TokenID{}
 	if returnTokens || onChunk != nil {
 		tokens = append(tokens, generated...)
@@ -311,8 +309,8 @@ func (h *Handler) nativeTokenProbability(
 			len(logits),
 		)
 	}
-	pieces, ok := h.generator.(tokenPieceAPI)
-	if !ok {
+	pieces := h.host.tokenPiece
+	if pieces == nil {
 		return nativeTokenProbability{}, errors.New(
 			"token probability text is unavailable",
 		)
@@ -358,7 +356,7 @@ func (h *Handler) nativeTokenProbability(
 		indices = indices[:n]
 	}
 	itemFor := func(id tokenizer.TokenID) (nativeTokenLogProbability, error) {
-		piece, err := pieces.TokenPiece(id)
+		piece, err := pieces(id)
 		if err != nil {
 			return nativeTokenLogProbability{}, err
 		}
@@ -400,14 +398,14 @@ func (h *Handler) nativeTokenProbability(
 func (h *Handler) nativePostSamplingProbability(
 	event inference.TokenEvent,
 ) (nativeTokenProbability, error) {
-	pieces, ok := h.generator.(tokenPieceAPI)
-	if !ok {
+	pieces := h.host.tokenPiece
+	if pieces == nil {
 		return nativeTokenProbability{}, errors.New(
 			"token probability text is unavailable",
 		)
 	}
 	itemFor := func(id tokenizer.TokenID) (string, []int, error) {
-		piece, err := pieces.TokenPiece(id)
+		piece, err := pieces(id)
 		if err != nil {
 			return "", nil, err
 		}

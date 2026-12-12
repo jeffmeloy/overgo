@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,16 +19,14 @@ import (
 )
 
 // parkingGenerator serves the fake model on a device whose memory the test sets, and parks: its release gives the
-// device the bytes its owners held, less what another process takes as it goes, and its restore takes the device back
-// as the model held it. Each release, restore and request to the model is a step of its trail.
+// device the bytes its owners held, and its restore takes the device back as the model held it. Each release, restore
+// and request to the model is a step of its trail.
 type parkingGenerator struct {
 	*memoryOwnersGenerator
 	trailMu sync.Mutex
 	steps   []string
-	// served is the device as the model held it before its release, and taken the bytes another process takes as
-	// the model is released.
+	// served is the device as the model held it before its release.
 	served inference.DeviceMemory
-	taken  uint64
 }
 
 func (generator *parkingGenerator) step(name string) {
@@ -55,7 +52,7 @@ func (generator *parkingGenerator) ReleaseDevice(ctx context.Context) error {
 	generator.step("release")
 	generator.trailMu.Lock()
 	generator.served = memory
-	released := inference.DeviceMemory{TotalBytes: memory.TotalBytes, FreeBytes: memory.FreeBytes - generator.taken}
+	released := inference.DeviceMemory{TotalBytes: memory.TotalBytes, FreeBytes: memory.FreeBytes}
 	generator.trailMu.Unlock()
 	for _, owner := range memory.Owners {
 		released.FreeBytes += owner.Bytes
@@ -110,8 +107,7 @@ const parkedModelRequest = `{"prompt":"hi","n_predict":1}`
 // served model can be parked the run is admitted: the model's memory is released before the run starts, /health says
 // what the model is parked for, and a request to the model made meanwhile waits for it, neither refused nor answered,
 // and is answered by it once the run has ended and the model is back. A run that fails, or is cancelled, restores the
-// model too, and the model serves again after it; a release that leaves less free than the run needs (another
-// process took the bytes) fails the run before it starts and restores the model. A run that fits beside the model
+// model too, and the model serves again after it. A run that fits beside the model
 // runs without parking it, and one that fits neither way is refused at once with its numbers and parks nothing.
 func TestARunThatFitsAloneParksTheServedModel(t *testing.T) {
 	t.Parallel()
@@ -221,33 +217,6 @@ func TestARunThatFitsAloneParksTheServedModel(t *testing.T) {
 		t.Fatalf("after the cancelled run the served model took the steps %v, want its restore", steps)
 	}
 	serves("after a cancelled parked run")
-
-	// Another process takes the 12 GiB the model gives back: 10 GiB free is short of the run's need.
-	generator.trailMu.Lock()
-	generator.taken = 12 * gibibyte
-	generator.trailMu.Unlock()
-	generator.set(testDeviceMemory())
-	before := fixture.workspace.executions(fixture.measured)
-	code, body, id := fixture.post(t, "/training/run", fixture.measured, "")
-	if code != http.StatusAccepted {
-		t.Fatalf("a run admitted to park the model: status=%d body=%s, want it accepted", code, body)
-	}
-	short := settled(t, handler, id)
-	if short.State != operation.StateFailed || !strings.Contains(short.Failure, strconv.FormatUint(residentFitNeed, 10)) ||
-		!strings.Contains(short.Failure, "with the served model parked "+strconv.FormatUint(10*gibibyte, 10)+" are free") {
-		t.Fatalf("a run the release left short ended %s (%s), want it failed before it started, naming its need of %d and the %d free",
-			short.State, short.Failure, residentFitNeed, uint64(10*gibibyte))
-	}
-	if got := fixture.workspace.executions(fixture.measured); got != before {
-		t.Fatalf("a run the release left short of its need started (%d runs, %d before)", got, before)
-	}
-	if steps := generator.trail(); !slices.Equal(steps, []string{"release", "restore"}) {
-		t.Fatalf("a run the release left short took the steps %v, want the model released and restored", steps)
-	}
-	generator.trailMu.Lock()
-	generator.taken = 0
-	generator.trailMu.Unlock()
-	serves("after a release left the run short")
 
 	// A device another process fills: 1 GiB free and no served bytes to release.
 	generator.set(inference.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 1 * gibibyte})

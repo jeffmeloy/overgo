@@ -63,8 +63,7 @@ type anthropicResponse struct {
 }
 
 func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.Request) {
-	formatter, ok := h.requireChatFormatter(response)
-	if !ok {
+	if !h.requireChatFormatter(response) {
 		return
 	}
 	var body anthropicTokenCountRequest
@@ -89,7 +88,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 	} else if len(toolSelection.active) != 0 {
 		parserFeature = "tool-call"
 	}
-	var parser chatOutputParser
+	var parser chatOutputParse
 	if parserFeature != "" {
 		parser, ok = h.requireChatOutputParser(response, parserFeature)
 		if !ok {
@@ -97,7 +96,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 		}
 	}
 	normalized, err := h.normalizeChatPrompt(
-		request.Context(), formatter, turn.chat, toolSelection.prompt, true,
+		request.Context(), turn.chat, toolSelection.prompt, true,
 	)
 	if err != nil {
 		writeInvalidRequest(response, err)
@@ -146,7 +145,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 	pump := result.pump
 	message := inference.ChatMessage{Role: inference.ChatRoleAssistant, Content: pump.text()}
 	if len(toolSelection.active) != 0 || thinkingEnabled {
-		message, err = parser.ParseChatOutput(
+		message, err = parser(
 			pump.text(),
 			toolSelection.active,
 		)
@@ -204,7 +203,7 @@ func (h *Handler) streamAnthropicMessages(
 	messageID string,
 	tools []inference.ChatTool,
 	thinkingEnabled bool,
-	parser chatOutputParser,
+	parser chatOutputParse,
 ) {
 	flusher, ok := beginSSE(response)
 	if !ok {
@@ -232,7 +231,7 @@ func (h *Handler) streamAnthropicMessages(
 	}
 	textStarted := false
 	textStopped := false
-	toolStream, streamErr := newToolDeltaStream(h.generator, tools)
+	toolStream, streamErr := newToolDeltaStream(h.host, tools)
 	if streamErr != nil {
 		_ = emitNamedGenerationError(writeEvent, "error", streamErr)
 		return
@@ -372,7 +371,7 @@ func (h *Handler) streamAnthropicMessages(
 	// finished: the parsed turn, whose tool calls end it as calls.
 	var finished inference.ChatMessage
 	if thinkingEnabled {
-		message, parseErr := parser.ParseChatOutput(pump.text(), nil)
+		message, parseErr := parser(pump.text(), nil)
 		if parseErr != nil || message.ReasoningContent == "" {
 			if parseErr == nil {
 				parseErr = errors.New("model output omitted required thinking content")

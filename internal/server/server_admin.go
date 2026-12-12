@@ -104,12 +104,11 @@ type propertiesResponse struct {
 }
 
 func (h *Handler) properties(response http.ResponseWriter, request *http.Request) {
-	api, ok := h.generator.(modelPropertiesAPI)
-	if !ok {
+	if h.host.modelProperties == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "model properties are unavailable")
 		return
 	}
-	model := api.ModelProperties()
+	model := h.host.modelProperties()
 	result := propertiesResponse{
 		TotalSlots: h.config.MaxConcurrent,
 		ModelAlias: h.config.ModelID,
@@ -573,10 +572,7 @@ func (h *Handler) restoreSlot(ctx context.Context, response http.ResponseWriter,
 }
 
 func (h *Handler) sessionStatus(includeText bool) []slotStatusItem {
-	var contextLength uint32
-	if api, ok := h.generator.(modelPropertiesAPI); ok {
-		contextLength = api.ModelProperties().ContextLength
-	}
+	contextLength := h.host.properties().ContextLength
 	result := make([]slotStatusItem, len(h.slotBusy))
 	for id := range h.slotBusy {
 		processing := h.slotBusy[id].Load()
@@ -617,8 +613,8 @@ func (h *Handler) sessionStatus(includeText bool) []slotStatusItem {
 func (h *Handler) loraAdapters(response http.ResponseWriter, request *http.Request) {
 	switch request.Method {
 	case http.MethodGet:
-		if controller, ok := h.generator.(loRAAdaptersAPI); ok {
-			writeJSON(response, http.StatusOK, controller.LoRAAdapters())
+		if h.host.loraAdapters != nil {
+			writeJSON(response, http.StatusOK, h.host.loraAdapters())
 			return
 		}
 		writeJSON(response, http.StatusOK, []any{})
@@ -665,8 +661,8 @@ type tokenPieceResponse struct {
 }
 
 func (h *Handler) tokenize(response http.ResponseWriter, request *http.Request) {
-	api, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	api := h.host.tokenization
+	if api == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "tokenization is unavailable")
 		return
 	}
@@ -684,14 +680,13 @@ func (h *Handler) tokenize(response http.ResponseWriter, request *http.Request) 
 		return
 	}
 	if body.WithPieces {
-		pieceAPI, ok := h.generator.(tokenPieceAPI)
-		if !ok {
+		if h.host.tokenPiece == nil {
 			writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "token pieces are unavailable")
 			return
 		}
 		pieces := make([]tokenPieceResponse, len(tokens))
 		for index, token := range tokens {
-			piece, err := pieceAPI.TokenPiece(token)
+			piece, err := h.host.tokenPiece(token)
 			if err != nil {
 				writeInvalidRequest(response, err)
 				return
@@ -713,7 +708,7 @@ func (h *Handler) tokenize(response http.ResponseWriter, request *http.Request) 
 }
 
 func tokenizeMixed(
-	api tokenizationAPI,
+	api *tokenizationView,
 	raw json.RawMessage,
 	addSpecial, parseSpecial bool,
 ) ([]tokenizer.TokenID, error) {
@@ -722,7 +717,7 @@ func tokenizeMixed(
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err == nil {
-		tokens, err := api.TokenizeText(text, addSpecial, parseSpecial)
+		tokens, err := api.tokenizeText(text, addSpecial, parseSpecial)
 		if err != nil {
 			return nil, err
 		}
@@ -737,7 +732,7 @@ func tokenizeMixed(
 	for index, part := range parts {
 		var token int64
 		if err := json.Unmarshal(part, &token); err == nil {
-			if token < 0 || token >= int64(api.SamplingVocabularySize()) {
+			if token < 0 || token >= int64(api.vocabularySize()) {
 				return nil, fmt.Errorf("content token %d is out of range", token)
 			}
 			tokens = append(tokens, tokenizer.TokenID(token))
@@ -749,7 +744,7 @@ func tokenizeMixed(
 					index,
 				)
 			}
-			expanded, err := api.TokenizeText(partText, addSpecial && first, parseSpecial)
+			expanded, err := api.tokenizeText(partText, addSpecial && first, parseSpecial)
 			if err != nil {
 				return nil, fmt.Errorf("tokenize content element %d: %w", index, err)
 			}
@@ -765,8 +760,8 @@ type detokenizeRequest struct {
 }
 
 func (h *Handler) detokenize(response http.ResponseWriter, request *http.Request) {
-	api, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	api := h.host.tokenization
+	if api == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "detokenization is unavailable")
 		return
 	}
@@ -776,17 +771,17 @@ func (h *Handler) detokenize(response http.ResponseWriter, request *http.Request
 	}
 	tokens := make([]tokenizer.TokenID, len(body.Tokens))
 	for index, token := range body.Tokens {
-		if token < 0 || token >= api.SamplingVocabularySize() {
+		if token < 0 || token >= api.vocabularySize() {
 			writeInvalidRequestMessage(response, fmt.Sprintf("token %d is out of range", token))
 			return
 		}
 		tokens[index] = tokenizer.TokenID(token)
 	}
 	content := ""
-	if pieceAPI, ok := h.generator.(tokenPieceAPI); ok {
+	if h.host.tokenPiece != nil {
 		var result strings.Builder
 		for _, token := range tokens {
-			piece, err := pieceAPI.TokenPiece(token)
+			piece, err := h.host.tokenPiece(token)
 			if err != nil {
 				writeInvalidRequest(response, err)
 				return
@@ -796,7 +791,7 @@ func (h *Handler) detokenize(response http.ResponseWriter, request *http.Request
 		content = result.String()
 	} else {
 		var err error
-		content, err = api.Detokenize(tokens, inference.RenderText)
+		content, err = api.detokenize(tokens, inference.RenderText)
 		if err != nil {
 			writeInvalidRequest(response, err)
 			return
@@ -855,9 +850,7 @@ type applyTemplateRequest struct {
 }
 
 func (h *Handler) applyTemplate(response http.ResponseWriter, request *http.Request) {
-	formatter, ok := h.generator.(chatFormatter)
-	if !ok {
-		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "chat formatting is unavailable")
+	if !h.requireChatFormatter(response) {
 		return
 	}
 	var body applyTemplateRequest
@@ -876,8 +869,7 @@ func (h *Handler) applyTemplate(response http.ResponseWriter, request *http.Requ
 		writeInvalidRequest(response, err)
 		return
 	}
-	prompt, err := formatChatRequest(
-		formatter,
+	prompt, err := h.host.formatChatRequest(
 		body.Messages,
 		selection.prompt,
 		body.AddGenerationPrompt,
@@ -937,8 +929,8 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 		time.Duration(h.prefillNanos.Load()).Seconds(),
 		time.Since(h.started).Seconds(),
 	)
-	if api, ok := h.generator.(deviceMemoryOwnersAPI); ok {
-		if memory, err := api.DeviceMemory(request.Context()); err == nil {
+	if h.host.deviceMemory != nil {
+		if memory, err := h.host.deviceMemory(request.Context()); err == nil {
 			_, _ = fmt.Fprintf(response,
 				"# TYPE overgo_device_memory_total_bytes gauge\novergo_device_memory_total_bytes %d\n"+
 					"# TYPE overgo_device_memory_free_bytes gauge\novergo_device_memory_free_bytes %d\n",
@@ -959,15 +951,15 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 		}
 	}
 	// A reading the card's management library does not answer is left out.
-	if api, ok := h.generator.(cardReadingsAPI); ok {
-		if readings, err := api.CardReadings(request.Context()); err == nil {
+	if h.host.cardReadings != nil {
+		if readings, err := h.host.cardReadings(request.Context()); err == nil {
 			for _, reading := range readings {
 				_, _ = fmt.Fprintf(response, "# TYPE overgo_card_%[1]s gauge\novergo_card_%[1]s %[2]g\n", reading.Name, reading.Value)
 			}
 		}
 	}
-	if api, ok := h.generator.(deviceMemoryAPI); ok {
-		if stats, err := api.DeviceMemoryStats(request.Context()); err == nil {
+	if h.host.deviceMemoryStats != nil {
+		if stats, err := h.host.deviceMemoryStats(request.Context()); err == nil {
 			_, _ = fmt.Fprintf(
 				response,
 				"# HELP overgo_cuda_memory_current_bytes CUDA bytes currently allocated by this Runner.\n"+
@@ -984,8 +976,8 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 			)
 		}
 	}
-	if api, ok := h.generator.(deviceExecutionAPI); ok {
-		if stats, err := api.DeviceExecutionStats(request.Context()); err == nil {
+	if h.host.deviceExecutionStats != nil {
+		if stats, err := h.host.deviceExecutionStats(request.Context()); err == nil {
 			_, _ = fmt.Fprintf(
 				response,
 				"# TYPE overgo_cuda_custom_kernel_launches_total counter\n"+
@@ -1022,13 +1014,16 @@ func (h *Handler) generate(
 ) ([]tokenizer.TokenID, string, error) {
 	started := time.Now()
 	clock := processmeasure.NewStopwatch()
-	hardware := newServingHardwareCollector(h.generator, clock)
+	hardware := &servingHardwareCollector{clock: clock}
+	if h.host.deviceMemoryStats != nil {
+		hardware.api = h.host.deviceMemoryStats
+	}
 	hardware.sample(ctx, runrecord.ServingHardwareStart)
 	var promptTokens, cachedTokens, outputTokens, promptEvaluated atomic.Uint64
 	var promptDuration atomic.Int64
 	before := driver.ExecutionStats{}
-	if api, ok := h.generator.(deviceExecutionAPI); ok {
-		before, _ = api.DeviceExecutionStats(ctx)
+	if h.host.deviceExecutionStats != nil {
+		before, _ = h.host.deviceExecutionStats(ctx)
 	}
 	h.generationRequests.Add(1)
 	var stats *slotRuntimeStats
@@ -1097,9 +1092,9 @@ func (h *Handler) generate(
 	}
 	if modelID, recipeID, ok := h.servingIdentity(recipe.TaskInference); ok {
 		after := before
-		if api, available := h.generator.(deviceExecutionAPI); available {
+		if h.host.deviceExecutionStats != nil {
 			// A cancelled request still reads what it moved: the device refuses a read under a cancelled context.
-			after, _ = api.DeviceExecutionStats(context.WithoutCancel(ctx))
+			after, _ = h.host.deviceExecutionStats(context.WithoutCancel(ctx))
 		}
 		wall, wallErr := clock.Elapsed()
 		if wallErr = errors.Join(wallErr, hardware.walls.Err); wallErr != nil {
@@ -1125,13 +1120,10 @@ func (h *Handler) generate(
 }
 
 func (h *Handler) models(response http.ResponseWriter, request *http.Request) {
-	model := inference.ModelProperties{}
-	if api, ok := h.generator.(modelPropertiesAPI); ok {
-		model = api.ModelProperties()
-	}
+	model := h.host.properties()
 	created := time.Now().Unix()
 	capabilities := []string{"completion", "embedding"}
-	if capability, ok := h.generator.(RankCapability); ok && capability.SupportsRank() {
+	if h.host.ranks {
 		capabilities = append(capabilities, "rerank")
 	}
 	writeJSON(response, http.StatusOK, map[string]any{
@@ -1183,17 +1175,18 @@ func (h *Handler) models(response http.ResponseWriter, request *http.Request) {
 // health answers the public liveness probe with the served model and, when
 // the generator runs on a device, its current and peak memory for the
 // shell's device status dot, and the device's memory by owner for its bar.
+// A model parked off the card says what for and reads no device.
 func (h *Handler) health(response http.ResponseWriter, request *http.Request) {
 	payload := map[string]any{"status": "ok", "model": h.config.ModelID}
 	// A served model parked for a device run says what for; its requests wait for it (runDeviceRun).
 	if parked := h.sessions.Snapshot().Parked; parked != "" {
 		payload["parked"] = parked
 	}
-	if api, ok := h.generator.(deviceMemoryAPI); ok {
-		if stats, err := api.DeviceMemoryStats(request.Context()); err == nil {
+	if h.host.deviceMemoryStats != nil {
+		if stats, err := h.host.deviceMemoryStats(request.Context()); err == nil {
 			device := map[string]any{"current_bytes": stats.CurrentBytes, "peak_bytes": stats.PeakBytes}
-			if owners, ok := h.generator.(deviceMemoryOwnersAPI); ok {
-				if memory, err := owners.DeviceMemory(request.Context()); err == nil {
+			if h.host.deviceMemory != nil {
+				if memory, err := h.host.deviceMemory(request.Context()); err == nil {
 					device["total_bytes"], device["free_bytes"], device["owners"] = memory.TotalBytes, memory.FreeBytes, memory.Owners
 				}
 			}

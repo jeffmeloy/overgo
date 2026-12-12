@@ -80,8 +80,8 @@ type protocolGenerationResult struct {
 // endedTurn reports whether the generated ids end on a token that ends the
 // model's turn.
 func (h *Handler) endedTurn(ids []tokenizer.TokenID) bool {
-	vocabulary, ok := h.generator.(samplingVocabulary)
-	return ok && len(ids) != 0 && slices.Contains(vocabulary.SamplingEOGTokens(), ids[len(ids)-1])
+	vocabulary := h.host.samplingVocabulary
+	return vocabulary != nil && len(ids) != 0 && slices.Contains(vocabulary.eogTokens(), ids[len(ids)-1])
 }
 
 // turnEnd is how a generated turn ended, classified once for every
@@ -218,8 +218,8 @@ func (plan *protocolGenerationPlan) admit(prompt nativePrompt) error {
 	if err != nil {
 		return err
 	}
-	if properties, ok := plan.handler.generator.(modelPropertiesAPI); ok {
-		limit := uint64(properties.ModelProperties().ContextLength)
+	if properties := plan.handler.host.modelProperties; properties != nil {
+		limit := uint64(properties().ContextLength)
 		reserved := 0
 		if !plan.handler.config.ContextShift {
 			reserved = plan.maxTokens
@@ -313,15 +313,14 @@ func (plan *protocolGenerationPlan) runWithSampler(
 // prompt tools, and the count measures the prompt they format (pending tool
 // calls are not executed). A refusal the builder wrote answers false.
 func (h *Handler) countTurn(response http.ResponseWriter, request *http.Request, object bool, turn func() (chatCompletionRequest, []inference.ChatTool, bool)) {
-	formatter, ok := h.requireProtocolTokenCounting(response, request)
-	if !ok {
+	if !h.requireChatFormatter(response) || !h.requireTokenCounting(response) {
 		return
 	}
 	chat, tools, ok := turn()
 	if !ok {
 		return
 	}
-	normalized, err := h.normalizeChatPrompt(request.Context(), formatter, chat, tools, false)
+	normalized, err := h.normalizeChatPrompt(request.Context(), chat, tools, false)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return
@@ -368,11 +367,8 @@ type toolDeltaSink struct {
 	Tool      func(inference.ChatToolCallDelta) error
 }
 
-func (h *Handler) requireChatFormatter(
-	response http.ResponseWriter,
-) (chatFormatter, bool) {
-	formatter, ok := h.generator.(chatFormatter)
-	if !ok {
+func (h *Handler) requireChatFormatter(response http.ResponseWriter) bool {
+	if h.host.formatChat == nil {
 		writeError(
 			response,
 			http.StatusNotImplemented,
@@ -380,36 +376,24 @@ func (h *Handler) requireChatFormatter(
 			"chat formatting is unavailable",
 		)
 	}
-	return formatter, ok
-}
-
-func (h *Handler) requireProtocolTokenCounting(
-	response http.ResponseWriter,
-	request *http.Request,
-) (chatFormatter, bool) {
-	formatter, ok := h.requireChatFormatter(response)
-	if !ok || !h.requireTokenCounting(response) {
-		return nil, false
-	}
-	return formatter, true
+	return h.host.formatChat != nil
 }
 
 func (h *Handler) requireChatOutputParser(
 	response http.ResponseWriter,
 	feature string,
-) (chatOutputParser, bool) {
-	parser, ok := h.generator.(chatOutputParser)
-	if !ok {
+) (chatOutputParse, bool) {
+	if h.host.parseChatOutput == nil {
 		writeError(
 			response, http.StatusNotImplemented, errorCodeUnsupportedOperation,
 			feature+" output parsing is unavailable",
 		)
 	}
-	return parser, ok
+	return h.host.parseChatOutput, h.host.parseChatOutput != nil
 }
 
 func (h *Handler) requireTokenCounting(response http.ResponseWriter) bool {
-	if _, ok := h.generator.(tokenizationAPI); ok {
+	if h.host.tokenization != nil {
 		return true
 	}
 	writeError(
@@ -426,11 +410,11 @@ func newPromptChatDeltaStream(plan *protocolGenerationPlan, tools []inference.Ch
 	if plan.constrainedContent {
 		return nil, nil
 	}
-	provider, ok := plan.handler.generator.(promptChatOutputStreamProvider)
-	if !ok {
+	provider := plan.handler.host.newPromptChatOutputStream
+	if provider == nil {
 		return nil, nil
 	}
-	output, err := provider.NewChatOutputStreamForPrompt(plan.prompt.Text, plan.prompt.TokenIDs, tools)
+	output, err := provider(plan.prompt.Text, plan.prompt.TokenIDs, tools)
 	if err != nil {
 		return nil, err
 	}
@@ -444,18 +428,14 @@ func newPromptChatDeltaStream(plan *protocolGenerationPlan, tools []inference.Ch
 }
 
 func newToolDeltaStream(
-	generator Generator,
+	host servedHost,
 	tools []inference.ChatTool,
 ) (*toolDeltaStream, error) {
 	result := &toolDeltaStream{}
-	if len(tools) == 0 {
+	if len(tools) == 0 || host.newChatOutputStream == nil {
 		return result, nil
 	}
-	provider, ok := generator.(chatOutputStreamProvider)
-	if !ok {
-		return result, nil
-	}
-	output, err := provider.NewChatOutputStream(tools)
+	output, err := host.newChatOutputStream(tools)
 	if err != nil {
 		return nil, err
 	}
@@ -527,11 +507,11 @@ func (s *toolDeltaStream) route(piece string, sink toolDeltaSink) error {
 	return nil
 }
 
-func (s *toolDeltaStream) parse(parser chatOutputParser, tools []inference.ChatTool) (inference.ChatMessage, error) {
+func (s *toolDeltaStream) parse(parser chatOutputParse, tools []inference.ChatTool) (inference.ChatMessage, error) {
 	if s.promptAware {
 		return s.output.Finish()
 	}
-	return parser.ParseChatOutput(s.text(), tools)
+	return parser(s.text(), tools)
 }
 
 func chatDeltaHasTool(delta inference.ChatToolCallDelta) bool {
@@ -626,8 +606,7 @@ func (h *Handler) configureChatToolGrammar(
 	if len(tools) == 0 {
 		return true
 	}
-	provider, ok := h.generator.(chatToolGrammarProvider)
-	if !ok {
+	if h.host.chatToolGrammar == nil {
 		writeError(
 			response,
 			http.StatusNotImplemented,
@@ -636,7 +615,7 @@ func (h *Handler) configureChatToolGrammar(
 		)
 		return false
 	}
-	source, root, patterns, err := provider.ChatToolGrammar(
+	source, root, patterns, err := h.host.chatToolGrammar(
 		tools, required, thinking, parallel,
 	)
 	if err != nil {

@@ -40,12 +40,12 @@ type analyzeVocabToken struct {
 // vocabulary. Pure enumeration of raw GGUF facts (id, text, type, score) — no
 // statistics, nothing assumed about the data.
 func (h *Handler) analyzeVocab(response http.ResponseWriter, request *http.Request) {
-	api, ok := h.generator.(vocabularyInspectionAPI)
-	if !ok {
+	api := h.host.vocabulary
+	if api == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "vocabulary inspection is unavailable")
 		return
 	}
-	size := api.VocabularyLen()
+	size := api.length()
 	query := request.URL.Query()
 	offset := clampNonNegative(parseIntDefault(query.Get("offset"), 0))
 	limit := parseIntDefault(query.Get("limit"), analyzeVocabDefaultLimit)
@@ -61,7 +61,7 @@ func (h *Handler) analyzeVocab(response http.ResponseWriter, request *http.Reque
 	matched := 0
 	tokens := make([]analyzeVocabToken, 0, limit)
 	for id := range size {
-		token, present := api.VocabularyToken(tokenizer.TokenID(id))
+		token, present := api.token(tokenizer.TokenID(id))
 		if !present {
 			continue
 		}

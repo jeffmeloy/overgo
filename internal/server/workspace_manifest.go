@@ -204,11 +204,10 @@ func (h *Handler) workspaceCapability(ctx context.Context, listing workspaceList
 	case "analysis.tensors":
 		supported = analysis.Tensors
 	case "model.properties":
-		_, supported = h.generator.(modelPropertiesAPI)
+		supported = h.host.modelProperties != nil
 	case "analysis":
 		// Inspect opens when it has a view to show.
-		_, properties := h.generator.(modelPropertiesAPI)
-		supported = properties || analysis.Logits || analysis.Vocabulary || analysis.HiddenStates || analysis.Attention || analysis.Tensors
+		supported = h.host.modelProperties != nil || analysis.Logits || analysis.Vocabulary || analysis.HiddenStates || analysis.Attention || analysis.Tensors
 	case "agent":
 		supported = h.agentCoordinator != nil
 	case "repository", "operations":

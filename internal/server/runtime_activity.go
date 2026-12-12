@@ -59,20 +59,16 @@ func (h *Handler) runtimeSessions(response http.ResponseWriter, request *http.Re
 
 func (h *Handler) runtimeSessionsSnapshot() runtimeSessionsResponse {
 	var authority *runtimeAuthority
-	if inspector, ok := h.generator.(interface {
-		RecipeRuntimeDescription(recipe.Task) (modelrecipe.RuntimeDescription, error)
-	}); ok {
-		if description, err := inspector.RecipeRuntimeDescription(recipe.TaskInference); err == nil &&
+	if h.host.recipeRuntimeDescription != nil {
+		if description, err := h.host.recipeRuntimeDescription(recipe.TaskInference); err == nil &&
 			description.Identity.Model.Kind() == artifact.KindModel && description.Identity.Recipe.Kind() == artifact.KindRecipe {
 			authority = &runtimeAuthority{
 				Model: description.Identity.Model, Recipe: description.Identity.Recipe, Task: description.Task,
 				Runtime: description.Identity.Runtime, Placement: description.Identity.Placement,
 				Residency: description.Identity.Residency, Stages: len(description.Stages), Evidence: description.Evidence,
 			}
-			if observer, ok := h.generator.(interface {
-				RealizedResidency() recipe.RealizedResidency
-			}); ok {
-				authority.RealizedResidency = observer.RealizedResidency()
+			if h.host.realizedResidency != nil {
+				authority.RealizedResidency = h.host.realizedResidency()
 			}
 		}
 	}

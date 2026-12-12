@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/inference"
@@ -188,7 +187,7 @@ func (h *Handler) continuedResponse(response http.ResponseWriter, request *http.
 	for index, token := range tokens.Tokens {
 		ids[index] = tokenizer.TokenID(token)
 	}
-	if vocabulary, ok := h.generator.(samplingVocabulary); ok && slices.Contains(vocabulary.SamplingEOGTokens(), ids[len(ids)-1]) {
+	if h.endedTurn(ids) {
 		sessionRefusal(response, "response "+id+" already ended its turn")
 		return continuedTurn{}, false
 	}

@@ -14,12 +14,15 @@ import (
 )
 
 // TestCommonFormatsConvert: alpaca, ShareGPT and OpenAI-messages records,
-// as JSON Lines or a JSON array (a byte order mark allowed), convert to one
-// OpenAI messages conversation each, naming the formats met; a record in no
-// format, an unknown speaker or a non-text part is refused with its
-// position; an import writes each conversation as its own file under the
-// root and registers the directory as structured, and refuses an existing
-// directory or a name that is not one path element.
+// as JSON Lines or a JSON array (a byte order mark allowed), convert through
+// the reference's reader to one OpenAI messages conversation each, text
+// parts as turns of their own joined by a newline, a record repeating an
+// earlier one kept once, naming the conventions met; a record in no
+// convention, an unknown speaker, a media part with no value or a tool call
+// is refused with its position and the reference's reason; an import writes
+// each conversation as its own file under the root and registers the
+// directory as structured, and refuses an existing directory or a name that
+// is not one path element.
 func TestCommonFormatsConvert(t *testing.T) {
 	t.Parallel()
 	alpaca := `{"instruction":"Add","input":"2 and 3","output":"5","system":"Be brief"}`
@@ -28,21 +31,22 @@ func TestCommonFormatsConvert(t *testing.T) {
 	want := []Conversation{
 		{Messages: []ChatMessage{{Role: "system", Content: "Be brief"}, {Role: "user", Content: "Add\n\n2 and 3"}, {Role: "assistant", Content: "5"}}},
 		{Messages: []ChatMessage{{Role: "user", Content: "Hi"}, {Role: "assistant", Content: "Hello"}}},
-		{Messages: []ChatMessage{{Role: "user", Content: "Name a color"}, {Role: "assistant", Content: "Blue"}}},
+		{Messages: []ChatMessage{{Role: "user", Content: "Name \na color"}, {Role: "assistant", Content: "Blue"}}},
 	}
 	for name, source := range map[string]string{
-		"lines": alpaca + "\n" + shareGPT + "\r\n\n" + openAI + "\n",
+		"lines": alpaca + "\n" + shareGPT + "\r\n\n" + openAI + "\n" + shareGPT + "\n",
 		"array": byteOrderMark + "  [" + alpaca + "," + shareGPT + "," + openAI + "]",
 	} {
 		conversations, formats, err := convertCommonFormat(strings.NewReader(source))
-		if err != nil || !reflect.DeepEqual(conversations, want) || !slices.Equal(formats, []string{"alpaca", "sharegpt", "openai-messages"}) {
+		if err != nil || !reflect.DeepEqual(conversations, want) || !slices.Equal(formats, []string{"alpaca", "sharegpt", "openai_messages"}) {
 			t.Fatalf("%s: conversations=%+v formats=%v err=%v", name, conversations, formats, err)
 		}
 	}
 	for source, refusal := range map[string]string{
-		alpaca + "\n" + `{"text":"plain"}`:                                "record 2: the record is none of",
-		`{"conversations":[{"from":"tool","value":"x"}]}`:                 "record 1: conversation speaker \"tool\"",
-		`{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}`: "record 1: message content part \"image_url\" is not text",
+		alpaca + "\n" + `{"text":"plain"}`:                                "record at position 1: no-convention: the record is none of",
+		`{"conversations":[{"from":"tool","value":"x"}]}`:                 "record at position 0: unknown-role: turn 0: 'tool'",
+		`{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}`: "record at position 0: content-not-a-string: turn 0: image part",
+		`{"conversations":[{"from":"human","value":"Hi"},{"from":"function_call","value":"{\"name\":\"f\"}"},{"from":"observation","value":"1"},{"from":"gpt","value":"One"}]}`: "record at position 0 holds a tool_call turn",
 		"  \n": "the file holds no records",
 	} {
 		if _, _, err := convertCommonFormat(strings.NewReader(source)); err == nil || !strings.Contains(err.Error(), refusal) {

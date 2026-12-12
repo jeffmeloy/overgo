@@ -80,15 +80,39 @@ func (p Plan) observed(asked any) (artifact.ID, error) {
 	}{p.body.ModelDefinition, p.body.RuntimeRecipe, p.body.Execution, cmp.Or(p.answered, p.body.CodeCommit), p.body.Environment, asked})
 }
 
+// recording is what the store holds of the answers to what was asked, in the
+// order of the cases, read through a reader alone: it holds no model and no
+// writer, so an answer it does not hold is missing evidence (errUnrecorded)
+// and nothing can be asked for it. Offline replay is a recording; the
+// evaluation memo (answers) is a recording with a store to write to and a
+// model to ask.
+type recording[T any] struct {
+	observed artifact.ID
+	values   []T
+}
+
+// errUnrecorded is the answer a recording does not hold: missing evidence,
+// never a call to make.
+var errUnrecorded = errors.New("evaluation: no recorded answer")
+
+// recorded is the answer to the case at index as the recording holds it, or
+// errUnrecorded.
+func (held recording[T]) recorded(index int) (T, error) {
+	if index < 0 || index >= len(held.values) {
+		var none T
+		return none, fmt.Errorf("%w to case %d of %s", errUnrecorded, index, held.observed)
+	}
+	return held.values[index], nil
+}
+
 // answers is what one execution has answered of the cases it is asked, in
 // their order: the answers the store held when the evaluation began, and each
 // one given since. An evaluation asks for its cases' answers in order and
 // scores what it is given, so a case answered once, by this run or one before
 // it, under this scorer or another, is not put to the model again.
 type answers[T any] struct {
+	recording[T]
 	repository artifact.Repository
-	observed   artifact.ID
-	values     []T
 	// written is how many of values the store holds, and wrote when it last
 	// held them all.
 	written int
@@ -109,9 +133,20 @@ func loadAnswers[T any](ctx context.Context, repository artifact.Repository, pla
 // loadObserved reads the answers the store holds under the identity of what
 // was asked, whoever named it: a plan's execution, or a group's draws.
 func loadObserved[T any](ctx context.Context, repository artifact.Repository, observed artifact.ID) (*answers[T], error) {
-	edges, err := repository.Children(ctx, observed)
+	held, err := readRecording[T](ctx, repository, observed)
 	if err != nil {
 		return nil, err
+	}
+	return &answers[T]{recording: held, repository: repository, written: len(held.values), wrote: time.Now()}, nil
+}
+
+// readRecording reads the recording a reader holds under the identity of what
+// was asked: the records that name it, from the first case on, as far as they
+// follow one another. A record under it that names anything else is refused.
+func readRecording[T any](ctx context.Context, reader artifact.Reader, observed artifact.ID) (recording[T], error) {
+	edges, err := reader.Children(ctx, observed)
+	if err != nil {
+		return recording[T]{}, err
 	}
 	// A report scored from the answers names what they were asked of as well; the records of answers are the outputs.
 	var ids []artifact.ID
@@ -121,7 +156,7 @@ func loadObserved[T any](ctx context.Context, repository artifact.Repository, ob
 		}
 	}
 	var records []caseAnswers
-	if err := artifact.ReadContents(ctx, repository, ids, func(content artifact.Content) error {
+	if err := artifact.ReadContents(ctx, reader, ids, func(content artifact.Content) error {
 		record, err := caseAnswersCodec().Parse(content.Data)
 		if err != nil || record.Observed != observed {
 			return errors.Join(fmt.Errorf("evaluation: record %s is not of the answers it names", content.Descriptor.ID), err)
@@ -129,10 +164,10 @@ func loadObserved[T any](ctx context.Context, repository artifact.Repository, ob
 		records = append(records, record)
 		return nil
 	}); err != nil {
-		return nil, err
+		return recording[T]{}, err
 	}
 	slices.SortFunc(records, func(left, right caseAnswers) int { return cmp.Compare(left.First, right.First) })
-	held := &answers[T]{repository: repository, observed: observed, wrote: time.Now()}
+	held := recording[T]{observed: observed}
 	for _, record := range records {
 		if record.First != uint64(len(held.values)) {
 			break
@@ -140,12 +175,11 @@ func loadObserved[T any](ctx context.Context, repository artifact.Repository, ob
 		for _, encoded := range record.Cases {
 			var value T
 			if err := strictjson.DecodeBytes(encoded, &value); err != nil {
-				return nil, fmt.Errorf("evaluation: record %s of answers: %w", record.ID, err)
+				return recording[T]{}, fmt.Errorf("evaluation: record %s of answers: %w", record.ID, err)
 			}
 			held.values = append(held.values, value)
 		}
 	}
-	held.written = len(held.values)
 	return held, nil
 }
 
@@ -164,17 +198,18 @@ func (held *answers[T]) said(progress *progressTracker, total int) {
 // cancelled, or run fails, the answers held are written down before the error
 // returns.
 func (held *answers[T]) answer(ctx context.Context, index int, run func() (T, error)) (T, error) {
-	var none T
-	if index < len(held.values) {
-		return held.values[index], nil
+	value, err := held.recorded(index)
+	if !errors.Is(err, errUnrecorded) {
+		return value, err
 	}
+	var none T
 	if index != len(held.values) {
 		return none, fmt.Errorf("evaluation: case %d is asked before case %d is answered", index, len(held.values))
 	}
 	if err := ctx.Err(); err != nil {
 		return none, errors.Join(err, held.write(ctx))
 	}
-	value, err := run()
+	value, err = run()
 	if err != nil {
 		return none, errors.Join(err, held.write(ctx))
 	}

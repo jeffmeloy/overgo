@@ -488,31 +488,6 @@
           ]
         },
         {
-          "id": "model-calls",
-          "title": "One record of model calls for every role, replayable offline",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestBoundModelReplayRefusesMissingOrMismatchedRecordings$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Each modeled operation in the pinned slice consumes its recorded response or bound vector fixture. A missing or mismatched recording cannot invoke a live service.",
-          "depends_on": [
-            "bind/crosswalk"
-          ]
-        },
-        {
-          "id": "stats",
-          "title": "Port the calibration statistics into one numerical owner",
-          "verify": "go test ./internal/tensorstats -count=1 -run '^TestCalibrationDependsOnPopulationRecipeAndVectorDimensions$'",
-          "files": [
-            "internal/tensorstats"
-          ],
-          "rationale": "Reuse internal/tensorstats where definitions and ties agree. Keep stage calibration populations, fitted thresholds and quantization bounds separate. Share tested numerical operations with forward-fit only where the mathematical contracts match. Recorded numerical vectors agree under their declared tolerance. A consumer with changed vector dimensions and a skipped calibrator resolves the configured uncalibrated outcome, and a matching replay resolves the same qualified threshold.",
-          "depends_on": [
-            "bind/crosswalk",
-            "reference-ready/pin"
-          ]
-        },
-        {
           "id": "conformance",
           "title": "Prove shared stage receipts, replay and reuse on the first reader",
           "verify": "go test ./internal/runrecord -count=1 -run '^TestInterruptedIngestAndRebuildProduceTheSameReceipts$'",
@@ -530,19 +505,6 @@
       "id": "intake",
       "title": "Read and normalize a bounded input once, then verify atomic publication",
       "steps": [
-        {
-          "id": "core",
-          "title": "Read bounded records, clean turns and preserve typed tool and media payloads",
-          "verify": "go test ./internal/dataset -count=1 -run '^(TestReaderMatchesM1RepairsQuarantinesAndPositions|TestCleanTurnsEventsAndFlagsMatchM1|TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss)$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Match golden M1 source positions, accepted, repaired and quarantined counts and mapped records. Require byte-identical cleaned turns, events and flags. Round-trip tool names and payloads, preserving both getWeather and get_weather. Reassemble ordered media chunks byte for byte or report the rejection. Verify routing separately before enabling the affected consumer.",
-          "depends_on": [
-            "bind/identity",
-            "bind/reader-contracts"
-          ]
-        },
         {
           "id": "publication",
           "title": "Publish one validated generation using existing dataset and artifact types",
@@ -1333,23 +1295,6 @@
             "linux-integrity/assembly",
             "fixture-reach/do"
           ]
-        }
-      ]
-    },
-    {
-      "id": "served-model-host-view",
-      "title": "The handler holds a host view of the served model that cannot start a resident operation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The handler holds a host view of the served model that cannot start a resident operation",
-          "verify": "go test ./internal/server -count=1 -run '^TestTheHandlersModelViewStartsNoResidentOperation$'",
-          "files": [
-            "internal/server",
-            "internal/inference",
-            "cmd/server"
-          ],
-          "rationale": "Left open by park-served-model/one-admission-owner: h.generator stays at about 90 host call sites and can be asserted back to the runner's resident operations, so a test guards a convention. A view of method values rules it out by type. Device reads through it take no lease and would read a parked runner after runner-release."
         }
       ]
     },

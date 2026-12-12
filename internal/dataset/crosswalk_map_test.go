@@ -201,27 +201,27 @@ func Crosswalk() []CrosswalkEntry {
 		// Contracts (SPEC §1-§9, §13, §14).
 		{
 			Name: "canonical-text", Kind: CrosswalkContract, Section: "§1", Reference: "combine_sharegpt/canon.py canonical_text",
-			Owner:       toMake(artifactPackage, "RecordText: invalid UTF-8 refused, CRLF and a lone CR made LF, then NFC; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Owner:       bound(artifactPackage, "RecordText", recordTextSymbol, "invalid UTF-8 refused, CRLF and a lone CR made LF, then NFC; the reader (ReferenceSource.Read) puts every mapped text through it, and the common-format importer calls the reader"),
 			Reuses:      []GoOwner{existing("internal/unicodenorm", "NFC", "NFC under Unicode 16, the reference's unidata_version; it keeps invalid bytes as boundaries, which RecordText refuses before it")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"})},
 			Unpinned:    "fixtures/spec/text_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest",
 		},
 		{
 			Name: "canonical-json", Kind: CrosswalkContract, Section: "§1", Reference: "combine_sharegpt/canon.py canonical_json, parse_json",
-			Owner:       toMake(artifactPackage, "EncodeRecordJSON: keys by code point, raw UTF-8 with only the mandatory escapes, source number text kept, computed floats refused; ParseRecordJSON reads source JSON keeping number text and refuses an escaped lone surrogate as it parses; the depth a source record may nest to is the reader's (too-deeply-nested); ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Owner:       bound(artifactPackage, "EncodeRecordJSON", encodeRecordJSONSymbol, "keys by code point, raw UTF-8 with only the mandatory escapes, source number text kept, computed floats refused; ParseRecordJSON reads source JSON keeping number text and refuses an escaped lone surrogate as it parses, where the reference quarantines it later as invalid-text or invalid-extra; the depth a source record may nest to is the reader's (too-deeply-nested)"),
 			Reuses:      []GoOwner{bound(artifactPackage, "JSONID", jsonIDSymbol, "Overgo's artifact identity (encoding/json, which escapes <, > and &, and U+2028), kept apart from the reference's record identities")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/record_extra.jsonl", SHA256: "62c6b7698b28187c3426defd93a0fe055766f471947d0418343d76cf3ef86061"}, FixtureRef{Path: "fixtures/golden/m1/dump/occurrence_tool.jsonl", SHA256: "9b693aa31b28000068e247d514c37ed889ea5d8a9f802c8d268bfef8118942a0"}, FixtureRef{Path: "fixtures/golden/m1/export/manifest.json", SHA256: "05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"})},
 			Unpinned:    "fixtures/spec/json_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest",
 		},
 		{
 			Name: "identities", Kind: CrosswalkContract, Section: "§2", Reference: "combine_sharegpt/canon.py record_id, clean_hash, prefix_hashes, text_hash",
-			Owner:       toMake(artifactPackage, "ConversationHash: record id and clean hash are one rule, beside ConversationPrefixHashes and RecordTextHash; a turn's kind, tool name, call id and payload come as the reader gives them (media by payload digest), and a clean hash is of turns without payloads, as the reference's clean stage reads them back from its store; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Owner:       bound(artifactPackage, "ConversationHash", conversationHashSymbol, "record id and clean hash are one rule, beside RecordTextHash; a turn's kind, tool name, call id and payload come as the reader gives them (media by payload digest), and a clean hash is of turns without payloads, as the reference's clean stage reads them back from its store; ConversationPrefixHashes waits beside its test in internal/artifact/record_identity_port_test.go for the clean stage, its caller"),
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"}, FixtureRef{Path: "fixtures/golden/m1/dump/conversation_prefix.jsonl", SHA256: "02069843471cbabf49e84bd13e1f2efbeda7afe4523336397eea8b17964274ba"}, FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"})},
 			Unpinned:    "fixtures/spec/id_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest; its source_records case maps ShareGPT records, which intake/reader ports",
 		},
 		{
 			Name: "hash-derived-choice", Kind: CrosswalkContract, Section: "§3", Reference: "combine_sharegpt/split.py select_partition, uniform, chosen",
-			Owner:       toMake(artifactPackage, "SelectHashPartition: the weighted SHA-256 partition rule (Overgo's selectPartition, deleted from internal/dataset/split.go in 9ec874a92) with its partition refusals, beside HashUniform and HashChosen; the groups a split assigns (related links and verified near pairs) are the splits step's; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Owner:       toMake(artifactPackage, "SelectHashPartition: the weighted SHA-256 partition rule (Overgo's selectPartition, deleted from internal/dataset/split.go in 9ec874a92) with its partition refusals, beside HashUniform and HashChosen; the groups a split assigns (related links and verified near pairs) are the splits step's; ported beside its test in internal/artifact/record_identity_port_test.go, it moves into production with the split stage, its first caller"),
 			Reuses:      []GoOwner{bound(datasetPackage, "SplitOf", splitOfSymbol, "builds memberships, views and the split document from records already partitioned")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/train.jsonl", SHA256: "2c133119362d06aef90e6b0a572c48d389a288a908f558ed634515df42d3dfa0"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/validation.jsonl", SHA256: "ce01b9717bcc0c8434aec47a538943ecd64d57df17233d5122c8725993d42cb6"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/test.jsonl", SHA256: "63364522458685766529e4b76df1e97750dca3928bffa8db31a09df679b73447"}, FixtureRef{Path: "fixtures/golden/m1/export/manifest.json", SHA256: "05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"})},
 			Unpinned:    "fixtures/spec/split_vectors.json and uniform_vectors.json lie outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries them under the reference commit's digest",
@@ -263,13 +263,17 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "model-calls", Kind: CrosswalkContract, Section: "§13", Reference: "combine_sharegpt/model/client.py and record.py",
-			Owner:       existing("internal/evaluation", "replayJudged", "the judged-answer memo keeps an answer by what was asked; it lacks the reference's call key (SHA-256 of canonical {model, path, request}), the embeddings, completions, chat and /tokenize paths, response validation, and replay that refuses an unrecorded key"),
-			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/model_call.jsonl", SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, FixtureRef{Path: "fixtures/golden/m4/calls.json", SHA256: "9b66c2a35a05ef6717d964efb07a682267b743cd4658ba602abec3c35da02577"}, FixtureRef{Path: "fixtures/golden/m5/calls.json", SHA256: "c9644fac02557c602d97c22bf8ec9caea3d7ac639964d0d9eba4d87d7a71f88f"})},
+			Owner: existing("internal/evaluation", "readRecording", "the evaluation memo's recording, read through a reader alone, so offline replay holds no model or client and an unrecorded call is missing evidence; the reference's call key, the binding of each pinned model name to its fixture definition, import by key and replay sit beside TestBoundModelReplayRefusesMissingOrMismatchedRecordings in internal/evaluation/model_calls_port_test.go until a curation stage makes a model call; response validation (validate.py), the in-flight join of one key (CallBook) and live calls port with that stage"),
+			Comparisons: []Comparison{
+				exact(FixtureRef{Path: "fixtures/golden/m1/dump/model_call.jsonl", SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, FixtureRef{Path: "fixtures/golden/m4/calls.json", SHA256: "9b66c2a35a05ef6717d964efb07a682267b743cd4658ba602abec3c35da02577"}, FixtureRef{Path: "fixtures/golden/m5/calls.json", SHA256: "c9644fac02557c602d97c22bf8ec9caea3d7ac639964d0d9eba4d87d7a71f88f"}),
+				exact(FixtureRef{Path: "fixtures/golden/stages/entries/007-near-calibrate.jsonl.gz", SHA256: "fee5c5edb0decedfad4b66b56f7e0ec7b554dc190dc33380e521bbfc827bae0d"}, FixtureRef{Path: "fixtures/golden/stages/entries/009-related-groups.jsonl.gz", SHA256: "6de902ae1034a6bf646484ca21139597b258c3e0a1830c277fa34e549b044fdc"}, FixtureRef{Path: "fixtures/golden/stages/entries/020-deslop-validity.jsonl.gz", SHA256: "38b376782401ba281cd364b3ef35ea81d2174ce1249dbd6b7abe60b843d8a622"}, FixtureRef{Path: "fixtures/golden/stages/entries/021-deslop-rewrite.jsonl.gz", SHA256: "71c2b8c57483d4dcf70a629d172df011abd8646f12d4267aaa12e35a1779b7ff"}, FixtureRef{Path: "fixtures/golden/stages/entries/025-system-leakage.jsonl.gz", SHA256: "98d95e147eb7410345a23e5a9473d4288138f34d3e8f584c5438566480972919"}, FixtureRef{Path: "fixtures/golden/stages/entries/026-system-prompt.jsonl.gz", SHA256: "523af82c2cee447fb40b3c3cc3f5dacfa94ba5073820bbfa2fc1fe67943d3621"}, FixtureRef{Path: "fixtures/golden/stages/entries/027-token-counts.jsonl.gz", SHA256: "f9d0c3289a616a356625a50643f8a2601f379ac450e5bf264b295381e2b00b9c"}, FixtureRef{Path: "fixtures/golden/stages/entries/031-retrieval-measure.jsonl.gz", SHA256: "1f202c601b04472f82c7f4d099aa584607cda47a6d348741639df795837e94f2"}),
+				reviewed("the reference's models.<role>.replay flag chooses at run time whether an unrecorded key fails or calls the server; Overgo's offline replay is a recording read through a reader, built with no client, so it has no flag and cannot call", FixtureRef{Path: "fixtures/golden/stages/config.yaml", SHA256: "02a46f4c8ebe00883d68e68e9ccdf965e1189d804513661e52931f10d983b8b0"}),
+			},
 		},
 		{
-			Name: "calibration-statistics", Kind: CrosswalkContract, Section: "§14", Reference: "combine_sharegpt/calibration/estimate.py, select.py resolve_thresholds",
-			Owner:  toMake("internal/tensorstats", "the judge-corrected rate, its variance and clamped 95% interval, Wilson intervals, the threshold rule, Youden refusal and the threshold resolver; internal/tensorstats is the existing numerical owner (Quantile, BinomialUpperTail)"),
-			Reuses: []GoOwner{existing("internal/tensorstats", "Quantile", "a linear-interpolated quantile; the reference's nearest-rank and k-th smallest rules are not it")},
+			Name: "calibration-statistics", Kind: CrosswalkContract, Section: "§14", Reference: "combine_sharegpt/calibration/estimate.py, select.py choose_threshold, binding, resolve_thresholds",
+			Owner:  toMake("internal/tensorstats", "JudgeCorrectedRate (the corrected rate, its variance, the clamped 95% interval and the Youden refusal), ThresholdRule.Choose, CalibrationBinding over ProducerInputs, and ThresholdEvidence.Resolve; ported beside its test in internal/tensorstats/calibration_port_test.go (no command calibrates a dataset threshold yet), it moves into production with the first calibrating stage; Wilson intervals land with their first caller, embed selection or deslop-validity"),
+			Reuses: []GoOwner{existing("internal/tensorstats", "Quantile", "a linear-interpolated quantile; the reference's nearest-rank and k-th smallest rules are not it, and numpy's median, (a + b)/2, differs from it in the last place")},
 			Comparisons: []Comparison{
 				numerical(CalibrationExampleTolerance, SpecificationFixture),
 				numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/threshold.jsonl", SHA256: "94604833da75a1dff5540311c1abe58ebf299476504cd0e0c8959b543ed1ef01"}),
@@ -284,7 +288,7 @@ func Crosswalk() []CrosswalkEntry {
 		// Registered stages, in the reference's run order.
 		{
 			Name: "ingest", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.ingest.ingest.Ingest",
-			Owner: bound(datasetPackage, "ImportCommonFormat", importCommonFormatSymbol, "converts ShareGPT, OpenAI messages and alpaca records into messages; lacks the mapping specs (legacy_combine, tools, inline Hermes, media lists and parts, image_caption), raw record hashes, chunked reading, extras, the 34 quarantine reasons and occurrences ranked by priority"),
+			Owner: bound(datasetPackage, "ReferenceSource.Read", referenceReadSymbol, "reads one bounded record (ReadRawRecords) through its convention, the inline marker set, the turn grammar and media identification to the reference's turns, extras, tools, media and record id or quarantine reason, and the common-format importer (ImportCommonFormat) reads through it; lacks the stage around it: occurrences ranked by priority and the dump's rows (ported beside the test in reference_ingest_port_test.go), the Parquet row as the canonical JSON of every column, auto selection of a convention by the file's profile, the unit input hash and the run report"),
 			Reuses: []GoOwner{
 				bound(datasetPackage, "OpenParquetRows", openParquetRowsSymbol, "the bounded Parquet row reader, for images.parquet"),
 				existing("internal/objectstore", "Store", "content-addressed media bytes"),
@@ -302,7 +306,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "clean", Kind: CrosswalkMapStage, Section: "§11", Reference: "combine_sharegpt.clean.stage.Clean",
-			Owner:       toMake(datasetPackage, "the rule registry applied to a fixed point, would-empty and reject flags, clean events and script statistics"),
+			Owner:       toMake(datasetPackage, "the rule registry applied to a fixed point, would-empty and reject flags and clean events, over segments and sentences, ported beside its test (reference_clean_port_test.go) until a command cleans a dataset; lacks the script statistics (turn_script: NFKC and each letter's Unicode name)"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/002-clean.jsonl.gz", SHA256: "4dff7bc12544852e09a79cd638570935a208ed10c96c88df0f86353be9c64564"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_event.jsonl", SHA256: "656aa170fc8639a3c13b1e78c38ad28b5ebb75ffbf66c53b259b58a933195bda"}, FixtureRef{Path: "fixtures/golden/m1/dump/turn_script.jsonl", SHA256: "e5d54caa2cd80b04102f45b8c6c660e47eae7eba729320e859090c994b1270a6"})},
 		},
 		{
@@ -347,7 +351,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "byte-files", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.media.chunks.ByteFiles",
-			Owner:       toMake(datasetPackage, "files reassembled from hex chunks by signature, completeness and the byte layout that writes the source again"),
+			Owner:       toMake(datasetPackage, "files reassembled from hex chunks by signature, completeness and the byte layout that writes the source again, ported beside its test (reference_ingest_port_test.go readByteChunks, writeByteChunks) until a command reads a byte-chunks source; lacks storing the files in the object store"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/011-byte-files.jsonl.gz", SHA256: "e4d0d0d70b04e963bc2d69d2930eb6707984de719c3008b2f2be50f9d0dbc155"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/byte_file.jsonl", SHA256: "3706962fe0eade05cc4c9dee5d027f1b1eaff6224f1e1fa1f509e0169dc33eae"}, FixtureRef{Path: "fixtures/golden/m1/dump/byte_source.jsonl", SHA256: "35bf348323dae2fc055877cd5c4fea890b8e95628ec9d37993e5607e0fc06b50"})},
 		},
 		{
@@ -442,7 +446,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "tool-validate", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.ingest.tools.ToolValidate",
-			Owner:       toMake(datasetPackage, "tool definition and call checks as flags, nothing changed"),
+			Owner:       toMake(datasetPackage, "tool definition and call checks as flags, nothing changed, ported beside its test (reference_ingest_port_test.go validateReferenceTools) until a command validates a dataset's tools"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/028-tool-validate.jsonl.gz", SHA256: "5dff1cc1ac0a83d39a43c661c2dadc401a6a1f3271bfb1990dbba92cf45faba2"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"})},
 		},
 		{
@@ -564,6 +568,10 @@ func Crosswalk() []CrosswalkEntry {
 // The symbols internal/dataset binds by value, so a rename fails to compile.
 var (
 	jsonIDSymbol             = artifact.JSONID
+	recordTextSymbol         = artifact.RecordText
+	encodeRecordJSONSymbol   = artifact.EncodeRecordJSON
+	conversationHashSymbol   = artifact.ConversationHash
+	referenceReadSymbol      = ReferenceSource.Read
 	splitOfSymbol            = SplitOf
 	publicationBatchSymbol   = PublicationBatch
 	importCommonFormatSymbol = ImportCommonFormat

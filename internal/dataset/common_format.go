@@ -1,7 +1,6 @@
 package dataset
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,9 +19,10 @@ import (
 
 // The common chat formats a dataset arrives in -- alpaca {instruction, input,
 // output}, ShareGPT {conversations: [{from, value}]} and OpenAI messages
-// {messages: [{role, content}]} -- import through one converter into the
-// OpenAI messages form, one conversation per record, which the store
-// registers as a structured dataset.
+// {messages: [{role, content}]} -- import through the reference's record
+// reader (reference_mapping.go) into the OpenAI messages form, one
+// conversation per record identity, which the store registers as a
+// structured dataset.
 
 // ModalityStructured classes the JSON, CSV and Parquet records a dataset
 // holds.
@@ -39,59 +39,43 @@ type Conversation struct {
 	Messages []ChatMessage `json:"messages"`
 }
 
-// shareGPTRoles maps a ShareGPT speaker to its role.
-var shareGPTRoles = map[string]string{"system": "system", "human": "user", "user": "user", "gpt": "assistant", "assistant": "assistant"}
-
-// messageRoles are the roles a conversation keeps.
-var messageRoles = map[string]bool{"system": true, "user": true, "assistant": true}
-
-// commonRecord holds the fields any of the three formats sets.
-type commonRecord struct {
-	Messages      []commonMessage `json:"messages"`
-	Conversations []struct {
-		From  string `json:"from"`
-		Value string `json:"value"`
-	} `json:"conversations"`
-	System      string  `json:"system"`
-	Instruction *string `json:"instruction"`
-	Input       string  `json:"input"`
-	Output      *string `json:"output"`
-}
-
-// commonMessage is an OpenAI message whose content is text or text parts.
-type commonMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-}
-
-// convertCommonFormat reads a JSON Lines file or a JSON array of records in
-// any of the three formats and returns each as a conversation, with the
-// formats it met in the order it met them.
+// convertCommonFormat reads a JSON Lines file or a JSON array of records through the reference's bounded reader, each
+// in the convention its anchor names (ReferenceSource with no convention), and returns each conversation once, in the
+// order its first record stands, with the conventions it met in the order it met them. A record the reader
+// quarantines, or one holding a tool or media turn the messages form cannot hold, refuses the file with its position
+// and reason. It reads no media file: a media path names nothing under no media root.
 func convertCommonFormat(source io.Reader) ([]Conversation, []string, error) {
-	reader := bufio.NewReader(source)
-	decoder := json.NewDecoder(reader)
-	if first, err := firstByte(reader); err != nil {
-		return nil, nil, err
-	} else if first == '[' {
-		if _, err := decoder.Token(); err != nil {
-			return nil, nil, err
-		}
-	}
+	var reader ReferenceSource
 	var conversations []Conversation
 	var formats []string
-	for decoder.More() {
-		var record commonRecord
-		if err := decoder.Decode(&record); err != nil {
-			return nil, nil, fmt.Errorf("dataset: record %d: %w", len(conversations)+1, err)
-		}
-		conversation, format, err := record.conversation()
+	seen := map[string]bool{}
+	err := ReadRawRecords(source, DefaultRecordLimits, func(raw RawRecord) error {
+		record, err := reader.Read(raw)
 		if err != nil {
-			return nil, nil, fmt.Errorf("dataset: record %d: %w", len(conversations)+1, err)
+			return fmt.Errorf("dataset: record at position %d: %w", raw.Position, err)
+		}
+		if !slices.Contains(formats, record.Convention) {
+			formats = append(formats, record.Convention)
+		}
+		if seen[record.ID] {
+			return nil
+		}
+		seen[record.ID] = true
+		var conversation Conversation
+		if record.System != nil {
+			conversation.Messages = append(conversation.Messages, ChatMessage{Role: roleSystem, Content: *record.System})
+		}
+		for _, turn := range record.Turns {
+			if turn.Kind != turnText {
+				return fmt.Errorf("dataset: record at position %d holds a %s turn; the messages form holds text turns only", raw.Position, turn.Kind)
+			}
+			conversation.Messages = append(conversation.Messages, ChatMessage{Role: turn.Role, Content: turn.Text})
 		}
 		conversations = append(conversations, conversation)
-		if !slices.Contains(formats, format) {
-			formats = append(formats, format)
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 	if len(conversations) == 0 {
 		return nil, nil, errors.New("dataset: the file holds no records")
@@ -101,91 +85,6 @@ func convertCommonFormat(source io.Reader) ([]Conversation, []string, error) {
 
 // byteOrderMark opens a UTF-8 file some editors save.
 const byteOrderMark = "\ufeff"
-
-// firstByte peeks the first byte past a byte order mark and white space.
-func firstByte(reader *bufio.Reader) (byte, error) {
-	if peeked, _ := reader.Peek(len(byteOrderMark)); string(peeked) == byteOrderMark {
-		_, _ = reader.Discard(len(byteOrderMark))
-	}
-	for {
-		next, err := reader.ReadByte()
-		if err != nil {
-			return 0, fmt.Errorf("dataset: the file holds no records: %w", err)
-		}
-		if !strings.ContainsRune(" \t\r\n", rune(next)) {
-			return next, reader.UnreadByte()
-		}
-	}
-}
-
-// conversation normalizes one record, naming the format it was in.
-func (record commonRecord) conversation() (Conversation, string, error) {
-	var conversation Conversation
-	add := func(role, content string) {
-		conversation.Messages = append(conversation.Messages, ChatMessage{Role: role, Content: content})
-	}
-	var format string
-	switch {
-	case len(record.Messages) > 0:
-		format = "openai-messages"
-		for _, message := range record.Messages {
-			content, err := messageText(message.Content)
-			if err != nil {
-				return Conversation{}, "", err
-			}
-			if !messageRoles[message.Role] {
-				return Conversation{}, "", fmt.Errorf("message role %q is not system, user or assistant", message.Role)
-			}
-			add(message.Role, content)
-		}
-	case len(record.Conversations) > 0:
-		format = "sharegpt"
-		for _, turn := range record.Conversations {
-			role, known := shareGPTRoles[turn.From]
-			if !known {
-				return Conversation{}, "", fmt.Errorf("conversation speaker %q is not system, human or gpt", turn.From)
-			}
-			add(role, turn.Value)
-		}
-	case record.Instruction != nil && record.Output != nil:
-		format = "alpaca"
-		if record.System != "" {
-			add("system", record.System)
-		}
-		prompt := *record.Instruction
-		if record.Input != "" {
-			prompt += "\n\n" + record.Input
-		}
-		add("user", prompt)
-		add("assistant", *record.Output)
-	default:
-		return Conversation{}, "", errors.New("the record is none of alpaca {instruction, output}, ShareGPT {conversations} or OpenAI {messages}")
-	}
-	return conversation, format, nil
-}
-
-// messageText reads an OpenAI content: a string, or text parts joined.
-func messageText(content json.RawMessage) (string, error) {
-	var text string
-	if err := json.Unmarshal(content, &text); err == nil {
-		return text, nil
-	}
-	var parts []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(content, &parts); err != nil {
-		return "", errors.New("message content is neither text nor text parts")
-	}
-	texts := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part.Type != "text" {
-			return "", fmt.Errorf("message content part %q is not text", part.Type)
-		}
-		texts = append(texts, part.Text)
-	}
-	return strings.Join(texts, ""), nil
-}
 
 // ImportCommonFormat converts a file in any of the common chat formats into
 // a new directory under root, one conversation per JSON file named by its

@@ -201,8 +201,12 @@ func TestRuntimeStreamDeliversServingObservation(t *testing.T) {
 			t.Fatalf("reconnected live event = %+v", next)
 		}
 		reconnected.stop()
+		// The served model the restart serves again, as a lease yields it.
+		lease := testcheck.Must(handler.sessions.Lease(t.Context(), -1))(t)
+		model := lease.Model().model
+		testcheck.NoError(t, lease.Release())
 		testcheck.NoError(t, handler.Close())
-		restarted := testcheck.Must(New(handler.config, handler.generator))(t)
+		restarted := testcheck.Must(New(handler.config, model))(t)
 		t.Cleanup(func() { _ = restarted.Close() })
 		afterRestart := openRuntimeServingProbe(t, restarted)
 		restored := servingStreamInitial(t, afterRestart)

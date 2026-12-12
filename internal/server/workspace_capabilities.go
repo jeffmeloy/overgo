@@ -60,13 +60,13 @@ var reasoningEfforts = []string{"low", "medium", "high", "xhigh"}
 // with each reasoning setting and keeps those that change what the model
 // sees; a template that reads none, or no template, offers no control.
 func (h *Handler) probeTemplateReasoning() *workspaceReasoning {
-	formatter, ok := h.generator.(toolAwareChatFormatter)
-	if !ok {
+	format := h.host.formatChatWithOptions
+	if format == nil {
 		return nil
 	}
 	probe := []inference.ChatMessage{{Role: inference.ChatRoleUser, Content: "?"}}
 	render := func(thinking bool, kwargs map[string]any) (string, bool) {
-		text, err := formatter.FormatChatWithOptions(probe, inference.ChatFormatOptions{
+		text, err := format(probe, inference.ChatFormatOptions{
 			AddGenerationPrompt: true, EnableThinking: thinking, TemplateKwargs: kwargs,
 		})
 		return text, err == nil
@@ -133,10 +133,8 @@ type workspaceMode struct {
 // generator, the loaded projectors, the media decoders this binary
 // registers, and the same capability switch the tabs use.
 func (h *Handler) workspaceModelCapabilities(ctx context.Context, listing workspaceListing) (workspaceModelCapabilities, bool) {
-	var model inference.ModelProperties
-	if api, ok := h.generator.(modelPropertiesAPI); ok {
-		model = api.ModelProperties()
-	} else if !h.hasWorkspaceCapability(ctx, listing, workflowGeneration, "") {
+	model := h.host.properties()
+	if h.host.modelProperties == nil && !h.hasWorkspaceCapability(ctx, listing, workflowGeneration, "") {
 		return workspaceModelCapabilities{}, false
 	}
 	image := h.config.ImageProjector != nil || h.config.Qwen3VLProjector != nil
@@ -176,8 +174,8 @@ func (h *Handler) workspaceModelCapabilities(ctx context.Context, listing worksp
 	}
 	document.Reasoning = h.templateReasoning()
 	document.Adapters = []workspaceAdapter{}
-	if controller, ok := h.generator.(loRAAdaptersAPI); ok {
-		for _, adapter := range controller.LoRAAdapters() {
+	if h.host.loraAdapters != nil {
+		for _, adapter := range h.host.loraAdapters() {
 			document.Adapters = append(document.Adapters, workspaceAdapter{ID: adapter.ID, Name: filepath.Base(adapter.Path), Scale: adapter.Scale})
 		}
 	}

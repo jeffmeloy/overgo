@@ -24,12 +24,11 @@ func (h *Handler) activeRecipe(response http.ResponseWriter, request *http.Reque
 		writeInvalidRequest(response, fmt.Errorf("invalid recipe task %q", task))
 		return
 	}
-	inspector, ok := h.generator.(recipeInspectionAPI)
-	if !ok {
+	if h.host.recipeRuntimeDescription == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "recipe inspection is unavailable")
 		return
 	}
-	description, err := inspector.RecipeRuntimeDescription(task)
+	description, err := h.host.recipeRuntimeDescription(task)
 	if err != nil {
 		writeJSON(response, http.StatusOK, activeRecipeResponse{Refusal: err.Error()})
 		return

@@ -66,15 +66,14 @@ func (h *Handler) parseRequestLoRA(raw json.RawMessage) ([]inference.LoRAScale, 
 	if trimmed == "" || trimmed == "null" {
 		return nil, false, nil
 	}
-	controller, ok := h.generator.(loRAAdaptersAPI)
-	if !ok {
+	if h.host.loraAdapters == nil {
 		return nil, false, errors.New("per-request lora is unavailable")
 	}
 	var requested []inference.LoRAScale
 	if err := strictjson.Decode(strings.NewReader(trimmed), &requested); err != nil {
 		return nil, false, fmt.Errorf("invalid lora: %w", err)
 	}
-	loaded := controller.LoRAAdapters()
+	loaded := h.host.loraAdapters()
 	valid := make(map[int]struct{}, len(loaded))
 	for _, adapter := range loaded {
 		valid[adapter.ID] = struct{}{}
@@ -270,10 +269,7 @@ func (h *Handler) nativeGenerationSettings(
 	maxTokens int,
 	stops []string,
 ) map[string]any {
-	contextLength := uint32(0)
-	if api, ok := h.generator.(modelPropertiesAPI); ok {
-		contextLength = api.ModelProperties().ContextLength
-	}
+	contextLength := h.host.properties().ContextLength
 	return map[string]any{
 		"model":                 h.config.ModelID,
 		"n_ctx":                 contextLength,

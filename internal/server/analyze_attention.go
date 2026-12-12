@@ -58,8 +58,7 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "attention capture is unavailable")
 		return
 	}
-	tokenizerAPI, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	if h.host.tokenization == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "tokenization is unavailable")
 		return
 	}
@@ -68,7 +67,7 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 		return
 	}
 
-	tokens, err := tokenizerAPI.TokenizeText(body.Prompt, true, true)
+	tokens, err := h.host.tokenization.tokenizeText(body.Prompt, true, true)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return
@@ -95,10 +94,7 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "exact attention capture is unavailable")
 		return
 	}
-	blockCount := 0
-	if properties, ok := h.generator.(modelPropertiesAPI); ok {
-		blockCount = int(properties.ModelProperties().BlockCount)
-	}
+	blockCount := int(h.host.properties().BlockCount)
 	layer := int(layers[len(layers)/2])
 	if body.Layer != nil {
 		layer = *body.Layer
@@ -120,11 +116,10 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 	}
 
 	tokenList := make([]analyzeAttentionToken, len(tokens))
-	pieceAPI, hasPieces := h.generator.(tokenPieceAPI)
 	for index, id := range tokens {
 		text := ""
-		if hasPieces {
-			if piece, pieceErr := pieceAPI.TokenPiece(id); pieceErr == nil {
+		if h.host.tokenPiece != nil {
+			if piece, pieceErr := h.host.tokenPiece(id); pieceErr == nil {
 				text = piece
 			}
 		}

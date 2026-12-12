@@ -40,36 +40,6 @@ type chatCompletionRequest struct {
 	Stream bool `json:"stream"`
 }
 
-func formatChatRequest(
-	formatter chatFormatter,
-	messages []inference.ChatMessage,
-	tools []inference.ChatTool,
-	addGenerationPrompt *bool,
-	kwargs map[string]any,
-) (string, error) {
-	addPrompt := true
-	if addGenerationPrompt != nil {
-		addPrompt = *addGenerationPrompt
-	}
-	enableThinking, extras, err := chatTemplateKwargs(kwargs)
-	if err != nil {
-		return "", err
-	}
-	if len(tools) == 0 && addPrompt && enableThinking && len(extras) == 0 {
-		return formatter.FormatChat(messages)
-	}
-	extended, ok := formatter.(toolAwareChatFormatter)
-	if !ok {
-		return "", errors.New("tool-aware chat formatting is unavailable")
-	}
-	return extended.FormatChatWithOptions(messages, inference.ChatFormatOptions{
-		Tools:               tools,
-		AddGenerationPrompt: addPrompt,
-		EnableThinking:      enableThinking,
-		TemplateKwargs:      extras,
-	})
-}
-
 func chatMediaCount(messages []inference.ChatMessage) int {
 	count := 0
 	for index := range messages {
@@ -195,7 +165,6 @@ const templateThinkingKwarg = "enable_thinking"
 
 func (h *Handler) parseChatMultimodalPrompt(
 	ctx context.Context,
-	formatter chatFormatter,
 	body chatCompletionRequest,
 	promptTools []inference.ChatTool,
 ) (nativePrompt, error) {
@@ -283,8 +252,7 @@ func (h *Handler) parseChatMultimodalPrompt(
 	if err := validateMultimodalImages(images); err != nil {
 		return nativePrompt{}, err
 	}
-	formatted, err := formatChatRequest(
-		formatter,
+	formatted, err := h.host.formatChatRequest(
 		messages,
 		promptTools,
 		body.AddPrompt,
@@ -334,7 +302,6 @@ func chatSingleMediaCompatible(media []inference.ChatMediaPart) bool {
 
 func (h *Handler) normalizeChatPrompt(
 	ctx context.Context,
-	formatter chatFormatter,
 	body chatCompletionRequest,
 	promptTools []inference.ChatTool,
 	executeTools bool,
@@ -354,10 +321,10 @@ func (h *Handler) normalizeChatPrompt(
 	}
 	var prompt nativePrompt
 	if chatMediaCount(body.Messages) != 0 {
-		prompt, err = h.parseChatMultimodalPrompt(ctx, formatter, body, promptTools)
+		prompt, err = h.parseChatMultimodalPrompt(ctx, body, promptTools)
 	} else {
 		var text string
-		text, err = formatChatRequest(formatter, body.Messages, promptTools, body.AddPrompt, body.TemplateKwargs)
+		text, err = h.host.formatChatRequest(body.Messages, promptTools, body.AddPrompt, body.TemplateKwargs)
 		prompt = nativePrompt{Text: text, Response: text}
 	}
 	if err != nil {
@@ -421,8 +388,7 @@ func (h *Handler) chatInputTokens(response http.ResponseWriter, request *http.Re
 }
 
 func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Request) {
-	formatter, ok := h.requireChatFormatter(response)
-	if !ok {
+	if !h.requireChatFormatter(response) {
 		return
 	}
 	var body chatCompletionRequest
@@ -441,13 +407,14 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 		writeInvalidRequest(response, err)
 		return
 	}
-	normalizedPrompt, err := h.normalizeChatPrompt(request.Context(), formatter, body, toolSelection.prompt, true)
+	normalizedPrompt, err := h.normalizeChatPrompt(request.Context(), body, toolSelection.prompt, true)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return
 	}
-	var parser chatOutputParser
+	var parser chatOutputParse
 	if len(toolSelection.active) != 0 {
+		var ok bool
 		parser, ok = h.requireChatOutputParser(response, "tool-call")
 		if !ok {
 			return
@@ -662,7 +629,7 @@ func (h *Handler) completeChat(
 	id string,
 	n int,
 	tools []inference.ChatTool,
-	parser chatOutputParser,
+	parser chatOutputParse,
 ) {
 	choices := make([]chatChoice, 0, n)
 	promptTokens := 0
@@ -696,7 +663,7 @@ func (h *Handler) completeChat(
 					message, err = channel.parse(parser, tools)
 				}
 			} else {
-				message, err = parser.ParseChatOutput(pump.text(), tools)
+				message, err = parser(pump.text(), tools)
 			}
 			if err != nil {
 				writeGenerationError(response, err)
@@ -768,7 +735,7 @@ func (h *Handler) streamChatCompletion(
 	id string,
 	n int,
 	tools []inference.ChatTool,
-	parser chatOutputParser,
+	parser chatOutputParse,
 ) {
 	flusher, ok := beginSSE(response)
 	if !ok {
@@ -801,7 +768,7 @@ func (h *Handler) streamChatCompletion(
 		}
 		toolStream, err := newPromptChatDeltaStream(plan, tools)
 		if err == nil && toolStream == nil {
-			toolStream, err = newToolDeltaStream(h.generator, tools)
+			toolStream, err = newToolDeltaStream(h.host, tools)
 		}
 		if err != nil {
 			_ = emitGenerationError(stream.write, err)

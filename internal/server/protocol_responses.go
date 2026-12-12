@@ -132,8 +132,7 @@ func resolvedSampling(sampler *sampling.Sampler) *responseSampling {
 }
 
 func (h *Handler) responses(response http.ResponseWriter, request *http.Request) {
-	formatter, ok := h.requireChatFormatter(response)
-	if !ok {
+	if !h.requireChatFormatter(response) {
 		return
 	}
 	var body responsesRequest
@@ -159,7 +158,7 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 	} else if reasoningSummary {
 		parserFeature = "reasoning"
 	}
-	var parser chatOutputParser
+	var parser chatOutputParse
 	if parserFeature != "" {
 		parser, ok = h.requireChatOutputParser(response, parserFeature)
 		if !ok {
@@ -169,7 +168,6 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 	turn := cloneResponseMessages(built.current)
 	normalizedPrompt, err := h.normalizeChatPrompt(
 		request.Context(),
-		formatter,
 		built.chat,
 		toolSelection.prompt,
 		true,
@@ -256,7 +254,7 @@ func (h *Handler) runResponseTurn(
 	turn []inference.ChatMessage,
 	parent artifact.ID,
 	reasoningSummary bool,
-	parser chatOutputParser,
+	parser chatOutputParse,
 	session turnSession,
 ) {
 	channel, err := newPromptChatDeltaStream(plan, tools)
@@ -303,7 +301,7 @@ func (h *Handler) runResponseTurn(
 				message, err = channel.parse(parser, tools)
 			}
 		} else {
-			message, err = parser.ParseChatOutput(result.pump.text(), tools)
+			message, err = parser(result.pump.text(), tools)
 		}
 		if err != nil {
 			writeGenerationError(response, err)
@@ -357,7 +355,7 @@ func (h *Handler) streamResponses(
 	parent artifact.ID,
 	store bool,
 	reasoningSummary bool,
-	parser chatOutputParser,
+	parser chatOutputParse,
 	channel *toolDeltaStream,
 	session turnSession,
 ) {
@@ -473,7 +471,7 @@ func (h *Handler) streamResponses(
 	toolStream := channel
 	var streamErr error
 	if toolStream == nil {
-		toolStream, streamErr = newToolDeltaStream(h.generator, tools)
+		toolStream, streamErr = newToolDeltaStream(h.host, tools)
 	}
 	if streamErr != nil {
 		fail(streamErr)

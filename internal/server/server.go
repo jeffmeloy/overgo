@@ -258,18 +258,16 @@ func (h *Handler) admitSpeculation(requested *bool) (bool, error) {
 
 // speculatesByDefault reports whether the served model speculates a request that does not say.
 func (h *Handler) speculatesByDefault() bool {
-	declared, ok := h.generator.(speculativeDraftAPI)
-	return ok && h.speculativeDraftTokens() > 0 && declared.SpeculatesByDefault()
+	return h.speculativeDraftTokens() > 0 && h.host.speculatesByDefault
 }
 
 // speculativeDraftTokens is the served model's declared draft span; context
 // shifting rules speculation out, since its spans only append.
 func (h *Handler) speculativeDraftTokens() int {
-	declared, ok := h.generator.(speculativeDraftAPI)
-	if !ok || h.config.ContextShift {
+	if h.config.ContextShift {
 		return 0
 	}
-	return declared.SpeculativeDraftTokens()
+	return h.host.draftTokens
 }
 
 type deviceMemoryAPI interface {
@@ -478,9 +476,9 @@ func (stats *slotRuntimeStats) snapshot(includeText bool) (string, string, slotS
 // description, its session director, sampling defaults, slot accounting, and the
 // response-side helpers the OpenAI, native, and Anthropic protocols share.
 type servingWorkspace struct {
-	// generator describes the served model on the host: its tokenizer, template, properties, vocabulary and device
-	// readings. A forward pass, a cache or adapter change and a park run on the resident a lease of sessions yields.
-	generator Generator
+	// host is the served model on the host: its tokenizer, template, properties, vocabulary and device readings. A
+	// forward pass, a cache or adapter change and a park run on the resident a lease of sessions yields.
+	host servedHost
 	// sessions is the one admission and parking owner of the served model (servedModel).
 	sessions        *capabilityruntime.ModelSessionDirector[struct{}, servedModel, struct{}]
 	defaultSampling sampling.Config
@@ -747,7 +745,7 @@ func New(config Config, generator Generator) (*Handler, error) {
 		repository:  repository,
 		environment: environment,
 		servingWorkspace: servingWorkspace{
-			generator:           generator,
+			host:                newServedHost(generator, sessions),
 			sessions:            sessions,
 			defaultSampling:     defaultSampler.Config(),
 			thinkingOffSampling: thinkingOffSampling,
@@ -994,24 +992,22 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 		breakerStrings = h.config.RuntimePolicy.SamplingFor(thinking).DryBreakers
 	}
 	if len(breakerStrings) > 0 {
-		breakerTokenizer, ok := h.generator.(dryBreakerTokenizer)
-		if !ok {
+		if h.host.tokenizeDryBreakers == nil {
 			return nil, errors.New("server: generator does not support DRY string breakers")
 		}
 		var err error
-		dryBreakers, err = breakerTokenizer.TokenizeDryBreakers(breakerStrings)
+		dryBreakers, err = h.host.tokenizeDryBreakers(breakerStrings)
 		if err != nil {
 			return nil, fmt.Errorf("server: tokenize DRY breakers: %w", err)
 		}
 	}
 	var grammar *sampling.TokenGrammar
 	if len(body.GrammarChoices) > 0 {
-		grammarTokenizer, ok := h.generator.(grammarChoiceTokenizer)
-		if !ok {
+		if h.host.tokenizeGrammarChoices == nil {
 			return nil, errors.New("server: generator does not support grammar choices")
 		}
 		var err error
-		grammar, err = grammarTokenizer.TokenizeGrammarChoices(body.GrammarChoices)
+		grammar, err = h.host.tokenizeGrammarChoices(body.GrammarChoices)
 		if err != nil {
 			return nil, fmt.Errorf("server: tokenize grammar choices: %w", err)
 		}
@@ -1020,8 +1016,7 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 	if body.Grammar != "" {
 		var err error
 		if body.GrammarLazy {
-			compiler, ok := h.generator.(lazyGBNFCompiler)
-			if !ok {
+			if h.host.compileLazyGBNF == nil {
 				return nil, errors.New("server: generator does not support lazy GBNF")
 			}
 			triggerTokens := make([]tokenizer.TokenID, len(body.GrammarTriggerTokens))
@@ -1031,7 +1026,7 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 				}
 				triggerTokens[index] = tokenizer.TokenID(token)
 			}
-			gbnf, err = compiler.CompileLazyGBNF(
+			gbnf, err = h.host.compileLazyGBNF(
 				body.Grammar,
 				body.GrammarRoot,
 				body.GrammarTriggerPatterns,
@@ -1042,11 +1037,10 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 				len(body.GrammarTriggerTokens) > 0 {
 				return nil, errors.New("server: grammar triggers require grammar_lazy")
 			}
-			compiler, ok := h.generator.(gbnfCompiler)
-			if !ok {
+			if h.host.compileGBNF == nil {
 				return nil, errors.New("server: generator does not support GBNF")
 			}
-			gbnf, err = compiler.CompileGBNF(body.Grammar, body.GrammarRoot)
+			gbnf, err = h.host.compileGBNF(body.Grammar, body.GrammarRoot)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("server: compile GBNF: %w", err)
@@ -1068,12 +1062,11 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 	}
 	var infillVocabulary *sampling.InfillVocabulary
 	if slices.Contains(samplerOrder, sampling.SamplerInfill) {
-		provider, ok := h.generator.(infillVocabularyProvider)
-		if !ok {
+		if h.host.samplingInfillVocabulary == nil {
 			return nil, errors.New("server: generator does not expose infill vocabulary")
 		}
 		var err error
-		infillVocabulary, err = provider.SamplingInfillVocabulary()
+		infillVocabulary, err = h.host.samplingInfillVocabulary()
 		if err != nil {
 			return nil, fmt.Errorf("server: load infill vocabulary: %w", err)
 		}
@@ -1083,11 +1076,11 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 		return nil, err
 	}
 	if body.IgnoreEOS {
-		vocabulary, ok := h.generator.(samplingVocabulary)
-		if !ok {
+		vocabulary := h.host.samplingVocabulary
+		if vocabulary == nil {
 			return nil, errors.New("server: generator does not expose EOG tokens")
 		}
-		for _, token := range vocabulary.SamplingEOGTokens() {
+		for _, token := range vocabulary.eogTokens() {
 			logitBiases = append(logitBiases, sampling.LogitBias{
 				Token: int(token),
 				Bias:  sampling.BannedLogit(),
@@ -1144,7 +1137,7 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 	if !strictjson.HasValue(raw) {
 		return nil, nil
 	}
-	vocabulary, _ := h.generator.(samplingVocabulary)
+	vocabulary := h.host.samplingVocabulary
 	add := func(
 		result []sampling.LogitBias,
 		key json.RawMessage,
@@ -1157,7 +1150,7 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 		var token int
 		if err := json.Unmarshal(key, &token); err == nil {
 			if token < 0 ||
-				(vocabulary != nil && token >= vocabulary.SamplingVocabularySize()) {
+				(vocabulary != nil && token >= vocabulary.size()) {
 				return nil, fmt.Errorf("server: logit-bias token %d is out of range", token)
 			}
 			return append(result, sampling.LogitBias{Token: token, Bias: bias}), nil
@@ -1169,7 +1162,7 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 		if vocabulary == nil {
 			return nil, errors.New("server: generator cannot tokenize logit-bias text")
 		}
-		tokens, err := vocabulary.TokenizeSamplingText(text)
+		tokens, err := vocabulary.tokenize(text)
 		if err != nil {
 			return nil, fmt.Errorf("server: tokenize logit-bias text: %w", err)
 		}

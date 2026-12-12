@@ -46,8 +46,7 @@ type promptEnhanceResponse struct {
 // original so a run that uses the rewrite keeps the original as its
 // source.
 func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Request) {
-	formatter, ok := h.requireChatFormatter(response)
-	if !ok {
+	if !h.requireChatFormatter(response) {
 		return
 	}
 	var body promptEnhanceRequest
@@ -63,7 +62,7 @@ func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Requ
 		{Role: inference.ChatRoleSystem, Content: promptEnhanceInstruction},
 		{Role: inference.ChatRoleUser, Content: original},
 	}}
-	prompt, err := h.normalizeChatPrompt(request.Context(), formatter, chat, nil, false)
+	prompt, err := h.normalizeChatPrompt(request.Context(), chat, nil, false)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return

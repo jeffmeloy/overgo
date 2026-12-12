@@ -72,7 +72,7 @@ func (h *Handler) rerank(response http.ResponseWriter, request *http.Request) {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "reranking is unavailable")
 		return
 	}
-	if capability, ok := h.generator.(RankCapability); ok && !capability.SupportsRank() {
+	if h.host.declinesRank {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "reranking is unavailable")
 		return
 	}

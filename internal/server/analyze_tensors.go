@@ -208,12 +208,11 @@ func (h *Handler) characterizeLoadedModel(ctx context.Context, response http.Res
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "tensor analysis policy is unavailable")
 		return nil, "", nil, false
 	}
-	api, ok := h.generator.(modelPropertiesAPI)
-	if !ok {
+	if h.host.modelProperties == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "model properties are unavailable")
 		return nil, "", nil, false
 	}
-	path := api.ModelProperties().Path
+	path := h.host.modelProperties().Path
 	if path == "" {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "model path is unavailable for tensor analysis")
 		return nil, "", nil, false
@@ -244,11 +243,11 @@ type tensorFile struct {
 // model, by its inventory's owner, from the cached inventory; empty when no
 // model file is served.
 func (h *Handler) servedTensorModel() string {
-	api, ok := h.generator.(modelPropertiesAPI)
-	if !ok || api.ModelProperties().Path == "" {
+	path := h.host.properties().Path
+	if path == "" {
 		return ""
 	}
-	inventory, err := h.servedTensorInventory(api.ModelProperties().Path, nil)
+	inventory, err := h.servedTensorInventory(path, nil)
 	if err != nil {
 		return ""
 	}

@@ -239,3 +239,67 @@ func TestParkedResidentModel(t *testing.T) {
 		testcheck.NoError(t, lease.Release())
 	})
 }
+
+// TestAReadingHoldsTheResidentModelOnTheCard: ReadResident reads the resident model where it is on the card, taking no
+// admission slot: beside a lease that holds the only one, and while a park waits for that lease, since the model is not
+// released until it returns. A park releases the model only once a reading ends. With the model released, after a
+// restore that failed, and after Close, a reading runs nothing.
+func TestAReadingHoldsTheResidentModelOnTheCard(t *testing.T) {
+	t.Parallel()
+	trail := &parkTrail{}
+	director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail}))(t)
+	held, ok := director.TryLease(-1)
+	if !ok {
+		t.Fatal("initial lease was not admitted")
+	}
+	reads := 0
+	read := func() { reads++ }
+	if !director.ReadResident(read) || reads != 1 {
+		t.Fatalf("a reading beside the lease that holds the only slot ran %d times, want once", reads)
+	}
+	running, through := make(chan struct{}), make(chan struct{})
+	parked := make(chan error, 1)
+	go func() {
+		parked <- director.ParkResident(t.Context(), "training run", blockingJob(trail, running, through))
+	}()
+	waitForPark(director)
+	if !director.ReadResident(read) || reads != 2 {
+		t.Fatalf("a reading while the park waits for the lease ran %d times in all, want twice", reads)
+	}
+	var during []string
+	if !director.ReadResident(func() {
+		testcheck.NoError(t, held.Release())
+		runtime.Gosched()
+		during = slices.Clone(trail.steps)
+	}) {
+		t.Fatal("a reading while the lease was out ran nothing")
+	}
+	if len(during) != 0 {
+		t.Fatalf("the park took the steps %v while a reading held the model, want none until it ended", during)
+	}
+	<-running
+	if director.ReadResident(read) || reads != 2 {
+		t.Fatalf("a reading of the released model ran (%d readings in all), want none", reads)
+	}
+	close(through)
+	testcheck.NoError(t, <-parked)
+	if !slices.Equal(trail.steps, []string{"release", "job", "restore"}) {
+		t.Fatalf("the park took the steps %v, want release, job, restore", trail.steps)
+	}
+	if !director.ReadResident(read) || reads != 3 {
+		t.Fatalf("a reading of the restored model ran %d times in all, want three", reads)
+	}
+	testcheck.NoError(t, director.Close(t.Context()))
+	if director.ReadResident(read) || reads != 3 {
+		t.Fatalf("a reading after Close ran (%d readings in all), want none", reads)
+	}
+
+	lost := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: &parkTrail{}, restored: errors.New("fixture: no restore")}))(t)
+	defer lost.Close(t.Context())
+	if err := lost.ParkResident(t.Context(), "training run", func(context.Context) error { return nil }); err == nil {
+		t.Fatal("a park whose restore failed reported none")
+	}
+	if lost.ReadResident(read) || reads != 3 {
+		t.Fatalf("a reading after a restore that failed ran (%d readings in all), want none", reads)
+	}
+}

@@ -378,8 +378,8 @@ func (h *Handler) projectNativeMultimodalPrompt(
 	ctx context.Context,
 	prompt nativePrompt,
 ) (nativePrompt, inference.ProjectedInputs, error) {
-	tokenizerAPI, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	tokenizerAPI := h.host.promptTokenizer
+	if tokenizerAPI == nil {
 		return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: generator cannot tokenize multimodal prompt")
 	}
 	var projected projector.MultimodalPrompt
@@ -486,12 +486,11 @@ func (h *Handler) projectNativeMultimodalPrompt(
 	if err != nil {
 		return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: project media: %w", err)
 	}
-	properties, ok := h.generator.(modelPropertiesAPI)
-	if !ok {
+	if h.host.modelProperties == nil {
 		return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: model properties unavailable for projected prompt")
 	}
 	_, inputs, err := inference.CompileProjectedInputs(
-		projected, properties.ModelProperties().EmbeddingLength,
+		projected, h.host.modelProperties().EmbeddingLength,
 	)
 	if err != nil {
 		return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: %w", err)
@@ -564,11 +563,10 @@ func (h *Handler) preparePrompt(
 	// A generator without a tokenizer (a relay to a remote provider)
 	// carries the text itself; the prompt passes through untokenized and
 	// the counts that need its tokens report their absence.
-	tokenizerAPI, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	if h.host.tokenization == nil {
 		return result, nil
 	}
-	tokens, err := tokenizerAPI.TokenizeText(prompt.Text, true, true)
+	tokens, err := h.host.tokenization.tokenizeText(prompt.Text, true, true)
 	if err != nil {
 		return preparedPrompt{}, err
 	}
@@ -608,15 +606,15 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 	if allStrings {
 		return nativePrompt{}, errors.New("multiple string prompts are not supported")
 	}
-	api, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	api := h.host.tokenization
+	if api == nil {
 		return nativePrompt{}, errors.New("generator cannot expand mixed prompt strings")
 	}
 	tokenIDs := make([]tokenizer.TokenID, 0, len(parts))
 	for index, part := range parts {
 		var token int64
 		if err := json.Unmarshal(part, &token); err == nil {
-			if token < 0 || token >= int64(api.SamplingVocabularySize()) {
+			if token < 0 || token >= int64(api.vocabularySize()) {
 				return nativePrompt{}, fmt.Errorf("prompt token %d is out of range", token)
 			}
 			tokenIDs = append(tokenIDs, tokenizer.TokenID(token))
@@ -628,7 +626,7 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 					index,
 				)
 			}
-			expanded, err := api.TokenizeText(partText, index == 0, false)
+			expanded, err := api.tokenizeText(partText, index == 0, false)
 			if err != nil {
 				return nativePrompt{}, fmt.Errorf("tokenize prompt element %d: %w", index, err)
 			}
@@ -638,7 +636,7 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 	if len(tokenIDs) == 0 {
 		return nativePrompt{}, errors.New("prompt produced no tokens")
 	}
-	processed, err := api.Detokenize(tokenIDs, inference.RenderPrompt)
+	processed, err := api.detokenize(tokenIDs, inference.RenderPrompt)
 	if err != nil {
 		return nativePrompt{}, fmt.Errorf("detokenize processed prompt: %w", err)
 	}

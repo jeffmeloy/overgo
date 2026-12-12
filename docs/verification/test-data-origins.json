@@ -170,6 +170,48 @@
       "recorded": "a ustar archive (sorted names, owner 0, mode 0644, mtime 0) of those files' bytes unchanged, compressed with gzip -9n; its test holds each member to the digest named here, the pin's inventory digest for the golden m1 files"
     },
     {
+      "path": "internal/dataset/testdata/combine_sharegpt_intake.tar.gz",
+      "obtained": [
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/byte_file.jsonl, sha256 3706962fe0eade05cc4c9dee5d027f1b1eaff6224f1e1fa1f509e0169dc33eae",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/byte_source.jsonl, sha256 35bf348323dae2fc055877cd5c4fea890b8e95628ec9d37993e5607e0fc06b50",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/clean_event.jsonl, sha256 656aa170fc8639a3c13b1e78c38ad28b5ebb75ffbf66c53b259b58a933195bda",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/clean_message.jsonl, sha256 239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/conversation.jsonl, sha256 9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/conversation_flag.jsonl, sha256 ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/media.jsonl, sha256 e953966c58706b823533cdc41ced133c63e9e56a51074ff86978aad9ebebf37d",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/media_location.jsonl, sha256 c338aee07e8dc4595fc06dab3c54e7e22e0ac32ccb6cbfd20c569a75db6c934a",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/message.jsonl, sha256 93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/meta.jsonl, sha256 f063ca5a012b3b23503a59f0f7330fd1e5bec73fe8574826973dd22ed7a6c31f",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/occurrence.jsonl, sha256 02d3b96aef94966bb2c07bee0de792710450e1b79d2b44a9da7c9d766ae56fb7",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/occurrence_tool.jsonl, sha256 9b693aa31b28000068e247d514c37ed889ea5d8a9f802c8d268bfef8118942a0",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/quarantine.jsonl, sha256 bf324221156537c3fea0c20be33d0b84007512f6eef694147cd13c1aec131ce6",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/record_extra.jsonl, sha256 62c6b7698b28187c3426defd93a0fe055766f471947d0418343d76cf3ef86061",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/source.jsonl, sha256 f7156f43aca3ecb972d4b11feac899d3c8c4bafe4f1b94361be35f4960f586f5",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/chunks.json, sha256 5145d740d7cf41391481cca110c6db9525c4322a42335edb1246989e2d45a057",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/conv-alpaca.json, sha256 d1f514141537f389b2b9229ea7bb1f0b36d85f35150802b65175ab287c189124",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/conv-legacy.jsonl, sha256 d1828f1fb3859c352b224e612170ba2f6a50cf7e9ed0674c48437b7e59086274",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/conv-openai.jsonl, sha256 d7b03023dcf8ec0bbea66e18f91ba9e7b1eb2a14376055cee1c3a34ac16a5fc0",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/eval.jsonl, sha256 45aca74486853c7cbe146778e9168cfdefb9213c03fb7cacbd23cc8eb8642939",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/hermes.jsonl, sha256 c61e1e393b6ad06bc0865005fe45bf49744b7381c13cdd8f44dc88da33aba433",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/audio-0.wav, sha256 d181176c4cb64007a2cb2d9d30fd00e74b97853a71f2597efffef46ed6c7b0e4",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/audio-1.wav, sha256 19addea72f845396a8098bc10709620eb8fc9f96ade30a4027a0f393dc30e2d8",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/audio-2.wav, sha256 8f851768e75dfeafdad4f9d9b5c67ae7538e5fc46f8536388761a16bc732da9b",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/audio-3.wav, sha256 85f12487ab3ffec44efe9b569ed7ab6aa051ffab0e837434b2aba32bc18a75ef",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/image-0.png, sha256 a725e704df43241026e17c30c5a14bda69d0692eac6b29119b56c7d72d7a5d3d",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/image-1.png, sha256 06e73067f6cdd9ddce211421f87a7aab7c68a94a467d1110ce8730502543655e",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/image-2.png, sha256 7165ec3be061450685c2a8c65d98d03fdf49b49759d05bf517725ff7fb7476d0",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/media/image-3.png, sha256 af4782f7397382fec76756645a8ce81e9541d6792e478ab057a02fffa0ad7503",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/part-a.json, sha256 93c6f7ce5d29315ea38d2d11a1e996d55ff95b4f0530cbe236365915eaba1469",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/part-b.json, sha256 8ee4eed97dfff3625a459862ab40349d75e22c9b1881b94275afe53e12164f1d",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/part-c.jsonl, sha256 dddb1857a5d957335448bd91b149d98395ffce2c2d31d601b677c439f95ccefc",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/tools-openai.jsonl, sha256 0b8021737d38233f0d84aff262f34a734ec8adc0428b52abd30b5c963ec8cac9",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/tools-sharegpt.jsonl, sha256 f0b5c48932d965034c59dca1d7ca26e100e8af222b56aac950748d1e7a0b2ca8",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/truth.jsonl, sha256 fc6e7f250ae0ff47f962aaac8dcf0eb407170c43fbd94e3020c7d7cd50c79d4c",
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): combine_sharegpt/clean/rules.yaml as parsed by PyYAML 6.0.3 (yaml.safe_load) and written in the reference's canonical JSON (canon.py canonical_json: keys sorted, no whitespace, raw UTF-8, only the mandatory escapes), sha256 465970106da8e41ac2de0785425e7e7b3a467451d25593278e674301a23c27a4, the clean_version fixtures/golden/m1/dump/meta.jsonl records"
+      ],
+      "recorded": "a ustar archive (sorted names, owner 0, mode 0644, mtime 0) of those files' bytes unchanged, the registry's canonical JSON named clean_version/<its sha256>.json, compressed with gzip -9n; its test holds each golden member to the pin's inventory digest (testdata/combine_sharegpt_pin.json) and the registry to the digest its name and the dump's meta carry"
+    },
+    {
       "path": "internal/trainingworkflow/testdata/reference_exports/pairs.jsonl",
       "obtained": [
         "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-pairs/pairs/train.jsonl, sha256 9b45d6533193cb5badece32401cc01e337ec220c4937bb499250e2920be93764, line 1",
@@ -212,6 +254,32 @@
       "path": "internal/trainingworkflow/testdata/reference_exports/export-pairs-template.yaml",
       "obtained": [
         "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/export-pairs-template.yaml, sha256 6616717dcd1975e606a8897a59b36a7ddfa27c28241c95651b2a10fa6ae2483f, the whole file"
+      ]
+    },
+    {
+      "path": "internal/evaluation/testdata/combine_sharegpt_calls.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/007-near-calibrate.jsonl.gz, sha256 fee5c5edb0decedfad4b66b56f7e0ec7b554dc190dc33380e521bbfc827bae0d, decompressed lines 221, 645",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/009-related-groups.jsonl.gz, sha256 6de902ae1034a6bf646484ca21139597b258c3e0a1830c277fa34e549b044fdc, decompressed line 5",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/020-deslop-validity.jsonl.gz, sha256 38b376782401ba281cd364b3ef35ea81d2174ce1249dbd6b7abe60b843d8a622, decompressed lines 11, 166, 339, 1245",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/021-deslop-rewrite.jsonl.gz, sha256 71c2b8c57483d4dcf70a629d172df011abd8646f12d4267aaa12e35a1779b7ff, decompressed lines 808, 817, 1485",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/025-system-leakage.jsonl.gz, sha256 98d95e147eb7410345a23e5a9473d4288138f34d3e8f584c5438566480972919, decompressed lines 57, 128",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/026-system-prompt.jsonl.gz, sha256 523af82c2cee447fb40b3c3cc3f5dacfa94ba5073820bbfa2fc1fe67943d3621, decompressed line 382",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/027-token-counts.jsonl.gz, sha256 f9d0c3289a616a356625a50643f8a2601f379ac450e5bf264b295381e2b00b9c, decompressed line 847",
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/031-retrieval-measure.jsonl.gz, sha256 1f202c601b04472f82c7f4d099aa584607cda47a6d348741639df795837e94f2, decompressed line 5"
+      ],
+      "recorded": "one line per call: the stage entry's path, its line number, and that line's model_call row with its bytes unchanged; the smallest recorded row of each model and path the entry records"
+    },
+    {
+      "path": "internal/tensorstats/testdata/combine_sharegpt_m2_threshold.jsonl",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m2/dump/threshold.jsonl, sha256 94604833da75a1dff5540311c1abe58ebf299476504cd0e0c8959b543ed1ef01, the whole file"
+      ]
+    },
+    {
+      "path": "internal/tensorstats/testdata/combine_sharegpt_spec_corrected_rate.md",
+      "obtained": [
+        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): docs/SPEC.md, sha256 194542c41b2e113bafac9ba3f80f7eb46808f8c8287285e0285e791920f0e945, lines 461-467 (§14's corrected-rate worked examples and their declared tolerance)"
       ]
     }
   ]

@@ -67,12 +67,11 @@ type analyzeModelDerived struct {
 }
 
 func (h *Handler) analyzeModel(response http.ResponseWriter, request *http.Request) {
-	api, ok := h.generator.(modelPropertiesAPI)
-	if !ok {
+	if h.host.modelProperties == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "model properties are unavailable")
 		return
 	}
-	model := api.ModelProperties()
+	model := h.host.modelProperties()
 	result := analyzeModelResponse{
 		Model: analyzeModelFacts{
 			ID:                h.config.ModelID,
@@ -103,19 +102,12 @@ func (h *Handler) analyzeModel(response http.ResponseWriter, request *http.Reque
 
 // analysisCapabilities reports executable analysis surfaces.
 func (h *Handler) analysisCapabilities() analyzeCapabilities {
-	_, refused := h.generator.(interface{ textGenerationRefused() })
-	capabilities := analyzeCapabilities{Logits: !refused}
-	if _, ok := h.generator.(modelPropertiesAPI); ok {
-		capabilities.Tensors = true
+	capabilities := analyzeCapabilities{
+		Logits: !h.host.refusesText, Tensors: h.host.modelProperties != nil, Vocabulary: h.host.vocabulary != nil,
 	}
-	if _, ok := h.generator.(vocabularyInspectionAPI); ok {
-		capabilities.Vocabulary = true
-	}
-	if support, ok := h.generator.(hiddenStateCaptureSupportAPI); ok {
-		capabilities.HiddenStates = support.SupportsHiddenStateCapture()
-		if attention, ok := h.generator.(attentionCaptureAPI); ok {
-			capabilities.Attention = len(attention.AttentionCaptureLayers()) > 0
-		}
+	if h.host.supportsHiddenStateCapture != nil {
+		capabilities.HiddenStates = h.host.supportsHiddenStateCapture()
+		capabilities.Attention = h.host.attentionCaptureLayers != nil && len(h.host.attentionCaptureLayers()) > 0
 	}
 	return capabilities
 }
@@ -150,13 +142,13 @@ func deriveModelStatistics(model inference.ModelProperties) analyzeModelDerived 
 // factored out so the analysis surface stays in lockstep with it.
 func (h *Handler) modelCapabilities() []string {
 	capabilities := []string{"completion", "embedding"}
-	if _, refused := h.generator.(interface{ textGenerationRefused() }); refused {
+	if h.host.refusesText {
 		capabilities = nil
-		if _, supported := h.generator.(Embedder); supported {
+		if h.host.embeds {
 			capabilities = append(capabilities, "embedding")
 		}
 	}
-	if capability, ok := h.generator.(RankCapability); ok && capability.SupportsRank() {
+	if h.host.ranks {
 		capabilities = append(capabilities, "rerank")
 	}
 	return capabilities

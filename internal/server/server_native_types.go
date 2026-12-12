@@ -55,8 +55,8 @@ func (h *Handler) infill(
 	response http.ResponseWriter,
 	request *http.Request,
 ) {
-	formatter, ok := h.generator.(infillFormatter)
-	if !ok {
+	formatter := h.host.formatInfillTokens
+	if formatter == nil {
 		writeError(
 			response,
 			http.StatusNotImplemented,
@@ -65,8 +65,8 @@ func (h *Handler) infill(
 		)
 		return
 	}
-	api, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	api := h.host.tokenization
+	if api == nil {
 		writeError(
 			response,
 			http.StatusNotImplemented,
@@ -104,7 +104,7 @@ func (h *Handler) infill(
 			writeInvalidRequestMessage(response, "prompt must be a string")
 			return
 		}
-		prompt, err = api.TokenizeText(promptText, false, true)
+		prompt, err = api.tokenizeText(promptText, false, true)
 		if err != nil {
 			writeInvalidRequestMessage(response, "tokenize prompt: "+err.Error())
 			return
@@ -130,7 +130,7 @@ func (h *Handler) infill(
 		if chunk.Filename != nil {
 			extra[index].Filename = *chunk.Filename
 		}
-		extra[index].Tokens, err = api.TokenizeText(
+		extra[index].Tokens, err = api.tokenizeText(
 			*chunk.Text,
 			false,
 			false,
@@ -152,7 +152,7 @@ func (h *Handler) infill(
 		)
 		return
 	}
-	formatted, err := formatter.FormatInfillTokens(
+	formatted, err := formatter(
 		prefix,
 		suffix,
 		prompt,

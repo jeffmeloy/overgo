@@ -150,13 +150,10 @@ func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string
 }
 
 func (h *Handler) interactionDescription() (modelrecipe.RuntimeDescription, bool) {
-	inspector, ok := h.generator.(interface {
-		RecipeRuntimeDescription(recipe.Task) (modelrecipe.RuntimeDescription, error)
-	})
-	if !ok {
+	if h.host.recipeRuntimeDescription == nil {
 		return modelrecipe.RuntimeDescription{}, false
 	}
-	description, err := inspector.RecipeRuntimeDescription(recipe.TaskInference)
+	description, err := h.host.recipeRuntimeDescription(recipe.TaskInference)
 	return description, err == nil && description.Interaction.Valid()
 }
 

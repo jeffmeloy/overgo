@@ -30,13 +30,10 @@ func (h *Handler) servingIdentity(task recipe.Task) (artifact.ID, artifact.ID, b
 	if h == nil || h.repository == nil || !h.environment.ID.Valid() {
 		return artifact.ID{}, artifact.ID{}, false
 	}
-	inspector, ok := h.generator.(interface {
-		RecipeRuntimeDescription(recipe.Task) (modelrecipe.RuntimeDescription, error)
-	})
-	if !ok {
+	if h.host.recipeRuntimeDescription == nil {
 		return artifact.ID{}, artifact.ID{}, false
 	}
-	description, err := inspector.RecipeRuntimeDescription(task)
+	description, err := h.host.recipeRuntimeDescription(task)
 	if err != nil || description.Identity.Model.Kind() != artifact.KindModel || description.Identity.Recipe.Kind() != artifact.KindRecipe {
 		return artifact.ID{}, artifact.ID{}, false
 	}
@@ -59,14 +56,13 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 		return artifact.ID{}
 	}
 	observation.Environment = environment.ID
-	if observer, ok := h.generator.(interface {
-		RealizedResidency() recipe.RealizedResidency
-	}); ok {
-		observation.RealizedResidency = observer.RealizedResidency()
+	if h.host.realizedResidency != nil {
+		observation.RealizedResidency = h.host.realizedResidency()
 	}
-	if provider, ok := h.generator.(runtimePolicyProvider); ok && provider.RuntimePolicy().ID.Valid() {
-		if err := modelrecipe.BindServingPolicy(context.WithoutCancel(ctx), h.repository, &observation, provider.RuntimePolicy()); err != nil {
+	if h.host.runtimePolicy != nil && h.host.runtimePolicy().ID.Valid() {
+		if err := modelrecipe.BindServingPolicy(context.WithoutCancel(ctx), h.repository, &observation, h.host.runtimePolicy()); err != nil {
 			h.observationErrors.Add(1)
+			log.Printf("server: bind the serving policy of a %s attempt: %v", observation.Task, err)
 		}
 	}
 	published, err := servingattempt.Record(context.WithoutCancel(ctx), h.repository, observation)
@@ -153,17 +149,14 @@ func servingTransferDelta(before, after uint64) uint64 {
 	return after - before
 }
 
+// servingHardwareCollector samples the served model's device memory through a generation by api, the host view's
+// reading (servedHost.deviceMemoryStats), nil where the model reads none.
 type servingHardwareCollector struct {
 	clock   processmeasure.Stopwatch
 	walls   processmeasure.Walls
 	api     deviceMemoryAPI
 	samples []runrecord.ServingHardwareSample
 	prefill bool
-}
-
-func newServingHardwareCollector(generator Generator, clock processmeasure.Stopwatch) *servingHardwareCollector {
-	api, _ := generator.(deviceMemoryAPI)
-	return &servingHardwareCollector{clock: clock, api: api}
 }
 
 func (collector *servingHardwareCollector) sample(ctx context.Context, stage runrecord.ServingHardwareStage) {

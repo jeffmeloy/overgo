@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -208,4 +210,73 @@ func TestEveryResidentOperationTakesAnAdmission(t *testing.T) {
 	if steps := continuous.trail(); len(steps) != 0 {
 		t.Fatalf("a run beside continuous generation took the steps %v on the model under it, want the park to act on the generator", steps)
 	}
+}
+
+// TestTheHandlersModelViewStartsNoResidentOperation: the handler reaches the served model only through its session
+// director, whose lease is the one admission to a resident operation. Built over a model with every resident operation
+// the server starts (attention and state analysis, adapter scales, embeddings, ranking, evaluation scoring) and device
+// readings, nothing else the handler holds, by field, pointer, interface, slice, array or map, is that model, so no
+// assertion turns what it holds back into the model and starts one without a lease: its view of the model on the host
+// (servedHost) holds method values. The walk finds the model where a value does hold it.
+func TestTheHandlersModelViewStartsNoResidentOperation(t *testing.T) {
+	t.Parallel()
+	model := &admittedGenerator{&parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}}
+	handler := newTestHandler(t, model)
+	t.Cleanup(func() { _ = handler.Close() })
+	admission := reflect.TypeOf(handler.sessions)
+	if paths := holdersOf(reflect.ValueOf(&struct{ held []any }{[]any{model}}), model, admission); len(paths) == 0 {
+		t.Fatal("the walk does not find the model where a value holds it")
+	}
+	if paths := holdersOf(reflect.ValueOf(handler), model, admission); len(paths) != 0 {
+		t.Fatalf("the handler holds the served model outside its session director at %v, where a resident operation starts without a lease", paths)
+	}
+}
+
+// holdersOf answers the paths from root at which a value is target, followed through fields, pointers, interfaces,
+// slices, arrays and maps and past any value of the type skip. A function is opaque to it, as it is to the handler's
+// code, and so is what the runtime holds untyped (unsafe.Pointer).
+func holdersOf(root reflect.Value, target any, skip reflect.Type) []string {
+	want, wantType := reflect.ValueOf(target).Pointer(), reflect.TypeOf(target)
+	type place struct {
+		at uintptr
+		of reflect.Type
+	}
+	visited := map[place]bool{}
+	var paths []string
+	var walk func(reflect.Value, string)
+	walk = func(value reflect.Value, path string) {
+		switch value.Kind() {
+		case reflect.Pointer:
+			if value.IsNil() || value.Type() == skip {
+				return
+			}
+			if value.Type() == wantType && value.Pointer() == want {
+				paths = append(paths, path)
+				return
+			}
+			if at := (place{value.Pointer(), value.Type()}); !visited[at] {
+				visited[at] = true
+				walk(value.Elem(), path)
+			}
+		case reflect.Interface:
+			if !value.IsNil() {
+				walk(value.Elem(), path)
+			}
+		case reflect.Struct:
+			for index := range value.NumField() {
+				walk(value.Field(index), path+"."+value.Type().Field(index).Name)
+			}
+		case reflect.Slice, reflect.Array:
+			for index := range value.Len() {
+				walk(value.Index(index), fmt.Sprintf("%s[%d]", path, index))
+			}
+		case reflect.Map:
+			for entry := value.MapRange(); entry.Next(); {
+				walk(entry.Key(), path+"{key}")
+				walk(entry.Value(), fmt.Sprintf("%s[%v]", path, entry.Key()))
+			}
+		}
+	}
+	walk(root, "handler")
+	return paths
 }

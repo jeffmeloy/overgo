@@ -70,8 +70,7 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "hidden-state capture is unavailable")
 		return
 	}
-	tokenizerAPI, ok := h.generator.(tokenizationAPI)
-	if !ok {
+	if h.host.tokenization == nil {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "tokenization is unavailable")
 		return
 	}
@@ -89,7 +88,7 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 		}
 	}
 
-	tokens, err := tokenizerAPI.TokenizeText(body.Prompt, true, true)
+	tokens, err := h.host.tokenization.tokenizeText(body.Prompt, true, true)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return
@@ -108,10 +107,7 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	blockCount := 0
-	if properties, ok := h.generator.(modelPropertiesAPI); ok {
-		blockCount = int(properties.ModelProperties().BlockCount)
-	}
+	blockCount := int(h.host.properties().BlockCount)
 	layer := blockCount / 2
 	if body.Layer != nil {
 		layer = *body.Layer
@@ -141,11 +137,10 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 	layout, stress, iterations := nonMetricMDS(distance, h.config.Analysis.MDSIterations, h.config.Analysis.MDSTolerance)
 
 	tokenList := make([]analyzeStatesToken, len(tokens))
-	pieceAPI, hasPieces := h.generator.(tokenPieceAPI)
 	for index, id := range tokens {
 		text := ""
-		if hasPieces {
-			if piece, pieceErr := pieceAPI.TokenPiece(id); pieceErr == nil {
+		if h.host.tokenPiece != nil {
+			if piece, pieceErr := h.host.tokenPiece(id); pieceErr == nil {
 				text = piece
 			}
 		}

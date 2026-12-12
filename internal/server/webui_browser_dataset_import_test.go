@@ -66,7 +66,7 @@ func TestWebUIBrowserDatasetImport(t *testing.T) {
 	check(`(() => { location.hash = 'library'; return true; })()`)
 	settle(`!!document.querySelector('#panel-library.active input[aria-label="Chat dataset file on disk"]')`)
 	check(`importFile(` + strconv.Quote(plain) + `, 'plain')`)
-	settle(`!!importRow('plain') && importRow('plain').textContent.includes('record 1: the record is none of')`)
+	settle(`!!importRow('plain') && importRow('plain').textContent.includes('record at position 0: no-convention: the record is none of')`)
 	if _, err := os.Stat(filepath.Join(datasets, "plain")); !os.IsNotExist(err) {
 		t.Fatalf("a refused import left its directory: %v", err)
 	}

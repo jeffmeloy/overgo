@@ -50,8 +50,7 @@ type datasetDraftRequest struct {
 // text under a fixed template, and the pairs register as a conversation dataset. A request that cannot be drafted
 // is refused before any generation, and the answer is the only record of how the dataset was made.
 func (h *Handler) draftDataset(response http.ResponseWriter, request *http.Request) {
-	formatter, ok := h.generator.(chatFormatter)
-	if !ok {
+	if h.host.formatChat == nil {
 		reason, action := workspaceRefusal("conversation")
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, reason+" "+action)
 		return
@@ -72,7 +71,7 @@ func (h *Handler) draftDataset(response http.ResponseWriter, request *http.Reque
 	}
 	prompts := make([]nativePrompt, len(passages))
 	for index, passage := range passages {
-		prompts[index], err = h.normalizeChatPrompt(request.Context(), formatter, chatCompletionRequest{Messages: []inference.ChatMessage{
+		prompts[index], err = h.normalizeChatPrompt(request.Context(), chatCompletionRequest{Messages: []inference.ChatMessage{
 			{Role: inference.ChatRoleSystem, Content: instruction}, {Role: inference.ChatRoleUser, Content: string(passage)},
 		}}, nil, false)
 		if err != nil {

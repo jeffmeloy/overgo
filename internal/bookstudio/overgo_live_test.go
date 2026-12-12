@@ -176,8 +176,8 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 		t.Fatalf("status=%q err=%q", loaded.Status, loaded.LastError)
 	}
 
-	// Verify strict stage-batched swap sequence: LLM -> Image -> VLM -> TTS -> Video (5 swaps total, never per-shot!).
-	wantSwaps := []string{"Qwen3.8 Flash Next", "MOSS-Image-SFT", "Qwen3.5-4B", "pocket-tts", "Wan2.1-T2V-1.3B"}
+	// Verify strict stage-batched swap sequence: LLM -> Image -> VLM (cards) -> TTS -> Video -> VLM (batched shot keyframes).
+	wantSwaps := []string{"Qwen3.8 Flash Next", "MOSS-Image-SFT", "Qwen3.5-4B", "pocket-tts", "Wan2.1-T2V-1.3B", "Qwen3.5-4B"}
 	if len(swapOrder) != len(wantSwaps) {
 		t.Fatalf("swapOrder=%v, want %v", swapOrder, wantSwaps)
 	}
@@ -186,8 +186,12 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 			t.Fatalf("swap[%d]=%q, want %q (all=%v)", i, swapOrder[i], wantSwaps[i], swapOrder)
 		}
 	}
-	if vlmImageCalls != 1 || asrCalls != 2 {
-		t.Fatalf("vlmImageCalls=%d (want 1), asrCalls=%d (want 2)", vlmImageCalls, asrCalls)
+	wantVLM := 1
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		wantVLM = 3 // 1 character card + 2 extracted shot keyframes
+	}
+	if vlmImageCalls != wantVLM || asrCalls != 2 {
+		t.Fatalf("vlmImageCalls=%d (want %d), asrCalls=%d (want 2)", vlmImageCalls, wantVLM, asrCalls)
 	}
 
 	// Verify synchronized SRT subtitles were generated.

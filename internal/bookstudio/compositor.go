@@ -168,3 +168,20 @@ func UpscaleWithFFmpeg(ctx context.Context, ffmpegPath, inMP4, outMP4 string, ta
 	}
 	return nil
 }
+
+// ExtractKeyframePNG extracts one representative PNG frame from a rendered MP4 or GIF clip
+// so the batched VLM shot-QA pass can inspect rendered clips against character cards.
+func ExtractKeyframePNG(ctx context.Context, videoPath, outPNG string) error {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outPNG), 0o755); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", videoPath, "-vframes", "1", outPNG)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg keyframe extract: %v (%s)", err, truncateText(string(out), 200))
+	}
+	return nil
+}

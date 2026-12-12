@@ -512,7 +512,33 @@ function renderVRAMPlan(p) {
       </thead>
       <tbody>${rows}</tbody>
     </table>
+    <div class="panel" style="margin-top:12px">
+      <div class="panel-head">
+        <h2>Installed MiniMax H3 Checkpoints &amp; LoRAs</h2>
+        <button id="btn-scan-h3" class="btn btn-secondary btn-sm">Scan Models Folder</button>
+      </div>
+      <div id="h3-scan-result" class="muted">Click Scan Models Folder to inspect local .safetensors headers (zero weight IO) and check H3 readiness.</div>
+    </div>
   `;
+  const scanBtn = document.getElementById('btn-scan-h3');
+  if (scanBtn) {
+    scanBtn.addEventListener('click', async () => {
+      const box = document.getElementById('h3-scan-result');
+      box.textContent = 'Scanning .safetensors headers…';
+      try {
+        const inv = await api('/api/h3/scan');
+        if (!inv.reports || !inv.reports.length) {
+          box.textContent = `No .safetensors found in ${(inv.scanned_dirs || []).join(', ') || 'OVERGO_DATA_ROOT/{models,loras}'}.`;
+          return;
+        }
+        box.innerHTML = inv.reports.map(r =>
+          `<div><span class="badge">${escapeHTML(r.kind)}</span> <strong>${escapeHTML(r.path.split('/').pop())}</strong> · ${escapeHTML(r.quant_layout)} · ${(r.total_weight_bytes / (1024 ** 3)).toFixed(2)} GB${r.transformer_blocks ? ` · ${r.transformer_blocks} blocks` : ''}${r.pruned_adaln ? ' · pruned AdaLN' : ''}</div>`
+        ).join('');
+      } catch (err) {
+        box.textContent = `Scan error: ${err.message}`;
+      }
+    });
+  }
 }
 
 function renderOutput(p) {

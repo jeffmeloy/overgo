@@ -472,6 +472,53 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 			}
 		}
+		// In live mode with a VLM configured, swap ONCE after rendering all shots to inspect
+		// extracted keyframes and automatically flag weak clips for StageVideoEdit (LiveEdit).
+		if !p.Config.DryRun && strings.TrimSpace(p.Config.VLMModel) != "" && done > 0 {
+			var qaTargets []*Shot
+			for ci := range p.Chapters {
+				for si := range p.Chapters[ci].Scenes {
+					for hi := range p.Chapters[ci].Scenes[si].Shots {
+						sh := &p.Chapters[ci].Scenes[si].Shots[hi]
+						if !sh.Locked && selectedAttempt(*sh) != nil {
+							qaTargets = append(qaTargets, sh)
+						}
+					}
+				}
+			}
+			if len(qaTargets) > 0 {
+				if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err == nil && swapped {
+					ss.ModelSwaps++
+					r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to VLM for batched shot QA: %s", p.Config.VLMModel))
+				}
+				for _, sh := range qaTargets {
+					att := selectedAttempt(*sh)
+					vidAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath))
+					kfRel := fmt.Sprintf("video/%s/%s_keyframe.png", sh.ID, att.ID)
+					kfAbs, cleanKF, err := r.store.ArtifactPath(p.ID, kfRel)
+					if err != nil {
+						continue
+					}
+					if err := ExtractKeyframePNG(ctx, vidAbs, kfAbs); err != nil {
+						continue
+					}
+					pass, score, note, err := backend.CheckConsistency(ctx, p, sh.ID, cleanKF, composeShotPrompt(p, *sh))
+					if err != nil {
+						continue
+					}
+					sh.QAScore = score
+					sh.QANotes = note
+					sh.NeedsEdit = !pass || score < 0.80
+					att.QAScore = score
+					att.QANotes = note
+					if sh.NeedsEdit && sh.EditInstruction == "" {
+						sh.EditInstruction = nonEmpty(note, "repair visual drift and align lighting")
+					}
+					r.emit(p, st, sh.ID, "info", fmt.Sprintf("VLM shot QA %s: %.2f (%s)", sh.ID, score, note))
+				}
+				_ = r.store.Save(p)
+			}
+		}
 		ss.Note = fmt.Sprintf("Rendered %d shots via %s (%d steps)", done, p.Config.VideoEngine, p.VRAMPlan.RecommendedSteps)
 
 	case StageVideoEdit:

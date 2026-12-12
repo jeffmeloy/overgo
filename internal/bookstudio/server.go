@@ -54,6 +54,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/catalog", s.handleCatalog)
 	s.mux.HandleFunc("GET /api/overgo/probe", s.handleOvergoProbe)
 	s.mux.HandleFunc("GET /api/h3/inspect", s.handleH3Inspect)
+	s.mux.HandleFunc("GET /api/h3/scan", s.handleH3Scan)
+	s.mux.HandleFunc("GET /api/h3/worker-ping", s.handleH3WorkerPing)
 	s.mux.HandleFunc("POST /api/vram-plan", s.handleVRAMPlan)
 	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
@@ -122,6 +124,24 @@ func (s *Server) handleH3Inspect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleH3Scan(w http.ResponseWriter, r *http.Request) {
+	var dirs []string
+	if custom := strings.TrimSpace(r.URL.Query().Get("dir")); custom != "" {
+		dirs = append(dirs, custom)
+	}
+	if root := os.Getenv("OVERGO_DATA_ROOT"); root != "" {
+		dirs = append(dirs, filepath.Join(root, "models"), filepath.Join(root, "loras"))
+	}
+	inv := h3.ScanSafetensorsDirs(dirs...)
+	writeJSON(w, http.StatusOK, inv)
+}
+
+func (s *Server) handleH3WorkerPing(w http.ResponseWriter, r *http.Request) {
+	u := nonEmpty(r.URL.Query().Get("url"), s.defaultCfg.ComfyURL)
+	ok := h3.NewComfyWorker(u).Ping(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"url": u, "reachable": ok})
 }
 
 func (s *Server) handleVRAMPlan(w http.ResponseWriter, r *http.Request) {

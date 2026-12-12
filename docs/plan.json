@@ -352,21 +352,6 @@
       ]
     },
     {
-      "id": "store-read-cost",
-      "title": "Reduce the cost of opening the store without changing the journal or migrating data",
-      "steps": [
-        {
-          "id": "open",
-          "title": "Measure startup on an isolated representative store copy. Optimize the dominant projection only for a repeatable end-to-end gain without shifting cost to first use.",
-          "verify": "go test ./internal/overgodb -count=1 -run '^(TestCatalogFacetReplayEquivalence|TestCheckpointCanonicalAtTheWriter|TestCheckpointShapeIsVersioned|TestCheckpointCensusAttributesEveryByte|TestProjectionCheckpointAnchorAndFallback|TestCheckpointGenerationsSurviveATornWrite|TestAnOpenReplaysNoMoreThanTheBound)$'",
-          "files": [
-            "internal/overgodb"
-          ],
-          "rationale": "Note: Use checkpoint-families and BenchmarkSnapshotReplay. Separate parallel decode, index build and tail replay. Compare first and repeat opens plus first query, peak RSS, retained heap and bytes. Try sizing maps first. If justified, compact one facet with versioned binary IDs or retain indexed lineage. Preserve old reads, digests, byte accounting, deterministic writes, concurrent commits and fallback. Extend replay coverage to detect the old cost by a stable work count. Retire on no gain."
-        }
-      ]
-    },
-    {
       "id": "alias-prefix-reads",
       "title": "A prefix read of aliases costs its own names, not every alias in the store",
       "steps": [

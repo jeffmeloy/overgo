@@ -120,9 +120,9 @@ func (c commitCoordinator) commit(
 // replay applies one already-durable journal record through the same
 // validation and application transitions the write path uses.
 func (c commitCoordinator) replay(record logRecord) error {
-	batch, payloadHash, locators, err := decodeRecord(record)
-	if err != nil {
-		return err
+	batch, payloadHash, locators := record.decoded.batch, record.decoded.payloadHash, record.decoded.locators
+	if record.decoded.err != nil {
+		return record.decoded.err
 	}
 	if batch.ExpectedHead != nil && *batch.ExpectedHead != record.previous {
 		return fmt.Errorf("%w: recorded predecessor differs", ErrHeadConflict)

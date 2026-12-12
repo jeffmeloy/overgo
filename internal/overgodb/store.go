@@ -109,8 +109,8 @@ type catalogState struct {
 
 func newCatalogState() catalogState {
 	return catalogState{
-		artifacts: newArtifactFacet(), contents: newContentFacet(), lineage: newLineageFacet(),
-		causality: newCausalityFacet(), locations: newLocationFacet(), aliases: newAliasFacet(), commits: newCommitFacet(),
+		artifacts: newArtifactFacet(0, 0), contents: newContentFacet(0), lineage: newLineageFacet(),
+		causality: newCausalityFacet(), locations: newLocationFacet(), aliases: newAliasFacet(0), commits: newCommitFacet(0, 0),
 	}
 }
 
@@ -229,6 +229,10 @@ type Store struct {
 // from a checkpoint at the head, so a record replays in about 71 microseconds
 // and a tail of this size in about 0.3 s. Writing the checkpoint took 8 s
 // beside other work, which a writer then pays once in this many records.
+// Measured again on 2026-12-12 on a copy of 161,144 records with a tail of
+// 4,072, its frames decoded on every processor (replayFrames): the tail
+// replayed in 37 to 45 ms, about 10 microseconds a record, of a 0.18 s open.
+// A restore leaves this much room past what it files for the tail.
 const checkpointTail = 4096
 
 // Initialized reports whether root holds an initialized OvergoDB journal.

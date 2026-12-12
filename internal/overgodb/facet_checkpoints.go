@@ -1,6 +1,7 @@
 package overgodb
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,7 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -40,16 +41,37 @@ func (f *artifactFacet) checkpoint() ([]byte, error) {
 }
 
 func (f *artifactFacet) restore(data []byte) error {
-	var entries []artifactCheckpointEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
+	entries, err := decodeCheckpointEntries[artifactCheckpointEntry](data)
+	if err != nil {
 		return fmt.Errorf("artifacts checkpoint: %w", err)
 	}
-	*f = newArtifactFacet()
-	for _, entry := range entries {
-		f.add(entry.Descriptor, entry.Sequence)
+	// With room in its sequence for the tail an open replays onto it (checkpointTail): filled to its count, the first
+	// replayed record moved every one before it.
+	*f = newArtifactFacet(len(entries), checkpointTail)
+	// The writer writes each record once, in its place, so a restore files each at the end with no look for it first,
+	// and the records share one block; a record written twice is refused. The records map and the indexes are filed
+	// at once, each on a processor of its own.
+	block := make([]artifactRecord, len(entries))
+	for position, entry := range entries {
+		block[position] = artifactRecord{descriptor: entry.Descriptor, sequence: entry.Sequence, position: position}
 		if entry.Manifest != nil {
-			f.setManifest(*entry.Manifest)
+			block[position].manifest, block[position].hasManifest = *entry.Manifest, true
 		}
+	}
+	var filing sync.WaitGroup
+	filing.Go(func() {
+		for position := range block {
+			f.records[block[position].descriptor.ID] = &block[position]
+		}
+	})
+	filing.Go(func() {
+		for position := range block {
+			f.index(&block[position])
+		}
+	})
+	filing.Wait()
+	if len(f.records) != len(entries) {
+		return errors.New("artifacts checkpoint: a record is written twice")
 	}
 	return nil
 }
@@ -72,18 +94,16 @@ func (f *contentFacet) checkpoint() ([]byte, error) {
 			Released: locator.released, Segment: locator.segment,
 		})
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		return artifact.CompareID(entries[i].Artifact, entries[j].Artifact) < 0
-	})
+	slices.SortFunc(entries, func(left, right contentCheckpointEntry) int { return artifact.CompareID(left.Artifact, right.Artifact) })
 	return json.Marshal(entries)
 }
 
 func (f *contentFacet) restore(data []byte) error {
-	var entries []contentCheckpointEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
+	entries, err := decodeCheckpointEntries[contentCheckpointEntry](data)
+	if err != nil {
 		return fmt.Errorf("contents checkpoint: %w", err)
 	}
-	*f = newContentFacet()
+	*f = newContentFacet(len(entries))
 	for _, entry := range entries {
 		if entry.Sequence == 0 {
 			return errors.New("contents checkpoint: invalid introduction sequence")
@@ -114,9 +134,6 @@ const (
 	lineageEdgeRelation = 2
 )
 
-// lineageEdgeLists is the lists an edge is filed in: its child's parents and its parent's children.
-const lineageEdgeLists = 2
-
 func (f *lineageFacet) checkpoint() ([]byte, error) {
 	children := slices.SortedFunc(maps.Keys(f.parents), artifact.CompareID)
 	identities, relations := map[artifact.ID]uint32{}, map[artifact.Relation]uint32{}
@@ -146,45 +163,89 @@ func (f *lineageFacet) checkpoint() ([]byte, error) {
 // restore files each edge at the end of its child's parents and its parent's children: the body holds the edges in
 // the facet's order, so both lists come out in it.
 func (f *lineageFacet) restore(data []byte) error {
-	var body lineageCheckpointBody
-	if err := json.Unmarshal(data, &body); err != nil {
+	body, err := decodeLineageBody(data)
+	if err != nil {
 		return fmt.Errorf("lineage checkpoint: %w", err)
 	}
 	if len(body.Edges)%lineageEdgeIndexes != 0 {
 		return errors.New("lineage checkpoint: an edge is cut short")
 	}
 	parentCounts, childCounts := make([]int, len(body.IDs)), make([]int, len(body.IDs))
+	// withParents and withChildren count the identities that key each adjacency, which are sized to them.
+	withParents, withChildren := 0, 0
 	for at := 0; at < len(body.Edges); at += lineageEdgeIndexes {
 		child, parent, relation := body.Edges[at], body.Edges[at+lineageEdgeParent], body.Edges[at+lineageEdgeRelation]
 		if int64(child) >= int64(len(body.IDs)) || int64(parent) >= int64(len(body.IDs)) || int64(relation) >= int64(len(body.Relations)) {
 			return errors.New("lineage checkpoint: an edge names no identity or relation the body holds")
 		}
+		if parentCounts[child] == 0 {
+			withParents++
+		}
+		if childCounts[parent] == 0 {
+			withChildren++
+		}
 		parentCounts[child]++
 		childCounts[parent]++
 	}
-	// One block holds every list, each sliced to its exact length, so a later edge filed into one moves it out.
-	block := make([]relationKey, lineageEdgeLists*len(body.Edges)/lineageEdgeIndexes)
-	parents, children := make([][]relationKey, len(body.IDs)), make([][]relationKey, len(body.IDs))
-	for id := range body.IDs {
-		parents[id], block = block[:0:parentCounts[id]], block[parentCounts[id]:]
-		children[id], block = block[:0:childCounts[id]], block[childCounts[id]:]
-	}
-	*f = newLineageFacet()
-	for at := 0; at < len(body.Edges); at += lineageEdgeIndexes {
-		child, parent := body.Edges[at], body.Edges[at+lineageEdgeParent]
-		key := relationKey{child: body.IDs[child], parent: body.IDs[parent], relation: body.Relations[body.Edges[at+lineageEdgeRelation]]}
-		parents[child], children[parent] = append(parents[child], key), append(children[parent], key)
-		f.edges++
-	}
-	for at, id := range body.IDs {
-		if len(parents[at]) != 0 {
-			f.parents[id] = parents[at]
-		}
-		if len(children[at]) != 0 {
-			f.children[id] = children[at]
-		}
-	}
+	// The two adjacencies are filed at once, each on a processor of its own.
+	*f = lineageFacet{edges: len(body.Edges) / lineageEdgeIndexes}
+	var filing sync.WaitGroup
+	filing.Go(func() { f.parents = lineageAdjacency(body, 0, parentCounts, withParents) })
+	filing.Go(func() { f.children = lineageAdjacency(body, lineageEdgeParent, childCounts, withChildren) })
+	filing.Wait()
 	return nil
+}
+
+// lineageAdjacency files every edge of body under the identity at offset among its indexes: its child for the
+// parents, its parent for the children. Each identity's list is cut from one block to its exact length (counts), so a
+// later edge filed into one moves it out, and the map is sized to the keyed identities that have any.
+func lineageAdjacency(body lineageCheckpointBody, offset int, counts []int, keyed int) map[artifact.ID][]relationKey {
+	block := make([]relationKey, len(body.Edges)/lineageEdgeIndexes)
+	lists := make([][]relationKey, len(body.IDs))
+	for id, count := range counts {
+		lists[id], block = block[:0:count], block[count:]
+	}
+	for at := 0; at < len(body.Edges); at += lineageEdgeIndexes {
+		key := relationKey{
+			child: body.IDs[body.Edges[at]], parent: body.IDs[body.Edges[at+lineageEdgeParent]],
+			relation: body.Relations[body.Edges[at+lineageEdgeRelation]],
+		}
+		filed := body.Edges[at+offset]
+		lists[filed] = append(lists[filed], key)
+	}
+	adjacency := make(map[artifact.ID][]relationKey, keyed)
+	for id, list := range lists {
+		if len(list) != 0 {
+			adjacency[body.IDs[id]] = list
+		}
+	}
+	return adjacency
+}
+
+// decodeLineageBody decodes lineage's body, its three arrays at once and its identities on every processor
+// (decodeCheckpointEntries). The canonical encoding writes the fields in their order, and the bytes that end one array
+// and name the next field, their quotes raw, fall within none of the arrays. A body that is not cut into the three that
+// way, or whose parts do not decode, is decoded whole, which also names its error.
+func decodeLineageBody(data []byte) (lineageCheckpointBody, error) {
+	var body lineageCheckpointBody
+	inner, opened := bytes.CutPrefix(data, []byte(`{"ids":`))
+	inner, closed := bytes.CutSuffix(inner, []byte("}"))
+	ids, rest, named := bytes.Cut(inner, []byte(`,"relations":`))
+	relations, edges, ordered := bytes.Cut(rest, []byte(`,"edges":`))
+	if opened && closed && named && ordered {
+		var idsErr, relationsErr, edgesErr error
+		var decoding sync.WaitGroup
+		decoding.Go(func() { body.IDs, idsErr = decodeCheckpointEntries[artifact.ID](ids) })
+		decoding.Go(func() { relationsErr = json.Unmarshal(relations, &body.Relations) })
+		decoding.Go(func() { edgesErr = json.Unmarshal(edges, &body.Edges) })
+		decoding.Wait()
+		if idsErr == nil && relationsErr == nil && edgesErr == nil {
+			return body, nil
+		}
+		body = lineageCheckpointBody{}
+	}
+	err := json.Unmarshal(data, &body)
+	return body, err
 }
 
 // restoreEarlier restores the version-1 body, every edge named by both its identities, which a store keeps until its
@@ -211,8 +272,8 @@ func (f *locationFacet) checkpoint() ([]byte, error) {
 }
 
 func (f *locationFacet) restore(data []byte) error {
-	var locations []artifact.Location
-	if err := json.Unmarshal(data, &locations); err != nil {
+	locations, err := decodeCheckpointEntries[artifact.Location](data)
+	if err != nil {
 		return fmt.Errorf("locations checkpoint: %w", err)
 	}
 	*f = newLocationFacet()
@@ -232,11 +293,11 @@ func (f *aliasFacet) checkpoint() ([]byte, error) {
 }
 
 func (f *aliasFacet) restore(data []byte) error {
-	var entries []snapshotAlias
-	if err := json.Unmarshal(data, &entries); err != nil {
+	entries, err := decodeCheckpointEntries[snapshotAlias](data)
+	if err != nil {
 		return fmt.Errorf("aliases checkpoint: %w", err)
 	}
-	*f = newAliasFacet()
+	*f = newAliasFacet(len(entries))
 	for _, entry := range entries {
 		f.apply(artifact.AliasBinding{Name: entry.Name, Target: entry.Target})
 	}
@@ -265,11 +326,12 @@ func (f *commitFacet) checkpoint() ([]byte, error) {
 }
 
 func (f *commitFacet) restore(data []byte) error {
-	var entries []commitCheckpointEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
+	entries, err := decodeCheckpointEntries[commitCheckpointEntry](data)
+	if err != nil {
 		return fmt.Errorf("commits checkpoint: %w", err)
 	}
-	*f = newCommitFacet()
+	// With room in its order for the tail an open replays onto it, as an artifacts restore has.
+	*f = newCommitFacet(len(entries), checkpointTail)
 	for _, entry := range entries {
 		coordinate := commitCoordinate{segment: entry.Segment, offset: entry.Offset, size: entry.PayloadSize}
 		if !coordinate.valid() {

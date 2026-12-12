@@ -109,11 +109,13 @@ type artifactFacet struct {
 	schemaPositions map[string][]int
 }
 
-func newArtifactFacet() artifactFacet {
+// newArtifactFacet makes a facet sized for records records, with room in its sequence for room more: a restore
+// states how many its checkpoint holds, and the tail an open replays onto it, a new state none.
+func newArtifactFacet(records, room int) artifactFacet {
 	return artifactFacet{
-		records: map[artifact.ID]*artifactRecord{}, schemaPositions: map[string][]int{},
-		byMedia: map[string][]artifact.ID{}, bySchema: map[string][]artifact.ID{},
-		byKind: map[artifact.Kind][]artifact.ID{},
+		records: make(map[artifact.ID]*artifactRecord, records), bySequence: make([]artifact.ID, 0, records+room),
+		byMedia: map[string][]artifact.ID{}, bySchema: map[string][]artifact.ID{}, byKind: map[artifact.Kind][]artifact.ID{},
+		schemaPositions: map[string][]int{},
 	}
 }
 
@@ -173,8 +175,19 @@ func (f *artifactFacet) add(descriptor artifact.Descriptor, sequence uint64) {
 		}
 		return
 	}
-	f.records[descriptor.ID] = &artifactRecord{descriptor: descriptor, sequence: sequence, position: len(f.bySequence)}
-	f.indexSchemaPosition(descriptor.Schema, len(f.bySequence))
+	f.file(&artifactRecord{descriptor: descriptor, sequence: sequence, position: len(f.bySequence)})
+}
+
+// file holds a record the facet does not hold, at the end of every index: its position is the end of bySequence.
+func (f *artifactFacet) file(record *artifactRecord) {
+	f.records[record.descriptor.ID] = record
+	f.index(record)
+}
+
+// index files a record at the end of every index but the records map.
+func (f *artifactFacet) index(record *artifactRecord) {
+	descriptor := record.descriptor
+	f.indexSchemaPosition(descriptor.Schema, record.position)
 	indexDescriptor(f.byMedia, descriptor.MediaType, descriptor.ID)
 	indexDescriptor(f.bySchema, descriptor.Schema, descriptor.ID)
 	f.byKind[descriptor.ID.Kind()] = append(f.byKind[descriptor.ID.Kind()], descriptor.ID)
@@ -235,8 +248,9 @@ type contentFacet struct {
 	locators map[artifact.ID]contentLocator
 }
 
-func newContentFacet() contentFacet {
-	return contentFacet{locators: map[artifact.ID]contentLocator{}}
+// newContentFacet makes a facet sized for locators locators.
+func newContentFacet(locators int) contentFacet {
+	return contentFacet{locators: make(map[artifact.ID]contentLocator, locators)}
 }
 
 // has reports durable, unreleased bytes.
@@ -479,7 +493,10 @@ type aliasFacet struct {
 	bindings map[string]artifact.ID
 }
 
-func newAliasFacet() aliasFacet { return aliasFacet{bindings: map[string]artifact.ID{}} }
+// newAliasFacet makes a facet sized for bindings bindings.
+func newAliasFacet(bindings int) aliasFacet {
+	return aliasFacet{bindings: make(map[string]artifact.ID, bindings)}
+}
 
 func (f aliasFacet) resolve(name string) (artifact.ID, bool) {
 	target, ok := f.bindings[name]
@@ -548,7 +565,11 @@ type commitFacet struct {
 	byKey   map[string]int
 }
 
-func newCommitFacet() commitFacet { return commitFacet{byKey: map[string]int{}} }
+// newCommitFacet makes a facet sized for commits commits, with room in its order for room more, as an artifact
+// facet has.
+func newCommitFacet(commits, room int) commitFacet {
+	return commitFacet{ordered: make([]committedBatch, 0, commits+room), byKey: make(map[string]int, commits)}
+}
 
 func (f commitFacet) lookup(key string) (committedBatch, bool) {
 	index, found := f.byKey[key]

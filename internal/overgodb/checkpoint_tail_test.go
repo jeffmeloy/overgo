@@ -14,6 +14,7 @@ import (
 // TestAnOpenReplaysNoMoreThanTheBound checks checkpoint maintenance on uncontended close.
 //   - Read-only handles never write checkpoints.
 //   - A reader held across rotation must match a fresh reader.
+//   - An open replays its tail into the room its restore left, moving nothing it restored.
 func TestAnOpenReplaysNoMoreThanTheBound(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -92,6 +93,14 @@ func TestAnOpenReplaysNoMoreThanTheBound(t *testing.T) {
 	last, replayed, anchored := read()
 	if !anchored || replayed != tail-1 || len(generations()) != 1 || generations()[0] != checkpointGeneration(tail+1) {
 		t.Fatalf("after a writer left %d records past the checkpoint the open was anchored: %t and replayed %d, with the generations %q; want the one checkpoint and %d records replayed", tail-1, anchored, replayed, generations(), tail-1)
+	}
+	// The tail replays into the room the restore left past the checkpoint's commits and artifacts (checkpointTail):
+	// restored to their count, the first record replayed moved every one before it. Each record here holds one artifact.
+	commitRoom := cap(last.state.commits.ordered) - int(last.anchored)
+	artifactRoom := cap(last.state.artifacts.bySequence) - (len(last.state.artifacts.bySequence) - int(replayed))
+	if commitRoom != checkpointTail || artifactRoom != checkpointTail {
+		t.Fatalf("after replaying %d records onto a checkpoint of %d the commits hold room past it for %d and the artifacts for %d, want %d each: the replay moved what the restore filed",
+			replayed, last.anchored, commitRoom, artifactRoom, checkpointTail)
 	}
 	testcheck.NoError(t, last.Close())
 

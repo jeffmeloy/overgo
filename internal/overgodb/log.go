@@ -2,6 +2,7 @@ package overgodb
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -10,9 +11,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 )
@@ -67,6 +70,8 @@ type logRecord struct {
 	segment  uint64
 	offset   int64
 	payload  []byte
+	// decoded is what payload decodes to, which a replay decodes before it applies the frame (replayFrames).
+	decoded decodedPayload
 }
 
 type recordLog struct {
@@ -469,9 +474,109 @@ func (l *recordLog) refresh(anchor replayAnchor, offset int64, apply func(logRec
 	return l.replayFrames(result, anchor, apply)
 }
 
+// replayFrames replays the journal from the file's position on. A frame is read, checked (its checksum, its place in
+// the chain, its identity) and applied in journal order; decoding its payload depends on the frame alone
+// (decodeRecord), so the frames read ahead decode on every processor at once while the one before them applies. They
+// hold no more payload together than the largest one frame may (frameWindow), as a replay held one frame at a time.
 func (l *recordLog) replayFrames(result replayResult, anchor replayAnchor, apply func(logRecord) error) (replayResult, error) {
+	window := newFrameWindow()
+	ordered := make(chan chan logRecord, runtime.GOMAXPROCS(0))
+	var read replayResult
+	var readErr error
+	go func() {
+		defer close(ordered)
+		read, readErr = l.readFrames(result, anchor, func(record logRecord) bool {
+			if !window.admit(len(record.payload)) {
+				return false
+			}
+			decoded := make(chan logRecord, 1)
+			ordered <- decoded
+			go func() { decoded <- decodeFrame(record) }()
+			return true
+		})
+	}()
+	var applyErr error
+	for decoded := range ordered {
+		frame := <-decoded
+		if applyErr == nil {
+			if err := apply(frame); err != nil {
+				applyErr = fmt.Errorf("overgodb: apply frame at %d: %w", frame.offset-frameHeaderBytes, err)
+				window.stop()
+			}
+		}
+		window.release(len(frame.payload))
+	}
+	if err := cmp.Or(applyErr, readErr); err != nil {
+		return replayResult{}, err
+	}
+	return read, nil
+}
+
+// decodedPayload is what a frame's payload decodes to (decodeRecord), or why it does not.
+type decodedPayload struct {
+	batch       artifact.Batch
+	payloadHash [sha256.Size]byte
+	locators    map[artifact.ID]contentLocator
+	err         error
+}
+
+// decodeFrame decodes a frame's payload into it.
+func decodeFrame(record logRecord) logRecord {
+	decoded := &record.decoded
+	decoded.batch, decoded.payloadHash, decoded.locators, decoded.err = decodeRecord(record)
+	return record
+}
+
+// frameWindow is the payload of the frames a replay has read and not yet applied, which waits for room past one
+// frame of the largest size (maxFramePayload).
+type frameWindow struct {
+	mu      sync.Mutex
+	room    *sync.Cond
+	held    int
+	stopped bool
+}
+
+func newFrameWindow() *frameWindow {
+	window := &frameWindow{}
+	window.room = sync.NewCond(&window.mu)
+	return window
+}
+
+// admit takes room for a frame's payload, waiting while the window holds others and this one would pass the bound;
+// false once the replay has stopped.
+func (w *frameWindow) admit(size int) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for !w.stopped && w.held != 0 && w.held+size > maxFramePayload {
+		w.room.Wait()
+	}
+	if w.stopped {
+		return false
+	}
+	w.held += size
+	return true
+}
+
+// release gives back the room of a frame the replay is done with.
+func (w *frameWindow) release(size int) {
+	w.mu.Lock()
+	w.held -= size
+	w.mu.Unlock()
+	w.room.Broadcast()
+}
+
+// stop ends the reading: a frame failed to apply, and none after it may.
+func (w *frameWindow) stop() {
+	w.mu.Lock()
+	w.stopped = true
+	w.mu.Unlock()
+	w.room.Broadcast()
+}
+
+// readFrames reads and checks the frames from the file's position on, in order, and hands each past the anchor to
+// submit, which holds its payload: each frame is read into bytes of its own. It stops early when submit refuses one.
+func (l *recordLog) readFrames(result replayResult, anchor replayAnchor, submit func(logRecord) bool) (replayResult, error) {
 	frameHeader := make([]byte, frameHeaderBytes)
-	var body []byte
 	for {
 		frameStart := result.validEnd
 		count, err := io.ReadFull(l.file, frameHeader)
@@ -494,12 +599,7 @@ func (l *recordLog) replayFrames(result replayResult, anchor replayAnchor, apply
 		if payloadSize > maxFramePayload {
 			return replayResult{}, fmt.Errorf("overgodb: frame at %d exceeds payload limit", frameStart)
 		}
-		bodyBytes := int(payloadSize) + crc32.Size
-		if cap(body) < bodyBytes {
-			body = make([]byte, bodyBytes)
-		} else {
-			body = body[:bodyBytes]
-		}
+		body := make([]byte, int(payloadSize)+crc32.Size)
 		if _, err := io.ReadFull(l.file, body); err != nil {
 			result.recovered = true
 			break
@@ -535,10 +635,8 @@ func (l *recordLog) replayFrames(result replayResult, anchor replayAnchor, apply
 		if record.sequence == anchor.sequence && record.id != anchor.head {
 			return replayResult{}, ErrSnapshotAnchor
 		}
-		if record.sequence > anchor.sequence {
-			if err := apply(record); err != nil {
-				return replayResult{}, fmt.Errorf("overgodb: apply frame at %d: %w", frameStart, err)
-			}
+		if record.sequence > anchor.sequence && !submit(record) {
+			return result, nil
 		}
 		result.sequence = record.sequence
 		result.head = record.id

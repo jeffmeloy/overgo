@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -239,4 +240,81 @@ func loadCheckpoint(registered registeredProjection, read func(name string) ([]b
 		return replayAnchor{}, fmt.Sprintf("checkpoint %s restore: %v", registered.name, err)
 	}
 	return anchor, ""
+}
+
+// decodeCheckpointEntries decodes a checkpoint body that is an array of objects or of strings on every processor at
+// once. The writer proves each body is its canonical encoding (writeProjectionCheckpoints), with no space between
+// values, so the array's entries are separated by the bytes that close one and open the next: for objects `},{"name":`
+// with the first object's first name, for strings `","`. Those bytes can also fall inside an entry, between objects
+// nested in it or after an escaped quote in a string, and then the entry is cut short where no part of it decodes.
+// Each entry decodes on its own; when one does not, the body is decoded whole, which also names its error.
+func decodeCheckpointEntries[T any](body []byte) ([]T, error) {
+	starts, cut := checkpointEntryStarts(body)
+	if !cut {
+		var entries []T
+		err := json.Unmarshal(body, &entries)
+		return entries, err
+	}
+	entries := make([]T, len(starts))
+	parts := min(runtime.GOMAXPROCS(0), len(starts))
+	failures := make([]error, parts)
+	var decoding sync.WaitGroup
+	for part := range parts {
+		decoding.Go(func() {
+			for index := len(starts) * part / parts; index < len(starts)*(part+1)/parts; index++ {
+				// An entry ends at the comma before the next one, and the last at the array's close.
+				end := len(body) - len("]")
+				if index+1 < len(starts) {
+					end = starts[index+1] - len(",")
+				}
+				if err := json.Unmarshal(body[starts[index]:end], &entries[index]); err != nil {
+					failures[part] = err
+					return
+				}
+			}
+		})
+	}
+	decoding.Wait()
+	if cut := errors.Join(failures...); cut != nil {
+		// The whole body says whether it decodes where an entry cut from it did not, and why not.
+		var whole []T
+		err := json.Unmarshal(body, &whole)
+		return whole, err
+	}
+	return entries, nil
+}
+
+// checkpointEntryStarts finds where each entry of an array of objects or strings begins, each part of the body
+// searched on a processor of its own; false for a body that is neither, or an empty one.
+func checkpointEntryStarts(body []byte) ([]int, bool) {
+	var separator []byte
+	switch opening, _, named := bytes.Cut(body, []byte(`":`)); {
+	case named && bytes.HasPrefix(opening, []byte(`[{"`)) && bytes.HasSuffix(body, []byte("}]")):
+		separator = slices.Concat([]byte("},"), opening[len("["):], []byte(`":`))
+	case bytes.HasPrefix(body, []byte(`["`)) && bytes.HasSuffix(body, []byte(`"]`)):
+		separator = []byte(`","`)
+	default:
+		return nil, false
+	}
+	// Either separator closes an entry and its comma: the next entry begins past them.
+	next := len("},")
+	parts := runtime.GOMAXPROCS(0)
+	found := make([][]int, parts)
+	var searching sync.WaitGroup
+	for part := range parts {
+		searching.Go(func() {
+			// A part holds the separators that begin in its bytes.
+			from, to := len(body)*part/parts, len(body)*(part+1)/parts
+			for from < to {
+				at := bytes.Index(body[from:min(len(body), to+len(separator)-1)], separator)
+				if at < 0 {
+					return
+				}
+				found[part] = append(found[part], from+at+next)
+				from += at + 1
+			}
+		})
+	}
+	searching.Wait()
+	return slices.Concat(append([][]int{{len("[")}}, found...)...), true
 }

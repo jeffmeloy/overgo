@@ -25,13 +25,11 @@
           "verify": "go test ./internal/inference -count=1 -run '^TestGreedyFeedbackPreservesExplicitInputs$'",
           "files": [
             "internal/inference/device_cache.go",
-            "internal/inference/device_prefill.go",
             "internal/inference/device_batch_packed.go",
-            "internal/inference/continuous_batch.go",
-            "internal/inference/device_prefill_test.go",
+            "internal/inference/device_prefill.go",
             "internal/inference/device_batch_packed_test.go",
-            "internal/inference/continuous_batch_test.go",
-            "internal/inference/device_cache_fixture_test.go"
+            "internal/inference/device_decode_session_test.go",
+            "internal/inference/device_prefill_test.go"
           ],
           "rationale": "SQA-786. Decide once per append before packing or replay. Require a live selection matching the single token in every sequence. Preserve prompt and projected rows without mutating shared cache state. With a host stub compare embeddings, n-gram inputs and resulting cache against explicit lookup for cached and recurrent one-token tails, StepGreedy, one mismatched packed member and an override. Retain matching F32 and Q8_0 decode feedback and exact cache hits."
         },
@@ -126,7 +124,10 @@
           "verify": "go test ./internal/latentimage -count=1 -run '^TestCancelledImageCleanupReturnsToBaseline$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestVideoCleanupSurvivesCancellationAndPartialConstruction$'",
           "files": [
             "internal/latentimage",
-            "internal/latentvideo"
+            "internal/latentvideo",
+            "internal/cuda/device",
+            "internal/cuda/executor",
+            "internal/graphruntime"
           ],
           "rationale": "SQA-782. Use uncancelled cleanup for Release, Close, ReleaseStageMemory and releaseWorkspace on all exits. Clear previous rotary ownership only after release. Arm LiveEdit cleanup before compiling history. Unwind partial VAE allocation, copy and binding. Inject those failures, sink errors and cancellation with host doubles. Check live allocations and workers before retry. Extend TestWanDecodeCancellation to verify immediate release and recovered output.",
           "depends_on": [

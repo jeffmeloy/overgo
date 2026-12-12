@@ -3,6 +3,7 @@
 package processmeasure
 
 import (
+	"os"
 	"runtime"
 	"syscall"
 )
@@ -17,8 +18,25 @@ func SelfPeakWorkingSet() (uint64, error) {
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
 		return 0, err
 	}
-	if runtime.GOOS == "darwin" {
-		return uint64(usage.Maxrss), nil
+	return residentBytes(usage), nil
+}
+
+// PeakWorkingSet is the peak resident set of an exited process, as the kernel counted it for its exit; zero where the
+// state holds no count.
+func PeakWorkingSet(state *os.ProcessState) uint64 {
+	if state == nil {
+		return 0
 	}
-	return uint64(usage.Maxrss) * kibibyte, nil
+	if usage, counted := state.SysUsage().(*syscall.Rusage); counted && usage != nil && usage.Maxrss > 0 {
+		return residentBytes(*usage)
+	}
+	return 0
+}
+
+// residentBytes is getrusage's maximum resident set in bytes.
+func residentBytes(usage syscall.Rusage) uint64 {
+	if runtime.GOOS == "darwin" {
+		return uint64(usage.Maxrss)
+	}
+	return uint64(usage.Maxrss) * kibibyte
 }

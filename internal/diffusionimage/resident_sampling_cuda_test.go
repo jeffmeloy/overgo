@@ -3,22 +3,22 @@
 package diffusionimage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
 	"math/rand"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"overgo/internal/graphruntime"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
-	"overgo/internal/testprocess"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
@@ -126,22 +126,22 @@ func TestResidentSamplingSequenceAcceptance(t *testing.T) {
 	measure := func(mode string) samplingMeasurement {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), mode+".json")
-		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-		command.Env = append(os.Environ(), resultEnvironment+"="+path, modeEnvironment+"="+mode)
-		result, err := testprocess.Measure(command)
-		if err != nil {
-			t.Fatalf("%s measured process: %v\n%s", mode, err, result.Output)
+		var output bytes.Buffer
+		result, err := processcontrol.Run(t.Context(), processcontrol.Command{Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$", "-test.v"},
+			Env: append(os.Environ(), resultEnvironment+"="+path, modeEnvironment+"="+mode), Stdout: &output, Stderr: &output})
+		if err != nil || result.ExitCode != 0 {
+			t.Fatalf("%s measured process ended %d: %v\n%s", mode, result.ExitCode, err, output.Bytes())
 		}
-		testcheck.NoError(t, testskip.VerifyOutput(true, string(result.Output)))
+		testcheck.NoError(t, testskip.VerifyOutput(true, output.String()))
 		var measurement samplingMeasurement
 		data := testcheck.Must(os.ReadFile(path))(t)
 		testcheck.NoError(t, json.Unmarshal(data, &measurement))
-		if result.PeakWorkingSetByte == 0 || len(measurement.Durations) == 0 || len(measurement.Pixels) == 0 {
+		if result.PeakResidentBytes == 0 || len(measurement.Durations) == 0 || len(measurement.Pixels) == 0 {
 			t.Fatal("required measurement is unavailable")
 		}
 		before, after := measurement.Before, measurement.After
 		t.Logf("%s process_wall=%s process_peak_bytes=%d compile=%s initialization=%s fresh_warm_runs=%v h2d_bytes=%d d2h_bytes=%d graph_launches=%d owned_peak_bytes=%d",
-			mode, result.Wall, result.PeakWorkingSetByte, measurement.Compile, measurement.Initialization, measurement.Durations,
+			mode, time.Duration(result.WallNS), result.PeakResidentBytes, measurement.Compile, measurement.Initialization, measurement.Durations,
 			after.Execution.HostToDeviceBytes-before.Execution.HostToDeviceBytes,
 			after.Execution.DeviceToHostBytes-before.Execution.DeviceToHostBytes,
 			after.Execution.GraphLaunches-before.Execution.GraphLaunches, after.Device.PeakBytes)

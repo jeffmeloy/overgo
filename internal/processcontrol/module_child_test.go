@@ -3,6 +3,7 @@ package processcontrol
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -10,8 +11,9 @@ import (
 
 // TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning holds SQA-691: a process the module starts is a child whose code
 // a coverage profile cannot see when it runs the module's own Go code (go run or go test, the running binary again, a
-// binary built from the module), and no other: git, a shell, go list, and a Go binary of another module run none of it,
-// and a test that starts only those keeps the functions it executed.
+// binary built from the module), and no other: git, a shell, go list, go test -c, a Go binary of another module and go
+// test in a module that cannot load this one run none of it, and a test that starts only those keeps the functions it
+// executed.
 func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
 	t.Parallel()
 	self := testcheck.Must(os.Executable())(t)
@@ -36,9 +38,11 @@ func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
 		{"sh", []string{"-c", "true"}, false},
 		{"go", []string{"list", "-m"}, false},
 		{"go", []string{"build", "./cmd/server"}, false},
+		{"go", []string{"test", "-c", "-o", built, "."}, false},
+		{"go", []string{"-C", other, "test", "./..."}, false},
 		{built, nil, false},
 	} {
-		runs, again := runsModuleCode(command.path, "", command.args)
+		runs, again, _ := runsModuleCode(command.path, "", command.args)
 		if runs != command.runs || again != (command.path == self) {
 			t.Errorf("%s %v runs the module's code: %t, the running binary: %t; want %t and %t", command.path, command.args, runs, again, command.runs, command.path == self)
 		}
@@ -130,6 +134,59 @@ func TestAFixtureModuleIsNotTheTree(t *testing.T) {
 	} {
 		if whole, own := treeRead("go", command.directory, command.args); whole != command.whole || own != command.own {
 			t.Errorf("go %v in %q, run from a fixture module, reads the tree %t and keys on the package in %q; want %t and %q", command.args, command.directory, whole, own, command.whole, command.own)
+		}
+	}
+}
+
+// TestACoveredRunBuildsTheModuleCovered holds a go command that builds the module's packages under a covered run to
+// building them covered over the whole module (coveredBuild), so the binary it makes writes what it executed where its
+// run reads it: go build and go test -c are; go test that runs, a build that names its own coverage and one that
+// replaces files by an overlay, whose lines are not the checkout's, are left as they are.
+func TestACoveredRunBuildsTheModuleCovered(t *testing.T) {
+	t.Parallel()
+	whole := "-coverpkg=overgo/..."
+	for _, command := range []struct {
+		args, want []string
+	}{
+		{[]string{"build", "-o", "server", "./cmd/server"}, []string{"build", "-cover", whole, "-o", "server", "./cmd/server"}},
+		{[]string{"-C", "..", "build", "."}, []string{"-C", "..", "build", "-cover", whole, "."}},
+		{[]string{"test", "-c", "-o", "x.test", "."}, []string{"test", "-cover", whole, "-c", "-o", "x.test", "."}},
+		{[]string{"test", "-run", "^TestA$", "."}, []string{"test", "-run", "^TestA$", "."}},
+		{[]string{"build", "-cover", "-o", "x", "."}, []string{"build", "-cover", "-o", "x", "."}},
+		{[]string{"test", "-c", "-overlay", "overlay.json", "."}, []string{"test", "-c", "-overlay", "overlay.json", "."}},
+		{[]string{"list", "./..."}, []string{"list", "./..."}},
+	} {
+		if got := coveredBuild(command.args); !slices.Equal(got, command.want) {
+			t.Errorf("go %v under a covered run is go %v; want go %v", command.args, got, command.want)
+		}
+	}
+}
+
+// TestAGoCommandRunsTheModulesCodeWhereItsModuleCanLoadIt holds go run and go test to running this module's code only
+// where the module they run in can load it (loadsModule): this module, one whose go.mod requires or replaces it, and one
+// a workspace brings it into; a fixture module of another name, as cmd/plan's -verify fixture is, runs none of it.
+func TestAGoCommandRunsTheModulesCodeWhereItsModuleCanLoadIt(t *testing.T) {
+	t.Parallel()
+	module := func(declared string, work bool) string {
+		directory := t.TempDir()
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "go.mod"), []byte(declared), 0o600))
+		if work {
+			testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "go.work"), []byte("go 1.26\n\nuse .\n"), 0o600))
+		}
+		return directory
+	}
+	for name, row := range map[string]struct {
+		directory string
+		loads     bool
+	}{
+		"this module":            {testcheck.Must(os.Getwd())(t), true},
+		"a fixture of its own":   {module("module fixture\n\ngo 1.26\n", false), false},
+		"a name this one begins": {module("module overgo/fixture\n\ngo 1.26\n", false), false},
+		"one that requires it":   {module("module fixture\n\ngo 1.26\n\nrequire overgo v0.0.0\n\nreplace overgo => ../..\n", false), true},
+		"one in a workspace":     {module("module fixture\n\ngo 1.26\n", true), true},
+	} {
+		if got := loadsModule(row.directory); got != row.loads {
+			t.Errorf("a go command in %s loads this module: %t; want %t", name, got, row.loads)
 		}
 	}
 }

@@ -3,20 +3,19 @@
 package adaptiveparity_test
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
 	"overgo/internal/adaptiveparity"
+	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
@@ -165,23 +164,21 @@ const scratchProcessReady = "OVERGO_SCRATCH_PROCESS_READY"
 
 func measureScratchProcessInitialization(t *testing.T) time.Duration {
 	t.Helper()
-	command := exec.Command(os.Args[0], "-test.run=^TestScratchTrainingLeadership$", "-test.count=1", "-test.v")
-	command.Env = append(os.Environ(), scratchProcessReady+"=1")
-	stdout := testcheck.Must(command.StdoutPipe())(t)
+	ready := processcontrol.WatchLine(nil, scratchProcessReady)
 	var stderr bytes.Buffer
-	command.Stderr = &stderr
 	started := time.Now()
-	testcheck.NoError(t, command.Start())
+	child := testcheck.Must(processcontrol.Start(t.Context(), processcontrol.Command{
+		Path: os.Args[0], Args: []string{"-test.run=^TestScratchTrainingLeadership$", "-test.count=1", "-test.v"},
+		Env: append(os.Environ(), scratchProcessReady+"=1"), Stdout: ready, Stderr: &stderr,
+	}))(t)
 	var initialization time.Duration
-	scanner := bufio.NewScanner(stdout)
-	for scanner.Scan() {
-		if scanner.Text() == scratchProcessReady {
-			initialization = time.Since(started)
-		}
+	select {
+	case <-ready.Line():
+		initialization = time.Since(started)
+	case <-child.Done():
 	}
-	testcheck.NoError(t, scanner.Err())
-	if err := command.Wait(); err != nil {
-		t.Fatalf("scratch process probe: %v: %s", err, stderr.String())
+	if receipt, err := child.Wait(t.Context()); err != nil || receipt.ExitCode != 0 {
+		t.Fatalf("scratch process probe ended %d: %v: %s", receipt.ExitCode, err, stderr.String())
 	}
 	if initialization <= 0 {
 		t.Fatal("scratch process probe marker absent")

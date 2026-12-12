@@ -5,7 +5,6 @@ package audioparity
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/pprof"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
@@ -83,9 +83,8 @@ func (f *audioMeasurementFixture) profile(t *testing.T, baseline audioMeasuredPr
 	writeAudioMeasurementJSON(t, requestPath, audioProfileRequest{Store: f.l.storePath, Profile: profilePath, Predictions: predictionsPath, Recipe: f.l.base.ID, Inputs: f.corpus.inputs, Binding: f.binding})
 	testcheck.NoError(t, f.l.store.Close())
 	executable := testcheck.Must(os.Executable())(t)
-	command := exec.CommandContext(t.Context(), executable, "-test.run=^"+audioProfileOwner+"$", "-test.v")
-	command.Env = append(os.Environ(), audioProfileRequestEnvironment+"="+requestPath)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: executable,
+		Args: []string{"-test.run=^" + audioProfileOwner + "$", "-test.v"}, Env: append(os.Environ(), audioProfileRequestEnvironment+"="+requestPath)})
 	if err != nil {
 		t.Fatalf("profile child: %v\n%s", err, output)
 	}

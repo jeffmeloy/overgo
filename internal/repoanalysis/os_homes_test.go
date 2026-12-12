@@ -34,7 +34,6 @@ var osHomes = map[string]string{
 	"internal/processcontrol/": "process supervision, turns, process listing, and directory change watches",
 	"internal/processlock/":    "OS file locks",
 	"internal/processmeasure/": "OS process memory and CPU counters",
-	"internal/testprocess/":    "test-child process counters",
 }
 
 // TestOperatingSystemCodeLivesInItsHomes verifies os-homes/homes-held,

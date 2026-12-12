@@ -3,26 +3,27 @@
 package audioparity
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
-	"overgo/internal/testprocess"
 	"overgo/internal/testutil"
 )
 
@@ -107,19 +108,18 @@ type audioMeasuredProcess struct {
 func (f *audioMeasurementFixture) measure(t *testing.T) audioMeasuredProcess {
 	t.Helper()
 	testcheck.NoError(t, f.l.store.Close())
-	command := exec.CommandContext(t.Context(), f.executable, "-transcription-resource-manifest", f.manifest)
-	command.Dir = f.l.fixture.root
-	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(f.l.storePath))
-	measured, err := testprocess.Measure(command)
-	if err != nil {
-		t.Fatalf("measured evaluator: %v\n%s", err, measured.Output)
+	var output bytes.Buffer
+	measured, err := processcontrol.Run(t.Context(), processcontrol.Command{Path: f.executable, Args: []string{"-transcription-resource-manifest", f.manifest},
+		Dir: f.l.fixture.root, Env: dataroot.EnvWith(os.Environ(), filepath.Dir(f.l.storePath)), Stdout: &output, Stderr: &output})
+	if err != nil || measured.ExitCode != 0 {
+		t.Fatalf("measured evaluator ended %d: %v\n%s", measured.ExitCode, err, output.Bytes())
 	}
-	if measured.Wall <= 0 || measured.PeakWorkingSetByte == 0 {
+	if measured.WallNS <= 0 || measured.PeakResidentBytes == 0 {
 		t.Fatal("process measurements unavailable")
 	}
 	f.l.store = testcheck.Must(overgodb.Create(f.l.storePath))(t)
 	var reportID artifact.ID
-	for field := range strings.FieldsSeq(string(measured.Output)) {
+	for field := range strings.FieldsSeq(output.String()) {
 		id, err := artifact.ParseID(field)
 		if err == nil && id.Kind() == artifact.KindEvaluation {
 			reportID = id
@@ -164,13 +164,13 @@ func (f *audioMeasurementFixture) measure(t *testing.T) audioMeasuredProcess {
 		Report        artifact.ID `json:"report"`
 		WallNS        uint64      `json:"wall_ns"`
 		PeakHostBytes uint64      `json:"peak_host_bytes"`
-	}{reportID, uint64(measured.Wall), measured.PeakWorkingSetByte}))(t)
-	fitness := testcheck.Must(runrecord.NewResourceFitness(runrecord.ResourceFitness{Scope: runrecord.ResourceScope{Surface: runrecord.SurfaceEvaluation, Model: report.Model, Hardware: f.binding.Environment, Workload: report.Plan, Attempt: receipt.Descriptor.ID}, Measures: []runrecord.ResourceMeasure{{Metric: runrecord.ResourceWallNS, Value: uint64(measured.Wall)}, {Metric: runrecord.ResourcePeakHostBytes, Value: measured.PeakWorkingSetByte}}}))(t)
-	chunk := testcheck.Must(runrecord.NewInitialObservationChunk(fitness, runrecord.ObservationSampleExecution, uint64(measured.Wall)))(t)
+	}{reportID, uint64(measured.WallNS), measured.PeakResidentBytes}))(t)
+	fitness := testcheck.Must(runrecord.NewResourceFitness(runrecord.ResourceFitness{Scope: runrecord.ResourceScope{Surface: runrecord.SurfaceEvaluation, Model: report.Model, Hardware: f.binding.Environment, Workload: report.Plan, Attempt: receipt.Descriptor.ID}, Measures: []runrecord.ResourceMeasure{{Metric: runrecord.ResourceWallNS, Value: uint64(measured.WallNS)}, {Metric: runrecord.ResourcePeakHostBytes, Value: measured.PeakResidentBytes}}}))(t)
+	chunk := testcheck.Must(runrecord.NewInitialObservationChunk(fitness, runrecord.ObservationSampleExecution, uint64(measured.WallNS)))(t)
 	batch := testcheck.Must(artifact.NewDocumentBatch("audio-process/"+receipt.Descriptor.ID.DigestHex(), []artifact.Content{receipt}, artifact.DependencyLineage(receipt.Descriptor.ID, reportID, report.Plan, report.Model, f.binding.Environment), nil))(t)
 	summary := testcheck.Must(runrecord.BindObservationChunk(t.Context(), f.l.store, &batch, chunk))(t)
 	f.l.commit(t, batch, nil)
 	result.Stream = testcheck.Must(runrecord.RequireObservationStream(t.Context(), f.l.store, receipt.Descriptor.ID, summary.ID, runrecord.ObservationStreamBounds{MaxChunks: 1, MaxRawBytes: summary.Stats.Bytes}))(t)
-	t.Logf("held-out=%s speakers=%d utterances=%d WER=%.6f CER=%.6f cold_load_ns=%d warm_timed_seconds=%.6f process_wall=%s process_peak_bytes=%d; corrupt admission=%s outside decoded-duration denominator; no GPU, training, full-corpus or promotion claim", reportID, len(speakers), quality.Overall.Utterances, quality.Overall.WordErrorRate, quality.Overall.CharacterErrorRate, report.Load.WallNS, report.Summary.WallSeconds, measured.Wall, measured.PeakWorkingSetByte, f.controls[len(f.controls)-1].DecisionID)
+	t.Logf("held-out=%s speakers=%d utterances=%d WER=%.6f CER=%.6f cold_load_ns=%d warm_timed_seconds=%.6f process_wall=%s process_peak_bytes=%d; corrupt admission=%s outside decoded-duration denominator; no GPU, training, full-corpus or promotion claim", reportID, len(speakers), quality.Overall.Utterances, quality.Overall.WordErrorRate, quality.Overall.CharacterErrorRate, report.Load.WallNS, report.Summary.WallSeconds, time.Duration(measured.WallNS), measured.PeakResidentBytes, f.controls[len(f.controls)-1].DecisionID)
 	return result
 }

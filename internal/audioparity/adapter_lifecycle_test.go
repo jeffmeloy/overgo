@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -21,6 +20,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
@@ -332,9 +332,8 @@ func verifyAdapterResume(t *testing.T, l *adapterLifecycle) (trainingprogram.Che
 	directory := filepath.Join(l.roots.Checkpoints, "resume-checkpoint")
 	l.publish(t, directory, first.Stream)
 	uninterrupted := []adapterUpdateReceipt{l.update(t, batcher), l.update(t, batcher)}
-	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestASRExactResumeAcceptance$", "-test.count=1", "-test.v")
-	command.Env = append(os.Environ(), "OVERGO_ASR_RESUME_CHILD="+directory)
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: os.Args[0],
+		Args: []string{"-test.run=^TestASRExactResumeAcceptance$", "-test.count=1", "-test.v"}, Env: append(os.Environ(), "OVERGO_ASR_RESUME_CHILD="+directory)})
 	if err != nil {
 		t.Fatalf("fresh process resume: %v\n%s", err, output)
 	}

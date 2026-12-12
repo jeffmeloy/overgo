@@ -41,8 +41,9 @@ type Command struct {
 
 // Receipt is the terminal evidence of one supervised execution: how it
 // ended, whether the tree had to be terminated, how much output each
-// pipe drained, the measured wall time, and the tree's memory limit
-// (jobBound), zero where it had none, and whether it reached it.
+// pipe drained, the measured wall time, the tree's memory limit
+// (jobBound), zero where it had none, and whether it reached it, and
+// the top process's peak resident memory.
 type Receipt struct {
 	ExitCode       int
 	Interrupted    bool
@@ -52,6 +53,9 @@ type Receipt struct {
 	WallNS         int64
 	MemoryLimit    uint64
 	MemoryLimited  bool
+	// PeakResidentBytes is the most memory the top process held resident at once, as the kernel counted it for its
+	// exit: a measured child's peak, which a test reads off its receipt.
+	PeakResidentBytes uint64
 }
 
 // Supervised is one running process tree under supervision.
@@ -70,6 +74,9 @@ type Supervised struct {
 	waitErr error
 	// limited says a commit of the tree would have passed its bound, read as the tree ended.
 	limited bool
+	// covered says the process is one of the module's code that writes its counters to a covered run's folder
+	// (commandFor), which it does only as it exits (Terminate).
+	covered bool
 
 	mu         sync.Mutex
 	terminated bool
@@ -96,7 +103,10 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if err := inheritedResources(); err != nil {
 		return nil, fmt.Errorf("processcontrol: inherited physical resources: %w", err)
 	}
-	run, folder := commandFor(command.Path, command.Dir, command.Args, true)
+	run, folder, err := commandFor(ctx, command.Path, command.Dir, command.Env, command.Args, true)
+	if err != nil {
+		return nil, err
+	}
 	run.Dir = command.Dir
 	run.Env = command.Env
 	run.Stdin = command.Stdin
@@ -157,7 +167,7 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if sharedWrite != nil {
 		_ = sharedWrite.Close()
 	}
-	supervised := &Supervised{command: run, clock: processmeasure.NewStopwatch()}
+	supervised := &Supervised{command: run, clock: processmeasure.NewStopwatch(), covered: folder != ""}
 	tree, err := newProcessTree(run, bound)
 	if err != nil {
 		if sharedStream {
@@ -219,8 +229,20 @@ func (s *Supervised) drainPipe(pipe io.Reader, sink io.Writer, counter *int64) {
 	s.mu.Unlock()
 }
 
-// Terminate kills the entire process tree, descendants included.
-func (s *Supervised) Terminate() error { return s.end(&s.terminated, s.tree.terminate) }
+// Terminate kills the entire process tree, descendants included. A covered child (commandFor) is asked to end first and
+// waited for, then whatever of its tree is left is killed: a process writes its counters as it exits, a kill leaves
+// none, and its run is then read as one whose processes' code is not known (plan's coveredChildren); a served model
+// journey ended its server so at every run. A process of the module's code that does not take the request dies of it,
+// as a Go program does by default.
+func (s *Supervised) Terminate() error {
+	if s.covered {
+		if err := s.interrupt(); err != nil {
+			return err
+		}
+		<-s.exited
+	}
+	return s.end(&s.terminated, s.tree.terminate)
+}
 
 // interrupt asks the process tree to end (a run ended by a signal, Wait), its receipt saying so.
 func (s *Supervised) interrupt() error { return s.end(&s.interrupted, s.tree.interrupt) }
@@ -287,6 +309,8 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 		WallNS:         int64(wall),
 		MemoryLimit:    s.tree.bound.limit,
 		MemoryLimited:  s.limited,
+
+		PeakResidentBytes: processmeasure.PeakWorkingSet(s.command.ProcessState),
 	}
 	if wallErr != nil {
 		s.receiptErr = fmt.Errorf("processcontrol: wall: %w", wallErr)
@@ -351,7 +375,10 @@ func StartDetached(command Command) (int, error) {
 	}
 	// A detached process is started by another (detach), whose id is not the process's, and may outlive the run: it is
 	// named in no coverage folder, and one of the module's code is moduleChild, which its starter's coverage names.
-	child, _ := commandFor(command.Path, command.Dir, command.Args, false)
+	child, _, err := commandFor(context.Background(), command.Path, command.Dir, command.Env, command.Args, false)
+	if err != nil {
+		return 0, err
+	}
 	child.Dir, child.Env, child.Stdout, child.Stderr = command.Dir, detachedEnvironment(command.Env), command.Stdout, command.Stderr
 	if err := detach(child); err != nil {
 		return 0, err

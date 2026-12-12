@@ -1330,35 +1330,6 @@
       ]
     },
     {
-      "id": "spawners-leave-records",
-      "title": "Every lane test that starts the module's code leaves a complete executed record",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Every lane test that starts the module's code leaves a complete executed record",
-          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^(TestEveryLaneSpawnerStartsItsChildrenCovered|TestABuiltChildsExecutedCodeOwesItsTest)$'",
-          "files": [
-            "internal/plan",
-            "internal/processcontrol",
-            "cmd/plan",
-            "cmd/train",
-            "internal/overgodb",
-            "internal/server",
-            "internal/landing",
-            "internal/adaptiveparity",
-            "internal/audioparity",
-            "internal/cuda/device",
-            "internal/diffusionimage",
-            "internal/speechrecognition",
-            "internal/processmeasure",
-            "internal/testprocess",
-            "internal/repoanalysis/os_homes_test.go"
-          ],
-          "rationale": "Blocks selection-cleanup/do. Over 300 commits at 4b03d8eb8 complete records are cuda 491/494, models 404/422, models-host 15/16, model-journey 0/5; the fallback costs 2,699 of 41,505 re-runs, 41h of 295h. Cover each named child (the stale-spawn-marks landing lists the 16 tests): unnamed programs such as cmd/plan's planCommandReading, children without counters, the journeys' server build, four records naming no function. No miss caused by code was found."
-        }
-      ]
-    },
-    {
       "id": "selection-cleanup",
       "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
       "steps": [

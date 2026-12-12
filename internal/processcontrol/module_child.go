@@ -1,6 +1,7 @@
 package processcontrol
 
 import (
+	"context"
 	"debug/buildinfo"
 	"os"
 	"os/exec"
@@ -39,14 +40,16 @@ func GoVerb(args []string) (string, bool) {
 func GoVerbRunsCode(verb string) bool { return slices.Contains(goVerbsRunningCode, verb) }
 
 // runsModuleCode says a process a command starts runs this module's own Go code, which the starting process's coverage
-// cannot see unless the child writes its own (coveredChild): go run, go test or go generate, the running binary run
-// again (self), or a binary whose build names the same main module. git, ffmpeg, a browser and go's other verbs run none
-// of it, and a test that starts only those keeps its executed reach (SQA-691: each had been read as spawning, its reach
-// discarded and the test rerun at every commit).
-func runsModuleCode(path, directory string, args []string) (runs, self bool) {
+// cannot see unless the child writes its own (coveredChild): go run, go test (but go test -c, which builds alone) or go
+// generate where its module can load this one (loadsModule), the running binary run again (self), or a binary whose
+// build names the same main module, and whether that binary was built covered (-cover, as coveredBuild builds one), so
+// it writes its counters where GOCOVERDIR says. git, ffmpeg, a browser and go's other verbs run none of it, and a test
+// that starts only those keeps its executed reach (SQA-691: each had been read as spawning, its reach discarded and the
+// test rerun at every commit).
+func runsModuleCode(path, directory string, args []string) (runs, self, covered bool) {
 	if filepath.Base(path) == "go" {
 		verb, named := GoVerb(args)
-		return named && GoVerbRunsCode(verb), false
+		return named && GoVerbRunsCode(verb) && !(verb == "test" && slices.Contains(args, "-c")) && loadsModule(goDirectory(directory, args)), false, false
 	}
 	// A relative path with a separator is the command's directory's, as exec reads it.
 	if !filepath.IsAbs(path) && strings.ContainsRune(path, filepath.Separator) && directory != "" {
@@ -57,12 +60,15 @@ func runsModuleCode(path, directory string, args []string) (runs, self bool) {
 	running, selfErr := os.Executable()
 	runningInfo, runningErr := os.Stat(running)
 	if lookErr == nil && startedErr == nil && selfErr == nil && runningErr == nil && os.SameFile(started, runningInfo) {
-		return true, true
+		return true, true, false
 	}
 	// A file go wrote is read for the module it was built from; one it did not write is no module's.
 	child, readErr := buildinfo.ReadFile(resolved)
 	own, known := debug.ReadBuildInfo()
-	return lookErr == nil && readErr == nil && known && child.Main.Path != "" && child.Main.Path == own.Main.Path, false
+	if lookErr != nil || readErr != nil || !known || child.Main.Path == "" || child.Main.Path != own.Main.Path {
+		return false, false, false
+	}
+	return true, false, slices.Contains(child.Settings, debug.BuildSetting{Key: "-cover", Value: "true"})
 }
 
 // moduleChild is the command that starts a process running the module's own code (runsModuleCode) that writes no
@@ -88,16 +94,7 @@ func treeRead(path, directory string, args []string) (whole bool, own string) {
 		return false, ""
 	}
 	working, err := os.Getwd()
-	for index := 0; index < len(args) && args[index] != verb; index++ {
-		if value, joined := strings.CutPrefix(args[index], "-C="); joined {
-			directory = within(directory, value)
-		} else if args[index] == "-C" && index+1 < len(args) {
-			directory = within(directory, args[index+1])
-		}
-	}
-	if !filepath.IsAbs(directory) {
-		directory = filepath.Join(working, directory)
-	}
+	directory = goDirectory(directory, args)
 	built, known := debug.ReadBuildInfo()
 	if err != nil || !known || built.Main.Path == "" {
 		return true, ""
@@ -152,6 +149,58 @@ func ownPackageFiles(directory string) {
 	}
 }
 
+// goDirectory is the absolute directory a go command started with args in directory loads its packages from: its -C
+// directory, read as go reads it, and a relative one from the working directory.
+func goDirectory(directory string, args []string) string {
+	verb, _ := GoVerb(args)
+	for index := 0; index < len(args) && args[index] != verb; index++ {
+		if value, joined := strings.CutPrefix(args[index], "-C="); joined {
+			directory = within(directory, value)
+		} else if args[index] == "-C" && index+1 < len(args) {
+			directory = within(directory, args[index+1])
+		}
+	}
+	if !filepath.IsAbs(directory) {
+		working, _ := os.Getwd()
+		directory = filepath.Join(working, directory)
+	}
+	return directory
+}
+
+// loadsModule says a go command run in directory can load this binary's module, so a run or test of it may run the
+// module's code: its own module is this one, its go.mod names this one (a require or a replace), or a workspace
+// (GOWORK, a go.work above it) can bring this one in. A module of another name that names none of these, a fixture's,
+// runs none of it: cmd/plan's -verify fixture ran go test in one, and its test was held to its package reach. A
+// directory in no module, a binary that names no module of its own and a go.mod that cannot be read are taken as able.
+func loadsModule(directory string) bool {
+	built, known := debug.ReadBuildInfo()
+	root, module, found := gomodule.Enclosing(directory)
+	if !known || built.Main.Path == "" || !found || module == built.Main.Path {
+		return true
+	}
+	// A go.mod that cannot be read is taken as naming this module.
+	declared, unread := os.ReadFile(filepath.Join(root, "go.mod"))
+	names := unread != nil
+	for line := range strings.Lines(string(declared)) {
+		fields := strings.Fields(line)
+		names = names || len(fields) > 0 && fields[0] != "module" && slices.Contains(fields, built.Main.Path)
+	}
+	if names {
+		return true
+	}
+	if workspace := envsetting.Neutral("GOWORK", "says which modules a go command a process starts loads, so whether it runs this module's code"); workspace != "" && workspace != "off" {
+		return true
+	}
+	for above := root; ; above = filepath.Dir(above) {
+		if _, err := os.Stat(filepath.Join(above, "go.work")); err == nil {
+			return true
+		}
+		if filepath.Dir(above) == above {
+			return false
+		}
+	}
+}
+
 // within is the directory go -C names, read from directory: itself where it is absolute.
 func within(directory, named string) string {
 	if filepath.IsAbs(named) {
@@ -160,31 +209,42 @@ func within(directory, named string) string {
 	return filepath.Join(directory, named)
 }
 
-// commandFor is the command that starts path with args in directory, and the coverage folder of the run it is part of
-// where the process is one of the module's code that its starter names there (coveredChild; named says the starter can):
-// a child of the running binary under such a folder writes its coverage there, and every other process that runs the
+// commandFor is the command that starts path with args in directory under env, and the coverage folder of the run it
+// is part of where the process is one of the module's code that its starter names there (coveredChild; named says the
+// starter can). Under such a folder, a go command that builds the module's packages builds them covered (coveredBuild)
+// and go run of them runs the binary so built (coveredRun), so every child of the module's code a covered run starts
+// writes its counters there: the running binary again, and a binary built covered. Every other process that runs the
 // module's own code is moduleChild. A go command that loads the module's packages reads the tree's identity the gate
 // gives the tests it runs (envsetting.TreeIdentity), so go test's cache keys the pass of a test that starts one, through
 // any helper, on the tree the child read: it keys a pass on the test binary and the files the test opens, not on what a
 // child built or listed (SQA-692: go list guards and a command a test reached through a helper replayed passes over
 // broken code).
-func commandFor(path, directory string, args []string, named bool) (*exec.Cmd, string) {
-	switch whole, own := treeRead(path, directory, args); {
+func commandFor(ctx context.Context, path, directory string, env, args []string, named bool) (*exec.Cmd, string, error) {
+	whole, own := treeRead(path, directory, args)
+	switch {
 	case whole:
 		_ = envsetting.Neutral(envsetting.TreeIdentity, "keys a test that starts go on the module's packages on the tree, which go test's cache does not see")
 	case own != "":
 		ownPackageFiles(own)
 	}
-	runs, self := runsModuleCode(path, directory, args)
 	folder := ""
-	if runs && named {
-		folder = coverFolder()
+	if named {
+		folder = CoverFolder()
 	}
-	switch {
-	case runs && (!self || folder == ""):
-		return moduleChild(path, args...), folder
-	case runs:
+	if folder != "" && (whole || own != "") {
+		args = coveredBuild(args)
+		var err error
+		if path, args, err = coveredRun(ctx, folder, path, directory, env, args); err != nil {
+			return nil, "", err
+		}
+	}
+	switch runs, self, covered := runsModuleCode(path, directory, args); {
+	case runs && folder != "" && (self || covered):
 		args = coveredArguments(args, folder)
+	case runs:
+		return moduleChild(path, args...), folder, nil
+	default:
+		folder = ""
 	}
-	return exec.Command(path, args...), folder
+	return exec.Command(path, args...), folder, nil
 }

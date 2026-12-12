@@ -5,7 +5,6 @@ import (
 	"flag"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/worklease"
@@ -51,13 +51,12 @@ func planCommand(t *testing.T, root string, arguments ...string) (string, error)
 // planCommandReading runs the plan command as planCommand does, input on its standard input.
 func planCommandReading(t *testing.T, root string, input io.Reader, arguments ...string) (string, error) {
 	t.Helper()
-	executable := testcheck.Must(os.Executable())(t)
-	command := exec.CommandContext(t.Context(), executable, arguments...)
-	command.Dir, command.Stdin = root, input
-	// The child's refusals are this test's to read: they go to no error file a
-	// caller of the tests named.
-	command.Env = append(os.Environ(), planCommandEnvironment+"=1", plan.AutomationRoleEnvironment+"="+worklease.UnassignedRole, clioptions.ErrorFileEnvironment+"=")
-	output, err := command.CombinedOutput()
+	// The child is this binary, started through processcontrol, so a covered run names it and reads what it executed.
+	// Its refusals are this test's to read: they go to no error file a caller of the tests named.
+	output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{
+		Path: testcheck.Must(os.Executable())(t), Args: arguments, Dir: root, Stdin: input,
+		Env: append(os.Environ(), planCommandEnvironment+"=1", plan.AutomationRoleEnvironment+"="+worklease.UnassignedRole, clioptions.ErrorFileEnvironment+"="),
+	})
 	return string(output), err
 }
 

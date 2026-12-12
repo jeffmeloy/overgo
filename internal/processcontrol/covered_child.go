@@ -1,9 +1,12 @@
 package processcontrol
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,9 +24,9 @@ const CoverFolderEnvironment = "OVERGO_COVER_FOLDER"
 // code started under the run (coveredChild): each must have written its counters, or what the run executed is not known.
 const StartedFile = "started"
 
-// coverFolder is the coverage folder of the run this process is part of, none outside one. It governs only where
-// coverage goes, so go test's cache does not key on it.
-func coverFolder() string {
+// CoverFolder is the coverage folder of the covered run this process is part of, none outside one. It governs only
+// where coverage goes, so go test's cache does not key on it.
+func CoverFolder() string {
 	return envsetting.UncachedNeutral(CoverFolderEnvironment, "names where a covered run's processes write their coverage")
 }
 
@@ -60,4 +63,67 @@ func nameStarted(folder string, pid int) {
 		_, _ = started.WriteString(strconv.Itoa(pid) + "\n")
 		_ = started.Close()
 	}
+}
+
+// coveredBuild are the arguments of a go command that builds the module's packages (go build, go test -c) under a
+// covered run, so the binary it makes counts what it executes of the whole module, as the run's test binary does
+// (plan's coverArguments): a binary its starter runs then writes its counters to the run's folder and is named there
+// (commandFor), where one built plain had been moduleChild, and its starter kept its package reach (the model journeys'
+// server, fb3217b7a). A build that names its own coverage is left as it is, and so is one that replaces files by an
+// -overlay, whose lines are not the checkout's, so its counters could not name the checkout's functions.
+func coveredBuild(args []string) []string {
+	verb, named := GoVerb(args)
+	own, known := debug.ReadBuildInfo()
+	builds := verb == "build" || verb == "test" && slices.Contains(args, "-c")
+	if !named || !builds || !known || own.Main.Path == "" || slices.ContainsFunc(args, func(argument string) bool {
+		return strings.HasPrefix(argument, "-cover") || strings.HasPrefix(argument, "-overlay")
+	}) {
+		return args
+	}
+	at := slices.Index(args, verb) + 1
+	return slices.Concat(args[:at], []string{"-cover", "-coverpkg=" + own.Main.Path + "/..."}, args[at:])
+}
+
+// coveredRun is what starts go run of the module's packages, args, under a covered run whose folder is folder: the go
+// command's build of them, made covered (coveredBuild) into the folder, and that binary run with the program's
+// arguments, so the process of the module's code is the one started, named and read; go run's own process writes no
+// counters and names no child, so its program's counters had been read as no one's. The build runs in directory under
+// env, as go run would have. Any other command, and a go run that names -exec or an -overlay, is path and args as they
+// are.
+func coveredRun(ctx context.Context, folder, path, directory string, env, args []string) (string, []string, error) {
+	verb, named := GoVerb(args)
+	if filepath.Base(path) != "go" || !named || verb != "run" || slices.ContainsFunc(args, func(argument string) bool {
+		return strings.HasPrefix(argument, "-exec") || strings.HasPrefix(argument, "-overlay")
+	}) {
+		return path, args, nil
+	}
+	// go run's words: its flags, each with its value, then its package or its .go files, then the program's arguments.
+	at := slices.Index(args, verb) + 1
+	program := at
+	for program < len(args) && strings.HasPrefix(args[program], "-") {
+		if !strings.Contains(args[program], "=") && slices.Contains(goFlagsWithValue, args[program]) {
+			program++
+		}
+		program++
+	}
+	if program < len(args) && strings.HasSuffix(args[program], ".go") {
+		for program < len(args) && strings.HasSuffix(args[program], ".go") {
+			program++
+		}
+	} else {
+		program++
+	}
+	if program > len(args) {
+		return path, args, nil
+	}
+	out, err := os.MkdirTemp(folder, "run-")
+	if err != nil {
+		return "", nil, err
+	}
+	binary := filepath.Join(out, "program")
+	build := slices.Concat(args[:at-1], []string{"build", "-o", binary}, args[at:program])
+	if output, err := CombinedOutput(ctx, Command{Path: path, Args: build, Dir: directory, Env: env}); err != nil {
+		return "", nil, fmt.Errorf("processcontrol: go run %s, built covered: %w: %s", strings.Join(args[at:program], " "), err, strings.TrimSpace(string(output)))
+	}
+	return binary, slices.Clone(args[program:]), nil
 }

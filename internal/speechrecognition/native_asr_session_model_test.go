@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
@@ -67,9 +67,8 @@ func TestNativeASRSessionAcceptance(t *testing.T) {
 		testcheck.NoError(t, err)
 		// The child owns the store while it runs; the parent reopens it for its cleanup.
 		testcheck.NoError(t, store.Close())
-		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNativeASRSessionAcceptance$", "-test.count=1", "-test.v")
-		command.Env = append(os.Environ(), nativeRestartChildEnvironment+"="+string(data))
-		output, err := command.CombinedOutput()
+		output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: os.Args[0],
+			Args: []string{"-test.run=^TestNativeASRSessionAcceptance$", "-test.count=1", "-test.v"}, Env: append(os.Environ(), nativeRestartChildEnvironment+"="+string(data))})
 		if err != nil {
 			t.Fatalf("fresh-process recurrent restart: %v\n%s", err, output)
 		}

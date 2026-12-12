@@ -4,17 +4,19 @@ package device
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
+	"overgo/internal/testprocess"
 )
 
 const contextAdmissionProbeEnvironment = "OVERGO_TEST_CONTEXT_ADMISSION"
@@ -31,16 +33,32 @@ func TestCUDAContextSharedAdmission(t *testing.T) {
 	}
 	release := testcheck.Must(processcontrol.TakeTurn(testcheck.Must(driver.CardTurnOf(0))(t), "TestCUDAContextSharedAdmission", os.Stderr))(t)
 	t.Cleanup(func() { testcheck.NoError(t, release()) })
-	start := func(role string) (*exec.Cmd, io.WriteCloser, *bufio.Reader) {
+	// Each consumer is this binary again, started through processcontrol, so a covered run names it and reads what it
+	// executed; its input and output are pipes of its own, whose ends this process holds.
+	start := func(role string) (*processcontrol.Supervised, io.WriteCloser, *bufio.Reader) {
 		t.Helper()
-		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCUDAContextSharedAdmission$", "-test.timeout=0")
-		command.Env = append(os.Environ(), contextAdmissionProbeEnvironment+"="+role)
-		input := testcheck.Must(command.StdinPipe())(t)
-		output := testcheck.Must(command.StdoutPipe())(t)
-		command.Stderr = os.Stderr
-		testcheck.NoError(t, command.Start())
-		t.Cleanup(func() { _ = input.Close(); _ = command.Process.Kill(); _ = command.Wait() })
+		childInput, input, inputErr := os.Pipe()
+		output, childOutput, outputErr := os.Pipe()
+		testcheck.NoError(t, errors.Join(inputErr, outputErr))
+		command := testcheck.Must(processcontrol.Start(t.Context(), processcontrol.Command{
+			Path: os.Args[0], Args: []string{"-test.run=^TestCUDAContextSharedAdmission$", "-test.timeout=0"},
+			Env: append(os.Environ(), contextAdmissionProbeEnvironment+"="+role), Stdin: childInput, Stdout: childOutput, Stderr: os.Stderr,
+		}))(t)
+		testcheck.NoError(t, childInput.Close())
+		go func() { <-command.Done(); _ = childOutput.Close() }()
+		t.Cleanup(func() {
+			_ = input.Close()
+			_ = command.Terminate()
+			_, _ = command.Wait(context.Background())
+			_ = output.Close()
+		})
 		return command, input, bufio.NewReader(output)
+	}
+	ended := func(command *processcontrol.Supervised) {
+		t.Helper()
+		if receipt, err := command.Wait(t.Context()); err != nil || receipt.ExitCode != 0 {
+			t.Fatalf("CUDA process ended %d: %v", receipt.ExitCode, err)
+		}
 	}
 	expect := func(output *bufio.Reader, want string) {
 		t.Helper()
@@ -57,7 +75,7 @@ func TestCUDAContextSharedAdmission(t *testing.T) {
 		if _, err := io.Copy(io.Discard, output); err != nil {
 			t.Fatal(err)
 		}
-		testcheck.NoError(t, command.Wait())
+		ended(command)
 	}
 	one, inputOne, outputOne := start("shared")
 	expect(outputOne, "admitted")
@@ -69,11 +87,11 @@ func TestCUDAContextSharedAdmission(t *testing.T) {
 	}
 	expect(outputOne, "checked")
 	// The first's death leaves the second working.
-	testcheck.NoError(t, one.Process.Kill())
-	if err := one.Wait(); err == nil {
+	_ = inputOne.Close()
+	testcheck.NoError(t, one.Terminate())
+	if receipt, _ := one.Wait(t.Context()); receipt.ExitCode == 0 {
 		t.Fatal("CUDA consumer death was not injected")
 	}
-	_ = inputOne.Close()
 	if _, err := io.WriteString(inputTwo, "check\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +105,7 @@ func TestCUDAContextSharedAdmission(t *testing.T) {
 	if _, err := io.Copy(io.Discard, outputTwo); err != nil {
 		t.Fatal(err)
 	}
-	testcheck.NoError(t, two.Wait())
+	ended(two)
 	t.Log("CUDA contexts riding on one card turn allocate and execute side by side; one's death leaves the other working; physical capacity refusal; process-local byte accounting; context closure and readmission")
 }
 
@@ -158,6 +176,8 @@ func runContextAdmissionConsumer(t *testing.T, role string) {
 		switch input.Text() {
 		case "check":
 			check()
+			// The parent may kill this process once it reads the line, which leaves no counters as it dies.
+			testcheck.NoError(t, testprocess.WriteCoverage())
 			fmt.Println("checked")
 		case "release":
 			testcheck.NoError(t, worker.Do(t.Context(), func(state *State) error { return state.Driver.MemFree(pointer) }))

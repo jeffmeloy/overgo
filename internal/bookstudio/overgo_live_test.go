@@ -153,6 +153,12 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 	cfg.Height = 96
 	cfg.FPS = 12
 	cfg.UpscaleScale = 2
+	// Attach a synthetic background music track to exercise audio-ducked FFmpeg mixing.
+	musicPath := filepath.Join(t.TempDir(), "bg_music.wav")
+	if err := writeSyntheticWAV(musicPath, 3.0, 146.8); err != nil {
+		t.Fatalf("write music wav: %v", err)
+	}
+	cfg.MusicTrackPath = musicPath
 
 	proj, err := store.Create("Live Wire Test", "Mara stepped onto the pier.", cfg)
 	if err != nil {

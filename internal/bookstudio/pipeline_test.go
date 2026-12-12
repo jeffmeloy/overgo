@@ -80,3 +80,26 @@ func TestFullSevenStageDryRunAndRegenerate(t *testing.T) {
 		t.Fatalf("backed up project.json missing: %v", err)
 	}
 }
+
+func TestSplitBookChaptersPreservesMultipleChapters(t *testing.T) {
+	manuscript := `Chapter 1: The Harbor
+Mara stepped onto the pier.
+
+Jonah checked the compass.
+
+Chapter 2: The Crossing
+The iron steamer cleared the fog bank.
+
+Lightning split the horizon.`
+
+	chapters := SplitBookChapters(manuscript, 6)
+	if len(chapters) != 2 {
+		t.Fatalf("got %d chapters, want 2: %+v", len(chapters), chapters)
+	}
+	if chapters[0].Title != "Chapter 1: The Harbor" || len(chapters[0].Beats) != 2 {
+		t.Fatalf("unexpected chapter 1: %+v", chapters[0])
+	}
+	if chapters[1].Title != "Chapter 2: The Crossing" || len(chapters[1].Beats) != 2 {
+		t.Fatalf("unexpected chapter 2: %+v", chapters[1])
+	}
+}

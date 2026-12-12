@@ -60,9 +60,10 @@ func formatSRTTime(sec float64) string {
 }
 
 // CompositeWithFFmpeg normalizes each shot (MP4 or GIF) to uniform WxH@FPS, muxes each shot's
-// WAV dialog track (or silent track when absent), concatenates all shots into one master MP4,
-// and writes a synchronized .srt subtitle file alongside it.
-func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string, width, height, fps int, items []ShotTimelineItem, outMP4, outSRT string) error {
+// WAV dialog track (or silent track when absent), optionally mixes an audio-ducked background
+// music track underneath dialog, concatenates all shots into one master MP4, and writes a
+// synchronized .srt subtitle file alongside it.
+func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string, width, height, fps int, items []ShotTimelineItem, musicTrackPath, outMP4, outSRT string) error {
 	if len(items) == 0 {
 		return fmt.Errorf("no clips to composite")
 	}
@@ -123,9 +124,34 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 	if err := os.MkdirAll(filepath.Dir(outMP4), 0o755); err != nil {
 		return err
 	}
-	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", outMP4)
+	concatTarget := outMP4
+	hasMusic := strings.TrimSpace(musicTrackPath) != ""
+	if hasMusic {
+		if _, err := os.Stat(musicTrackPath); err != nil {
+			hasMusic = false
+		}
+	}
+	if hasMusic {
+		concatTarget = filepath.Join(segDir, "pre_music.mp4")
+	}
+	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", concatTarget)
 	if out, err := concatCmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
+	}
+	if !hasMusic {
+		return nil
+	}
+	// Mix background music ducked gently (-16 dB) under spoken dialog, stopping at video end.
+	mixCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+		"-i", concatTarget,
+		"-stream_loop", "-1", "-i", musicTrackPath,
+		"-filter_complex", "[1:a]volume=0.16[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+		"-map", "0:v:0", "-map", "[aout]",
+		"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+		outMP4,
+	)
+	if out, err := mixCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg music ducking mix: %v (%s)", err, truncateText(string(out), 280))
 	}
 	return nil
 }

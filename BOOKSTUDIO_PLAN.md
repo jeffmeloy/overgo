@@ -24,10 +24,11 @@ Lightweight, pragmatic roadmap for building an automated **Book -> Video** studi
 - Verified full live-protocol flow + real FFmpeg MP4/SRT generation in `TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg`.
 - **Next:** Run a live 4-shot chapter end-to-end on Colab L4 (24 GB) via `colab/bookstudio_l4.ipynb`.
 
-### M3 — Low-VRAM Block Streaming & Native MiniMax H3 Port (`internal/latentvideo/h3`)
-- Capture minimal golden reference tensors on Colab (L4/H100) from an isolated `/content/comfy_oracle` (strictly outside Go repo).
-- Implement double-buffered CPU pinned-RAM <-> GPU async block streaming + quantized Q4/FP8 linear paths + on-the-fly LoRA (`x @ A @ B`) so 20B pruned H3 DiT fits cleanly inside 12-24 GB VRAM.
-- Port `H3-Encoder` (Qwen3-VL-32B), `H3-VisualVAE` / `LightVAE` (tiled temporal+spatial decode), `H3-AudioVAE`, `FL2VA`, `Ref2VA`, and 39-frame AV latent-tail continuation.
+### M3 — Low-VRAM Primitives, H3 Checkpoint Inspector & Pluggable MiniMax H3 Worker (Core Built; CUDA DiT Kernel Port Next)
+- Built `internal/bookstudio/lowvram`: budget-derived `BlockStreamer[B]` (resident prefix + 2-slot double-buffered async prefetch verified to never exceed 4/8/16 GiB budgets under `-race`), zero-copy low-rank LoRA evaluator (`ApplyLowRankAdd`), and seam-blended spatial+temporal `PlanVAETiles` + `FeatherWeight1D`.
+- Built `internal/bookstudio/h3`: zero-IO `.safetensors` header inspector (`InspectSafetensors` classifying `h3-encoder`, `h3-fl2va`, `h3-ref2va`, `h3-visual-vae`, `h3-audio-vae`, `h3-lora`, pruned AdaLN, quant layout, and exact block byte size -> wired to `GET /api/h3/inspect`), atomic 39-frame `AVTailState` store with geometry/VAE validation & explicit `last_frame_handoff` fallback, and pluggable ComfyUI MiniMax H3 worker (`ComfyWorker` + `-comfy` flag) for immediate Colab L4/H100 H3+LoRA rendering.
+- Upgraded `bookstudio` with multi-chapter manuscript splitting (`SplitBookChapters`), audio-ducked FFmpeg background music mixing, and one-command Colab tarball packaging (`scripts/pack_colab_tarball.sh`).
+- **Next:** Run a live Colab L4 chapter (Wan 2.1 native and/or MiniMax H3 worker) and port the H3 DiT/VAE CUDA kernels into `internal/latentvideo/h3` using `lowvram.BlockStreamer` + `ApplyLowRankAdd`.
 
 ### M4 — Polish & Clean Upstream Merge into Overgo `master`
 - Rebase/sync cleanly with `upstream-local/master`.

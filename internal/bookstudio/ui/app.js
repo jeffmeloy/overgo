@@ -151,6 +151,8 @@ function collectConfig(base) {
     upscale_scale: Number(document.getElementById('cfg-upscale').value) || 2,
     overgo_url: document.getElementById('cfg-overgo-url').value.trim(),
     overgo_api_key: document.getElementById('cfg-api-key').value.trim(),
+    comfy_url: document.getElementById('cfg-comfy-url').value.trim(),
+    music_track_path: document.getElementById('cfg-music-path').value.trim(),
     llm_model: document.getElementById('cfg-llm-model').value.trim() || base.llm_model,
     image_model: document.getElementById('cfg-image-model').value.trim() || base.image_model,
     vlm_model: document.getElementById('cfg-vlm-model').value.trim(),
@@ -239,6 +241,8 @@ function syncConfigForm(cfg) {
   document.getElementById('cfg-upscale').value = String(cfg.upscale_scale || 2);
   document.getElementById('cfg-overgo-url').value = cfg.overgo_url || 'http://127.0.0.1:8080';
   document.getElementById('cfg-api-key').value = cfg.overgo_api_key || '';
+  document.getElementById('cfg-comfy-url').value = cfg.comfy_url || '';
+  document.getElementById('cfg-music-path').value = cfg.music_track_path || '';
   document.getElementById('cfg-llm-model').value = cfg.llm_model || '';
   document.getElementById('cfg-image-model').value = cfg.image_model || '';
   document.getElementById('cfg-vlm-model').value = cfg.vlm_model || '';

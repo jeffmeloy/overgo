@@ -8,7 +8,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"overgo/internal/bookstudio/h3"
+	"overgo/internal/bookstudio/lowvram"
 )
 
 //go:embed ui/*
@@ -49,6 +53,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/catalog", s.handleCatalog)
 	s.mux.HandleFunc("GET /api/overgo/probe", s.handleOvergoProbe)
+	s.mux.HandleFunc("GET /api/h3/inspect", s.handleH3Inspect)
 	s.mux.HandleFunc("POST /api/vram-plan", s.handleVRAMPlan)
 	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
@@ -90,6 +95,33 @@ func (s *Server) handleOvergoProbe(w http.ResponseWriter, r *http.Request) {
 	apiKey := r.URL.Query().Get("key")
 	client := NewOvergoClient()
 	writeJSON(w, http.StatusOK, client.Probe(r.Context(), targetURL, apiKey))
+}
+
+func (s *Server) handleH3Inspect(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeErr(w, http.StatusBadRequest, "path query parameter is required")
+		return
+	}
+	rep, err := h3.InspectSafetensors(path)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp := map[string]any{"report": rep}
+	if rep.TransformerBlocks > 0 && rep.AvgBlockBytes > 0 {
+		vramGB := s.defaultCfg.VRAMBudgetGB
+		if raw := r.URL.Query().Get("vram_gb"); raw != "" {
+			if parsed, err := strconv.ParseFloat(raw, 64); err == nil && parsed > 0 {
+				vramGB = parsed
+			}
+		}
+		budgetBytes := int64(vramGB * 0.65 * (1 << 30))
+		if sp, err := lowvram.DeriveStreamPlan(rep.TransformerBlocks, rep.AvgBlockBytes, budgetBytes); err == nil {
+			resp["stream_plan"] = sp
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleVRAMPlan(w http.ResponseWriter, r *http.Request) {

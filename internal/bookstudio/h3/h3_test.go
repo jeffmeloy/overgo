@@ -1,0 +1,150 @@
+package h3
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInspectSafetensorsClassifiesPrunedH3AndLoRA(t *testing.T) {
+	// Write a tiny valid safetensors file mimicking a pruned int8_convrot H3 Ref2VA checkpoint.
+	h3Path := filepath.Join(t.TempDir(), "minimax_h3_ref2va_pruned_int8_convrot.safetensors")
+	writeFakeSafetensors(t, h3Path, map[string]any{
+		"blocks.0.attn.qkv.weight": map[string]any{"dtype": "I8", "shape": []int{1024, 1024}, "data_offsets": []int{0, 1048576}},
+		"blocks.1.attn.qkv.weight": map[string]any{"dtype": "I8", "shape": []int{1024, 1024}, "data_offsets": []int{1048576, 2097152}},
+		"blocks.1.convrot_scale":   map[string]any{"dtype": "F16", "shape": []int{1024}, "data_offsets": []int{2097152, 2099200}},
+	})
+
+	rep, err := InspectSafetensors(h3Path)
+	if err != nil {
+		t.Fatalf("InspectSafetensors: %v", err)
+	}
+	if rep.Kind != KindH3Ref2VA || !rep.PrunedAdaLN || rep.QuantLayout != "int8_convrot" || rep.TransformerBlocks != 2 {
+		t.Fatalf("unexpected H3 report: %+v", rep)
+	}
+	if rep.TotalWeightBytes != 2099200 || rep.AvgBlockBytes <= 0 {
+		t.Fatalf("unexpected weight bytes: %+v", rep)
+	}
+
+	// Write a tiny LoRA safetensors header.
+	loraPath := filepath.Join(t.TempDir(), "faceswap_ref2va.safetensors")
+	writeFakeSafetensors(t, loraPath, map[string]any{
+		"blocks.0.attn.lora_a.weight": map[string]any{"dtype": "BF16", "shape": []int{16, 1024}, "data_offsets": []int{0, 32768}},
+		"blocks.0.attn.lora_b.weight": map[string]any{"dtype": "BF16", "shape": []int{1024, 16}, "data_offsets": []int{32768, 65536}},
+	})
+	lrep, err := InspectSafetensors(loraPath)
+	if err != nil {
+		t.Fatalf("InspectSafetensors lora: %v", err)
+	}
+	if lrep.Kind != KindH3LoRA || lrep.QuantLayout != "bf16" {
+		t.Fatalf("unexpected LoRA report: %+v", lrep)
+	}
+}
+
+func TestAVTailStateSaveAndCompatibilityFallback(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "sh01_tail.json")
+	st := AVTailState{
+		ShotID: "sh01", AttemptID: "take-01", Engine: "minimax-h3-ref2va",
+		Width: 1280, Height: 720, FPS: 24, VAEDigest: "sha256:vae1",
+		HasAudioLatent: true,
+	}
+	if err := SaveTailState(manifest, st, []byte("fake-av-latent-bytes")); err != nil {
+		t.Fatalf("SaveTailState: %v", err)
+	}
+
+	okRes := ResolveContinuation(manifest, 1280, 720, 24, "sha256:vae1")
+	if okRes.Mode != "native_latent_tail" {
+		t.Fatalf("expected native_latent_tail, got %+v", okRes)
+	}
+
+	// Changing resolution or VAE digest must explicitly fall back to last_frame_handoff.
+	mismatch := ResolveContinuation(manifest, 832, 480, 24, "sha256:vae1")
+	if mismatch.Mode != "last_frame_handoff" || !strings.Contains(mismatch.Reason, "geometry mismatch") {
+		t.Fatalf("expected geometry fallback, got %+v", mismatch)
+	}
+	vaeMismatch := ResolveContinuation(manifest, 1280, 720, 24, "sha256:vae2")
+	if vaeMismatch.Mode != "last_frame_handoff" || !strings.Contains(vaeMismatch.Reason, "VAE digest") {
+		t.Fatalf("expected VAE fallback, got %+v", vaeMismatch)
+	}
+}
+
+func TestComfyWorkerEndToEndMock(t *testing.T) {
+	var sawUpload, sawPrompt bool
+	var gotSteps int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/system_stats":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"system":{"os":"posix"}}`))
+		case r.URL.Path == "/upload/image":
+			sawUpload = true
+			_, _ = w.Write([]byte(`{"name":"uploaded_ref.png"}`))
+		case r.URL.Path == "/prompt":
+			sawPrompt = true
+			var body struct {
+				Prompt map[string]struct {
+					ClassType string         `json:"class_type"`
+					Inputs    map[string]any `json:"inputs"`
+				} `json:"prompt"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if s, ok := body.Prompt["60"].Inputs["steps"].(float64); ok {
+				gotSteps = int(s)
+			}
+			_, _ = w.Write([]byte(`{"prompt_id":"pid-42"}`))
+		case r.URL.Path == "/history/pid-42":
+			_, _ = w.Write([]byte(`{"pid-42":{"outputs":{"70":{"videos":[{"filename":"clip.mp4","subfolder":"","type":"output"}]}}}}`))
+		case r.URL.Path == "/view":
+			_, _ = w.Write([]byte("FAKE-MP4-BYTES"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	refPNG := filepath.Join(t.TempDir(), "ref.png")
+	_ = os.WriteFile(refPNG, []byte("png"), 0o644)
+
+	worker := NewComfyWorker(srv.URL)
+	if !worker.Ping(context.Background()) {
+		t.Fatalf("expected worker Ping=true")
+	}
+	mp4, err := worker.Render(context.Background(), RenderSpec{
+		Graph: "ref2va", Prompt: "Picture 1 is Mara", Width: 1280, Height: 720, Frames: 96, FPS: 24,
+		UseSpeedLoRA: true,
+		LoRAs:        []LoRANodeSpec{{File: "faceswap_ref2va.safetensors", Strength: 0.8}},
+		RefImagePaths: []string{refPNG},
+	})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if !sawUpload || !sawPrompt || gotSteps != 6 || string(mp4) != "FAKE-MP4-BYTES" {
+		t.Fatalf("unexpected render state: upload=%v prompt=%v steps=%d bytes=%q", sawUpload, sawPrompt, gotSteps, string(mp4))
+	}
+}
+
+func writeFakeSafetensors(t *testing.T, path string, header map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(header)
+	if err != nil {
+		t.Fatalf("marshal header: %v", err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	defer f.Close()
+	if err := binary.Write(f, binary.LittleEndian, uint64(len(raw))); err != nil {
+		t.Fatalf("write len: %v", err)
+	}
+	if _, err := f.Write(raw); err != nil {
+		t.Fatalf("write header: %v", err)
+	}
+}

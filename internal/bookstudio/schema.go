@@ -74,6 +74,8 @@ type Project struct {
 type ProjectConfig struct {
 	OvergoURL       string        `json:"overgo_url"`
 	OvergoAPIKey    string        `json:"overgo_api_key,omitempty"`
+	ComfyURL        string        `json:"comfy_url,omitempty"`
+	MusicTrackPath  string        `json:"music_track_path,omitempty"`
 	DryRun          bool          `json:"dry_run"`
 	VRAMBudgetGB    float64       `json:"vram_budget_gb"`
 	HostRAMGB       float64       `json:"host_ram_gb"`

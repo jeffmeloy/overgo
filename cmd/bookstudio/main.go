@@ -16,6 +16,7 @@ import (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8090", "HTTP address to bind BookStudio UI & API")
 	overgoURL := flag.String("overgo", "http://127.0.0.1:8080", "Base URL of running overgo-swap or overgo-server")
+	comfyURL := flag.String("comfy", "", "Optional ComfyUI MiniMax H3 worker URL (e.g. http://127.0.0.1:8188)")
 	dataDir := flag.String("data", defaultDataDir(), "Directory for BookStudio projects and artifacts")
 	vramGB := flag.Float64("vram-gb", 0, "Override GPU VRAM budget in GB (0 = auto-detect via nvidia-smi, fallback 24 GB)")
 	hostRAMGB := flag.Float64("host-ram-gb", 53.0, "Available host RAM in GB for block streaming calculations")
@@ -28,6 +29,7 @@ func main() {
 	}
 	cfg := bookstudio.DefaultConfig()
 	cfg.OvergoURL = *overgoURL
+	cfg.ComfyURL = *comfyURL
 	cfg.DryRun = !*live
 	cfg.HostRAMGB = *hostRAMGB
 	if *vramGB > 0 {

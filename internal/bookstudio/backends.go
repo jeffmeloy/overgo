@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"overgo/internal/bookstudio/h3"
 )
 
 // ScreenPlanResult is returned by the LLM screen-planning stage.
@@ -80,89 +82,93 @@ func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (Scr
 	if err := ctx.Err(); err != nil {
 		return ScreenPlanResult{}, err
 	}
-	paragraphs := splitParagraphs(p.BookText)
-	if len(paragraphs) == 0 {
-		paragraphs = []string{
-			"Mara stepped onto the rain-slicked harbor pier as the lantern flared amber.",
-			"\"We leave before the tide turns,\" said Jonah, checking the brass compass.",
-			"Beyond the fog, the silhouette of the iron steamer groaned against its chains.",
-		}
+	bookChapters := SplitBookChapters(p.BookText, maxInt(1, p.Config.MaxShotsPerChap))
+	if len(bookChapters) == 0 {
+		bookChapters = []BookChapterInput{{
+			Title: "Chapter 1: " + truncateText(p.Title, 48),
+			Beats: []string{
+				"Mara stepped onto the rain-slicked harbor pier as the lantern flared amber.",
+				"\"We leave before the tide turns,\" said Jonah, checking the brass compass.",
+				"Beyond the fog, the silhouette of the iron steamer groaned against its chains.",
+			},
+		}}
 	}
 
 	chars := extractCharacters(p.BookText)
 	locs := extractLocations(p.BookText)
-	maxShots := p.Config.MaxShotsPerChap
-	if maxShots <= 0 {
-		maxShots = 6
-	}
-	if len(paragraphs) > maxShots {
-		paragraphs = paragraphs[:maxShots]
+	cameras := []string{
+		"wide establishing push-in, 35mm anamorphic",
+		"medium over-the-shoulder tracking shot",
+		"close-up shallow depth of field, subtle dolly",
+		"low-angle atmospheric crane reveal",
 	}
 
-	shots := make([]Shot, 0, len(paragraphs))
-	for i, para := range paragraphs {
-		mode := "t2v"
-		parentID := ""
-		if i > 0 {
-			mode = "continue"
-			parentID = shots[i-1].ID
-		}
-		speakerID := chars[i%len(chars)].ID
-		dialog := extractDialogOrNarration(para)
-		wordCount := len(strings.Fields(dialog))
-		targetSec := math.Max(4.0, math.Min(12.0, float64(wordCount)/2.4+1.5))
-
-		charIDs := []string{speakerID}
-		if len(chars) > 1 && i%2 == 1 {
-			other := chars[(i+1)%len(chars)].ID
-			if other != speakerID {
-				charIDs = append(charIDs, other)
+	chapters := make([]Chapter, 0, len(bookChapters))
+	globalShot := 0
+	for ci, bc := range bookChapters {
+		shots := make([]Shot, 0, len(bc.Beats))
+		for i, para := range bc.Beats {
+			globalShot++
+			mode := "t2v"
+			parentID := ""
+			if i > 0 {
+				mode = "continue"
+				parentID = shots[i-1].ID
 			}
-		}
+			speakerID := chars[(globalShot-1)%len(chars)].ID
+			dialog := extractDialogOrNarration(para)
+			wordCount := len(strings.Fields(dialog))
+			targetSec := math.Max(4.0, math.Min(12.0, float64(wordCount)/2.4+1.5))
 
-		cameras := []string{
-			"wide establishing push-in, 35mm anamorphic",
-			"medium over-the-shoulder tracking shot",
-			"close-up shallow depth of field, subtle dolly",
-			"low-angle atmospheric crane reveal",
+			charIDs := []string{speakerID}
+			if len(chars) > 1 && globalShot%2 == 0 {
+				other := chars[globalShot%len(chars)].ID
+				if other != speakerID {
+					charIDs = append(charIDs, other)
+				}
+			}
+
+			shots = append(shots, Shot{
+				ID:            fmt.Sprintf("ch%d-sc1-sh%02d", ci+1, i+1),
+				Index:         globalShot,
+				Mode:          mode,
+				ParentShotID:  parentID,
+				VisualPrompt:  fmt.Sprintf("Cinematic film still of: %s", truncateText(para, 180)),
+				Camera:        cameras[(globalShot-1)%len(cameras)],
+				CharacterIDs:  charIDs,
+				SpeakerID:     speakerID,
+				DialogText:    dialog,
+				AudioHint:     "ambient cinematic room tone + clear spoken dialog",
+				TargetSeconds: round2(targetSec),
+				Seed:          int64(4200 + globalShot*137),
+			})
 		}
-		shots = append(shots, Shot{
-			ID:            fmt.Sprintf("ch1-sc1-sh%02d", i+1),
-			Index:         i + 1,
-			Mode:          mode,
-			ParentShotID:  parentID,
-			VisualPrompt:  fmt.Sprintf("Cinematic film still of: %s", truncateText(para, 180)),
-			Camera:        cameras[i%len(cameras)],
-			CharacterIDs:  charIDs,
-			SpeakerID:     speakerID,
-			DialogText:    dialog,
-			AudioHint:     "ambient cinematic room tone + clear spoken dialog",
-			TargetSeconds: round2(targetSec),
-			Seed:          int64(4200 + i*137),
+		summary := ""
+		if len(bc.Beats) > 0 {
+			summary = truncateText(bc.Beats[0], 140)
+		}
+		chapters = append(chapters, Chapter{
+			ID:      fmt.Sprintf("ch%d", ci+1),
+			Index:   ci + 1,
+			Title:   bc.Title,
+			Summary: summary,
+			Scenes: []Scene{
+				{
+					ID:         fmt.Sprintf("ch%d-sc1", ci+1),
+					Index:      1,
+					Title:      bc.Title,
+					LocationID: locs[0].ID,
+					Mood:       "cinematic, atmospheric, continuous lighting",
+					Shots:      shots,
+				},
+			},
 		})
 	}
 
 	return ScreenPlanResult{
 		Characters: chars,
 		Locations:  locs,
-		Chapters: []Chapter{
-			{
-				ID:      "ch1",
-				Index:   1,
-				Title:   "Chapter 1: " + truncateText(p.Title, 48),
-				Summary: truncateText(paragraphs[0], 140),
-				Scenes: []Scene{
-					{
-						ID:         "ch1-sc1",
-						Index:      1,
-						Title:      "Opening Sequence",
-						LocationID: locs[0].ID,
-						Mood:       "cinematic, atmospheric, continuous lighting",
-						Shots:      shots,
-					},
-				},
-			},
-		},
+		Chapters:   chapters,
 	}, nil
 }
 
@@ -579,7 +585,6 @@ func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project,
 }
 
 func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, prompt string, loras []LoRASelection, parentTailPath string) (VideoResult, error) {
-	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	fps := maxInt(1, p.Config.FPS)
 	dur := shot.MeasuredAudioSec
 	if dur <= 0 {
@@ -591,6 +596,14 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		frames = maxSeg
 	}
 
+	// If MiniMax H3 is selected AND a ComfyUI H3 worker URL is configured, dispatch directly
+	// to the H3 worker with uploaded character cards, LoRA chain, and validated tail state.
+	isH3 := p.Config.VideoEngine == EngineMiniMaxH3FL2VA || p.Config.VideoEngine == EngineMiniMaxH3Ref2VA
+	if isH3 && strings.TrimSpace(p.Config.ComfyURL) != "" {
+		return b.renderViaComfyH3(ctx, p, shot, attemptID, prompt, loras, parentTailPath, frames, fps, maxSeg, dur)
+	}
+
+	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	payload := map[string]any{
 		"model":  nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine)),
 		"prompt": prompt,
@@ -644,6 +657,95 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		Segments:         maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
 		QAScore:          0.90,
 		QANotes:          fmt.Sprintf("Rendered via Overgo /v1/videos/generations (%s)", ext),
+	}, nil
+}
+
+func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, shot Shot, attemptID, prompt string, loras []LoRASelection, parentTailPath string, frames, fps, maxSeg int, dur float64) (VideoResult, error) {
+	worker := h3.NewComfyWorker(p.Config.ComfyURL)
+	graph := "ref2va"
+	if p.Config.VideoEngine == EngineMiniMaxH3FL2VA {
+		graph = "fl2va"
+	}
+	loraNodes := make([]h3.LoRANodeSpec, 0, len(loras))
+	for _, sel := range loras {
+		if entry, ok := FindLoRA(sel.ID); ok {
+			loraNodes = append(loraNodes, h3.LoRANodeSpec{File: entry.File, Strength: sel.Strength})
+		}
+	}
+	// Collect local character card image files referenced by this shot.
+	var refPaths []string
+	byID := map[string]CharacterCard{}
+	for _, c := range p.Characters {
+		byID[c.ID] = c
+	}
+	for _, cid := range shot.CharacterIDs {
+		if c, ok := byID[cid]; ok && c.FaceImagePath != "" {
+			refPaths = append(refPaths, filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(c.FaceImagePath)))
+		}
+	}
+
+	contMode := "new_clip"
+	validatedTail := ""
+	if shot.Mode == "continue" {
+		parentAbs := ""
+		if parentTailPath != "" {
+			parentAbs = filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailPath))
+		}
+		res := h3.ResolveContinuation(parentAbs, p.Config.Width, p.Config.Height, fps, "")
+		contMode = res.Mode
+		if res.Mode == "native_latent_tail" {
+			validatedTail = parentAbs
+		}
+	}
+
+	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
+		Graph:          graph,
+		Prompt:         prompt,
+		Width:          p.Config.Width,
+		Height:         p.Config.Height,
+		Frames:         frames,
+		FPS:            fps,
+		Steps:          p.VRAMPlan.RecommendedSteps,
+		Seed:           shot.Seed,
+		UseSpeedLoRA:   p.Config.UseSpeedLoRA,
+		LoRAs:          loraNodes,
+		RefImagePaths:  refPaths,
+		ParentTailFile: validatedTail,
+	})
+	if err != nil {
+		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)
+	}
+	outRel := fmt.Sprintf("video/%s/%s.mp4", shot.ID, attemptID)
+	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return VideoResult{}, err
+	}
+	if err := os.WriteFile(abs, mp4Bytes, 0o644); err != nil {
+		return VideoResult{}, err
+	}
+
+	tailRel := fmt.Sprintf("video/%s/%s_tail.json", shot.ID, attemptID)
+	absTail, cleanTail, err := b.store.ArtifactPath(p.ID, tailRel)
+	if err == nil {
+		_ = h3.SaveTailState(absTail, h3.AVTailState{
+			ShotID:         shot.ID,
+			AttemptID:      attemptID,
+			Engine:         string(p.Config.VideoEngine),
+			Width:          p.Config.Width,
+			Height:         p.Config.Height,
+			FPS:            fps,
+			HasAudioLatent: true,
+		}, nil)
+	}
+
+	return VideoResult{
+		VideoRelPath:     rel,
+		PreviewRelPath:   rel,
+		LatentTailPath:   cleanTail,
+		ContinuationMode: contMode,
+		Segments:         maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
+		QAScore:          0.92,
+		QANotes:          fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %d LoRAs)", graph, len(loraNodes)),
 	}, nil
 }
 
@@ -701,7 +803,7 @@ func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, i
 		return CompositeResult{}, err
 	}
 	workDir := filepath.Join(b.store.ProjectDir(p.ID), "composite")
-	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, p.Config.Width, p.Config.Height, maxInt(1, p.Config.FPS), items, absOut, absSRT); err != nil {
+	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, p.Config.Width, p.Config.Height, maxInt(1, p.Config.FPS), items, p.Config.MusicTrackPath, absOut, absSRT); err != nil {
 		return CompositeResult{}, err
 	}
 	return CompositeResult{VideoRelPath: relOut, SubtitlesRelPath: relSRT}, nil

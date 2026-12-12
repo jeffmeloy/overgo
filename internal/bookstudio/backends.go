@@ -854,6 +854,14 @@ Return ONLY valid JSON matching:
 }
 
 func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
+	// When MiniMax H3 ComfyUI worker is active and no dedicated Overgo image server is configured
+	// (or image_model explicitly targets H3), synthesize crisp cinema reference cards directly in H3's VAE space.
+	isH3 := p.Config.VideoEngine == EngineMiniMaxH3FL2VA || p.Config.VideoEngine == EngineMiniMaxH3Ref2VA
+	if isH3 && strings.TrimSpace(p.Config.ComfyURL) != "" && (strings.TrimSpace(p.Config.ImageModel) == "" || strings.Contains(strings.ToLower(p.Config.ImageModel), "h3")) {
+		if pngRel, err := b.generateStillViaComfyH3(ctx, p, prompt, outRel); err == nil {
+			return pngRel, nil
+		}
+	}
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	// Overgo's /v1/images/generations requires response_format="url" and returns committed artifact URLs.
 	payload := map[string]any{
@@ -863,8 +871,13 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 	}
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/images/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
-		// If dedicated image model isn't loaded yet, try generating a real 1-frame GPU still PNG
-		// via the active Overgo video diffusion model (e.g. Wan2.1) before falling back to SVG.
+		// If dedicated image model isn't loaded yet, try generating a real GPU still PNG
+		// via ComfyUI MiniMax H3 or Overgo Wan 2.1 before falling back to SVG.
+		if isH3 && strings.TrimSpace(p.Config.ComfyURL) != "" {
+			if pngRel, stillErr := b.generateStillViaComfyH3(ctx, p, prompt, outRel); stillErr == nil {
+				return pngRel, nil
+			}
+		}
 		if p.Config.HybridFallback && p.Config.VideoEngine == EngineOvergoWan && strings.TrimSpace(p.Config.VideoModel) != "" {
 			if pngRel, stillErr := b.generateStillViaWan(ctx, p, prompt, outRel); stillErr == nil {
 				return pngRel, nil
@@ -888,6 +901,53 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 		return "", err
 	}
 	return rel, nil
+}
+
+// generateStillViaComfyH3 renders a crisp 5-frame MiniMax H3 still (minimum 17*0+5 grid)
+// in the exact same Qwen3-VL + H3 visual VAE latent space and extracts a clean PNG reference card.
+func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		return "", err
+	}
+	worker := h3.NewComfyWorker(p.Config.ComfyURL)
+	seed := seedFromString(outRel)
+	w := p.Config.Width
+	h := p.Config.Height
+	if w <= 0 {
+		w = 832
+	}
+	if h <= 0 {
+		h = 480
+	}
+	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
+		Graph:        "ref2va",
+		Prompt:       "Static locked-off 35mm cinema still reference portrait, razor-sharp focus, zero motion blur, balanced studio key lighting, completely silent room: " + prompt,
+		Width:        w,
+		Height:       h,
+		Frames:       5,
+		FPS:          24,
+		Steps:        6,
+		Seed:         seed,
+		UseSpeedLoRA: p.Config.UseSpeedLoRA,
+	})
+	if err != nil {
+		return "", err
+	}
+	tmpMP4 := filepath.Join(os.TempDir(), fmt.Sprintf("bs_h3_card_%d.mp4", time.Now().UnixNano()))
+	if err := os.WriteFile(tmpMP4, mp4Bytes, 0o644); err != nil {
+		return "", err
+	}
+	defer os.Remove(tmpMP4)
+
+	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".png"
+	absPNG, relPNG, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return "", err
+	}
+	if err := ExtractLastFramePNG(ctx, tmpMP4, absPNG); err != nil {
+		return "", err
+	}
+	return relPNG, nil
 }
 
 // generateStillViaWan renders a real single-frame photorealistic character/location card PNG

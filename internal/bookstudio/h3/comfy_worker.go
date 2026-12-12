@@ -154,13 +154,21 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 	if width <= 0 {
 		width = 832
 	}
+	width = ((width + 16) / 32) * 32
+	if width < 32 {
+		width = 32
+	}
 	height := spec.Height
 	if height <= 0 {
 		height = 480
 	}
-	// MiniMax H3 temporal VAE requires length == 17*k + 5 (e.g. 56, 73, 90, 107, 124).
+	height = ((height + 16) / 32) * 32
+	if height < 32 {
+		height = 32
+	}
+	// MiniMax H3 temporal VAE requires length == 17*k + 5 (e.g. 5, 22, 39, 56, 73, 90, 107, 124).
 	length := spec.Frames
-	if length < 22 {
+	if length < 5 {
 		length = 56
 	}
 	length = length + (5-(length%17)+17)%17
@@ -194,10 +202,22 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 			"class_type": "VAELoader",
 			"inputs":     map[string]any{"vae_name": avae},
 		},
+		// Chunk H3 MLP activations on 12-24 GB GPUs via ComfyUI-MiniMaxH3-LowVRAM.
+		"5": map[string]any{
+			"class_type": "MiniMaxH3LowVRAM",
+			"inputs": map[string]any{
+				"model":               []any{"1", 0},
+				"enabled":             true,
+				"memory_profile":      "low_vram",
+				"custom_chunk_tokens": 8192,
+				"block_prefetch":      "keep",
+				"verbose":             true,
+			},
+		},
 	}
 
 	// Chain LoRAs (optional Pika H3 Flex 6-step LCM + up to 3 curated LoRAs) onto model output.
-	modelRef := []any{"1", 0}
+	modelRef := []any{"5", 0}
 	nextID := 10
 	loras := make([]LoRANodeSpec, 0, len(spec.LoRAs)+1)
 	if spec.UseSpeedLoRA {
@@ -222,16 +242,27 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		modelRef = []any{id, 0}
 	}
 
+	// Apply MiniMax H3 video/audio dual sigma shift (12.0 video / 3.0 audio).
+	graph["45"] = map[string]any{
+		"class_type": "MiniMaxH3SigmaShift",
+		"inputs": map[string]any{
+			"model":       modelRef,
+			"shift_video": 12.0,
+			"shift_audio": 3.0,
+		},
+	}
+	modelRef = []any{"45", 0}
+
 	// Upload & wire up to 9 reference images in exact <Picture 1..N> order into MiniMaxH3ReferenceToVideo.
 	condInputs := map[string]any{
-		"clip":              []any{"2", 0},
-		"vae":               []any{"3", 0},
-		"audio_vae":         []any{"4", 0},
-		"prompt":            spec.Prompt,
-		"width":             width,
-		"height":            height,
-		"length":            length,
-		"aspect_ratio_mode": "match",
+		"clip":           []any{"2", 0},
+		"vae":            []any{"3", 0},
+		"audio_vae":      []any{"4", 0},
+		"prompt":         spec.Prompt,
+		"width":          width,
+		"height":         height,
+		"length":         length,
+		"ref_image_size": "match",
 	}
 	for i, name := range uploadedRefs {
 		if i >= 9 {
@@ -284,17 +315,24 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 			"latent_image": []any{"50", 1},
 		},
 	}
+	// Separate H3's nested AV latent pair into [0]=video_latent and [1]=audio_latent.
+	graph["62"] = map[string]any{
+		"class_type": "LTXVSeparateAVLatent",
+		"inputs": map[string]any{
+			"av_latent": []any{"60", 0},
+		},
+	}
 	graph["65"] = map[string]any{
 		"class_type": "VAEDecode",
 		"inputs": map[string]any{
-			"samples": []any{"60", 0},
+			"samples": []any{"62", 0},
 			"vae":     []any{"3", 0},
 		},
 	}
 	graph["66"] = map[string]any{
 		"class_type": "VAEDecodeAudio",
 		"inputs": map[string]any{
-			"samples": []any{"60", 0},
+			"samples": []any{"62", 1},
 			"vae":     []any{"4", 0},
 		},
 	}

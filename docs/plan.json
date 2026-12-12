@@ -137,33 +137,6 @@
       ]
     },
     {
-      "id": "reference-ready",
-      "title": "Correct and pin the external combine_sharegpt reference during Linux cleanup",
-      "steps": [
-        {
-          "id": "bind-calibrations",
-          "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
-          "verify": "git -C /home/ai/Projects/combine_sharegpt merge-base --is-ancestor 6dfb8ff66519282cc8481f4372b9642a34d47827 HEAD \u0026\u0026 git -C /home/ai/Projects/combine_sharegpt grep -q test_changed_inputs_cannot_reuse_stale_calibration HEAD -- tests/calibration",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Add a regression at the shared threshold resolver for matching and changed inputs and a refused or skipped producer. Assert both stage output and export evidence. Record the fixing commit. Only the reference repository changes during cleanup."
-        },
-        {
-          "id": "pin",
-          "title": "Pin the corrected Linux reference and select fixtures by capability",
-          "verify": "git -C /home/ai/Projects/combine_sharegpt merge-base --is-ancestor 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 HEAD \u0026\u0026 git -C /home/ai/Projects/combine_sharegpt diff --quiet 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 -- docs/SPEC.md fixtures/golden fixtures/qualification_pin.json tests/golden",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Verify the corrected commit, SPEC.md digest and complete tracked golden inventory together offline. Compare carried slices by path, digest and semantics. Bind the configuration and fixture hashes used for final parity.",
-          "depends_on": [
-            "reference-ready/bind-calibrations"
-          ]
-        }
-      ]
-    },
-    {
       "id": "cuda-cleanup",
       "title": "Restore safe device ownership after errors and cancellation",
       "steps": [

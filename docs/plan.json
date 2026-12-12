@@ -148,19 +148,6 @@
           ]
         },
         {
-          "id": "tool-names",
-          "title": "Keep tool identity across normalization",
-          "verify": "go test -count=1 ./internal/seq2seq -run '^TestToolNameCollisionCannotMisroute$'",
-          "files": [
-            "internal/seq2seq/tools.go",
-            "internal/seq2seq/tools_test.go"
-          ],
-          "rationale": "SQA-778. Resolve names when building the catalog. Preserve exact identities or reject ambiguous aliases before invocation. Rendering, parsing and lookup must use the same mapping regardless of insertion order. One round trip covers getWeather and get_weather sharing a normalized key, with a collision-free control.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "output-exclusions",
           "title": "Honor non-text token exclusions in every device decode path",
           "verify": "go test ./internal/inference -count=1 -run '^TestDeviceSelectionHonorsOutputExclusions$'",

@@ -78,7 +78,11 @@ func snakeCase(name string) string {
 
 // normalizeTools rewrites the name of each tool in a JSON list of tools in
 // snake case and returns the list written compactly, with each new name's
-// original. Any other JSON value is written back compactly with no names, and
+// original. A name another tool's name of other spelling also rewrites to
+// (getWeather beside get_weather) keeps its exact spelling, and the names map
+// holds none of them: a snake-case name is one tool's, whatever the list's
+// order, so a call the model answers with is written back to the tool it names
+// (SQA-778). Any other JSON value is written back compactly with no names, and
 // text that is not JSON is returned as it is.
 func normalizeTools(tools string) (string, map[string]string) {
 	value, err := parseOrdered(tools)
@@ -87,11 +91,21 @@ func normalizeTools(tools string) (string, map[string]string) {
 	}
 	var names map[string]string
 	if value.kind == kindList {
-		names = map[string]string{}
+		spellings := map[string][]string{}
 		for index := range value.items {
 			if name := value.items[index].named(); name != nil {
 				snake := snakeCase(name.text)
-				names[snake], name.text = name.text, snake
+				if !slices.Contains(spellings[snake], name.text) {
+					spellings[snake] = append(spellings[snake], name.text)
+				}
+			}
+		}
+		names = map[string]string{}
+		for index := range value.items {
+			if name := value.items[index].named(); name != nil {
+				if snake := snakeCase(name.text); len(spellings[snake]) == 1 {
+					names[snake], name.text = name.text, snake
+				}
 			}
 		}
 	}

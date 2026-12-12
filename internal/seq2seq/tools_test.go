@@ -2,6 +2,7 @@ package seq2seq
 
 import (
 	"maps"
+	"strings"
 	"testing"
 )
 
@@ -73,6 +74,44 @@ func TestToolNamesAreRewrittenAsTheModelsOwnCodeRewritesThem(t *testing.T) {
 	} {
 		if restored := restoreToolNames(test.answer, test.names); restored != test.restored {
 			t.Errorf("answer %s\nrestores to %s\nwant        %s", test.answer, restored, test.restored)
+		}
+	}
+}
+
+// TestToolNameCollisionCannotMisroute renders tools whose names share a snake-case name (getWeather and get_weather), in
+// both orders, and answers a call to each name the rendered list shows, as JSON and as text: each call is written back
+// to the tool listed under that name (SQA-778), where the names map once kept whichever of the two came last for both.
+// Names of no shared snake-case name are the control: rewritten, and written back to the caller's spelling.
+func TestToolNameCollisionCannotMisroute(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		tools, rendered []string
+	}{
+		{[]string{"getWeather", "get_weather"}, []string{"getWeather", "get_weather"}},
+		{[]string{"get_weather", "getWeather"}, []string{"get_weather", "getWeather"}},
+		{[]string{"getWeather", "getTime"}, []string{"get_weather", "get_time"}},
+	} {
+		listed := make([]string, len(test.tools))
+		for index, name := range test.tools {
+			listed[index] = `{"name":"` + name + `"}`
+		}
+		normalized, names := normalizeTools("[" + strings.Join(listed, ",") + "]")
+		value, err := parseOrdered(normalized)
+		if err != nil || len(value.items) != len(test.tools) {
+			t.Fatalf("tools %v normalize to %s, %v", test.tools, normalized, err)
+		}
+		for index, tool := range test.tools {
+			rendered := value.items[index].named().text
+			call := `{"name":"` + rendered + `"}`
+			if restored := restoreToolNames(call, names); restored != `{"name":"`+tool+`"}` {
+				t.Errorf("tools %v: a call to %q is written back as %s, want tool %q", test.tools, rendered, restored, tool)
+			}
+			if restored := restoreToolNames(rendered, names); restored != tool {
+				t.Errorf("tools %v: a call to %q in text is written back as %q, want tool %q", test.tools, rendered, restored, tool)
+			}
+			if rendered != test.rendered[index] {
+				t.Errorf("tools %v render tool %d as %q, want %q", test.tools, index, rendered, test.rendered[index])
+			}
 		}
 	}
 }

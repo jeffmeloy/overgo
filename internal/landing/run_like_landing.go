@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,9 +15,11 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testevidence"
 )
@@ -61,6 +65,10 @@ type RunLikeReport struct {
 	Executed time.Duration `json:"executed_ns,omitzero"`
 	// Unkept says why nothing ran was recorded, where nothing was.
 	Unkept string `json:"unkept,omitzero"`
+	// Output is the directory in the trunk's process state that keeps what each test of the run said, passing or not
+	// and its subtests' included, as go test -json attributes it: one file a test (testOutputPath), each holding its
+	// last run's alone.
+	Output string `json:"output,omitzero"`
 }
 
 // RunLikeLanding runs go test over opts.Packages (defaulting to ./...), the tests opts.Run selects, in the landing's
@@ -131,27 +139,39 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	if err != nil {
 		return RunLikeReport{}, err
 	}
+	trunk, err := processlock.TrunkOf(ctx, repo)
+	if err != nil {
+		return RunLikeReport{}, err
+	}
+	// What each test says is kept whether or not the run's results are: a passing experiment's measurements were lost,
+	// costing a second card run (run-tests-keep-output).
+	outputs, err := processlock.TestOutput.Place(trunk)
+	if err != nil {
+		return RunLikeReport{}, err
+	}
+	_, _ = fmt.Fprintf(log, "run-tests: each test's output is kept in %s\n", outputs)
+	said := &testOutputs{directory: outputs, open: map[string]*os.File{}, written: map[string]bool{}}
+	progress := testProgress(opts.Log, "run-tests")
 	started := time.Now()
 	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
-		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Tests: testProgress(opts.Log, "run-tests")})
+		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Output: said.write,
+			Tests: func(test testevidence.TestProgress) { said.end(test); progress(test) }})
 	executed := time.Since(started)
+	outputErr := said.close(repo, trunk.Checkout())
 	// Only a test that ran to its end is kept: one a deadline, a cancel or a panic beside it cut off reports no end
 	// (report.Unfinished) and is neither passed nor failed.
 	passed, failed, _ := plan.ReportResults(report)
 	slices.Sort(passed)
 	slices.Sort(failed)
-	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, Unfinished: report.Unfinished, TempDir: tempDir, Queued: queued, Executed: executed}
+	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, Unfinished: report.Unfinished, TempDir: tempDir, Queued: queued,
+		Executed: executed, Output: outputs}
 	_, _ = fmt.Fprintf(log, "run-tests: queued %s, executed %s\n", queued.Round(time.Millisecond), executed.Round(time.Millisecond))
-	var recordErr error
+	recordErr := outputErr
 	if !clean {
 		ran.Unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + ran.Commit + "'s"
 		_, _ = fmt.Fprintln(log, "run-tests: "+ran.Unkept)
 	} else {
-		trunk, err := gitauthority.TrunkCheckout(ctx, repo)
-		if err != nil {
-			return ran, err
-		}
-		kept, ended, each := cmp.Or(trunk, repo), time.Now(), map[string]plan.TestResult{}
+		kept, ended, each := trunk.Checkout(), time.Now(), map[string]plan.TestResult{}
 		for _, outcome := range []struct {
 			failed bool
 			tests  []string
@@ -160,7 +180,9 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: ended}
 			}
 		}
-		if recordErr = plan.RecordEachTestResult(kept, each, RetestLaneNames(ctx)...); recordErr == nil {
+		if err := plan.RecordEachTestResult(kept, each, RetestLaneNames(ctx)...); err != nil {
+			recordErr = errors.Join(recordErr, err)
+		} else {
 			ran.Recorded = len(each)
 		}
 	}
@@ -184,6 +206,83 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		return ran, errors.Join(fmt.Errorf("go test: %s ran no test: the selection matches none", runPurpose(packages, opts.Run)), recordErr)
 	}
 	return ran, recordErr
+}
+
+// testOutputs keeps what each test of a run says in a file of its own under directory (testOutputPath), as go test
+// -json attributes it, written as it streams so nothing is held or bounded in memory. A test's file is emptied as its
+// first output of the run arrives, so it holds that run's alone, and closed as the test ends.
+type testOutputs struct {
+	directory string
+	open      map[string]*os.File
+	written   map[string]bool
+	err       error
+}
+
+// testOutputPath is the file under directory that keeps what test, a top-level test of the package pkg, said.
+func testOutputPath(directory, pkg, test string) string {
+	return filepath.Join(directory, filepath.FromSlash(pkg), test+testOutputExtension)
+}
+
+// testOutputExtension ends the name of each test's output file (testOutputPath).
+const testOutputExtension = ".txt"
+
+// write appends one piece of a test's output to its file (testevidence.GoTestOptions.Output).
+func (outputs *testOutputs) write(said testevidence.TestProgress) {
+	key := plan.PassedTest(said.Package, said.Test)
+	file := outputs.open[key]
+	if file == nil {
+		path, flags := testOutputPath(outputs.directory, said.Package, said.Test), os.O_WRONLY|os.O_CREATE|os.O_APPEND
+		if !outputs.written[key] {
+			flags |= os.O_TRUNC
+		}
+		err := os.MkdirAll(filepath.Dir(path), fsatomic.DirectoryMode)
+		if err == nil {
+			file, err = os.OpenFile(path, flags, clioptions.PrivateFileMode)
+		}
+		if err != nil {
+			outputs.err = errors.Join(outputs.err, fmt.Errorf("keep %s's output: %w", key, err))
+			return
+		}
+		outputs.open[key], outputs.written[key] = file, true
+	}
+	if _, err := file.WriteString(said.Output); err != nil {
+		outputs.err = errors.Join(outputs.err, fmt.Errorf("keep %s's output: %w", key, err))
+	}
+}
+
+// end closes the file of a test that ended (testevidence.GoTestOptions.Tests).
+func (outputs *testOutputs) end(test testevidence.TestProgress) {
+	key := plan.PassedTest(test.Package, test.Test)
+	if file := outputs.open[key]; file != nil && test.Action != "run" {
+		delete(outputs.open, key)
+		outputs.err = errors.Join(outputs.err, file.Close())
+	}
+}
+
+// close closes what is still open, a test that never ended, and removes the file of each test neither the checkout
+// that ran nor the trunk's checkout still holds (plan.HeldTests), as the records of results drop such tests as they are
+// written (SQA-749), so the directory holds no more files than the tests that are: no size bounds it.
+func (outputs *testOutputs) close(ran, trunk string) error {
+	for _, file := range outputs.open {
+		outputs.err = errors.Join(outputs.err, file.Close())
+	}
+	heldHere, heldInTrunk := plan.HeldTests(ran), plan.HeldTests(trunk)
+	walkErr := filepath.WalkDir(outputs.directory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		relative, err := filepath.Rel(outputs.directory, path)
+		if err != nil {
+			return err
+		}
+		test, named := strings.CutSuffix(filepath.Base(relative), testOutputExtension)
+		key := plan.PassedTest(filepath.ToSlash(filepath.Dir(relative)), test)
+		if !named || outputs.written[key] || heldHere(key) || heldInTrunk(key) {
+			return nil
+		}
+		return os.Remove(path)
+	})
+	return errors.Join(outputs.err, walkErr)
 }
 
 // runPurpose is what a run of packages, its tests selected by run, holds the card's turn for, as a waiter reads it.

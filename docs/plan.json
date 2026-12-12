@@ -1373,22 +1373,6 @@
       ]
     },
     {
-      "id": "run-tests-keep-output",
-      "title": "A test run by loop -run-tests keeps what a passing test logged",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A test run by loop -run-tests keeps what a passing test logged",
-          "verify": "go test ./internal/landing -count=1 -run '^TestARunLikeALandingKeepsAPassingTestsOutput$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Found with device-checks/moss-reuse: a passing experiment's loads, walls and parity lines were gone, costing a second 11-minute card run. Keep each test's output beside the run's record, name the path in the report, and bound nothing by a hand-picked size."
-        }
-      ]
-    },
-    {
       "id": "served-model-host-view",
       "title": "The handler holds a host view of the served model that cannot start a resident operation",
       "steps": [

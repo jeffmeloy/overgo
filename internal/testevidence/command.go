@@ -23,6 +23,9 @@ type GoTestOptions struct {
 	Progress func(PackageProgress)
 	// Tests receives each top-level test's start and end as the stream reports them, in stream order.
 	Tests func(TestProgress)
+	// Output receives each piece of output go test attributes to a top-level test, its subtests' included, as the
+	// stream reports it, in stream order: Package, Test and Output, with the action "output".
+	Output func(TestProgress)
 }
 
 // PackageProgress is one package's terminal event: the action go test
@@ -50,16 +53,24 @@ func (progress TestProgress) String() string {
 	return fmt.Sprintf("%s %s %s (%.1fs)", progress.Action, progress.Package, progress.Test, progress.Elapsed.Seconds())
 }
 
-// testProgressObserver sends each top-level test's start and end to tests, keeping the newest tail bytes of each
-// running test's output for its failure.
-func testProgressObserver(tests func(TestProgress), tail int) func(goTestEvent) {
-	if tests == nil {
+// testProgressObserver sends each top-level test's start and end to options.Tests, keeping the newest
+// options.DiagnosticBytes of each running test's output for its failure, and each piece of that output to
+// options.Output.
+func testProgressObserver(options GoTestOptions) func(goTestEvent) {
+	tests, output, tail := options.Tests, options.Output, options.DiagnosticBytes
+	if tests == nil && output == nil {
 		return func(goTestEvent) {}
 	}
 	outputs := map[string][]byte{}
 	return func(event goTestEvent) {
 		top, _, _ := strings.Cut(event.Test, "/")
 		key := event.Package + " " + top
+		if top != "" && event.Action == "output" && output != nil {
+			output(TestProgress{Package: event.Package, Test: top, Action: event.Action, Output: event.Output})
+		}
+		if tests == nil {
+			return
+		}
 		if top != "" && event.Action == "output" && tail > 0 {
 			kept := append(outputs[key], event.Output...)
 			outputs[key] = kept[max(len(kept)-tail, 0):]

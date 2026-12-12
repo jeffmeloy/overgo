@@ -85,6 +85,9 @@ var (
 	LandingCandidate = TrunkEntry{name: "landing-candidate-", prefix: true}
 	// PlanAside is the lead's plan a landing sets aside while the file holds the tip's (internal/landing).
 	PlanAside = TrunkEntry{name: "plan.following"}
+	// TestOutput is the directory of what each test's last run by loop -run-tests said, one file a test
+	// (internal/landing).
+	TestOutput = TrunkEntry{name: "test_output"}
 
 	// StopRecord is the dispatch's stop or resume (internal/plan).
 	StopRecord = StateEntry{name: "stop.json"}
@@ -171,6 +174,7 @@ var keptTrunkEntries = []TrunkEntry{
 	LandingTurnLock,
 	LandingCandidate,
 	PlanAside,
+	TestOutput,
 	LoopConfig,
 	Lanes,
 	LanesLock,

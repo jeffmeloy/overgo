@@ -106,7 +106,7 @@ func ReadGoTestJSON(reader io.Reader, options GoTestOptions) (GoTestReport, erro
 		return GoTestReport{}, fmt.Errorf("diagnostic byte limit must be positive")
 	}
 	return readGoTestJSON(reader, options.Short, false, options.DiagnosticBytes, options.Observe,
-		packageProgressObserver(options.Progress, testProgressObserver(options.Tests, options.DiagnosticBytes)))
+		packageProgressObserver(options.Progress, testProgressObserver(options)))
 }
 
 // GoTestJSONReport decodes complete test evidence without crediting skips.

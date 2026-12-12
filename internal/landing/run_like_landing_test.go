@@ -3,8 +3,11 @@ package landing
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -260,4 +263,81 @@ func runLikeAsync(ctx context.Context, opts RunLikeOptions) <-chan ranLike {
 		done <- ranLike{report, err}
 	}()
 	return done
+}
+
+// TestARunLikeALandingKeepsAPassingTestsOutput verifies run-tests-keep-output/do: a test loop -run-tests runs keeps
+// what it said, its subtests' included, in the trunk's process state though it passed, at a path the run's log and its
+// JSON report name, so a passing experiment's measurements outlive the run; a later run of the test keeps its own
+// output alone, and a test the checkout no longer holds keeps none, as its result is dropped from the records.
+func TestARunLikeALandingKeepsAPassingTestsOutput(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	measures := `package p
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMeasures(t *testing.T) {
+	value, err := os.ReadFile("value.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("measured %s", value)
+	t.Run("part", func(t *testing.T) { t.Log("the part measured too") })
+}
+`
+	other := "package p\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) { t.Log(\"other said\") }\n"
+	writeModule(t, repo, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "p/measures_test.go": measures, "p/other_test.go": other, "p/value.txt": "first"})
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	state := filepath.Join(repo, processlock.StateDirectory)
+	// kept runs ./p at the checkout's commit and returns the file of the trunk's process state that holds said, which
+	// the run's log and its JSON report name.
+	kept := func(said string) string {
+		t.Helper()
+		var log bytes.Buffer
+		report, err := RunLikeLanding(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Log: &log})
+		if err != nil || report.Recorded == 0 {
+			t.Fatalf("the run returned %+v, %v; want its passes recorded", report, err)
+		}
+		var holding []string
+		testcheck.NoError(t, filepath.WalkDir(state, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() && strings.Contains(string(testcheck.Must(os.ReadFile(path))(t)), said) {
+				holding = append(holding, path)
+			}
+			return err
+		}))
+		if len(holding) != 1 {
+			t.Fatalf("the trunk's process state holds %q in %v; want one file to keep the passing test's output", said, holding)
+		}
+		var fields map[string]any
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(report))(t), &fields))
+		named := slices.ContainsFunc(slices.Collect(maps.Values(fields)), func(value any) bool {
+			path, isPath := value.(string)
+			return isPath && path != "" && strings.HasPrefix(holding[0], path) && strings.Contains(log.String(), path)
+		})
+		if !named {
+			t.Fatalf("neither the report %+v nor the log %s names where %s is kept", report, log.String(), holding[0])
+		}
+		return holding[0]
+	}
+	first := kept("measured first")
+	if said := string(testcheck.Must(os.ReadFile(first))(t)); !strings.Contains(said, "the part measured too") || strings.Contains(said, "other said") {
+		t.Fatalf("TestMeasures's output is %q; want its subtest's lines and no other test's", said)
+	}
+	writeModule(t, repo, map[string]string{"p/value.txt": "second"})
+	git("commit", "-q", "-am", "second")
+	if again := kept("measured second"); again != first || strings.Contains(string(testcheck.Must(os.ReadFile(again))(t)), "measured first") {
+		t.Fatalf("a second run kept its output in %s beside the first run's; want %s to hold the last run's alone", again, first)
+	}
+	git("rm", "-q", "p/measures_test.go")
+	git("commit", "-q", "-m", "drop TestMeasures")
+	kept("other said")
+	if _, err := os.Stat(first); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the output of TestMeasures, which the checkout no longer holds, is still kept at %s (%v)", first, err)
+	}
 }

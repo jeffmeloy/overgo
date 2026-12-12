@@ -489,6 +489,9 @@ type OvergoHTTPBackend struct {
 	dramaMu    sync.Mutex
 	dramaSynth *drama3.Synthesizer
 	dramaPath  string
+
+	speechMu     sync.Mutex
+	localSpeech  *LocalSpeechEngine
 }
 
 // NewOvergoHTTPBackend creates a live Overgo HTTP backend writing artifacts into store.
@@ -1004,7 +1007,31 @@ func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project,
 	}
 	audioBytes, _, err := b.client.PostJSON(ctx, base+"/v1/audio/speech", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		// If remote /v1/audio/speech is unavailable, try Overgo's native in-process CPU
+		// pocket-tts + Nemotron ASR round-trip engine before ever falling back to synthetic tones.
 		if p.Config.HybridFallback {
+			if ttsDir := DiscoverLocalPocketTTS(); ttsDir != "" {
+				b.speechMu.Lock()
+				if b.localSpeech == nil {
+					b.localSpeech = NewLocalSpeechEngine(ttsDir, DiscoverLocalASR(p.Config.ASRModel))
+				}
+				eng := b.localSpeech
+				b.speechMu.Unlock()
+				if sr, sErr := eng.SpeakAndVerify(ctx, nonEmpty(shot.DialogText, shot.VisualPrompt), voice, shot.Seed); sErr == nil {
+					abs, rel, pathErr := b.store.ArtifactPath(p.ID, outRel)
+					if pathErr != nil {
+						return AudioResult{}, pathErr
+					}
+					if wErr := os.WriteFile(abs, sr.WAVBytes, 0o644); wErr != nil {
+						return AudioResult{}, wErr
+					}
+					return AudioResult{
+						AudioRelPath: rel,
+						DurationSec:  round2(math.Max(sr.DurationSec, 1.5)),
+						Transcript:   nonEmpty(sr.ASRTranscript, sr.TargetText),
+					}, nil
+				}
+			}
 			return b.dry.GenerateDialogAudio(ctx, p, shot, voice, outRel)
 		}
 		return AudioResult{}, fmt.Errorf("overgo speech gen: %w", err)

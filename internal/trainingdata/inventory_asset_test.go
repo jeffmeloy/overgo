@@ -27,7 +27,7 @@ func TestInventoryRecordsReadTheirFiles(t *testing.T) {
 	for name, content := range contents {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, name), []byte(content), 0o600))
 	}
-	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "texts", corpus))(t)
+	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "texts", corpus, ""))(t)
 	source := registered.Dataset
 	records := []dataset.Record{
 		{ID: dataset.RecordID(source, dataset.InventoryAssetName, 0), Group: "only"},

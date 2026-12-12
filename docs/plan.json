@@ -453,24 +453,6 @@
       "title": "Prove the pinned combine_sharegpt import and build lexical and vector evidence independently before assigning roles",
       "steps": [
         {
-          "id": "first-parity",
-          "title": "Prove import to SFT on pinned M1 and measure repeated preparation of a small selected view.",
-          "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestImportedSFTInventoryMatchesTheAdmittedM1Rows$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/dataset/register.go",
-            "internal/dataset/register_test.go",
-            "internal/dataset/catalog_retention_test.go",
-            "cmd/overgodb/query_test.go",
-            "cmd/train/route_seriesforecast_objective_test.go",
-            "cmd/train/route_tabular_test.go",
-            "internal/audioparity/cpu_baseline_test.go",
-            "internal/server/browse_datasets_test.go",
-            "internal/trainingdata/inventory_asset_test.go"
-          ],
-          "rationale": "Use the existing crosswalk and combine_sharegpt pin at 6dfb8ff. Match admitted IDs, exclusions, source occurrences and inventory under the normal Go reader. Require identical artifacts on unchanged replay. Compare interrupted resume with a clean import. Preserve exact order, digests and groups across batch sizes. Report bytes read, scanned records, allocations and time to first batch. Reuse receipts only for matching inputs, configuration and producer identity."
-        },
-        {
           "id": "lexical",
           "title": "Update document frequencies and BM25 by cleaned record and verify against a rebuild.",
           "verify": "go test ./internal/dataset -count=1 -run '^TestIncrementalLexicalScoresMatchTheM2Rebuild$'",

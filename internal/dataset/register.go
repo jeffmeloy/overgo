@@ -38,24 +38,14 @@ type RegisteredDataset struct {
 	Changed bool              `json:"changed"`
 }
 
-// RegisterDirectoryDataset compiles one on-disk directory into store
+// RegisterDirectoryDatasetAs compiles one on-disk directory into store
 // authority: a file inventory, a version document, a location fact,
 // and an updated active catalog carrying the new entry beside every
-// existing one. Registration is idempotent -- re-registering an
-// unchanged directory leaves the store untouched -- and supersession
-// is explicit: a changed directory re-registers under the same name
-// with compare-and-set aliases.
-func RegisterDirectoryDataset(
-	ctx context.Context,
-	repository artifact.Repository,
-	name, root string,
-) (RegisteredDataset, error) {
-	return RegisterDirectoryDatasetAs(ctx, repository, name, root, "")
-}
-
-// RegisterDirectoryDatasetAs registers a directory with an explicit
-// primary modality declaration. An empty declaration derives the
-// primary from the modality set: the sole class, or "mixed".
+// existing one, with the declared primary modality; an empty declaration
+// derives the primary from the modality set: the sole class, or "mixed".
+// Registration is idempotent -- re-registering an unchanged directory
+// leaves the store untouched -- and supersession is explicit: a changed
+// directory re-registers under the same name with compare-and-set aliases.
 func RegisterDirectoryDatasetAs(
 	ctx context.Context,
 	repository artifact.Repository,

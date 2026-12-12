@@ -107,7 +107,7 @@ func TestConversationSFTTrainsOnRenderedConversations(t *testing.T) {
 	if len(steps) != 6 || steps[0] != 106 || steps[5] != 606 {
 		t.Fatalf("the run reported steps %v, want each of six", steps)
 	}
-	files, err := filepath.Glob(filepath.Join(run.work, "sft-*", "*.txt"))
+	files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt"))
 	if err != nil || len(files) != 12 {
 		t.Fatalf("rendered %d records (%v), want twelve", len(files), err)
 	}
@@ -127,7 +127,7 @@ func TestConversationSFTTrainsOnRenderedConversations(t *testing.T) {
 	if text.String() != want || learned.String() != periodic(12)[0].Messages[1].Content {
 		t.Fatalf("first record spells %q and learns %q, want the first conversation rendered as %q and its reply learned", text.String(), learned.String(), want)
 	}
-	rendered, found, err := run.store.ResolveAlias(ctx, "dataset.registered."+filepath.Base(filepath.Dir(files[0])))
+	rendered, found, err := run.store.ResolveAlias(ctx, "dataset.registered."+filepath.Base(filepath.Dir(filepath.Dir(files[0]))))
 	if err != nil || !found {
 		t.Fatalf("the rendered conversations registered no dataset (%t, %v)", found, err)
 	}
@@ -180,7 +180,7 @@ func TestConversationRunSkipsAnUnusableConversationAndSaysSo(t *testing.T) {
 	if !strings.Contains(progress.String(), "skipped 2 of 8 conversations") {
 		t.Errorf("progress %q does not say two of eight were skipped", progress.String())
 	}
-	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*", "*.txt")); err != nil || len(files) != 6 {
+	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt")); err != nil || len(files) != 6 {
 		t.Errorf("rendered %d records (%v), want the six usable ones", len(files), err)
 	}
 
@@ -259,11 +259,11 @@ func TestObjectiveSFTAliasNeedsItsConversations(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	files, err := filepath.Glob(filepath.Join(run.work, "sft-*", "*.txt"))
+	files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the conversation run rendered %d records (%v)", len(files), err)
 	}
-	rendered, found, err := run.store.ResolveAlias(ctx, "dataset.registered."+filepath.Base(filepath.Dir(files[0])))
+	rendered, found, err := run.store.ResolveAlias(ctx, "dataset.registered."+filepath.Base(filepath.Dir(filepath.Dir(files[0]))))
 	if err != nil || !found {
 		t.Fatalf("the rendered conversations registered no dataset (%t, %v)", found, err)
 	}
@@ -293,7 +293,7 @@ func TestConversationSFTDropsRepeatedConversations(t *testing.T) {
 	if err != nil || !result.Verdict.Valid() {
 		t.Fatalf("six conversations of four distinct ran as (%v, %v)", result.Verdict, err)
 	}
-	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*", "*.txt")); err != nil || len(files) != 4 {
+	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt")); err != nil || len(files) != 4 {
 		t.Fatalf("rendered %d records (%v), want the four distinct ones", len(files), err)
 	}
 }

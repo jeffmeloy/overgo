@@ -432,7 +432,7 @@ func registerScoredText(t *testing.T, documents []string, metric trainingprogram
 	for index, document := range documents {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(document), 0o600))
 	}
-	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "texts", corpus))(t)
+	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "texts", corpus, ""))(t)
 	var records []dataset.Record
 	for index := range uint64(len(documents)) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)

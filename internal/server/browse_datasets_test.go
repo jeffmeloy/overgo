@@ -70,6 +70,6 @@ func publishDatasetFixture(t *testing.T, store *overgodb.Store) {
 	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	path := filepath.Join(corpus, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
-	_, err := dataset.RegisterDirectoryDataset(t.Context(), store, "fixture", corpus)
+	_, err := dataset.RegisterDirectoryDatasetAs(t.Context(), store, "fixture", corpus, "")
 	testcheck.NoError(t, err)
 }

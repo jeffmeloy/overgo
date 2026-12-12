@@ -47,7 +47,7 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "texts", corpus))(t)
+	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "texts", corpus, ""))(t)
 	var records []dataset.Record
 	for index := range uint64(documents) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)

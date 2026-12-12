@@ -45,7 +45,7 @@ func TestForecastObjectiveProbeScoresOnlyHeldoutRecords(t *testing.T) {
 		data := fmt.Sprintf(`{"x":%s}`, jsonFloats(values))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("curve-%02d.json", curve)), []byte(data), 0o600))
 	}
-	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "curves", corpus))(t)
+	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "curves", corpus, ""))(t)
 	var records []dataset.Record
 	for index := range uint64(curves) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)

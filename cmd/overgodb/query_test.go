@@ -55,7 +55,7 @@ func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
 	root, path := roots.Store, filepath.Join(corpus, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	store := testcheck.Must(overgodb.Create(root))(t)
-	if _, err := dataset.RegisterDirectoryDataset(t.Context(), store, "fixture", corpus); err != nil {
+	if _, err := dataset.RegisterDirectoryDatasetAs(t.Context(), store, "fixture", corpus, ""); err != nil {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())

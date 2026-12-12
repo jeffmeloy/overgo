@@ -154,7 +154,7 @@ func registerTableSplit(t *testing.T, ctx context.Context, store *overgodb.Store
 // dataset and its training membership.
 func registerSplit(t *testing.T, ctx context.Context, store *overgodb.Store, name, corpus string, count int, groups []string) (source, training artifact.ID) {
 	t.Helper()
-	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, name, corpus))(t)
+	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, name, corpus, ""))(t)
 	var records []dataset.Record
 	for index := range uint64(count) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)

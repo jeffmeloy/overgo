@@ -302,10 +302,9 @@ func PreviewConversations(ctx context.Context, store *overgodb.Store, source art
 	return preview, nil
 }
 
-// registerRecords writes the records as one file each, named in record
-// order, under a directory the content names, and registers it as a dataset:
-// rendering the same conversations the same way, learning the same stretches
-// of them, registers the same dataset. A record is JSON, kept in a text file
+// registerRecords publishes the records, one file each named in record order, as a generation of a dataset the
+// content names (dataset.PublishGeneration): rendering the same conversations the same way, learning the same
+// stretches of them, registers the same dataset and writes no file of it again. A record is JSON, kept in a text file
 // as a generation objective's records are.
 func registerRecords(ctx context.Context, store *overgodb.Store, work string, records [][]byte) (dataset.RegisteredDataset, error) {
 	digest := sha256.New()
@@ -313,17 +312,15 @@ func registerRecords(ctx context.Context, store *overgodb.Store, work string, re
 		fmt.Fprintf(digest, "%d:%s", len(record), record)
 	}
 	name := "sft-" + hex.EncodeToString(digest.Sum(nil))[:conversationNameDigits]
-	directory := filepath.Join(work, name)
-	if err := os.MkdirAll(directory, clioptions.OutputDirectoryMode); err != nil {
-		return dataset.RegisteredDataset{}, err
-	}
 	width := len(strconv.Itoa(len(records)))
-	for index, record := range records {
-		if err := os.WriteFile(filepath.Join(directory, fmt.Sprintf("%0*d.txt", width, index+1)), record, clioptions.PrivateFileMode); err != nil {
-			return dataset.RegisteredDataset{}, err
+	return dataset.PublishGeneration(ctx, store, name, work, "", func(stage string) error {
+		for index, record := range records {
+			if err := os.WriteFile(filepath.Join(stage, fmt.Sprintf("%0*d.txt", width, index+1)), record, clioptions.PrivateFileMode); err != nil {
+				return err
+			}
 		}
-	}
-	return dataset.RegisterDirectoryDataset(ctx, store, name, directory)
+		return nil
+	})
 }
 
 // publishConversationObjective publishes the token-prediction objective over

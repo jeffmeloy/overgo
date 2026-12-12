@@ -120,7 +120,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 	liveCorpusPath := filepath.Join(dataRoot, "datasets", "librispeech_asr-clean-xet", filepath.FromSlash(election.Dataset.Path))
 	stagedCorpusDir := stageDirInRoot(t, filepath.Join(privateRoots.Datasets, "librispeech_asr-clean-xet", filepath.Dir(filepath.FromSlash(election.Dataset.Path))), filepath.Dir(liveCorpusPath))
 	corpusPath := filepath.Join(stagedCorpusDir, filepath.Base(liveCorpusPath))
-	registration, err := dataset.RegisterDirectoryDataset(t.Context(), store, "librispeech-clean-validation", stagedCorpusDir)
+	registration, err := dataset.RegisterDirectoryDatasetAs(t.Context(), store, "librispeech-clean-validation", stagedCorpusDir, "")
 	if err != nil || registration.Dataset.String() != "dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3" {
 		t.Fatalf("validation inventory differs: %v", err)
 	}

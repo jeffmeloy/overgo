@@ -20,7 +20,7 @@ func TestDatasetCatalogCompactionRetainsAuthorityAndLocation(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(datasetsDir, "fixture.txt"), []byte("x"), 0o600))
 	source := testcheck.Must(overgodb.Create(filepath.Join(root, "overgodb-store")))(t)
 	defer source.Close()
-	if _, err := dataset.RegisterDirectoryDataset(ctx, source, "fixture", datasetsDir); err != nil {
+	if _, err := dataset.RegisterDirectoryDatasetAs(ctx, source, "fixture", datasetsDir, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := overgodb.Release(ctx, source, nil, overgodb.RetentionPolicy{}, func(artifact.Descriptor) bool { return true }); err != nil {

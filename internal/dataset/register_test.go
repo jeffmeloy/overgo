@@ -35,7 +35,7 @@ func TestRegisterDirectoryDataset(t *testing.T) {
 	testcheck.NoError(t, publishCatalog(ctx, store, testCompiledCatalog(t, seedFile)))
 	before := testcheck.Must(InspectCatalog(ctx, store))(t)
 	root := registerFixtureIn(t, filepath.Join(roots.Datasets, "clip-corpus"))
-	registered := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
+	registered := testcheck.Must(RegisterDirectoryDatasetAs(ctx, store, "clip-corpus", root, ""))(t)
 	if !registered.Changed || registered.Files != 3 {
 		t.Fatalf("registration = %+v", registered)
 	}
@@ -57,7 +57,7 @@ func TestRegisterDirectoryDataset(t *testing.T) {
 		t.Fatalf("modality = %q set = %v, want a mixed corpus with the exact set, not a byte-volume winner",
 			entry.Entry.Modality, entry.Entry.Modalities)
 	}
-	repeat := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
+	repeat := testcheck.Must(RegisterDirectoryDatasetAs(ctx, store, "clip-corpus", root, ""))(t)
 	if repeat.Changed {
 		t.Fatalf("idempotent re-registration changed the store: %+v", repeat)
 	}
@@ -77,7 +77,7 @@ func TestRegisterContentIdentity(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
 		fixed := time.Unix(1700000000, 0)
 		testcheck.NoError(t, os.Chtimes(path, fixed, fixed))
-		registered := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
+		registered := testcheck.Must(RegisterDirectoryDatasetAs(ctx, store, "clip-corpus", root, ""))(t)
 		return registered.Dataset
 	}
 	first := build(bytes.Repeat([]byte{0xAA}, 4096))
@@ -98,10 +98,10 @@ func TestRegisterTouchDoesNotReidentify(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	path := filepath.Join(root, "clip.mp4")
 	testcheck.NoError(t, os.WriteFile(path, bytes.Repeat([]byte{0xCC}, 4096), 0o600))
-	first := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
+	first := testcheck.Must(RegisterDirectoryDatasetAs(ctx, store, "clip-corpus", root, ""))(t)
 	touched := time.Unix(1800000000, 0)
 	testcheck.NoError(t, os.Chtimes(path, touched, touched))
-	second := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
+	second := testcheck.Must(RegisterDirectoryDatasetAs(ctx, store, "clip-corpus", root, ""))(t)
 	if second.Changed || second.Dataset != first.Dataset {
 		t.Fatalf("touch re-identified: first=%s second=%s changed=%t", first.Dataset, second.Dataset, second.Changed)
 	}
@@ -146,7 +146,7 @@ func TestRegisterModalitySetAndDeclaration(t *testing.T) {
 	}
 
 	undeclaredRoots, undeclaredStore := overgodbtest.DataRoot(t)
-	if _, err := RegisterDirectoryDataset(ctx, undeclaredStore, "corpus", mixedCorpus(filepath.Join(undeclaredRoots.Datasets, "mixed"))); err != nil {
+	if _, err := RegisterDirectoryDatasetAs(ctx, undeclaredStore, "corpus", mixedCorpus(filepath.Join(undeclaredRoots.Datasets, "mixed")), ""); err != nil {
 		t.Fatal(err)
 	}
 	if entry := primaryOf(undeclaredStore, "corpus"); entry.Modality != MixedModality {
@@ -155,7 +155,7 @@ func TestRegisterModalitySetAndDeclaration(t *testing.T) {
 	single := filepath.Join(undeclaredRoots.Datasets, "single")
 	testcheck.NoError(t, os.MkdirAll(single, 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(single, "only.mp4"), make([]byte, 1024), 0o600))
-	if _, err := RegisterDirectoryDataset(ctx, undeclaredStore, "single", single); err != nil {
+	if _, err := RegisterDirectoryDatasetAs(ctx, undeclaredStore, "single", single, ""); err != nil {
 		t.Fatal(err)
 	}
 	if entry := primaryOf(undeclaredStore, "single"); entry.Modality != "video" ||

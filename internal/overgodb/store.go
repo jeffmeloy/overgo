@@ -625,7 +625,7 @@ func (s *Store) sealLocked() error {
 		_ = os.Remove(stagingPath)
 		return fmt.Errorf("overgodb: copy sealed segment: %w", err)
 	}
-	sealed := filepath.Join(directory, fmt.Sprintf("%020d%s", s.sequence, segmentExtension))
+	sealed := segmentPath(s.root, s.sequence)
 	if _, err := os.Stat(sealed); err == nil {
 		_ = os.Remove(stagingPath)
 		return fmt.Errorf("overgodb: sealed segment %s already exists", filepath.Base(sealed))
@@ -771,8 +771,10 @@ func (s *Store) Manifest(ctx context.Context, id artifact.ID) (artifact.Manifest
 	return record.manifest.Clone(), true, nil
 }
 
-// OpenContent returns the descriptor and a payload reader positioned at
-// the committed content bytes for id, reporting presence.
+// OpenContent returns the descriptor and a payload reader for the committed
+// content bytes for id, reporting presence. The reader holds what the read
+// took under the lock -- verified inline bytes, or an open blob file -- so no
+// later seal, refresh or close of any handle changes what it yields.
 func (s *Store) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
 	if err := contextError(ctx); err != nil {
 		return artifact.Descriptor{}, nil, false, err
@@ -783,15 +785,17 @@ func (s *Store) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descr
 		return artifact.Descriptor{}, nil, false, err
 	}
 	record, ok := s.state.artifacts.record(id)
-	locator, hasContent := s.state.contents.locator(id)
-	if !ok || !hasContent || locator.released != 0 {
+	if !ok {
 		return artifact.Descriptor{}, nil, false, nil
 	}
-	reader, err := s.openLocator(id, locator)
+	read, found, err := s.contentLocked(id)
+	if !found || errors.Is(err, ErrContentReleased) {
+		return artifact.Descriptor{}, nil, false, nil
+	}
 	if err != nil {
 		return artifact.Descriptor{}, nil, false, err
 	}
-	return record.descriptor, reader, true, nil
+	return record.descriptor, read.reader(), true, nil
 }
 
 // PresentContents reports, in caller order, the subset of ids whose
@@ -814,7 +818,9 @@ func (s *Store) PresentContents(ctx context.Context, ids []artifact.ID) ([]artif
 	return present, nil
 }
 
-// VisitContents streams requested content in storage order.
+// VisitContents streams requested content in storage order. Each content is
+// read as OpenContent reads it, under the lock and from the locator current
+// then; visit runs unlocked, so it may read or write the store.
 func (s *Store) VisitContents(ctx context.Context, ids []artifact.ID, visit func(artifact.Descriptor, io.Reader) error) error {
 	if err := contextError(ctx); err != nil {
 		return err
@@ -823,13 +829,12 @@ func (s *Store) VisitContents(ctx context.Context, ids []artifact.ID, visit func
 		return errors.New("overgodb: nil content visitor")
 	}
 	type entry struct {
-		id         artifact.ID
 		descriptor artifact.Descriptor
-		locator    contentLocator
+		offset     int64
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	if err := s.ready(false); err != nil {
+		s.mu.RUnlock()
 		return err
 	}
 	entries := make([]entry, 0, len(ids))
@@ -842,29 +847,29 @@ func (s *Store) VisitContents(ctx context.Context, ids []artifact.ID, visit func
 		record, found := s.state.artifacts.record(id)
 		locator, hasContent := s.state.contents.locator(id)
 		if !found || !hasContent {
+			s.mu.RUnlock()
 			return fmt.Errorf("overgodb: content is absent: %s", id)
 		}
 		if locator.released != 0 {
+			s.mu.RUnlock()
 			return fmt.Errorf("%w: %s at sequence %d", ErrContentReleased, id, locator.released)
 		}
-		entries = append(entries, entry{id: id, descriptor: record.descriptor, locator: locator})
+		entries = append(entries, entry{descriptor: record.descriptor, offset: locator.offset})
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		left, right := entries[i].locator, entries[j].locator
-		return left.offset < right.offset
-	})
+	s.mu.RUnlock()
+	sort.Slice(entries, func(i, j int) bool { return entries[i].offset < entries[j].offset })
 	for _, entry := range entries {
 		if err := contextError(ctx); err != nil {
 			return err
 		}
-		reader, err := s.openLocator(entry.id, entry.locator)
+		s.mu.RLock()
+		read, _, err := s.contentLocked(entry.descriptor.ID)
+		s.mu.RUnlock()
 		if err != nil {
 			return err
 		}
-		err = visit(entry.descriptor, reader)
-		if closer, ok := reader.(io.Closer); ok {
-			_ = closer.Close()
-		}
+		err = visit(entry.descriptor, read.reader())
+		read.close()
 		if err != nil {
 			return err
 		}
@@ -872,45 +877,97 @@ func (s *Store) VisitContents(ctx context.Context, ids []artifact.ID, visit func
 	return nil
 }
 
-// openLocator opens content bytes wherever they live: the blob store
-// for referenced content, the journal frame for legacy inline frames.
-// An absent required blob is exact evidence, never a silent degrade.
-func (s *Store) openLocator(id artifact.ID, locator contentLocator) (io.Reader, error) {
-	if !locator.blob && locator.segment == activeSegment {
-		return s.log.openContent(locator), nil
-	}
-	if !locator.blob {
-		sealed, err := os.Open(filepath.Join(s.root, segmentDirectory, fmt.Sprintf("%020d%s", locator.segment, segmentExtension)))
-		if err != nil {
-			return nil, fmt.Errorf("overgodb: inline content %s requires an absent segment: %w", id, err)
-		}
-		if _, err := sealed.Seek(locator.offset, io.SeekStart); err != nil {
-			return nil, errors.Join(err, sealed.Close())
-		}
-		// The blob reader's contract fits: it closes its file with the last
-		// expected byte, so a caller holding a bare reader leaks no handle.
-		return &blobReader{file: sealed, remaining: locator.size}, nil
-	}
-	reader, err := s.blobs.open(id, uint64(locator.size))
-	if err != nil {
-		return nil, fmt.Errorf("overgodb: committed content %s requires an absent blob: %w", id, err)
-	}
-	return reader, nil
+// ErrStaleContent reports inline content whose bytes are no longer where this
+// handle's view places them: another handle sealed the journal and cut or
+// rewrote the offset. Refresh the handle and read again.
+var ErrStaleContent = errors.New("overgodb: inline content is not at its locator; refresh the handle")
+
+// contentRead is one content as the read under the lock leaves it: inline
+// bytes copied out of their frame and held to their identity, or the open
+// file of its blob, which no seal, refresh, close or release can take away.
+// Its holder reads it after unlocking.
+type contentRead struct {
+	inline []byte
+	blob   io.ReadCloser
+	size   int64
 }
 
-func (s *Store) materializeContent(id artifact.ID, locator contentLocator) ([]byte, error) {
-	reader, err := s.openLocator(id, locator)
+// contentLocked is the store's one content read: it resolves id's current
+// locator and opens the content where that places it. The caller holds s.mu
+// for reading. found is false for content never committed; released content
+// is ErrContentReleased. Inline bytes come back copied and verified, so a
+// seal by any handle that moved or rewrote them is ErrStaleContent, never
+// other bytes; a blob comes back open and is read unlocked.
+func (s *Store) contentLocked(id artifact.ID) (contentRead, bool, error) {
+	if err := s.ready(false); err != nil {
+		return contentRead{}, false, err
+	}
+	locator, found := s.state.contents.locator(id)
+	if !found {
+		return contentRead{}, false, nil
+	}
+	if locator.released != 0 {
+		return contentRead{}, true, fmt.Errorf("%w: %s at sequence %d", ErrContentReleased, id, locator.released)
+	}
+	if locator.blob {
+		blob, err := s.blobs.open(id, uint64(locator.size))
+		if err != nil {
+			return contentRead{}, true, fmt.Errorf("overgodb: committed content %s requires an absent blob: %w", id, err)
+		}
+		return contentRead{blob: blob, size: locator.size}, true, nil
+	}
+	data := make([]byte, locator.size)
+	var read int
+	var err error
+	if locator.segment == activeSegment {
+		read, err = s.log.file.ReadAt(data, locator.offset)
+	} else {
+		sealed, openErr := os.Open(segmentPath(s.root, locator.segment))
+		if openErr != nil {
+			return contentRead{}, true, fmt.Errorf("overgodb: inline content %s requires an absent segment: %w", id, openErr)
+		}
+		read, err = sealed.ReadAt(data, locator.offset)
+		err = errors.Join(err, sealed.Close())
+	}
+	if errors.Is(err, io.EOF) {
+		return contentRead{}, true, fmt.Errorf("%w: %s: read %d of %d bytes", ErrStaleContent, id, read, len(data))
+	}
+	if err != nil {
+		return contentRead{}, true, fmt.Errorf("overgodb: read inline content %s: %w", id, err)
+	}
+	if held, err := artifact.IdentifyBytes(id.Kind(), data); err != nil || held != id {
+		return contentRead{}, true, fmt.Errorf("%w: %s: the bytes at its locator hash to another identity", ErrStaleContent, id)
+	}
+	return contentRead{inline: data, size: locator.size}, true, nil
+}
+
+// reader streams the content. A blob's reader closes its file at the last
+// byte, so a caller that reads it whole leaks no handle.
+func (r contentRead) reader() io.Reader {
+	if r.blob != nil {
+		return r.blob
+	}
+	return bytes.NewReader(r.inline)
+}
+
+// close releases a blob file its holder left part read.
+func (r contentRead) close() {
+	if r.blob != nil {
+		_ = r.blob.Close()
+	}
+}
+
+// bytes returns the content whole, reading a blob to its committed size.
+func (r contentRead) bytes() ([]byte, error) {
+	if r.blob == nil {
+		return r.inline, nil
+	}
+	defer r.close()
+	data, err := io.ReadAll(io.LimitReader(r.blob, r.size+1))
 	if err != nil {
 		return nil, err
 	}
-	if closer, ok := reader.(io.Closer); ok {
-		defer closer.Close()
-	}
-	data, err := io.ReadAll(io.LimitReader(reader, locator.size+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) != locator.size {
+	if int64(len(data)) != r.size {
 		return nil, errors.New("overgodb: content locator size differs")
 	}
 	return data, nil

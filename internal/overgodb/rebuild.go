@@ -159,7 +159,15 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 				report.ContentsDropped++
 				report.BytesDropped += descriptor.Size
 			} else {
-				data, err := source.materializeContent(id, locator)
+				// strip ran unlocked, so the bytes are read from the locator
+				// current now, not the one looked up before it.
+				source.mu.RLock()
+				read, _, err := source.contentLocked(id)
+				source.mu.RUnlock()
+				var data []byte
+				if err == nil {
+					data, err = read.bytes()
+				}
 				if err != nil {
 					return report, fmt.Errorf("overgodb: rebuild content %s: %w", id, err)
 				}

@@ -9,7 +9,6 @@ import (
 	"hash/crc32"
 	"io"
 	"os"
-	"path/filepath"
 
 	"overgo/internal/artifact"
 )
@@ -79,13 +78,8 @@ func (s *Store) commitDeltaAt(ctx context.Context, sequence uint64, materialize 
 	reader := io.ReaderAt(s.log.file)
 	var sealed *os.File
 	if committed.coordinate.segment != activeSegment {
-		path := filepath.Join(
-			s.root,
-			segmentDirectory,
-			fmt.Sprintf("%020d%s", committed.coordinate.segment, segmentExtension),
-		)
 		var err error
-		sealed, err = os.Open(path)
+		sealed, err = os.Open(segmentPath(s.root, committed.coordinate.segment))
 		if err != nil {
 			return CommitDelta{}, false, fmt.Errorf("overgodb: open exact commit segment: %w", err)
 		}
@@ -123,10 +117,11 @@ func (s *Store) commitDeltaAt(ctx context.Context, sequence uint64, materialize 
 		if !materialize {
 			continue
 		}
-		if locator.released != 0 {
-			return CommitDelta{}, false, fmt.Errorf("%w: %s at sequence %d", ErrContentReleased, id, locator.released)
+		read, _, err := s.contentLocked(id)
+		if err != nil {
+			return CommitDelta{}, false, err
 		}
-		data, err := s.materializeContent(id, locator)
+		data, err := read.bytes()
 		if err != nil {
 			return CommitDelta{}, false, err
 		}

@@ -93,6 +93,11 @@ type replayAnchor struct {
 	digest   [sha256.Size]byte
 }
 
+// segmentPath is where the journal segment sealed at sequence lies.
+func segmentPath(root string, sequence uint64) string {
+	return filepath.Join(root, segmentDirectory, fmt.Sprintf("%020d%s", sequence, segmentExtension))
+}
+
 func sealedSegmentPaths(root string) ([]string, error) {
 	paths, err := filepath.Glob(filepath.Join(root, segmentDirectory, "*"+segmentExtension))
 	if err != nil {
@@ -645,10 +650,6 @@ func (l *recordLog) append(sequence uint64, previous artifact.CommitID, payload 
 		return id, payloadOffset, end, fmt.Errorf("overgodb: sync commit: %w", err)
 	}
 	return id, payloadOffset, end, nil
-}
-
-func (l *recordLog) openContent(locator contentLocator) io.Reader {
-	return io.NewSectionReader(l.file, locator.offset, locator.size)
 }
 
 func writeAll(writer io.Writer, data []byte) error {

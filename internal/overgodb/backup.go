@@ -103,6 +103,11 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 	if !report.Head.Valid() {
 		return report, errors.New("overgodb: refusing to back up a store with no commits")
 	}
+	pins, err := pinBlobs(newBlobStore(sourceRoot), requiredBlobs)
+	defer pins.close()
+	if err != nil {
+		return report, err
+	}
 	partial := destinationRoot + ".partial"
 	if err := backupDirectory(partial); err != nil {
 		return report, err
@@ -123,29 +128,20 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 	if err := report.copyTree(ctx, filepath.Join(sourceRoot, checkpointDirectory), filepath.Join(partial, checkpointDirectory), durable); err != nil {
 		return report, err
 	}
-	// Published blobs are immutable and retained across commits and rotation.
-	// The captured metadata and blob identities no longer depend on the writer.
+	// The pins keep every required blob readable without the writer: a
+	// Release or PackSmallBlobs that unlinks a loose file or replaces the
+	// pack after the capture leaves the pinned bytes to this copy.
 	if err := lock.Close(); err != nil {
 		return report, err
 	}
-	sourceBlobs, destinationBlobs := newBlobStore(sourceRoot), newBlobStore(partial)
+	destinationBlobs := newBlobStore(partial)
 	if err := backupDirectory(destinationBlobs.root); err != nil {
 		return report, err
 	}
-	retainedBlobs := make(map[string]bool, len(requiredBlobs))
-	var packed []artifact.ID
-	for _, id := range requiredBlobs {
-		sourcePath, err := sourceBlobs.path(id)
-		if err != nil {
-			return report, err
-		}
-		if _, statErr := os.Stat(sourcePath); errors.Is(statErr, os.ErrNotExist) {
-			if _, _, found := sourceBlobs.packed(id); found {
-				packed = append(packed, id)
-				continue
-			}
-		}
-		destinationPath, err := destinationBlobs.path(id)
+	retainedBlobs := make(map[string]bool, len(pins.loose))
+	for index := range pins.loose {
+		pin := &pins.loose[index]
+		destinationPath, err := destinationBlobs.path(pin.id)
 		if err != nil {
 			return report, err
 		}
@@ -153,28 +149,33 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 		if err := backupDirectory(filepath.Dir(filepath.Dir(destinationPath))); err != nil {
 			return report, err
 		}
-		info, err := os.Stat(sourcePath)
+		info, err := pin.file.Stat()
 		if err != nil {
-			return report, fmt.Errorf("overgodb: backup blob %s: %w", id, err)
+			return report, fmt.Errorf("overgodb: backup blob %s: %w", pin.id, err)
 		}
-		if err := report.copyFile(ctx, sourcePath, destinationPath, info.Size(), id.DigestHex(), durable); err != nil {
+		if err := report.copyOpen(ctx, pin.file, destinationPath, info.Size(), pin.id.DigestHex(), durable); err != nil {
+			return report, err
+		}
+		// Each pin is let go once copied, so the copy holds fewer files as it goes.
+		err = pin.file.Close()
+		pin.file = nil
+		if err != nil {
 			return report, err
 		}
 	}
-	// Blobs the source holds only in its pack travel with the pack, and each
-	// is held to its identity in the copy.
-	if len(packed) != 0 {
-		sourcePack := filepath.Join(sourceBlobs.root, blobPackFilename)
+	// Blobs the source held only in its pack travel with the pack pinned at
+	// the capture, and each is held to its identity in the copy.
+	if len(pins.packed) != 0 {
 		destinationPack := filepath.Join(destinationBlobs.root, blobPackFilename)
 		retainedBlobs[destinationPack] = true
-		info, err := os.Stat(sourcePack)
+		info, err := pins.pack.Stat()
 		if err != nil {
 			return report, fmt.Errorf("overgodb: backup blob pack: %w", err)
 		}
-		if err := report.copyFile(ctx, sourcePack, destinationPack, info.Size(), "", durable); err != nil {
+		if err := report.copyOpen(ctx, pins.pack, destinationPack, info.Size(), "", durable); err != nil {
 			return report, err
 		}
-		for _, id := range packed {
+		for _, id := range pins.packed {
 			if err := destinationBlobs.verify(ctx, id); err != nil {
 				return report, err
 			}
@@ -216,6 +217,68 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 		return report, err
 	}
 	return report, fsatomic.Replace(partial, destinationRoot)
+}
+
+// backupPins holds open the file of every blob a backup's captured head
+// requires, taken while the writer lock excludes Release and PackSmallBlobs.
+// An unlinked file stays readable through a handle open on it, so what a
+// release or repack does after the capture cannot reach the copy.
+type backupPins struct {
+	loose []pinnedBlob
+	// pack is the pack file of the capture when a required blob lies only
+	// there; packed names those blobs.
+	pack   *os.File
+	packed []artifact.ID
+}
+
+type pinnedBlob struct {
+	id   artifact.ID
+	file *os.File
+}
+
+// pinBlobs opens each required blob's loose file, or the pack that holds it
+// when it has none. A required blob in neither is refused here, at the
+// capture, rather than found missing part way through the copy.
+func pinBlobs(blobs blobStore, required []artifact.ID) (backupPins, error) {
+	pins := backupPins{loose: make([]pinnedBlob, 0, len(required))}
+	var index []byte
+	for _, id := range required {
+		path, err := blobs.path(id)
+		if err != nil {
+			return pins, err
+		}
+		file, err := os.Open(path)
+		if err == nil {
+			pins.loose = append(pins.loose, pinnedBlob{id: id, file: file})
+			continue
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return pins, fmt.Errorf("overgodb: backup blob %s: %w", id, err)
+		}
+		if pins.pack == nil {
+			pins.pack, index, err = blobs.pack.open(blobs.root)
+			if err != nil {
+				return pins, fmt.Errorf("overgodb: backup blob pack: %w", err)
+			}
+		}
+		if _, _, found := packEntry(index, id); !found {
+			return pins, fmt.Errorf("overgodb: backup blob %s is neither loose nor packed", id)
+		}
+		pins.packed = append(pins.packed, id)
+	}
+	return pins, nil
+}
+
+// close lets go of every pin not yet released by its copy.
+func (pins backupPins) close() {
+	for _, pin := range pins.loose {
+		if pin.file != nil {
+			_ = pin.file.Close()
+		}
+	}
+	if pins.pack != nil {
+		_ = pins.pack.Close()
+	}
 }
 
 // backupDirectory refuses links before traversing reusable scratch space.
@@ -291,7 +354,23 @@ func (report *BackupReport) copyTree(ctx context.Context, source, destination st
 	return fsatomic.SyncDirectory(destination)
 }
 
+// copyFile copies the file at source; copyOpen holds the copy's rules.
 func (report *BackupReport) copyFile(ctx context.Context, source, destination string, extent int64, expected string, durable bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	return report.copyOpen(ctx, input, destination, extent, expected, durable)
+}
+
+// copyOpen copies the first extent bytes of the open source to destination,
+// reusing a destination file that already holds them. It reads source by
+// offset, so a pinned file serves however it was read before.
+func (report *BackupReport) copyOpen(ctx context.Context, source *os.File, destination string, extent int64, expected string, durable bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -302,18 +381,18 @@ func (report *BackupReport) copyFile(ctx context.Context, source, destination st
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("overgodb: backup candidate %q is not a regular file", destination)
 		}
-		sourceInfo, err := os.Stat(source)
+		sourceInfo, err := source.Stat()
 		if err != nil {
 			return err
 		}
 		if info.Size() == extent && !os.SameFile(info, sourceInfo) {
-			candidate, err := report.hashFile(ctx, destination, extent)
+			candidate, err := report.hashDestination(ctx, destination, extent)
 			if err != nil {
 				return err
 			}
 			identity := expected
 			if identity == "" {
-				identity, err = report.hashFile(ctx, source, extent)
+				identity, err = report.hash(ctx, io.NewSectionReader(source, 0, extent), extent)
 				if err != nil {
 					return err
 				}
@@ -335,18 +414,13 @@ func (report *BackupReport) copyFile(ctx context.Context, source, destination st
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	input, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
 	output, err := os.CreateTemp(filepath.Dir(destination), ".backup-*")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = output.Close(); _ = os.Remove(output.Name()) }()
 	hash := sha256.New()
-	n, err := io.CopyN(io.MultiWriter(output, hash), &backupReader{ctx: ctx, source: input}, extent)
+	n, err := io.CopyN(io.MultiWriter(output, hash), &backupReader{ctx: ctx, source: io.NewSectionReader(source, 0, extent)}, extent)
 	report.FilesRead++
 	report.BytesRead += n
 	report.FilesCopied++
@@ -355,7 +429,7 @@ func (report *BackupReport) copyFile(ctx context.Context, source, destination st
 		return err
 	}
 	if expected != "" && hex.EncodeToString(hash.Sum(nil)) != expected {
-		return fmt.Errorf("overgodb: backup source %q bytes do not hash to their identity", source)
+		return fmt.Errorf("overgodb: backup source %q bytes do not hash to their identity", source.Name())
 	}
 	if err := output.Sync(); err != nil {
 		return err
@@ -368,14 +442,18 @@ func (report *BackupReport) copyFile(ctx context.Context, source, destination st
 	return fsatomic.Replace(output.Name(), destination)
 }
 
-func (report *BackupReport) hashFile(ctx context.Context, path string, extent int64) (string, error) {
+func (report *BackupReport) hashDestination(ctx context.Context, path string, extent int64) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
+	return report.hash(ctx, file, extent)
+}
+
+func (report *BackupReport) hash(ctx context.Context, source io.Reader, extent int64) (string, error) {
 	hash := sha256.New()
-	n, err := io.CopyN(hash, &backupReader{ctx: ctx, source: file}, extent)
+	n, err := io.CopyN(hash, &backupReader{ctx: ctx, source: source}, extent)
 	report.FilesRead++
 	report.BytesRead += n
 	return hex.EncodeToString(hash.Sum(nil)), err

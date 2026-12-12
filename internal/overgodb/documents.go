@@ -170,13 +170,15 @@ func (s *Store) VisitDocuments(
 		if err := contextError(ctx); err != nil {
 			return DocumentPage{}, err
 		}
+		// The page was chosen under an earlier lock; a seal since may have
+		// moved its inline bytes, so each is read from the locator current now.
 		s.mu.RLock()
-		if err := s.ready(false); err != nil {
-			s.mu.RUnlock()
+		read, _, err := s.contentLocked(entry.descriptor.ID)
+		s.mu.RUnlock()
+		if err != nil {
 			return DocumentPage{}, err
 		}
-		data, err := s.materializeContent(entry.descriptor.ID, entry.locator)
-		s.mu.RUnlock()
+		data, err := read.bytes()
 		if err != nil {
 			return DocumentPage{}, err
 		}
@@ -192,7 +194,6 @@ func (s *Store) VisitDocuments(
 
 type documentEntry struct {
 	descriptor artifact.Descriptor
-	locator    contentLocator
 	sequence   uint64
 	aliases    []string
 }
@@ -233,7 +234,7 @@ func (s catalogState) documentAt(position int, query DocumentQuery, aliases map[
 	if len(query.AliasPrefixes) != 0 && !selected {
 		return documentEntry{}, false
 	}
-	return documentEntry{descriptor: record.descriptor, locator: locator, sequence: record.sequence, aliases: slices.Clone(names)}, true
+	return documentEntry{descriptor: record.descriptor, sequence: record.sequence, aliases: slices.Clone(names)}, true
 }
 
 // CountDocuments is the explicit census of a document query: how many

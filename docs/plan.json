@@ -97,36 +97,6 @@
       ]
     },
     {
-      "id": "store-integrity",
-      "title": "Keep reads and backups consistent while the store changes",
-      "steps": [
-        {
-          "id": "inline",
-          "title": "Verify inline records across log rotation, refresh and close",
-          "verify": "go test -race ./internal/overgodb -count=1 -run '^TestInlineReadsSurviveSealRefreshAndClose$'",
-          "files": [
-            "internal/overgodb"
-          ],
-          "rationale": "SQA-781. Use one verified read for OpenContent, VisitDocuments and Rebuild. Resolve current locators and copy inline bytes under the read lock. Verify SHA-256 against the ID. Return verified bytes or an explicit stale or short-read error. Run callbacks unlocked. Coordinate Snapshot, Commit, Refresh and Close at known transitions under the race detector. Exercise a second handle, same-size offset reuse and a reader across a seal without relying on timing.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
-          "id": "backup",
-          "title": "Keep loose and packed content available for the entire backup",
-          "verify": "go test -race ./internal/overgodb -count=1 -run '^TestBackupPinsContentAcrossReleaseAndRepack$'",
-          "files": [
-            "internal/overgodb"
-          ],
-          "rationale": "SQA-781. Keep the writer lock or pin the required files through copying loose blobs and small.pack. Interleave Release and PackSmallBlobs with backup on a fixture store. Restore and verify the exact captured head and every retained digest. A cancelled or failed copy must leave no new published backup and allow a clean retry.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
       "id": "cuda-cleanup",
       "title": "Restore safe device ownership after errors and cancellation",
       "steps": [

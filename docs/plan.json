@@ -551,18 +551,6 @@
           ]
         },
         {
-          "id": "identity",
-          "title": "Reproduce the reference identities at the record boundary",
-          "verify": "go test ./internal/artifact -count=1 -run '^TestCanonicalDatasetIdentitiesMatchReferenceVectors$'",
-          "files": [
-            "internal/artifact"
-          ],
-          "rationale": "Byte-identical canonical JSON, ids and hash choices on the reference's vectors and golden m1.",
-          "depends_on": [
-            "bind/crosswalk"
-          ]
-        },
-        {
           "id": "model-calls",
           "title": "One record of model calls for every role, replayable offline",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestBoundModelReplayRefusesMissingOrMismatchedRecordings$'",

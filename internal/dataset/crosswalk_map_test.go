@@ -201,29 +201,30 @@ func Crosswalk() []CrosswalkEntry {
 		// Contracts (SPEC §1-§9, §13, §14).
 		{
 			Name: "canonical-text", Kind: CrosswalkContract, Section: "§1", Reference: "combine_sharegpt/canon.py canonical_text",
-			Owner:       existing("internal/tokenizer", "NormalizeNFC", "NFC under Unicode 16, the reference's unidata_version; lacks the refusal of invalid UTF-8 (it keeps bad bytes as boundaries) and the CRLF and lone CR to LF rule"),
-			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"})},
-			Unpinned:    "fixtures/spec/text_vectors.json lies outside the pin's golden inventory",
+			Owner:       toMake(artifactPackage, "RecordText: invalid UTF-8 refused, CRLF and a lone CR made LF, then NFC; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Reuses:      []GoOwner{existing("internal/tokenizer", "NormalizeNFC", "NFC under Unicode 16, the reference's unidata_version; it keeps invalid bytes as boundaries, which RecordText refuses before it")},
+			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"})},
+			Unpinned:    "fixtures/spec/text_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest",
 		},
 		{
-			Name: "canonical-json", Kind: CrosswalkContract, Section: "§1", Reference: "combine_sharegpt/canon.py canonical_json",
-			Owner:       toMake(datasetPackage, "the reference's hashed JSON: keys by code point, raw UTF-8 with only the mandatory escapes, source number text kept, computed floats refused; artifact.JSONID is encoding/json (it escapes <, > and &, and U+2028) and keeps Overgo's own artifact identities"),
-			Reuses:      []GoOwner{bound(artifactPackage, "JSONID", jsonIDSymbol, "Overgo's artifact identity, kept apart from the reference's record identities")},
-			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/record_extra.jsonl", SHA256: "62c6b7698b28187c3426defd93a0fe055766f471947d0418343d76cf3ef86061"}, FixtureRef{Path: "fixtures/golden/m1/dump/occurrence_tool.jsonl", SHA256: "9b693aa31b28000068e247d514c37ed889ea5d8a9f802c8d268bfef8118942a0"})},
-			Unpinned:    "fixtures/spec/json_vectors.json lies outside the pin's golden inventory",
+			Name: "canonical-json", Kind: CrosswalkContract, Section: "§1", Reference: "combine_sharegpt/canon.py canonical_json, parse_json",
+			Owner:       toMake(artifactPackage, "EncodeRecordJSON: keys by code point, raw UTF-8 with only the mandatory escapes, source number text kept, computed floats refused; ParseRecordJSON reads source JSON keeping number text and refuses an escaped lone surrogate as it parses; the depth a source record may nest to is the reader's (too-deeply-nested); ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Reuses:      []GoOwner{bound(artifactPackage, "JSONID", jsonIDSymbol, "Overgo's artifact identity (encoding/json, which escapes <, > and &, and U+2028), kept apart from the reference's record identities")},
+			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/record_extra.jsonl", SHA256: "62c6b7698b28187c3426defd93a0fe055766f471947d0418343d76cf3ef86061"}, FixtureRef{Path: "fixtures/golden/m1/dump/occurrence_tool.jsonl", SHA256: "9b693aa31b28000068e247d514c37ed889ea5d8a9f802c8d268bfef8118942a0"}, FixtureRef{Path: "fixtures/golden/m1/export/manifest.json", SHA256: "05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"})},
+			Unpinned:    "fixtures/spec/json_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest",
 		},
 		{
-			Name: "identities", Kind: CrosswalkContract, Section: "§2", Reference: "combine_sharegpt/canon.py record_id, prefix_hashes, text_hash",
-			Owner:       toMake(datasetPackage, "turn forms (text, tool call and result ordinals, media by payload digest), record id, clean hash, prefix hashes and text hash at the record boundary"),
-			Reuses:      []GoOwner{bound(artifactPackage, "IdentifyBytes", identifyBytesSymbol, "the SHA-256 of bytes; the record ids are the bare lowercase hex the reference writes, not artifact IDs")},
-			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"}, FixtureRef{Path: "fixtures/golden/m1/dump/conversation_prefix.jsonl", SHA256: "02069843471cbabf49e84bd13e1f2efbeda7afe4523336397eea8b17964274ba"}, FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"})},
-			Unpinned:    "fixtures/spec/id_vectors.json lies outside the pin's golden inventory",
+			Name: "identities", Kind: CrosswalkContract, Section: "§2", Reference: "combine_sharegpt/canon.py record_id, clean_hash, prefix_hashes, text_hash",
+			Owner:       toMake(artifactPackage, "ConversationHash: record id and clean hash are one rule, beside ConversationPrefixHashes and RecordTextHash; a turn's kind, tool name, call id and payload come as the reader gives them (media by payload digest), and a clean hash is of turns without payloads, as the reference's clean stage reads them back from its store; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"}, FixtureRef{Path: "fixtures/golden/m1/dump/conversation_prefix.jsonl", SHA256: "02069843471cbabf49e84bd13e1f2efbeda7afe4523336397eea8b17964274ba"}, FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"})},
+			Unpinned:    "fixtures/spec/id_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest; its source_records case maps ShareGPT records, which intake/reader ports",
 		},
 		{
-			Name: "hash-derived-choice", Kind: CrosswalkContract, Section: "§3", Reference: "combine_sharegpt/split.py partition, uniform, chosen",
-			Owner:       bound(datasetPackage, "SplitOf", splitOfSymbol, "builds memberships from records already partitioned; the weighted SHA-256 partition rule the SPEC cites as Overgo's (BuildGroupSplit and selectPartition) was deleted from internal/dataset/split.go in 9ec874a92, and the uniform value and fraction choice were never in Go"),
-			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/train.jsonl", SHA256: "2c133119362d06aef90e6b0a572c48d389a288a908f558ed634515df42d3dfa0"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/validation.jsonl", SHA256: "ce01b9717bcc0c8434aec47a538943ecd64d57df17233d5122c8725993d42cb6"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/test.jsonl", SHA256: "63364522458685766529e4b76df1e97750dca3928bffa8db31a09df679b73447"})},
-			Unpinned:    "fixtures/spec/split_vectors.json and uniform_vectors.json lie outside the pin's golden inventory",
+			Name: "hash-derived-choice", Kind: CrosswalkContract, Section: "§3", Reference: "combine_sharegpt/split.py select_partition, uniform, chosen",
+			Owner:       toMake(artifactPackage, "SelectHashPartition: the weighted SHA-256 partition rule (Overgo's selectPartition, deleted from internal/dataset/split.go in 9ec874a92) with its partition refusals, beside HashUniform and HashChosen; the groups a split assigns (related links and verified near pairs) are the splits step's; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
+			Reuses:      []GoOwner{bound(datasetPackage, "SplitOf", splitOfSymbol, "builds memberships, views and the split document from records already partitioned")},
+			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/train.jsonl", SHA256: "2c133119362d06aef90e6b0a572c48d389a288a908f558ed634515df42d3dfa0"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/validation.jsonl", SHA256: "ce01b9717bcc0c8434aec47a538943ecd64d57df17233d5122c8725993d42cb6"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/test.jsonl", SHA256: "63364522458685766529e4b76df1e97750dca3928bffa8db31a09df679b73447"}, FixtureRef{Path: "fixtures/golden/m1/export/manifest.json", SHA256: "05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"})},
+			Unpinned:    "fixtures/spec/split_vectors.json and uniform_vectors.json lie outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries them under the reference commit's digest",
 		},
 		{
 			Name: "store-and-dump", Kind: CrosswalkContract, Section: "§4", Reference: "combine_sharegpt/store.py and dump.py; python -m combine_sharegpt dump",
@@ -563,7 +564,6 @@ func Crosswalk() []CrosswalkEntry {
 // The symbols internal/dataset binds by value, so a rename fails to compile.
 var (
 	jsonIDSymbol             = artifact.JSONID
-	identifyBytesSymbol      = artifact.IdentifyBytes
 	splitOfSymbol            = SplitOf
 	publicationBatchSymbol   = PublicationBatch
 	importCommonFormatSymbol = ImportCommonFormat

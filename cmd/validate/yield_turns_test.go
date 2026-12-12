@@ -4,18 +4,18 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"overgo/internal/landing"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/landing"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
-// TestAYieldTakesNoMoreTurns holds a run of the lanes that yields to taking no turn for the steps after its yield
-// (SQA-438): a lane on the card of two fixture packages, the second of two tests, whose newer commit is named due as
-// it turns to the second, takes the card's turn for the first package's test and for the step that finds the yield,
-// and none for the second package's other test; and the run ends with no failure (SQA-437, lanes-record).
+// TestAYieldTakesNoMoreTurns checks for a newer commit before planning and on either side of each resource wait.
+// Only work finished before the yield earns a result (SQA-438, SQA-805).
 func TestAYieldTakesNoMoreTurns(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
@@ -25,18 +25,50 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte("package "+pkg+"\n\nimport \"testing\"\n\n"+body), 0o644))
 	}
-	turns, asked := 0, 0
-	lanes := Plan{
-		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}, Environment: []string{"OVERGO_CUDA_TEST=1"}}},
-		HoldsCard: func(_ string, work func() error) error { turns++; return work() },
-		Yields: func() (string, bool) {
-			asked++
-			return "newer", asked > 1
-		},
-	}
-	var out bytes.Buffer
-	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
-	if turns != 2 || !errors.Is(err, processcontrol.ErrIncompleteRun) {
-		t.Errorf("a run that yielded at its second package took %d turns of the card and ended %v; want two turns and ErrIncompleteRun\n%s", turns, err, out.String())
+	commitFixture(t, root, "the fixture's packages")
+	for _, tc := range []struct {
+		due                              string
+		planned, machines, cards, passed int
+	}{
+		{"entry", 0, 0, 0, 0},
+		{"planning", 1, 0, 0, 0},
+		{"machine", 3, 1, 0, 0},
+		{"card", 3, 1, 1, 0},
+		{"finished", 3, 1, 1, 1},
+	} {
+		t.Run(tc.due, func(t *testing.T) {
+			due := tc.due == "entry"
+			planned, machines, cards := 0, 0, 0
+			lanes := Plan{
+				LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
+				Yields:    func() (string, bool) { return "newer", due },
+				Standing: func(lane, pkg, test string) landing.Standing {
+					planned++
+					due = due || tc.due == "planning"
+					return landing.Standing{}
+				},
+				SharesMachine: func(_ string, work func() error) error {
+					machines++
+					due = due || tc.due == "machine"
+					return work()
+				},
+				HoldsCard: func(_ string, work func() error) error {
+					cards++
+					due = due || tc.due == "card"
+					err := work()
+					due = due || tc.due == "finished"
+					return err
+				},
+			}
+			for _, pkg := range []string{"first", "second"} {
+				lanes.Suites = append(lanes.Suites, landing.CycleLane{Name: pkg, Command: []string{"test", "-count=1"}, Packages: []string{"./" + pkg}, Environment: []string{"OVERGO_CUDA_TEST=1"}})
+			}
+			var out bytes.Buffer
+			err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+			results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
+			if planned != tc.planned || machines != tc.machines || cards != tc.cards || !errors.Is(err, processcontrol.ErrIncompleteRun) || len(results) != 2*tc.passed {
+				t.Fatalf("planned %d, machine %d, card %d, results %+v, ended %v, want %+v and incomplete\n%s", planned, machines, cards, results, err, tc, out.String())
+			}
+		})
 	}
 }

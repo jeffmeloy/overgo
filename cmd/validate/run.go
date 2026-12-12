@@ -291,6 +291,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
+	if err := selected.beforePlanning(); err != nil {
+		return err
+	}
 	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
 	// that cannot be listed orders by edits alone, and says so.
 	imports, importsErr := moduleImports(ctx, root)
@@ -301,6 +304,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// lane whose owed tests have waited longest for a verdict first (orderLanesWaitedLongestFirst, plan.CompareWaited).
 	lanes := make([]dueLane, len(suites))
 	for index, suite := range suites {
+		if err := selected.beforePlanning(); err != nil {
+			return err
+		}
 		var standing func(pkg, test string) landing.Standing
 		if selected.Standing != nil {
 			standing = func(pkg, test string) landing.Standing { return selected.Standing(suite.Name, pkg, test) }
@@ -308,6 +314,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		lanes[index].suite = suite
 		lanes[index].steps, lanes[index].left, lanes[index].failing = testSteps(root, suite, standing)
 	}
+	if err := selected.beforePlanning(); err != nil {
+		return err
+	}
+	// A long lane needs the plan it computed, but can release the entire reach snapshot now.
+	retest := selected.Standing != nil
+	selected.Standing = nil
 	lanes, err := orderKept(lanes, selected.LanesKept, orderLanesWaitedLongestFirst)
 	if err != nil {
 		return err
@@ -323,7 +335,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// A re-test, which reads the one rule (Plan.Standing), keeps what each lane owes as it read it, every lane's as it
 	// begins and each lane's as it ends, which status says (owedKeeper, SQA-763).
 	owe, owedBefore := func(map[string]plan.LaneOwed) {}, map[string]plan.TestResult(nil)
-	if selected.Standing != nil {
+	if retest {
 		if owe, owedBefore, err = owedKeeper(ctx, output, root, selected.LanesKept, running); err != nil {
 			return err
 		}
@@ -359,7 +371,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			fmt.Fprintf(output, "validate -run: the lane tests' scratch %s is not removed: %v\n", laneScratch, err)
 		}
 	}()
-	// yielded is the newer commit due the run yielded to as a lane turned to another package (Plan.Yields,
+	// yielded is the newer commit due the run yielded to before a test or its turn (Plan.Yields,
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
 	var yielded, failedFast string
@@ -422,29 +434,29 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		environment := stepEnvironment(selected, suite.Environment)
 		ranStep := false
+		stopped := func() error {
+			if _, halted := interrupted(ctx); halted != nil {
+				return halted
+			}
+			if yielded == "" {
+				yielded = selected.newerDue()
+			}
+			if yielded != "" {
+				return fmt.Errorf("%w %.12s", errYielded, yielded)
+			}
+			return nil
+		}
 		// answered are the steps whose test's outcome the run kept: a pass or a declared inapplicability pays what the
 		// lane owes for it, and a failure stands in its place.
 		answered := make([]bool, len(steps))
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
-				// A run stopped runs no test more: this step and the rest stay due, the lane unfinished (SQA-801).
-				if _, halted := interrupted(ctx); halted != nil {
-					flush()
-					return stop(index, halted)
-				}
-				// Before each test the run yields to a newer commit due, the tests so far kept: it had asked only as it
-				// turned to another package, and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
-				if yielded == "" && selected.Yields != nil {
-					if to, yield := selected.Yields(); yield {
-						yielded = to
-						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Name, to)
+				if why := stopped(); why != nil {
+					if yielded != "" {
+						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Name, yielded)
 					}
-				}
-				if yielded != "" {
-					flush()
-					// This step and the rest are yielded, and no turn is taken for them (SQA-438).
-					return stop(index, fmt.Errorf("%w %.12s", errYielded, yielded))
+					return stop(index, why)
 				}
 				ranStep = true
 				// A step runs as the gate's lane tests run (landing.RunLaneTest), a step of one test covered where its
@@ -530,21 +542,28 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				return nil
 			}
 		}
+		// As in a landing, take the machine before the card. If a newer commit is due, bypass the
+		// remaining waits and let the step record the stop without running its test (SQA-805).
 		outer := func(work func() error) error { return work() }
-		if selected.HoldsCard != nil && landing.OnCard(suite.Environment) {
-			outer = func(work func() error) error { return selected.HoldsCard("the cycle lane "+suite.Name, work) }
-		}
-		// The quiet machine's shared side comes before the card's turn, as a commit's checks take it, so a timing that
-		// holds the machine alone and then takes the card never waits for a step that waits for it (Plan.SharesMachine).
-		if selected.SharesMachine != nil {
-			card := outer
+		wrap := func(hold func(string, func() error) error) {
+			if hold == nil {
+				return
+			}
+			next := outer
 			outer = func(work func() error) error {
-				return selected.SharesMachine("the cycle lane "+suite.Name, func() error { return card(work) })
+				if stopped() != nil {
+					return work()
+				}
+				return hold("the cycle lane "+suite.Name, func() error { return next(work) })
 			}
 		}
+		if landing.OnCard(suite.Environment) {
+			wrap(selected.HoldsCard)
+		}
+		wrap(selected.SharesMachine)
 		// A turn of the card or the quiet machine that the run's stop ended is unfinished, as a step it ended is.
 		err := judged(ctx, runSteps(outer, runs))
-		if selected.Standing != nil {
+		if retest {
 			owe(map[string]plan.LaneOwed{suite.Name: lane.owes(owedBefore, steps, answered, verdicts)})
 		}
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.

@@ -112,7 +112,7 @@ type Plan struct {
 	// for the card the audio lane held, while the two evaluate commands its test had started waited for the timing
 	// (moss-first-run/quiet, 2026-11-21). validate's own run sets it and no test does, so a run without it holds nothing.
 	SharesMachine func(purpose string, work func() error) error `json:"-"`
-	// Yields says, as a lane's run turns to another package, whether a newer commit than the run's is due and which
+	// Yields says, before planning, taking a resource or running a test, whether a newer commit than the run's is due and which
 	// (lanes-first/yield): the run then runs nothing further, each test it ran kept as it ended. Only a run a runner
 	// starts is given one (plan.LanesDueEnvironment); a run without it runs to its end.
 	Yields func() (string, bool) `json:"-"`

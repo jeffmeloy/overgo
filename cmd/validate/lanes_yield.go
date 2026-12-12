@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 )
 
 // runnerYield is the yield of a run a runner starts to the commit its due file names (lanes-first/yield): the run's own
@@ -44,4 +46,22 @@ func lanesYield(ctx context.Context, root string) func() (string, bool) {
 		return nil
 	}
 	return yieldTo(ctx, root, due).yields
+}
+
+// newerDue returns the superseding commit, if this run was started by the runner and another commit is due.
+func (plan Plan) newerDue() string {
+	if plan.Yields != nil {
+		if to, due := plan.Yields(); due {
+			return to
+		}
+	}
+	return ""
+}
+
+// beforePlanning ends a stale run before it reads reach or plans another lane. It has no results to write yet.
+func (plan Plan) beforePlanning() error {
+	if to := plan.newerDue(); to != "" {
+		return fmt.Errorf("validate -run: %w: %w %.12s", processcontrol.ErrIncompleteRun, errYielded, to)
+	}
+	return nil
 }

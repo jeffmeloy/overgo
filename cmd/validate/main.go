@@ -365,18 +365,21 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			if err != nil {
 				return err
 			}
-			suites, err := cycleSuites(ctx, *root)
-			if err != nil {
+			lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine, Yields: lanesYield(ctx, *root)}
+			if err := lanes.beforePlanning(); err != nil {
 				return err
 			}
-			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine}
+			if lanes.Suites, err = cycleSuites(ctx, *root); err != nil {
+				return err
+			}
 			if *reached {
+				if err := lanes.beforePlanning(); err != nil {
+					return err
+				}
 				if lanes.Standing, err = reachedStanding(ctx, *root, kept); err != nil {
 					return err
 				}
 			}
-			// A run a runner starts yields to a newer commit due between packages (lanes-first/yield).
-			lanes.Yields = lanesYield(ctx, *root)
 			return executeRun(ctx, output, *root, storeRoot, store, lanes, scope)
 		}
 	}

@@ -216,7 +216,7 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 		for _, name := range changes.paths {
 			kinds = append(kinds, changeKinds(name)...)
 		}
-		if methodSetChanged(t, repo, commit, changes.paths) {
+		if changes.methodSetChanged {
 			kinds = append(kinds, "method-set")
 		}
 		slices.Sort(kinds)
@@ -285,31 +285,6 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 		executed := own || !reachStillHolds(test.reach, test.pkg, changes) || len(elsewhere) > 0 && enters(discovered(candidate, elsewhere), test.pkg)
 		return own || enters(discovered(candidate, whole), test.pkg), executed
 	})
-}
-
-// methodSetChanged says the commit changes a method set of a package of the module's code (methodSetChanges): a method
-// added, removed or whose signature changed, in a Go file other than a test's.
-func methodSetChanged(t *testing.T, repo, commit string, paths []string) bool {
-	t.Helper()
-	before, after := map[string]map[string][]byte{}, map[string]map[string][]byte{}
-	for _, name := range paths {
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		directory := path.Dir(name)
-		for _, side := range []struct {
-			at    string
-			files map[string]map[string][]byte
-		}{{commit + "^1", before}, {commit, after}} {
-			if side.files[directory] == nil {
-				side.files[directory] = map[string][]byte{}
-			}
-			source, _ := gitauthority.Query(t.Context(), repo, "show", side.at+":"+name)
-			side.files[directory][name] = source
-		}
-	}
-	changed, err := methodSetChanges(before, after, map[string]string{})
-	return err == nil && len(changed) > 0
 }
 
 // ownStarter names how the test files of the package directory pkg start a process by their own call: exec of the

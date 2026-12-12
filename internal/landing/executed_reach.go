@@ -40,6 +40,7 @@ import (
 // every changed path, and the paths outside any package, which the record of what each lane reads decides
 // (StillHolds).
 type codeChanges struct {
+	methodSetChanged                               bool
 	functions, packages, testPackages, testEntries map[string]bool
 	narrow                                         map[string][]string
 	paths, elsewhere                               []string
@@ -85,6 +86,10 @@ type treeAt struct {
 type treeReads struct {
 	mu           sync.Mutex
 	files        map[string]treeRead[[]byte]
+	syntax       map[string]treeRead[*ast.File]
+	matches      map[string]treeRead[[]byte]
+	promotion    map[string]treeRead[bool]
+	edits        map[string]treeRead[fileEdit]
 	listings     map[string]treeRead[[]string]
 	committed    map[string]treeRead[map[string][]string]
 	declarations map[string]treeRead[[]testDeclaration]
@@ -103,6 +108,7 @@ type treeRead[T any] struct {
 // it.
 func newTreeAt(ctx context.Context, root, at string) treeAt {
 	return treeAt{ctx: ctx, root: root, at: at, readers: checkoutCensus(root), reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
+		syntax: map[string]treeRead[*ast.File]{}, matches: map[string]treeRead[[]byte]{}, promotion: map[string]treeRead[bool]{}, edits: map[string]treeRead[fileEdit]{},
 		committed: map[string]treeRead[map[string][]string]{}, declarations: map[string]treeRead[[]testDeclaration]{},
 		imports: map[string]treeRead[[]string]{}, closures: map[string]treeRead[map[string]bool]{}, starts: map[string]treeRead[bool]{}}}
 }
@@ -131,6 +137,18 @@ func (tree treeAt) read(path string) ([]byte, error) {
 			return os.ReadFile(filepath.Join(tree.root, filepath.FromSlash(path)))
 		}
 		return gitauthority.Query(tree.ctx, tree.root, "show", tree.at+":"+path)
+	})
+}
+
+// syntax is the immutable syntax of the file in this tree. Every base inspects the same target.
+// Readers that need comments or token positions keep their own declaration differences (edit).
+func (tree treeAt) syntax(file string) (*ast.File, error) {
+	return kept(tree, func(reads *treeReads) map[string]treeRead[*ast.File] { return reads.syntax }, file, func() (*ast.File, error) {
+		source, err := tree.read(file)
+		if err != nil {
+			return nil, err
+		}
+		return parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
 	})
 }
 
@@ -247,9 +265,8 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 	// named are the package-level names changed in each package directory, packages each directory's package name, and
 	// data the changed files that are no Go (dataChanges).
 	named, packages := map[string][]string{}, map[string]string{}
-	// sources are each package directory's changed Go files other than tests, on each side, whose methods
-	// methodSetChanges reads.
-	sources := [2]map[string]map[string][]byte{{}, {}}
+	// Collect signatures across all files before comparing them so a move within a package changes nothing.
+	methods := [2]map[string]map[string]string{{}, {}}
 	var data []string
 	for line := range strings.Lines(string(listed)) {
 		status, path, found := strings.Cut(strings.TrimSpace(line), "\t")
@@ -298,16 +315,18 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
-			changed, names, imports, packageLevel, err := changedDeclarations(path, before, after)
+			edit, err := tree.edit(path, before, after)
 			if err != nil {
 				return codeChanges{}, err
 			}
-			for side, source := range [][]byte{before, after} {
-				if sources[side][directory] == nil {
-					sources[side][directory] = map[string][]byte{}
+			changed, names, imports, packageLevel := edit.functions, edit.names, edit.imports, edit.packageLevel
+			for side, signatures := range edit.methods {
+				if methods[side][directory] == nil {
+					methods[side][directory] = map[string]string{}
 				}
-				sources[side][directory][path] = source
+				maps.Copy(methods[side][directory], signatures)
 			}
+			packages[directory] = cmp.Or(packages[directory], edit.pkg)
 			if len(imports) > 0 && !packageLevel {
 				if packageLevel, err = startupChanged(baseTree, tree, path, imports); err != nil {
 					return codeChanges{}, err
@@ -324,17 +343,6 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 				changes.packageLevel = append(changes.packageLevel, path)
 			}
 			named[directory] = append(named[directory], names...)
-			if len(names) > 0 && packages[directory] == "" {
-				source := after
-				if len(source) == 0 {
-					source = before
-				}
-				clause, err := parser.ParseFile(token.NewFileSet(), path, source, parser.PackageClauseOnly)
-				if err != nil {
-					return codeChanges{}, err
-				}
-				packages[directory] = clause.Name.Name
-			}
 		case strings.HasSuffix(path, ".go"):
 			changes.packages[directory] = true
 			changes.packageLevel = append(changes.packageLevel, path)
@@ -347,12 +355,10 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		return codeChanges{}, err
 	}
 	changes.elsewhere, changes.packageLevel = append(changes.elsewhere, elsewhere...), append(changes.packageLevel, packageLevel...)
-	methods, err := methodSetChanges(sources[0], sources[1], packages)
-	if err != nil {
-		return codeChanges{}, err
-	}
-	if len(methods) > 0 {
-		packageLevel, err := changes.methodSetUsers(tree, gomodule.Declared(root), methods, named, packages)
+	changedMethods := methodSetChanges(methods[0], methods[1])
+	changes.methodSetChanged = len(changedMethods) > 0
+	if changes.methodSetChanged {
+		packageLevel, err := changes.methodSetUsers(tree, gomodule.Declared(root), changedMethods, named, packages)
 		if err != nil {
 			return codeChanges{}, err
 		}
@@ -647,33 +653,62 @@ func eachGoFileHolding(tree treeAt, match string, patterns []string, visit func(
 	if len(patterns) == 0 {
 		return nil
 	}
-	arguments := []string{"grep", "-l", match}
-	for _, pattern := range patterns {
-		arguments = append(arguments, "-e", pattern)
-	}
-	if tree.at != "" {
-		arguments = append(arguments, tree.at)
-	}
-	listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
+	patterns = slices.Compact(slices.Sorted(slices.Values(patterns)))
+	key := match + "\x00" + strings.Join(patterns, "\x00")
+	listed, err := kept(tree, func(reads *treeReads) map[string]treeRead[[]byte] { return reads.matches }, key, func() ([]byte, error) {
+		arguments := []string{"grep", "-l", match}
+		for _, pattern := range patterns {
+			arguments = append(arguments, "-e", pattern)
+		}
+		if tree.at != "" {
+			arguments = append(arguments, tree.at)
+		}
+		return gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
+	})
 	if err != nil {
 		return err
 	}
 	for line := range strings.Lines(string(listed)) {
 		file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
-		source, err := tree.read(file)
+		parsed, err := tree.syntax(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
 		visit(file, parsed)
 	}
 	return nil
+}
+
+// fileEdit holds only the differences and method signatures, not the syntax of historical files.
+type fileEdit struct {
+	functions, names, imports []string
+	packageLevel              bool
+	methods                   [2]map[string]string
+	pkg                       string
+}
+
+// edit compares the same file versions once across bases. Each target path has one immutable after
+// image, so the path and the exact earlier source identify the pair, including additions and deletions.
+func (tree treeAt) edit(file string, before, after []byte) (fileEdit, error) {
+	return kept(tree, func(reads *treeReads) map[string]treeRead[fileEdit] { return reads.edits }, file+"\x00"+string(before), func() (edit fileEdit, err error) {
+		edit.functions, edit.names, edit.imports, edit.packageLevel, err = changedDeclarations(file, before, after)
+		if err != nil || strings.HasSuffix(file, "_test.go") {
+			return edit, err
+		}
+		for side, source := range [][]byte{before, after} {
+			if len(source) == 0 {
+				continue
+			}
+			edit.methods[side], edit.pkg, err = methodSets(file, source)
+			if err != nil {
+				return edit, err
+			}
+		}
+		return edit, nil
+	})
 }
 
 // changedDeclarations are the functions of file whose declaration differs between before and after, read as their
@@ -975,6 +1010,9 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					qualified[local][name] = true
 				}
 			}
+			if len(bare) == 0 && len(qualified) == 0 {
+				return
+			}
 			names := func(nodes ...ast.Node) bool {
 				found := false
 				var look func(node ast.Node) bool
@@ -1143,7 +1181,8 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 // an import that links or drops a package that runs code as it initializes (startupChanged) changes them all. A changed helper had owed every test of its package:
 // one added beside a fixture's tests ran 28 tagged model tests of cmd/validate that named nothing of it, 8m39s on the card.
 func changedTests(base, tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
-	functions, names, imports, packageLevel, err := changedDeclarations(file, before, after)
+	edit, err := tree.edit(file, before, after)
+	functions, names, imports, packageLevel := edit.functions, edit.names, edit.imports, edit.packageLevel
 	if err != nil || packageLevel {
 		return nil, true, err
 	}
@@ -1229,11 +1268,7 @@ func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, err
 	}
 	var declarations []testDeclaration
 	for _, file := range files {
-		source, err := tree.read(file)
-		if err != nil {
-			return nil, err
-		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+		parsed, err := tree.syntax(file)
 		if err != nil {
 			return nil, err
 		}

@@ -34,15 +34,13 @@ func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte(source), 0o644))
 	}
 	// The session ends between the two tests: before the second, the go command's work folder is gone.
-	asked := 0
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}, Environment: []string{"GOTMPDIR=" + work}}},
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
-		Yields: func() (string, bool) {
-			if asked++; asked == 2 {
-				testcheck.NoError(t, os.RemoveAll(work))
-			}
-			return "", false
+		SharesMachine: func(_ string, run func() error) error {
+			err := run()
+			testcheck.NoError(t, os.RemoveAll(work))
+			return err
 		},
 	}
 	var out bytes.Buffer

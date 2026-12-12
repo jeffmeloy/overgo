@@ -29,15 +29,11 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte("package "+pkg+"\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n"), 0o644))
 	}
-	asked := 0
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}}},
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
-		Yields: func() (string, bool) {
-			asked++
-			return "newer", asked > 1
-		},
 	}
+	yieldAfterTest(&lanes)
 	var out bytes.Buffer
 	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
@@ -72,22 +68,29 @@ func TestARunYieldsBetweenTests(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "only"), 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "only", "only_test.go"), []byte("package only\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestSecond(t *testing.T) {}\n"), 0o644))
-	asked := 0
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
-		Yields: func() (string, bool) {
-			asked++
-			return "newer", asked > 1
-		},
 	}
+	yieldAfterTest(&lanes)
 	var out bytes.Buffer
 	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
 	first, firstKept := results["fixture/only TestFirst"]
 	_, secondKept := results["fixture/only TestSecond"]
-	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !firstKept || first.Commit != head || first.Failed || secondKept || asked != 2 {
-		t.Fatalf("a run told after its first test that a newer commit is due ended %v, kept %+v and asked %d times; want it yielded before the second test, the first's pass kept\n%s", err, results, asked, out.String())
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !firstKept || first.Commit != head || first.Failed || secondKept {
+		t.Fatalf("a run told after its first test that a newer commit is due ended %v, kept %+v; want it yielded before the second test, the first's pass kept\n%s", err, results, out.String())
 	}
+}
+
+// yieldAfterTest names a newer commit once the first test returns, independently of how often the run checks.
+func yieldAfterTest(lanes *Plan) {
+	finished := false
+	lanes.SharesMachine = func(_ string, work func() error) error {
+		err := work()
+		finished = true
+		return err
+	}
+	lanes.Yields = func() (string, bool) { return "newer", finished }
 }

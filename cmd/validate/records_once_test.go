@@ -72,8 +72,7 @@ func TestAClearedFailureIsKeptAtOnce(t *testing.T) {
 // the lane ends, where it had waited in memory until the next lane's first package ended, the model-journey lane's from
 // 08:59 to 10:20 on 2026-12-10; a test whose wall outgrows what writing the records costs is written before the next
 // test runs, where 68 internal/latentvideo passes, 30 min of the card, had waited for their package's end; and tests of
-// no measurable wall stay batched until their package ends (SQA-711). Each step asks first whether the run yields
-// (Plan.Yields), which is where the records are read.
+// no measurable wall stay batched until their package ends (SQA-711). Read the records as each test takes the machine.
 func TestAFinishedLaneIsOnDiskAtOnce(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
@@ -92,14 +91,14 @@ func TestAFinishedLaneIsOnDiskAtOnce(t *testing.T) {
 	lanes := Plan{LanesKept: trunk, Suites: []landing.CycleLane{
 		{Name: "first", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./alpha"}},
 		{Name: "second", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./beta"}},
-	}, Yields: func() (string, bool) {
+	}, SharesMachine: func(_ string, work func() error) error {
 		before = append(before, testcheck.Must(plan.ReadTestResults(trunk))(t))
-		return "", false
+		return work()
 	}}
 	commitFixture(t, root, "the fixture's packages")
 	testcheck.NoError(t, executeRun(t.Context(), io.Discard, root, "C:/stores/selected", nil, lanes, scopeLanes))
 	if len(before) != 4 {
-		t.Fatalf("the run asked whether to yield %d times; want once before each of its 4 tests", len(before))
+		t.Fatalf("the run took the machine %d times; want once before each of its 4 tests", len(before))
 	}
 	if _, written := before[1][plan.LaneTest("first")]; !written {
 		t.Fatalf("the first lane's verdict was not written before the next lane's first test: %v", before[1])

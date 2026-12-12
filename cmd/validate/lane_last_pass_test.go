@@ -28,20 +28,22 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 	passed := commitFixture(t, root, "the fixture's lane")
 	kept := t.TempDir()
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
-	run := func(yields func() (string, bool)) error {
+	run := func(moved bool) error {
 		standing := testcheck.Must(reachedStanding(t.Context(), root, trunk))(t)
 		lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
-			LanesKept: trunk, Standing: standing, Yields: yields}
+			LanesKept: trunk, Standing: standing}
+		if moved {
+			yieldAfterTest(&lanes)
+		}
 		var out bytes.Buffer
 		err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 		t.Log(out.String())
 		return err
 	}
-	testcheck.NoError(t, run(nil))
+	testcheck.NoError(t, run(false))
 	testcheck.WriteTextFile(t, root, "only/only.go", "// Package only is a fixture.\npackage only\n\n// Value is the fixture's value.\nfunc Value() int { return 2 }\n")
 	changed := commitFixture(t, root, "the lane's code changes")
-	asked := 0
-	if err := run(func() (string, bool) { asked++; return "newer", asked > 1 }); !errors.Is(err, processcontrol.ErrIncompleteRun) {
+	if err := run(true); !errors.Is(err, processcontrol.ErrIncompleteRun) {
 		t.Fatalf("a run told after its first test that a newer commit is due ended %v; want it yielded", err)
 	}
 	// The record as the re-test keeps it, which status reads.

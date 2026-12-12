@@ -41,38 +41,33 @@ import (
 // A conversion or an assignment to an interface, and a generic constraint, are checked as the program compiles: a
 // change that lets one stand that did not, or breaks one that did, changes code whose text changed with it.
 
-// methodSets are the methods the Go files of sources declare, by receiver type and name (plan.FunctionKey's), each as
+// methodSets are the methods the Go source declares, by receiver type and name (plan.FunctionKey's), each as
 // the types of its receiver, parameters and results, which decide what a type's method set holds and which interfaces
-// it satisfies whatever its body or the names of its parameters; and the files' package name.
-func methodSets(sources map[string][]byte) (methods map[string]string, pkg string, err error) {
+// it satisfies whatever its body or the names of its parameters; and the file's package name.
+func methodSets(file string, source []byte) (methods map[string]string, pkg string, err error) {
 	methods = map[string]string{}
-	for file, source := range sources {
-		if len(source) == 0 {
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, "", err
+	}
+	pkg = parsed.Name.Name
+	for _, declaration := range parsed.Decls {
+		function, isFunction := declaration.(*ast.FuncDecl)
+		if !isFunction || function.Recv == nil {
 			continue
 		}
-		fset := token.NewFileSet()
-		parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, "", err
-		}
-		pkg = parsed.Name.Name
-		for _, declaration := range parsed.Decls {
-			function, isFunction := declaration.(*ast.FuncDecl)
-			if !isFunction || function.Recv == nil {
-				continue
-			}
-			var signature []string
-			for _, fields := range []*ast.FieldList{function.Recv, function.Type.Params, function.Type.Results} {
-				for _, field := range fieldsOf(fields) {
-					for range max(1, len(field.Names)) {
-						signature = append(signature, declarationTokens(fset, source, field.Type))
-					}
+		var signature []string
+		for _, fields := range []*ast.FieldList{function.Recv, function.Type.Params, function.Type.Results} {
+			for _, field := range fieldsOf(fields) {
+				for range max(1, len(field.Names)) {
+					signature = append(signature, declarationTokens(fset, source, field.Type))
 				}
-				signature = append(signature, "|")
 			}
-			_, name, _ := strings.Cut(plan.FunctionKey(file, function), " ")
-			methods[name] = strings.Join(signature, " ")
+			signature = append(signature, "|")
 		}
+		_, name, _ := strings.Cut(plan.FunctionKey(file, function), " ")
+		methods[name] = strings.Join(signature, " ")
 	}
 	return methods, pkg, nil
 }
@@ -86,19 +81,11 @@ func fieldsOf(fields *ast.FieldList) []*ast.Field {
 }
 
 // methodSetChanges are, by package directory, the methods whose presence or signature differs between the Go files
-// before and after hold (methodSets), as receiver type and name, and each directory's package name; a method moved
-// between two files of its package changes nothing.
-func methodSetChanges(before, after map[string]map[string][]byte, packages map[string]string) (map[string][]string, error) {
+// before and after hold (methodSets), as receiver type and name. A move within a package changes nothing.
+func methodSetChanges(before, after map[string]map[string]string) map[string][]string {
 	changed := map[string][]string{}
-	for directory := range after {
-		old, oldPackage, err := methodSets(before[directory])
-		if err != nil {
-			return nil, err
-		}
-		now, nowPackage, err := methodSets(after[directory])
-		if err != nil {
-			return nil, err
-		}
+	for directory, now := range after {
+		old := before[directory]
 		for name, signature := range now {
 			if old[name] != signature {
 				changed[directory] = append(changed[directory], name)
@@ -109,11 +96,8 @@ func methodSetChanges(before, after map[string]map[string][]byte, packages map[s
 				changed[directory] = append(changed[directory], name)
 			}
 		}
-		if len(changed[directory]) > 0 {
-			packages[directory] = cmp.Or(packages[directory], nowPackage, oldPackage)
-		}
 	}
-	return changed, nil
+	return changed
 }
 
 // methodSetUsers marks in c what a change to the method sets of changed (methodSetChanges) reaches, in the module at
@@ -123,19 +107,18 @@ func methodSetChanges(before, after map[string]map[string][]byte, packages map[s
 // theirs (named). An unexported method is asked for by its own package's interfaces alone.
 func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[string][]string, named map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	// asked are the changed methods by identity: an exported one's name, an unexported one's directory and name.
-	asked, words, promoting := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	asked, words := map[string]bool{}, map[string]bool{}
 	exported := false
 	for directory, methods := range changed {
 		for _, method := range methods {
 			receiver, name, _ := strings.Cut(method, ".")
 			asked[methodIdentity(directory, name)], words[name] = true, true
 			exported = exported || token.IsExported(name)
-			further, read := promoting[directory+" "+receiver]
-			if !read {
-				if further, err = promotes(tree, module, directory, receiver); err != nil {
-					return nil, err
-				}
-				promoting[directory+" "+receiver] = further
+			further, err := kept(tree, func(reads *treeReads) map[string]treeRead[bool] { return reads.promotion }, module+"\x00"+directory+"\x00"+receiver, func() (bool, error) {
+				return promotes(tree, module, directory, receiver)
+			})
+			if err != nil {
+				return nil, err
 			}
 			if !further && token.IsExported(name) {
 				abroad, err := askedAbroad(tree)
@@ -389,11 +372,7 @@ func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
 		}
-		source, err := tree.read(file)
-		if err != nil {
-			return true, err
-		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+		parsed, err := tree.syntax(file)
 		if err != nil {
 			return true, err
 		}

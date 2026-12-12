@@ -16,37 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest-progress",
-      "title": "SQA-805. Stop superseded runs early and cut repeated reach analysis without losing test coverage",
-      "steps": [
-        {
-          "id": "yield",
-          "title": "SQA-805. Yield before expensive re-test planning or a resource turn when a newer commit is due. Batch with reach when both host checks are ready.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestAYieldTakesNoMoreTurns|TestALanesRunYieldsAtAPackageToANewerClose|TestARunYieldsBetweenTests|TestAYieldKeepsTheLanesLastPass|TestAnInterruptedLaneTestRecordsNoFailure)$'",
-          "files": [
-            "cmd/validate/main.go",
-            "cmd/validate/run.go",
-            "cmd/validate/lanes_yield.go",
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/yield_turns_test.go",
-            "cmd/validate/lanes_yield_test.go"
-          ],
-          "rationale": "Note: SQA-805. main.go sets Yields after reachedStanding. Reuse lanesYield before reach, between lane plans, before taking the machine and again after waits before the card and test. Keep lock order. Drive yield_turns_test by actual progress, not poll count. Assert zero turns when stale at entry, one for one completed test, no card if superseded waiting for the machine. Return incomplete, flush completed work once and leave the rest owed without failure or credit. Preserve manual runs."
-        },
-        {
-          "id": "reach",
-          "title": "SQA-805. Use the fbc9f51f4 profile as a starting point. Reuse unchanged syntax and method-set work across bases within one StandingResults call.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestRepeatedBasesReuseReachWithoutChangingStanding$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet|TestWhatAChangeReruns)$'",
-          "files": [
-            "internal/landing/executed_reach.go",
-            "internal/landing/method_set_reach.go",
-            "internal/landing/method_set_reach_test.go"
-          ],
-          "rationale": "Note: SQA-805. Replay the same test records and bases on both builds. Count parses, promotion walks and git grep calls. Share immutable syntax by exact file content, mode and positions. Key lookups by tree, package and receiver. Bound retention and keep conservative errors. Compare every held, failed and fallback result, including changed embeddings. Measure CPU, wall, peak heap, time to first test and actual completions under successive landings. No credit for yielding faster while work stalls."
-        }
-      ]
-    },
-    {
       "id": "acceptance-evidence",
       "title": "Preserve each declared check through batching and changes to a verifier",
       "steps": [
@@ -200,7 +169,7 @@
             "internal/plan",
             "internal/landing"
           ],
-          "rationale": "Note: SQA-779. Derive closure from the published record and landing history. Replay gradual losses, missing rows and changed protocols. Reject dropped obligations and unknown required cells even when the newest comparison is green. Reconcile findings. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
+          "rationale": "Note: SQA-779. Derive closure from the published record and landing history. Replay gradual losses, missing rows and changed protocols. Reject dropped obligations and unknown required cells even when the newest comparison is green. Reconcile findings. Check SQA-805 time to first test and completions across landings. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
           "depends_on": [
             "linux-close/measure"
           ]

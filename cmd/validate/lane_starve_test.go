@@ -128,8 +128,7 @@ func (lanes *movedReTest) run(t *testing.T, moved, fails bool) []string {
 	t.Helper()
 	selected := Plan{Suites: lanes.suites, LanesKept: lanes.kept, Standing: testcheck.Must(reachedStanding(t.Context(), lanes.root, lanes.kept))(t)}
 	if moved {
-		asked := 0
-		selected.Yields = func() (string, bool) { asked++; return "the next landing", asked > 1 }
+		yieldAfterTest(&selected)
 	}
 	var out bytes.Buffer
 	if err := executeRun(t.Context(), &out, lanes.root, "C:/stores/selected", nil, selected, scopeLanes); (err != nil) != fails && !moved {

@@ -135,3 +135,48 @@ func TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet(t *testing.T) {
 		}
 	}
 }
+
+// TestRepeatedBasesReuseReachWithoutChangingStanding checks that separate bases share the target's syntax
+// and a change to embedding in a different target still changes which functions are owed.
+func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	write := func(method, field string) string {
+		writeModule(t, root, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n",
+			"a/a.go": "package a\n type V struct{}\n" + method + "\n",
+			"b/b.go": "package b\n import \"fixture/a\"\n type W struct{ " + field + " }\n func Uses(w W) W { return w }\n"})
+		git("add", "-A")
+		git("commit", "-q", "--allow-empty", "-m", "commit")
+		return git("rev-parse", "HEAD")
+	}
+	for _, field := range []string{"a.V", "named a.V"} {
+		first, second := write("", field), write("func (V) hop(int) {}", field)
+		tree := newTreeAt(t.Context(), root, write("func (V) hop() {}", field))
+		var syntax *ast.File
+		for _, base := range []string{first, second} {
+			changes := testcheck.Must(changesSince(tree, base))(t)
+			if !changes.functions["a/a.go V.hop"] || changes.functions["b/b.go Uses"] != (field == "a.V") {
+				t.Fatalf("field %q owes %v", field, changes.functions)
+			}
+			testcheck.NoError(t, eachGoFileHolding(tree, "-w", []string{"V"}, func(file string, parsed *ast.File) {
+				if file == "b/b.go" {
+					if syntax != nil && syntax != parsed {
+						t.Fatal("unchanged target parsed again for the next base")
+					}
+					syntax = parsed
+				}
+			}))
+			if syntax == nil {
+				t.Fatal("missing receiver user")
+			}
+		}
+		// The signature already matches here. Reusing a different base's edit would owe Uses again.
+		same := write("func (V) hop() { return }", field)
+		changes := testcheck.Must(changesSince(tree, same))(t)
+		if !changes.functions["a/a.go V.hop"] || changes.functions["b/b.go Uses"] {
+			t.Fatalf("body-only edit owes %v", changes.functions)
+		}
+	}
+}

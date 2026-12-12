@@ -16,24 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "strata-output-repeatable",
-      "title": "The Strata round gives the same tokens for the same request whatever the timing",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find which decision of a Strata round varies between runs of the same greedy request, and make it a function of the request and the session alone",
-          "verify": "go test ./internal/inference ./internal/cuda/executor -count=1 -run '^(TestAStrataRoundPlansByItsRequestAlone|TestAPromptGroupsHostExpertsFollowItsRoutesAlone)$'",
-          "files": [
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/modeldevice/expert_blobs.go",
-            "internal/repoanalysis/tuning_table_test.go"
-          ],
-          "rationale": "Found measuring strata-wait-cost: eight runs of TestFlashNextDecodeRoundIsStratas on the same code logged three different outputs (agreement with Overgo's decoding 48, 52 or 58 of 83 tokens; a follow-up turn agreeing with its fresh read for 142, 144 or 167 of 167), on a quiet machine and under load alike (overgo_lead/evidence/strata_repeat_2026-12-12.log). A greedy request's text must not depend on scheduling. Name the timing-dependent decision, prove it on the host, fix it at its source."
-        }
-      ]
-    },
-    {
       "id": "host-expert-row-scratch",
       "title": "The host expert row kernel allocates nothing per row",
       "steps": [

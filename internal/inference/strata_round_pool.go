@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"time"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/hostexpert"
 	"overgo/internal/modeldevice"
@@ -15,13 +15,17 @@ import (
 // strataRoundPool is Strata's decode round's host pool (src/core/expert_source.cpp expert_pool_dispatch_multi, served
 // through src/program/generate.cpp drive_pool_multi; Strata at 296b59d2, MIT) at the bench's configuration: the route
 // tail skip off (STRATA_ROUTE_TAIL_SKIP=0), no peer or helper GPU, the PCIe share by the graph's copy kernel (pcie_mode
-// 2). For each layer's doorbell it plans the window's distinct experts in routing order - the card's (VRAM groups),
-// the last pcieNum/256 of the misses (PCIe groups, their blobs read over the link), the rest computed here - publishes
-// the plan before the CPU works, then computes the CPU's rows; the GPU zeroes the rows it computes itself.
+// 2). For each layer's doorbell it plans the window's entries - the card's experts (VRAM groups), of each token's misses
+// the last pcieNum/256 (PCIe groups, their blobs read over the link), the rest computed here - publishes the plan
+// before the CPU works, then computes the CPU's rows; the GPU zeroes the rows it computes itself.
+//   - unlike Strata's, which takes the PCIe share of the window's misses together, a token's entries are planned as its
+//     own one-token window plans them: where an expert is computed decides its products' bits (the card's against the
+//     CPU's), and the draft policy cuts a request into windows by its measured round times, so a share of the
+//     window's misses had made a greedy request's text depend on the machine's speed
 type strataRoundPool struct {
-	layers []modeldevice.ExpertBlobLayer
+	layers []strataPoolLayer
 	cpu    *hostexpert.Pool
-	// pcieNum is the PCIe share of the misses in 256ths (drive.d.pcie_num).
+	// pcieNum is the PCIe share of a token's misses in 256ths (drive.d.pcie_num).
 	pcieNum int
 	// lexical gathers a window's n-gram embedding rows (ss.ple.table->gather_batch).
 	lexical func(tokens []int32, rows []float32) error
@@ -31,27 +35,38 @@ type strataRoundPool struct {
 	activations [][]byte
 	work        []hostexpert.Expert
 	jobExperts  []int32
-	// first and last are each expert's first and last entry of the layer being planned, -1 between layers.
+	// first and last are each expert's first and last entry of the kind being grouped, -1 between groups.
 	first, last []int32
 	parts       [][]byte
-	// usage counts each expert's routes, [layer][expert], for the adaptive tier (drive.d.usage), nil where it is off;
-	// runTime and misses are the CPU's run time and the experts it computed (ms_run, multi_misses), for PcieAuto.
-	usage   []float32
-	runTime time.Duration
-	misses  int64
+	// usage counts each expert's routes, [layer][expert], for the adaptive tier (drive.d.usage), nil where it is off.
+	usage []float32
+}
+
+// strataPoolLayer is a routed layer's experts as the pool reads them (modeldevice.ExpertBlobLayer): their count, each
+// expert's blob address and whether the card holds it, a host expert's pinned bytes by part, and the blob's layout.
+type strataPoolLayer interface {
+	Experts() int
+	Blob(expert int) (driver.DevicePtr, bool)
+	Host(expert int, parts [][]byte) [][]byte
+	Parts() []modeldevice.ExpertBlobPart
 }
 
 // The pool's widths: Flash-Next's hidden and expert widths, its routed experts a token, and the window's entries the
-// tables hold (kMaxWindowEntries) and the PCIe share's most fetches a layer (dma_src[64]).
+// tables hold (kMaxWindowEntries).
 const (
 	strataPoolHidden       = 2560
 	strataPoolIntermediate = 640
 	strataPoolRouted       = 10
 	strataPoolMaxEntries   = 128
-	strataPoolMaxFetches   = 64
 	// strataPoolShareShift is the PCIe share's 256ths.
 	strataPoolShareShift = 8
 )
+
+// strataRoundStagingBlobs is the most blobs a window's PCIe share reads: each of its tokens' share of their routed
+// experts at the most share a round takes (strataRoundPCIeShare), so no window's share overflows the card's staging.
+func strataRoundStagingBlobs() int {
+	return strataRoundMaxTokens * (strataPoolRouted * strataRoundPCIeNum(strataRoundPCIeShare) >> strataPoolShareShift)
+}
 
 // The plan's counts (GpuPlanSink::counts): the VRAM groups, every GPU entry, the PCIe groups; a blob's parts; and the
 // kinds of a window's entry (expert_pool_dispatch_multi's kind): the CPU's, the card's, the PCIe share's.
@@ -67,9 +82,12 @@ const (
 	strataKindPCIe    = 1
 )
 
-func newStrataRoundPool(layers []modeldevice.ExpertBlobLayer, cpu *hostexpert.Pool, pcieNum int,
+func newStrataRoundPool[L strataPoolLayer](layers []L, cpu *hostexpert.Pool, pcieNum int,
 	lexical func(tokens []int32, rows []float32) error) (*strataRoundPool, error) {
-	pool := &strataRoundPool{layers: layers, cpu: cpu, pcieNum: pcieNum, lexical: lexical, formats: make([]hostexpert.Formats, len(layers))}
+	if pcieNum > strataRoundPCIeNum(strataRoundPCIeShare) {
+		return nil, fmt.Errorf("strata round: a PCIe share of %d/256 reads more blobs than the staging holds", pcieNum)
+	}
+	pool := &strataRoundPool{cpu: cpu, pcieNum: pcieNum, lexical: lexical, formats: make([]hostexpert.Formats, len(layers))}
 	for index, layer := range layers {
 		parts := layer.Parts()
 		if len(parts) != len(expertBlobPartNames) {
@@ -80,6 +98,7 @@ func newStrataRoundPool(layers []modeldevice.ExpertBlobLayer, cpu *hostexpert.Po
 			return nil, fmt.Errorf("strata round: layer %d's experts are in formats the host pool does not compute", index)
 		}
 		pool.formats[index] = formats
+		pool.layers = append(pool.layers, layer)
 	}
 	return pool, nil
 }
@@ -87,7 +106,7 @@ func newStrataRoundPool(layers []modeldevice.ExpertBlobLayer, cpu *hostexpert.Po
 // expertBlobPartNames are the blob's parts the pool reads, in order.
 var expertBlobPartNames = []string{"gate", "up", "down"}
 
-// ServeLayer is expert_pool_dispatch_multi for one layer of a window.
+// ServeLayer is expert_pool_dispatch_multi for one layer of a window, each token planned as its own window.
 func (p *strataRoundPool) ServeLayer(layer int, x []float32, ids []int32, tokens int, plan *executor.StrataRoundPlan, out []float32) error {
 	n := tokens * strataPoolRouted
 	if n > strataPoolMaxEntries || int64(n) > plan.Cap || layer >= len(p.layers) {
@@ -95,44 +114,6 @@ func (p *strataRoundPool) ServeLayer(layer int, x []float32, ids []int32, tokens
 	}
 	blobs := p.layers[layer]
 	experts := int32(blobs.Experts())
-	if len(p.first) < int(experts) {
-		p.first, p.last = make([]int32, experts), make([]int32, experts)
-		for e := range p.first {
-			p.first[e] = -1
-		}
-	}
-	// The distinct experts in routing order, each with its blob, and each entry's next entry of its expert (chain): one
-	// pass over the entries, a table of the layer's experts finding an expert's first.
-	var kind, chain, distinct [strataPoolMaxEntries]int
-	var blobOf [strataPoolMaxEntries]uint64
-	var cardOf [strataPoolMaxEntries]bool
-	nd, nmiss := 0, 0
-	for i := range n {
-		chain[i] = -1
-		e := ids[i]
-		if e >= 0 && e < experts && p.first[e] >= 0 {
-			chain[p.last[e]] = i
-			p.last[e] = int32(i)
-			continue
-		}
-		// an id out of range stands alone, which the CPU share refuses
-		blobOf[nd], cardOf[nd] = 0, false
-		if e >= 0 && e < experts {
-			p.first[e], p.last[e] = int32(i), int32(i)
-			blob, onCard := blobs.Blob(int(e))
-			blobOf[nd], cardOf[nd] = uint64(blob), onCard
-			if !onCard {
-				nmiss++
-			}
-		}
-		distinct[nd] = i
-		nd++
-	}
-	for _, i0 := range distinct[:nd] {
-		if e := ids[i0]; e >= 0 && e < experts {
-			p.first[e] = -1
-		}
-	}
 	if p.usage != nil {
 		for _, e := range ids[:n] {
 			if e >= 0 && e < experts {
@@ -140,51 +121,77 @@ func (p *strataRoundPool) ServeLayer(layer int, x []float32, ids []int32, tokens
 			}
 		}
 	}
-	m := 0
-	if p.pcieNum > 0 {
-		m = (nmiss * p.pcieNum) >> strataPoolShareShift
-	}
-	missRank, groups, entries, fetches := 0, 0, 0, 0
-	var pcieFirst [strataPoolMaxFetches]int
-	enter := func(i0 int) {
-		for i := i0; i >= 0; i = chain[i] {
-			plan.Dst[entries], plan.Tok[entries] = int32(i), int32(i/strataPoolRouted)
-			entries++
-		}
-	}
-	for d, i0 := range distinct[:nd] {
-		e := ids[i0]
-		kd := strataKindCPU
-		var pointer uint64
-		if e >= 0 && e < experts {
-			if cardOf[d] {
-				kd, pointer = strataKindVRAM, blobOf[d]
-			} else {
-				// every host expert of the residency is pinned and mapped: its blob's device alias
-				if missRank >= nmiss-m && int64(fetches) < plan.StagingCap && fetches < strataPoolMaxFetches {
-					kd, pcieFirst[fetches] = strataKindPCIe, i0
-					plan.PCIe[fetches] = blobOf[d]
-					fetches++
+	// Each entry's kind and blob, a token at a time: its card experts the card's, the last m of its misses in routing
+	// order the PCIe share's, the rest - and an id out of range, which the CPU share refuses - the CPU's.
+	var kind [strataPoolMaxEntries]int
+	var blobOf [strataPoolMaxEntries]uint64
+	for t := range tokens {
+		from, to := t*strataPoolRouted, (t+1)*strataPoolRouted
+		nmiss := 0
+		for i := from; i < to; i++ {
+			kind[i] = strataKindCPU
+			if e := ids[i]; e >= 0 && e < experts {
+				blob, onCard := blobs.Blob(int(e))
+				blobOf[i] = uint64(blob)
+				if onCard {
+					kind[i] = strataKindVRAM
+				} else {
+					nmiss++
 				}
-				missRank++
 			}
 		}
-		for i := i0; i >= 0; i = chain[i] {
-			kind[i] = kd
+		m := (nmiss * p.pcieNum) >> strataPoolShareShift
+		for i, rank := from, 0; i < to; i++ {
+			if e := ids[i]; e >= 0 && e < experts && kind[i] == strataKindCPU {
+				if rank >= nmiss-m {
+					kind[i] = strataKindPCIe
+				}
+				rank++
+			}
 		}
-		if kd != strataKindVRAM {
-			continue
-		}
-		plan.Pointers[groups], plan.Start[groups] = pointer, int32(entries)
-		enter(i0)
-		groups++
 	}
+	if len(p.first) < int(experts) {
+		p.first, p.last = make([]int32, experts), make([]int32, experts)
+		for e := range p.first {
+			p.first[e] = -1
+		}
+	}
+	// A kind's groups: its distinct experts in routing order, each with its entries.
+	entries := 0
+	group := func(kd int, open func(g, i0 int)) int {
+		var chain, heads [strataPoolMaxEntries]int
+		groups := 0
+		for i := range n {
+			if kind[i] != kd {
+				continue
+			}
+			chain[i] = -1
+			if e := ids[i]; p.first[e] >= 0 {
+				chain[p.last[e]] = i
+				p.last[e] = int32(i)
+				continue
+			}
+			p.first[ids[i]], p.last[ids[i]] = int32(i), int32(i)
+			heads[groups] = i
+			groups++
+		}
+		for g, i0 := range heads[:groups] {
+			p.first[ids[i0]] = -1
+			open(g, i0)
+			for i := i0; i >= 0; i = chain[i] {
+				plan.Dst[entries], plan.Tok[entries] = int32(i), int32(i/strataPoolRouted)
+				entries++
+			}
+		}
+		return groups
+	}
+	groups := group(strataKindVRAM, func(g, i0 int) { plan.Pointers[g], plan.Start[g] = blobOf[i0], int32(entries) })
 	plan.Start[groups] = int32(entries)
-	for q := range fetches {
-		plan.PCIeStart[q] = int32(entries)
-		enter(pcieFirst[q])
-	}
+	fetches := group(strataKindPCIe, func(q, i0 int) { plan.PCIe[q], plan.PCIeStart[q] = blobOf[i0], int32(entries) })
 	plan.PCIeStart[fetches] = int32(entries)
+	if int64(fetches) > plan.StagingCap {
+		return fmt.Errorf("strata round: a window's PCIe share reads %d blobs, its staging holds %d", fetches, plan.StagingCap)
+	}
 	plan.Counts[strataPlanGroups], plan.Counts[strataPlanEntries], plan.Counts[strataPlanFetches] = int32(groups), int32(entries), int32(fetches)
 	plan.Publish()
 	// pcie_mode 2: no DMA, the graph's copy kernel reads the blobs; flag B rises now
@@ -241,11 +248,7 @@ func (p *strataRoundPool) cpuShare(layer int, x []float32, ids []int32, tokens i
 		p.work[job].Activations = append(p.work[job].Activations, p.activations[t])
 		p.work[job].Out = append(p.work[job].Out, out[i*strataPoolHidden:(i+1)*strataPoolHidden])
 	}
-	started := time.Now()
-	err := p.cpu.Layer(p.work, p.formats[layer], strataPoolHidden, strataPoolIntermediate, strataSiLUProduct)
-	p.runTime += time.Since(started)
-	p.misses += int64(len(p.work))
-	return err
+	return p.cpu.Layer(p.work, p.formats[layer], strataPoolHidden, strataPoolIntermediate, strataSiLUProduct)
 }
 
 // strataSiLUProduct is the experts' SwiGLU: gate's SiLU times up.

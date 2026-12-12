@@ -33,8 +33,15 @@ type hostExperts struct {
 	storage   hostexpert.Formats
 }
 
+// hostExpertSlotsMost is the most slots of a group's expert in host memory the CPU computes where it lies rather than
+// the card after a copy, which sizes the staging the CPU's outputs reserve (hostRowsReserve). It is a function of the
+// routes alone, never of a timing: the two compute an expert to different bits, and a limit measured at each load
+// (13.1 to 13.4 GB/s over the link, the CPU 25 to 42 us a call and 10 us a slot) came out 13, 14 or 15 slots on one
+// machine, so the same greedy request decoded to one of three texts by the load it met (strata-output-repeatable).
+const hostExpertSlotsMost = 14
+
 // planHostExperts chooses a group's experts to compute on the CPU: every
-// bank of the expert in host memory, at most the slots its copy costs more than (MachineCosts), in a
+// bank of the expert in host memory, at most hostExpertSlotsMost slots, in a
 // format and with an activation the CPU computes, and no bias; the staging
 // reserves their outputs (hostRowsReserve). It returns false where none is
 // chosen.
@@ -58,12 +65,11 @@ func (b *blasState) planHostExperts(a tensor.MoEAttributes, banks []*tensor.Tens
 		if slots == 0 || slots > hostExpertSlotsMost {
 			continue
 		}
-		hosted, bytes := true, uint64(0)
+		hosted := true
 		for index := range banks {
-			rows := b.moeHosted[index*int(experts)+int(expert)]
-			hosted, bytes = hosted && len(rows) > 0, bytes+uint64(len(rows))
+			hosted = hosted && len(b.moeHosted[index*int(experts)+int(expert)]) > 0
 		}
-		if hosted && slots <= b.costs.hostSlotLimit(bytes) {
+		if hosted {
 			plan.onCPU[expert] = true
 			plan.experts = append(plan.experts, expert)
 			plan.slots += slots

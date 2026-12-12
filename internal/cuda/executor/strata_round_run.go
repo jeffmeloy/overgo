@@ -76,7 +76,7 @@ func (r *StrataRound) planSink() *StrataRoundPlan {
 	plan := &StrataRoundPlan{
 		Counts: words[:strataRoundPlanHeader], Start: start[:capacity+1], Dst: dst[:capacity], Tok: tok[:capacity],
 		Pointers: pointers[:capacity], PCIe: pointers[capacity:], PCIeStart: words[offset+strataRoundPlanHeader*capacity:][:capacity+1],
-		Cap: capacity, Staging: uint64(r.staging), StagingCap: strataRoundStagingBlobs,
+		Cap: capacity, Staging: uint64(r.staging), StagingCap: int64(r.spec.StagingBlobs),
 	}
 	return plan
 }

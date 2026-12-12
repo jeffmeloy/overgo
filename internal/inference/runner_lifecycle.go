@@ -12,7 +12,6 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/gguf"
-	"overgo/internal/hostexpert"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modeldevice"
@@ -173,8 +172,6 @@ type cardLoad struct {
 	strataDraft                        string
 	holdExperts, spanKernels, f32Cache bool
 	judgeOwnDrafts                     bool
-	// machineCosts are the host-expert costs the first load measured, nil before it or for a runner without host experts.
-	machineCosts *executor.MachineCosts
 	// ownDraftVerdict is the verdict the first load's judgement reached (JudgeOwnDrafts), nil before it.
 	ownDraftVerdict *bool
 }
@@ -297,20 +294,6 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 	if r.rawWeights.HasExpertResidency() {
 		if err := r.cuda.SetExpertBanks(r.rawWeights); err != nil {
 			return err
-		}
-		// This machine's costs, measured on one of the model's experts in host memory at the first load, choose what the
-		// CPU computes.
-		if sample, formats, hidden, intermediate, found := r.rawWeights.HostExpertSample(); found && hostexpert.Supported(formats, hidden, intermediate) {
-			if plan.machineCosts == nil {
-				costs, err := r.cuda.MeasureHostExpertCosts(ctx, sample, formats, hidden, intermediate)
-				if err != nil {
-					return err
-				}
-				plan.machineCosts = &costs
-			}
-			if err := r.cuda.SetMachineCosts(*plan.machineCosts); err != nil {
-				return err
-			}
 		}
 	}
 	r.qsaLayers = r.qsaLayerSet()

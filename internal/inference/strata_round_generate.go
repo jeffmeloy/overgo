@@ -421,8 +421,6 @@ func (r heldRunner) generateStrataRound(
 				r.strataPolicy.Observe(fromLookup, len(window), agreed, match, float64(time.Since(started))/float64(time.Millisecond))
 			}
 		}
-		// the PCIe share refined from the pool's speed
-		round.strataPCIeStep()
 		if adapting != nil {
 			loopErr = errors.Join(loopErr, <-adapting)
 			adapting = nil

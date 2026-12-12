@@ -3,7 +3,9 @@
 package inference
 
 import (
+	"encoding/binary"
 	"errors"
+	"hash/fnv"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,8 +37,8 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	model, draftFile := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draftFile)
 	// The experts stay where the load placed them and the PCIe share is none, so plain decoding and the windows compute
-	// each expert in the same place (a host expert on the CPU, a card expert on the card): Strata's PCIe share takes a
-	// share of each window's misses, which a window's size moves.
+	// each expert in the same place (a host expert on the CPU, a card expert on the card); the pool plans each token's
+	// share as its own window would (TestAStrataRoundPlansByItsRequestAlone).
 	runner := testcheck.Must(openFixtureRunnerWithResidency(t, model, OpenOptions{HoldExperts: true, Draft: draftFile, StrataRound: true},
 		recipe.ResidencyHybridNative))(t)
 	t.Cleanup(func() {
@@ -53,6 +55,27 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		ChatFormatOptions{AddGenerationPrompt: true},
 	))(t)
 	const generated = 48
+	// digest logs a request's tokens and where the experts lie after it, each a short digest, so two runs of the test
+	// compare at a glance: the pool plans each route by the experts' places (and the share, none here).
+	digest := func(name string, ids []tokenizer.TokenID) {
+		t.Helper()
+		tokens, places := fnv.New64a(), fnv.New64a()
+		for _, id := range ids {
+			testcheck.NoError(t, binary.Write(tokens, binary.LittleEndian, int32(id)))
+		}
+		held := heldForTest(runner)
+		for layer := range int(held.spec.BlockCount) {
+			blobs, found := held.rawWeights.ExpertBlobLayer(layer)
+			if !found {
+				continue
+			}
+			for expert := range blobs.Experts() {
+				_, onCard := blobs.Blob(expert)
+				testcheck.NoError(t, binary.Write(places, binary.LittleEndian, onCard))
+			}
+		}
+		t.Logf("digest %s: tokens %016x, experts on the card %016x", name, tokens.Sum64(), places.Sum64())
+	}
 	decode := func(round, plain bool, drafts strataDraftSource, spans func(int, int)) []tokenizer.TokenID {
 		t.Helper()
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
@@ -73,8 +96,10 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	}
 	runner.strataTestOvergo = true
 	ours := decode(false, true, nil, nil)
+	digest("ours", ours)
 	runner.strataTestOvergo = false
 	plain := decode(true, true, nil, nil)
+	digest("plain", plain)
 	// Overgo's decoding and the round's take different arithmetic (the round's PLE value and conv in Strata's bf16 and
 	// f16, the experts computed where Strata's pool puts them), so a near tie may flip between them: they agree on the
 	// opening tokens, where a gross error would part them at once.
@@ -99,6 +124,7 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		return drafts
 	}
 	speculated := decode(true, false, known, nil)
+	digest("known drafts", speculated)
 	if !slices.Equal(speculated, plain) {
 		t.Fatalf("the round's windows give %v where its plain decoding gives %v", speculated, plain)
 	}
@@ -129,6 +155,7 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	// TestFlashNextWindowRowsAreTheSingleTokenSteps).
 	spans, offered, accepted := 0, 0, 0
 	drafted := decode(true, false, nil, func(drafts, agreed int) { spans, offered, accepted = spans+1, offered+drafts, accepted+agreed })
+	digest("drafted", drafted)
 	together := 0
 	for together < min(len(drafted), len(plain)) && drafted[together] == plain[together] {
 		together++
@@ -152,7 +179,11 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		return ids
 	}
 	windowsBefore := heldForTest(runner).strata.windows
-	if plainSampled, draftedSampled := sampled(true), sampled(false); !slices.Equal(draftedSampled, plainSampled) {
+	plainSampled := sampled(true)
+	digest("sampled plain", plainSampled)
+	draftedSampled := sampled(false)
+	digest("sampled drafted", draftedSampled)
+	if !slices.Equal(draftedSampled, plainSampled) {
 		t.Fatalf("the round's drafted sampled windows give %v where its plain sampled decoding gives %v", draftedSampled, plainSampled)
 	}
 	if heldForTest(runner).strata.windows-windowsBefore < generated {
@@ -173,13 +204,16 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		testcheck.NoError(t, err)
 		return ids, text, cached
 	}
-	_, answered, _ := turn(prompt, true, false)
+	first, answered, _ := turn(prompt, true, false)
+	digest("first turn", first)
 	followUp := strings.TrimSuffix(answered, "<|im_end|>") + "<|im_end|>\n<|im_start|>user\nAnd how does a freezer differ?<|im_end|>\n<|im_start|>assistant\n"
 	kept, _, cached := turn(followUp, true, false)
+	digest("follow-up turn", kept)
 	if cached == 0 {
 		t.Fatal("the follow-up turn read its whole prompt, none of it from the first turn's cells")
 	}
 	afresh, _, _ := turn(followUp, false, true)
+	digest("follow-up read afresh", afresh)
 	agreed := 0
 	for agreed < min(len(kept), len(afresh)) && kept[agreed] == afresh[agreed] {
 		agreed++

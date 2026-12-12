@@ -516,7 +516,7 @@ func (w *strataRoundWindow) post(l int) error {
 	}
 	blob := int64(w.layouts[l].Bytes)
 	if err := launchStrataFetchBlobs(w.state, w.functions, pcie, at(counts, strataRoundPCIeCount), w.staging, blob,
-		strataRoundStagingBlobs); err != nil {
+		w.spec.StagingBlobs); err != nil {
 		return err
 	}
 	if err := launchStrataRebasePtrs(w.state, w.functions, pcie, at(counts, strataRoundPCIeCount), w.staging, blob); err != nil {

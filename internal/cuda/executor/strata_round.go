@@ -33,9 +33,7 @@ const (
 	strataRoundWordBytes  = 4
 	strataRoundQ80Bytes   = 34
 	strataRoundTailDeltas = tensor.QSATailRows * tensor.QSAIndexerWidth
-	// strataRoundStagingBlobs and strataRoundPCIeGroupRows are verify.hpp's kStagingBlobs and kPcieGroupRows: the PCIe
-	// share's most blobs a window, and its call's groups side by side.
-	strataRoundStagingBlobs  = 16
+	// strataRoundPCIeGroupRows is verify.hpp's kPcieGroupRows: the PCIe share's call's groups side by side.
 	strataRoundPCIeGroupRows = 4
 	// strataRoundFlagBytes is a mapped flag word's allocation (mapped(64, ...)).
 	strataRoundFlagBytes = 64
@@ -132,6 +130,7 @@ type StrataRoundSpec struct {
 	Positions    driver.DevicePtr // the multi-axis position table (mrope_table)
 	Resident     driver.DevicePtr // hits_.d_res: [layer][expert] int32, a card slot or -1
 	ExpertFF     int64            // the routed experts' n_ff
+	StagingBlobs int              // the PCIe share's most blobs a window (kStagingBlobs), the pool's plan bounding it
 	PLE          StrataRoundPLE
 	RopeFreqBase float64
 }
@@ -334,7 +333,7 @@ func (r *StrataRound) init(state *device.State) error {
 		r.shared, r.parts, r.hitOut = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*k*n*strataRoundWordBytes), b.take(maxT*k*n*strataRoundWordBytes)
 		r.hitSlot, r.hitDst, r.hitCount = b.take(maxT*k*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes), b.take(strataRoundHitCounts*strataRoundWordBytes)
 		r.planD = b.take(strataRoundPlanGroups * uint64(r.planWords+strataRoundPlanPad) * strataRoundWordBytes)
-		r.staging = b.take(strataRoundStagingBlobs * r.maxBlob)
+		r.staging = b.take(uint64(spec.StagingBlobs) * r.maxBlob)
 		r.pleHistory = b.take(strataRoundHistoryRows * strataPLEWidth * strataRoundWordBytes)
 		r.hitXQ, r.hitXS = b.take(maxT*(n/strataNativeQ8K)*strataRoundQ80Bytes), b.take(maxT*(n/strataNativeQ8K)*strataRoundWordBytes)
 		r.natXQ = b.take(maxT * (n / strataNativeQ8K) * strataNativeQ81Bytes)

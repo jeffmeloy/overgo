@@ -39,9 +39,7 @@ type Executor struct {
 
 type executorResources struct {
 	// released says Close has released the resources, on the worker's turn, which alone writes and reads it.
-	released bool
-	// costs are the machine's measured costs a model's load binds (SetMachineCosts), which a blas state takes.
-	costs     MachineCosts
+	released  bool
 	experts   ExpertBanks
 	modules   [kernelModuleCount]driver.Module
 	functions functionSet
@@ -2996,9 +2994,7 @@ type blasState struct {
 	moeCopyStream driver.Stream
 	moeReadStream driver.Stream
 	// moePrefetch copies the next routed prompt node's host experts on moeCopyStream while the node before computes.
-	moePrefetch moePrefetch
-	// costs are the machine's measured costs (MachineCosts), which choose the experts the CPU computes.
-	costs        MachineCosts
+	moePrefetch  moePrefetch
 	library      *cublas.Library
 	handle       cublas.Handle
 	staging      driver.DevicePtr
@@ -3099,7 +3095,7 @@ func (e *Executor) ensureResources(
 	// The score staging and the tables the launches keep live beside cuBLAS's handles; a graph that needs only the staging
 	// opens no cuBLAS, and the first graph that takes a cuBLAS product opens it.
 	if (needBlas || attentionScoreBytes > 0) && e.resources.blas == nil {
-		e.resources.blas = &blasState{costs: e.resources.costs}
+		e.resources.blas = &blasState{}
 	}
 	if needBlas && e.resources.blas.library == nil {
 		library, err := cublas.Open()

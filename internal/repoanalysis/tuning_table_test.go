@@ -8,10 +8,9 @@ const (
 	tuningHost      = "internal/hostexpert/"
 )
 
-// The bases the table's rows share: the reference engine's source and this machine's load measurement.
+// The bases the table's rows share: the reference engine's source and a launch's occupancy.
 const (
 	strataSource    = "Strata's at 296b59d2, tuned on its author's cards: "
-	measuredAtLoad  = "measured here: the link 13.1 to 13.4 GB/s and the CPU 25 to 42 us a call and 10 a slot over loads, the measurement about 17 ms of a load"
 	launchOccupancy = "a block's parallelism against the card's occupancy"
 )
 
@@ -67,12 +66,9 @@ var tuningTable = []tuningValue{
 	{file: tuningExecutor + "launch_strata_qsa.go", name: "strataTopKPerThread", fixed: "TK_PER, the keys a register top-k thread holds in its register array"},
 	{file: tuningExecutor + "launch_strata_qsa.go", name: "strataWideMinBlocks",
 		trades: "the reference top-k's pass against the wide kernel's", basis: strataSource + "qsa_select.cu's kWideMinBlocks"},
-	{file: tuningExecutor + "machine_costs.go", name: "machineCopyBursts", trades: "the measurement's milliseconds at load against its noise", basis: measuredAtLoad},
-	{file: tuningExecutor + "machine_costs.go", name: "machineSlotCalls", trades: "the measurement's milliseconds at load against its noise", basis: measuredAtLoad},
-	{file: tuningExecutor + "machine_costs.go", name: "machineSlotBatches", trades: "the measurement's milliseconds at load against its noise", basis: measuredAtLoad},
-	{file: tuningExecutor + "machine_costs.go", name: "hostExpertSlotsMost",
-		trades: "the staging the CPU's outputs reserve against the experts the CPU may take",
-		basis:  "measured here: the crossover of Flash-Next's experts 13 to 14 slots, under it"},
+	{file: tuningExecutor + "moe_host.go", name: "hostExpertSlotsMost",
+		trades: "an expert computed by the CPU where it lies against its copy to the card, and the staging the CPU's outputs reserve",
+		basis:  "measured here over loads: the link 13.1 to 13.4 GB/s and the CPU 25 to 42 us a call and 10 a slot, Flash-Next's 2.33 MB experts crossing over at 13 to 15 slots"},
 	{file: tuningExecutor + "moe_matrix.go", name: "moeCopyBytes",
 		trades: "the copies a group's staging takes at once against the card memory it holds",
 		basis:  "measured here: the kernels' own reads of host memory ran at 9 to 33 GB/s, a copy at the link's rate"},

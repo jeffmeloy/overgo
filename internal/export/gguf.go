@@ -13,6 +13,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelmerge"
 	"overgo/internal/quant"
 )
@@ -81,7 +82,7 @@ func quantized(source, typeName string) (func(io.Writer) error, error) {
 		return nil, fmt.Errorf("export: %q is not a type an export writes without an importance matrix", typeName)
 	}
 	return func(destination io.Writer) error {
-		input, err := gguf.Open(source)
+		input, err := gguf.OpenThrough(source, hfconvert.OpenDirectory)
 		if err != nil {
 			return err
 		}
@@ -101,7 +102,9 @@ func merged(base string, tuned []string, scales []float32) (func(io.Writer) erro
 	for index := range tuned {
 		tasks[index] = modelmerge.GGUFTask{Path: tuned[index], Scale: scales[index]}
 	}
-	return func(destination io.Writer) error { return modelmerge.MergeGGUF(base, tasks, destination) }, nil
+	return func(destination io.Writer) error {
+		return modelmerge.MergeGGUF(base, tasks, hfconvert.OpenDirectory, destination)
+	}, nil
 }
 
 // writeFile creates file, which must not exist, writes it through write

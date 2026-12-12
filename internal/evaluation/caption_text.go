@@ -5,8 +5,7 @@ import (
 	"errors"
 
 	"overgo/internal/gguf"
-	// The directory opener reads a Hugging Face directory as the GGUF its conversion writes.
-	_ "overgo/internal/hfconvert"
+	"overgo/internal/hfconvert"
 	"overgo/internal/model"
 	"overgo/internal/tokenizer"
 )
@@ -24,7 +23,7 @@ type CaptionText struct {
 // OpenCaptionText reads the text model at path, refusing one whose tokenizer opens a prompt with a beginning token,
 // which a caption's sequence would lack.
 func OpenCaptionText(path string) (*CaptionText, error) {
-	file, err := gguf.Open(path)
+	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return nil, err
 	}

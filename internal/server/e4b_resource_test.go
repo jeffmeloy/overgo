@@ -64,7 +64,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 	}
 	candidate := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, paths[0], paths[1]))(t)
 	cases, oracleBytes := prepareE4BServingCases(t, ctx, paths[2])
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, paths[0]))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, paths[0], nil))(t)
 	identity := testcheck.Must(loaded.Identity())(t)
 	steps = append(steps, runrecord.GateStep{Name: "media-resource-contract", Phase: runrecord.PhaseTest, Outcome: runrecord.StepSucceeded, DurationNS: uint64(time.Since(startedAll)), Evidence: fmt.Sprintf("contract=e4b-media-resources-v1;oracle_sha256=%x;model_definition=%s;modes=6;reloads=3;cycles=3;actions=5", sha256.Sum256(oracleBytes), identity.Definition)})
 	observer := testcheck.Must(device.New(0))(t)

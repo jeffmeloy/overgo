@@ -20,6 +20,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/export"
+	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelcli"
@@ -281,7 +282,7 @@ func run() error {
 		}
 		if resolved != "" {
 			vision, err = projector.OpenActiveSession(shutdownContext, store, model, resolved, projector.OpenOptions{
-				CUDA: *projectorCUDA, DeviceOrdinal: *modelFlags.DeviceOrdinal, MemoryReserve: reserve,
+				CUDA: *projectorCUDA, DeviceOrdinal: *modelFlags.DeviceOrdinal, MemoryReserve: reserve, Directory: hfconvert.OpenProjectorDirectory,
 			})
 		}
 		if err != nil {

@@ -16,9 +16,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/discovery"
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
-	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelartifact"
@@ -50,7 +50,7 @@ func TestExactVerificationCandidateBinding(t *testing.T) {
 	check := func() {
 		t.Helper()
 		candidate := testcheck.Must(prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
-		loaded := testcheck.Must(modelrecipe.ResolveCandidateGGUF(ctx, store, path, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim))(t)
+		loaded := testcheck.Must(modelrecipe.ResolveCandidateGGUF(ctx, store, path, nil, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim))(t)
 		defer loaded.Close()
 		identity, err := loaded.Identity()
 		if err != nil || candidate.Definition.ID != want.Definition.ID || identity.Recipe != want.Definition.ID ||
@@ -667,7 +667,7 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	if _, err := artifact.Publish(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
-	loaded := testcheck.Must(modelrecipe.ResolveCandidateGGUF(ctx, store, path, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveCandidateGGUF(ctx, store, path, nil, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim))(t)
 	defer loaded.Close()
 	verified := testcheck.Must(loaded.RuntimePolicy())(t)
 	if verified.ID != edited.ID {
@@ -675,11 +675,11 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	}
 }
 
-// TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory verifies that an
-// inference directory with a linked GGUF directory view resolves to the GGUF
-// view's manifest ID (matching registered directory-served text models) and
-// only falls back to FromHFPath when GGUF view opening fails.
-func TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
+// TestLanguageInventoryPrefersGGUFViewForInferenceDirectory verifies that an
+// inference directory the given directory opener serves as a GGUF view resolves
+// to the view's manifest ID (matching registered directory-served text models)
+// and only falls back to FromHFPath when the opener does not serve it.
+func TestLanguageInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
 	viewedDir := t.TempDir()
 	fallbackDir := t.TempDir()
 	header := `{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`
@@ -696,22 +696,26 @@ func TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
 	testcheck.NoError(t, ggufFile.Close())
 	wantHF := testcheck.Must(modelartifact.FromHFPath(fallbackDir))(t)
 
-	t.Cleanup(func() {
-		gguf.RegisterDirectoryOpener(func(directory string) (*gguf.File, error) { return hfconvert.View(directory, "") })
-	})
-	gguf.RegisterDirectoryOpener(func(directory string) (*gguf.File, error) {
+	standIn := func(directory string) (*gguf.File, error) {
 		if directory == viewedDir {
 			return gguf.Open(hermetic)
 		}
 		return nil, errors.New("not a viewed inference directory")
-	})
-
+	}
 	store := overgodbtest.Create(t, t.TempDir())
-	gotViewed := testcheck.Must(taskModelInventory(t.Context(), store, viewedDir, recipe.TaskInference))(t)
+	inventory := func(path string) (inventory modelartifact.Inventory, err error) {
+		err = discovery.Remembered(t.Context(), store, func(memo *discovery.Memo) (err error) {
+			inventory, err = languageInventory(t.Context(), memo, path, recipe.TaskInference, standIn)
+			return err
+		})
+		return inventory, err
+	}
+
+	gotViewed := testcheck.Must(inventory(viewedDir))(t)
 	if gotViewed.Manifest.ID != wantGGUF.Manifest.ID {
 		t.Fatalf("viewed inference dir manifest = %s, want GGUF view %s", gotViewed.Manifest.ID, wantGGUF.Manifest.ID)
 	}
-	gotFallback := testcheck.Must(taskModelInventory(t.Context(), store, fallbackDir, recipe.TaskInference))(t)
+	gotFallback := testcheck.Must(inventory(fallbackDir))(t)
 	if gotFallback.Manifest.ID != wantHF.Manifest.ID {
 		t.Fatalf("fallback inference dir manifest = %s, want HF %s", gotFallback.Manifest.ID, wantHF.Manifest.ID)
 	}

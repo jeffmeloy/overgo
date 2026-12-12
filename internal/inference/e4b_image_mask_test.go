@@ -60,13 +60,13 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, modelPath))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, modelPath, nil))(t)
 	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
 	defer runner.Close()
 	if runner.ModelID().String() != "model:sha256:fb09299dd00edd7ffdcf8cb48e475d2a9c9e30a22c51f79f6d4d793e983c557b" {
 		t.Fatal("model differs from native checkpoint binding")
 	}
-	inventory, media, processor, err := projector.InspectProjection(t.Context(), projectorPath)
+	inventory, media, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil)
 	if err != nil || processor == nil {
 		t.Fatalf("processor: %v", err)
 	}

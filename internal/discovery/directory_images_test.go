@@ -7,7 +7,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gemma4convert/gemma4test"
-	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/testcheck"
 )
 
@@ -18,7 +18,7 @@ import (
 func TestADirectoryHoldsEveryImageItServes(t *testing.T) {
 	t.Parallel()
 	directory := gemma4test.PublishedCheckpoint(t)
-	file := testcheck.Must(gguf.OpenProjector(directory))(t)
+	file := testcheck.Must(hfconvert.OpenProjectorDirectory(directory))(t)
 	shard := file.Shards()[0]
 	id, size, err := artifact.Identify(artifact.KindTensorSet, io.NewSectionReader(shard.Source, 0, int64(shard.Size)))
 	testcheck.NoError(t, errors.Join(err, file.Close()))

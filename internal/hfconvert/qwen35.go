@@ -149,18 +149,14 @@ func Viewed(directory string) bool {
 	return config.ModelType == qwen35ModelType || config.ModelType == gemma4ModelType || profiled
 }
 
-// init makes gguf.Open serve a directory as its View, so a model registered
-// from its own files opens wherever a converted one does, and
-// gguf.OpenProjector serve a directory as its projector view.
-func init() {
-	gguf.RegisterDirectoryOpener(func(directory string) (*gguf.File, error) { return View(directory, "") })
-	gguf.RegisterProjectorDirectoryOpener(projectorView)
-}
+// OpenDirectory is the gguf.DirectoryOpener for a model directory's language model, its View under no name: a model
+// registered from its own files opens as a converted one does (gguf.OpenThrough(path, hfconvert.OpenDirectory)).
+func OpenDirectory(directory string) (*gguf.File, error) { return View(directory, "") }
 
-// projectorView opens a Hugging Face directory's media projector as the GGUF
-// its conversion would write, nothing written: a Gemma 4 directory's vision and
-// audio projector, read from the checkpoint as published.
-func projectorView(directory string) (*gguf.File, error) {
+// OpenProjectorDirectory is the gguf.DirectoryOpener for a model directory's media projector: the GGUF its conversion
+// would write, nothing written, a Gemma 4 directory's vision and audio projector read from the checkpoint as
+// published. A directory's model view is not its projector: OpenDirectory gives the language model, this the projector.
+func OpenProjectorDirectory(directory string) (*gguf.File, error) {
 	var config modelConfig
 	if err := jsonfile.Decode(filepath.Join(directory, "config.json"), &config); err != nil {
 		return nil, fmt.Errorf("HF converter: config: %w", err)

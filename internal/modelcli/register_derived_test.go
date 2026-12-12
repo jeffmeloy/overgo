@@ -24,7 +24,7 @@ func TestAServedOpenRegistersWhatItsRecordsNeed(t *testing.T) {
 	writeServingFixture(t, path, 300)
 	testcheck.NoError(t, created.Close())
 	reader := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)
-	loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), reader, path, nil))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), reader, path, nil, nil))(t)
 	derivation, derived := loaded.Derived()
 	testcheck.NoError(t, loaded.Close())
 	testcheck.NoError(t, reader.Close())
@@ -50,7 +50,7 @@ func TestAServedOpenRegistersWhatItsRecordsNeed(t *testing.T) {
 	if !remembered || claimed != derivation.Inventory.Components[0].ID || size != derivation.Inventory.Components[0].Size {
 		t.Fatalf("claim = %v, %d, %t, want the open's identity", claimed, size, remembered)
 	}
-	again := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, memo.Claim))(t)
+	again := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, memo.Claim))(t)
 	defer again.Close()
 	if identity, err := again.Identity(); err != nil || identity.Model != derivation.Inventory.Manifest.ID {
 		t.Fatalf("the next open resolved %+v, %v", identity, err)

@@ -123,7 +123,7 @@ func TestTrainedModelLoadsForServing(t *testing.T) {
 	baseCopy := filepath.Join(baseRoots.Models, filepath.Base(base))
 	testcheck.NoError(t, os.WriteFile(baseCopy, testcheck.Must(os.ReadFile(base))(t), 0o600))
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, baseStore, baseCopy, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference))
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, baseStore, baseCopy))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, baseStore, baseCopy, nil))(t)
 	baseline := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{}))(t)
 	defer baseline.Close()
 	prompt, continuation := "a b", []string{" c d"}

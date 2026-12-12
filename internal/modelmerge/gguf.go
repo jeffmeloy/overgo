@@ -46,12 +46,12 @@ type GGUFTask struct {
 // base)) of GGUF models sharing the base's tensor inventory, as an F32 GGUF
 // with the base's metadata; each tensor is merged as the writer reaches it,
 // so memory holds one tensor of the base, one of the model being added and the
-// bytes it decodes from.
-func MergeGGUF(basePath string, tasks []GGUFTask, destination io.Writer) error {
+// bytes it decodes from; a model directory opens through directory.
+func MergeGGUF(basePath string, tasks []GGUFTask, directory gguf.DirectoryOpener, destination io.Writer) error {
 	if len(tasks) == 0 {
 		return errors.New("model merge: task arithmetic needs a fine-tuned model")
 	}
-	base, err := gguf.Open(basePath)
+	base, err := gguf.OpenThrough(basePath, directory)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func MergeGGUF(basePath string, tasks []GGUFTask, destination io.Writer) error {
 		if !checked.Finite32(task.Scale) {
 			return fmt.Errorf("model merge: %s has no finite scale", task.Path)
 		}
-		file, err := gguf.Open(task.Path)
+		file, err := gguf.OpenThrough(task.Path, directory)
 		if err != nil {
 			return err
 		}

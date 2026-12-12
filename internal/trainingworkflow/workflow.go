@@ -655,7 +655,7 @@ func identifyWeights(ctx context.Context, input string) (artifact.ID, artifact.B
 	var inventory modelartifact.Inventory
 	var err error
 	if isGGUFModelInput(input) {
-		inventory, err = modelartifact.FromGGUFPath(input)
+		inventory, err = modelartifact.FromGGUFPath(input, nil)
 	} else {
 		directory := input
 		info, statErr := os.Stat(input)

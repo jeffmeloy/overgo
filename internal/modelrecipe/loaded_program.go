@@ -39,13 +39,14 @@ type loadedProgramState struct {
 }
 
 // ResolveActiveGGUF compiles the model at path before execution: its active recipe where one stands, else what its own
-// file declares, the state it carries saying which.
+// file declares, the state it carries saying which; a model directory opens through directory (gguf.OpenThrough).
 func ResolveActiveGGUF(
 	ctx context.Context,
 	store artifact.Reader,
 	path string,
+	directory gguf.DirectoryOpener,
 ) (LoadedProgram, error) {
-	return ResolveClaimedGGUF(ctx, store, path, nil)
+	return ResolveClaimedGGUF(ctx, store, path, directory, nil)
 }
 
 // ResolveClaimedGGUF is ResolveActiveGGUF for a file whose identity the
@@ -57,9 +58,10 @@ func ResolveClaimedGGUF(
 	ctx context.Context,
 	store artifact.Reader,
 	path string,
+	directory gguf.DirectoryOpener,
 	claimer modelartifact.Claimer,
 ) (LoadedProgram, error) {
-	loaded, err := loadGGUFFacts(ctx, path, claimer)
+	loaded, err := loadGGUFFacts(ctx, path, directory, claimer)
 	if err != nil {
 		return LoadedProgram{}, err
 	}
@@ -166,11 +168,12 @@ func ResolveCandidateGGUF(
 	ctx context.Context,
 	store artifact.Reader,
 	path string,
+	directory gguf.DirectoryOpener,
 	definition recipe.Definition,
 	resolved ResolvedModelDefinition,
 	claimer modelartifact.Claimer,
 ) (LoadedProgram, error) {
-	loaded, err := loadGGUFFacts(ctx, path, claimer)
+	loaded, err := loadGGUFFacts(ctx, path, directory, claimer)
 	if err != nil {
 		return LoadedProgram{}, err
 	}
@@ -230,8 +233,8 @@ func (l *LoadedProgram) RuntimePolicy() (RuntimePolicy, error) {
 	return l.state.Policy, nil
 }
 
-func loadGGUFFacts(ctx context.Context, path string, claimer modelartifact.Claimer) (LoadedProgram, error) {
-	file, err := gguf.Open(path)
+func loadGGUFFacts(ctx context.Context, path string, directory gguf.DirectoryOpener, claimer modelartifact.Claimer) (LoadedProgram, error) {
+	file, err := gguf.OpenThrough(path, directory)
 	if err != nil {
 		return LoadedProgram{}, err
 	}

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
-	_ "overgo/internal/hfconvert"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"

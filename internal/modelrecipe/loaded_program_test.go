@@ -21,7 +21,7 @@ import (
 // assertRunsBroken holds a load whose recipe cannot bind to running from its own file, its state saying why.
 func assertRunsBroken(t *testing.T, store artifact.Reader, path, reason string) {
 	t.Helper()
-	loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
+	loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 	defer loaded.Close()
 	if state := loaded.state.State; state.Verification != StateBroken || !strings.Contains(state.Reason, reason) {
 		t.Fatalf("state = %+v, want broken over %q", state, reason)
@@ -69,7 +69,7 @@ func TestResolveActiveGGUFProducesIdentityBoundProgram(t *testing.T) {
 	definition := definitionRecipe(t, inventory, resolved)
 	activateProgram(t, store, definition)
 
-	loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
+	loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 	defer loaded.Close()
 	identity := loaded.state.Program.Identity
 	if identity.Model != inventory.Manifest.ID || identity.Profile != resolved.Profile.ID ||
@@ -103,7 +103,7 @@ func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
 		return inventory.Components[0].ID, inventory.Components[0].Size, true
 	}
 
-	loaded := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, claimTrue))(t)
+	loaded := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, nil, claimTrue))(t)
 	defer loaded.Close()
 	if loaded.state.Program.Identity.Model != inventory.Manifest.ID ||
 		len(loaded.state.Claims) != 1 || loaded.state.Claims[0] != inventory.Components[0].ID {
@@ -116,7 +116,7 @@ func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
 	defer file.Close()
 
 	other := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte("other bytes")))(t)
-	derived := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, func(string) (artifact.ID, uint64, bool) {
+	derived := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, nil, func(string) (artifact.ID, uint64, bool) {
 		return other, inventory.Components[0].Size, true
 	}))(t)
 	defer derived.Close()
@@ -124,7 +124,7 @@ func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
 		t.Fatalf("a claim no recipe names = state %+v, claims %v", derived.state.State, derived.state.Claims)
 	}
 
-	hashed := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, func(string) (artifact.ID, uint64, bool) {
+	hashed := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, nil, func(string) (artifact.ID, uint64, bool) {
 		return artifact.ID{}, 0, false
 	}))(t)
 	if len(hashed.state.Claims) != 0 {
@@ -143,7 +143,7 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 	inventory, resolved := publishProgramFacts(t, store, path)
 	definition := definitionRecipe(t, inventory, resolved)
 
-	loaded, err := ResolveCandidateGGUF(t.Context(), store, path, definition, resolved, nil)
+	loaded, err := ResolveCandidateGGUF(t.Context(), store, path, nil, definition, resolved, nil)
 	testcheck.NoError(t, err)
 	defer loaded.Close()
 	if loaded.state.Program.Identity.Recipe != definition.ID ||
@@ -152,7 +152,7 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 	}
 	// The candidate's own inventory claims its shard: the program carries the
 	// claim for the open to prove.
-	claimed := testcheck.Must(ResolveCandidateGGUF(t.Context(), store, path, definition, resolved, inventory.Claim))(t)
+	claimed := testcheck.Must(ResolveCandidateGGUF(t.Context(), store, path, nil, definition, resolved, inventory.Claim))(t)
 	defer claimed.Close()
 	if len(claimed.state.Claims) != 1 || claimed.state.Claims[0] != inventory.Components[0].ID {
 		t.Fatalf("claimed candidate carries claims %v", claimed.state.Claims)
@@ -162,10 +162,10 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 	writeServingDefinitionGGUF(t, otherPath, true)
 	otherInventory, otherResolved := publishProgramFacts(t, store, otherPath)
 	otherDefinition := definitionRecipe(t, otherInventory, otherResolved)
-	_, err = ResolveCandidateGGUF(t.Context(), store, path, otherDefinition, otherResolved, nil)
+	_, err = ResolveCandidateGGUF(t.Context(), store, path, nil, otherDefinition, otherResolved, nil)
 	assertProgramError(t, err, "does not name the loaded inference model")
 	// Another candidate's inventory claims nothing for this file, which is hashed.
-	_, err = ResolveCandidateGGUF(t.Context(), store, path, otherDefinition, otherResolved, otherInventory.Claim)
+	_, err = ResolveCandidateGGUF(t.Context(), store, path, nil, otherDefinition, otherResolved, otherInventory.Claim)
 	assertProgramError(t, err, "does not name the loaded inference model")
 }
 

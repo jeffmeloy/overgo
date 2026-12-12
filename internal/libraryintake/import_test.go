@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
@@ -68,7 +69,7 @@ func TestARegisteredDirectoryRunsUnderItsRegisteredIdentity(t *testing.T) {
 	if request.Recipe != receipt["recipe"] {
 		t.Fatalf("validates under %v, registers under %v", request.Recipe, receipt["recipe"])
 	}
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, directory))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, directory, hfconvert.OpenDirectory))(t)
 	defer loaded.Close()
 	identity := testcheck.Must(loaded.Identity())(t)
 	if identity.Model != receipt["model"] {

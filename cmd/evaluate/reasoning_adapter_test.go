@@ -23,7 +23,7 @@ func TestReasoningAdapterUsesDeclaredClosure(t *testing.T) {
 			path := filepath.Join(roots.Models, "hermetic.gguf")
 			testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
 			testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, recipe.PlacementHost, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
-			loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
+			loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 			runner, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
 			if err != nil {
 				_ = loaded.Close()

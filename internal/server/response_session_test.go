@@ -73,7 +73,7 @@ func resolveHermeticGGUFWithPolicy(t *testing.T, src string, placement recipe.Pl
 	path := filepath.Join(roots.Models, filepath.Base(src))
 	testcheck.NoError(t, os.Rename(src, path))
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, placement, session, residency))
-	return testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
+	return testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 }
 
 // openTemplateRunner serves the hermetic model on the host path with the

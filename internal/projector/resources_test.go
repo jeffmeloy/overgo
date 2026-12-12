@@ -26,7 +26,7 @@ func TestOpenProjectorResourceClosesFileOnBuildFailure(t *testing.T) {
 	})
 	want := errors.New("build failed")
 	var captured *gguf.File
-	result, err := openProjectorResource(t.Context(), path, func(file *gguf.File) (*gguf.File, error) {
+	result, err := openProjectorResource(t.Context(), path, nil, func(file *gguf.File) (*gguf.File, error) {
 		captured = file
 		return nil, want
 	})
@@ -46,7 +46,7 @@ func TestOpenProjectorResourceRejectsCanceledContextBeforeOpen(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	called := false
-	_, err := openProjectorResource(ctx, "missing.gguf", func(*gguf.File) (struct{}, error) {
+	_, err := openProjectorResource(ctx, "missing.gguf", nil, func(*gguf.File) (struct{}, error) {
 		called = true
 		return struct{}{}, nil
 	})

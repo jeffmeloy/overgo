@@ -628,7 +628,7 @@ func identifyCheckpointWeights(directory string, legacy bool) (artifact.ID, mode
 		return artifact.ID{}, modelartifact.Inventory{}, err
 	}
 	if strings.EqualFold(filepath.Ext(path), ".gguf") {
-		inventory, err := modelartifact.FromGGUFPath(path)
+		inventory, err := modelartifact.FromGGUFPath(path, nil)
 		if err != nil {
 			return artifact.ID{}, modelartifact.Inventory{}, err
 		}

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processmeasure"
@@ -54,7 +55,7 @@ func loadProjectedTranscription(ctx context.Context, repository artifact.Reposit
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, repository, modelPath)
+	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, repository, modelPath, hfconvert.OpenDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +63,7 @@ func loadProjectedTranscription(ctx context.Context, repository artifact.Reposit
 	if err != nil || identity.Model != modelID || identity.Definition != plan.body.ModelDefinition || identity.Recipe != decodeRecipe {
 		return nil, errors.Join(errors.New("evaluation: active language model differs from transcription plan"), err, loaded.Close())
 	}
-	inventory, media, processor, err := projector.InspectProjection(ctx, projectorPath)
+	inventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
 	if err != nil {
 		return nil, errors.Join(err, loaded.Close())
 	}
@@ -82,7 +83,7 @@ func loadProjectedTranscription(ctx context.Context, repository artifact.Reposit
 	if err != nil {
 		return nil, errors.Join(err, loaded.Close())
 	}
-	projection, err := projector.OpenSession(ctx, projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: processor})
+	projection, err := projector.OpenSession(ctx, projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: processor, Directory: hfconvert.OpenProjectorDirectory})
 	if err != nil {
 		return nil, errors.Join(err, runner.Close())
 	}

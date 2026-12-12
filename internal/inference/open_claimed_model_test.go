@@ -78,7 +78,7 @@ func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 		t.Context(), store, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHybridNative,
 	)
 	testcheck.NoError(t, err)
-	inventory := testcheck.Must(modelartifact.FromGGUFPath(path))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFPath(path, nil))(t)
 	remembered := modelartifact.Claimer(func(candidate string) (artifact.ID, uint64, bool) {
 		for index, component := range inventory.Components {
 			if inventory.Locations[index].Value == candidate {
@@ -88,14 +88,14 @@ func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 		return artifact.ID{}, 0, false
 	})
 
-	verified := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
+	verified := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 	want := residentDigests(t, verified)
-	claimed := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, remembered))(t)
+	claimed := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, remembered))(t)
 	if got := residentDigests(t, claimed); !maps.Equal(got, want) {
 		t.Fatalf("the claimed load holds %d tensors that differ from the verified load's %d", len(got), len(want))
 	}
 
-	claimed = testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, remembered))(t)
+	claimed = testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, remembered))(t)
 	file := testcheck.Must(os.OpenFile(path, os.O_RDWR, 0))(t)
 	info := testcheck.Must(file.Stat())(t)
 	last := make([]byte, 1)

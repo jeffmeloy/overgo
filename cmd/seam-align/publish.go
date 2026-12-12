@@ -9,6 +9,7 @@ import (
 	"overgo/internal/bridgegraph"
 	"overgo/internal/checked"
 	"overgo/internal/composition"
+	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelartifact"
@@ -288,7 +289,7 @@ func (candidate compositeCandidate) register(ctx context.Context, store *overgod
 // embedding width.
 func textModel(ctx context.Context, store *overgodb.Store, path string) (modelrecipe.ProgramIdentity, *modelrecipe.Derivation, uint64, error) {
 	// The model is read from its bytes, never from a memo's claim that its size and time kept (SQA-331).
-	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, store, path)
+	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, store, path, hfconvert.OpenDirectory)
 	if err != nil {
 		return modelrecipe.ProgramIdentity{}, nil, 0, err
 	}

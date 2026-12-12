@@ -11,6 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -53,7 +54,7 @@ func ResolveActiveGGUFWithPolicy(
 	if err := PublishActiveGGUFWithPolicy(ctx, store, staged, placement, session, residency); err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
-	return modelrecipe.ResolveActiveGGUF(ctx, store, path)
+	return modelrecipe.ResolveActiveGGUF(ctx, store, path, hfconvert.OpenDirectory)
 }
 
 // PublishActiveGGUFWithPolicy provisions one verified serving recipe.
@@ -65,7 +66,7 @@ func PublishActiveGGUFWithPolicy(
 	session modelrecipe.DecodeSessionPolicy,
 	residency recipe.ResidencyPolicy,
 ) error {
-	file, err := gguf.Open(path)
+	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return err
 	}

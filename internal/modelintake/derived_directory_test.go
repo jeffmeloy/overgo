@@ -4,8 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	// gguf.Open serves a directory through the view the converter registers.
-	_ "overgo/internal/hfconvert"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -20,7 +19,7 @@ func TestASafetensorsDirectoryNothingRecordsResolves(t *testing.T) {
 	store := overgodbtest.Open(t, t.TempDir())
 	directory := testutil.Qwen35Directory(t)
 	testcheck.WriteTextFile(t, directory, "generation_config.json", `{"do_sample":true,"temperature":0.25}`)
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, directory))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, directory, hfconvert.OpenDirectory))(t)
 	defer loaded.Close()
 	state := testcheck.Must(loaded.State())(t)
 	if state.Verification != modelrecipe.StateNotVerified {
@@ -32,7 +31,7 @@ func TestASafetensorsDirectoryNothingRecordsResolves(t *testing.T) {
 	}
 	unmapped := t.TempDir()
 	testcheck.WriteTextFile(t, unmapped, "config.json", `{"model_type":"needle"}`)
-	if _, err := modelrecipe.ResolveActiveGGUF(t.Context(), store, unmapped); err == nil || !strings.Contains(err.Error(), `"needle"`) {
+	if _, err := modelrecipe.ResolveActiveGGUF(t.Context(), store, unmapped, hfconvert.OpenDirectory); err == nil || !strings.Contains(err.Error(), `"needle"`) {
 		t.Fatalf("a directory nothing maps resolved with %v", err)
 	}
 }

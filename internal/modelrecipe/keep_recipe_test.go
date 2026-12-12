@@ -39,7 +39,7 @@ func TestABrokenVerificationKeepsItsRecipe(t *testing.T) {
 		if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 			t.Fatal(err)
 		}
-		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
+		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 		defer loaded.Close()
 		identity := testcheck.Must(loaded.Identity())(t)
 		state := testcheck.Must(loaded.State())(t)
@@ -58,7 +58,7 @@ func TestABrokenVerificationKeepsItsRecipe(t *testing.T) {
 		failure := errors.New("the store did not answer")
 		for reads := range 64 {
 			failing := &readsThenFails{Reader: store, left: reads, failure: failure}
-			loaded, err := ResolveActiveGGUF(t.Context(), failing, path)
+			loaded, err := ResolveActiveGGUF(t.Context(), failing, path, nil)
 			if failing.left >= 0 {
 				testcheck.NoError(t, err)
 				loaded.Close()

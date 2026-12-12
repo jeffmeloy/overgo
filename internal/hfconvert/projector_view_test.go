@@ -12,7 +12,7 @@ import (
 
 	"overgo/internal/gemma4convert"
 	"overgo/internal/gemma4convert/gemma4test"
-	_ "overgo/internal/hfconvert"
+	"overgo/internal/hfconvert"
 	"overgo/internal/projector"
 	"overgo/internal/testcheck"
 )
@@ -30,7 +30,7 @@ func TestAProjectorIsReadFromItsPublishedFiles(t *testing.T) {
 	testcheck.Must(gemma4convert.Convert(gemma4convert.Options{Directory: directory, MMProjPath: converted}))(t)
 	fromFile := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), converted, projector.OpenOptions{}))(t)
 	defer fromFile.Close()
-	fromDirectory := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{}))(t)
+	fromDirectory := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{Directory: hfconvert.OpenProjectorDirectory}))(t)
 	defer fromDirectory.Close()
 	if fromFile.Spec != fromDirectory.Spec {
 		t.Fatalf("the projector read from the directory has spec %+v, the converted one %+v", fromDirectory.Spec, fromFile.Spec)

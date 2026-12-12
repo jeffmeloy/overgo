@@ -35,7 +35,7 @@ func TestARefusedRecipeSaysWhyItIsNotVerified(t *testing.T) {
 	if _, _, err := Transition(t.Context(), store, "fixture/reason/refused", definition, recipe.StatusRefused, []artifact.ID{refusal.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
+	loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 	defer loaded.Close()
 	state := testcheck.Must(loaded.State())(t)
 	if state.Verification != StateNotVerified || !strings.Contains(state.Reason, refusal.Reason) {

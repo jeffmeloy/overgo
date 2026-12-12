@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 	"overgo/internal/tensorstats"
@@ -217,7 +218,7 @@ func (h *Handler) characterizeLoadedModel(ctx context.Context, response http.Res
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "model path is unavailable for tensor analysis")
 		return nil, "", nil, false
 	}
-	file, err := gguf.Open(path)
+	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, "model_read_failed", "open model: "+err.Error())
 		return nil, "", nil, false
@@ -267,7 +268,7 @@ func (h *Handler) servedTensorInventory(path string, file *gguf.File) (modelarti
 		return held.(modelartifact.TensorInventoryDocument), nil
 	}
 	if file == nil {
-		if file, err = gguf.Open(path); err != nil {
+		if file, err = gguf.OpenThrough(path, hfconvert.OpenDirectory); err != nil {
 			return modelartifact.TensorInventoryDocument{}, err
 		}
 		defer file.Close()
@@ -401,7 +402,7 @@ func (h *Handler) tensorMeasurement(ctx context.Context, path string, inventory 
 func (h *Handler) completeTensorPass(pass *tensorPass, path string, inventory modelartifact.TensorInventoryDocument, policy modelartifact.MeasurementPolicy) {
 	measured := func() error {
 		defer close(pass.done)
-		file, err := gguf.Open(path)
+		file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 		if err != nil {
 			pass.failure = err
 			return err

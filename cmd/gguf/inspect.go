@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/organ"
 )
 
@@ -129,7 +130,7 @@ func inspectCommand(flags *flag.FlagSet, arguments []string) error {
 		return fmt.Errorf("usage: %s [options] <model.gguf>", flags.Name())
 	}
 	path := flags.Arg(0)
-	file, err := gguf.Open(path)
+	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return err
 	}

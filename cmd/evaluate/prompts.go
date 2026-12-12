@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/tokenizer"
 )
@@ -77,7 +78,7 @@ func readPrompts(path, casesPath string, chat bool) ([]readPrompt, error) {
 	if len(suite.Cases) == 0 {
 		return nil, errors.New("evaluate: " + casesPath + " holds no multiple-choice case")
 	}
-	reader, err := inference.OpenPromptReader(path)
+	reader, err := inference.OpenPromptReader(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return nil, err
 	}

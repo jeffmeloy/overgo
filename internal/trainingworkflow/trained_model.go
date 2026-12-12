@@ -37,7 +37,7 @@ import (
 // find tensors of base's; one whose trained values equal base's dequantized
 // values is unchanged.
 func WriteTrainedModel(ctx context.Context, store artifact.Reader, base, directory string, tensors int, trained func(name string) ([]float32, bool)) error {
-	file, err := gguf.Open(base)
+	file, err := gguf.OpenThrough(base, hfconvert.OpenDirectory)
 	if err != nil {
 		return err
 	}

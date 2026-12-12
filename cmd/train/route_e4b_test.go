@@ -260,7 +260,7 @@ func TestE4BZeroStepPublishKeepsEveryTensorAsStored(t *testing.T) {
 	// The server resolves the registered candidate once it is active.
 	candidate := registeredCandidate(t, store, checkpoint.ID())
 	testcheck.NoError(t, modelrecipetest.ActivateCandidate(ctx, store, "fixture/tiny-e4b", candidate))
-	served := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, filepath.Join(first, trainingprogram.CheckpointModel)))(t)
+	served := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, filepath.Join(first, trainingprogram.CheckpointModel), nil))(t)
 	testcheck.NoError(t, served.Close())
 	leftInfo, leftErr := os.Stat(filepath.Join(first, trainingprogram.CheckpointFrozenShard))
 	rightInfo, rightErr := os.Stat(filepath.Join(second, trainingprogram.CheckpointFrozenShard))

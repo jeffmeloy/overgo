@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 )
 
 // splitCommand is gguf split: it splits a GGUF file into shards of a target
@@ -47,7 +48,7 @@ func splitCommand(flags *flag.FlagSet, args []string) error {
 }
 
 func split(inputPath, outputPrefix string, options gguf.SplitOptions) error {
-	source, err := gguf.Open(inputPath)
+	source, err := gguf.OpenThrough(inputPath, hfconvert.OpenDirectory)
 	if err != nil {
 		return fmt.Errorf("gguf split:open input: %w", err)
 	}

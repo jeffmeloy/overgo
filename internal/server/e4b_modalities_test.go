@@ -214,7 +214,7 @@ func TestE4BHTTPModalities(t *testing.T) {
 		if err != nil || current != revision {
 			t.Fatalf("protocol producer source changed: %v", err)
 		}
-		loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, paths[0]))(t)
+		loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, paths[0], nil))(t)
 		identity := testcheck.Must(loaded.Identity())(t)
 		writer := overgodbtest.Create(t, storeRoot)
 		testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, writer, projectionCandidate))

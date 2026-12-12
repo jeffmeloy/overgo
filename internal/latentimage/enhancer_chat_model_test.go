@@ -9,8 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
-	_ "overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"

@@ -109,7 +109,7 @@ func evaluateExactGGUF(t testing.TB, ctx context.Context, path string, suite []b
 	); err != nil {
 		return evaluation.CampaignResult{}, err
 	}
-	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, store, path)
+	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, store, path, nil)
 	if err != nil {
 		return evaluation.CampaignResult{}, err
 	}

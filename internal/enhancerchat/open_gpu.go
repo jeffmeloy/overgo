@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -22,7 +23,7 @@ func Open(ctx context.Context, store artifact.Reader, directory string, config s
 	if err != nil {
 		return nil, nil, err
 	}
-	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, store, directory, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
+	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, store, directory, hfconvert.OpenDirectory, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
 	if err != nil {
 		return nil, nil, err
 	}

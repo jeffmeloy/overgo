@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
 )
@@ -65,7 +66,7 @@ func quantizeModel(
 			"gguf quantize:input and output paths are identical",
 		)
 	}
-	source, err := gguf.Open(inputAbsolute)
+	source, err := gguf.OpenThrough(inputAbsolute, hfconvert.OpenDirectory)
 	if err != nil {
 		return gguf.QuantizeReport{}, fmt.Errorf(
 			"gguf quantize:open input: %w",

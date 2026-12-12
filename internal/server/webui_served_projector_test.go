@@ -13,6 +13,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelswap"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -119,7 +120,7 @@ func smallestDeclaredProjector(t *testing.T, ctx context.Context, store string) 
 		for _, capability := range entry.Capabilities {
 			inference = inference || capability.Task == recipe.TaskInference && capability.Stale == ""
 		}
-		size, sizeErr := testutil.ModelBytes(entry.Location)
+		size, sizeErr := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
 		if !inference || sizeErr != nil {
 			continue
 		}

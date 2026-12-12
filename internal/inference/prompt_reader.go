@@ -16,10 +16,10 @@ import (
 // shows as one; this is how the tokens are had to compare.
 type PromptReader struct{ runner *Runner }
 
-// OpenPromptReader opens the template and vocabulary of the model file at
-// path.
-func OpenPromptReader(path string) (*PromptReader, error) {
-	file, err := gguf.Open(path)
+// OpenPromptReader opens the template and vocabulary of the model at path; a
+// model directory opens through directory.
+func OpenPromptReader(path string, directory gguf.DirectoryOpener) (*PromptReader, error) {
+	file, err := gguf.OpenThrough(path, directory)
 	if err != nil {
 		return nil, err
 	}

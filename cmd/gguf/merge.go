@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 )
 
 // mergeCommand is gguf merge: it merges split GGUF shards into one file.
@@ -35,7 +36,7 @@ func merge(inputPath, outputPath string) error {
 	if strings.EqualFold(filepath.Clean(inputAbsolute), filepath.Clean(outputAbsolute)) {
 		return errors.New("gguf merge:input and output paths are identical")
 	}
-	source, err := gguf.Open(inputAbsolute)
+	source, err := gguf.OpenThrough(inputAbsolute, hfconvert.OpenDirectory)
 	if err != nil {
 		return fmt.Errorf("gguf merge:open input: %w", err)
 	}

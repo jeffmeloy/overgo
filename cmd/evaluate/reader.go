@@ -16,6 +16,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelcli"
@@ -70,7 +71,7 @@ func openTextReader(ctx context.Context, store *overgodb.Store, repository, mode
 		return nil, err
 	}
 	reserve, bind := modelcli.ModelReserve(ctx)
-	vision, err := projector.OpenActiveSession(ctx, store, model, projectorPath, projector.OpenOptions{CUDA: true, DeviceOrdinal: device, MemoryReserve: reserve, DisableDynamicTiles: true})
+	vision, err := projector.OpenActiveSession(ctx, store, model, projectorPath, projector.OpenOptions{CUDA: true, DeviceOrdinal: device, MemoryReserve: reserve, DisableDynamicTiles: true, Directory: hfconvert.OpenProjectorDirectory})
 	if err != nil {
 		return nil, err
 	}

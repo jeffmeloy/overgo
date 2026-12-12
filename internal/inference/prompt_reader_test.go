@@ -21,7 +21,7 @@ func TestPromptReaderReadsAPromptWithoutTheModel(t *testing.T) {
 	t.Parallel()
 	const template = "{% for message in messages %}a{{ message['content'] }}{% endfor %}{% if add_generation_prompt %}b{% endif %}"
 	path := testutil.HermeticLlamaGGUFWith(t, 16, testutil.GGUFScalar("tokenizer.chat_template", gguf.ValueTypeString, template))
-	reader := testcheck.Must(OpenPromptReader(path))(t)
+	reader := testcheck.Must(OpenPromptReader(path, nil))(t)
 	t.Cleanup(func() {
 		if err := reader.Close(); err != nil {
 			t.Error(err)
@@ -53,7 +53,7 @@ func TestPromptReaderReadsAPromptWithoutTheModel(t *testing.T) {
 			t.Errorf("the prompt with %q is read as %v, and the vocabulary reads it as %v", candidate, whole, encode("ab"+candidate, false))
 		}
 	}
-	if _, err := OpenPromptReader(filepath.Join(t.TempDir(), "absent.gguf")); err == nil {
+	if _, err := OpenPromptReader(filepath.Join(t.TempDir(), "absent.gguf"), nil); err == nil {
 		t.Fatal("a file that is not there was opened")
 	}
 }

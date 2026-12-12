@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
@@ -69,36 +68,24 @@ func (f *File) ViewDirectory() string {
 	return f.viewDirectory
 }
 
-// directoryOpener serves a model directory as the GGUF its conversion would
-// write. hfconvert registers it, and the packages that open models by path
-// link hfconvert, so Open serves a directory wherever a GGUF file is opened.
-var directoryOpener atomic.Pointer[func(string) (*File, error)]
+// DirectoryOpener serves a model directory as the GGUF its conversion would write, given by the caller that may be
+// handed one (hfconvert's); gguf knows no folder layout, and with none a directory is refused (ErrDirectory).
+type DirectoryOpener func(directory string) (*File, error)
 
-// RegisterDirectoryOpener makes Open serve a directory through open.
-func RegisterDirectoryOpener(open func(directory string) (*File, error)) {
-	directoryOpener.Store(&open)
-}
+// ErrDirectory is a directory handed to an open whose caller gave no DirectoryOpener: Open reads GGUF files only.
+var ErrDirectory = errors.New("GGUF: a directory, and no directory opener was given")
 
-// projectorDirectoryOpener serves a model directory's media projector as the GGUF its conversion would write, which a
-// directory's model view is not: Open gives a directory's language model, OpenProjector its projector.
-var projectorDirectoryOpener atomic.Pointer[func(string) (*File, error)]
-
-// RegisterProjectorDirectoryOpener makes OpenProjector serve a directory through open.
-func RegisterProjectorDirectoryOpener(open func(directory string) (*File, error)) {
-	projectorDirectoryOpener.Store(&open)
-}
-
-// OpenProjector opens a media projector: a GGUF file as Open does, and a model directory as the projector its
-// conversion would write, read from the directory's own files with nothing written.
-func OpenProjector(path string) (*File, error) {
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		open := projectorDirectoryOpener.Load()
-		if open == nil {
-			return nil, fmt.Errorf("GGUF: %s is a directory, and no projector directory opener is linked", path)
-		}
-		return (*open)(path)
+// OpenThrough opens a GGUF file as Open does, and a model directory through directory, the opener its caller gives,
+// whose refusal names the directory; with none a directory is refused with ErrDirectory.
+func OpenThrough(path string, directory DirectoryOpener) (*File, error) {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() || directory == nil {
+		return Open(path)
 	}
-	return Open(path)
+	file, err := directory(path)
+	if err != nil {
+		return nil, fmt.Errorf("GGUF: directory %s: %w", path, err)
+	}
+	return file, nil
 }
 
 // Shard is one physical file of a logical GGUF: its length, where its tensor
@@ -135,11 +122,7 @@ func Open(path string) (*File, error) {
 // <prefix>-00001-of-XXXXX.gguf file
 func OpenWithOptions(path string, options Options) (*File, error) {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		open := directoryOpener.Load()
-		if open == nil {
-			return nil, fmt.Errorf("GGUF: %s is a directory, and no directory opener is linked", path)
-		}
-		return (*open)(path)
+		return nil, fmt.Errorf("%w: %s", ErrDirectory, path)
 	}
 	options = normalizeOptions(options)
 	file, err := openPath(path, options)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -80,7 +81,7 @@ func TestChatModesReachAModelAsItsOwnTemplateGivesThem(t *testing.T) {
 			if _, err := os.Stat(model); err != nil {
 				t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
 			}
-			reader := testcheck.Must(inference.OpenPromptReader(model))(t)
+			reader := testcheck.Must(inference.OpenPromptReader(model, hfconvert.OpenDirectory))(t)
 			t.Cleanup(func() { _ = reader.Close() })
 			known := knownChatModeFaults[reference.Model]
 			held, faulted := 0, 0

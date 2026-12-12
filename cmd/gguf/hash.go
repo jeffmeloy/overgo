@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 )
 
 const (
@@ -109,7 +110,7 @@ func execute(params parameters, output io.Writer) (int, error) {
 		params.xxh64 = true
 	}
 
-	file, err := gguf.Open(params.input)
+	file, err := gguf.OpenThrough(params.input, hfconvert.OpenDirectory)
 	if err != nil {
 		return exitFailure, fmt.Errorf("gguf hash:open input: %w", err)
 	}

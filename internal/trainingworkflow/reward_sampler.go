@@ -9,6 +9,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -72,7 +73,7 @@ func (sampler *rewardSampler) generator() (evaluation.Generator, error) {
 			return nil, err
 		}
 	}
-	loaded, err := modelrecipe.ResolveCandidateGGUF(session.ctx, session.request.Repository, path, definition, candidate.Resolved, candidate.Inventory.Claim)
+	loaded, err := modelrecipe.ResolveCandidateGGUF(session.ctx, session.request.Repository, path, hfconvert.OpenDirectory, definition, candidate.Resolved, candidate.Inventory.Claim)
 	if err != nil {
 		return nil, err
 	}

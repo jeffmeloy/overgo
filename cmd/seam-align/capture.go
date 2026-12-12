@@ -177,7 +177,7 @@ func captureInputs(spec captureSpec, ffmpeg string) (string, error) {
 		// A text model is a Hugging Face directory or one GGUF file.
 		read := modelartifact.FromHFPath
 		if strings.EqualFold(filepath.Ext(model), ".gguf") {
-			read = modelartifact.FromGGUFPath
+			read = func(file string) (modelartifact.Inventory, error) { return modelartifact.FromGGUFPath(file, nil) }
 		}
 		inventory, err := read(model)
 		if err != nil {

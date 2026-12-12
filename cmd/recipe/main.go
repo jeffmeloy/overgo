@@ -21,6 +21,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelartifact"
@@ -799,16 +800,16 @@ func taskModelInventory(ctx context.Context, store *overgodb.Store, path string,
 		return modelartifact.Inventory{}, fmt.Errorf("unsupported model recipe task %q", task)
 	}
 	err = discovery.Remembered(ctx, store, func(memo *discovery.Memo) (err error) {
-		inventory, err = languageInventory(ctx, memo, path, task)
+		inventory, err = languageInventory(ctx, memo, path, task, hfconvert.OpenDirectory)
 		return err
 	})
 	return inventory, err
 }
 
-// languageInventory is an inference or projection model's inventory over memo: a GGUF's, or a view's, its shards
-// claimed where memo remembers them, or else, for inference, a Hugging Face directory's.
-func languageInventory(ctx context.Context, memo *discovery.Memo, path string, task recipe.Task) (modelartifact.Inventory, error) {
-	file, err := gguf.Open(path)
+// languageInventory is an inference or projection model's inventory over memo: a GGUF's, or a view's (directory),
+// its shards claimed where memo remembers them, or else, for inference, a Hugging Face directory's.
+func languageInventory(ctx context.Context, memo *discovery.Memo, path string, task recipe.Task, directory gguf.DirectoryOpener) (modelartifact.Inventory, error) {
+	file, err := gguf.OpenThrough(path, directory)
 	if err == nil {
 		inventory, _, inventoryErr := modelartifact.FromGGUFClaimedContext(ctx, file, artifact.KindModel, memo.ClaimLoading)
 		return inventory, errors.Join(inventoryErr, file.Close())

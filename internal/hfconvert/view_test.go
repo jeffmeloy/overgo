@@ -17,7 +17,7 @@ import (
 // it: its image, header, tensors and padding, is the converted file byte for byte, read whole and read in pieces that
 // cross every boundary, so a model served from its own files reads what its conversion would have written. The
 // directory carries the parts the converter transforms beside tensors it keeps as they are; the view builds the first
-// on read and reads the second in place. gguf.Open serves the directory as the same view.
+// on read and reads the second in place. gguf.OpenThrough serves the directory through OpenDirectory as the same view.
 func TestAQwen35ViewIsTheBytesTheConverterWrites(t *testing.T) {
 	t.Parallel()
 	requireViewIsConversion(t, testutil.Qwen35Directory(t))
@@ -86,7 +86,7 @@ func profileDirectory(t *testing.T, modelType string) string {
 }
 
 // requireViewIsConversion holds the view of directory to the file Convert writes from it, byte for byte, read whole
-// and read in pieces that cross every boundary, and gguf.Open to serving the directory as the same view.
+// and read in pieces that cross every boundary, and gguf.OpenThrough to serving the directory through OpenDirectory as the same view.
 func requireViewIsConversion(t *testing.T, directory string) {
 	t.Helper()
 	converted := filepath.Join(t.TempDir(), "converted.gguf")
@@ -118,10 +118,10 @@ func requireViewIsConversion(t *testing.T, directory string) {
 	if at := firstDifference(pieces, written); at >= 0 {
 		t.Fatalf("the view read in pieces differs from the converted file at byte %d", at)
 	}
-	opened := testcheck.Must(gguf.Open(directory))(t)
+	opened := testcheck.Must(gguf.OpenThrough(directory, OpenDirectory))(t)
 	defer opened.Close()
 	if opened.ViewDirectory() == "" || len(opened.Tensors) != len(file.Tensors) || len(opened.Metadata) != len(file.Metadata) {
-		t.Errorf("gguf.Open of the directory = %d tensors, %d metadata, viewing %q; want the view of it", len(opened.Tensors), len(opened.Metadata), opened.ViewDirectory())
+		t.Errorf("gguf.OpenThrough of the directory = %d tensors, %d metadata, viewing %q; want the view of it", len(opened.Tensors), len(opened.Metadata), opened.ViewDirectory())
 	}
 }
 

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -15,15 +15,15 @@ import (
 )
 
 // TestADirectoryModelIsItsViewsIdentity holds the catalog to a model registered from its own files: its directory is
-// present as the bytes gguf.Open serves from it, the identity its inventory names, remembered under the signature of
+// present as the bytes hfconvert.OpenDirectory serves from it, the identity its inventory names, remembered under the signature of
 // the files the directory holds, so the next listing and a load's claim answer without reading them again; a change to
-// any of its files ends the claim, and a directory gguf does not serve names nothing.
+// any of its files ends the claim, and a directory the converter does not serve names nothing.
 func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	directory := filepath.Join(roots.Models, "qwen35")
 	testcheck.NoError(t, os.Rename(testutil.Qwen35Directory(t), directory))
-	file := testcheck.Must(gguf.Open(directory))(t)
+	file := testcheck.Must(hfconvert.OpenDirectory(directory))(t)
 	inventory, _, err := modelartifact.FromGGUFClaimed(file, artifact.KindModel, nil)
 	if closeErr := file.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)

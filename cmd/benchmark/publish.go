@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
@@ -58,7 +59,7 @@ func publishBenchmarkEvidence(ctx context.Context, result benchmarkResult) error
 // publishedModel is the identity of the model a benchmark measured at path: every shard its file declares, as the
 // runner's loaded program identifies it. A file's own bytes identify no model, not even a model of one file.
 func publishedModel(path string) (artifact.ID, error) {
-	inventory, err := modelartifact.FromGGUFPath(path)
+	inventory, err := modelartifact.FromGGUFPath(path, hfconvert.OpenDirectory)
 	return inventory.Manifest.ID, err
 }
 

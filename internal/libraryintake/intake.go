@@ -330,7 +330,7 @@ func ValidateDraft(ctx context.Context, repository *overgodb.Store, path string)
 // the draft's verification gate. A draft that keeps fewer records its failure and stays a candidate: the model
 // serves, decoding a token a step.
 func validateDraft(ctx context.Context, repository *overgodb.Store, path, draftPath, revision string, prompts []string, maxTokens int) (artifact.ID, bool, error) {
-	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, repository, path, discovery.LoadMemo(ctx, repository).Claim)
+	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, repository, path, hfconvert.OpenDirectory, discovery.LoadMemo(ctx, repository).Claim)
 	if err != nil {
 		return artifact.ID{}, false, err
 	}
@@ -410,7 +410,7 @@ func validate(ctx context.Context, repository *overgodb.Store, reporter operatio
 			return operation.Completion{}, err
 		}
 	}
-	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, repository, path, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
+	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, repository, path, hfconvert.OpenDirectory, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
 	if err != nil {
 		return operation.Completion{}, err
 	}

@@ -126,6 +126,8 @@ type OpenOptions struct {
 	// MemoryReserve is asked for room before the projector's executor allocates, by the model beside it on the card,
 	// whose experts make room; nil where nothing shares it.
 	MemoryReserve func(bytes uint64) error
+	// Directory opens a model directory as its projector, for a caller that may be handed one (gguf.OpenThrough).
+	Directory gguf.DirectoryOpener
 }
 
 func validatePromptSequence(
@@ -412,12 +414,12 @@ func openActiveAs[T Projector](
 	})
 }
 
-// InspectProjection: validated inventory and media contract.
-func InspectProjection(ctx context.Context, path string) (modelartifact.Inventory, []recipe.DataKind, *MediaPreprocessProfile, error) {
+// InspectProjection: validated inventory and media contract; a model directory opens through directory.
+func InspectProjection(ctx context.Context, path string, directory gguf.DirectoryOpener) (modelartifact.Inventory, []recipe.DataKind, *MediaPreprocessProfile, error) {
 	if err := ctx.Err(); err != nil {
 		return modelartifact.Inventory{}, nil, nil, err
 	}
-	file, err := gguf.OpenProjector(path)
+	file, err := gguf.OpenThrough(path, directory)
 	if err != nil {
 		return modelartifact.Inventory{}, nil, nil, err
 	}
@@ -440,7 +442,7 @@ func openAs[T Projector](
 	admit func(*gguf.File, projectorDescriptor) (*MediaPreprocessProfile, error),
 ) (T, error) {
 	var zero T
-	selected, err := openProjectorResource(ctx, path, func(file *gguf.File) (Projector, error) {
+	selected, err := openProjectorResource(ctx, path, options.Directory, func(file *gguf.File) (Projector, error) {
 		descriptor, err := resolveProjectorDescriptor(file)
 		if err != nil {
 			return nil, err

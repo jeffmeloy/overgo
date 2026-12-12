@@ -23,8 +23,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
-	// A model registered from its own files opens as the view the converter registers with gguf.
-	_ "overgo/internal/hfconvert"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -291,15 +290,15 @@ func holds(path string, descriptor artifact.Descriptor, identities map[string]fi
 // directoryView is one image a model directory serves as a GGUF, named for the memo.
 type directoryView struct {
 	name string
-	open func(path string) (*gguf.File, error)
+	open gguf.DirectoryOpener
 }
 
-// directoryViews are the images a model directory serves: its language model (gguf.Open), and the projector its
-// checkpoint carries, as convert-gemma4 -mmproj would write it (gguf.OpenProjector). A location holds a component's
-// bytes through any of them: read as the language model alone, gemma-4-12B-it's directory held no projector, and its
-// active projection recipe was refused as having no bytes on disk (2026-12-09). A file has one image, whichever view
-// asks.
-var directoryViews = []directoryView{{"", gguf.Open}, {"projector", gguf.OpenProjector}}
+// directoryViews are the images a model directory serves: its language model (hfconvert.OpenDirectory), and the
+// projector its checkpoint carries, as convert-gemma4 -mmproj would write it (hfconvert.OpenProjectorDirectory). A
+// location holds a component's bytes through any of them: read as the language model alone, gemma-4-12B-it's directory
+// held no projector, and its active projection recipe was refused as having no bytes on disk (2026-12-09). A file has
+// one image, whichever view asks.
+var directoryViews = []directoryView{{"", hfconvert.OpenDirectory}, {"projector", hfconvert.OpenProjectorDirectory}}
 
 func withinDirectories(path string, dirs []string) bool {
 	cleanP := filepath.Clean(path)
@@ -389,10 +388,10 @@ func identifyLocation(path string, kind artifact.Kind, view directoryView, ident
 	return identity
 }
 
-// identifyDirectory names a model directory as the image it serves as a GGUF of kind (gguf.Open's view of it, or
-// gguf.OpenProjector's for a projector), through the memo under the signature of the files
+// identifyDirectory names a model directory as the image it serves as a GGUF of kind (hfconvert.OpenDirectory's view of
+// it, or hfconvert.OpenProjectorDirectory's for a projector), through the memo under the signature of the files
 // it holds (directorySignature), hashing the image only when they changed. A
-// directory gguf.Open does not serve as a view names nothing.
+// directory the converter does not serve as a view names nothing.
 func identifyDirectory(path, key string, kind artifact.Kind, view directoryView, memo *Memo) fileIdentity {
 	before, err := directorySignature(path)
 	if err != nil {

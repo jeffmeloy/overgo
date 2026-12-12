@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -258,7 +259,7 @@ func ggufPrototype(path string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	file, err := gguf.Open(path)
+	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return ""
 	}

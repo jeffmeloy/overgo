@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/model"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
@@ -27,7 +28,7 @@ import (
 func TestQwen35ServesFromItsSafetensors(t *testing.T) {
 	native := modeltest.Directory(t, "Qwen3.5-4B")
 	converted := modeltest.Directory(t, "Qwen3.5-4B-f16.gguf")
-	viewed := testcheck.Must(gguf.Open(native))(t)
+	viewed := testcheck.Must(gguf.OpenThrough(native, hfconvert.OpenDirectory))(t)
 	defer viewed.Close()
 	if viewed.ViewDirectory() == "" {
 		t.Fatalf("%s is not served as the view of its own files", native)

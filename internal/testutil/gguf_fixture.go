@@ -8,9 +8,9 @@ import (
 )
 
 // ModelBytes is a GGUF model's bytes on disk: every shard its first file declares, where the first of a split model's
-// shards holds only its metadata (Flash-Next's 10.9 MB of 93.7 GB).
-func ModelBytes(location string) (int64, error) {
-	file, err := gguf.Open(location)
+// shards holds only its metadata (Flash-Next's 10.9 MB of 93.7 GB); a model directory opens through directory.
+func ModelBytes(location string, directory gguf.DirectoryOpener) (int64, error) {
+	file, err := gguf.OpenThrough(location, directory)
 	if err != nil {
 		return 0, err
 	}

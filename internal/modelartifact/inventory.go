@@ -76,9 +76,9 @@ func (i Inventory) Batch(key string) (artifact.Batch, error) {
 	}, nil
 }
 
-// FromGGUFPath inventories all physical shards declared by a GGUF input.
-func FromGGUFPath(path string) (Inventory, error) {
-	file, err := gguf.Open(path)
+// FromGGUFPath inventories all physical shards declared by a GGUF input; a model directory opens through directory.
+func FromGGUFPath(path string, directory gguf.DirectoryOpener) (Inventory, error) {
+	file, err := gguf.OpenThrough(path, directory)
 	if err != nil {
 		return Inventory{}, err
 	}

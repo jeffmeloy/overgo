@@ -26,6 +26,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
@@ -97,7 +98,7 @@ func prepareExactCandidate(ctx context.Context, store *overgodb.Store, path stri
 }
 
 func openExactCandidate(ctx context.Context, store artifact.Reader, path string, candidate modelintake.Candidate) (*inference.Runner, error) {
-	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, store, path, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
+	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, store, path, hfconvert.OpenDirectory, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +341,7 @@ func verifyProjection(repository, path, projectorPath, input string,
 	if err != nil {
 		return err
 	}
-	_, _, declaredProcessor, err := projector.InspectProjection(ctx, projectorPath)
+	_, _, declaredProcessor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
 	if err != nil {
 		return err
 	}
@@ -348,7 +349,7 @@ func verifyProjection(repository, path, projectorPath, input string,
 	if err != nil {
 		return err
 	}
-	projection, err := projector.OpenSession(ctx, projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: processor})
+	projection, err := projector.OpenSession(ctx, projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: processor, Directory: hfconvert.OpenProjectorDirectory})
 	if err != nil {
 		return err
 	}

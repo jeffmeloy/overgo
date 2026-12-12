@@ -9,9 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
 	"overgo/internal/dataroot"
-	_ "overgo/internal/hfconvert"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"

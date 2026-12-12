@@ -21,7 +21,7 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 	t.Run("weights that are not there", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "gone.gguf")
-		if _, err := ResolveActiveGGUF(t.Context(), open(t), path); err == nil || !strings.Contains(err.Error(), "gone.gguf") {
+		if _, err := ResolveActiveGGUF(t.Context(), open(t), path, nil); err == nil || !strings.Contains(err.Error(), "gone.gguf") {
 			t.Fatalf("missing weights: %v", err)
 		}
 	})
@@ -31,7 +31,7 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 		gguftest.WriteGGUF(t, path, []gguf.Metadata{definitionMetadataValue("general.architecture", gguf.ValueTypeString, "nonesuch")}, []gguf.TensorData{
 			{Name: "weight", Shape: []uint64{1}, Type: gguf.DTypeF32, Data: bytes.NewReader(make([]byte, definitionF32Bytes))},
 		})
-		if _, err := ResolveActiveGGUF(t.Context(), open(t), path); err == nil || !strings.Contains(err.Error(), "nonesuch") {
+		if _, err := ResolveActiveGGUF(t.Context(), open(t), path, nil); err == nil || !strings.Contains(err.Error(), "nonesuch") {
 			t.Fatalf("an architecture nothing compiles: %v", err)
 		}
 	})
@@ -45,9 +45,9 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 		inventory, resolved := publishProgramFacts(t, store, path)
 		activateProgram(t, store, definitionRecipe(t, inventory, resolved))
 		testcheck.NoError(t, os.Rename(other, path))
-		replaced, err := modelartifact.FromGGUFPath(path)
+		replaced, err := modelartifact.FromGGUFPath(path, nil)
 		testcheck.NoError(t, err)
-		_, err = ResolveActiveGGUF(t.Context(), store, path)
+		_, err = ResolveActiveGGUF(t.Context(), store, path, nil)
 		if err == nil || !strings.Contains(err.Error(), inventory.Manifest.ID.String()) || !strings.Contains(err.Error(), replaced.Manifest.ID.String()) {
 			t.Fatalf("replaced bytes: %v, want a refusal naming both identities", err)
 		}
@@ -61,7 +61,7 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 		writeServingDefinitionGGUF(t, other, true)
 		publishProgramFacts(t, store, path)
 		testcheck.NoError(t, os.Rename(other, path))
-		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
+		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 		defer loaded.Close()
 		if loaded.state.State.Verification != StateNotVerified {
 			t.Fatalf("state = %+v", loaded.state.State)

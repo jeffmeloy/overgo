@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/hfconvert"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -33,7 +34,7 @@ type ProjectionCandidate struct {
 // PrepareProjectionCandidate reads the model and the projector GGUF and
 // defines the projection recipe binding them, publishing nothing.
 func PrepareProjectionCandidate(ctx context.Context, store overgodb.DocumentReader, modelPath, projectorPath string) (ProjectionCandidate, error) {
-	file, err := gguf.Open(modelPath)
+	file, err := gguf.OpenThrough(modelPath, hfconvert.OpenDirectory)
 	if err != nil {
 		return ProjectionCandidate{}, err
 	}
@@ -41,7 +42,7 @@ func PrepareProjectionCandidate(ctx context.Context, store overgodb.DocumentRead
 	if err := errors.Join(inventoryErr, file.Close()); err != nil {
 		return ProjectionCandidate{}, err
 	}
-	projectorInventory, media, processor, err := projector.InspectProjection(ctx, projectorPath)
+	projectorInventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
 	if err != nil {
 		return ProjectionCandidate{}, err
 	}

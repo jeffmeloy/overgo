@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/hfconvert"
 	"overgo/internal/projector"
 	"overgo/internal/testcheck"
 )
@@ -17,7 +18,7 @@ import (
 const publishedGemma = "gemma-4-12B-it"
 
 // TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory: gemma-4-12B-it's media projector opens from the checkpoint as
-// published, through the projector directory opener this package registers, by the names its model.safetensors gives its embedder (model.vision_embedder.*,
+// published, through the projector directory opener this package gives (hfconvert.OpenProjectorDirectory), by the names its model.safetensors gives its embedder (model.vision_embedder.*,
 // model.embed_vision.embedding_projection), which the converter's mapping did not name, so neither the view nor
 // convert-gemma4 opened it (2026-11-09). Its spec is the checkpoint's: a 16-pixel patch pooled by 3, 3840 wide, 1120
 // positions; it embeds a picture on the host, and nothing is written beside the checkpoint.
@@ -28,7 +29,7 @@ func TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory(t *testing.T) {
 		t.Fatal(publishedGemma + " is not on this machine: " + err.Error())
 	}
 	published := testcheck.Must(os.ReadDir(directory))(t)
-	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{}))(t)
+	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{Directory: hfconvert.OpenProjectorDirectory}))(t)
 	defer runner.Close()
 	spec := runner.Spec
 	if spec.TeacherPatch != 16 || spec.PoolKernel != 3 || spec.Hidden != 3840 || spec.PositionCount != 1120 {

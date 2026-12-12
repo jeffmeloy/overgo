@@ -15,6 +15,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -195,7 +196,7 @@ func openRunner(
 	if remembered {
 		claimer = memo.Claim
 	}
-	loaded, resolveErr := modelrecipe.ResolveClaimedGGUF(ctx, store, path, claimer)
+	loaded, resolveErr := modelrecipe.ResolveClaimedGGUF(ctx, store, path, hfconvert.OpenDirectory, claimer)
 	// A served model decodes through Strata's round where its facts are the round's (inference.OpenOptions.StrataRound),
 	// and drafts through its own next-token layer by default only where drafting is faster, by the verdict the store
 	// records for its model, build and card where one is (judgeServedDrafts), never at the runner's own open.
@@ -318,7 +319,7 @@ func ResolveModel(ctx context.Context, store *overgodb.Store, path string) (arti
 // OpenRunner's runner then holds. A judge's answers are looked up by them before its weights load (cmd/evaluate
 // lazy-judge).
 func ResolveProgram(ctx context.Context, store *overgodb.Store, path string) (modelrecipe.RuntimeDescription, modelrecipe.RuntimePolicy, error) {
-	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, store, path, discovery.LoadMemo(ctx, store).Claim)
+	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, store, path, hfconvert.OpenDirectory, discovery.LoadMemo(ctx, store).Claim)
 	if err != nil {
 		return modelrecipe.RuntimeDescription{}, modelrecipe.RuntimePolicy{}, err
 	}

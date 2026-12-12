@@ -30,7 +30,7 @@ func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 	}
 	resolve := func(t *testing.T, store artifact.Reader, path string) (ProgramIdentity, ModelState, RuntimePolicy) {
 		t.Helper()
-		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
+		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 		t.Cleanup(func() { loaded.Close() })
 		identity := testcheck.Must(loaded.Identity())(t)
 		state := testcheck.Must(loaded.State())(t)

@@ -17,6 +17,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/nvvfx"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/model"
@@ -410,7 +411,7 @@ func run() error {
 		var projectedErr error
 		projectorOptions := projector.OpenOptions{
 			CUDA: *projectorCUDA, DeviceOrdinal: *modelFlags.DeviceOrdinal,
-			DisableDynamicTiles: !*imageDynamicTiles,
+			DisableDynamicTiles: !*imageDynamicTiles, Directory: hfconvert.OpenProjectorDirectory,
 		}
 		if *imagePath != "" {
 			promptIDs, projected, projectedErr = imageProjectedPrompt(

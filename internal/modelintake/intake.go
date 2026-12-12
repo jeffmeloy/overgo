@@ -22,8 +22,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/evaluation"
 	"overgo/internal/gguf"
-	// A model registered from its own files opens as the view the converter registers with gguf.
-	_ "overgo/internal/hfconvert"
+	"overgo/internal/hfconvert"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -58,7 +57,7 @@ func PrepareInferenceCandidate(
 	override SessionOverride,
 	residency recipe.ResidencyPolicy,
 ) (Candidate, error) {
-	file, err := gguf.Open(path)
+	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return Candidate{}, err
 	}

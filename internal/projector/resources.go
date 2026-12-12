@@ -108,13 +108,14 @@ func (r *projectorResources) Close() error {
 func openProjectorResource[R any](
 	ctx context.Context,
 	path string,
+	directory gguf.DirectoryOpener,
 	build func(*gguf.File) (R, error),
 ) (R, error) {
 	var zero R
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
-	file, err := gguf.OpenProjector(path)
+	file, err := gguf.OpenThrough(path, directory)
 	if err != nil {
 		return zero, err
 	}

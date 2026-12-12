@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/hfconvert"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
@@ -112,7 +113,7 @@ func smallestServables(ctx context.Context, root string) (servable, multimodal [
 		for _, capability := range entry.Capabilities {
 			inference = inference || capability.Task == recipe.TaskInference && capability.Stale == ""
 		}
-		size, sizeErr := testutil.ModelBytes(entry.Location)
+		size, sizeErr := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
 		if !inference || sizeErr != nil {
 			continue
 		}

@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/modelcli"
@@ -260,7 +261,7 @@ func lazyProjection(ctx context.Context, store *overgodb.Store, repository, mode
 	files := &mediaFiles{root: mediaRoot}
 	open := func() (answering, error) {
 		reserve, bind := modelcli.ModelReserve(ctx)
-		vision, err := projector.OpenActiveSession(ctx, store, read.media.Model, projectorPath, projector.OpenOptions{CUDA: true, DeviceOrdinal: device, MemoryReserve: reserve})
+		vision, err := projector.OpenActiveSession(ctx, store, read.media.Model, projectorPath, projector.OpenOptions{CUDA: true, DeviceOrdinal: device, MemoryReserve: reserve, Directory: hfconvert.OpenProjectorDirectory})
 		if err != nil {
 			return nil, err
 		}

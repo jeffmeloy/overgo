@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -56,7 +57,7 @@ func TestGenerationSoakSurvivesLengthSweep(t *testing.T) {
 	ctx := t.Context()
 	store := overgodbtest.Create(t, roots.Store)
 	path := soakModelPath(t, ctx, store)
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, path))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, path, hfconvert.OpenDirectory))(t)
 	runner, err := inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{})
 	if err != nil {
 		_ = loaded.Close()
@@ -188,7 +189,7 @@ func soakModelPath(t *testing.T, ctx context.Context, store *overgodb.Store) str
 			continue
 		}
 		// A split model's first shard holds only its metadata, so the model is sized by every shard.
-		size, err := testutil.ModelBytes(entry.Location)
+		size, err := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
 		if err != nil {
 			continue
 		}

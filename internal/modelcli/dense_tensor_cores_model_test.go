@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -43,7 +44,7 @@ func TestDenseModelsServePromptTensorCores(t *testing.T) {
 				}
 				t.Fatalf("%s cannot be read: %v", served.path, err)
 			}
-			loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, served.path, claim))(t)
+			loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, served.path, hfconvert.OpenDirectory, claim))(t)
 			file, _, spec, _, _, _, err := loaded.Take()
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, file.Close())

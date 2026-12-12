@@ -278,7 +278,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	if decodeErr != nil || closeErr != nil {
 		t.Fatal(errors.Join(decodeErr, closeErr))
 	}
-	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath)
+	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil)
 	if err != nil || processor == nil {
 		t.Fatalf("UNAVAILABLE: processor profile absent; parity NOT verified: %v", err)
 	}

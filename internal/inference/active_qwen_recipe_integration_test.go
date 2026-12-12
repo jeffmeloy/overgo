@@ -24,7 +24,7 @@ func TestActiveRecipeQwen35Open(t *testing.T) {
 	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	path := overgodbtest.StageModel(t, roots, modeltest.GGUF(t, "qwen35"))
 	definition := publishActiveGGUFRecipe(t, store, path)
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 	runner, err := OpenWithProgram(t.Context(), &loaded, OpenOptions{})
 	if err != nil {
 		_ = loaded.Close()

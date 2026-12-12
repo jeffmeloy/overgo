@@ -1,14 +1,18 @@
 package inference
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -128,5 +132,139 @@ func TestPackedDeviceViewRequiresContiguousSequenceSlabs(t *testing.T) {
 	values[1].Pointer++
 	if _, ok = executor.PackedView(values, dtype.F32); ok {
 		t.Fatal("non-contiguous device values produced a packed view")
+	}
+}
+
+// TestGreedyFeedbackPreservesExplicitInputs pins that a greedy append feeds its past's device selection as its token
+// rows only where that selection is the token it supplies: each append's rows, run on the host over a stub device
+// memory that holds each past's pick, equal the explicit lookup of the supplied tokens, the indices its per-layer and
+// lexical inputs read, and a step whose selection stands for its tokens keeps the feedback and its replay.
+func TestGreedyFeedbackPreservesExplicitInputs(t *testing.T) {
+	const (
+		width, vocabulary = 32, 8
+		selectionBytes    = 4
+	)
+	spec := model.Spec{CommonSpec: model.CommonSpec{Architecture: "llama", BlockCount: 1, ContextLength: 16}}
+	runner := &Runner{preparedModel: preparedModel{
+		spec: spec, weights: model.Weights{Layers: []model.LayerWeights{{}}},
+		program: modelrecipe.Plan{Model: fixtureProgram(spec, model.Weights{}).Model, Decode: modelrecipe.DecodePlan{
+			Session: modelrecipe.DecodeSessionCapacity,
+		}},
+	}}
+	runner.cacheType = dtype.F32
+	plan := deviceOutputPlan{mode: deviceOutputGreedy}
+	// The stub device memory: each past's selection is one F32 its pick, a call's pasts' selections side by side.
+	memory := make(map[driver.DevicePtr]float32)
+	next := driver.DevicePtr(1 << 20)
+	fixture := deviceAttentionCacheFixture{KeyWidth: width, ValueWidth: width, Heads: 1, Tokens: 3, KeyPointer: 1 << 10, ValuePointer: 1 << 16}
+	pasts := func(picks ...tokenizer.TokenID) []*deviceKVCache {
+		result := make([]*deviceKVCache, len(picks))
+		for index, pick := range picks {
+			past := fixture.cache()
+			past.Keys[0].Pointer = fixture.advanced(fixture.KeyPointer, width, fixture.Tokens*uint32(index))
+			past.Values[0].Pointer = fixture.advanced(fixture.ValuePointer, width, fixture.Tokens*uint32(index))
+			past.storage = &deviceCacheStorage{refs: 1, keys: slices.Clone(past.Keys), values: slices.Clone(past.Values)}
+			pointer := next
+			next += selectionBytes
+			past.Selection, past.Selected = executor.DeviceValue{Pointer: pointer, Shape: tensor.MustShape(1)}, pick
+			memory[pointer] = float32(pick)
+			result[index] = past
+		}
+		return result
+	}
+	appendsOf := func(tokens []tokenizer.TokenID, past []*deviceKVCache) []deviceBatchAppend {
+		appends := make([]deviceBatchAppend, len(tokens))
+		for index, token := range tokens {
+			appends[index] = deviceBatchAppend{Tokens: []tokenizer.TokenID{token}, Past: past[index]}
+		}
+		return appends
+	}
+	recurrent := pasts(5)
+	recurrent[0].States = []deviceLayerStates{{"conv": {Value: executor.DeviceValue{Pointer: 1 << 24}}}}
+	override := appendsOf([]tokenizer.TokenID{4}, pasts(4))
+	override[0].Projected = &ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{Embedding: slices.Repeat([]float32{-1}, width)}}}
+	table := make([]float32, width*vocabulary)
+	for index := range table {
+		table[index] = float32(index)
+	}
+	for _, test := range []struct {
+		name     string
+		appends  []deviceBatchAppend
+		packed   bool
+		feedback bool
+	}{
+		{name: "cached prefix one-token extension", appends: appendsOf([]tokenizer.TokenID{3}, pasts(5))},
+		{name: "recurrent one-token tail", appends: appendsOf([]tokenizer.TokenID{2}, recurrent)},
+		{name: "step token differs from the pick", appends: appendsOf([]tokenizer.TokenID{6, 1}, pasts(6, 2))},
+		{name: "one packed member differs", appends: appendsOf([]tokenizer.TokenID{6, 1}, pasts(6, 2)), packed: true},
+		{name: "embedding override", appends: override},
+		{name: "matching step", appends: appendsOf([]tokenizer.TokenID{7}, pasts(7)), feedback: true},
+		{name: "matching packed step", appends: appendsOf([]tokenizer.TokenID{6, 2}, pasts(6, 2)), packed: true, feedback: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tokens := make([]uint32, len(test.appends))
+			for index, item := range test.appends {
+				tokens[index] = uint32(item.Tokens[0])
+			}
+			// The decision each path makes once: the replay plan's for branches, the packing's for a packed cohort.
+			var feedback []executor.DeviceValue
+			if test.packed {
+				_, selection, owner, err := runner.packDeviceBatchCaches(t.Context(), test.appends, newGreedyFeedback(plan, test.appends))
+				testcheck.NoError(t, err)
+				if owner != nil {
+					t.Fatal("contiguous pasts were copied rather than viewed")
+				}
+				feedback = []executor.DeviceValue{selection}
+			} else {
+				appendPlan := runner.cacheAppendPlan(test.appends, plan)
+				if single := len(test.appends) == 1; appendPlan.replay != (test.feedback && single) {
+					t.Fatalf("replay = %t, want it only where the feedback stands", appendPlan.replay)
+				}
+				for index := range test.appends {
+					feedback = append(feedback, appendPlan.feedback.at(index))
+				}
+			}
+			for _, storage := range []dtype.Type{dtype.F32, dtype.Q8_0} {
+				builder := tensor.NewBuilder()
+				var bindings tensor.InputBindings[driver.DevicePtr]
+				embedding := builder.Input("token_embd", storage, tensor.MustShape(width, vocabulary))
+				feeds := map[*tensor.Tensor]reference.Value{embedding: {Shape: embedding.Shape, Data: table}}
+				var outputs, explicit []*tensor.Tensor
+				// A packed cohort is one branch of every sequence's one token.
+				sequences := len(tokens) / len(feedback)
+				for index, selection := range feedback {
+					prefix := fmt.Sprintf("seq.%d.", index)
+					indices := tokens[index*sequences : (index+1)*sequences]
+					rows, input, lookup := deviceTokenRows(builder, prefix, embedding, indices, selection, uint64(sequences), &bindings)
+					if (input != nil) != test.feedback || (lookup == nil) != test.feedback {
+						t.Fatalf("%s rows feed from the selection %t, want %t", storage, input != nil, test.feedback)
+					}
+					if input != nil {
+						read := make([]float32, input.Shape.Dims[0])
+						for at := range read {
+							read[at] = memory[selection.Pointer+driver.DevicePtr(at*selectionBytes)]
+						}
+						feeds[input] = reference.Value{Shape: input.Shape, Data: read}
+					}
+					want := builder.GetRows(embedding, indices)
+					if projected := test.appends[index].Projected; projected != nil {
+						rows = overrideDeviceRows(builder, prefix, rows, projected.EmbeddingOverrides, sequences, feeds)
+						want = overrideDeviceRows(builder, prefix+"want.", want, projected.EmbeddingOverrides, sequences, feeds)
+					}
+					outputs, explicit = append(outputs, rows), append(explicit, want)
+				}
+				testcheck.NoError(t, builder.Err())
+				if storage != dtype.F32 {
+					// The host reference reads no Q8_0 table: its rows take the same gather or lookup as F32's.
+					continue
+				}
+				results := testcheck.Must(reference.Execute(append(slices.Clone(outputs), explicit...), feeds))(t)
+				for index := range outputs {
+					if got, want := results[outputs[index]].Data, results[explicit[index]].Data; !slices.Equal(got, want) {
+						t.Fatalf("%s sequence %d rows = %v, explicit lookup of %v = %v", storage, index, got, tokens, want)
+					}
+				}
+			}
+		})
 	}
 }

@@ -125,7 +125,7 @@ func (r *Runner) forwardPackedDeviceBatchLocked(
 	appends []deviceBatchAppend,
 	plan deviceOutputPlan,
 ) ([]*deviceKVCache, error) {
-	packedPast, packedOwner, err := r.packDeviceBatchCaches(ctx, appends)
+	packedPast, feedback, packedOwner, err := r.packDeviceBatchCaches(ctx, appends, newGreedyFeedback(plan, appends))
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (r *Runner) forwardPackedDeviceBatchLocked(
 	hostFeeds := make(map[*tensor.Tensor]reference.Value)
 	var deviceFeeds tensor.InputBindings[driver.DevicePtr]
 	graph, err := r.buildDeviceCachedBatchBranch(
-		ctx, builder, 0, tokens, packedPast, uint64(len(appends)), plan,
+		ctx, builder, 0, tokens, packedPast, feedback, uint64(len(appends)), plan,
 		tensor.CacheWriteConcat, hostFeeds, &deviceFeeds, nil, nil, 0, false,
 	)
 	if err != nil {
@@ -244,26 +244,28 @@ func (r *Runner) forwardPackedDeviceBatchLocked(
 	return next, nil
 }
 
+// packDeviceBatchCaches packs the appends' pasts and their greedy feedback into one sequence axis, as views where
+// they lie side by side and as copies otherwise; the packed feedback is zero without feedback.
 func (r *Runner) packDeviceBatchCaches(
 	ctx context.Context,
 	appends []deviceBatchAppend,
-) (*deviceKVCache, *executor.RetainedOutputs, error) {
+	feedback greedyFeedback,
+) (*deviceKVCache, executor.DeviceValue, *executor.RetainedOutputs, error) {
+	fail := func(err error) (*deviceKVCache, executor.DeviceValue, *executor.RetainedOutputs, error) {
+		return nil, executor.DeviceValue{}, nil, err
+	}
 	first := appends[0].Past
 	if first == nil || len(first.Keys) != len(r.weights.Layers) || len(first.Values) != len(r.weights.Layers) {
-		return nil, nil, errors.New("inference: packed device cache layer count differs")
+		return fail(errors.New("inference: packed device cache layer count differs"))
 	}
 	for _, item := range appends[1:] {
 		if item.Past == nil || len(item.Past.Keys) != len(first.Keys) ||
 			len(item.Past.Values) != len(first.Values) || len(item.Past.States) != len(first.States) {
-			return nil, nil, errors.New("inference: packed device cache layout differs")
+			return fail(errors.New("inference: packed device cache layout differs"))
 		}
 	}
-	hasSelection := first.Selection.Pointer != 0
-	for _, item := range appends[1:] {
-		hasSelection = hasSelection && item.Past.Selection.Pointer != 0
-	}
-	if packed, ok := packedDeviceBatchView(appends, r.cacheType); ok {
-		return packed, nil, nil
+	if packed, selection, ok := packedDeviceBatchView(appends, feedback, r.cacheType); ok {
+		return packed, selection, nil, nil
 	}
 	copies := make([]executor.DeviceCopy, 0, len(first.Keys)*2)
 	stateNames := make([][]model.CacheStateName, len(first.Keys))
@@ -282,10 +284,10 @@ func (r *Runner) packDeviceBatchCaches(
 	}
 	for layer := range first.Keys {
 		if err := collect(r.cacheType, func(cache *deviceKVCache) executor.DeviceValue { return cache.Keys[layer] }); err != nil {
-			return nil, nil, fmt.Errorf("inference: pack key layer %d: %w", layer, err)
+			return fail(fmt.Errorf("inference: pack key layer %d: %w", layer, err))
 		}
 		if err := collect(r.cacheType, func(cache *deviceKVCache) executor.DeviceValue { return cache.Values[layer] }); err != nil {
-			return nil, nil, fmt.Errorf("inference: pack value layer %d: %w", layer, err)
+			return fail(fmt.Errorf("inference: pack value layer %d: %w", layer, err))
 		}
 		if layer < len(first.States) {
 			stateNames[layer] = first.States[layer].SortedNames()
@@ -294,18 +296,20 @@ func (r *Runner) packDeviceBatchCaches(
 			if err := collect(dtype.F32, func(cache *deviceKVCache) executor.DeviceValue {
 				return cache.States[layer][name].Value
 			}); err != nil {
-				return nil, nil, fmt.Errorf("inference: pack state %q layer %d: %w", name, layer, err)
+				return fail(fmt.Errorf("inference: pack state %q layer %d: %w", name, layer, err))
 			}
 		}
 	}
-	if hasSelection {
-		if err := collect(dtype.F32, func(cache *deviceKVCache) executor.DeviceValue { return cache.Selection }); err != nil {
-			return nil, nil, fmt.Errorf("inference: pack device selection: %w", err)
+	if len(feedback) != 0 {
+		copySpec, err := executor.PackedCopy(feedback, dtype.F32)
+		if err != nil {
+			return fail(fmt.Errorf("inference: pack device selection: %w", err))
 		}
+		copies = append(copies, copySpec)
 	}
 	owner, values, err := r.cuda.CopyDeviceValues(ctx, copies)
 	if err != nil {
-		return nil, nil, err
+		return fail(err)
 	}
 	packed := &deviceKVCache{
 		Keys: make([]executor.DeviceValue, len(first.Keys)), Values: make([]executor.DeviceValue, len(first.Values)),
@@ -325,16 +329,17 @@ func (r *Runner) packDeviceBatchCaches(
 			}
 		}
 	}
-	if hasSelection {
-		packed.Selection = values[valueIndex]
-		packed.Selection.Shape = tensor.MustShape(uint64(len(appends)))
+	var selection executor.DeviceValue
+	if len(feedback) != 0 {
+		selection = values[valueIndex]
+		selection.Shape = tensor.MustShape(uint64(len(appends)))
 	}
-	return packed, owner, nil
+	return packed, selection, owner, nil
 }
 
-// packedDeviceBatchView is the appends' pasts as one packed cache where they lie side by side, their keys and values
-// stored as stored.
-func packedDeviceBatchView(appends []deviceBatchAppend, stored dtype.Type) (*deviceKVCache, bool) {
+// packedDeviceBatchView is the appends' pasts and their feedback as one packed cache and selection where they lie side
+// by side, their keys and values stored as stored.
+func packedDeviceBatchView(appends []deviceBatchAppend, feedback greedyFeedback, stored dtype.Type) (*deviceKVCache, executor.DeviceValue, bool) {
 	first := appends[0].Past
 	packed := &deviceKVCache{
 		Keys: make([]executor.DeviceValue, len(first.Keys)), Values: make([]executor.DeviceValue, len(first.Values)),
@@ -361,7 +366,7 @@ func packedDeviceBatchView(appends []deviceBatchAppend, stored dtype.Type) (*dev
 			return cache.Keys[layer], true
 		})
 		if !ok {
-			return nil, false
+			return nil, executor.DeviceValue{}, false
 		}
 		packed.Values[layer], ok = view(stored, func(cache *deviceKVCache) (executor.DeviceValue, bool) {
 			if layer >= len(cache.Values) {
@@ -370,7 +375,7 @@ func packedDeviceBatchView(appends []deviceBatchAppend, stored dtype.Type) (*dev
 			return cache.Values[layer], true
 		})
 		if !ok {
-			return nil, false
+			return nil, executor.DeviceValue{}, false
 		}
 		if layer >= len(first.States) {
 			continue
@@ -384,7 +389,7 @@ func packedDeviceBatchView(appends []deviceBatchAppend, stored dtype.Type) (*dev
 				return value.Value, present
 			})
 			if !stateOK {
-				return nil, false
+				return nil, executor.DeviceValue{}, false
 			}
 			if packed.States[layer] == nil {
 				packed.States[layer] = make(deviceLayerStates)
@@ -394,15 +399,13 @@ func packedDeviceBatchView(appends []deviceBatchAppend, stored dtype.Type) (*dev
 			}
 		}
 	}
-	if first.Selection.Pointer != 0 {
-		selection, ok := view(dtype.F32, func(cache *deviceKVCache) (executor.DeviceValue, bool) {
-			return cache.Selection, cache.Selection.Pointer != 0
-		})
-		if !ok {
-			return nil, false
+	var selection executor.DeviceValue
+	if len(feedback) != 0 {
+		var ok bool
+		if selection, ok = executor.PackedView(feedback, dtype.F32); !ok {
+			return nil, executor.DeviceValue{}, false
 		}
 		selection.Shape = tensor.MustShape(uint64(len(appends)))
-		packed.Selection = selection
 	}
-	return packed, true
+	return packed, selection, true
 }

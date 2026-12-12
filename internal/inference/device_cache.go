@@ -215,16 +215,16 @@ func (o *deviceCacheOwner) release(ctx context.Context) error {
 	o.outputs = nil
 	o.mu.Unlock()
 
-	err := outputs.Release(ctx)
-	if err != nil {
+	if err := outputs.Release(ctx); err != nil {
 		o.mu.Lock()
 		if o.refs == 0 && o.outputs == nil {
 			o.refs = 1
 			o.outputs = outputs
 		}
 		o.mu.Unlock()
+		return err
 	}
-	return err
+	return nil
 }
 
 type deviceKVPage struct {
@@ -754,35 +754,72 @@ func (r *Runner) forwardDeviceCachedBatchLocked(
 	return r.forwardDeviceCachedBranchedBatchLocked(ctx, appends, plan)
 }
 
+// greedyFeedback is the device selections a greedy append feeds as its token rows, one a sequence: each its past's last
+// pick, which the card gathers its row by with no host round trip. It is made only by newGreedyFeedback, the one
+// reader of a past's selection for its rows.
+//   - none => every row is looked up from the supplied tokens, so the embedding, the per-layer rows and the lexical
+//     inputs read the same tokens
+type greedyFeedback []executor.DeviceValue
+
+// newGreedyFeedback decides once, before packing or replay, whether the appends' selections stand for their tokens: a
+// greedy append of one token to each past, the token each past picked, with no rows of its own supplied (Projected).
+// One sequence that differs (a prompt's one-token tail, a caller's own token) makes the whole batch look its rows up.
+func newGreedyFeedback(plan deviceOutputPlan, appends []deviceBatchAppend) greedyFeedback {
+	if !plan.is(deviceOutputGreedy) || len(appends) == 0 {
+		return nil
+	}
+	feedback := make(greedyFeedback, len(appends))
+	for index, item := range appends {
+		past := item.Past
+		if len(item.Tokens) != 1 || item.Projected != nil || past == nil || past.Selection.Pointer == 0 || past.Selected != item.Tokens[0] {
+			return nil
+		}
+		feedback[index] = past.Selection
+	}
+	return feedback
+}
+
+// at is the sequence's selection; zero without feedback.
+func (f greedyFeedback) at(index int) executor.DeviceValue {
+	if len(f) == 0 {
+		return executor.DeviceValue{}
+	}
+	return f[index]
+}
+
 type deviceCacheAppendPlan struct {
 	tensor.CacheAppendPlan
 	replay bool
+	// feedback is the appends' greedy feedback, which a greedy replay binds and requires.
+	feedback greedyFeedback
 }
 
 func (r *Runner) cacheAppendPlan(appends []deviceBatchAppend, plan deviceOutputPlan) deviceCacheAppendPlan {
+	feedback := newGreedyFeedback(plan, appends)
+	none := deviceCacheAppendPlan{feedback: feedback}
 	if len(appends) == 0 || r.program.Decode.Session != modelrecipe.DecodeSessionCapacity || !r.program.Model.SupportsCapacityCache() {
-		return deviceCacheAppendPlan{}
+		return none
 	}
 	span := plan.span()
-	result := deviceCacheAppendPlan{replay: !span || len(appends) == 1}
+	result := deviceCacheAppendPlan{replay: (!span || len(appends) == 1) && (!plan.is(deviceOutputGreedy) || feedback != nil), feedback: feedback}
 	var count uint32
 	for index, item := range appends {
 		past := item.Past
 		appended := uint32(len(item.Tokens))
 		if appended == 0 || past == nil || past.Tokens == 0 || !past.storage.aliases(past) || uint64(past.Tokens)+uint64(appended) > uint64(r.spec.ContextLength) || past.Tokens == math.MaxUint32 {
-			return deviceCacheAppendPlan{}
+			return none
 		}
-		result.replay = result.replay && (span || appended == 1) && (!plan.is(deviceOutputGreedy) || past.Selection.Pointer != 0)
+		result.replay = result.replay && (span || appended == 1)
 		current := r.cacheCapacity(past, past.Tokens, 0)
 		next := r.cacheCapacity(past, past.Tokens+appended, item.Reserve)
 		if current < past.Tokens || next < past.Tokens+appended {
-			return deviceCacheAppendPlan{}
+			return none
 		}
 		if index == 0 {
 			result.CacheAppendPlan = tensor.CacheAppendPlan{ActiveTokens: past.Tokens, SourceCapacityTokens: current, CapacityTokens: next}
 			count = appended
 		} else if next != result.CapacityTokens || current != result.SourceCapacityTokens || past.Tokens != result.ActiveTokens || appended != count {
-			return deviceCacheAppendPlan{}
+			return none
 		}
 	}
 	return result
@@ -792,6 +829,7 @@ func (r *Runner) executeParameterizedDecodeSession(
 	ctx context.Context,
 	session *deviceDecodeSession,
 	appends []deviceBatchAppend,
+	feedback greedyFeedback,
 ) ([]*deviceKVCache, error) {
 	if session == nil || session.execution.Graph == nil || len(appends) != len(session.graphs) ||
 		!session.program.identity.matches(
@@ -826,7 +864,7 @@ func (r *Runner) executeParameterizedDecodeSession(
 			return nil, err
 		}
 	}
-	if err := bindParameterizedDecodeInputs(session, appends); err != nil {
+	if err := bindParameterizedDecodeInputs(session, appends, feedback); err != nil {
 		return nil, err
 	}
 	graphs := session.graphs
@@ -908,7 +946,7 @@ func repeatDecodeSession(session *deviceDecodeSession, count int) []*deviceDecod
 	return result
 }
 
-func bindParameterizedDecodeInputs(session *deviceDecodeSession, appends []deviceBatchAppend) error {
+func bindParameterizedDecodeInputs(session *deviceDecodeSession, appends []deviceBatchAppend, feedback greedyFeedback) error {
 	if len(session.program.branches) != len(appends) {
 		return errors.New("inference: parameterized cache branch count differs")
 	}
@@ -918,7 +956,10 @@ func bindParameterizedDecodeInputs(session *deviceDecodeSession, appends []devic
 			return errors.New("inference: parameterized cache binding count differs")
 		}
 		if branchPlan.feedback.present {
-			session.execution.Inputs.Pointers[branchPlan.feedback.slot] = past.Selection.Pointer
+			if len(feedback) != len(appends) {
+				return errors.New("inference: parameterized decode feedback is missing")
+			}
+			session.execution.Inputs.Pointers[branchPlan.feedback.slot] = feedback[branch].Pointer
 		}
 		for layer, inputs := range branchPlan.cacheInputs {
 			// The compiled session reads the whole source page from each
@@ -1018,7 +1059,7 @@ func (r *Runner) forwardDeviceCachedBranchedBatchLocked(
 			window:         appends[0].Window,
 		}
 		if session := r.keptDecodeSession(identity, appends); session != nil {
-			return r.executeParameterizedDecodeSession(ctx, session, appends)
+			return r.executeParameterizedDecodeSession(ctx, session, appends, appendPlan.feedback)
 		}
 	}
 	builder := r.newGraphBuilder()
@@ -1049,7 +1090,7 @@ func (r *Runner) forwardDeviceCachedBranchedBatchLocked(
 			}
 		}
 		graph, err := r.buildDeviceCachedBatchBranch(
-			ctx, builder, index, appendInput.Tokens, appendInput.Past, 1, plan,
+			ctx, builder, index, appendInput.Tokens, appendInput.Past, appendPlan.feedback.at(index), 1, plan,
 			cacheWrite, hostFeeds, &deviceFeeds, appendInput.Checkpoints, appendInput.Projected, cells, appendInput.Window,
 		)
 		if err != nil {
@@ -1386,7 +1427,7 @@ func (r *Runner) prepareDeviceCacheTargets(
 		}
 		past := appends[branch].Past
 		var storage *deviceCacheStorage
-		if r.reusableDeviceCacheStorage(past, plans[branch]) != nil {
+		if reusable := r.reusableDeviceCacheStorage(past, plans[branch]); reusable != nil {
 			if _, duplicate := used[past.storage]; !duplicate && past.storage.retain() {
 				storage = past.storage
 				used[storage] = struct{}{}
@@ -1514,12 +1555,34 @@ func deviceCacheStorageFits(storage *deviceCacheStorage, plan deviceCacheTargetP
 	return true
 }
 
+// deviceTokenRows is an append's token rows and the input that feeds them: the card gathers each sequence's row by its
+// greedy feedback where the table is one the gather reads (F32, Q8_0), and looks the tokens' rows up otherwise.
+//   - lookup is nil where feedback feeds the rows, selection nil where the lookup does
+func deviceTokenRows(
+	builder *tensor.Builder,
+	prefix string,
+	table *tensor.Tensor,
+	tokens []uint32,
+	feedback executor.DeviceValue,
+	sequences uint64,
+	deviceFeeds *tensor.InputBindings[driver.DevicePtr],
+) (rows, selection, lookup *tensor.Tensor) {
+	if feedback.Pointer == 0 || table.Type != dtype.F32 && table.Type != dtype.Q8_0 {
+		lookup = builder.GetRows(table, tokens)
+		return lookup, nil, lookup
+	}
+	selection = builder.Input(prefix+"selected_token", dtype.F32, tensor.MustShape(sequences))
+	deviceFeeds.Add(selection, feedback.Pointer)
+	return builder.GatherLast(table, selection), selection, nil
+}
+
 func (r *Runner) buildDeviceCachedBatchBranch(
 	ctx context.Context,
 	builder *tensor.Builder,
 	branch int,
 	tokenIDs []tokenizer.TokenID,
 	past *deviceKVCache,
+	feedback executor.DeviceValue,
 	sequences uint64,
 	plan deviceOutputPlan,
 	cacheWrite tensor.CacheWriteMode,
@@ -1586,9 +1649,8 @@ func (r *Runner) buildDeviceCachedBatchBranch(
 	if err != nil {
 		return fail(err)
 	}
-	tokenRowInput := builder.GetRows(embeddingTable, tokenIndices)
-	current := tokenRowInput
 	deviceFeeds.Add(embeddingTable, embeddingPointer)
+	current, feedbackInput, tokenRowInput := deviceTokenRows(builder, prefix, embeddingTable, tokenIndices, feedback, sequences, deviceFeeds)
 	// Raw-scaled media rows take the place of token rows already scaled, and are not scaled themselves, as the host's
 	// forward reads them (applyScaledRawEmbeddingOverrides).
 	rawScaled := r.program.Model.ProjectedInput().Overrides == model.EmbeddingOverrideRawScaled && len(projected.EmbeddingOverrides) > 0
@@ -1597,15 +1659,6 @@ func (r *Runner) buildDeviceCachedBatchBranch(
 	}
 	if len(projected.EmbeddingOverrides) > 0 {
 		current = overrideDeviceRows(builder, prefix, current, projected.EmbeddingOverrides, len(tokenIDs), hostFeeds)
-	}
-	dynamicEmbedding := embeddingTable.Type == dtype.F32 || embeddingTable.Type == dtype.Q8_0
-	var feedback *tensor.Tensor
-	if plan.is(deviceOutputGreedy) && dynamicEmbedding && past != nil && past.Selection.Pointer != 0 && tokensPerSequence == 1 {
-		selection := builder.Input(prefix+"selected_token", dtype.F32, tensor.MustShape(sequences))
-		deviceFeeds.Add(selection, past.Selection.Pointer)
-		current = builder.GatherLast(embeddingTable, selection)
-		feedback = selection
-		tokenRowInput = nil
 	}
 	if r.weights.PositionEmbedding != nil {
 		repeatedPositions := make([]uint32, 0, len(positions)*int(sequences))
@@ -1922,7 +1975,7 @@ func (r *Runner) buildDeviceCachedBatchBranch(
 	}
 	return deviceBatchGraph{
 		loadInputs: loadInputs,
-		logits:     logits, selection: selection, candidates: candidates, feedback: feedback,
+		logits:     logits, selection: selection, candidates: candidates, feedback: feedbackInput,
 		hidden: spanHidden, tokenInput: tokenRowInput, perLayerRows: perLayerRows, positionRows: positionRows,
 		positionFeeds: positionFeeds, ngramEmbedding: ngramEmbedding, ngramHistory: ngramHistory,
 		keys: keys, values: values, states: states, cacheInputs: cacheBindings,

@@ -60,7 +60,7 @@ func TestParameterizedDecodeCapacityStaysWithinPageClass(t *testing.T) {
 			Tokens: []tokenizer.TokenID{1},
 			Past: &deviceKVCache{
 				storage: &deviceCacheStorage{refs: 1}, Tokens: tokens,
-				Selection: executor.DeviceValue{Pointer: driver.DevicePtr(1)},
+				Selection: executor.DeviceValue{Pointer: driver.DevicePtr(1)}, Selected: 1,
 			},
 		}}
 	}
@@ -285,10 +285,10 @@ func TestParameterizedDecodeAttributesCoverDynamicNodes(t *testing.T) {
 			},
 		}}
 	}
-	if err := bindParameterizedDecodeInputs(session, pastFor(needed/2)); err == nil {
+	if err := bindParameterizedDecodeInputs(session, pastFor(needed/2), nil); err == nil {
 		t.Fatal("a past page half the compiled extent was bound")
 	}
-	if err := bindParameterizedDecodeInputs(session, pastFor(needed)); err != nil {
+	if err := bindParameterizedDecodeInputs(session, pastFor(needed), nil); err != nil {
 		t.Fatalf("a past page of the compiled extent was refused: %v", err)
 	}
 }

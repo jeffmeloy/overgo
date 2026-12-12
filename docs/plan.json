@@ -20,20 +20,6 @@
       "title": "Keep explicit token inputs, live work and compiled sources intact through Linux verification",
       "steps": [
         {
-          "id": "feedback",
-          "title": "Use greedy feedback only when it represents the supplied token and no embedding overrides it",
-          "verify": "go test ./internal/inference -count=1 -run '^TestGreedyFeedbackPreservesExplicitInputs$'",
-          "files": [
-            "internal/inference/device_cache.go",
-            "internal/inference/device_batch_packed.go",
-            "internal/inference/device_prefill.go",
-            "internal/inference/device_batch_packed_test.go",
-            "internal/inference/device_decode_session_test.go",
-            "internal/inference/device_prefill_test.go"
-          ],
-          "rationale": "SQA-786. Decide once per append before packing or replay. Require a live selection matching the single token in every sequence. Preserve prompt and projected rows without mutating shared cache state. With a host stub compare embeddings, n-gram inputs and resulting cache against explicit lookup for cached and recurrent one-token tails, StepGreedy, one mismatched packed member and an override. Retain matching F32 and Q8_0 decode feedback and exact cache hits."
-        },
-        {
           "id": "assembly",
           "title": "Count compiled assembly in execution identities, scorecard reach and landing undo",
           "verify": "go test ./internal/inferencesurface -count=1 -run '^TestAssemblyChangesExecutionIdentity$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestAssemblyMovesTheSurface$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestAssemblyReachesLinkedCells$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestUndoRestoresAssembly$'",

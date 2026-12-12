@@ -9,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/cuda/executor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -76,9 +75,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			reserve := uint32(len(tokens))
 			first := testcheck.Must(runner.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[:2], Reserve: reserve}}, plan))(t)
 			defer first[0].Release(context.Background())
-			prefix := *first[0]
-			prefix.Selection = executor.DeviceValue{}
-			second := testcheck.Must(runner.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[2:4], Past: &prefix, Reserve: reserve}}, plan))(t)
+			second := testcheck.Must(runner.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[2:4], Past: first[0], Reserve: reserve}}, plan))(t)
 			defer second[0].Release(context.Background())
 			if first[0].storedCapacity() < reserve || second[0].storage != first[0].storage {
 				t.Fatalf("the first chunk holds %d tokens and the second chunk shares its storage: %t", first[0].storedCapacity(), second[0].storage == first[0].storage)

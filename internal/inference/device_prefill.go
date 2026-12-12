@@ -34,14 +34,8 @@ func (r *Runner) prefillDeviceCachedLocked(ctx context.Context, appendInput devi
 	reserve = max(reserve, appendInput.Reserve)
 	for remaining := appendInput.Tokens; len(remaining) > 0; {
 		chunk = min(chunk, len(remaining))
-		source := past
-		if past != nil && past.Selection.Pointer != 0 {
-			// Prompt tokens override decode feedback, including a one-token tail.
-			prefix := *past
-			prefix.Selection = executor.DeviceValue{}
-			source = &prefix
-		}
-		chunkInput := deviceBatchAppend{Tokens: remaining[:chunk], Past: source, Reserve: reserve}
+		// A chunk reads its own tokens: the past's feedback stands only for the token it picked (newGreedyFeedback).
+		chunkInput := deviceBatchAppend{Tokens: remaining[:chunk], Past: past, Reserve: reserve}
 		if appendInput.Projected != nil {
 			chunkInput.Projected = appendInput.Projected.span(len(appendInput.Tokens)-len(remaining), chunk)
 		}
@@ -50,7 +44,7 @@ func (r *Runner) prefillDeviceCachedLocked(ctx context.Context, appendInput devi
 		if errors.As(runErr, &refused) {
 			// The prompt cache yields before the chunk shrinks: an entry the prompt does not extend holds a whole
 			// storage, which no chunk size frees (14 GiB beside a new 240,000-token prompt).
-			yielded, yieldErr := r.yieldPromptCaches(ctx, source)
+			yielded, yieldErr := r.yieldPromptCaches(ctx, past)
 			if yieldErr != nil {
 				return nil, errors.Join(runErr, yieldErr)
 			}

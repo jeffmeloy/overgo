@@ -17,7 +17,7 @@ const (
 	// sampling cutoff and decay is expressed against.
 	FullProbability     float32 = 1
 	maxAdaptiveDecay            = float32(0.99)
-	xtcDisableThreshold         = float32(0.5)
+	xtcDisableThreshold         = FullProbability / 2 // above half the mass one candidate at most reaches it, and XTC removes none
 	adaptiveTailCutoff          = 0.2
 	dynamicRangeWidth           = 0.3
 	adaptiveSharpness           = 10.0
@@ -326,39 +326,51 @@ func (s *Sampler) AwaitsTrigger() bool {
 // grammar. A grammar masks the logits before the selection, so the token
 // chosen among those it allows is their argmax, which a scan finds where the
 // candidate pipeline sorts the whole vocabulary: a tool request's lazy grammar
-// cost Flash-Next 24 ms a token that way.
+// cost Flash-Next 24 ms a token that way. The chain is greedy where its first
+// acting temperature is zero and every stage acting before it keeps the argmax
+// (top-k, top-p, min-p and top-n-sigma cut from the top); typical-p, a penalty
+// or XTC there may drop it (SQA-778), and adaptive-p and infill choose apart
+// from it wherever they stand.
 func (s *Sampler) greedyBeyondGrammar() bool {
 	if s == nil {
 		return false
 	}
 	config := s.config
-	return config.Temperature == 0 && config.DynatempRange == 0 && config.Mirostat == mirostatDisabled &&
-		PenaltiesIdle(config) && config.NoRepeatNgramSize == 0 && config.DryMultiplier == 0 &&
-		config.XTCProbability == 0 && len(config.LogitBiases) == 0 && config.Infill == nil &&
-		slices.Contains(s.stages, SamplerTemperature) &&
-		!slices.Contains(s.stages, SamplerAdaptiveP) &&
-		!slices.Contains(s.stages, SamplerInfill)
+	if config.Mirostat != mirostatDisabled || config.NoRepeatNgramSize != 0 || len(config.LogitBiases) != 0 || config.Infill != nil ||
+		slices.Contains(s.stages, SamplerAdaptiveP) || slices.Contains(s.stages, SamplerInfill) {
+		return false
+	}
+	for _, stage := range s.stages {
+		switch {
+		case stageIdle(stage, config), stage == SamplerTopK, stage == SamplerTopP, stage == SamplerMinP, stage == SamplerTopNSigma:
+			continue
+		case stage == SamplerTemperature:
+			return config.Temperature == 0 && config.DynatempRange == 0
+		}
+		return false
+	}
+	return false
 }
 
-// BoundedTopK: exact prefix-filter candidate limit: the chain's stages before its top-K cut leave every candidate as
-// they found it (stageIdle; a temperature of one with no dynamic range), so the cut's K candidates are all a draw
-// reads. A lazy grammar awaiting its trigger masks no token, so it bounds a draw until a token it accepts triggers it.
+// BoundedTopK: exact prefix-filter candidate limit: the chain's first acting stage is its top-K cut (stageIdle), so
+// the cut's K candidates are all a draw reads. A lazy grammar awaiting its trigger masks no token, so it bounds a draw
+// until a token it accepts triggers it.
 func (s *Sampler) BoundedTopK() (int, bool) {
 	if s == nil {
 		return 0, false
 	}
 	config := s.config
 	masked := config.GBNF != nil && (s.gbnf == nil || !s.gbnfState.awaitingTrigger)
-	if config.TopK <= 0 || config.Mirostat != mirostatDisabled || config.NoRepeatNgramSize != 0 || config.Grammar != nil ||
+	if config.Mirostat != mirostatDisabled || config.NoRepeatNgramSize != 0 || config.Grammar != nil ||
 		masked || config.Infill != nil || len(config.LogitBiases) != 0 {
 		return 0, false
 	}
 	for _, stage := range s.stages {
 		switch {
+		case stageIdle(stage, config):
+			continue
 		case stage == SamplerTopK:
 			return config.TopK, true
-		case stage == SamplerTemperature && config.Temperature == 1 && config.DynatempRange == 0, stageIdle(stage, config):
-			continue
 		}
 		return 0, false
 	}
@@ -724,6 +736,9 @@ func (s *Sampler) applySamplerStage(
 	history []int,
 	stage SamplerStage,
 ) ([]candidate, error) {
+	if stageIdle(stage, s.config) {
+		return candidates, nil
+	}
 	switch stage {
 	case SamplerPenalties:
 		values := s.expandCandidateLogits(candidates, vocabularySize)
@@ -736,7 +751,7 @@ func (s *Sampler) applySamplerStage(
 		s.applyDry(values, history)
 		updateCandidateLogits(candidates, values)
 	case SamplerTopNSigma:
-		if s.config.TopNSigma > 0 && len(candidates) > 1 {
+		if len(candidates) > 1 {
 			maximum := candidates[0].scaledLogit
 			var sum float64
 			valid := 0
@@ -771,11 +786,11 @@ func (s *Sampler) applySamplerStage(
 		}
 	case SamplerTopK:
 		sortCandidates(candidates)
-		if s.config.TopK > 0 && len(candidates) > s.config.TopK {
+		if len(candidates) > s.config.TopK {
 			candidates = candidates[:s.config.TopK]
 		}
 	case SamplerTypicalP:
-		if s.config.TypicalP < 1 && len(candidates) > 1 {
+		if len(candidates) > 1 {
 			total, err := candidateProbabilities(candidates)
 			if err != nil {
 				return nil, err
@@ -812,45 +827,39 @@ func (s *Sampler) applySamplerStage(
 			sortCandidates(candidates)
 		}
 	case SamplerTopP:
-		if s.config.TopP < 1 {
-			sortCandidates(candidates)
-			total, err := candidateProbabilities(candidates)
-			if err != nil {
-				return nil, err
-			}
-			var cumulative float64
-			keep := 0
-			for index := range candidates {
-				cumulative += candidates[index].probability
-				keep = index + 1
-				if cumulative >= float64(s.config.TopP)*total &&
-					keep >= s.config.MinKeep {
-					break
-				}
-			}
-			candidates = candidates[:keep]
+		sortCandidates(candidates)
+		total, err := candidateProbabilities(candidates)
+		if err != nil {
+			return nil, err
 		}
+		var cumulative float64
+		keep := 0
+		for index := range candidates {
+			cumulative += candidates[index].probability
+			keep = index + 1
+			if cumulative >= float64(s.config.TopP)*total &&
+				keep >= s.config.MinKeep {
+				break
+			}
+		}
+		candidates = candidates[:keep]
 	case SamplerMinP:
-		if s.config.MinP > 0 {
-			sortCandidates(candidates)
-			if _, err := candidateProbabilities(candidates); err != nil {
-				return nil, err
-			}
-			threshold := candidates[0].probability * float64(s.config.MinP)
-			count := 1
-			for count < len(candidates) {
-				if candidates[count].probability < threshold &&
-					count >= s.config.MinKeep {
-					break
-				}
-				count++
-			}
-			candidates = candidates[:count]
+		sortCandidates(candidates)
+		if _, err := candidateProbabilities(candidates); err != nil {
+			return nil, err
 		}
+		threshold := candidates[0].probability * float64(s.config.MinP)
+		count := 1
+		for count < len(candidates) {
+			if candidates[count].probability < threshold &&
+				count >= s.config.MinKeep {
+				break
+			}
+			count++
+		}
+		candidates = candidates[:count]
 	case SamplerXTC:
-		if s.config.XTCProbability > 0 &&
-			s.config.XTCThreshold <= xtcDisableThreshold &&
-			len(candidates) >= 2 &&
+		if len(candidates) >= 2 &&
 			float32(s.uniform(philoxCounterXTC)) <= s.config.XTCProbability {
 			sortCandidates(candidates)
 			total, err := candidateProbabilities(candidates)
@@ -1468,7 +1477,7 @@ func sampleCandidateIndex(random float64, candidates []candidate, total float64)
 }
 
 func (s *Sampler) applyPenalties(logits []float32, history []int) error {
-	if len(history) == 0 || PenaltiesIdle(s.config) {
+	if len(history) == 0 {
 		return nil
 	}
 	first := 0
@@ -1499,8 +1508,7 @@ func (s *Sampler) applyPenalties(logits []float32, history []int) error {
 // would be extended by each candidate token; Sequence breakers are added at
 // higher layer later; implements core token-history penalty
 func (s *Sampler) applyDry(logits []float32, history []int) {
-	if s.config.DryMultiplier == 0 || s.config.DryPenaltyLastN == 0 ||
-		len(history) <= s.config.DryAllowedLength {
+	if len(history) <= s.config.DryAllowedLength {
 		return
 	}
 	lastN := len(history)

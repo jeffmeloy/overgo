@@ -140,20 +140,6 @@
       "title": "Resolve reproduced errors before relying on affected serving and evaluation paths",
       "steps": [
         {
-          "id": "sampler",
-          "title": "Keep greedy, bounded and ordered sampling consistent for active and disabled filters",
-          "verify": "go test -count=1 ./internal/sampling -run '^TestZeroBiasPreservesOrderedSampling$' \u0026\u0026 go test -count=1 ./internal/sampling -run '^TestDisabledFiltersPreserveBoundedSampling$'",
-          "files": [
-            "internal/sampling/order.go",
-            "internal/sampling/sampler.go",
-            "internal/sampling/sampler_test.go"
-          ],
-          "rationale": "SQA-778. Derive greedyBeyondGrammar, BoundedTopK and applySamplerStage from one ordered chain and stageIdle. Preserve explicit order and repeats. TopP and TypicalP apply only inside (0,1). Check zero separately and together, one and active controls. Compare SampleTopK with SampleWithHistory under explicit defaultSamplerOrder using identical fixed draws across eligible tokens. Retain the zero-bias case on [1,0,0,0,0] with typical-p 0.1 and zero temperature in both orders, plus ties.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "output-exclusions",
           "title": "Honor non-text token exclusions in every device decode path",
           "verify": "go test ./internal/inference -count=1 -run '^TestDeviceSelectionHonorsOutputExclusions$'",

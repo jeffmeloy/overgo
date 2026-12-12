@@ -58,13 +58,15 @@ func PenaltiesIdle(config Config) bool {
 }
 
 // stageIdle reports whether a stage leaves every candidate as it found it under config, whether a chain names it or
-// not.
+// not: the one test of it, which the candidate pipeline (applySamplerStage), the greedy shortcut (greedyBeyondGrammar)
+// and the bounded draw (BoundedTopK) all read, so a named stage at a value that disables it is no stage (SQA-778).
+// Top-p and typical-p act only inside (0,1).
 func stageIdle(stage SamplerStage, config Config) bool {
 	switch stage {
 	case SamplerPenalties:
 		return PenaltiesIdle(config)
 	case SamplerDry:
-		return config.DryMultiplier == 0
+		return config.DryMultiplier == 0 || config.DryPenaltyLastN == 0
 	case SamplerTopNSigma:
 		return config.TopNSigma <= 0
 	case SamplerTopK:
@@ -76,7 +78,9 @@ func stageIdle(stage SamplerStage, config Config) bool {
 	case SamplerMinP:
 		return config.MinP <= 0
 	case SamplerXTC:
-		return config.XTCProbability <= 0
+		return config.XTCProbability <= 0 || config.XTCThreshold > xtcDisableThreshold
+	case SamplerTemperature:
+		return config.Temperature == 1 && config.DynatempRange == 0
 	}
 	return false
 }

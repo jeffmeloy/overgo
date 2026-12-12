@@ -140,6 +140,82 @@ func TestBoundedTopKRejectsPrefixTransforms(t *testing.T) {
 	}
 }
 
+// TestZeroBiasPreservesOrderedSampling holds temperature zero to the token its chain selects whether a zero logit bias
+// takes it off the greedy shortcut or not (SQA-778): typical-p 0.1 before temperature keeps the most typical token of
+// [1,0,0,0,0], token 1 of the four tied ones, which the shortcut's argmax had answered as 0; after temperature it
+// sees the argmax alone. Tied argmaxes keep the lowest id either way.
+func TestZeroBiasPreservesOrderedSampling(t *testing.T) {
+	for _, chain := range []struct {
+		name   string
+		order  []SamplerStage
+		logits []float32
+		want   int
+	}{
+		{"typical-p first", defaultSamplerOrder, []float32{1, 0, 0, 0, 0}, 1},
+		{"temperature first", []SamplerStage{SamplerTemperature, SamplerTypicalP}, []float32{1, 0, 0, 0, 0}, 0},
+		{"typical-p first, tied argmax", defaultSamplerOrder, []float32{1, 1, 0, 0, 0}, 0},
+		{"temperature first, tied argmax", []SamplerStage{SamplerTemperature, SamplerTypicalP}, []float32{1, 1, 0, 0, 0}, 0},
+	} {
+		for _, biases := range [][]LogitBias{nil, {{Token: len(chain.logits) - 1, Bias: 0}}} {
+			sampler := testcheck.Must(New(Config{Temperature: 0, TypicalP: 0.1, Samplers: chain.order, LogitBiases: biases}))(t)
+			if got := testcheck.Must(sampler.Sample(chain.logits))(t); got != chain.want {
+				t.Fatalf("%s over %v with biases %v chose %d, want %d", chain.name, chain.logits, biases, got, chain.want)
+			}
+		}
+	}
+}
+
+// TestDisabledFiltersPreserveBoundedSampling holds a named chain's top-p and typical-p at zero or one to no stage
+// (SQA-778): they act only inside (0,1), as an omitted chain already read them. Under the default order named, and with
+// the filters named before the cut, the bounded draw (SampleTopK) and the full one (SampleWithHistory) choose what the
+// chain without the filters chooses at every position until it has drawn each of the cut's tokens; zero had kept the
+// top token alone in the full draw. Active filters are the control: they bound the draw where they follow the cut, and
+// keep it unbounded where they precede it.
+func TestDisabledFiltersPreserveBoundedSampling(t *testing.T) {
+	logits := []float32{3, 2.5, 2, 1.5, 1, 0.5, 0, -0.5}
+	ids, values := []int{0, 1, 2, 3}, logits[:4]
+	base := Config{Temperature: 0.7, TopK: len(ids), Seed: 11}
+	reference := testcheck.Must(New(base))(t)
+	var draws []int
+	for drawn := map[int]bool{}; len(drawn) < len(ids); {
+		token := testcheck.Must(reference.SampleWithHistory(logits, make([]int, len(draws)+1)))(t)
+		drawn[token] = true
+		draws = append(draws, token)
+	}
+	filtersFirst := []SamplerStage{SamplerTopP, SamplerTypicalP, SamplerTopK, SamplerTemperature}
+	for _, filters := range []struct {
+		name           string
+		topP, typicalP float32
+		disabled       bool
+	}{
+		{"top-p zero", 0, 1, true}, {"typical-p zero", 1, 0, true}, {"both zero", 0, 0, true}, {"both one", 1, 1, true},
+		{"top-p active", 0.6, 1, false}, {"typical-p active", 1, 0.6, false},
+	} {
+		for _, order := range [][]SamplerStage{defaultSamplerOrder, filtersFirst} {
+			config := base
+			config.TopP, config.TypicalP, config.Samplers = filters.topP, filters.typicalP, order
+			full := testcheck.Must(New(config))(t)
+			bounded := testcheck.Must(New(config))(t)
+			limit, ok := bounded.BoundedTopK()
+			if wantBounded := filters.disabled || !slices.Equal(order, filtersFirst); ok != wantBounded || ok && limit != len(ids) {
+				t.Fatalf("%s in %v: bounded top-K = %d, %v; want bounded %v", filters.name, order, limit, ok, wantBounded)
+			}
+			for position, want := range draws {
+				history := make([]int, position+1)
+				got := testcheck.Must(full.SampleWithHistory(logits, history))(t)
+				if filters.disabled && got != want {
+					t.Fatalf("%s in %v drew %d at position %d, want the unfiltered chain's %d", filters.name, order, got, position, want)
+				}
+				if ok {
+					if topK := testcheck.Must(bounded.SampleTopK(ids, values, len(logits), history))(t); topK != got {
+						t.Fatalf("%s in %v: the bounded draw chose %d at position %d, the full one %d", filters.name, order, topK, position, got)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestSamplingIsSeedDeterministic(t *testing.T) {
 	first, _ := New(Config{Temperature: 0.8, TopK: 3, TopP: 0.9, Seed: 42})
 	second, _ := New(Config{Temperature: 0.8, TopK: 3, TopP: 0.9, Seed: 42})

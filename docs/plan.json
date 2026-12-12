@@ -87,7 +87,8 @@
           "files": [
             "cmd/validate",
             "internal/loop",
-            "internal/gosource"
+            "internal/scorecard/surface.go",
+            "internal/scorecard/surface_test.go"
           ],
           "rationale": "SQA-780. Derive reach from cellCommand, commandBuild and the actual build closure across all 12 mapped tasks and special paths. Test evaluate and recipe serving and benchmark paths through evaluation, modelcli, servingattempt, capabilityruntime, textgeneration, benchmarkrecord and server. Compare with SurfaceClosure. Cover unknown, deleted and unrelated paths. Remeasure on uncertainty. Exclude latentvideo from inference only with proof it is unrelated. Never carry an affected cell as Unchosen."
         },

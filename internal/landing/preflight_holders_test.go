@@ -91,7 +91,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 		Repo:      fixture.repo,
 		Ref:       "row/do",
 		Preflight: true,
-		Quiet:     true,
+		Quiet:     quietmachine.Name,
 		Log:       &log,
 		Message:   []byte("row/do: preflight holder check\n"),
 	}))(t)

@@ -1,8 +1,12 @@
 package landing
 
 import (
+	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -10,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/plan"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
@@ -206,5 +211,133 @@ func TestTimedWorkExcludesCompetingWork(t *testing.T) {
 	group.Wait()
 	if err != nil || !ran.Load() || reading.Waited <= 0 || len(reading.Competing) != 0 {
 		t.Fatalf("behind a landing the measurement returned (%+v, %v) and ran after the landing ended: %v; want it to run after, with its wait returned and nothing competing", reading, err, ran.Load())
+	}
+}
+
+// noticed is a landing's log that closes waiting once the landing says it waits for a timed measurement.
+type noticed struct {
+	mu      sync.Mutex
+	said    strings.Builder
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (n *noticed) Write(data []byte) (int, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.said.Write(data)
+	if strings.Contains(n.said.String(), "waiting for a timed measurement") {
+		n.once.Do(func() { close(n.waiting) })
+	}
+	return len(data), nil
+}
+
+// TestMetadataOnlyLandingWhileMeasuring holds a landing beside a timed cell, which holds the quiet machine alone, to
+// waiting exactly when it keeps a stage (SQA-774). The landing reads its scope and the stages it keeps before it waits:
+// a change to the plan and the findings register that no step's check judges keeps none, so it lands while the cell
+// runs; an empty change and an invalid plan are refused at once. A change to the plan alone that names a step keeps
+// that step's check, and a change to code keeps every stage: each waits, its check unstarted, until the cell ends.
+// Which happens first, the landing's end or its notice of the wait, is read from the two events, never a clock.
+func TestMetadataOnlyLandingWhileMeasuring(t *testing.T) {
+	t.Parallel()
+	const machine = quietTestMachine + "-metadata"
+	ctx := t.Context()
+	measuring, _, err := quietmachine.Await(ctx, machine, true, noWait)
+	testcheck.NoError(t, err)
+	measured := false
+	defer func() {
+		if !measured {
+			_ = measuring()
+		}
+	}()
+	type ended struct {
+		landed string
+		err    error
+	}
+	// start runs a landing beside the cell and gives its end and its log, which says when it starts to wait.
+	start := func(ctx context.Context, fixture *repoFixture, reference string) (<-chan ended, *noticed) {
+		log := &noticed{waiting: make(chan struct{})}
+		done := make(chan ended, 1)
+		message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
+		go func() {
+			landed, err := Run(ctx, Options{Repo: fixture.repo, Ref: reference, Message: message, Log: log, Quiet: machine})
+			done <- ended{landed, err}
+		}()
+		return done, log
+	}
+	// atOnce is how a landing that must not wait ended, refused at once if it waited instead.
+	atOnce := func(name string, done <-chan ended, log *noticed) ended {
+		t.Helper()
+		select {
+		case end := <-done:
+			return end
+		case <-log.waiting:
+			t.Fatalf("%s waited for the timed measurement:\n%s", name, log.said.String())
+		}
+		return ended{}
+	}
+
+	metadata := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n"})
+	metadata.write("cmd/x/x.go", "package main\n\nfunc main() {}\n")
+	editPlan(t, metadata, func(document *plan.Plan) { document.Items[0].Steps[0].Rationale = "noted while measuring" })
+	metadata.write(findingsRegister, `{"findings":[]}`+"\n")
+	done, log := start(ctx, metadata, PlanOnlyRef)
+	if end := atOnce("a metadata-only landing", done, log); end.err != nil || end.landed == "" ||
+		metadata.git("rev-parse", "HEAD") != end.landed || metadata.read("cmd/x/x.go") != "package main\n\nfunc main() {}\n" {
+		t.Fatalf("a metadata-only landing beside a timed cell = (%q, %v), want it landed with the unrelated edit left as it was", end.landed, end.err)
+	}
+
+	empty := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n"})
+	empty.write("cmd/x/x.go", "package main\n\nfunc main() {}\n")
+	done, log = start(ctx, empty, PlanOnlyRef)
+	if end := atOnce("an empty plan-only landing", done, log); end.err == nil || !strings.Contains(end.err.Error(), "no changes") {
+		t.Fatalf("an empty plan-only landing beside a timed cell = %v, want it refused at once for having no changes", end.err)
+	}
+
+	invalid := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n"})
+	invalid.write(plan.Path, "{not valid json\n")
+	done, log = start(ctx, invalid, PlanOnlyRef)
+	if end := atOnce("an invalid plan-only landing", done, log); end.err == nil || end.landed != "" {
+		t.Fatalf("an invalid plan beside a timed cell = (%q, %v), want it refused at once", end.landed, end.err)
+	}
+
+	// A change to code keeps every stage, and waits before its first; stopped while it waits, it commits nothing.
+	code := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n"})
+	code.write("cmd/x/x.go", "package main\n\nfunc main() {}\n")
+	stopped, stop := context.WithCancel(ctx)
+	defer stop()
+	head := code.git("rev-parse", "HEAD")
+	done, log = start(stopped, code, "row/do")
+	select {
+	case end := <-done:
+		t.Fatalf("a code landing beside a timed cell ended as (%q, %v) without waiting for it", end.landed, end.err)
+	case <-log.waiting:
+	}
+	stop()
+	if end := <-done; end.err == nil || end.landed != "" || code.git("rev-parse", "HEAD") != head {
+		t.Fatalf("a code landing stopped while it waited = (%q, %v), want it refused with nothing committed", end.landed, end.err)
+	}
+
+	// A change to the plan alone that names a step keeps the step's check: it waits, the check unstarted, and lands once
+	// the cell ends.
+	verified := filepath.Join(t.TempDir(), "verified")
+	checked := newCheckedFixture(t, map[string]string{"cmd/x/x.go": "package main\n"}, "touch "+verified)
+	editPlan(t, checked, func(document *plan.Plan) { document.Items[0].Steps[0].Rationale = "noted while measuring" })
+	done, log = start(ctx, checked, "row/do")
+	select {
+	case end := <-done:
+		t.Fatalf("a plan-only landing that keeps its step's check ended as (%q, %v) beside a timed cell without waiting for it", end.landed, end.err)
+	case <-log.waiting:
+	}
+	if _, err := os.Stat(verified); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the step's check started beside the timed cell (%v)", err)
+	}
+	measured = true
+	testcheck.NoError(t, measuring())
+	if end := <-done; end.err != nil || end.landed == "" {
+		t.Fatalf("once the cell ended the plan-only landing that keeps its check = (%q, %v), want it landed:\n%s", end.landed, end.err, log.said.String())
+	}
+	if _, err := os.Stat(verified); err != nil {
+		t.Fatalf("the plan-only landing landed without its step's check: %v", err)
 	}
 }

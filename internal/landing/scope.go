@@ -104,14 +104,22 @@ func (l *landing) generated() (written []string) {
 // nameLeft says, once, which changed paths a landing leaves as they stand outside its commit, and keeps the latest for
 // a refusal to name (leftOut) and the commit to file (fileLeftOut). A generator's file is none of them: derive writes it
 // from the candidate, and it had been named left out, with a plan -setfiles hint for a file the step already listed
-// (linux-truth, 2026-12-09).
-func (l *landing) nameLeft(left []string) {
+// (linux-truth, 2026-12-09). A worktree brought up to the trunk holds its own change alone, a delegate's, taken from
+// its base whole (integrate), so a path of it the scope does not list is refused by name, where the trunk's own
+// checkout leaves another session's edit outside the commit: left out, one side of a rename had landed without the
+// other (SQA-775).
+func (l *landing) nameLeft(left []string) error {
 	generated := l.generated()
 	l.left = slices.DeleteFunc(slices.Clone(left), func(path string) bool { return slices.Contains(generated, path) })
+	if len(l.left) > 0 && l.onto != "" {
+		return fmt.Errorf("land: this worktree's change writes %s, which %s does not list; a worktree's change lands whole, so list them (go run ./cmd/plan -setfiles) or take them out of it",
+			strings.Join(l.left, ", "), l.Ref)
+	}
 	if len(l.left) > 0 && !l.leftNamed {
 		fmt.Fprintf(l.Log, "land: left as it stands, outside the commit, since %s lists none of it: %s\n", l.Ref, strings.Join(l.left, ", "))
 		l.leftNamed = true
 	}
+	return nil
 }
 
 // leftOut is what a refused landing adds when its commit left changed paths out, since a check that fails on a path the

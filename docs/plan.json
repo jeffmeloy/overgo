@@ -16,39 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-throughput",
-      "title": "Keep independent work moving without disturbing timed measurements or other edits",
-      "steps": [
-        {
-          "id": "plan-only",
-          "title": "Keep a verified metadata-only landing out of the quiet-machine wait",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestMetadataOnlyLandingWhileMeasuring|TestATimedMeasurementAndALandingNeverRunTogether|TestPlanOnlyLandingNeedsNoPlaceholderStep)$'",
-          "files": [
-            "cmd/gate/land.go",
-            "internal/landing/landing.go",
-            "internal/landing/preflight_holders.go",
-            "internal/landing/preflight_holders_test.go",
-            "internal/landing/quiet_test.go",
-            "internal/landing/scope_test.go"
-          ],
-          "rationale": "SQA-774. Determine scope and retained checks before waiting. A metadata edit with no competing work can finish during a timed cell. Reject empty and invalid changes promptly. Keep builds, verifiers and unknown work behind the quiet lock when they may contend. Preserve hooks, scope, space, turn and red re-test checks. Exercise a plan edit that retains a real verifier as a negative control."
-        },
-        {
-          "id": "candidate-scope",
-          "title": "Land one clean worktree diff within the declared scope without a preparatory file-list commit",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestCleanCandidateCommitsOnlyItsDiff|TestWorktreeCandidateIsIntegratedOntoTheTrunk|TestALandingCommitsOnlyItsStepsFiles|TestWideningAStepsFilesLandsInTheSameCommit)$'",
-          "files": [
-            "internal/landing/turn.go",
-            "internal/landing/scope.go",
-            "internal/landing/landing.go",
-            "internal/landing/integrate_test.go",
-            "internal/landing/scope_test.go"
-          ],
-          "rationale": "SQA-775. Reconcile the 11 unrelated trunk edits with their owning work before overlapping changes. Preserve them intact. Exercise the existing integrate and commitScope paths on one clean worktree candidate with a directory-scoped step. Check both sides of a rename, reject out-of-scope paths and leave unrelated edits untouched. Use same-commit scope changes where supported. Fix only gaps the single-candidate test exposes."
-        }
-      ]
-    },
-    {
       "id": "measurement-integrity",
       "title": "Make baseline readings, repeats and retained history agree",
       "steps": [

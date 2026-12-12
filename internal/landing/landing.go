@@ -70,10 +70,12 @@ type Options struct {
 	// and with the same refusals, and commits nothing: what the long stages
 	// would refuse for a reason the cheap ones know is found in seconds.
 	Preflight bool
-	// Quiet holds the host's quiet machine for the landing's whole run, waiting for the
-	// timed measurement in progress. The landing command sets it; a fixture does not, so
-	// a test of the gate never waits for a cycle's cell.
-	Quiet bool
+	// Quiet names the quiet machine a landing that keeps a stage holds its side of, waiting for the timed measurement
+	// in progress, from once its scope and kept stages are read to its end; a landing that keeps none, a change to the
+	// plan and the review's files alone that no step's check judges, starts no build, test or verifier and takes no
+	// side. The landing command names the host's (quietmachine.Name); a fixture names none, so a test of the gate
+	// never waits for a cycle's cell, or a machine of its own.
+	Quiet string
 	// Free reads the bytes free on the volume that holds a directory. With it
 	// the checks open with the stage space, which refuses a run below the
 	// floor. The landing command gives VolumeFree; a fixture gives none, so a
@@ -324,18 +326,12 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			return "", err
 		}
 	}
-	if options.Quiet && !options.Preflight {
-		release, err := l.holdQuiet(ctx, quietmachine.Name)
-		if err != nil {
-			return "", err
+	// The quiet machine's side, if the landing keeps a stage, is given back as it ends.
+	defer func() {
+		if l.quiet != nil {
+			_ = l.quiet()
 		}
-		l.quiet, l.quietMachine = release, quietmachine.Name
-		defer func() {
-			if l.quiet != nil {
-				_ = l.quiet()
-			}
-		}()
-	}
+	}()
 	if err := l.hooked(ctx); err != nil {
 		return "", err
 	}
@@ -364,12 +360,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		return "", refused(err)
 	}
-	if err := l.checkRedRetest(ctx); err != nil {
-		return "", refused(err)
-	}
-	if options.Preflight {
-		l.reportPreflightHolders(ctx)
-	}
 	// A preflight runs the cheap stages, and a landing every stage.
 	checks := l.checks()
 	if options.Preflight {
@@ -380,6 +370,23 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// the tests that read the plan run with the next code landing.
 	if l.planOnly() {
 		checks = slices.DeleteFunc(checks, func(check check) bool { return check.name != "verify" || len(l.verifiers) == 0 })
+	}
+	// The scope and the stages kept are read before the quiet machine is waited for: a landing that keeps none
+	// writes a commit and nothing else beside a timed cell, and an empty or invalid change was refused above at once,
+	// where both had waited out the cell (SQA-774). Every other landing takes its side before its first build, test,
+	// verifier or reach probe (checkRedRetest), as before.
+	if options.Quiet != "" && !options.Preflight && len(checks) != 0 {
+		release, err := l.holdQuiet(ctx, options.Quiet)
+		if err != nil {
+			return "", err
+		}
+		l.quiet, l.quietMachine = release, options.Quiet
+	}
+	if err := l.checkRedRetest(ctx); err != nil {
+		return "", refused(err)
+	}
+	if options.Preflight {
+		l.reportPreflightHolders(ctx)
 	}
 	// Free space is read first whatever the run keeps: a preflight and a
 	// change to the plan alone build too.
@@ -605,7 +612,9 @@ func (l *landing) shipSet(ctx context.Context) error {
 	if recapture {
 		entries = l.sinceFirst(entries)
 	}
-	l.nameLeft(left)
+	if err := l.nameLeft(left); err != nil {
+		return err
+	}
 	l.paths = nil
 	for _, entry := range entries {
 		l.paths = append(l.paths, entry.Path)

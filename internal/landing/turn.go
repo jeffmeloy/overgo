@@ -120,15 +120,16 @@ func (l *landing) holdTurn(ctx context.Context) (release func() error, err error
 // own checkout, before anything of the commit is read. Such a worktree's
 // change was written on an earlier commit of the trunk; committed onto the
 // tip as it stands in the working tree, it would undo what landed between.
-// So the working tree becomes the three-way merge of the tip, the commit the
-// change was written on and the change, and the worktree's HEAD the tip: the
-// commit then runs on the tree it will publish, reads its changed paths, its
-// count and its check against the tip, and publishes onto the trunk (commit).
-// A file the trunk and the change both changed otherwise refuses the commit by
-// name, with the working tree as it was; so does a worktree whose commit the
-// trunk does not descend from, since nothing says what its change is against.
-// The trunk's own checkout, and a repository whose main worktree is on no
-// branch, commit as they did.
+// The change is what the worktree holds beyond its base (candidateBase): its
+// own commits, a delegate's, and what it leaves uncommitted. So the working
+// tree becomes the three-way merge of the tip, that base and the change, and
+// the worktree's HEAD the tip: the commit then runs on the tree it will
+// publish, reads its changed paths, both sides of a rename among them, its
+// count and its check against the tip, and publishes onto the trunk (commit),
+// with no list of its files committed first. A file the trunk and the change
+// both changed otherwise refuses the commit by name, with the working tree as
+// it was. The trunk's own checkout, and a repository whose main worktree is on
+// no branch, commit as they did.
 func (l *landing) integrate(ctx context.Context) error {
 	read := func(arguments ...string) (string, error) {
 		output, err := gitauthority.Query(ctx, l.Repo, arguments...)
@@ -147,10 +148,11 @@ func (l *landing) integrate(ctx context.Context) error {
 	if err != nil || tip == head {
 		return err
 	}
-	if _, err := read("merge-base", "--is-ancestor", head, tip); err != nil {
-		return fmt.Errorf("land: this worktree is on %.12s, which the trunk %s at %.12s does not descend from; a worktree commits a change written on a commit of the trunk", head, l.onto, tip)
+	base, err := l.candidateBase(ctx, head, tip)
+	if err != nil {
+		return err
 	}
-	l.moved = l.termsMoved(ctx, head, tip)
+	l.moved = l.termsMoved(ctx, base, tip)
 	if _, err := l.staged(ctx, "read-tree", head); err != nil {
 		return err
 	}
@@ -179,9 +181,26 @@ func (l *landing) integrate(ctx context.Context) error {
 	if _, err := l.moveRef(ctx, "-m", "integrate "+l.Ref, "HEAD", tip, head); err != nil {
 		return err
 	}
-	fmt.Fprintf(l.Log, "land: brought the trunk %s, at %.12s, into this worktree, which was on %.12s\n", l.onto, tip, head)
+	written := ""
+	if base != head {
+		written = fmt.Sprintf(", its commits written on %.12s", base)
+	}
+	fmt.Fprintf(l.Log, "land: brought the trunk %s, at %.12s, into this worktree, which was on %.12s%s\n", l.onto, tip, head, written)
 	_, err = l.git(ctx, "reset", "-q")
 	return err
+}
+
+// candidateBase is the commit a worktree's change was written on: the one commit both its HEAD and the trunk's tip
+// descend from. A worktree begun on a commit of the trunk with its change uncommitted is on it; one whose own commits,
+// a delegate's, sit on it carries them as part of its change. A worktree whose history shares no commit with the
+// trunk's, or more than one nearest, says nothing of what its change is against, and is refused.
+func (l *landing) candidateBase(ctx context.Context, head, tip string) (string, error) {
+	shared, err := gitauthority.Query(ctx, l.Repo, "merge-base", "--all", head, tip)
+	bases := strings.Fields(string(shared))
+	if err != nil || len(bases) != 1 {
+		return "", fmt.Errorf("land: this worktree is on %.12s, which shares %d nearest commits with the trunk %s at %.12s (%v); a worktree commits a change written on one commit of the trunk", head, len(bases), l.onto, tip, err)
+	}
+	return bases[0], nil
 }
 
 // termsMoved says what the plan at the trunk's tip gives the commit's rows

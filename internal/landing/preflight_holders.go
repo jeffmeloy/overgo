@@ -25,8 +25,17 @@ func (l *landing) reportPreflightHolders(ctx context.Context) {
 			fmt.Fprintf(l.Log, "land: %s\n", line)
 		}
 	}
+	needsCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
+	// A change to the plan alone runs no lane, and takes the card and the quiet machine only for a step's check: with
+	// none it keeps no stage and waits on neither (Options.Quiet).
 	if l.planOnly() {
-		fmt.Fprintf(l.Log, "land: landing lanes: none (plan-only change; will not wait on the card)\n")
+		takes := "neither the card nor the quiet machine, keeping no stage"
+		if needsCard {
+			takes = "card turn, quiet machine"
+		} else if len(l.verifiers) != 0 {
+			takes = "quiet machine"
+		}
+		fmt.Fprintf(l.Log, "land: landing lanes: none (plan-only change; full landing takes: %s)\n", takes)
 		return
 	}
 	hit, err := l.reachedLanes(ctx)
@@ -38,7 +47,6 @@ func (l *landing) reportPreflightHolders(ctx context.Context) {
 	for _, candidate := range hit {
 		laneNames = append(laneNames, candidate.name)
 	}
-	needsCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	lanesSummary := "none"
 	if len(laneNames) > 0 {
 		lanesSummary = strings.Join(laneNames, ", ")

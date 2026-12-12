@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 // A probe reference is absent, empty or populated.
@@ -23,7 +25,7 @@ const (
 )
 
 // probeState is one fill variant.
-//   - a leaf is a slice, map or pointer whose elements hold no reference, and a branch is any other one
+//   - a leaf is a slice, map or pointer of bools, numbers or strings, and a branch is any other one
 type probeState struct{ leaf, branch int }
 
 // probeStates put every reference in each state while the references above it are populated.
@@ -76,7 +78,7 @@ func (f *probeFiller) fill(value reflect.Value, depth int) {
 	kind := value.Kind()
 	state, length := f.states.branch, 0
 	if kind == reflect.Pointer || kind == reflect.Slice || kind == reflect.Map {
-		if !holdsReference(value.Type().Elem()) {
+		if element := value.Type().Elem().Kind(); element == reflect.String || element >= reflect.Bool && element <= reflect.Complex128 {
 			state = f.states.leaf
 		}
 		if depth > probeDepth {
@@ -205,4 +207,54 @@ func TestDefaultCloneMatchesEveryReplacedClone(t *testing.T) {
 		t.Fatalf("codec of a type with an unexported slice was constructed, panic = %v", refused)
 	}
 
+}
+
+// cloneValues holds no slice, map or pointer, so assignment copies it whole.
+type cloneValues struct {
+	Owner, Parent ID
+	Label         string
+	Fixed         [probeLength]ID
+	Count         int
+}
+
+// cloneRows holds one reference field.
+type cloneRows struct {
+	Rows []cloneProbeRow
+}
+
+// cloneRowsAmongValues holds the reference field of cloneRows among value-only ones.
+type cloneRowsAmongValues struct {
+	Rows []cloneProbeRow
+	cloneValues
+	Values  cloneValues
+	Another ID
+}
+
+// TestDeepCopyVisitsOnlyReferenceFields holds a copy to the work its references need.
+//   - a value-only type copies by assignment alone, with no allocation
+//   - value-only fields beside a reference field add no allocation to the reference field's copy
+//   - the copy still equals its original and shares none of its rows
+func TestDeepCopyVisitsOnlyReferenceFields(t *testing.T) {
+	owner := testcheck.Must(IdentifyBytes(KindModel, []byte("clone owner")))(t)
+	values := cloneValues{Owner: owner, Parent: owner, Fixed: [probeLength]ID{owner, owner}, Label: "values", Count: probeLength}
+	copyValues := DeepCopy[cloneValues]()
+	if allocations := testing.AllocsPerRun(probeLength, func() { values = copyValues(values) }); allocations != 0 {
+		t.Fatalf("copying a value-only type allocated %v times", allocations)
+	}
+	rows := filledProbe(probeStates[0]).Rows
+	copyRows, copyWide := DeepCopy[cloneRows](), DeepCopy[cloneRowsAmongValues]()
+	narrow, wide := cloneRows{Rows: rows}, cloneRowsAmongValues{Rows: rows, cloneValues: values, Values: values}
+	narrowAllocations := testing.AllocsPerRun(probeLength, func() { copyRows(narrow) })
+	wideAllocations := testing.AllocsPerRun(probeLength, func() { copyWide(wide) })
+	if wideAllocations != narrowAllocations {
+		t.Fatalf("value-only fields changed a copy's allocations from %v to %v", narrowAllocations, wideAllocations)
+	}
+	copied := copyWide(wide)
+	if !reflect.DeepEqual(copied, wide) {
+		t.Fatalf("copy differs from its original:\n%#v\n%#v", copied, wide)
+	}
+	changeEach(reflect.ValueOf(&copied).Elem())
+	if !reflect.DeepEqual(wide.Rows, filledProbe(probeStates[0]).Rows) {
+		t.Fatal("changing the copy changed its original's rows")
+	}
 }

@@ -27,23 +27,39 @@ type Pool struct {
 	// it into a task a worker.
 	tasksPerThread int
 	batches        chan *batch
-	// scratch is the layer's intermediate values, kept between layers.
+	// scratch is the layer's intermediate values, kept between layers, and call the layer or activations the pool
+	// computes, which its tasks read.
 	scratch layerScratch
+	call    layerCall
+	// tasks are the pool's phases bound to it once, so a run hands its batch a task without making one.
+	tasks struct{ gateUp, quantize, down, activations func(task int) error }
+	// runs are the batches the pool's runs take in turn, so a run allocates none and a spinning worker tells a run
+	// from the one before; turn is the next run's.
+	runs [2]batch
+	turn int
 	// spinning holds the workers polling current, the batch a spinning run
 	// hands them.
 	spinning atomic.Bool
 	current  atomic.Pointer[batch]
 }
 
-// batch is one run's tasks: how many, the next one to take, how many have
-// run, what a task does and the first failure.
+// batch is a run's tasks: how many and the next one to take, how many have
+// run, what a task does and the first failure. A run reuses a batch, so a
+// worker still holding it from an earlier run takes the current run's tasks
+// or none: claims holds the run's tasks in its high bits and the next task in
+// its low ones, so the step that takes a task reads which run it belongs to.
 type batch struct {
-	tasks   int64
-	next    atomic.Int64
+	claims  atomic.Uint64
 	done    atomic.Int64
 	run     func(task int) error
 	failure atomic.Pointer[error]
 }
+
+// claimBits is the low bits of a batch's claims, the next task to take, and claimMask those bits.
+const (
+	claimBits = 32
+	claimMask = 1<<claimBits - 1
+)
 
 // spinBatch sends a worker to poll for batches until the pool stops spinning.
 var spinBatch = &batch{}
@@ -54,10 +70,20 @@ const poolWakeups = 4
 
 // NewPool starts workers workers, each until the pool is closed.
 func NewPool(workers int) *Pool {
-	workers = max(workers, 1)
-	p := &Pool{workers: workers, batches: make(chan *batch, poolWakeups*workers)}
-	for range p.workers {
-		go p.serve(noCore)
+	return newPool(max(workers, 1), 0, nil)
+}
+
+// newPool starts workers workers splitting a phase into tasksPerThread tasks a thread, each worker's thread held to
+// the core after its index in cores where there is one.
+func newPool(workers, tasksPerThread int, cores []int) *Pool {
+	p := &Pool{workers: workers, tasksPerThread: tasksPerThread, batches: make(chan *batch, poolWakeups*workers)}
+	p.tasks.gateUp, p.tasks.quantize, p.tasks.down, p.tasks.activations = p.gateUpTask, p.quantizeTask, p.downTask, p.activationsTask
+	for index := range workers {
+		core := noCore
+		if index+1 < len(cores) {
+			core = cores[index+1]
+		}
+		go p.serve(core)
 	}
 	return p
 }
@@ -84,15 +110,7 @@ func NewCorePool() *Pool {
 	if len(cores) == 0 {
 		workers = max(1, runtime.NumCPU()/coreLogicalShare)
 	}
-	p := &Pool{workers: workers, tasksPerThread: coreTasksPerThread, batches: make(chan *batch, poolWakeups*workers)}
-	for index := range workers {
-		core := noCore
-		if index+1 < len(cores) {
-			core = cores[index+1]
-		}
-		go p.serve(core)
-	}
-	return p
+	return newPool(workers, coreTasksPerThread, cores)
 }
 
 // serve runs the batches a worker is handed, its thread held to core unless it is noCore.
@@ -122,11 +140,18 @@ func (p *Pool) poll() {
 }
 
 // take runs the batch's next task until none is left; a batch taken after
-// its tasks ran runs none.
+// its tasks ran runs none. Only a failure is copied to the heap: an error
+// whose address is taken is moved there where it is declared, every task.
 func (b *batch) take() {
-	for task := b.next.Add(1) - 1; task < b.tasks; task = b.next.Add(1) - 1 {
+	for {
+		claim := b.claims.Add(1) - 1
+		task := claim & claimMask
+		if task >= claim>>claimBits {
+			return
+		}
 		if err := b.run(int(task)); err != nil {
-			b.failure.CompareAndSwap(nil, &err)
+			failure := err
+			b.failure.CompareAndSwap(nil, &failure)
 		}
 		b.done.Add(1)
 	}
@@ -159,16 +184,22 @@ func (p *Pool) Spin(on bool) {
 }
 
 // run runs every task from 0 to tasks across the workers and the caller,
-// waits until every task has run and returns the first failure.
+// waits until every task has run and returns the first failure. One
+// goroutine runs a pool's batches.
 func (p *Pool) run(tasks int, run func(task int) error) error {
-	current := &batch{tasks: int64(tasks), run: run}
+	current := &p.runs[p.turn]
+	p.turn = (p.turn + 1) % len(p.runs)
+	current.run = run
+	current.done.Store(0)
+	current.failure.Store(nil)
+	current.claims.Store(uint64(tasks) << claimBits)
 	if p.spinning.Load() {
 		p.current.Store(current)
 	} else {
 		p.wake(current)
 	}
 	current.take()
-	for current.done.Load() < current.tasks {
+	for current.done.Load() < int64(tasks) {
 	}
 	if failure := current.failure.Load(); failure != nil {
 		return *failure

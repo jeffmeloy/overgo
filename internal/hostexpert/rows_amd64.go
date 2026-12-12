@@ -136,27 +136,25 @@ func iq3SVector() rowKernel {
 // vectorKernel is the AVX2 kernel where the processor runs it and the scalar formula elsewhere. A group of two, a
 // split decode token's rows, takes the two-row kernel, which decodes each weight block once for both where the
 // four-row one computed two repeats beside them (host-expert-pairs); a group of three repeats its first token in the
-// empty place.
+// empty place. The tokens' activations and products are the task's scratch: arrays on the stack, passed by pointer
+// through the function values, were moved to the heap on every call.
 func vectorKernel(four, two func(*byte, int, *[tokensPerKernel]*byte, *[tokensPerKernel]float32), one func(*byte, int, *byte) float32,
 	dot func(row, activations []byte, blocks int) float32) rowKernel {
 	if !avx2() {
 		return scalarKernel(dot)
 	}
-	return func(row []byte, blocks int, activations [][]byte, results []float32) {
+	return func(row []byte, blocks int, activations [][]byte, scratch *kernelScratch) {
 		if len(activations) == 1 {
-			results[0] = one(&row[0], blocks, &activations[0][0])
+			scratch.results[0] = one(&row[0], blocks, &activations[0][0])
 			return
 		}
-		var pointers [tokensPerKernel]*byte
-		for index := range pointers {
-			pointers[index] = &activations[min(index, len(activations)-1)][0]
+		for index := range scratch.pointers {
+			scratch.pointers[index] = &activations[min(index, len(activations)-1)][0]
 		}
-		var products [tokensPerKernel]float32
 		if len(activations) == splitParts {
-			two(&row[0], blocks, &pointers, &products)
-		} else {
-			four(&row[0], blocks, &pointers, &products)
+			two(&row[0], blocks, &scratch.pointers, &scratch.results)
+			return
 		}
-		copy(results, products[:len(activations)])
+		four(&row[0], blocks, &scratch.pointers, &scratch.results)
 	}
 }

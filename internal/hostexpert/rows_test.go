@@ -99,7 +99,7 @@ func TestRowsMatchTheFormulas(t *testing.T) {
 		weightValues int
 		activation   func([]float32, []byte) error
 		actBytes     int
-		rows         func([]byte, int, [][]byte, [][]float32, int, int) error
+		rows         rowFunction
 		dot          func([]byte, []byte, int) float32
 		dequantize   func([]byte) []float64
 	}{
@@ -126,7 +126,7 @@ func TestRowsMatchTheFormulas(t *testing.T) {
 				testcheck.NoError(t, format.activation(input, activations[token]))
 				out[token] = make([]float32, rows)
 			}
-			testcheck.NoError(t, format.rows(weights, depth, activations, out, 0, rows))
+			testcheck.NoError(t, format.rows(weights, depth, activations, out, 0, rows, new(kernelScratch)))
 			rowBytes := len(weights) / rows
 			for token := range tokens {
 				reference := format.dequantize(activations[token])
@@ -171,37 +171,6 @@ func dequantizeQ80(blocks []byte) []float64 {
 		}
 	}
 	return values
-}
-
-// BenchmarkIQ4XSRows times a Flash-Next expert matrix's 512 rows of 2,560
-// values against one token and four.
-func BenchmarkIQ4XSRows(b *testing.B) {
-	const depth, rows = 2560, 512
-	draws := rand.New(rand.NewPCG(depth, rows))
-	values := make([]float32, depth*rows)
-	for index := range values {
-		values[index] = float32(draws.NormFloat64()) * 0.02
-	}
-	weights := testcheck.Must(quant.Quantize(dtype.IQ4XS, values))(b)
-	for _, tokens := range []int{1, 4} {
-		activations := make([][]byte, tokens)
-		out := make([][]float32, tokens)
-		for token := range tokens {
-			input := make([]float32, depth)
-			for index := range input {
-				input[index] = float32(draws.NormFloat64())
-			}
-			activations[token] = make([]byte, depth/superBlockValues*q8KBlockBytes)
-			testcheck.NoError(b, quantizeQ8K(input, activations[token]))
-			out[token] = make([]float32, rows)
-		}
-		b.Run(map[int]string{1: "one", 4: "four"}[tokens], func(b *testing.B) {
-			b.SetBytes(int64(len(weights)))
-			for b.Loop() {
-				testcheck.NoError(b, iq4XSRows(weights, depth, activations, out, 0, rows))
-			}
-		})
-	}
 }
 
 // quantizeQ8K quantizes values, a whole number of 256-value blocks, into

@@ -41,6 +41,8 @@ type layerScratch struct {
 	quantizedRows    [][]byte
 	partRows         [][]byte
 	downRows         [][]float32
+	// kernels are each task's row kernel scratch.
+	kernels []kernelScratch
 }
 
 // Layer computes each expert's down products of its tokens, Strata's native_expert order with each quantized row split
@@ -52,11 +54,12 @@ type layerScratch struct {
 // and flipped an exact projection answer with the card's free memory (flashnext-projection-exact). Each weight row is
 // read once for both halves. A pool computes one layer at a time.
 func (p *Pool) Layer(experts []Expert, formats Formats, hidden, intermediate int, activation func(gate, up float32) float32) error {
-	scratch := &p.scratch
+	scratch, call := &p.scratch, &p.call
 	if !Supported(formats, hidden, intermediate) {
 		return errFormats
 	}
-	gateRows, upRows, downRows := rowsOf[formats.Gate], rowsOf[formats.Up], rowsOf[formats.Down]
+	*call = layerCall{experts: experts, hidden: hidden, intermediate: intermediate, activation: activation,
+		gateRows: rowsOf[formats.Gate], upRows: rowsOf[formats.Up], downRows: rowsOf[formats.Down]}
 	firsts := growTo(&scratch.firsts, len(experts)+1)
 	firsts[0] = 0
 	for index, work := range experts {
@@ -67,7 +70,7 @@ func (p *Pool) Layer(experts []Expert, formats Formats, hidden, intermediate int
 	}
 	tokens := firsts[len(experts)]
 	rows := splitParts * tokens
-	activationBytes, quantizedBytes := Q8KBytes(hidden)/splitParts, intermediate/blockValues*q80BlockBytes
+	activationBytes, quantizedBytes := Q8KBytes(hidden)/splitParts, call.quantizedBytes()
 	if len(scratch.gates) < rows*intermediate {
 		scratch.gates, scratch.ups = make([]float32, rows*intermediate), make([]float32, rows*intermediate)
 	}
@@ -96,73 +99,102 @@ func (p *Pool) Layer(experts []Expert, formats Formats, hidden, intermediate int
 			downs[splitParts*at], downs[splitParts*at+1] = work.Out[token], scratch.downs[at*hidden:(at+1)*hidden]
 		}
 	}
-	span := p.taskRows(intermediate, len(experts))
-	spans := (intermediate + span - 1) / span
-	if err := p.run(len(experts)*spans, func(task int) error {
-		expert, first := task/spans, task%spans*span
-		end := min(first+span, intermediate)
-		work := experts[expert]
-		from, to := splitParts*firsts[expert], splitParts*firsts[expert+1]
-		gate, up := gates[from:to], ups[from:to]
-		if err := gateRows(work.Gate, hidden, parts[from:to], gate, first, end); err != nil {
-			return err
-		}
-		if err := upRows(work.Up, hidden, parts[from:to], up, first, end); err != nil {
-			return err
-		}
-		for token := 0; token < len(gate); token += splitParts {
-			for row := first; row < end; row++ {
-				gate[token][row] = activation(gate[token][row]+gate[token+1][row], up[token][row]+up[token+1][row])
-			}
-		}
-		return nil
-	}); err != nil {
+	if err := p.run(p.split(intermediate, len(experts)), p.tasks.gateUp); err != nil {
 		return err
 	}
 	// A decode window's few rows are quantized by the caller between the phases, as Strata's host quantizes them
 	// between its split phases, where handing them to the workers took longer than the rows; a prompt's many are spread
 	// across the workers.
-	quantize := func(token int) error {
-		at := splitParts * token
-		return quantizeSplitQ80(gates[at], scratch.quantized[at*quantizedBytes:(at+splitParts)*quantizedBytes])
-	}
 	if tokens <= callerQuantizedRows {
 		for token := range tokens {
-			if err := quantize(token); err != nil {
+			if err := p.quantizeTask(token); err != nil {
 				return err
 			}
 		}
-	} else if err := p.run(tokens, quantize); err != nil {
+	} else if err := p.run(tokens, p.tasks.quantize); err != nil {
 		return err
 	}
-	span = p.taskRows(hidden, len(experts))
-	spans = (hidden + span - 1) / span
-	return p.run(len(experts)*spans, func(task int) error {
-		expert, first := task/spans, task%spans*span
-		end := min(first+span, hidden)
-		from, to := splitParts*firsts[expert], splitParts*firsts[expert+1]
-		out := downs[from:to]
-		if err := downRows(experts[expert].Down, intermediate, quantized[from:to], out, first, end); err != nil {
-			return err
-		}
-		for token := 0; token < len(out); token += splitParts {
-			for row := first; row < end; row++ {
-				out[token][row] += out[token+1][row]
-			}
-		}
-		return nil
-	})
+	return p.run(p.split(hidden, len(experts)), p.tasks.down)
 }
 
-// taskRows is how many of a phase's rows of each expert a task computes:
-// layerSpan, or fewer where its tasks would not reach every worker (or the
-// pool's tasks a thread), as one decode token's expert's would not.
-func (p *Pool) taskRows(rows, experts int) int {
+// layerCall is what a pool's tasks compute: a layer's experts, widths, activation and rows of each format, the rows a
+// task of the phase takes (span) and the tasks an expert's phase is (spans); or QuantizeQ8K's rows of values and
+// blocks. Its tasks are the pool's methods, bound once, so a layer's phases make no closures.
+type layerCall struct {
+	experts                    []Expert
+	hidden, intermediate       int
+	activation                 func(gate, up float32) float32
+	gateRows, upRows, downRows rowFunction
+	span, spans                int
+	values                     [][]float32
+	blocks                     [][]byte
+}
+
+// quantizedBytes is a row of the intermediate values quantized as Q8_0, one of a split token's two.
+func (c *layerCall) quantizedBytes() int {
+	return c.intermediate / blockValues * q80BlockBytes
+}
+
+// gateUpTask computes a task's gate and up rows of its expert against both halves of each of its tokens, and the
+// activation of each sum.
+func (p *Pool) gateUpTask(task int) error {
+	call, scratch := &p.call, &p.scratch
+	expert, first := task/call.spans, task%call.spans*call.span
+	end := min(first+call.span, call.intermediate)
+	work := call.experts[expert]
+	from, to := splitParts*scratch.firsts[expert], splitParts*scratch.firsts[expert+1]
+	gate, up, parts := scratch.gateRows[from:to], scratch.upRows[from:to], scratch.partRows[from:to]
+	if err := call.gateRows(work.Gate, call.hidden, parts, gate, first, end, &scratch.kernels[task]); err != nil {
+		return err
+	}
+	if err := call.upRows(work.Up, call.hidden, parts, up, first, end, &scratch.kernels[task]); err != nil {
+		return err
+	}
+	for token := 0; token < len(gate); token += splitParts {
+		for row := first; row < end; row++ {
+			gate[token][row] = call.activation(gate[token][row]+gate[token+1][row], up[token][row]+up[token+1][row])
+		}
+	}
+	return nil
+}
+
+// quantizeTask quantizes a token's activated intermediate values in two halves as Q8_0.
+func (p *Pool) quantizeTask(token int) error {
+	at, quantizedBytes := splitParts*token, p.call.quantizedBytes()
+	return quantizeSplitQ80(p.scratch.gateRows[at], p.scratch.quantized[at*quantizedBytes:(at+splitParts)*quantizedBytes])
+}
+
+// downTask computes a task's down rows of its expert against both halves of each of its tokens' quantized values,
+// summed into the token's output.
+func (p *Pool) downTask(task int) error {
+	call, scratch := &p.call, &p.scratch
+	expert, first := task/call.spans, task%call.spans*call.span
+	end := min(first+call.span, call.hidden)
+	from, to := splitParts*scratch.firsts[expert], splitParts*scratch.firsts[expert+1]
+	out := scratch.downRows[from:to]
+	if err := call.downRows(call.experts[expert].Down, call.intermediate, scratch.quantizedRows[from:to], out, first, end, &scratch.kernels[task]); err != nil {
+		return err
+	}
+	for token := 0; token < len(out); token += splitParts {
+		for row := first; row < end; row++ {
+			out[token][row] += out[token+1][row]
+		}
+	}
+	return nil
+}
+
+// split sets how many of a phase's rows of each expert a task computes, the call's span, and answers the phase's
+// tasks: layerSpan rows, or fewer where its tasks would not reach every worker (or the pool's tasks a thread), as one
+// decode token's expert's would not.
+func (p *Pool) split(rows, experts int) int {
 	tasks := p.workers
 	if p.tasksPerThread > 0 {
 		tasks = p.tasksPerThread * (p.workers + 1)
 	}
-	return min(layerSpan, max(1, (rows*experts+tasks-1)/tasks))
+	p.call.span = min(layerSpan, max(1, (rows*experts+tasks-1)/tasks))
+	p.call.spans = (rows + p.call.span - 1) / p.call.span
+	growTo(&p.scratch.kernels, experts*p.call.spans)
+	return experts * p.call.spans
 }
 
 // growTo answers the first n of the slice at s, grown first where it holds fewer.

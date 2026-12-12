@@ -16,21 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "host-expert-row-scratch",
-      "title": "The host expert row kernel allocates nothing per row",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Eliminate row and successful task allocations. Compare direct calls to the existing noescape assembly with task-owned scratch. Keep the smallest bit-exact winner. Cover the results array in rows. Take the address of an error copy only on failure.",
-          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$' \u0026\u0026 go test ./internal/hostexpert -count=1 -run '^TestSuccessfulBatchTasksAllocateNothingAndKeepFirstError$'",
-          "files": [
-            "internal/hostexpert"
-          ],
-          "rationale": "SQA-802. vectorKernel accounted for 519.9M allocations. Check escapes with go build -gcflags=-m ./internal/hostexpert. Use AllocsPerRun after warmup on rows and successful batch.take. Preserve first error, concurrent isolation, split tails, scalar and AVX parity. Check activation and scalar indirection only if still hot. Reuse flat layer storage and row views. Report rows/s and allocations in existing benchmarks. Batch with repeatability when ready. Confirm in strata-wait-cost/do."
-        }
-      ]
-    },
-    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -54,24 +39,6 @@
             "strata-output-repeatable/do",
             "host-expert-row-scratch/do"
           ]
-        }
-      ]
-    },
-    {
-      "id": "typed-read-copies",
-      "title": "A typed read copies nothing it just decoded, and DeepCopy plans each type's copy once",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Drop the clone of a freshly decoded document and visit only a type's reference fields. Report B/op and allocations of the history and thread pages before and after.",
-          "verify": "go test ./internal/artifact -count=1 -run '^(TestAParsedDocumentIsNotCloned|TestDeepCopyVisitsOnlyReferenceFields)$'",
-          "files": [
-            "internal/artifact/document_codec.go",
-            "internal/artifact/clone.go",
-            "internal/artifact/document_codec_test.go",
-            "internal/artifact/clone_test.go"
-          ],
-          "rationale": "Measured after history-list-one-head/do: DeepCopy is 29% of /interactions and 31% of /agents/thread allocated objects (runrecord.Interaction, the transcript); holdsReference walks reflect fields on every copy. Neither type is value-only as a whole, so a whole-type fast path never applies. parseCanonical clones a value it just decoded and nothing else holds: drop that clone. After copyRefusal, plan each type's reference fields once and skip value-only fields. Keep nil versus empty and isolation."
         }
       ]
     },

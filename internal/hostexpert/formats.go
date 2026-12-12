@@ -35,15 +35,15 @@ var iq3SGrid = quant.IQ3SGrid
 // iq3SRows sets out[t][r] to the product of row r of weights, IQ3_S rows of
 // depth values one after another, with token t's Q8_K activations, for the
 // rows from first to end.
-func iq3SRows(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int) error {
-	return rows(weights, depth, superBlockValues, iq3SBlockBytes, q8KBlockBytes, activations, out, first, end, iq3SKernel())
+func iq3SRows(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int, scratch *kernelScratch) error {
+	return rows(weights, depth, superBlockValues, iq3SBlockBytes, q8KBlockBytes, activations, out, first, end, iq3SKernel(), scratch)
 }
 
 // q80Rows sets out[t][r] to the product of row r of weights, Q8_0 rows of
 // depth values one after another, with token t's Q8_0 activations, for the
 // rows from first to end.
-func q80Rows(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int) error {
-	return rows(weights, depth, blockValues, q80BlockBytes, q80BlockBytes, activations, out, first, end, q80Kernel())
+func q80Rows(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int, scratch *kernelScratch) error {
+	return rows(weights, depth, blockValues, q80BlockBytes, q80BlockBytes, activations, out, first, end, q80Kernel(), scratch)
 }
 
 // iq3SDot is ggml_vec_dot_iq3_s_q8_K: each 32-value sub-block's integer sum

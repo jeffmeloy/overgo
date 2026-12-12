@@ -170,3 +170,51 @@ func TestDocumentCodecReadOwnsCanonicalLifecycle(t *testing.T) {
 		t.Fatal("non-canonical encoding accepted")
 	}
 }
+
+// TestAParsedDocumentIsNotCloned holds a typed read to the value it decoded.
+//   - Parse, Read and Normalize return the slices their decode made, because nothing else holds them
+//   - a Clone that also normalizes still runs once on each parsed document
+func TestAParsedDocumentIsNotCloned(t *testing.T) {
+	codec := JSONDocumentCodec(
+		"codec fixture", KindEvidence, "application/vnd.overgo.codec-fixture+json", "overgo/codec-fixture/v1",
+		func(value *codecFixture) error {
+			slices.Sort(value.Names)
+			return nil
+		},
+		func(value codecFixture) ID { return value.ID },
+		func(value *codecFixture, id ID) { value.ID = id },
+	)
+	decode := codec.Decode
+	var decoded *string
+	codec.Decode = func(data []byte, value *codecFixture) error {
+		err := decode(data, value)
+		if len(value.Names) > 0 {
+			decoded = &value.Names[0]
+		}
+		return err
+	}
+	document := testcheck.Must(codec.New(codecFixture{Names: []string{"second", "first"}}))(t)
+	content := testcheck.Must(codec.Content(document))(t)
+	parsed := testcheck.Must(codec.Parse(content.Data))(t)
+	if parsed.ID != document.ID || &parsed.Names[0] != decoded {
+		t.Fatalf("Parse returned a copy of the document it decoded: %+v", parsed)
+	}
+	loaded, ok, err := codec.Read(t.Context(), documentReader{content: content}, document.ID)
+	if err != nil || !ok || loaded.ID != document.ID || &loaded.Names[0] != decoded {
+		t.Fatalf("Read returned a copy of the document it decoded: %+v/%v/%v", loaded, ok, err)
+	}
+	normalized, _, err := codec.Normalize(content.Data)
+	if err != nil || normalized.ID != document.ID || &normalized.Names[0] != decoded {
+		t.Fatalf("Normalize returned a copy of the document it decoded: %+v/%v", normalized, err)
+	}
+
+	clones := 0
+	normalizing := codec.WithClone(func(value codecFixture) codecFixture {
+		clones++
+		value.Names = slices.Clone(value.Names)
+		return value
+	})
+	if parsed := testcheck.Must(normalizing.Parse(content.Data))(t); clones != 1 || parsed.ID != document.ID {
+		t.Fatalf("a normalizing clone ran %d times on a parsed document: %+v", clones, parsed)
+	}
+}

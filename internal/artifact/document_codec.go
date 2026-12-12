@@ -23,6 +23,8 @@ type DocumentCodec[T any] struct {
 	Clone        func(T) T
 	Identity     func(T) ID
 	SetIdentity  func(*T, ID)
+	// cloneOnlyCopies <=> Clone is DeepCopy, so a value nothing else holds is its own copy and Clone is skipped for it.
+	cloneOnlyCopies bool
 }
 
 // JSONDocumentCodec returns a strict JSON codec with a caller-owned schema that copies a value by DeepCopy.
@@ -39,19 +41,20 @@ func JSONDocumentCodec[T any](
 		Contract: DocumentContract{
 			Kind: kind, MediaType: mediaType, Schema: schema,
 		},
-		Decode:       func(data []byte, value *T) error { return strictjson.DecodeBytes(data, value) },
-		Encode:       func(value T) ([]byte, error) { return json.Marshal(value) },
-		Canonicalize: canonicalize,
-		Clone:        DeepCopy[T](),
-		Identity:     identity,
-		SetIdentity:  setIdentity,
+		Decode:          func(data []byte, value *T) error { return strictjson.DecodeBytes(data, value) },
+		Encode:          func(value T) ([]byte, error) { return json.Marshal(value) },
+		Canonicalize:    canonicalize,
+		Clone:           DeepCopy[T](),
+		Identity:        identity,
+		SetIdentity:     setIdentity,
+		cloneOnlyCopies: true,
 	}
 }
 
 // WithClone returns the codec with clone in place of its copy.
 //   - clone != DeepCopy <=> the copy also normalizes the value, and that normalization is part of the document's canonical form.
 func (c DocumentCodec[T]) WithClone(clone func(T) T) DocumentCodec[T] {
-	c.Clone = clone
+	c.Clone, c.cloneOnlyCopies = clone, false
 	return c
 }
 
@@ -74,7 +77,7 @@ func (c DocumentCodec[T]) New(value T) (T, error) {
 	if err := c.validate(); err != nil {
 		return value, err
 	}
-	value, data, contract, err := c.canonical(value)
+	value, data, contract, err := c.canonical(value, false)
 	if err != nil {
 		return value, err
 	}
@@ -221,7 +224,7 @@ func (c DocumentCodec[T]) Normalize(data []byte) (T, []byte, error) {
 	if err := c.Decode(data, &decoded); err != nil {
 		return decoded, nil, fmt.Errorf("%s: decode document: %w", c.Name, err)
 	}
-	value, canonical, contract, err := c.canonical(decoded)
+	value, canonical, contract, err := c.canonical(decoded, true)
 	if err != nil {
 		return decoded, nil, err
 	}
@@ -243,7 +246,7 @@ func (c DocumentCodec[T]) validated(value T) ([]byte, DocumentContract, error) {
 		return nil, DocumentContract{}, err
 	}
 	id := c.Identity(value)
-	canonical, data, contract, err := c.canonical(value)
+	canonical, data, contract, err := c.canonical(value, false)
 	if err != nil {
 		return nil, DocumentContract{}, err
 	}
@@ -288,8 +291,12 @@ func (c DocumentCodec[T]) DependentBatch(key string, value T, parents ...ID) (Ba
 	return c.Batch(key, value, DependencyLineage(c.Identity(value), parents...), nil)
 }
 
-func (c DocumentCodec[T]) canonical(value T) (T, []byte, DocumentContract, error) {
-	value = c.Clone(value)
+// canonical returns value's canonical form and its encoding.
+//   - owned <=> nothing else holds value, as with a value just decoded, so only a Clone that also normalizes runs on it
+func (c DocumentCodec[T]) canonical(value T, owned bool) (T, []byte, DocumentContract, error) {
+	if !owned || !c.cloneOnlyCopies {
+		value = c.Clone(value)
+	}
 	c.SetIdentity(&value, ID{})
 	if err := c.Canonicalize(&value); err != nil {
 		return value, nil, DocumentContract{}, err
@@ -306,7 +313,7 @@ func (c DocumentCodec[T]) parseCanonical(data []byte) (T, []byte, DocumentContra
 	if err := c.Decode(data, &decoded); err != nil {
 		return decoded, nil, DocumentContract{}, fmt.Errorf("%s: decode document: %w", c.Name, err)
 	}
-	value, canonical, contract, err := c.canonical(decoded)
+	value, canonical, contract, err := c.canonical(decoded, true)
 	if err != nil {
 		return decoded, nil, DocumentContract{}, err
 	}

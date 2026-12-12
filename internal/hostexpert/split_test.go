@@ -40,7 +40,7 @@ func TestASplitRowStandsNearTheValues(t *testing.T) {
 			testcheck.NoError(t, position.split(values, quantized))
 			half := len(quantized) / splitParts
 			out := [][]float32{make([]float32, position.rows), make([]float32, position.rows)}
-			testcheck.NoError(t, position.rowsOf(position.weights, position.depth, [][]byte{quantized[:half], quantized[half:]}, out, 0, position.rows))
+			testcheck.NoError(t, position.rowsOf(position.weights, position.depth, [][]byte{quantized[:half], quantized[half:]}, out, 0, position.rows, new(kernelScratch)))
 			weights := testcheck.Must(quant.Dequantize(position.format, position.weights, uint64(position.depth*position.rows)))(t)
 			exact := make([]float64, position.rows)
 			for row := range position.rows {

@@ -33,100 +33,135 @@ func CloneAliasBindings(bindings []AliasBinding) []AliasBinding {
 //   - an interface, func or channel value and a map key are copied as they are
 //   - DeepCopy panics when T holds an unexported field other than an embedded struct with a slice, map or pointer, because reflection cannot replace it
 //   - so a codec of such a type is refused when its package initializes and never while it copies a document.
+//   - T's copy is planned once: a copy visits only the fields that can hold a slice, map or pointer, and the assignment copies every other one.
 func DeepCopy[T any]() func(T) T {
-	if err := copyRefusal(reflect.TypeFor[T](), map[reflect.Type]bool{}); err != nil {
+	plan, err := copyPlanner{}.plan(reflect.TypeFor[T]())
+	if err != nil {
 		panic(fmt.Sprintf("artifact: no deep copy of %s: %v", reflect.TypeFor[T](), err))
 	}
+	if plan == nil {
+		return func(value T) T { return value }
+	}
 	return func(value T) T {
-		copyReferences(reflect.ValueOf(&value).Elem(), reflect.ValueOf(value))
+		(*plan)(reflect.ValueOf(&value).Elem())
 		return value
 	}
 }
 
-// copyReferences replaces each slice, map and pointer target that dst shares with src by a copy.
-//   - dst equals src on entry
-func copyReferences(dst, src reflect.Value) {
-	switch src.Kind() {
-	case reflect.Pointer:
-		if !src.IsNil() {
-			dst.Set(reflect.New(src.Type().Elem()))
-			dst.Elem().Set(src.Elem())
-			copyReferences(dst.Elem(), src.Elem())
-		}
-	case reflect.Map:
-		if !src.IsNil() {
-			dst.Set(reflect.MakeMapWithSize(src.Type(), src.Len()))
-			for entry := src.MapRange(); entry.Next(); {
-				value := reflect.New(src.Type().Elem()).Elem()
-				value.Set(entry.Value())
-				copyReferences(value, entry.Value())
-				dst.SetMapIndex(entry.Key(), value)
-			}
-		}
-	case reflect.Struct:
-		for index := range src.NumField() {
-			if field := src.Type().Field(index); copied(field) && holdsReference(field.Type) {
-				copyReferences(dst.Field(index), src.Field(index))
-			}
-		}
-	case reflect.Slice:
-		if src.IsNil() {
-			return
-		}
-		dst.Set(reflect.MakeSlice(src.Type(), src.Len(), src.Len()))
-		reflect.Copy(dst, src)
-		fallthrough
-	case reflect.Array:
-		if holdsReference(src.Type().Elem()) {
-			for index := range src.Len() {
-				copyReferences(dst.Index(index), src.Index(index))
-			}
-		}
+// copyPlan replaces, in place, each slice, map and pointer target that a value shares with its original by a copy.
+//   - a nil *copyPlan is the plan of a type that holds no slice, map or pointer, which assignment copies whole
+type copyPlan func(reflect.Value)
+
+// copyPlanner holds the plan of each type planned so far.
+//   - a type the planner meets again while planning it reaches itself through a slice, map or pointer, so its entry is already non-nil
+type copyPlanner map[reflect.Type]*copyPlan
+
+// plan returns t's copy plan.
+//   - err != nil <=> a field within t holds a slice, map or pointer that reflection cannot replace: an unexported field other than an embedded struct
+func (plans copyPlanner) plan(t reflect.Type) (*copyPlan, error) {
+	if plan, seen := plans[t]; seen {
+		return plan, nil
 	}
+	plan := new(copyPlan)
+	plans[t] = plan
+	switch t.Kind() {
+	case reflect.Pointer:
+		element, err := plans.plan(t.Elem())
+		*plan = func(value reflect.Value) {
+			if value.IsNil() {
+				return
+			}
+			target := reflect.New(t.Elem())
+			target.Elem().Set(value.Elem())
+			value.Set(target)
+			if element != nil {
+				(*element)(target.Elem())
+			}
+		}
+		return plan, err
+	case reflect.Map:
+		element, err := plans.plan(t.Elem())
+		*plan = func(value reflect.Value) {
+			if value.IsNil() {
+				return
+			}
+			copied := reflect.MakeMapWithSize(t, value.Len())
+			key, entry := reflect.New(t.Key()).Elem(), reflect.New(t.Elem()).Elem()
+			for item := value.MapRange(); item.Next(); {
+				key.SetIterKey(item)
+				entry.SetIterValue(item)
+				if element != nil {
+					(*element)(entry)
+				}
+				copied.SetMapIndex(key, entry)
+			}
+			value.Set(copied)
+		}
+		return plan, err
+	case reflect.Slice:
+		element, err := plans.plan(t.Elem())
+		*plan = func(value reflect.Value) {
+			if value.IsNil() {
+				return
+			}
+			copied := reflect.MakeSlice(t, value.Len(), value.Len())
+			reflect.Copy(copied, value)
+			value.Set(copied)
+			if element != nil {
+				for index := range copied.Len() {
+					(*element)(copied.Index(index))
+				}
+			}
+		}
+		return plan, err
+	case reflect.Array:
+		element, err := plans.plan(t.Elem())
+		if element == nil {
+			plans[t] = nil
+			return nil, err
+		}
+		*plan = func(value reflect.Value) {
+			for index := range value.Len() {
+				(*element)(value.Index(index))
+			}
+		}
+		return plan, err
+	case reflect.Struct:
+		type fieldPlan struct {
+			index int
+			plan  *copyPlan
+		}
+		var fields []fieldPlan
+		for index := range t.NumField() {
+			field := t.Field(index)
+			fieldCopy, err := plans.plan(field.Type)
+			if fieldCopy != nil && !copied(field) {
+				return nil, fmt.Errorf("unexported field %s.%s of type %s holds a reference the copy would share", t, field.Name, field.Type)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if fieldCopy != nil {
+				fields = append(fields, fieldPlan{index, fieldCopy})
+			}
+		}
+		if len(fields) == 0 {
+			plans[t] = nil
+			return nil, nil
+		}
+		*plan = func(value reflect.Value) {
+			for _, field := range fields {
+				(*field.plan)(value.Field(field.index))
+			}
+		}
+		return plan, nil
+	}
+	plans[t] = nil
+	return nil, nil
 }
 
-// copied reports whether copyReferences reaches a struct field.
+// copied reports whether a copy plan reaches a struct field.
 //   - reflection sets an exported field and the exported fields of an embedded struct, and no other unexported field
 func copied(field reflect.StructField) bool {
 	return field.IsExported() || field.Anonymous && field.Type.Kind() == reflect.Struct
-}
-
-// holdsReference reports whether assigning a value of t shares a slice, map or pointer target.
-func holdsReference(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Pointer, reflect.Slice, reflect.Map:
-		return true
-	case reflect.Array:
-		return holdsReference(t.Elem())
-	case reflect.Struct:
-		for field := range t.Fields() {
-			if holdsReference(field.Type) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// copyRefusal names the first field within t that holds a slice, map or pointer and that copyReferences cannot reach.
-//   - nil <=> a copy of any t value shares no slice, map or pointer target with it
-func copyRefusal(t reflect.Type, seen map[reflect.Type]bool) error {
-	if seen[t] {
-		return nil
-	}
-	seen[t] = true
-	switch t.Kind() {
-	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
-		return copyRefusal(t.Elem(), seen)
-	case reflect.Struct:
-		for field := range t.Fields() {
-			if !copied(field) && holdsReference(field.Type) {
-				return fmt.Errorf("unexported field %s.%s of type %s holds a reference the copy would share", t, field.Name, field.Type)
-			}
-			if err := copyRefusal(field.Type, seen); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

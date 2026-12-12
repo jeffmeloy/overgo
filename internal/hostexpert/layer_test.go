@@ -103,8 +103,8 @@ func TestLayerMatchesTheSerialLayer(t *testing.T) {
 				gate := [][]float32{make([]float32, testIntermediate), make([]float32, testIntermediate)}
 				up := [][]float32{make([]float32, testIntermediate), make([]float32, testIntermediate)}
 				parts := [][]byte{activations[:half], activations[half:]}
-				testcheck.NoError(t, rowsOf[formats.Gate](work.Gate, testHidden, parts, gate, 0, testIntermediate))
-				testcheck.NoError(t, rowsOf[formats.Up](work.Up, testHidden, parts, up, 0, testIntermediate))
+				testcheck.NoError(t, rowsOf[formats.Gate](work.Gate, testHidden, parts, gate, 0, testIntermediate, new(kernelScratch)))
+				testcheck.NoError(t, rowsOf[formats.Up](work.Up, testHidden, parts, up, 0, testIntermediate, new(kernelScratch)))
 				for row := range testIntermediate {
 					gate[0][row] = silu(gate[0][row]+gate[1][row], up[0][row]+up[1][row])
 				}
@@ -112,7 +112,7 @@ func TestLayerMatchesTheSerialLayer(t *testing.T) {
 				testcheck.NoError(t, quantizeSplitQ80(gate[0], quantized))
 				down := [][]float32{make([]float32, testHidden), make([]float32, testHidden)}
 				quantizedHalf := len(quantized) / splitParts
-				testcheck.NoError(t, rowsOf[formats.Down](work.Down, testIntermediate, [][]byte{quantized[:quantizedHalf], quantized[quantizedHalf:]}, down, 0, testHidden))
+				testcheck.NoError(t, rowsOf[formats.Down](work.Down, testIntermediate, [][]byte{quantized[:quantizedHalf], quantized[quantizedHalf:]}, down, 0, testHidden, new(kernelScratch)))
 				for row := range testHidden {
 					down[0][row] += down[1][row]
 				}

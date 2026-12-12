@@ -14,7 +14,7 @@ type Formats struct {
 }
 
 // rowFunction computes rows of one format against a token's activations.
-type rowFunction func(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int) error
+type rowFunction func(weights []byte, depth int, activations [][]byte, out [][]float32, first, end int, scratch *kernelScratch) error
 
 // rowsOf is each format the pool computes and its rows: the 256-value block
 // formats against Q8_K activations, the gate and up banks', and the 32-value
@@ -62,5 +62,11 @@ func (p *Pool) QuantizeQ8K(values [][]float32, blocks [][]byte) error {
 		}
 		return nil
 	}
-	return p.run(len(values), func(row int) error { return quantizeSplitQ8K(values[row], blocks[row]) })
+	p.call.values, p.call.blocks = values, blocks
+	return p.run(len(values), p.tasks.activations)
+}
+
+// activationsTask quantizes QuantizeQ8K's row of values.
+func (p *Pool) activationsTask(row int) error {
+	return quantizeSplitQ8K(p.call.values[row], p.call.blocks[row])
 }

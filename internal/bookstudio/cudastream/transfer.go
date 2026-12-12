@@ -48,6 +48,7 @@ type Transfer struct {
 	mu           sync.Mutex
 	residentPtrs []driver.DevicePtr
 	stagePtrs    [2]driver.DevicePtr
+	slotDoneEv   [2]driver.Event
 	liveBytes    uint64
 	peakBytes    uint64
 }
@@ -106,6 +107,8 @@ func (t *Transfer) PrefetchStage(ctx context.Context, idx int, slot int) (Staged
 	}
 	t.mu.Lock()
 	ptr := t.stagePtrs[slot]
+	doneEv := t.slotDoneEv[slot]
+	t.slotDoneEv[slot] = 0
 	if ptr == 0 {
 		var err error
 		ptr, err = t.drv.MemAlloc(t.blockBytes)
@@ -121,6 +124,12 @@ func (t *Transfer) PrefetchStage(ctx context.Context, idx int, slot int) (Staged
 	}
 	t.mu.Unlock()
 
+	// Ensure copyStream waits for computeStream to finish reading this slot before overwriting it.
+	// WaitEvent consumes and releases doneEv.
+	if doneEv != 0 {
+		_ = t.drv.WaitEvent(t.copyStream, doneEv)
+	}
+
 	if err := t.drv.MemcpyHtoDAsync(ptr, t.hostBlocks[idx], t.copyStream); err != nil {
 		return StagedDeviceBlock{}, fmt.Errorf("MemcpyHtoDAsync block %d -> slot %d: %w", idx, slot, err)
 	}
@@ -132,18 +141,24 @@ func (t *Transfer) PrefetchStage(ctx context.Context, idx int, slot int) (Staged
 }
 
 // WaitReady inserts a non-blocking GPU stream dependency so computeStream waits for copyStream's event.
+// WaitEvent consumes and releases blk.Ready.
 func (t *Transfer) WaitReady(blk StagedDeviceBlock) error {
 	if blk.Resident || blk.Ready == 0 {
 		return nil
 	}
-	err := t.drv.WaitEvent(t.computeStream, blk.Ready)
-	_ = t.drv.ReleaseEvent(blk.Ready)
-	return err
+	return t.drv.WaitEvent(t.computeStream, blk.Ready)
 }
 
 func (t *Transfer) ReleaseStage(slot int) {
-	// Keep staging slot device allocation warm across blocks to avoid MemAlloc/MemFree churn;
-	// ReleaseAll frees every staging and resident allocation cleanly at stage teardown.
+	// Record when computeStream finishes using this staging slot so copyStream won't overwrite it early.
+	if ev, err := t.drv.RecordEvent(t.computeStream); err == nil {
+		t.mu.Lock()
+		if old := t.slotDoneEv[slot]; old != 0 {
+			_ = t.drv.ReleaseEvent(old)
+		}
+		t.slotDoneEv[slot] = ev
+		t.mu.Unlock()
+	}
 }
 
 func (t *Transfer) ReleaseAll() {
@@ -151,6 +166,12 @@ func (t *Transfer) ReleaseAll() {
 	_ = t.drv.StreamSynchronize(t.computeStream)
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	for i := range t.slotDoneEv {
+		if t.slotDoneEv[i] != 0 {
+			_ = t.drv.ReleaseEvent(t.slotDoneEv[i])
+			t.slotDoneEv[i] = 0
+		}
+	}
 	for _, ptr := range t.residentPtrs {
 		_ = t.drv.MemFree(ptr)
 	}

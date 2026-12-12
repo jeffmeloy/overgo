@@ -178,46 +178,35 @@ func (s *BlockStreamer[B]) ForEachBlock(ctx context.Context, compute func(idx in
 	}
 
 	// 2. Double-buffered async prefetch over remaining blocks [start..TotalBlocks-1].
-	type fetchResult struct {
-		block B
-		err   error
-	}
-	startFetch := func(idx, slot int) <-chan fetchResult {
-		ch := make(chan fetchResult, 1)
-		go func() {
-			blk, err := s.transfer.PrefetchStage(ctx, idx, slot)
-			ch <- fetchResult{block: blk, err: err}
-		}()
-		return ch
-	}
-
+	// Calls PrefetchStage on the caller's thread so OS-thread-bound GPU contexts (CUDA)
+	// remain valid while the GPU DMA copy stream overlaps block i+1 with compute(i).
 	curSlot := 0
-	curCh := startFetch(start, curSlot)
+	curBlk, err := s.transfer.PrefetchStage(ctx, start, curSlot)
+	if err != nil {
+		return fmt.Errorf("prefetch block %d: %w", start, err)
+	}
 
 	for i := start; i < s.plan.TotalBlocks; i++ {
-		res := <-curCh
-		if res.err != nil {
-			return fmt.Errorf("prefetch block %d: %w", i, res.err)
-		}
-
-		// Launch prefetch of i+1 into the OTHER slot while compute(i) executes!
-		var nextCh <-chan fetchResult
+		var nextBlk B
+		var nextErr error
 		nextSlot := 1 - curSlot
 		if i+1 < s.plan.TotalBlocks {
-			nextCh = startFetch(i+1, nextSlot)
+			nextBlk, nextErr = s.transfer.PrefetchStage(ctx, i+1, nextSlot)
 		}
 
-		compErr := compute(i, res.block)
+		compErr := compute(i, curBlk)
 		s.transfer.ReleaseStage(curSlot)
 		if compErr != nil {
-			if nextCh != nil {
-				<-nextCh
+			if i+1 < s.plan.TotalBlocks && nextErr == nil {
 				s.transfer.ReleaseStage(nextSlot)
 			}
 			return compErr
 		}
+		if nextErr != nil {
+			return fmt.Errorf("prefetch block %d: %w", i+1, nextErr)
+		}
 		curSlot = nextSlot
-		curCh = nextCh
+		curBlk = nextBlk
 	}
 	return nil
 }

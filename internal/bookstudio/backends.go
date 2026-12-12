@@ -1376,12 +1376,9 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			}
 		}
 	}
-	if shot.BlockingPasses != nil {
-		addRef(shot.BlockingPasses.ShadedPath)
-		if graph == "fl2va" {
-			addRef(shot.BlockingPasses.EndKeyframePath)
-		}
-	}
+	// NOTE: 3D Action Director clay/pose/depth passes (shot.BlockingPasses) are baked for
+	// ControlNet / 3D stage blocking preview — do NOT feed grey clay renders into Ref2VA's
+	// photorealistic appearance ref_images slots, which must stay pure photo cards + previous closing frame.
 
 	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
 		Graph:          graph,

@@ -52,7 +52,7 @@ proj = req("POST", f"{studio_url}/api/projects", {
 pid = proj["id"]
 plan = proj["vram_plan"]
 print(f"Created project {pid}: {title}")
-print(f"VRAM Plan: tier={plan['tier']} usable={plan['usable_vram_gb']}GB resident={plan['resident_blocks']}/{plan['total_blocks']} stream={plan['block_streaming']} steps={plan['recommended_steps']}")
+print(f"VRAM Plan: tier={plan.get('tier_label')} budget={plan.get('budget_vram_gb')}GB peak={plan.get('peak_across_stages_gb')}GB steps={plan.get('recommended_steps')} max_frames={plan.get('max_frames_per_segment')}")
 
 t0 = time.time()
 req("POST", f"{studio_url}/api/projects/{pid}/run", {})

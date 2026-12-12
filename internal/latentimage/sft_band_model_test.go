@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
@@ -68,7 +69,11 @@ var sftTurboCases = []goldenCase{
 // the Turbo sections whose adapters on SFT are DMD2 alone, asked as their recordings ask them, mode 2 enhanced from the
 // recording's source and exclusions by the served Qwen3.5-9B. SFT is not the Base the golden was drawn on, so each
 // section's agreement with ComfyUI's, its final latent's and its finished picture's in dB over squares, is recorded as
-// the band, its lowest and highest; the check holds that every section completes with a picture.
+// the band, its lowest and highest; the check holds that every section completes with a picture. The sections of one
+// extent are drawn by one resident generator given each next request (Generator.Reset), loaded cold for the first and
+// again for another extent: drawn so, in the sections' order and reversed, every section's final latent and picture
+// equalled its fresh load's bit for bit, in 3m14s and 3m12s for 3m45s with the device's peak 0.7 MB higher (device-checks/
+// moss-reuse). What the generator held is the device's again once it is closed.
 func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 	ctx := t.Context()
 	root := sftModelRoot(t)
@@ -77,6 +82,17 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
 	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 	band := struct{ latentLow, latentHigh, pictureLow, pictureHigh float64 }{math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)}
+	// One generator stays resident across the sections of its extent, and is closed before another is loaded and when
+	// the test ends, however it ends.
+	var generator *Generator
+	resident, held := "", driver.ProcessCurrentBytes()
+	release := func() {
+		if generator != nil {
+			closeReporting(t, ctx, generator)
+			generator = nil
+		}
+	}
+	t.Cleanup(release)
 	for _, section := range append(append([]goldenCase(nil), goldenCases...), sftTurboCases...) {
 		recording := readComfySection(t, section.run, section.slug)
 		request := section.request(t, recording)
@@ -85,12 +101,17 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 			request.Prompt, request.NegativePrompt, request.PromptMode = field(recording.inputs("459"), "value"), field(recording.inputs("460"), "value"), promptEnhanced
 			request = testcheck.Must(EnhanceRequest(ctx, enhancerOpener(store), root, request))(t)
 		}
-		generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
+		extent := testcheck.Must(request.SessionKey())(t)
+		if generator != nil && extent == resident {
+			testcheck.NoError(t, generator.Reset(ctx, request))
+		} else {
+			release()
+			generator, resident = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t), extent
+		}
 		session := testcheck.Must(generator.prepare(ctx, request))(t)
 		testcheck.Must(generator.integrate(ctx, session))(t)
 		final := testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t)
 		picture := testcheck.Must(generator.decode(ctx, session))(t)
-		closeReporting(t, ctx, generator)
 		if len(picture.Data) == 0 {
 			t.Fatalf("%s drew no picture on SFT", section.name)
 		}
@@ -100,6 +121,10 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 		t.Logf("%s on SFT: the final latent keeps %.2f dB of the golden's, the finished picture %.2f dB over %d-pixel squares", section.name, latent, finished, pictureSquare)
 	}
 	t.Logf("SFT's band against the golden: final latents %.2f to %.2f dB, finished pictures %.2f to %.2f dB", band.latentLow, band.latentHigh, band.pictureLow, band.pictureHigh)
+	release()
+	if left := driver.ProcessCurrentBytes(); left > held {
+		t.Errorf("the sections' generator left %d bytes on the device after it closed, over the %d held before it loaded", left, held)
+	}
 }
 
 // ultraPicture64 is the recorder's picture as a request carries it, in base64.

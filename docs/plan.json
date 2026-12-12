@@ -16,24 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "device-checks",
-      "title": "Cut time spent waiting for the card and reloading compatible models during verification",
-      "steps": [
-        {
-          "id": "moss-reuse",
-          "title": "Measure resident MOSS reuse across compatible workflow sections while preserving cold-start coverage",
-          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestServedMossCompletesEveryUltraSection$'",
-          "files": [
-            "internal/latentimage/sft_band_model_test.go"
-          ],
-          "rationale": "The SFT section check took 5m50s at e7acfe89b. Compare fresh loads with Generator.Reset for compatible sections under matched inputs. Preserve cold starts and every section. Reload on incompatibility, propagate other errors and close on all exits. Check latent and image parity against fresh runs, change order to expose state leaks and verify release. Count loads, elapsed time and peak-device-memory. Keep reuse only for measured savings within budget. Retain cold isolation otherwise.",
-          "depends_on": [
-            "cuda-cleanup/media"
-          ]
-        }
-      ]
-    },
-    {
       "id": "control-study",
       "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
       "steps": [

@@ -167,6 +167,13 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 		if strings.TrimSpace(projectorPath) != "" {
 			return nil, refusal{errors.New("library: HF directory import does not accept a separate projector")}
 		}
+		if latentvideo.IsWanOfficial(path) {
+			modelID, definition, err := prepareGenerationCandidate(ctx, repository, path, recipe.TaskVideoGen, mediacapability.Catalog()[recipe.TaskVideoGen])
+			if err != nil {
+				return nil, refusal{err}
+			}
+			return map[string]any{"path": path, "model": modelID, "recipe": definition.ID, "qualification": "candidate"}, nil
+		}
 		identity, err := hfrepo.InspectIdentity(path)
 		if err != nil {
 			return nil, refusal{err}

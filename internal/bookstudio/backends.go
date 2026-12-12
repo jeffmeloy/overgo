@@ -623,20 +623,31 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 	}
 
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	wanFrames := frames
+	if p.Config.VideoEngine == EngineOvergoWan {
+		// Wan 2.1 temporal VAE requires frames == 4*k + 1 (minimum 5).
+		if wanFrames < 5 {
+			wanFrames = 5
+		}
+		wanFrames = ((wanFrames-1)/4)*4 + 1
+	}
 	payload := map[string]any{
 		"model":  nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine)),
 		"prompt": prompt,
 		"width":  p.Config.Width,
 		"height": p.Config.Height,
-		"frames": frames,
+		"frames": wanFrames,
 		"seed":   shot.Seed,
 		"steps":  p.VRAMPlan.RecommendedSteps,
+		"format": "mp4",
 	}
-	if len(loras) > 0 {
-		payload["loras"] = loras
-	}
-	if parentTailPath != "" {
-		payload["tail_state"] = parentTailPath
+	if p.Config.VideoEngine != EngineOvergoWan {
+		if len(loras) > 0 {
+			payload["loras"] = loras
+		}
+		if parentTailPath != "" {
+			payload["tail_state"] = parentTailPath
+		}
 	}
 
 	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)

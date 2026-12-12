@@ -186,20 +186,20 @@ func TestRecurrentCheckpoint(t *testing.T) {
 	}
 
 	// Boundary: committed prefix with live recurrent state.
-	boundary := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	boundary := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, []tokenizer.TokenID{1, 4}, nil, nil,
 	))(t)
 	defer release(boundary)
 
 	// Draft span from the boundary, twice: identical selections prove the
 	// append is a pure function of the boundary state.
-	first := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	first := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, []tokenizer.TokenID{5, 6}, boundary, nil,
 	))(t)
 	firstSelected := append([]tokenizer.TokenID(nil), first.SpanSelected...)
 	// Reject the draft: roll back by releasing the speculative cache.
 	release(first)
-	second := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	second := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, []tokenizer.TokenID{5, 6}, boundary, nil,
 	))(t)
 	defer release(second)
@@ -218,11 +218,11 @@ func TestRecurrentCheckpoint(t *testing.T) {
 	// A different continuation from the same boundary must match a fresh
 	// decode of the full history — the boundary state survived both
 	// speculative appends unchanged.
-	alternative := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	alternative := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, []tokenizer.TokenID{7}, boundary, nil,
 	))(t)
 	defer release(alternative)
-	fresh := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	fresh := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, []tokenizer.TokenID{1, 4, 7}, nil, nil,
 	))(t)
 	defer release(fresh)

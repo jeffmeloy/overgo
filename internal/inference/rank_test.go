@@ -71,19 +71,17 @@ func TestProjectRankScoresHost(t *testing.T) {
 	var tensorData bytes.Buffer
 	testcheck.NoError(t, binary.Write(&tensorData, binary.LittleEndian, []float32{1, 0, 0, 1}))
 	var encoded bytes.Buffer
-	if err := gguf.Write(&encoded, nil, []gguf.TensorData{{
+	testcheck.NoError(t, gguf.Write(&encoded, nil, []gguf.TensorData{{
 		Name: "cls.output.weight", Shape: []uint64{2, 2},
 		Type: gguf.DTypeF32, Data: bytes.NewReader(tensorData.Bytes()),
-	}}, gguf.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	}}, gguf.WriteOptions{}))
 	file := testcheck.Must(gguf.Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), gguf.DefaultOptions()))(t)
 	info, ok := file.Tensor("cls.output.weight")
 	if !ok {
 		t.Fatal("classifier tensor is missing")
 	}
 	runner := &Runner{preparedModel: preparedModel{file: file, weights: model.Weights{ClassifierOutput: &info}}}
-	scores := testcheck.Must(runner.projectRankScores(t.Context(), []float32{2, 3}))(t)
+	scores := testcheck.Must(heldForTest(runner).projectRankScores(t.Context(), []float32{2, 3}))(t)
 	if len(scores) != 2 || scores[0] != 2 || scores[1] != 3 {
 		t.Fatalf("scores = %v", scores)
 	}

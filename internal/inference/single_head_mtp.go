@@ -52,12 +52,12 @@ func (r *Runner) lookupSingleHeadMTP() (model.DraftPlan, model.DraftWeightCatalo
 	return plan, catalog, true
 }
 
-func (r *Runner) advanceMTPLocked(
+func (r heldRunner) advanceMTPLocked(
 	ctx context.Context,
 	tokenID tokenizer.TokenID,
 	session *MTPSession,
 ) (reference.Value, *MTPSession, error) {
-	if r == nil || session == nil {
+	if r.Runner == nil || session == nil {
 		return reference.Value{}, nil, errors.New("inference: MTP session is invalid")
 	}
 	if r.closed {

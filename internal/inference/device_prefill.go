@@ -14,7 +14,7 @@ import (
 // prefillDeviceCachedLocked appends prompt chunks and retains final-position outputs.
 // Only a memory refusal before execution reduces a chunk and retries it.
 // The caller retains ownership of the supplied prefix on every exit.
-func (r *Runner) prefillDeviceCachedLocked(ctx context.Context, appendInput deviceBatchAppend, plan deviceOutputPlan, chunk int) (_ *deviceKVCache, err error) {
+func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput deviceBatchAppend, plan deviceOutputPlan, chunk int) (_ *deviceKVCache, err error) {
 	if chunk <= 0 || len(appendInput.Tokens) == 0 || plan.span() {
 		return nil, errors.New("inference: bounded prefill requires tokens, a positive chunk and final-position output")
 	}
@@ -92,7 +92,7 @@ const devicePromptChunkTokens = 8192
 // prompt through the decode products, which read the experts the long read had moved out over the link, its first
 // token 0.78 s against 0.17. A runner holding every expert on the card has none to compute there, and its small groups
 // keep the decode products and stage no copies (Unlimited-OCR's 6-token prompt reserved 138 MiB for them).
-func (r *Runner) promptReadPlan(plan deviceOutputPlan, tokens int) deviceOutputPlan {
+func (r heldRunner) promptReadPlan(plan deviceOutputPlan, tokens int) deviceOutputPlan {
 	plan.streams = r.hyperDraft != nil && r.hyperDraft.prompt != nil || r.strataPrompt != nil
 	plan.promptExperts = tokens > 1 && r.offloadsExperts()
 	return plan
@@ -109,7 +109,7 @@ func (r *Runner) offloadsExperts() bool {
 // promptBoundaryTokens before its last turn, is read in two parts, the second its last turn, and the cache before that
 // turn is answered too, nil otherwise: a recurrent state cannot step back a token, so a later request that keeps the
 // turns before it reads on from there.
-func (r *Runner) readDevicePromptLocked(
+func (r heldRunner) readDevicePromptLocked(
 	ctx context.Context,
 	plan deviceOutputPlan,
 	ids []tokenizer.TokenID,
@@ -155,7 +155,7 @@ func (r *Runner) readDevicePromptLocked(
 // and nothing holds it but past and prompt-cache entries that end at or before past's tokens, which an append after
 // them leaves as they are (a copy beside a 240,000-token Flash-Next cache asked another 14 GiB); nil otherwise.
 //   - past is one of those entries or the one cache beside them, since the runner's own steps hold a storage in turn
-func (r *Runner) reusableDeviceCacheStorage(past *deviceKVCache, plan deviceCacheTargetPlan) *deviceCacheStorage {
+func (r heldRunner) reusableDeviceCacheStorage(past *deviceKVCache, plan deviceCacheTargetPlan) *deviceCacheStorage {
 	if past == nil || !past.storage.aliases(past) || !deviceCacheStorageFits(past.storage, plan, r.cacheType) {
 		return nil
 	}
@@ -177,7 +177,7 @@ func (r *Runner) reusableDeviceCacheStorage(past *deviceKVCache, plan deviceCach
 	return past.storage
 }
 
-func (r *Runner) checkDevicePrefillMemory(ctx context.Context, execution *executor.IndexedGraph, plan deviceCacheTargetPlan, past *deviceKVCache) error {
+func (r heldRunner) checkDevicePrefillMemory(ctx context.Context, execution *executor.IndexedGraph, plan deviceCacheTargetPlan, past *deviceKVCache) error {
 	var slots []executor.OutputSlot
 	add := func(value deviceCacheTargetValue) {
 		if value.enabled {

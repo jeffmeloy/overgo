@@ -40,10 +40,21 @@ func (r *Runner) GenerateEncoderDecoder(
 		return nil, "", nil, errors.New("inference: decoder start token is out of range")
 	}
 
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return nil, "", nil, err
 	}
 	defer r.mu.Unlock()
+	return held.generateEncoderDecoderHeld(ctx, options, sourceIDs, startID)
+}
+
+// generateEncoderDecoderHeld is GenerateEncoderDecoder with the runner held.
+func (r heldRunner) generateEncoderDecoderHeld(
+	ctx context.Context,
+	options GenerateOptions,
+	sourceIDs []tokenizer.TokenID,
+	startID tokenizer.TokenID,
+) ([]tokenizer.TokenID, string, *EncoderDecoderSession, error) {
 	restoreLoRA, err := r.applyGenerationLoRA(&options)
 	if err != nil {
 		return nil, "", nil, err

@@ -129,3 +129,18 @@ func TestHermesArgumentsSurviveEveryChunkBoundary(t *testing.T) {
 		}
 	}
 }
+
+// TestJSONToolSnapshotReadsMalformedOutputAsNoCall holds a model's tool payload whose name or key is no JSON string, or
+// no valid JSON, to what it is: the model's own text, which names no call and fails nothing (jsonText).
+func TestJSONToolSnapshotReadsMalformedOutputAsNoCall(t *testing.T) {
+	for _, payload := range []string{`{"name":5,"arguments":{}}`, `{"name":"a\qb","arguments":{}}`, `{5:1,"name":"x"}`} {
+		snapshot, err := jsonToolSnapshot(payload)
+		if err != nil || snapshot.name != "" {
+			t.Errorf("%s: snapshot %+v, error %v; want no call and no error", payload, snapshot, err)
+		}
+	}
+	snapshot := testcheck.Must(jsonToolSnapshot(`{"name":"weather","arguments":{"city":"Paris"}}`))(t)
+	if snapshot.name != "weather" || snapshot.arguments != `{"city":"Paris"}` {
+		t.Fatalf("well-formed call read as %+v", snapshot)
+	}
+}

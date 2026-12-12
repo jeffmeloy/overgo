@@ -44,10 +44,10 @@ func (generator *parkingGenerator) trail() []string {
 	return steps
 }
 
-func (generator *parkingGenerator) ReleaseDevice(ctx context.Context) error {
+func (generator *parkingGenerator) ReleaseDevice(ctx context.Context) (func(context.Context) error, error) {
 	memory, err := generator.DeviceMemory(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	generator.step("release")
 	generator.trailMu.Lock()
@@ -58,10 +58,10 @@ func (generator *parkingGenerator) ReleaseDevice(ctx context.Context) error {
 		released.FreeBytes += owner.Bytes
 	}
 	generator.set(released)
-	return nil
+	return generator.restoreDevice, nil
 }
 
-func (generator *parkingGenerator) RestoreDevice(context.Context) error {
+func (generator *parkingGenerator) restoreDevice(context.Context) error {
 	generator.step("restore")
 	generator.trailMu.Lock()
 	served := generator.served

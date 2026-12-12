@@ -14,14 +14,14 @@ import (
 
 // inferenceGraphRuntime: host/device graph bindings
 type inferenceGraphRuntime struct {
-	runner  *Runner
+	runner  heldRunner
 	ctx     context.Context
 	builder *tensor.Builder
 	feeds   *graphruntime.Feeds
 	host    map[*tensor.Tensor]reference.Value
 }
 
-func (r *Runner) newInferenceGraphRuntime(ctx context.Context) *inferenceGraphRuntime {
+func (r heldRunner) newInferenceGraphRuntime(ctx context.Context) *inferenceGraphRuntime {
 	return &inferenceGraphRuntime{
 		runner: r, ctx: ctx, builder: r.newGraphBuilder(), feeds: graphruntime.NewFeeds(ctx, r.cuda),
 		host: make(map[*tensor.Tensor]reference.Value),

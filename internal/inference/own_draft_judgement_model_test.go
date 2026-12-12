@@ -75,13 +75,13 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 		defer func() { testcheck.NoError(t, runner.Close()) }()
 		refused, judged, err := runner.JudgeOwnDrafts(ctx, recorded)
 		testcheck.NoError(t, err)
-		if !refused || judged != (recorded == nil) || runner.SpeculatesByDefault() || runner.speculating {
+		if !refused || judged != (recorded == nil) || runner.SpeculatesByDefault() || heldForTest(runner).speculating {
 			t.Fatalf("Qwen3.5-4B's verdict (recorded %v): refused %t, judged %t, drafts by default %t, speculating %t; want a refusal",
-				recorded, refused, judged, runner.SpeculatesByDefault(), runner.speculating)
+				recorded, refused, judged, runner.SpeculatesByDefault(), heldForTest(runner).speculating)
 		}
 		var held reading
 		held.opened = testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
-		held.capacity = testcheck.Must(runner.cuda.Metrics(ctx))(t).GraphCacheCapacity
+		held.capacity = testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t).GraphCacheCapacity
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 		ids, _, err := runner.Generate(ctx, "", GenerateOptions{MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt})
 		testcheck.NoError(t, err)

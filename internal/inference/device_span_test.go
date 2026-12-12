@@ -57,7 +57,7 @@ func TestDeviceDecodeSpan(t *testing.T) {
 	defer runner.mu.Unlock()
 
 	// Whole-history span from an empty cache.
-	span := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens, nil, nil))(t)
+	span := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens, nil, nil))(t)
 	defer func() {
 		testcheck.NoError(t, span.Release(t.Context()))
 	}()
@@ -80,11 +80,11 @@ func TestDeviceDecodeSpan(t *testing.T) {
 	}
 
 	// The MTP shape proper: a committed prefix cache plus a draft span.
-	prefix := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, tokens[:1], nil, nil))(t)
+	prefix := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, tokens[:1], nil, nil))(t)
 	defer func() {
 		testcheck.NoError(t, prefix.Release(t.Context()))
 	}()
-	draft := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens[1:], prefix, nil))(t)
+	draft := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens[1:], prefix, nil))(t)
 	defer func() {
 		testcheck.NoError(t, draft.Release(t.Context()))
 	}()

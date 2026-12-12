@@ -69,7 +69,7 @@ const (
 
 // strataRoundModel reports whether the runner decodes through Strata's round: a QSA runner stepping its windows by
 // Strata's verifier, its experts in the file-backed residency, at Flash-Next's geometry.
-func (r *Runner) strataRoundModel() bool {
+func (r heldRunner) strataRoundModel() bool {
 	return r.qsaWindows && r.rawWeights.HasExpertResidency() && strataRoundSpec(r.spec)
 }
 
@@ -111,7 +111,7 @@ func (r *Runner) strataRoundConversions() (bf16, f16 []gguf.TensorInfo, err erro
 // Flash-Next's first request after load had spent 0.43 s reading the converted weights and 0.21 s probing the link. The
 // drafter stays the first drafting request's: made at open, after the load filled the card with experts, its cells
 // took memory a prompt read then took back from them.
-func (r *Runner) readyStrataRound(ctx context.Context) error {
+func (r heldRunner) readyStrataRound(ctx context.Context) error {
 	round, err := r.openStrataRound(ctx)
 	if err != nil {
 		return err
@@ -133,7 +133,7 @@ func (r *Runner) readyStrataRound(ctx context.Context) error {
 // readyQSASession makes, at open, the session cells a round request's sequence holds (newQSACells): Strata's one
 // session serves every request at fixed addresses, and the first request made them, their pinned host pages taking
 // 0.52 s of Qwen3.8 Flash Next's first output, as many seconds of the load as they take now.
-func (r *Runner) readyQSASession(ctx context.Context) error {
+func (r heldRunner) readyQSASession(ctx context.Context) error {
 	if r.qsaLayers == nil || r.qsaSession != nil {
 		return nil
 	}
@@ -147,7 +147,7 @@ func (r *Runner) readyQSASession(ctx context.Context) error {
 }
 
 // openStrataRound makes the round's stores and CPU pool, once.
-func (r *Runner) openStrataRound(ctx context.Context) (*strataRound, error) {
+func (r heldRunner) openStrataRound(ctx context.Context) (*strataRound, error) {
 	if r.strata != nil {
 		return r.strata, nil
 	}
@@ -201,7 +201,7 @@ func (s *strataRound) close(ctx context.Context, cuda *executor.Executor) error 
 
 // strataRoundWeights reads the round's weights by name from the runner's stores.
 type strataRoundWeights struct {
-	r     *Runner
+	r     heldRunner
 	round *strataRound
 	err   error
 }
@@ -266,7 +266,7 @@ func (w *strataRoundWeights) hyper(prefix string, inject bool) executor.StrataRo
 
 // strataRoundSpecOf is the round's spec over the sequence's state in past: the weights, the live state and cells, the
 // experts' residency.
-func (r *Runner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (executor.StrataRoundSpec, []modeldevice.ExpertBlobLayer, error) {
+func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (executor.StrataRoundSpec, []modeldevice.ExpertBlobLayer, error) {
 	cells := past.storage.qsa
 	live := cells.live
 	w := &strataRoundWeights{r: r, round: round}
@@ -358,7 +358,7 @@ func strataRoundSame(a, b executor.StrataRoundSpec) bool {
 // over from the prompt read. The rows of first, the token the first window reads, are read beside the refill, as
 // Strata's drafter reads a token's rows once it knows the token: read before the first window, its first layer
 // waited for the drive.
-func (r *Runner) beginStrataRound(ctx context.Context, past *deviceKVCache, first int32) (*strataRound, error) {
+func (r heldRunner) beginStrataRound(ctx context.Context, past *deviceKVCache, first int32) (*strataRound, error) {
 	round, err := r.openStrataRound(ctx)
 	if err != nil {
 		return nil, err
@@ -429,7 +429,7 @@ func strataRoundPCIeNum(share float64) int {
 }
 
 // strataRoundConvolution reads the PLE convolution's history past holds, token-major.
-func (r *Runner) strataRoundConvolution(ctx context.Context, past *deviceKVCache) ([]float32, error) {
+func (r heldRunner) strataRoundConvolution(ctx context.Context, past *deviceKVCache) ([]float32, error) {
 	layer := int(r.spec.NGram.Layer)
 	state, found := past.States[layer][model.CacheStateNGramConvolution]
 	if !found {
@@ -498,7 +498,7 @@ func (r *Runner) openNGramRows() error {
 }
 
 // advance moves the n-gram token history past the tokens a window kept (commit's ple_prev).
-func (s *strataRound) advance(r *Runner, kept []int32) error {
+func (s *strataRound) advance(r heldRunner, kept []int32) error {
 	ids := make([]uint32, len(kept))
 	for index, token := range kept {
 		ids[index] = uint32(token)
@@ -512,7 +512,7 @@ func (s *strataRound) advance(r *Runner, kept []int32) error {
 
 // endStrataRound hands the sequence's state back: the PLE convolution's history written to past's state token-major,
 // and the cache that names the live state after the tokens the round kept, pending its last token.
-func (r *Runner) endStrataRound(ctx context.Context, round *strataRound, past *deviceKVCache, kept []tokenizer.TokenID,
+func (r heldRunner) endStrataRound(ctx context.Context, round *strataRound, past *deviceKVCache, kept []tokenizer.TokenID,
 	pending tokenizer.TokenID) (*deviceKVCache, error) {
 	history, err := r.cuda.StrataRoundHistory(ctx, round.round)
 	if err != nil {

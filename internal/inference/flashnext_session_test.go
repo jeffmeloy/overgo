@@ -270,18 +270,18 @@ func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 	//   - forced = nil => each step feeds the token the last one selected, else forced[step]
 	generate := func(mode deviceOutputMode, fresh bool, forced []tokenizer.TokenID) generation {
 		t.Helper()
-		past, err := runner.forwardDeviceCachedModeLocked(ctx, mode, prompt, nil, nil)
+		past, err := heldForTest(runner).forwardDeviceCachedModeLocked(ctx, mode, prompt, nil, nil)
 		testcheck.NoError(t, err)
 		result := generation{selected: []tokenizer.TokenID{past.Selected}}
 		for step := range steps {
 			if fresh {
-				past.session, runner.decodeSessions = nil, nil
+				past.session, heldForTest(runner).decodeSessions = nil, nil
 			}
 			token := past.Selected
 			if forced != nil {
 				token = forced[step]
 			}
-			next, err := runner.forwardDeviceCachedModeLocked(ctx, mode, []tokenizer.TokenID{token}, past, nil)
+			next, err := heldForTest(runner).forwardDeviceCachedModeLocked(ctx, mode, []tokenizer.TokenID{token}, past, nil)
 			if releaseErr := past.Release(ctx); err != nil || releaseErr != nil {
 				t.Fatalf("decode step %d: %v %v", step, err, releaseErr)
 			}
@@ -289,7 +289,7 @@ func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 			result.selected, result.sessions = append(result.selected, past.Selected), append(result.sessions, past.session)
 			result.logits = append(result.logits, past.Logits)
 		}
-		if result.cache, err = runner.downloadDeviceCache(ctx, past); err != nil {
+		if result.cache, err = heldForTest(runner).downloadDeviceCache(ctx, past); err != nil {
 			t.Fatal(err)
 		}
 		testcheck.NoError(t, past.Release(ctx))
@@ -300,8 +300,8 @@ func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 		t.Helper()
 		compiled := generate(mode, true, forced)
 		generate(mode, false, forced)
-		kept := make(map[*deviceDecodeSession]uint64, len(runner.decodeSessions))
-		for _, session := range runner.decodeSessions {
+		kept := make(map[*deviceDecodeSession]uint64, len(heldForTest(runner).decodeSessions))
+		for _, session := range heldForTest(runner).decodeSessions {
 			kept[session] = session.replays
 		}
 		replayed := generate(mode, false, forced)

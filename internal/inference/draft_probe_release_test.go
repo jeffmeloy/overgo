@@ -20,19 +20,19 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	// speculating, as startSpeculatingLocked does, and its spans keep their sessions and write their slots.
 	probe := func(runner *Runner, plainRate, draftedRate float64) func(bool) (float64, bool, error) {
 		return func(plain bool) (float64, bool, error) {
-			if runner.decodeSessions == nil {
-				runner.decodeSessions = make(map[decodeSessionIdentity]*deviceDecodeSession)
+			if heldForTest(runner).decodeSessions == nil {
+				heldForTest(runner).decodeSessions = make(map[decodeSessionIdentity]*deviceDecodeSession)
 			}
 			if plain {
-				runner.decodeSessions[plainSession] = &deviceDecodeSession{}
+				heldForTest(runner).decodeSessions[plainSession] = &deviceDecodeSession{}
 				return plainRate, false, nil
 			}
-			runner.speculating = true
-			runner.decodeSessions[spanSession] = &deviceDecodeSession{}
-			for index := range runner.spanSlots {
-				runner.spanSlots[index] = &spanSlot{bytes: slotBytes}
+			heldForTest(runner).speculating = true
+			heldForTest(runner).decodeSessions[spanSession] = &deviceDecodeSession{}
+			for index := range heldForTest(runner).spanSlots {
+				heldForTest(runner).spanSlots[index] = &spanSlot{bytes: slotBytes}
 			}
-			runner.spanned = spannedState{positions: 4, layers: map[int]uint64{0: slotBytes}}
+			heldForTest(runner).spanned = spannedState{positions: 4, layers: map[int]uint64{0: slotBytes}}
 			return draftedRate, true, nil
 		}
 	}
@@ -46,14 +46,14 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 		speculating bool
 	}
 	holds := func(runner *Runner) holding {
-		held := holding{sessions: len(runner.decodeSessions), speculating: runner.speculating}
-		for _, slot := range runner.spanSlots {
+		held := holding{sessions: len(heldForTest(runner).decodeSessions), speculating: heldForTest(runner).speculating}
+		for _, slot := range heldForTest(runner).spanSlots {
 			if slot != nil {
 				held.slots++
 				held.bytes += slot.bytes
 			}
 		}
-		for identity := range runner.decodeSessions {
+		for identity := range heldForTest(runner).decodeSessions {
 			if identity.output.span() {
 				held.spans++
 			}
@@ -95,7 +95,7 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	_, _, err = heldRunner.judgeOwnDraftsBy(t.Context(), nil, func(plain bool) (float64, bool, error) {
 		rate, windowed, probeErr := drafted(plain)
 		if !plain {
-			heldRunner.spanSlots[0].refs++
+			heldForTest(heldRunner).spanSlots[0].refs++
 		}
 		return rate, windowed, probeErr
 	})

@@ -25,7 +25,7 @@ import (
 
 // OpenWithProgram binds hardware to the recipe-owned serving program: it sets up what the runner keeps on the host (the
 // model file, its tokenizer, program, adapters and draft layer) and then loads the card (loadCard), as a restore loads
-// it again (RestoreDevice).
+// it again (restoreDevice).
 func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, options OpenOptions) (*Runner, error) {
 	if ctx == nil {
 		return nil, errors.New("inference: model-open context is nil")
@@ -72,7 +72,12 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 	// round's: Flash-Next's geometry, its experts offloaded natively, and a qwen4exp-mtp draft whose experts the pack
 	// relays; its draft then feeds the round's drafter, not the trunk's own draft layer.
 	strataRound := options.StrataRound && options.Draft != "" && program.Residency == recipe.ResidencyHybridNative &&
-		strataRoundSpec(spec) && strataDraftFits(options.Draft)
+		strataRoundSpec(spec)
+	if strataRound {
+		if strataRound, err = strataDraftFits(options.Draft); err != nil {
+			return fail(err)
+		}
+	}
 	if options.Draft != "" && !strataRound {
 		if !residency.deviceF32 && !residency.deviceNative {
 			return fail(errors.New("inference: a draft layer needs device-resident weights"))
@@ -158,10 +163,12 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 // cardLoad is what the runner's card load takes beside the model the runner keeps on the host (loadCard): the open's
 // options that bear on the card, and what the first load measured of this machine, which a restore binds again.
 type cardLoad struct {
-	residency                          residencyBinding
-	deviceOrdinal                      int
-	claims                             []artifact.ID
-	expertProfile                      *modeldevice.ExpertProfile
+	residency     residencyBinding
+	deviceOrdinal int
+	claims        []artifact.ID
+	expertProfile *modeldevice.ExpertProfile
+	// strataRound: the runner is opened for Strata's round, its drafter on the card while it is loaded (strataDraft): a
+	// fact of the open that declarations read without the lock (SpeculativeDraftTokens).
 	strataRound                        bool
 	strataDraft                        string
 	holdExperts, spanKernels, f32Cache bool
@@ -172,14 +179,14 @@ type cardLoad struct {
 	ownDraftVerdict *bool
 }
 
-// loadCard loads the runner's card state, the one load of it: the open's first and every restore's (RestoreDevice).
+// loadCard loads the runner's card state, the one load of it: the open's first and every restore's (restoreDevice).
 // A load that fails gives back what it made, and the runner stays parked; a restore whose realized residency is not
 // the first load's is refused, as a model that would serve otherwise than it was opened to.
 func (r *Runner) loadCard(ctx context.Context) error {
-	r.mu.Lock()
-	err := r.loadCardLocked(ctx)
+	held := r.lockCard()
+	err := held.loadCardLocked(ctx)
 	if err != nil {
-		err = errors.Join(err, r.releaseCardLocked(context.WithoutCancel(ctx)))
+		err = errors.Join(err, held.releaseCardLocked(context.WithoutCancel(ctx)))
 	} else {
 		r.parked = false
 	}
@@ -188,9 +195,9 @@ func (r *Runner) loadCard(ctx context.Context) error {
 		return err
 	}
 	if err := r.readyCard(ctx); err != nil {
-		r.mu.Lock()
+		held := r.lockCard()
 		r.parked = true
-		err = errors.Join(err, r.releaseCardLocked(context.WithoutCancel(ctx)))
+		err = errors.Join(err, held.releaseCardLocked(context.WithoutCancel(ctx)))
 		r.mu.Unlock()
 		return err
 	}
@@ -199,7 +206,9 @@ func (r *Runner) loadCard(ctx context.Context) error {
 
 // loadCardLocked binds the device worker, the executor and the weight stores, and decides the layers' cache layout on
 // them.
-func (r *Runner) loadCardLocked(ctx context.Context) error {
+func (r heldRunner) loadCardLocked(ctx context.Context) error {
+	r.reading.Lock()
+	defer r.reading.Unlock()
 	plan := &r.card
 	residency, file, weights, program, claims := plan.residency, r.file, r.weights, r.program, plan.claims
 	var err error
@@ -277,10 +286,14 @@ func (r *Runner) loadCardLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if r.realizedResidency != "" && realized != r.realizedResidency {
+	// The open's first load records the realized residency, before the runner is shared, and no load after it writes it:
+	// a restore that realizes another is refused. So the open's fact reads without the lock (RealizedResidency).
+	switch {
+	case r.realizedResidency == "":
+		r.realizedResidency = realized
+	case realized != r.realizedResidency:
 		return fmt.Errorf("inference: the card's load realized %s residency where the model was opened with %s", realized, r.realizedResidency)
 	}
-	r.realizedResidency = realized
 	if r.rawWeights.HasExpertResidency() {
 		if err := r.cuda.SetExpertBanks(r.rawWeights); err != nil {
 			return err
@@ -315,9 +328,9 @@ func (r *Runner) loadCardLocked(ctx context.Context) error {
 // experts' copies in host memory.
 func (r *Runner) readyCard(ctx context.Context) error {
 	plan := &r.card
-	if r.strataDraft != nil {
+	if plan.strataRound {
 		readied := processmeasure.Stage(ctx, "strata round")
-		err := r.readyStrataRound(ctx)
+		err := r.onCard(func(held heldRunner) error { return held.readyStrataRound(ctx) })
 		readied()
 		if err != nil {
 			return err
@@ -335,35 +348,36 @@ func (r *Runner) readyCard(ctx context.Context) error {
 	// The card's experts get their copies in host memory last, from the machine's commit the rest of the open left:
 	// Windows counts a card byte against it as it counts a pinned one, and Flash-Next's every expert pinned beside its
 	// card share, the round's staging for the full context and the drafter outran a 98 GB machine's (flash-next-load).
-	if r.rawWeights.HasExpertResidency() {
+	return r.onCard(func(held heldRunner) error {
+		if !held.rawWeights.HasExpertResidency() {
+			return nil
+		}
 		homed := processmeasure.Stage(ctx, "expert copies")
-		err := r.worker.Do(ctx, func(state *device.State) error {
-			_, err := r.rawWeights.HomeExperts(ctx, state)
+		defer homed()
+		return held.worker.Do(ctx, func(state *device.State) error {
+			_, err := held.rawWeights.HomeExperts(ctx, state)
 			return err
 		})
-		homed()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 // ReleaseDevice gives back everything the runner holds on the card (cardState), its device context with it, and keeps
-// what it holds on the host; every operation after it is refused until RestoreDevice. It waits for an operation in
-// progress, and is refused on a runner already parked or closed.
-func (r *Runner) ReleaseDevice(ctx context.Context) error {
-	if err := r.lockOpen(); err != nil {
-		return err
+// what it holds on the host; every operation after it is refused until its restore. It waits for an operation in
+// progress. Once the runner has left the card it answers the restore that loads it back (restoreDevice), whether or not
+// the release gave back all it held; a release refused before, on a runner already parked or closed, answers none.
+func (r *Runner) ReleaseDevice(ctx context.Context) (restore func(context.Context) error, err error) {
+	held, err := r.lockOpen()
+	if err != nil {
+		return nil, err
 	}
 	defer r.mu.Unlock()
 	r.parked = true
-	return r.releaseCardLocked(ctx)
+	return r.restoreDevice, held.releaseCardLocked(ctx)
 }
 
-// RestoreDevice loads the card state of a parked runner back through the open's load (loadCard), from the model the
+// restoreDevice loads the card state of a parked runner back through the open's load (loadCard), from the model the
 // runner keeps on the host, which it neither reopens nor reads again but for the weights the card takes.
-func (r *Runner) RestoreDevice(ctx context.Context) error {
+func (r *Runner) restoreDevice(ctx context.Context) error {
 	if r == nil {
 		return errRunnerNil
 	}
@@ -642,13 +656,13 @@ func (r *Runner) Close() error {
 	if r == nil {
 		return nil
 	}
-	r.mu.Lock()
+	held := r.lockCard()
 	if r.closed {
 		r.mu.Unlock()
 		return nil
 	}
 	r.closed, r.parked = true, true
-	cardErr := r.releaseCardLocked(context.Background())
+	cardErr := held.releaseCardLocked(context.Background())
 	host := r.preparedModel.detachHost()
 	r.mu.Unlock()
 	return errors.Join(cardErr, host.close())
@@ -656,14 +670,16 @@ func (r *Runner) Close() error {
 
 // releaseCardLocked gives back the card state, its prompt caches and what requests made on the card first and the
 // weight stores, executor and device worker last, and leaves the runner the zero cardState it had before its load.
-func (r *Runner) releaseCardLocked(ctx context.Context) error {
+func (r heldRunner) releaseCardLocked(ctx context.Context) error {
+	r.reading.Lock()
+	defer r.reading.Unlock()
 	caches := r.detachPromptCaches()
 	_, cacheErr := releasePromptCaches(ctx, caches)
 	err := errors.Join(
 		cacheErr,
 		r.releaseSpanSlots(ctx),
 		r.releaseHyperDraftHistory(ctx),
-		r.releaseQSARope(ctx),
+		releaseKept(ctx, &r.qsaRope, func(rope *qsaRope) *executor.DeviceBuffer { return rope.buffer }),
 		r.releaseQSAStage(ctx),
 		r.freeQSASession(ctx),
 		r.qsaWindow.release(ctx),
@@ -671,7 +687,7 @@ func (r *Runner) releaseCardLocked(ctx context.Context) error {
 		r.strataDraft.close(ctx),
 		closeAcceleratorResources(r.decodeWeights, r.rawWeights, r.deviceWeights, r.cuda, r.worker),
 	)
-	r.cardState = cardState{}
+	*r.cardState = cardState{}
 	return err
 }
 
@@ -681,7 +697,8 @@ func (r *Runner) ReserveDeviceMemory(ctx context.Context, bytes uint64) error {
 	if r == nil {
 		return nil
 	}
-	return r.cuda.ReserveMemory(ctx, bytes)
+	_, err := readCard(r, func(card cardReading) (struct{}, error) { return struct{}{}, card.cuda.ReserveMemory(ctx, bytes) })
+	return err
 }
 
 func (s *cardState) detachPromptCaches() []*cachedPrompt {

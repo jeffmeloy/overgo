@@ -58,7 +58,7 @@ func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 		tokens := prompt
 		var logits [][]float32
 		for step := range steps + 1 {
-			next, err := runner.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, past, nil)
+			next, err := heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, past, nil)
 			if err != nil {
 				t.Fatalf("step %d: %v", step, err)
 			}

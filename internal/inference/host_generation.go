@@ -13,7 +13,7 @@ import (
 
 // generateCachedHost decodes on the host from a prompt state: each step forwards
 // the pending token and samples the next.
-func (r *Runner) generateCachedHost(
+func (r heldRunner) generateCachedHost(
 	ctx context.Context,
 	ids []tokenizer.TokenID,
 	hidden reference.Value,
@@ -84,7 +84,7 @@ func (r *Runner) outputNormTensorFor(overrides ...*gguf.TensorInfo) gguf.TensorI
 	return selected
 }
 
-func (r *Runner) sampleHidden(
+func (r heldRunner) sampleHidden(
 	ctx context.Context,
 	outputTable gguf.TensorInfo,
 	hidden reference.Value,

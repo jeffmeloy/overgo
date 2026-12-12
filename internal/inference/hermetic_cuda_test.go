@@ -190,10 +190,10 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 	ctx := t.Context()
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
-	original := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, prompt, nil, nil))(t)
-	_, host, err := runner.forwardCachedLocked(ctx, prompt, nil)
+	original := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, prompt, nil, nil))(t)
+	_, host, err := heldForTest(runner).forwardCachedLocked(ctx, prompt, nil)
 	testcheck.NoError(t, err)
-	downloaded := testcheck.Must(runner.downloadDeviceCache(ctx, original))(t)
+	downloaded := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, original))(t)
 	if downloaded.Tokens != host.Tokens || downloaded.Position != host.Position || len(downloaded.Layers) != len(host.Layers) {
 		t.Fatalf("read-back holds %d tokens at %d in %d layers, host %d at %d in %d",
 			downloaded.Tokens, downloaded.Position, len(downloaded.Layers), host.Tokens, host.Position, len(host.Layers))
@@ -215,19 +215,19 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 	}
 	saved := testcheck.Must(runner.SaveCache(downloaded))(t)
 	loaded := testcheck.Must(runner.LoadCache(saved))(t)
-	uploaded := testcheck.Must(runner.uploadDeviceCache(ctx, loaded))(t)
+	uploaded := testcheck.Must(heldForTest(runner).uploadDeviceCache(ctx, loaded))(t)
 	capacity := uint64(cachePageCapacity(uint32(len(prompt)), runner.spec.ContextLength, runner.program.Decode.Session))
 	if extent, _, _ := tensor.FinalExtent(uploaded.storage.keys[0].Shape); extent != capacity {
 		t.Fatalf("uploaded key storage holds %d tokens, the page holds %d", extent, capacity)
 	}
-	again := testcheck.Must(runner.downloadDeviceCache(ctx, uploaded))(t)
+	again := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, uploaded))(t)
 	if resaved, err := runner.SaveCache(again); err != nil || !slices.Equal(resaved, saved) {
 		t.Fatalf("the uploaded cache reads back other bytes: %v", err)
 	}
 	for step, token := range appended {
 		var next [2]*deviceKVCache
 		for index, past := range []*deviceKVCache{original, uploaded} {
-			if next[index], err = runner.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{token}, past, nil); err != nil {
+			if next[index], err = heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{token}, past, nil); err != nil {
 				t.Fatalf("append %d: %v", step, err)
 			}
 			_ = past.Release(ctx)

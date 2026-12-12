@@ -22,7 +22,7 @@ func TestEncoderRunnersRejectVocabularyLogits(t *testing.T) {
 		t.Run(architecture, func(t *testing.T) {
 			runner := &Runner{preparedModel: preparedModel{spec: model.Spec{CommonSpec: model.CommonSpec{Architecture: architecture}}}}
 			runner = attachFixtureProgram(runner)
-			_, err := runner.projectAllLogits(t.Context(), reference.Value{})
+			_, err := heldForTest(runner).projectAllLogits(t.Context(), reference.Value{})
 			if err == nil || !strings.Contains(err.Error(), "hidden states") {
 				t.Fatalf("encoder logits error = %v", err)
 			}

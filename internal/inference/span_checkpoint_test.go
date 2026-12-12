@@ -33,7 +33,7 @@ func TestSpanCheckpointKeepsThePendingTokens(t *testing.T) {
 	ctx := t.Context()
 	span := func(tokens []tokenizer.TokenID, past *deviceKVCache, checkpoints ...uint32) *deviceKVCache {
 		t.Helper()
-		cache := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens, past, nil, checkpoints...))(t)
+		cache := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens, past, nil, checkpoints...))(t)
 		t.Cleanup(func() {
 			if err := cache.Release(context.Background()); err != nil {
 				t.Error(err)
@@ -52,14 +52,14 @@ func TestSpanCheckpointKeepsThePendingTokens(t *testing.T) {
 			t.Fatalf("a span with %d checkpoints keeps %d", len(checkpoints), len(verified.checkpoints))
 		}
 		kept := append(slices.Clone(pending), drafts[:accepted]...)
-		testcheck.NoError(t, runner.commitSpanCheckpoint(ctx, verified, boundary, kept))
+		testcheck.NoError(t, heldForTest(runner).commitSpanCheckpoint(ctx, verified, boundary, kept))
 		alone := span(kept, boundary)
 		if verified.Tokens != alone.Tokens || verified.Position != alone.Position || !slices.Equal(verified.ngramHistory, alone.ngramHistory) {
 			t.Fatalf("%d drafts kept: committed %d tokens at %d with history %v, alone %d at %d with %v", accepted,
 				verified.Tokens, verified.Position, verified.ngramHistory, alone.Tokens, alone.Position, alone.ngramHistory)
 		}
-		committed := testcheck.Must(runner.downloadDeviceCache(ctx, verified))(t)
-		aloneCache := testcheck.Must(runner.downloadDeviceCache(ctx, alone))(t)
+		committed := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, verified))(t)
+		aloneCache := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, alone))(t)
 		for layer, got := range committed.Layers {
 			want := aloneCache.Layers[layer]
 			pairs := map[string][2]reference.Value{"key": {got.Key, want.Key}, "value": {got.Value, want.Value}}

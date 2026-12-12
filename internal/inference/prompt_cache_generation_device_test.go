@@ -29,7 +29,7 @@ func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
 	prompt, followUp := []tokenizer.TokenID{1, 4, 5, 7, 6, 4}, []tokenizer.TokenID{1, 4, 5, 7, 5, 6, 7, 4}
 	// A history shorter than promptBoundaryTokens is read whole: its turn read apart costs more than reading it again.
 	generatePromptCacheFixture(t, runner, prompt, true, false, 0)
-	for _, boundary := range runner.promptCaches[0].Boundaries {
+	for _, boundary := range heldForTest(runner).promptCaches[0].Boundaries {
 		if boundary.Tokens < uint32(len(prompt)) {
 			t.Fatalf("a three-token history kept a boundary after %d tokens", boundary.Tokens)
 		}
@@ -38,7 +38,7 @@ func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
 	runner.promptBoundaryTokens = 0
 	cold := generatePromptCacheFixture(t, runner, followUp, false, false, 0)
 	generatePromptCacheFixture(t, runner, prompt, true, false, 0)
-	entry := runner.promptCaches[0]
+	entry := heldForTest(runner).promptCaches[0]
 	if len(entry.Boundaries) == 0 || entry.Boundaries[0].Tokens != 3 {
 		t.Fatalf("the decoded entry keeps boundaries %v, want one after 3 tokens", entry.Boundaries)
 	}

@@ -47,12 +47,22 @@ func (r *Runner) Generate(
 	if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
 		return nil, "", err
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
+	return held.generateHeld(ctx, prompt, options)
+}
+
+// generateHeld is Generate with the runner held.
+func (r heldRunner) generateHeld(
+	ctx context.Context,
+	prompt string,
+	options GenerateOptions,
+) ([]tokenizer.TokenID, string, error) {
 	// A runner opened for Strata's round decodes every request it takes through it (strataRoundOn).
-	if r.strataDraft != nil && !r.strataTestOvergo {
+	if r.card.strataRound && !r.strataTestOvergo {
 		options.StrataRound = true
 	}
 	// A request that decodes through Strata's round reads its prompt into a sequence sized as Strata's session is.

@@ -8,16 +8,19 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/modeldevice"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
 )
 
 func (r *Runner) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, error) {
-	if r == nil || r.worker == nil {
-		return driver.MemoryStats{}, errRunnerNil
-	}
-	return r.worker.MemoryStats(ctx)
+	return readWorkerStats(ctx, r, (*device.Worker).MemoryStats)
+}
+
+// readWorkerStats takes one of the device worker's own readings (stats) of the runner's card (readWorker).
+func readWorkerStats[T any](ctx context.Context, r *Runner, stats func(*device.Worker, context.Context) (T, error)) (T, error) {
+	return readWorker(r, func(card cardReading) (T, error) { return stats(card.worker, ctx) })
 }
 
 // DeviceMemory is the served device's memory: the driver's total and free
@@ -39,40 +42,40 @@ type DeviceMemoryOwner struct {
 // ExpertProfile ranks the file-backed experts by the decode runs that routed them since the load: the profile a
 // later load given it fills the card from.
 func (r *Runner) ExpertProfile(ctx context.Context) (modeldevice.ExpertProfile, error) {
-	if r == nil || r.worker == nil {
-		return modeldevice.ExpertProfile{}, errRunnerNil
-	}
-	var profile modeldevice.ExpertProfile
-	err := r.worker.Do(ctx, func(state *device.State) error {
-		var err error
-		profile, err = r.rawWeights.ExpertProfile(state)
-		return err
+	return readWorker(r, func(card cardReading) (profile modeldevice.ExpertProfile, err error) {
+		err = card.worker.Do(ctx, func(state *device.State) (profileErr error) {
+			profile, profileErr = card.rawWeights.ExpertProfile(state)
+			return profileErr
+		})
+		return profile, err
 	})
-	return profile, err
 }
 
 // DeviceMemory reports the device's memory with the runner's live bytes
 // attributed to their owners; weights are the live bytes no executor owner
 // holds.
 func (r *Runner) DeviceMemory(ctx context.Context) (DeviceMemory, error) {
-	if r == nil || r.worker == nil || r.cuda == nil {
-		return DeviceMemory{}, errRunnerNil
-	}
-	metrics, err := r.cuda.Metrics(ctx)
-	if err != nil {
-		return DeviceMemory{}, err
-	}
 	var memory DeviceMemory
+	var metrics executor.ExecutionMetrics
 	var live uint64
-	if err := r.worker.Do(ctx, func(state *device.State) error {
-		live = state.Driver.MemoryStats().CurrentBytes
-		free, total, infoErr := state.Driver.MemInfo()
-		memory.FreeBytes, memory.TotalBytes = free, total
-		if infoErr == nil && r.rawWeights.HasExpertResidency() {
-			placement, placementErr := r.rawWeights.ExpertPlacement(state)
-			memory.Experts, infoErr = &placement, placementErr
+	if _, err := readWorker(r, func(card cardReading) (struct{}, error) {
+		if card.cuda == nil {
+			return struct{}{}, errRunnerNil
 		}
-		return infoErr
+		var err error
+		if metrics, err = card.cuda.Metrics(ctx); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, card.worker.Do(ctx, func(state *device.State) error {
+			live = state.Driver.MemoryStats().CurrentBytes
+			free, total, infoErr := state.Driver.MemInfo()
+			memory.FreeBytes, memory.TotalBytes = free, total
+			if infoErr == nil && card.rawWeights.HasExpertResidency() {
+				placement, placementErr := card.rawWeights.ExpertPlacement(state)
+				memory.Experts, infoErr = &placement, placementErr
+			}
+			return infoErr
+		})
 	}); err != nil {
 		return DeviceMemory{}, err
 	}
@@ -111,22 +114,17 @@ func (r *Runner) CardReadings(ctx context.Context) ([]driver.CardReading, error)
 
 // DeviceUUID is the identity of the card the runner serves on, as its driver names it.
 func (r *Runner) DeviceUUID(ctx context.Context) (string, error) {
-	if r == nil || r.worker == nil {
-		return "", errRunnerNil
-	}
-	var uuid string
-	err := r.worker.Do(ctx, func(state *device.State) (uuidErr error) {
-		uuid, uuidErr = state.Driver.DeviceUUID(state.Device)
-		return uuidErr
+	return readWorker(r, func(card cardReading) (uuid string, err error) {
+		err = card.worker.Do(ctx, func(state *device.State) (uuidErr error) {
+			uuid, uuidErr = state.Driver.DeviceUUID(state.Device)
+			return uuidErr
+		})
+		return uuid, err
 	})
-	return uuid, err
 }
 
 func (r *Runner) DeviceExecutionStats(ctx context.Context) (driver.ExecutionStats, error) {
-	if r == nil || r.worker == nil {
-		return driver.ExecutionStats{}, errors.New("inference: CUDA worker is unavailable")
-	}
-	return r.worker.ExecutionStats(ctx)
+	return readWorkerStats(ctx, r, (*device.Worker).ExecutionStats)
 }
 
 // TokenizeSamplingText: expands textual sampling parameter without adding

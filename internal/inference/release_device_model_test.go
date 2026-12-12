@@ -35,9 +35,9 @@ func TestARunnerReleasesItsCardMemory(t *testing.T) {
 	}
 	direct, continued := greedy(runner.Generate), greedy(generator.Generate)
 	loaded := driver.ProcessCurrentBytes()
-	testcheck.NoError(t, generator.ReleaseDevice(t.Context()))
+	restore := testcheck.Must(generator.ReleaseDevice(t.Context()))(t)
 	released := driver.ProcessCurrentBytes()
-	testcheck.NoError(t, generator.RestoreDevice(t.Context()))
+	testcheck.NoError(t, restore(t.Context()))
 	t.Logf("the process held %d bytes before the load, %d loaded, %d released and %d restored", beforeLoad, loaded, released, driver.ProcessCurrentBytes())
 	if released != beforeLoad {
 		t.Fatalf("after a release the process holds %d bytes, before the load %d", released, beforeLoad)

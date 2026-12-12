@@ -599,8 +599,9 @@ func unmarshalCache(data []byte) (*KVCache, error) {
 		Tokens:   tokens,
 		Position: position,
 	}
-	if result.Position == 0 && result.Tokens != 0 {
-		result.Position = result.Tokens
+	// SaveCache writes a cache's effective position, never zero for one that holds tokens: a zero is no state it wrote.
+	if result.Position == 0 {
+		return nil, errors.New("inference: KV cache state position is zero")
 	}
 	readValue := func() (reference.Value, error) {
 		rank := decoder.U32()

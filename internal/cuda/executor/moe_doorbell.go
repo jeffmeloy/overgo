@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"slices"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"overgo/internal/cuda/device"
@@ -74,13 +73,9 @@ const (
 	doorbellSlots = 128
 	// doorbellVector is the values the last block of the down products adds at once, a float4.
 	doorbellVector = 4
-	// doorbellPatience bounds the worker's wait for a ring: a step rings within milliseconds of its launch.
-	doorbellPatience = 2 * time.Second
 	// doorbellCPUShare divides the logical CPUs into the CPU's workers: the worker spins beside them, and half read
 	// memory at about the rate of all.
 	doorbellCPUShare = 2
-	// doorbellPolls is the polls of a ring between reads of the clock.
-	doorbellPolls = 1 << 12
 )
 
 // ensure allocates the doorbell for slots routed slots of tokens width wide,
@@ -181,45 +176,27 @@ func (d *moeDoorbell) prepare() uint32 {
 
 // serve answers each ring of a launched run whose rings follow base, one a
 // routed node in order, computing the slots it hands over. A failure
-// abandons the run, whose adds then write NaN at once.
+// abandons the run, whose adds then write NaN at once. The worker waits on a
+// ring by awaitRing, asking the stream between polls: Windows' driver
+// batches submissions, and a run it has not submitted rings only once the
+// worker calls into it (Strata's round 195: a spin that only reads memory saw
+// the ring when the stream was synchronized, never before).
 func (d *moeDoorbell) serve(ctx context.Context, state *device.State, experts ExpertBanks, rings []*tensor.Tensor, base uint32) error {
 	d.pool.Spin(true)
 	defer d.pool.Spin(false)
+	query := func() (bool, error) { return state.Driver.StreamQuery(state.Stream) }
 	for index, node := range rings {
 		ring := base + uint32(index) + 1
-		err := d.await(ctx, state, ring)
+		err := awaitRing(ctx, ringReached(&d.words[doorbellRing], ring), query)
 		// A ring that hands slots over holds the card until its answer, so the last such ring is this one.
 		if err == nil && atomic.LoadUint32(&d.words[doorbellWork]) == ring {
 			err = d.compute(state, experts, node)
 		}
 		if err != nil {
 			d.abandon()
-			return fmt.Errorf("the doorbell of tensor %d: %w", node.ID, err)
+			return fmt.Errorf("the doorbell of tensor %d, ring %d: %w", node.ID, ring, err)
 		}
 		atomic.StoreUint32(&d.words[doorbellAnswer], ring)
-	}
-	return nil
-}
-
-// await spins until the card rings ring. It queries the stream between
-// reads of the clock: Windows' driver batches submissions, and a run it has
-// not submitted rings only once the worker calls into it (Strata's round
-// 195: a spin that only reads memory saw the ring when the stream was
-// synchronized, never before).
-func (d *moeDoorbell) await(ctx context.Context, state *device.State, ring uint32) error {
-	start := time.Now()
-	for polls := 0; int32(atomic.LoadUint32(&d.words[doorbellRing])-ring) < 0; polls++ {
-		if polls%doorbellPolls == 0 {
-			if _, err := state.Driver.StreamQuery(state.Stream); err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if time.Since(start) > doorbellPatience {
-				return fmt.Errorf("ring %d did not come within %s", ring, doorbellPatience)
-			}
-		}
 	}
 	return nil
 }

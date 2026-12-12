@@ -160,7 +160,7 @@ func (r *Runner) attentionCellBytes(capacity uint32) uint64 {
 
 // newAttentionCells allocates a sequence's attention cells at a capacity and writes its page tables: the identity, and
 // a ring's where a sliding layer's pools ring.
-func (r *Runner) newAttentionCells(ctx context.Context, capacity uint32) (*attentionCells, error) {
+func (r heldRunner) newAttentionCells(ctx context.Context, capacity uint32) (*attentionCells, error) {
 	if capacity == 0 || capacity%tensor.CellPageCells != 0 || uint64(capacity) > uint64(math.MaxInt32) {
 		return nil, fmt.Errorf("inference: attention cell capacity %d is not whole pages", capacity)
 	}
@@ -241,7 +241,7 @@ var errCellsStale = errors.New("inference: the cache's sliding cells are written
 // forkAttentionCells is new cells at a capacity holding source's first count cells: each layer's pages a step after
 // them reads - a full layer's every page, a ring's last ones - copied from where the source keeps them to where the new
 // cells do, a run of pages at a time.
-func (r *Runner) forkAttentionCells(ctx context.Context, source *attentionCells, count, capacity uint32) (*attentionCells, error) {
+func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCells, count, capacity uint32) (*attentionCells, error) {
 	if source == nil || count > source.capacity || count > capacity || source.stale(count) {
 		return nil, errors.New("inference: attention cells fork exceeds its source")
 	}
@@ -322,7 +322,7 @@ func (c *attentionCells) release(ctx context.Context) error {
 // storage is the past's, a fork of the past's live cells where the storage is new, fresh cells without a past - and
 // binds the step's cell inputs to them. A step past a ring's chunk, which its ring cannot hold beside its window, is
 // refused.
-func (r *Runner) prepareAttentionCells(
+func (r heldRunner) prepareAttentionCells(
 	ctx context.Context, compiled *executor.CompiledGraph, inputs *executor.DeviceInputs, storage *deviceCacheStorage,
 	past *deviceKVCache, graph deviceBatchGraph, capacity uint32,
 ) error {

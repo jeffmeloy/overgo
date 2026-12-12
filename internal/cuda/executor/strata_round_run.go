@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"overgo/internal/cuda/device"
@@ -218,14 +217,16 @@ const (
 	strataRoundStepWidth  = 3
 )
 
-// strataRoundLayerTimeout is how long the host waits for a layer's doorbell before it ends the window (run's 20 s);
-// strataRoundQueryEvery how many spins pass between looks at the clock, and strataRoundQueryInterval how long between
-// asks whether the graph has finished without ringing (run's 2 ms).
-const (
-	strataRoundLayerTimeout  = 20 * time.Second
-	strataRoundQueryEvery    = 1 << 10
-	strataRoundQueryInterval = 2 * time.Millisecond
-)
+// strataStreamDone asks the device worker whether stream has finished its work.
+func strataStreamDone(ctx context.Context, e *Executor, stream driver.Stream) func() (bool, error) {
+	return func() (done bool, err error) {
+		err = e.worker.Do(ctx, func(state *device.State) error {
+			done, err = state.Driver.StreamQuery(stream)
+			return err
+		})
+		return done, err
+	}
+}
 
 // RunStrataRound is Verifier::run for the tokens of a window at positions from pos0: the graphs captured once, the
 // inputs staged, the window's graph launched, each layer's doorbell served by pool as it rings (its plan, its CPU rows,
@@ -339,35 +340,10 @@ func (r *StrataRound) serve(ctx context.Context, e *Executor, tokens []int32, po
 	return nil
 }
 
-// await spins until the doorbell's ring reaches want, asking now and then whether the graph has ended without it.
+// await spins until the doorbell's ring reaches want (awaitRing), as run's host thread spins without yielding.
 func (r *StrataRound) await(ctx context.Context, e *Executor, layer int, want uint32) error {
-	// The host spins on the doorbell without yielding its processor, as run's host thread does: yielding each spin let
-	// the goroutine writing the tokens out run in its place, a layer's experts then served late while the card waited.
-	started := time.Now()
-	queried := started
-	for spins := 1; atomic.LoadUint32(r.seq.word()) < want; spins++ {
-		if spins%strataRoundQueryEvery != 0 {
-			continue
-		}
-		if now := time.Now(); now.Sub(queried) < strataRoundQueryInterval {
-			continue
-		} else {
-			queried = now
-		}
-		var done bool
-		if err := e.worker.Do(ctx, func(state *device.State) error {
-			var err error
-			done, err = state.Driver.StreamQuery(r.cs)
-			return err
-		}); err != nil {
-			return err
-		}
-		if done && atomic.LoadUint32(r.seq.word()) < want {
-			return fmt.Errorf("strata round: layer %d never rang (graph finished)", layer)
-		}
-		if time.Since(started) > strataRoundLayerTimeout {
-			return fmt.Errorf("strata round: timed out at layer %d", layer)
-		}
+	if err := awaitRing(ctx, ringReached(r.seq.word(), want), strataStreamDone(ctx, e, r.cs)); err != nil {
+		return fmt.Errorf("strata round: layer %d: %w", layer, err)
 	}
 	return nil
 }

@@ -81,7 +81,7 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 	}()
 	step := func(runner *Runner, tokens []tokenizer.TokenID, past **deviceKVCache) {
 		t.Helper()
-		next := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, *past, nil))(t)
+		next := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, *past, nil))(t)
 		testcheck.NoError(t, (*past).Release(ctx))
 		*past = next
 	}
@@ -134,7 +134,7 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 	cells := qsaPast.storage.qsa
 	control := make([]byte, tensor.QSAStreamControlInts*i32Bytes)
 	at := cells.layers[flashNextAttention].streamMap.Pointer + driver.DevicePtr(tensor.QSAStreamSlotArrays*uint64(cells.slots)*i32Bytes)
-	testcheck.NoError(t, qsa.cuda.ReadDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: at, Data: control}}))
+	testcheck.NoError(t, heldForTest(qsa).cuda.ReadDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: at, Data: control}}))
 	misses, lookups, calls := binary.LittleEndian.Uint64(control[4*i32Bytes:]), binary.LittleEndian.Uint64(control[6*i32Bytes:]), binary.LittleEndian.Uint64(control[8*i32Bytes:])
 	t.Logf("the attention layer's resolve: %d calls, %d block lookups, %d misses", calls, lookups, misses)
 	if overflow := binary.LittleEndian.Uint32(control[3*i32Bytes:]); overflow != 0 || calls == 0 || misses == 0 {
@@ -169,7 +169,7 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 	// capacity is the cells and VRAM slots of the sequence the prompt cache keeps after a turn.
 	capacity := func() (uint32, uint32) {
 		t.Helper()
-		for _, entry := range runner.promptCaches {
+		for _, entry := range heldForTest(runner).promptCaches {
 			for _, cache := range entry.deviceCaches() {
 				if cache.storage != nil && cache.storage.qsa != nil {
 					return cache.storage.qsa.capacity, cache.storage.qsa.slots
@@ -196,9 +196,9 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 			t.Fatalf("turn %d: the sequence holds %d cells (%d slots), want the ring's %d on the card", turn, cells, slots, ring)
 		}
 		if turn == 0 {
-			sessions = len(runner.decodeSessions)
-		} else if len(runner.decodeSessions) != sessions {
-			t.Fatalf("turn %d: %d decode sessions compiled, the first turn's %d", turn, len(runner.decodeSessions), sessions)
+			sessions = len(heldForTest(runner).decodeSessions)
+		} else if len(heldForTest(runner).decodeSessions) != sessions {
+			t.Fatalf("turn %d: %d decode sessions compiled, the first turn's %d", turn, len(heldForTest(runner).decodeSessions), sessions)
 		}
 	}
 	if _, _, err = runner.Generate(t.Context(), "", GenerateOptions{
@@ -241,7 +241,7 @@ func TestQSABranchReadsOnFromAHeldBoundary(t *testing.T) {
 	// Serial: the turns share one runner, its prompt cache and its sequence's live state.
 	first := generate(history, true)
 	generate(append(slices.Clone(first), 21, 30, 7), true)
-	if !runner.windowsDecode() || !slices.ContainsFunc(runner.promptCaches[0].Boundaries, (*deviceKVCache).staleLive) {
+	if !runner.windowsDecode() || !slices.ContainsFunc(heldForTest(runner).promptCaches[0].Boundaries, (*deviceKVCache).staleLive) {
 		t.Fatal("the second turn left no boundary naming a live state it moved on")
 	}
 	branch := append(slices.Clone(first), 22, 31, 8)

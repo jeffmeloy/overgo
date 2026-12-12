@@ -82,10 +82,20 @@ func (r *Runner) PerplexityWithOptions(
 		)
 	}
 
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return PerplexityResult{}, err
 	}
 	defer r.mu.Unlock()
+	return held.perplexityWithOptionsHeld(ctx, ids, options)
+}
+
+// perplexityWithOptionsHeld is PerplexityWithOptions with the runner held.
+func (r heldRunner) perplexityWithOptionsHeld(
+	ctx context.Context,
+	ids []tokenizer.TokenID,
+	options PerplexityOptions,
+) (PerplexityResult, error) {
 	outputTable := r.outputTensor()
 	result := PerplexityResult{
 		TokenCount: len(ids),
@@ -154,7 +164,7 @@ func (r *Runner) PerplexityWithOptions(
 	return result, nil
 }
 
-func (r *Runner) scoreTokenWindow(
+func (r heldRunner) scoreTokenWindow(
 	ctx context.Context,
 	ids []tokenizer.TokenID,
 	firstTarget int,
@@ -208,7 +218,7 @@ func (r *Runner) scoreTokenWindow(
 	return scores, result, err
 }
 
-func (r *Runner) logitsBatch(
+func (r heldRunner) logitsBatch(
 	ctx context.Context,
 	outputInfo gguf.TensorInfo,
 	hidden reference.Value,

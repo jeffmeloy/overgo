@@ -151,12 +151,12 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		testcheck.NoError(t, err)
 		return ids
 	}
-	windowsBefore := runner.strata.windows
+	windowsBefore := heldForTest(runner).strata.windows
 	if plainSampled, draftedSampled := sampled(true), sampled(false); !slices.Equal(draftedSampled, plainSampled) {
 		t.Fatalf("the round's drafted sampled windows give %v where its plain sampled decoding gives %v", draftedSampled, plainSampled)
 	}
-	if runner.strata.windows-windowsBefore < generated {
-		t.Fatalf("the sampled requests decoded %d windows through the round, not its %d tokens' worth", runner.strata.windows-windowsBefore, generated)
+	if heldForTest(runner).strata.windows-windowsBefore < generated {
+		t.Fatalf("the sampled requests decoded %d windows through the round, not its %d tokens' worth", heldForTest(runner).strata.windows-windowsBefore, generated)
 	}
 	// A follow-up turn read through the prompt cache keeps the first turn's cells where they sit, the round's session
 	// cells, as Strata's session keeps a request's common prefix: it agrees on its opening tokens with the same prompt

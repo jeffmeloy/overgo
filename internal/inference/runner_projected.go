@@ -132,7 +132,7 @@ func validateCogVLMVisualOverrides(tokenCount int, overrides []EmbeddingOverride
 	return nil
 }
 
-func (r *Runner) applyCogVLMVisualWeights(
+func (r heldRunner) applyCogVLMVisualWeights(
 	ctx context.Context,
 	builder *tensor.Builder,
 	info model.LayerWeights,

@@ -50,7 +50,7 @@ func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
 		}
 		runner.strataTestDrafts = drafts
 		defer func() { runner.strataTestRows, runner.strataTestDrafts = nil, nil }()
-		if _, err := runner.yieldPromptCaches(t.Context(), nil); err != nil {
+		if _, err := heldForTest(runner).yieldPromptCaches(t.Context(), nil); err != nil {
 			t.Fatal(err)
 		}
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)

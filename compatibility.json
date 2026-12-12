@@ -513,7 +513,7 @@
   {
    "evidence": [
     {
-     "contains": "func (r *Runner) forwardDenseLayersPreloaded(",
+     "contains": "func (r heldRunner) forwardDenseLayersPreloaded(",
      "path": "internal/inference/runner_layers.go",
      "role": "source"
     },
@@ -693,7 +693,7 @@
   {
    "evidence": [
     {
-     "contains": "func (r *Runner) selectPromptCache(",
+     "contains": "func (r heldRunner) selectPromptCache(",
      "path": "internal/inference/prompt_cache.go",
      "role": "source"
     },

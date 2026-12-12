@@ -13,7 +13,7 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-func (r *Runner) forwardAlternatePredictionsCachedLocked(
+func (r heldRunner) forwardAlternatePredictionsCachedLocked(
 	ctx context.Context,
 	program model.AlternateStateProgram,
 	activation reference.Value,
@@ -88,7 +88,7 @@ func (r *Runner) forwardAlternatePredictionsCachedLocked(
 	return activation, nextCache, nil
 }
 
-func (r *Runner) runAlternatePredictionLayer(
+func (r heldRunner) runAlternatePredictionLayer(
 	ctx context.Context,
 	alternate model.AlternateStateProgram,
 	input reference.Value,

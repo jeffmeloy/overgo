@@ -326,7 +326,7 @@ func shiftDeviceTokenState(
 	return nil
 }
 
-func (r *Runner) compactDeviceCacheForAppend(
+func (r heldRunner) compactDeviceCacheForAppend(
 	ctx context.Context,
 	cache *deviceKVCache,
 	incoming int,
@@ -462,7 +462,7 @@ func (c *deviceKVCache) spanRow(row int) ([]float32, []LogitCandidate) {
 // forwardDeviceWindowLocked steps a verify window of tokens over a past whose fixed state is its sequence's live state
 // (Strata's verifier, qsa_window.go): the window reads that state where it sits and keeps its rows for its commit
 // (commitWindowLocked); a one-token window commits itself.
-func (r *Runner) forwardDeviceWindowLocked(
+func (r heldRunner) forwardDeviceWindowLocked(
 	ctx context.Context, plan deviceOutputPlan, tokenIDs []tokenizer.TokenID, past *deviceKVCache,
 ) (*deviceKVCache, error) {
 	next, err := r.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokenIDs, Past: past, Window: true}}, plan)
@@ -512,7 +512,7 @@ func (r *Runner) qsaWindowSet() bool {
 // carries SpanSelected, one token per consumed position.
 // A span with checkpoints also keeps its layers' fixed state after each of those token counts.
 // A prompt's projected inputs, nil for text, are its media rows, multi-axis positions and deepstack streams.
-func (r *Runner) forwardDeviceCachedModeLocked(
+func (r heldRunner) forwardDeviceCachedModeLocked(
 	ctx context.Context,
 	mode deviceOutputMode,
 	tokenIDs []tokenizer.TokenID,
@@ -729,7 +729,7 @@ func (r *Runner) decodeCandidatePairs(
 }
 
 // forwardDeviceCachedBatchLocked: compiled output, independent branches.
-func (r *Runner) forwardDeviceCachedBatchLocked(
+func (r heldRunner) forwardDeviceCachedBatchLocked(
 	ctx context.Context,
 	appends []deviceBatchAppend,
 	plan deviceOutputPlan,
@@ -825,7 +825,7 @@ func (r *Runner) cacheAppendPlan(appends []deviceBatchAppend, plan deviceOutputP
 	return result
 }
 
-func (r *Runner) executeParameterizedDecodeSession(
+func (r heldRunner) executeParameterizedDecodeSession(
 	ctx context.Context,
 	session *deviceDecodeSession,
 	appends []deviceBatchAppend,
@@ -906,7 +906,7 @@ func (r *Runner) executeParameterizedDecodeSession(
 // refreshDecodeHostFeeds writes the host-fed inputs of one replayed branch from its step.
 //   - a block-sparse layer's current positions follow the step's position, as its RoPE positions do
 //   - the lexical rows and history follow the step's tokens and the past's history, so the replay loads them as a fresh step does
-func (r *Runner) refreshDecodeHostFeeds(
+func (r heldRunner) refreshDecodeHostFeeds(
 	ctx context.Context,
 	session *deviceDecodeSession,
 	graph deviceBatchGraph,
@@ -1010,7 +1010,7 @@ const decodeSessionLimit = 64
 // keptDecodeSession finds the compiled session that serves the step's identity.
 //   - a single-branch session rebinds every cache input, state and greedy feedback on each replay, so a past of its identity made by any session is a valid boundary
 //   - a multi-branch session serves only the pasts it produced, each on its own branch
-func (r *Runner) keptDecodeSession(identity decodeSessionIdentity, appends []deviceBatchAppend) *deviceDecodeSession {
+func (r heldRunner) keptDecodeSession(identity decodeSessionIdentity, appends []deviceBatchAppend) *deviceDecodeSession {
 	session := appends[0].Past.session
 	if session == nil || session.program.identity != identity {
 		session = r.decodeSession
@@ -1030,7 +1030,7 @@ func (r *Runner) keptDecodeSession(identity decodeSessionIdentity, appends []dev
 	return session
 }
 
-func (r *Runner) forwardDeviceCachedBranchedBatchLocked(
+func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	ctx context.Context,
 	appends []deviceBatchAppend,
 	plan deviceOutputPlan,
@@ -1210,7 +1210,7 @@ func (r *Runner) forwardDeviceCachedBranchedBatchLocked(
 	return next, err
 }
 
-func (r *Runner) assembleDeviceBatchCaches(
+func (r heldRunner) assembleDeviceBatchCaches(
 	ctx context.Context,
 	retained *executor.RetainedOutputs,
 	storages []*deviceCacheStorage,
@@ -1407,7 +1407,7 @@ func (r *Runner) compileDeviceCacheTargetPlans(
 // prepareDeviceCacheTargets chooses each branch's storage - its past's where an append writes it in place, otherwise a
 // new one - and binds the graph's cache outputs to it; a QSA runner's storage holds the branch's QSA cells, its past's
 // or a fork of their prefix, which the graph's QSA inputs are bound to.
-func (r *Runner) prepareDeviceCacheTargets(
+func (r heldRunner) prepareDeviceCacheTargets(
 	ctx context.Context,
 	compiled *executor.CompiledGraph,
 	inputs *executor.DeviceInputs,
@@ -1576,7 +1576,7 @@ func deviceTokenRows(
 	return builder.GatherLast(table, selection), selection, nil
 }
 
-func (r *Runner) buildDeviceCachedBatchBranch(
+func (r heldRunner) buildDeviceCachedBatchBranch(
 	ctx context.Context,
 	builder *tensor.Builder,
 	branch int,
@@ -2102,7 +2102,7 @@ func rebuildDeviceCachePages(
 // downloadDeviceCache reads a device cache back into the host cache layout.
 //   - each tensor's active tokens are one block from its pointer because the token axis is outermost, so a read is one copy per tensor
 //   - a shared-KV layer holds its source layer's key and value, as the host forward stores them
-func (r *Runner) downloadDeviceCache(ctx context.Context, cache *deviceKVCache) (*KVCache, error) {
+func (r heldRunner) downloadDeviceCache(ctx context.Context, cache *deviceKVCache) (*KVCache, error) {
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}
@@ -2166,7 +2166,7 @@ func (r *Runner) downloadDeviceCache(ctx context.Context, cache *deviceKVCache) 
 //   - token-aligned values get cachePageCapacity rows for bounded append
 //   - fixed values keep their exact shapes
 //   - a shared-KV layer aliases its source layer, as a device forward does
-func (r *Runner) uploadDeviceCache(ctx context.Context, host *KVCache) (*deviceKVCache, error) {
+func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*deviceKVCache, error) {
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}

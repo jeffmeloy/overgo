@@ -131,8 +131,8 @@ func TestContinuationScoringPathsAgreeOnAModel(t *testing.T) {
 			testcheck.NoError(t, err)
 			runner.mu.Lock()
 			defer runner.mu.Unlock()
-			host := testcheck.Must(runner.scoreContinuationsHostLocked(t.Context(), promptIDs, continuations))(t)
-			device := testcheck.Must(runner.scoreContinuationsDeviceLocked(t.Context(), promptIDs, continuations))(t)
+			host := testcheck.Must(heldForTest(runner).scoreContinuationsHostLocked(t.Context(), promptIDs, continuations))(t)
+			device := testcheck.Must(heldForTest(runner).scoreContinuationsDeviceLocked(t.Context(), promptIDs, continuations))(t)
 			for index := range continuations {
 				delta := math.Abs(host[index].LogProbability - device[index].LogProbability)
 				t.Logf("candidate %d tokens=%d host=%.4f device=%.4f delta=%.3g", index, host[index].Tokens, host[index].LogProbability, device[index].LogProbability, delta)

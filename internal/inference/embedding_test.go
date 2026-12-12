@@ -100,7 +100,7 @@ func TestProjectEmbeddingVectorsHostAppliesDenseChain(t *testing.T) {
 	testcheck.NoError(t, binary.Write(&dense2, binary.LittleEndian, []float32{1, 0, 0, 1, 1, 1}))
 	testcheck.NoError(t, binary.Write(&dense3, binary.LittleEndian, []float32{1, 1, 0, 0, 0, 1}))
 	var encoded bytes.Buffer
-	if err := gguf.Write(
+	testcheck.NoError(t, gguf.Write(
 		&encoded,
 		nil,
 		[]gguf.TensorData{
@@ -108,9 +108,7 @@ func TestProjectEmbeddingVectorsHostAppliesDenseChain(t *testing.T) {
 			{Name: "dense_3.weight", Shape: []uint64{3, 2}, Type: gguf.DTypeF32, Data: bytes.NewReader(dense3.Bytes())},
 		},
 		gguf.WriteOptions{},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	reader := bytes.NewReader(encoded.Bytes())
 	file := testcheck.Must(gguf.Parse(reader, uint64(encoded.Len()), gguf.DefaultOptions()))(t)
 	dense2Info, ok := file.Tensor("dense_2.weight")
@@ -122,7 +120,7 @@ func TestProjectEmbeddingVectorsHostAppliesDenseChain(t *testing.T) {
 		t.Fatal("dense-3 projection tensor is missing")
 	}
 	runner := &Runner{preparedModel: preparedModel{file: file, weights: model.Weights{Dense2Output: &dense2Info, Dense3Output: &dense3Info}}}
-	got := testcheck.Must(runner.projectEmbeddingVectors(t.Context(), [][]float32{{2, 3}, {-1, 4}}))(t)
+	got := testcheck.Must(heldForTest(runner).projectEmbeddingVectors(t.Context(), [][]float32{{2, 3}, {-1, 4}}))(t)
 	want := [][]float32{{5, 5}, {3, 3}}
 	for vector := range want {
 		for index := range want[vector] {

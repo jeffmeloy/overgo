@@ -23,7 +23,7 @@ func TestFlashNextRoundIsReadyAtOpen(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	round := runner.strata
+	round := heldForTest(runner).strata
 	if round == nil || round.cpu == nil || round.bf16 == nil || round.f16 == nil {
 		t.Fatalf("the runner opened its round as %+v, want its stores, converted weights and CPU pool made", round)
 	}

@@ -130,7 +130,7 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 		var result run
 		tokens := prompt
 		for step := range bf16CacheSteps + 1 {
-			next, err := runner.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, past, nil)
+			next, err := heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, past, nil)
 			if err != nil {
 				t.Fatalf("step %d: %v", step, err)
 			}
@@ -142,10 +142,10 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 				for _, value := range append(slices.Clone(next.storage.keys), next.storage.values...) {
 					result.bytes += value.CapacityBytes
 				}
-				host := testcheck.Must(runner.downloadDeviceCache(ctx, next))(t)
+				host := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, next))(t)
 				result.first = append(slices.Clone(host.Layers[0].Key.Data), host.Layers[0].Value.Data...)
-				uploaded := testcheck.Must(runner.uploadDeviceCache(ctx, host))(t)
-				back, err := runner.downloadDeviceCache(ctx, uploaded)
+				uploaded := testcheck.Must(heldForTest(runner).uploadDeviceCache(ctx, host))(t)
+				back, err := heldForTest(runner).downloadDeviceCache(ctx, uploaded)
 				_ = uploaded.Release(ctx)
 				testcheck.NoError(t, err)
 				if !slices.Equal(append(slices.Clone(back.Layers[0].Key.Data), back.Layers[0].Value.Data...), result.first) {

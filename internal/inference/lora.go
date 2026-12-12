@@ -269,7 +269,8 @@ func (r *Runner) SetLoRAScales(ctx context.Context, scales []LoRAScale) error {
 	if ctx == nil {
 		return errors.New("inference: LoRA context is nil")
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return err
 	}
 	next, err := validatedLoRAScales(len(r.loraAdapters), scales)
@@ -288,14 +289,14 @@ func (r *Runner) SetLoRAScales(ctx context.Context, scales []LoRAScale) error {
 		r.mu.Unlock()
 		return nil
 	}
-	caches := r.detachPromptCaches()
+	caches := held.detachPromptCaches()
 	r.mu.Unlock()
 	failed, releaseErr := releasePromptCaches(ctx, caches)
 	if len(failed) > 0 {
-		r.mu.Lock()
+		held := r.lockCard()
 		closed := r.closed
 		if !closed {
-			r.promptCaches = append(r.promptCaches, failed...)
+			held.promptCaches = append(held.promptCaches, failed...)
 		}
 		r.mu.Unlock()
 		if closed {

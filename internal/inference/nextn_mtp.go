@@ -14,12 +14,12 @@ import (
 // NextNMTPSession: trunk snapshot plus draft state.
 type NextNMTPSession = MTPSession
 
-func (r *Runner) advanceNextNMTPLocked(
+func (r heldRunner) advanceNextNMTPLocked(
 	ctx context.Context,
 	tokenID tokenizer.TokenID,
 	session *NextNMTPSession,
 ) (reference.Value, *NextNMTPSession, error) {
-	if r == nil || session == nil {
+	if r.Runner == nil || session == nil {
 		return reference.Value{}, nil, errors.New("inference: NextN MTP session is invalid")
 	}
 	if r.closed {

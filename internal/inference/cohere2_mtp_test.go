@@ -47,7 +47,7 @@ func TestCohere2MTPOnlyRequiresCompatibleTarget(t *testing.T) {
 	vocab := &tokenizer.Vocab{Tokens: []tokenizer.Token{{Text: "a"}, {Text: "b"}}}
 	draft := fixtureRunner(spec, model.Weights{OptionalCatalogDraft: &model.SingleDraftWeights{MTPOnly: true}})
 	draft.path, draft.vocab = "draft", vocab
-	if _, _, err := draft.forwardCachedLocked(t.Context(), []tokenizer.TokenID{0}, nil); err == nil {
+	if _, _, err := heldForTest(draft).forwardCachedLocked(t.Context(), []tokenizer.TokenID{0}, nil); err == nil {
 		t.Fatal("ordinary forward accepted Cohere2-MoE MTP-only model")
 	}
 }

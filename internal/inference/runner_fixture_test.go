@@ -17,11 +17,12 @@ import (
 // Forward evaluates all layers and returns final normalized hidden states in
 // ggml shape [embedding, tokens].
 func (r *Runner) Forward(ctx context.Context, tokenIDs []tokenizer.TokenID) (reference.Value, error) {
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return reference.Value{}, err
 	}
 	defer r.mu.Unlock()
-	return r.forwardLocked(ctx, tokenIDs)
+	return held.forwardLocked(ctx, tokenIDs)
 }
 
 func (r *Runner) ForwardCached(
@@ -29,7 +30,8 @@ func (r *Runner) ForwardCached(
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
 ) (reference.Value, *KVCache, error) {
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return reference.Value{}, nil, err
 	}
 	defer r.mu.Unlock()
@@ -39,7 +41,7 @@ func (r *Runner) ForwardCached(
 	if r.forwardProgram().Session == model.ForwardSessionEncoderDecoder {
 		return reference.Value{}, nil, errors.New("inference: use the encoder-decoder session for caching")
 	}
-	return r.forwardCachedLocked(ctx, tokenIDs, cache)
+	return held.forwardCachedLocked(ctx, tokenIDs, cache)
 }
 
 // The GGUFs the pinned oracles were recorded on: the validated fixture
@@ -154,4 +156,9 @@ func cacheRunnerOpener(t *testing.T, path string) func(f32 bool) *Runner {
 		t.Cleanup(func() { _ = runner.Close() })
 		return runner
 	}
+}
+
+// heldForTest holds runner as its lock would (heldRunner), for a check that drives one runner alone.
+func heldForTest(runner *Runner) heldRunner {
+	return heldRunner{Runner: runner, cardState: &runner.held}
 }

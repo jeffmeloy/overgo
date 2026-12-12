@@ -2,6 +2,7 @@ package inference
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -302,9 +303,9 @@ func jsonToolSnapshot(payload string) (chatToolSnapshot, error) {
 	if err != nil || !complete {
 		return chatToolSnapshot{}, err
 	}
-	var name string
-	if err := json.Unmarshal([]byte(payload[nameStart:nameEnd]), &name); err != nil {
-		return chatToolSnapshot{}, nil
+	name, isText, err := jsonText(payload[nameStart:nameEnd])
+	if err != nil || !isText {
+		return chatToolSnapshot{}, err
 	}
 	argumentsStart, ok, err := jsonObjectFieldStart(payload, "arguments")
 	if err != nil || !ok {
@@ -340,9 +341,9 @@ func jsonObjectFieldStart(
 		if err != nil || !complete {
 			return 0, false, err
 		}
-		var key string
-		if err := json.Unmarshal([]byte(input[index:keyEnd]), &key); err != nil {
-			return 0, false, nil
+		key, isText, err := jsonText(input[index:keyEnd])
+		if err != nil || !isText {
+			return 0, false, err
 		}
 		index = skipJSONSpace(input, keyEnd)
 		if index >= len(input) || input[index] != ':' {
@@ -365,6 +366,19 @@ func jsonObjectFieldStart(
 		}
 		index++
 	}
+}
+
+// jsonText reads one complete JSON value of a model's output as a string. A value that is no JSON string, or no valid
+// JSON, is the model's own text and names no tool or key: isText is false and there is no error. Only a failure of
+// another kind is returned.
+func jsonText(value string) (text string, isText bool, err error) {
+	var syntax *json.SyntaxError
+	var mistyped *json.UnmarshalTypeError
+	err = json.Unmarshal([]byte(value), &text)
+	if errors.As(err, &syntax) || errors.As(err, &mistyped) {
+		return "", false, nil
+	}
+	return text, err == nil, err
 }
 
 func jsonValuePrefixEnd(

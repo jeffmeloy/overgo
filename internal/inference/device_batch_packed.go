@@ -19,7 +19,7 @@ type deviceCohortKey struct {
 	tokens, position uint32
 }
 
-func (r *Runner) forwardPackedDeviceCohortsLocked(
+func (r heldRunner) forwardPackedDeviceCohortsLocked(
 	ctx context.Context,
 	appends []deviceBatchAppend,
 	plan deviceOutputPlan,
@@ -120,7 +120,7 @@ func planDeviceCohorts(appends []deviceBatchAppend) ([][]int, []int) {
 	return packed, remainder
 }
 
-func (r *Runner) forwardPackedDeviceBatchLocked(
+func (r heldRunner) forwardPackedDeviceBatchLocked(
 	ctx context.Context,
 	appends []deviceBatchAppend,
 	plan deviceOutputPlan,
@@ -246,7 +246,7 @@ func (r *Runner) forwardPackedDeviceBatchLocked(
 
 // packDeviceBatchCaches packs the appends' pasts and their greedy feedback into one sequence axis, as views where
 // they lie side by side and as copies otherwise; the packed feedback is zero without feedback.
-func (r *Runner) packDeviceBatchCaches(
+func (r heldRunner) packDeviceBatchCaches(
 	ctx context.Context,
 	appends []deviceBatchAppend,
 	feedback greedyFeedback,

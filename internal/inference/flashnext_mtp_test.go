@@ -276,7 +276,7 @@ func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 				if err != nil {
 					return 0, 0, err
 				}
-				if _, _, err := runner.draftDeviceTokenLocked(t.Context(), 4, session); err != nil {
+				if _, _, err := heldForTest(runner).draftDeviceTokenLocked(t.Context(), 4, session); err != nil {
 					return 0, 0, err
 				}
 				after, err := runner.DeviceExecutionStats(t.Context())

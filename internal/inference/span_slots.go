@@ -45,7 +45,7 @@ type spanSlot struct {
 }
 
 // startSpeculatingLocked gives the runner a speculating runner's frames when a request first speculates, so a runner never asked keeps the default executor and pool; stopSpeculatingLocked gives them back.
-func (r *Runner) startSpeculatingLocked() error {
+func (r heldRunner) startSpeculatingLocked() error {
 	if r.speculating {
 		return nil
 	}
@@ -77,7 +77,7 @@ type spanSlotOutput struct {
 // pool.
 //   - the outputs keep the graph's output order, the layers' states before the checkpoints, hidden rows and selections, so a state sits at one offset whatever the span's length, and a prompt read's where a span's does
 //   - a prompt's read is an append with a reserve
-func (r *Runner) bindSpanSlot(
+func (r heldRunner) bindSpanSlot(
 	ctx context.Context,
 	compiled *executor.CompiledGraph,
 	graphs []deviceBatchGraph,
@@ -189,7 +189,7 @@ func holdSpanSlot(caches []*deviceKVCache, slot *spanSlot) {
 }
 
 // releaseSpanSlots returns the slot buffers to the pool once no cache holds them.
-func (r *Runner) releaseSpanSlots(ctx context.Context) error {
+func (r heldRunner) releaseSpanSlots(ctx context.Context) error {
 	var errs []error
 	for index, slot := range r.spanSlots {
 		if slot != nil && slot.refs == 0 {
@@ -211,7 +211,7 @@ var errSpanSlotHeld = errors.New("inference: a cache holds a span slot past the 
 // (qsaWindowControl) with the commits compiled over them, and the executor's kept frames and their
 // staging buffer, so a runner that no longer drafts holds what one that never drafted holds once its executor's pool is
 // trimmed. A later request that drafts starts speculating again through startSpeculatingLocked.
-func (r *Runner) stopSpeculatingLocked(ctx context.Context) error {
+func (r heldRunner) stopSpeculatingLocked(ctx context.Context) error {
 	if !r.speculating {
 		return nil
 	}

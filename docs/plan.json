@@ -20,112 +20,6 @@
       "title": "A run that parks the served model is proven on the real card, handler and runner together",
       "steps": [
         {
-          "id": "boundary",
-          "title": "A release refused before parking loses nothing, and no card state is read outside the runner's lock",
-          "verify": "go test ./internal/inference -count=1 -run '^(TestAReleaseRefusedBeforeParkingLeavesAdmissionHealthy|TestNoCardStateIsReadOutsideTheRunnersLock)$'",
-          "files": [
-            "compatibility.json",
-            "docs/COMPATIBILITY.md",
-            "internal/capabilityruntime/resident_park_test.go",
-            "internal/capabilityruntime/session_director.go",
-            "internal/inference/alternate_state.go",
-            "internal/inference/attention_cells.go",
-            "internal/inference/attention_cells_test.go",
-            "internal/inference/bf16_cache.go",
-            "internal/inference/bf16_cache_test.go",
-            "internal/inference/cache_reuse_edges_test.go",
-            "internal/inference/cohere2_mtp_test.go",
-            "internal/inference/continuation_score_device_test.go",
-            "internal/inference/continuation_score.go",
-            "internal/inference/continuation_score_leak_test.go",
-            "internal/inference/continuation_score_model_test.go",
-            "internal/inference/continuous_batch.go",
-            "internal/inference/continuous_generation.go",
-            "internal/inference/continuous_generation_test.go",
-            "internal/inference/decode_output.go",
-            "internal/inference/decode_output_test.go",
-            "internal/inference/decode_session_page_test.go",
-            "internal/inference/dense_read_release_model_test.go",
-            "internal/inference/device_batch_packed.go",
-            "internal/inference/device_batch_packed_test.go",
-            "internal/inference/device_cache.go",
-            "internal/inference/device_cache_sparse_test.go",
-            "internal/inference/device_prefill.go",
-            "internal/inference/device_prefill_test.go",
-            "internal/inference/device_recurrent_checkpoint_test.go",
-            "internal/inference/device_span_session_test.go",
-            "internal/inference/device_span_test.go",
-            "internal/inference/diffusion.go",
-            "internal/inference/drafted_state_test.go",
-            "internal/inference/draft_probe_release_test.go",
-            "internal/inference/e4b_image_mask_test.go",
-            "internal/inference/embedding.go",
-            "internal/inference/embedding_override_test.go",
-            "internal/inference/embedding_test.go",
-            "internal/inference/encoder_decoder_generate.go",
-            "internal/inference/flashnext_mtp_test.go",
-            "internal/inference/flashnext_session_test.go",
-            "internal/inference/graph_runtime.go",
-            "internal/inference/hermetic_cuda_test.go",
-            "internal/inference/host_generation.go",
-            "internal/inference/hyper_draft.go",
-            "internal/inference/hyper_draft_history_test.go",
-            "internal/inference/layer_input_capture.go",
-            "internal/inference/lora.go",
-            "internal/inference/mtp_session_common.go",
-            "internal/inference/nextn_device_speculation.go",
-            "internal/inference/nextn_mtp.go",
-            "internal/inference/ngram.go",
-            "internal/inference/non_causal_test.go",
-            "internal/inference/open_claimed_model_test.go",
-            "internal/inference/own_draft_judgement_model_test.go",
-            "internal/inference/perplexity.go",
-            "internal/inference/prompt_cache_generation_device_test.go",
-            "internal/inference/prompt_cache_generation_test.go",
-            "internal/inference/prompt_cache.go",
-            "internal/inference/prompt_cache_test.go",
-            "internal/inference/qsa_cells.go",
-            "internal/inference/qsa_cells_storage.go",
-            "internal/inference/qsa_decode_test.go",
-            "internal/inference/qsa_window.go",
-            "internal/inference/qwen35_cells_test.go",
-            "internal/inference/qwen35_mtp_test.go",
-            "internal/inference/qwen35_window_test.go",
-            "internal/inference/rank.go",
-            "internal/inference/rank_test.go",
-            "internal/inference/release_device_model_test.go",
-            "internal/inference/release_device_test.go",
-            "internal/inference/runner_admission_test.go",
-            "internal/inference/runner_fixture_test.go",
-            "internal/inference/runner_generation.go",
-            "internal/inference/runner.go",
-            "internal/inference/runner_inputs.go",
-            "internal/inference/runner_inputs_output.go",
-            "internal/inference/runner_integration_test.go",
-            "internal/inference/runner_layers.go",
-            "internal/inference/runner_lifecycle.go",
-            "internal/inference/runner_projected.go",
-            "internal/inference/sampling_vocab.go",
-            "internal/inference/sequence_forward.go",
-            "internal/inference/shared_kv_capacity_device_test.go",
-            "internal/inference/single_head_mtp.go",
-            "internal/inference/span_checkpoint.go",
-            "internal/inference/span_checkpoint_test.go",
-            "internal/inference/span_slots.go",
-            "internal/inference/speculating_frames_test.go",
-            "internal/inference/strata_draft_round.go",
-            "internal/inference/strata_round_generate.go",
-            "internal/inference/strata_round.go",
-            "internal/inference/strata_round_model_test.go",
-            "internal/inference/strata_round_ready_model_test.go",
-            "internal/inference/strata_round_tier.go",
-            "internal/inference/strata_window_rows_model_test.go",
-            "internal/inference/window_peak_test.go",
-            "internal/server/resident_park_test.go"
-          ],
-          "rationale": "SQA-794. A ReleaseDevice that refuses before the runner leaves the card (errSequencesHeld, a deferred cache cleanup failure) is followed by an unconditional RestoreDevice whose \"not parked\" error becomes c.lost: a healthy served model is lost for good. Ten exported Runner methods read cardState or realizedResidency outside r.mu while RestoreDevice writes them. Make the unlocked read impossible to write, not merely absent; the refusal reopens admission with nothing lost."
-        },
-        {
           "id": "do",
           "title": "A parked run trains on the card through the handler and a real runner, and the model serves again after it",
           "verify": "go test -tags modeltest ./internal/server -count=1 -run '^TestAParkedRunTrainsOnTheCardAndTheModelServesAgain$'",
@@ -165,21 +59,6 @@
             "internal/landing"
           ],
           "rationale": "e8eee2345 moved nfc and nfd from internal/tokenizer to internal/unicodenorm with their bodies unchanged and the re-test's cuda lane then owed 444 of 494 tests, 173 the commit after (type-change-reach's replay; the row's own rationale had the two commits swapped). Measure first what moved declarations cost over the recorded commits, then owe a move nothing where the declaration's text and every name it resolves are the same; keep today's reach wherever that cannot be shown."
-        }
-      ]
-    },
-    {
-      "id": "type-change-reach",
-      "title": "A type's change owes the tests that could see it, not every test that executed a function naming a type that names it",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure what the name closure through type declarations costs over the recorded commits, then narrow it to what Go lets a type change reach",
-          "verify": "go test ./internal/landing -count=1 -run '^TestATypesChangeOwesTheTestsThatCouldSeeIt$'",
-          "files": [
-            "internal/landing/type_change_reach_test.go"
-          ],
-          "rationale": "e85d9d0e3 added one unexported int field (residentReads) to ModelSessionDirector. nameUsers followed the type's name through Observer and routeSession to 528 functions, and the cuda lane owed 445 of its 494 tests (174 the commit before). Measure the closure's share of the replay's 41,505 runs; narrow soundly; replay finds no recorded failure missed. Keep today's reach wherever the narrower rule cannot be shown sound."
         }
       ]
     },
@@ -1659,23 +1538,6 @@
           "rationale": "SQA-779. Reproduce the binaryschema byte-size and byte-order false positives. Compare fixing the census with moving definitions. Prove an arbitrary exported timeout and a copied threshold remain detectable alongside genuine format constants. Audit the tree-wide delta. Split a package only for a demonstrated benefit."
         },
         {
-          "id": "device-waits",
-          "title": "End expert and Strata waits on completion, device failure or cancellation",
-          "verify": "go test ./internal/cuda/executor -count=1 -run '^TestDoorbellWaitFollowsLaunchOutcome$'",
-          "files": [
-            "internal/cuda/executor/moe_doorbell.go",
-            "internal/cuda/executor/ring_wait.go",
-            "internal/cuda/executor/ring_wait_test.go",
-            "internal/cuda/executor/strata_drafter_run.go",
-            "internal/cuda/executor/strata_round_run.go",
-            "internal/repoanalysis/tuning_table_test.go"
-          ],
-          "rationale": "Replace doorbellPatience and strataRoundLayerTimeout with the existing launch and stream lifetime. Drive late success, a finished producer with no ring, cancellation and device failure through controlled events. Prove teardown cannot strand a worker. Retain real device parity separately.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "external-waits",
           "title": "Tie socket and HTTP waits to request lifetime and declared external limits",
           "verify": "go test ./cmd/comfy-reference -count=1 -run '^TestProgressEndsWithTheProducer$' \u0026\u0026 go test ./internal/hfhub -count=1 -run '^TestDownloadSameTargetSerializationAndWaitCancellation$' \u0026\u0026 go test ./cmd/server -count=1 -run '^TestServerTimeoutsUseDeclaredPolicy$'",
@@ -1808,27 +1670,6 @@
           ]
         },
         {
-          "id": "results",
-          "title": "Preserve inference and evaluation errors through result publication",
-          "verify": "go test ./internal/inference -count=1 -run '^TestKVCacheStateRejectsTruncationAndTrailingData$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestInstructionResumePublicationFailure|TestScoredCommitIsUnknownForAnUnreadableReceipt)$'",
-          "files": [
-            "internal/evaluation/evidence_index.go",
-            "internal/evaluation/scored_commit_test.go",
-            "internal/inference/cache_state.go",
-            "internal/inference/cache_state_test.go",
-            "internal/inference/chat_stream.go",
-            "internal/inference/chat_stream_test.go",
-            "internal/inference/properties.go",
-            "internal/inference/properties_test.go",
-            "internal/repoanalysis/error_fallback_test.go"
-          ],
-          "rationale": "Reject corrupt state or failed publication where inference and evaluation results are accepted. Name expected misses with errors.Is. Prove a failure earns no cache hit, score or resume credit. Keep discovered evidence defects blocking. Leave broad package enforcement to rest-of-tree.",
-          "depends_on": [
-            "review-regressions/error-flow",
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "rest-of-tree",
           "title": "Finish the error census and enforce zero unnamed fallbacks across the tree",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
@@ -1847,18 +1688,6 @@
       "id": "synthetic-plumbing",
       "title": "Replace real-weight plumbing tests by domain and retain numerical and integration coverage",
       "steps": [
-        {
-          "id": "server",
-          "title": "Exercise requests, cancellation and session ownership with tiny fixtures",
-          "verify": "go test ./internal/server -count=1 -run '^TestCancellationPropagates$'",
-          "files": [
-            "internal/server/server_responses_anthropic_runtime_test.go"
-          ],
-          "rationale": "Find real-model request, routing, session and swap tests. Reuse the smallest existing local fixture and control cancellation by event. Extend the retained check to reproduce the original failure. Delete its redundant heavy copy in the same change. Keep distinct protocol, race and device boundary checks.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
         {
           "id": "do",
           "title": "Account for every remaining real-weight test and enforce the numeric reference requirement",

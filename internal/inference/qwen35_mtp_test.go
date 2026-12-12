@@ -120,7 +120,7 @@ func TestQwen35MTPOnlyRequiresCompatibleTarget(t *testing.T) {
 	if err := draft.validateCache(cache); err != nil {
 		t.Fatalf("MTP-only runner rejected compatible target hybrid cache: %v", err)
 	}
-	if _, _, err := draft.forwardCachedLocked(t.Context(), []tokenizer.TokenID{0}, nil); err == nil {
+	if _, _, err := heldForTest(draft).forwardCachedLocked(t.Context(), []tokenizer.TokenID{0}, nil); err == nil {
 		t.Fatal("ordinary forward accepted Qwen3.5 MTP-only model")
 	}
 }

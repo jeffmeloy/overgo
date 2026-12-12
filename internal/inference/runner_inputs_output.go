@@ -12,7 +12,7 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-func (r *Runner) preparePerLayerInputs(
+func (r heldRunner) preparePerLayerInputs(
 	ctx context.Context,
 	activation reference.Value,
 	rows []uint32,
@@ -61,7 +61,7 @@ func (r *Runner) preparePerLayerInputs(
 	return values, nil
 }
 
-func (r *Runner) gatherTensor(
+func (r heldRunner) gatherTensor(
 	ctx context.Context,
 	info gguf.TensorInfo,
 	indices []uint32,
@@ -89,7 +89,7 @@ func (r *Runner) gatherTensor(
 	return results[output], nil
 }
 
-func (r *Runner) addPositionEmbeddings(
+func (r heldRunner) addPositionEmbeddings(
 	ctx context.Context,
 	activation reference.Value,
 	positions []uint32,
@@ -114,7 +114,7 @@ func (r *Runner) addPositionEmbeddings(
 	return activation, nil
 }
 
-func (r *Runner) addTokenTypeEmbedding(
+func (r heldRunner) addTokenTypeEmbedding(
 	ctx context.Context,
 	activation reference.Value,
 ) (reference.Value, error) {
@@ -139,7 +139,7 @@ func (r *Runner) addTokenTypeEmbedding(
 	return activation, nil
 }
 
-func (r *Runner) applyTokenEmbeddingNorm(
+func (r heldRunner) applyTokenEmbeddingNorm(
 	ctx context.Context,
 	activation reference.Value,
 ) (reference.Value, error) {
@@ -170,7 +170,7 @@ func (r *Runner) applyTokenEmbeddingNorm(
 	return results[output], nil
 }
 
-func (r *Runner) logits(
+func (r heldRunner) logits(
 	ctx context.Context,
 	outputInfo gguf.TensorInfo,
 	hidden []float32,

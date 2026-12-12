@@ -21,6 +21,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/projector"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 
 	"net/http"
@@ -61,23 +62,18 @@ func TestResponsesImageContentPartProjectsPrompt(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	input.SetRGBA(0, 0, color.RGBA{R: 10, G: 20, B: 30, A: 255})
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
 	for _, stream := range []bool{false, true} {
-		body, err := json.Marshal(map[string]any{
+		body := testcheck.Must(json.Marshal(map[string]any{
 			"input": []any{map[string]any{
 				"role": "user",
 				"content": []any{
@@ -88,10 +84,7 @@ func TestResponsesImageContentPartProjectsPrompt(t *testing.T) {
 			}},
 			"max_output_tokens": 1,
 			"stream":            stream,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		}))(t)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(
 			response,
@@ -139,13 +132,10 @@ func TestChatAndResponsesEncodedVideoProjection(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			generator := &fakeGenerator{}
 			video := &fakeVideoProjector{}
-			handler, err := New(Config{
+			handler := testcheck.Must(New(Config{
 				ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 				ImageProjector: video, VideoFPS: 2, VideoMaxFrames: 8,
-			}, generator)
-			if err != nil {
-				t.Fatal(err)
-			}
+			}, generator))(t)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(
 				response,
@@ -172,9 +162,7 @@ func encodedGIFDataURI(t *testing.T) string {
 		},
 		Delay: []int{1, 1},
 	}
-	if err := gif.EncodeAll(&data, frames); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, gif.EncodeAll(&data, frames))
 	return "data:video/gif;base64," + base64.StdEncoding.EncodeToString(data.Bytes())
 }
 
@@ -182,21 +170,16 @@ func TestResponsesMultipleImagesPreservesContentOrder(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"input": []any{map[string]any{
 			"role": "user", "content": []any{
 				map[string]any{"type": "input_text", "text": "A"},
@@ -206,10 +189,7 @@ func TestResponsesMultipleImagesPreservesContentOrder(t *testing.T) {
 				map[string]any{"type": "input_text", "text": "C"},
 			},
 		}}, "max_output_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)))
 	if response.Code != http.StatusOK {
@@ -229,21 +209,16 @@ func TestResponsesImageHistoryPreservesTurnPosition(t *testing.T) {
 	base := &fakeGenerator{}
 	generator := &historyGenerator{fakeGenerator: base}
 	vision := &fakeHistoryProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"input": []any{
 			map[string]any{"role": "user", "content": []any{
 				map[string]any{"type": "input_image", "image_url": dataURI},
@@ -257,10 +232,7 @@ func TestResponsesImageHistoryPreservesTurnPosition(t *testing.T) {
 			}},
 		},
 		"max_output_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)))
 	if response.Code != http.StatusOK {
@@ -283,20 +255,15 @@ func TestResponsesMixedImageAudioPreservesChunkOrder(t *testing.T) {
 	generator := &historyGenerator{fakeGenerator: base}
 	vision := &fakeHistoryProjector{}
 	audio := &fakeAudioProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision, AudioProjector: audio,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	var encodedImage bytes.Buffer
-	if err := png.Encode(&encodedImage, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encodedImage, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	wav := silentPCM16WAV()
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"input": []any{map[string]any{
 			"role": "user", "content": []any{
 				map[string]any{"type": "input_text", "text": "A"},
@@ -309,10 +276,7 @@ func TestResponsesMixedImageAudioPreservesChunkOrder(t *testing.T) {
 			},
 		}},
 		"max_output_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)))
 	if response.Code != http.StatusOK {
@@ -327,14 +291,11 @@ func TestResponsesMixedImageAudioPreservesChunkOrder(t *testing.T) {
 func TestResponsesMultimodalValidation(t *testing.T) {
 	t.Parallel()
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	imagePart := `{"type":"input_image","image_url":"data:image/png;base64,AA=="}`
 	for _, test := range []struct {
 		path string
@@ -360,9 +321,7 @@ func TestChatAndResponsesMultimodalFunctionTools(t *testing.T) {
 	t.Parallel()
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
 	for _, test := range []struct {
 		name string
@@ -391,13 +350,10 @@ func TestChatAndResponsesMultimodalFunctionTools(t *testing.T) {
 			}}
 			generator := &mediaToolGenerator{fakeGenerator: base}
 			vision := &fakeHistoryProjector{}
-			handler, err := New(Config{
+			handler := testcheck.Must(New(Config{
 				ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 				ImageProjector: vision,
-			}, generator)
-			if err != nil {
-				t.Fatal(err)
-			}
+			}, generator))(t)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body)))
 			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), test.want) {
@@ -414,22 +370,17 @@ func TestChatAndResponsesMultimodalFunctionTools(t *testing.T) {
 func TestAnthropicImageToolsAndTokenCounting(t *testing.T) {
 	t.Parallel()
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	imageData := base64.StdEncoding.EncodeToString(encoded.Bytes())
 	base := &fakeGenerator{pieces: []string{
 		`<tool_call><function=weather><parameter=city>Paris</parameter></function></tool_call>`,
 	}}
 	generator := &mediaToolGenerator{fakeGenerator: base}
 	vision := &fakeHistoryProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	message := `[{"role":"user","content":[` +
 		`{"type":"text","text":"before"},{"type":"image","source":{` +
 		`"type":"base64","media_type":"image/png","data":"` + imageData + `"}},` +
@@ -459,22 +410,17 @@ func TestAnthropicImageToolsAndTokenCounting(t *testing.T) {
 func TestAnthropicThinkingBufferedStreamingImageAndReplay(t *testing.T) {
 	t.Parallel()
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	imageData := base64.StdEncoding.EncodeToString(encoded.Bytes())
 	newHandler := func() (*Handler, *reasoningGenerator) {
 		generator := &reasoningGenerator{fakeGenerator: &fakeGenerator{
 			pieces: []string{"check facts</think>", "final answer"},
 		}}
-		handler, err := New(Config{
+		handler := testcheck.Must(New(Config{
 			ModelID: testModelID, MaxTokens: 2048,
 			DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 			ImageProjector: &fakeHistoryProjector{},
-		}, generator)
-		if err != nil {
-			t.Fatal(err)
-		}
+		}, generator))(t)
 		return handler, generator
 	}
 	thinking := `"thinking":{"type":"enabled","budget_tokens":1024,"display":"summarized"}`
@@ -489,9 +435,7 @@ func TestAnthropicThinkingBufferedStreamingImageAndReplay(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result anthropicResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Content) != 2 || result.Content[0].Type != "thinking" ||
 		result.Content[0].Thinking != "check facts" ||
 		!strings.HasPrefix(result.Content[0].Signature, anthropicThinkingSignaturePrefix) ||
@@ -500,10 +444,7 @@ func TestAnthropicThinkingBufferedStreamingImageAndReplay(t *testing.T) {
 		t.Fatalf("thinking result = %+v projected=%+v", result, generator.projectedInputs)
 	}
 
-	content, err := json.Marshal(result.Content)
-	if err != nil {
-		t.Fatal(err)
-	}
+	content := testcheck.Must(json.Marshal(result.Content))(t)
 	replayMessages := `[{"role":"assistant","content":` + string(content) + `},` +
 		`{"role":"user","content":"continue"}]`
 	replay := httptest.NewRecorder()
@@ -572,13 +513,10 @@ func TestAnthropicThinkingValidationAndToolPolicy(t *testing.T) {
 		{name: "tools", thinking: `{"type":"enabled","budget_tokens":1024}`, tools: `,"tools":[{"name":"weather","input_schema":{"type":"object"}}]`, want: "cannot be combined with tools"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			handler, err := New(Config{
+			handler := testcheck.Must(New(Config{
 				ModelID: testModelID, MaxTokens: 2048,
 				DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
-			}, &reasoningGenerator{fakeGenerator: &fakeGenerator{}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			}, &reasoningGenerator{fakeGenerator: &fakeGenerator{}}))(t)
 			body := `{"model":"test-model","max_tokens":1025,"thinking":` + test.thinking +
 				`,"messages":[{"role":"user","content":"inspect"}]` + test.tools + `}`
 			response := serveTestRequest(handler, http.MethodPost, "/v1/messages", body)
@@ -616,9 +554,7 @@ func TestBufferedResponsesFunctionCall(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result responsesResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Output) != 1 ||
 		result.Output[0].Type != "function_call" ||
 		result.Output[0].ID == "" ||
@@ -858,9 +794,7 @@ func TestResponsesReasoningItemsBufferedAndStreaming(t *testing.T) {
 							Type, Delta string
 							Response    responsesResponse
 						}
-						if err := json.Unmarshal([]byte(data), &event); err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, json.Unmarshal([]byte(data), &event))
 						if event.Type == "response.output_text.delta" {
 							text.WriteString(event.Delta)
 						}
@@ -897,9 +831,7 @@ func TestResponsesReasoningItemsBufferedAndStreaming(t *testing.T) {
 						t.Fatalf("stored response found=%v error=%v", found, err)
 					}
 					transcript, err := runrecord.RequireInteractionTranscript(t.Context(), handler.repository, stored.Message)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					message := transcript.Messages[len(transcript.Messages)-1]
 					if message.Content != test.content {
 						t.Fatalf("stored content = %q want %q", message.Content, test.content)
@@ -967,16 +899,13 @@ func TestResponsesValidationAndMethod(t *testing.T) {
 
 func TestResponsesInputTokensAuthentication(t *testing.T) {
 	t.Parallel()
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID:            testModelID,
 		MaxTokens:          testMaxTokens,
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		APIKey:             testAPIKey,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	for _, path := range []string{
 		"/responses",
 		"/v1/responses",
@@ -1022,9 +951,7 @@ func TestAnthropicInputTokensTextForms(t *testing.T) {
 			t.Fatalf("body %s status = %d response=%s", body, response.Code, response.Body.String())
 		}
 		var result map[string]int
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 		if result["input_tokens"] != 3 {
 			t.Fatalf("body %s result = %+v", body, result)
 		}
@@ -1054,9 +981,7 @@ func TestAnthropicInputTokensIncludeToolsAndResults(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result map[string]int
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result["input_tokens"] != 3 {
 		t.Fatalf("result = %+v", result)
 	}
@@ -1092,9 +1017,7 @@ func TestBufferedAnthropicMessages(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result anthropicResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if !strings.HasPrefix(result.ID, "msg_") ||
 		result.Type != "message" ||
 		result.Role != "assistant" ||
@@ -1135,9 +1058,7 @@ func TestBufferedAnthropicToolUse(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result anthropicResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.StopReason != "tool_use" ||
 		len(result.Content) != 1 ||
 		result.Content[0].Type != "tool_use" ||
@@ -1172,9 +1093,7 @@ func TestAnthropicMessagesStopAndValidation(t *testing.T) {
 		t.Fatalf("stop status = %d body=%s", stopped.Code, stopped.Body.String())
 	}
 	var result anthropicResponse
-	if err := json.Unmarshal(stopped.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(stopped.Body.Bytes(), &result))
 	if result.StopReason != "stop_sequence" ||
 		result.StopSequence == nil ||
 		*result.StopSequence != "AB" ||
@@ -1292,7 +1211,7 @@ func TestStreamingAnthropicToolUseLifecycle(t *testing.T) {
 
 func TestParseAnthropicToolHistory(t *testing.T) {
 	t.Parallel()
-	messages, err := (&Handler{}).parseAnthropicMessages(
+	messages := testcheck.Must((&Handler{}).parseAnthropicMessages(
 		t.Context(), nil,
 		json.RawMessage(`[
 			{"role":"assistant","content":[
@@ -1304,10 +1223,7 @@ func TestParseAnthropicToolHistory(t *testing.T) {
 				{"type":"text","text":"Thanks"}
 			]}
 		]`),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
 	if len(messages) != 3 ||
 		messages[0].Content != "Checking." ||
 		len(messages[0].ToolCalls) != 1 ||
@@ -1387,16 +1303,13 @@ func TestChatInputTokensValidationAuthenticationAndMethod(t *testing.T) {
 		t.Fatalf("GET status = %d Allow=%q", get.Code, get.Header().Get("Allow"))
 	}
 
-	protected, err := New(Config{
+	protected := testcheck.Must(New(Config{
 		ModelID:            testModelID,
 		MaxTokens:          testMaxTokens,
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		APIKey:             testAPIKey,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	unauthorized := httptest.NewRecorder()
 	protected.ServeHTTP(
 		unauthorized,
@@ -1418,10 +1331,7 @@ func TestCompletionRejectsInvalidPromptShapesAndBatchBounds(t *testing.T) {
 	for index := range largeBatch {
 		largeBatch[index] = "prompt"
 	}
-	largeJSON, err := json.Marshal(map[string]any{"prompt": largeBatch})
-	if err != nil {
-		t.Fatal(err)
-	}
+	largeJSON := testcheck.Must(json.Marshal(map[string]any{"prompt": largeBatch}))(t)
 	for _, body := range []string{
 		`{}`,
 		`{"prompt":[]}`,
@@ -1456,9 +1366,7 @@ func TestApplyTemplate(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result map[string]string
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result["prompt"] != "formatted-chat" {
 		t.Fatalf("apply-template response = %#v", result)
 	}
@@ -1489,9 +1397,7 @@ func TestApplyTemplateSuppliesToolsAndTemplateOptions(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result map[string]string
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result["prompt"] != "formatted-chat-tools" {
 		t.Fatalf("apply-template response = %#v", result)
 	}
@@ -1625,16 +1531,12 @@ func TestTokenizeWithPiecesPreservesInvalidUTF8AsBytes(t *testing.T) {
 			Piece json.RawMessage `json:"piece"`
 		} `json:"tokens"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Tokens) != 2 {
 		t.Fatalf("pieces = %s", response.Body.String())
 	}
 	var firstPiece string
-	if err := json.Unmarshal(result.Tokens[0].Piece, &firstPiece); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(result.Tokens[0].Piece, &firstPiece))
 	if result.Tokens[0].ID != 5 ||
 		firstPiece != "<5>" ||
 		result.Tokens[1].ID != 63 ||
@@ -1687,9 +1589,7 @@ func TestChatCompletionMultipleChoices(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result chatResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Choices) != 2 ||
 		result.Choices[0].Index != 0 ||
 		result.Choices[1].Index != 1 {
@@ -1777,33 +1677,104 @@ func TestServerParksBoundedGenerationRequests(t *testing.T) {
 	}
 }
 
+// interruptingGenerator stands for a runner the way the card's serving
+// trace did: it wraps the token callback the handler hands the generation,
+// lets a test interrupt at a token, observes the generation context between
+// tokens as a runner does, and keeps the error the generation ended with.
+type interruptingGenerator struct {
+	*fakeGenerator
+	interrupt     func(inference.TokenEvent) error
+	callbacks     int
+	generationErr error
+}
+
+func (g *interruptingGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	g.callbacks = 0
+	if g.interrupt != nil {
+		callback := options.OnToken
+		options.OnToken = func(event inference.TokenEvent) error {
+			g.callbacks++
+			if err := g.interrupt(event); err != nil {
+				return err
+			}
+			if callback != nil {
+				if err := callback(event); err != nil {
+					return err
+				}
+			}
+			return context.Cause(ctx)
+		}
+	}
+	ids, text, err := g.fakeGenerator.Generate(ctx, prompt, options)
+	g.generationErr = err
+	return ids, text, err
+}
+
+// TestCancellationPropagates holds, on a host generator, what the card's
+// E4B media resource test held of interrupted serving: a client that goes away
+// mid-generation cancels the generation itself and is answered 408, a consumer
+// failure at a token ends the generation with that failure, and either way the
+// one slot is returned when the request ends, so the next request on the same
+// handler is admitted and answered in full.
 func TestCancellationPropagates(t *testing.T) {
 	t.Parallel()
-	blocking := &fakeGenerator{started: make(chan struct{}), release: make(chan struct{})}
-	handler := newTestHandler(t, blocking)
-	ctx, cancel := context.WithCancel(t.Context())
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/completions",
-		strings.NewReader(`{"prompt":"cancel","max_tokens":1}`),
-	).WithContext(ctx)
-	response := httptest.NewRecorder()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		handler.ServeHTTP(response, request)
-	}()
-	<-blocking.started
-	cancel()
-	<-done
-	if response.Code != http.StatusRequestTimeout {
-		t.Fatalf("status = %d, want 408", response.Code)
-	}
-	var envelope apiErrorEnvelope
-	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
-		t.Fatal(err)
-	}
-	if !errors.Is(ctx.Err(), context.Canceled) || envelope.Error.Type != "request_cancelled" {
-		t.Fatalf("error = %+v, context = %v", envelope, ctx.Err())
+	injected := errors.New("injected consumer failure")
+	for _, path := range []string{"/v1/completions", "/v1/chat/completions"} {
+		body := `{"prompt":"interrupt","max_tokens":2}`
+		if path == "/v1/chat/completions" {
+			body = `{"messages":[{"role":"user","content":"interrupt"}],"max_tokens":2}`
+		}
+		generator := &interruptingGenerator{fakeGenerator: &fakeGenerator{}}
+		handler := testcheck.Must(New(Config{
+			ModelID: testModelID, MaxTokens: testMaxTokens, MaxConcurrent: 1,
+			DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP, Analysis: testAnalysisPolicy,
+		}, generator))(t)
+		// Close waits for every lease: after a leaked one it would wait forever, so a failed run leaves the handler open.
+		t.Cleanup(func() {
+			if !t.Failed() {
+				testcheck.NoError(t, handler.Close())
+			}
+		})
+		served := func(ctx context.Context) *httptest.ResponseRecorder {
+			t.Helper()
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)).WithContext(ctx))
+			if active := handler.sessions.Snapshot().Active; active != 0 {
+				t.Fatalf("%s: %d sessions still leased after the request ended", path, active)
+			}
+			return response
+		}
+		for _, interrupt := range []struct {
+			name   string
+			status int
+			kind   string
+			want   error
+		}{
+			{"cancel", http.StatusRequestTimeout, "request_cancelled", context.Canceled},
+			{"consumer", http.StatusInternalServerError, "generation_error", injected},
+		} {
+			ctx, cancel := context.WithCancel(t.Context())
+			generator.interrupt = func(inference.TokenEvent) error {
+				if interrupt.name == "cancel" {
+					cancel()
+					return nil
+				}
+				return injected
+			}
+			response := served(ctx)
+			cancel()
+			if generator.callbacks == 0 || !errors.Is(generator.generationErr, interrupt.want) {
+				t.Fatalf("%s %s did not interrupt the generation: callbacks=%d err=%v", path, interrupt.name, generator.callbacks, generator.generationErr)
+			}
+			var envelope apiErrorEnvelope
+			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil || response.Code != interrupt.status || envelope.Error.Type != interrupt.kind {
+				t.Fatalf("%s %s answered %d %s, want %d %s", path, interrupt.name, response.Code, response.Body.String(), interrupt.status, interrupt.kind)
+			}
+			generator.interrupt = nil
+			recovered := served(t.Context())
+			if recovered.Code != http.StatusOK || generator.generationErr != nil || !strings.Contains(recovered.Body.String(), "AB") {
+				t.Fatalf("%s after %s: %d %s, generation err %v", path, interrupt.name, recovered.Code, recovered.Body.String(), generator.generationErr)
+			}
+		}
 	}
 }

@@ -40,7 +40,7 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 				cached := entries != 0
 				generate := func(speculative bool, tokens int) ([]tokenizer.TokenID, uint64, uint64) {
 					t.Helper()
-					before := testcheck.Must(runner.cuda.Metrics(t.Context()))(t)
+					before := testcheck.Must(heldForTest(runner).cuda.Metrics(t.Context()))(t)
 					ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
 						MaxNewTokens: tokens, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: speculative, PlainDecode: !speculative && !cached,
 						CachePrompt: cached, PromptTokenIDs: prompt, ContinueAfterEOG: true,
@@ -48,17 +48,17 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s: %v", residency, err)
 					}
-					after := testcheck.Must(runner.cuda.Metrics(t.Context()))(t)
+					after := testcheck.Must(heldForTest(runner).cuda.Metrics(t.Context()))(t)
 					return ids[len(prompt):], after.GraphCaptures - before.GraphCaptures, after.GraphCacheCapacity
 				}
 				if cached {
 					// storage is the first address the prompt cache's entry holds in its token storage.
 					storage := func() uint64 {
 						t.Helper()
-						if len(runner.promptCaches) == 0 || runner.promptCaches[0].Device == nil || runner.promptCaches[0].Device.storage == nil {
+						if len(heldForTest(runner).promptCaches) == 0 || heldForTest(runner).promptCaches[0].Device == nil || heldForTest(runner).promptCaches[0].Device.storage == nil {
 							t.Fatalf("%s: the request left no device prompt-cache entry", residency)
 						}
-						held := runner.promptCaches[0].Device.storage
+						held := heldForTest(runner).promptCaches[0].Device.storage
 						for _, values := range [][]executor.DeviceValue{held.keys, held.values} {
 							for _, value := range values {
 								if value.Pointer != 0 {
@@ -87,8 +87,8 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 					continue
 				}
 				plain, _, kept := generate(false, 12)
-				if runner.speculating || kept >= speculatingGraphExecs {
-					t.Fatalf("%s: a runner whose requests decoded plainly keeps %d graphs (speculating %v)", residency, kept, runner.speculating)
+				if heldForTest(runner).speculating || kept >= speculatingGraphExecs {
+					t.Fatalf("%s: a runner whose requests decoded plainly keeps %d graphs (speculating %v)", residency, kept, heldForTest(runner).speculating)
 				}
 
 				for warm := range 2 {
@@ -115,10 +115,10 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 					runner.mu.Lock()
 					defer runner.mu.Unlock()
 					ctx := t.Context()
-					boundary := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, prompt, nil, nil))(t)
+					boundary := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, prompt, nil, nil))(t)
 					text := []tokenizer.TokenID{boundary.Selected}
 					pending := []tokenizer.TokenID{boundary.Selected}
-					before := testcheck.Must(runner.cuda.Metrics(ctx))(t)
+					before := testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t)
 					var spans []span
 					for round, keep := range accepted {
 						next := plain[len(text)]
@@ -126,7 +126,7 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 						if !keep {
 							draft = (next + 1) % tokenizer.TokenID(runner.vocab.Len())
 						}
-						result, err := runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, append(slices.Clone(pending), draft), boundary, nil)
+						result, err := heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, append(slices.Clone(pending), draft), boundary, nil)
 						if err != nil {
 							t.Fatalf("%s round %d: %v", residency, round, err)
 						}
@@ -147,7 +147,7 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 						testcheck.NoError(t, result.Release(ctx))
 						pending = append(pending, correction)
 					}
-					after := testcheck.Must(runner.cuda.Metrics(ctx))(t)
+					after := testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t)
 					testcheck.NoError(t, boundary.Release(ctx))
 					return spans, after.GraphCaptures - before.GraphCaptures, text
 				}

@@ -11,7 +11,7 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-func (r *Runner) forwardNonCausalLocked(
+func (r heldRunner) forwardNonCausalLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 ) (reference.Value, error) {
@@ -70,7 +70,7 @@ func (r *Runner) forwardNonCausalLocked(
 	return r.runOutputNorm(ctx, activation)
 }
 
-func (r *Runner) forwardAudioTokensLocked(
+func (r heldRunner) forwardAudioTokensLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 ) (reference.Value, error) {
@@ -108,7 +108,7 @@ func (r *Runner) forwardAudioTokensLocked(
 	return results[output], nil
 }
 
-func (r *Runner) projectAllLogits(
+func (r heldRunner) projectAllLogits(
 	ctx context.Context,
 	hidden reference.Value,
 ) (reference.Value, error) {
@@ -118,7 +118,7 @@ func (r *Runner) projectAllLogits(
 	return r.logitsBatch(ctx, r.outputTensor(), hidden)
 }
 
-func (r *Runner) forwardEncoderLocked(
+func (r heldRunner) forwardEncoderLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 ) (reference.Value, error) {
@@ -156,7 +156,7 @@ func (r *Runner) forwardEncoderLocked(
 	return r.runOutputNorm(ctx, activation)
 }
 
-func (r *Runner) decodeEncoderDecoderLocked(
+func (r heldRunner) decodeEncoderDecoderLocked(
 	ctx context.Context,
 	session *EncoderDecoderSession, decoderIDs []tokenizer.TokenID,
 ) (reference.Value, *EncoderDecoderSession, error) {
@@ -220,7 +220,7 @@ func (r *Runner) decodeEncoderDecoderLocked(
 // ForwardCached: evaluates prompt chunk and returns host KV/recurrent cache
 // suitable for later incremental call or ShiftCache edit
 
-func (r *Runner) runEncoderLayer(
+func (r heldRunner) runEncoderLayer(
 	ctx context.Context,
 	activation reference.Value,
 	info model.LayerWeights,
@@ -249,7 +249,7 @@ func (r *Runner) runEncoderLayer(
 	return results[result.Output], nil
 }
 
-func (r *Runner) runDecoderLayer(
+func (r heldRunner) runDecoderLayer(
 	ctx context.Context,
 	activation, encoder reference.Value,
 	info model.LayerWeights,
@@ -304,7 +304,7 @@ func (r *Runner) runDecoderLayer(
 	return results[result.Output], layerCache, nil
 }
 
-func (r *Runner) runEncoderOutputNorm(
+func (r heldRunner) runEncoderOutputNorm(
 	ctx context.Context,
 	activation reference.Value,
 ) (reference.Value, error) {

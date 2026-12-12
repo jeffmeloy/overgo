@@ -114,7 +114,7 @@ func (p deviceOutputPlan) readBack(compiled *executor.CompiledGraph, graphs ...d
 	return compiled.ReadBack(outputs...)
 }
 
-func (p deviceOutputPlan) collect(ctx context.Context, r *Runner, retained *executor.RetainedOutputs, graph deviceBatchGraph, caches []*deviceKVCache) error {
+func (p deviceOutputPlan) collect(ctx context.Context, r heldRunner, retained *executor.RetainedOutputs, graph deviceBatchGraph, caches []*deviceKVCache) error {
 	count := len(caches)
 	vocabulary := int(r.spec.VocabularySize)
 	switch p.mode {

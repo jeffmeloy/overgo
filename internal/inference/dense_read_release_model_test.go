@@ -41,7 +41,7 @@ func TestALongReadLeavesADenseRunnerItsDecodeScratch(t *testing.T) {
 		sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 		out, _, err := runner.Generate(t.Context(), "", GenerateOptions{MaxNewTokens: readDecodes, Sampler: sampler, PromptTokenIDs: ids})
 		testcheck.NoError(t, err)
-		metrics := testcheck.Must(runner.cuda.Metrics(t.Context()))(t)
+		metrics := testcheck.Must(heldForTest(runner).cuda.Metrics(t.Context()))(t)
 		return out[len(out)-readDecodes:], metrics, driver.ProcessCurrentBytes()
 	}
 	short, first, firstHeld := generate(shortRead)

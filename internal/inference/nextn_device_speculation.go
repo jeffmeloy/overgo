@@ -63,7 +63,7 @@ func (r *Runner) deviceSpeculationReady(options GenerateOptions) bool {
 // draft head this runner drafts from or its weights are not device-resident;
 // a round runner's are its window's drafts beside the pending token.
 func (r *Runner) SpeculativeDraftTokens() int {
-	if r.strataDraft != nil {
+	if r.card.strataRound {
 		return strataRoundMaxTokens - 1
 	}
 	if !r.deviceSpeculationReady(GenerateOptions{SpeculativeDecode: true}) {
@@ -76,7 +76,7 @@ func (r *Runner) SpeculativeDraftTokens() int {
 // plainly: a draft the runner was opened with - its draft layer, or the round's drafter - or its model's own next-token
 // layer (ownDraftLayer).
 func (r *Runner) SpeculatesByDefault() bool {
-	return (r.hyperDraft != nil || r.strataDraft != nil || r.ownDraftLayer()) && r.SpeculativeDraftTokens() > 0
+	return (r.hyperDraft != nil || r.card.strataRound || r.ownDraftLayer()) && r.SpeculativeDraftTokens() > 0
 }
 
 // ownDraftLayer reports whether the runner drafts through its model's own next-token layer, one its file carries (an
@@ -85,7 +85,7 @@ func (r *Runner) SpeculatesByDefault() bool {
 // decode a predictable list at 68 to 72 tok/s and prose at 45 to 46 against 37.7 plainly, the answers byte for byte the
 // plain ones.
 func (r *Runner) ownDraftLayer() bool {
-	return r.hyperDraft == nil && r.strataDraft == nil && !r.ownDraftsRefused.Load() &&
+	return r.hyperDraft == nil && !r.card.strataRound && !r.ownDraftsRefused.Load() &&
 		r.deviceSpeculationReady(GenerateOptions{SpeculativeDecode: true})
 }
 
@@ -144,11 +144,9 @@ func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, probe fun
 // (stopSpeculatingLocked) and what both probes' runs left the executor, its arena, staging and idle buffers
 // (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does.
 func (r *Runner) releaseDraftProbe(ctx context.Context) error {
-	if err := r.lockOpen(); err != nil {
-		return err
-	}
-	defer r.mu.Unlock()
-	return errors.Join(r.stopSpeculatingLocked(ctx), r.cuda.ReleaseStageMemory(ctx))
+	return r.onCard(func(r heldRunner) error {
+		return errors.Join(r.stopSpeculatingLocked(ctx), r.cuda.ReleaseStageMemory(ctx))
+	})
 }
 
 // judgeDrafts reaches the verdict on a model's own drafting from probe, a decode of the probe text plainly or drafted
@@ -241,7 +239,7 @@ func (r *Runner) newDeviceMTPSessionLocked(
 
 // draftDeviceTokenLocked runs one draft step through whichever draft program
 // the runner holds and returns its greedy token.
-func (r *Runner) draftDeviceTokenLocked(
+func (r heldRunner) draftDeviceTokenLocked(
 	ctx context.Context,
 	tokenID tokenizer.TokenID,
 	session *MTPSession,
@@ -286,7 +284,7 @@ func spanHiddenRow(hidden reference.Value, width uint64, row int) (reference.Val
 //     publish their logits and are drawn in order after the window, each at its own position, and a draft is kept while
 //     it equals its row's draw; the first row that differs gives the correction, and no row past it is drawn, so the
 //     sampler moves as plain sampling moves and a seed gives the text plain decoding gives
-func (r *Runner) generateDeviceSpeculative(
+func (r heldRunner) generateDeviceSpeculative(
 	ctx context.Context,
 	ids []tokenizer.TokenID,
 	prefill *deviceKVCache,

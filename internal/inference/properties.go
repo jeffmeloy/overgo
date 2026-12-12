@@ -1,6 +1,8 @@
 package inference
 
 import (
+	"fmt"
+
 	"overgo/internal/gguf"
 	"overgo/internal/tokenizer"
 )
@@ -69,7 +71,8 @@ func modelParameterCount(file *gguf.File) uint64 {
 	for _, tensor := range file.Tensors {
 		count, err := tensor.ElementCount()
 		if err != nil {
-			return 0
+			// gguf's reader refuses a tensor whose element count it cannot form: every tensor of a read file has one.
+			panic(fmt.Errorf("inference: a read model's tensor has no element count: %w", err))
 		}
 		if total > ^uint64(0)-count {
 			return 0

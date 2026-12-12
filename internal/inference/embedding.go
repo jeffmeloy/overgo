@@ -99,10 +99,20 @@ func (r *Runner) EmbedTokensAdvanced(
 			)
 		}
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return EmbeddingResult{}, err
 	}
 	defer r.mu.Unlock()
+	return held.embedTokensAdvancedHeld(ctx, ids, options)
+}
+
+// embedTokensAdvancedHeld is EmbedTokensAdvanced with the runner held.
+func (r heldRunner) embedTokensAdvancedHeld(
+	ctx context.Context,
+	ids []tokenizer.TokenID,
+	options EmbeddingOptions,
+) (EmbeddingResult, error) {
 	hidden, err := r.forwardLocked(ctx, ids)
 	if err != nil {
 		return EmbeddingResult{}, err
@@ -127,7 +137,7 @@ func (r *Runner) EmbedTokensAdvanced(
 	return EmbeddingResult{Vectors: vectors, Tokens: len(ids)}, nil
 }
 
-func (r *Runner) projectEmbeddingVectors(
+func (r heldRunner) projectEmbeddingVectors(
 	ctx context.Context,
 	vectors [][]float32,
 ) ([][]float32, error) {
@@ -172,7 +182,7 @@ func (r *Runner) projectEmbeddingVectorsHost(
 	return result, nil
 }
 
-func (r *Runner) projectEmbeddingVectorsDevice(
+func (r heldRunner) projectEmbeddingVectorsDevice(
 	ctx context.Context,
 	vectors [][]float32,
 	projection gguf.TensorInfo,

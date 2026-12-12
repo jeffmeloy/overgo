@@ -90,7 +90,7 @@ func (p *strataPCIeAuto) window(runMS float64, jobs int64, current float64) (flo
 
 // openStrataTier readies the round's tier once: the route counts, and the PCIe share from the link's probe (the native
 // pack's 0.55 from 20 GB/s up, in proportion below), refined by PcieAuto unless a check fixes the share.
-func (r *Runner) openStrataTier(ctx context.Context, round *strataRound, layers []modeldevice.ExpertBlobLayer) error {
+func (r heldRunner) openStrataTier(ctx context.Context, round *strataRound, layers []modeldevice.ExpertBlobLayer) error {
 	if round.usage != nil {
 		return nil
 	}
@@ -119,7 +119,7 @@ func (r *Runner) openStrataTier(ctx context.Context, round *strataRound, layers 
 // routed first, against its card experts, the least routed first, pair by pair while the host expert's routes beat the
 // card expert's by the gain; the largest gains across the layers, at most the swaps a time, queued; then the counts
 // decay.
-func (r *Runner) strataAdapt(ctx context.Context, round *strataRound) error {
+func (r heldRunner) strataAdapt(ctx context.Context, round *strataRound) error {
 	if round.swapping {
 		return nil
 	}
@@ -184,7 +184,7 @@ func (r *Runner) strataAdapt(ctx context.Context, round *strataRound) error {
 // strataRefill is the prompt path's refill after its loan (generate.cpp's refill): the experts the prompt read's
 // reclaims moved to host memory return to the card in the memory lent back, their copies queued and waited for at once,
 // before the request's first token as before Strata's first window, so the windows see the whole expert cache.
-func (r *Runner) strataRefill(ctx context.Context, round *strataRound) error {
+func (r heldRunner) strataRefill(ctx context.Context, round *strataRound) error {
 	var queued int
 	if err := r.worker.Do(ctx, func(state *device.State) error {
 		var err error
@@ -201,7 +201,7 @@ func (r *Runner) strataRefill(ctx context.Context, round *strataRound) error {
 }
 
 // strataLand is apply_pending(true): the swaps' copies waited for, their experts on the card, the tables published.
-func (r *Runner) strataLand(ctx context.Context, round *strataRound) error {
+func (r heldRunner) strataLand(ctx context.Context, round *strataRound) error {
 	if !round.swapping {
 		return nil
 	}

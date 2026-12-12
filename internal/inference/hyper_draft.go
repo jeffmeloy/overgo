@@ -49,7 +49,7 @@ type hyperDraftPrompt struct {
 
 // draftPromptFrom is the first position whose row the draft reading the request's prompt takes: the attached draft
 // layer's, or the round's drafter's; false where no draft reads it.
-func (r *Runner) draftPromptFrom() (uint32, bool) {
+func (r heldRunner) draftPromptFrom() (uint32, bool) {
 	if r.strataPrompt != nil {
 		return r.strataPrompt.from, true
 	}
@@ -60,7 +60,7 @@ func (r *Runner) draftPromptFrom() (uint32, bool) {
 }
 
 // promptStreamsLocked answers card memory for a prompt read's streams of shape: the prompt's buffer, grown to fit.
-func (r *Runner) promptStreamsLocked(ctx context.Context, shape tensor.Shape) (executor.DeviceValue, error) {
+func (r heldRunner) promptStreamsLocked(ctx context.Context, shape tensor.Shape) (executor.DeviceValue, error) {
 	var buffer **executor.DeviceBuffer
 	if r.strataPrompt != nil {
 		buffer = &r.strataPrompt.streams
@@ -268,7 +268,7 @@ func (r *Runner) hyperDraftWidth() uint64 {
 
 // ensureHyperDraftHistory gives the draft a history of at least cells, empty: a larger one drops the rounds compiled
 // over the old one, whose captured graphs address its buffer.
-func (r *Runner) ensureHyperDraftHistory(ctx context.Context, cells uint32) error {
+func (r heldRunner) ensureHyperDraftHistory(ctx context.Context, cells uint32) error {
 	draft := r.hyperDraft
 	capacity := uint32(hyperDraftHistoryCells)
 	for capacity < cells {
@@ -322,7 +322,7 @@ func (r *Runner) releaseHyperDraftHistory(ctx context.Context) error {
 //   - the draft file stores the checkpoint's norms, scaled by one plus the weight, so the step adds the unit offset
 //   - the cells append to the history in place at the round's offset, and attend over it and over the cells before
 //     them in the round, the last cell's mixed streams drafting
-func (r *Runner) compileHyperDraftStep(rows uint32, drafts bool) (*hyperDraftStep, error) {
+func (r heldRunner) compileHyperDraftStep(rows uint32, drafts bool) (*hyperDraftStep, error) {
 	draft, builder, history := r.hyperDraft, r.newGraphBuilder(), r.hyperDraft.history
 	builder.SetCacheAppendPlan(tensor.CacheAppendPlan{ActiveTokens: 0, SourceCapacityTokens: history.capacity, CapacityTokens: history.capacity})
 	step := &hyperDraftStep{feeds: map[*tensor.Tensor]reference.Value{}, cells: rows}
@@ -471,7 +471,7 @@ func (r *Runner) compileHyperDraftStep(rows uint32, drafts bool) (*hyperDraftSte
 // draftHyperFromHistoryLocked drafts the token after the round's last cell: cells are the trunk's streams of
 // consecutive positions from position, rows of streams, each with the token after it in tokens; they are written to the
 // history at their place, and the draft attends over the history's cells before them and the round's own.
-func (r *Runner) draftHyperFromHistoryLocked(
+func (r heldRunner) draftHyperFromHistoryLocked(
 	ctx context.Context,
 	streams reference.Value,
 	tokens []tokenizer.TokenID,
@@ -506,7 +506,7 @@ func (r *Runner) draftHyperFromHistoryLocked(
 // the token after it in tokens; a drafting round reads them from streams, a writing one from the card at device.
 //   - a round whose cells do not follow the history's last starts it again at them
 //   - a writing round's streams change place each run, so it runs uncaptured
-func (r *Runner) runHyperDraftRoundLocked(
+func (r heldRunner) runHyperDraftRoundLocked(
 	ctx context.Context,
 	streams reference.Value,
 	device driver.DevicePtr,
@@ -584,7 +584,7 @@ func (r *Runner) runHyperDraftRoundLocked(
 // beginHyperDraftPromptLocked readies the draft's history for a request that reads its prompt into it: empty, with
 // room for the window of the prompt's tokens after cached and the output, and the read keeping its rows' streams from
 // the window's first position.
-func (r *Runner) beginHyperDraftPromptLocked(ctx context.Context, prompt, cached, output int) error {
+func (r heldRunner) beginHyperDraftPromptLocked(ctx context.Context, prompt, cached, output int) error {
 	from := max(cached, prompt-hyperDraftWindowCells)
 	cells := prompt - from + min(output, int(r.spec.ContextLength)) + int(q8InputSpanColumnsWindow) + 1
 	if err := r.ensureHyperDraftHistory(ctx, uint32(cells)); err != nil {
@@ -598,7 +598,7 @@ func (r *Runner) beginHyperDraftPromptLocked(ctx context.Context, prompt, cached
 // first, from the read's streams on the card: the last row read before them with this read's first token (a drafting
 // round of one cell, its draft unused), then each row but the last with the token after it, those before the window
 // left out; the last row comes down to wait for the token after it.
-func (r *Runner) recordHyperDraftPromptLocked(ctx context.Context, streams executor.DeviceValue, kind dtype.Type, tokens []tokenizer.TokenID, first uint32) error {
+func (r heldRunner) recordHyperDraftPromptLocked(ctx context.Context, streams executor.DeviceValue, kind dtype.Type, tokens []tokenizer.TokenID, first uint32) error {
 	prompt, width, rows := r.hyperDraft.prompt, r.hyperDraftWidth(), uint64(len(tokens))
 	if elements, err := streams.Shape.Elements(); err != nil || kind != dtype.F32 || rows == 0 || streams.Pointer == 0 || elements != rows*width {
 		return errors.New("inference: a prompt read's draft streams are incompatible")
@@ -637,7 +637,7 @@ func (r *Runner) recordHyperDraftPromptLocked(ctx context.Context, streams execu
 // session's position over the history.
 //   - the session's cell sits at the position of the streams it read, one before the token it embeds
 //   - a round drafts one token, so no session follows it
-func (r *Runner) advanceHyperDraftLocked(
+func (r heldRunner) advanceHyperDraftLocked(
 	ctx context.Context,
 	tokenID tokenizer.TokenID,
 	session *MTPSession,

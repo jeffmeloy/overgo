@@ -90,8 +90,8 @@ func TestModelPropertiesHandlesUnavailableOptionalMetadata(t *testing.T) {
 
 func TestModelPropertyCountsRejectOverflow(t *testing.T) {
 	file := &gguf.File{Tensors: []gguf.TensorInfo{{
-		Dimensions: 2,
-		Shape:      [gguf.MaxDimensions]uint64{^uint64(0), 2},
+		Dimensions: 1,
+		Shape:      [gguf.MaxDimensions]uint64{^uint64(0)},
 		Size:       ^uint64(0),
 	}, {
 		Dimensions: 1,
@@ -104,4 +104,11 @@ func TestModelPropertyCountsRejectOverflow(t *testing.T) {
 	if modelTensorBytes(file) != 0 {
 		t.Fatal("overflowing tensor byte count was accepted")
 	}
+	// A tensor whose own element count overflows is one gguf's reader refuses, so a read model never holds one.
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a tensor without an element count was counted")
+		}
+	}()
+	modelParameterCount(&gguf.File{Tensors: []gguf.TensorInfo{{Dimensions: 2, Shape: [gguf.MaxDimensions]uint64{^uint64(0), 2}}}})
 }

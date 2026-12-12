@@ -362,10 +362,12 @@ func (c *ModelSessionDirector[Input, Model, Output]) ReadResident(read func()) b
 	return true
 }
 
-// ResidentPark gives a resident model's device memory back and takes it again: what ParkResident parks.
+// ResidentPark gives a resident model's device memory back: what ParkResident parks. ReleaseDevice answers the restore
+// that takes the memory back exactly when the model left the card, whether or not the release gave back all it held,
+// and answers none for a release refused before it left: the model is then on the card as it was, and only a restore it
+// answered exists to be run.
 type ResidentPark interface {
-	ReleaseDevice(context.Context) error
-	RestoreDevice(context.Context) error
+	ReleaseDevice(context.Context) (restore func(context.Context) error, err error)
 }
 
 // Parkable is a resident model that says how it parks: Park answers nil where it cannot be parked.
@@ -390,8 +392,9 @@ func (c *ModelSessionDirector[Input, Model, Output]) Parks() bool {
 // the card and comes back: the director parks the model it admits leases to, so nothing a lease runs on stays behind.
 // Admission to it closes, so a lease asked for meanwhile waits for its return as one behind a full capacity does
 // (Lease), within the same bound; every lease out returns; the model releases its memory; job runs; and the model
-// restores it, whether job succeeded, failed or was cancelled, before admission opens. A release that fails is restored
-// at once and job does not run; a reading on the card (ReadResident) holds the release off as a lease does. A restore
+// restores it, whether job succeeded, failed or was cancelled, before admission opens. A release that fails runs no
+// job: one that left the card is restored at once, and one refused before it left (ResidentPark) restores nothing and
+// the model serves as it was; a reading on the card (ReadResident) holds the release off as a lease does. A restore
 // that fails leaves no resident model, and every lease after it is refused with its error rather than left waiting for
 // a model that is not coming back. A park asked for while another holds the
 // model waits for it, and Close waits for a park to restore the model before closing it. A resident that cannot be
@@ -433,11 +436,14 @@ func (c *ModelSessionDirector[Input, Model, Output]) ParkResident(ctx context.Co
 		return ErrSessionUnavailable
 	}
 	c.mu.Unlock()
-	err := park.ReleaseDevice(ctx)
+	restore, err := park.ReleaseDevice(ctx)
 	if err == nil {
 		err = job(ctx)
 	}
-	restoreErr := park.RestoreDevice(context.WithoutCancel(ctx))
+	var restoreErr error
+	if restore != nil {
+		restoreErr = restore(context.WithoutCancel(ctx))
+	}
 	c.mu.Lock()
 	c.parked, c.lost = "", restoreErr
 	c.notify()

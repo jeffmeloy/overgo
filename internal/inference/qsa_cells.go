@@ -83,7 +83,7 @@ func qsaCapacity(tokens uint32) uint32 {
 // temporal, height and width positions, where they differ from the table's, and the rows after them as the text that
 // follows continues from after, as generate.cpp lays out a picture request's cells: nothing for text whose positions
 // are its cells.
-func (r *Runner) syncQSAPositions(ctx context.Context, cells *qsaCells, first uint32, rows [][tensor.QSAPositionAxes]uint32, after uint32) error {
+func (r heldRunner) syncQSAPositions(ctx context.Context, cells *qsaCells, first uint32, rows [][tensor.QSAPositionAxes]uint32, after uint32) error {
 	if cells == nil || uint64(first)+uint64(len(rows)) > uint64(cells.capacity) {
 		return errors.New("inference: QSA positions exceed the cells")
 	}
@@ -139,7 +139,7 @@ func qsaRopeBytes(rows uint32) uint64 {
 }
 
 // qsaRopeTable answers the runner's rotation table, built at the first QSA step from Strata's table builder.
-func (r *Runner) qsaRopeTable(ctx context.Context) (*qsaRope, error) {
+func (r heldRunner) qsaRopeTable(ctx context.Context) (*qsaRope, error) {
 	if r.qsaRope != nil {
 		return r.qsaRope, nil
 	}
@@ -166,14 +166,15 @@ func (r *Runner) qsaRopeTable(ctx context.Context) (*qsaRope, error) {
 	return rope, nil
 }
 
-// releaseQSARope releases the runner's rotation table.
-func (r *Runner) releaseQSARope(ctx context.Context) error {
-	if r.qsaRope == nil {
+// releaseKept releases the device buffer of what the runner keeps at kept, buffer its buffer, and forgets it once
+// released; nothing where it keeps none.
+func releaseKept[T any](ctx context.Context, kept **T, buffer func(*T) *executor.DeviceBuffer) error {
+	if *kept == nil {
 		return nil
 	}
-	err := r.qsaRope.buffer.Release(ctx)
+	err := buffer(*kept).Release(ctx)
 	if err == nil {
-		r.qsaRope = nil
+		*kept = nil
 	}
 	return err
 }
@@ -181,7 +182,7 @@ func (r *Runner) releaseQSARope(ctx context.Context) error {
 // prepareQSACells gives a branch's storage its QSA cells at the step's capacity - its past's where the storage is the
 // past's, a fork of the past's first cells into new ones where the storage is new, fresh cells without a past - binds
 // the step's QSA inputs to them and writes the image positions of the step's cells.
-func (r *Runner) prepareQSACells(
+func (r heldRunner) prepareQSACells(
 	ctx context.Context, compiled *executor.CompiledGraph, inputs *executor.DeviceInputs, storage *deviceCacheStorage,
 	past *deviceKVCache, graph deviceBatchGraph, capacity uint32,
 ) error {

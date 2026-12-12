@@ -81,7 +81,7 @@ func (r *Runner) NewContinuousBatch(
 	if options.MaxSequences <= 0 {
 		return nil, errors.New("inference: maximum sequence count must be positive")
 	}
-	if err := r.lockOpen(); err != nil {
+	if _, err := r.lockOpen(); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
@@ -182,13 +182,13 @@ func (b *ContinuousBatch) step(
 		)
 	}
 	b.mu.Unlock()
-	r := b.runner
-	if err := r.lockOpen(); err != nil {
+	r, err := b.runner.lockOpen()
+	if err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
 	if b.options.Device {
-		return b.stepDeviceLocked(ctx, inputs, plan)
+		return b.stepDeviceLocked(ctx, r, inputs, plan)
 	}
 	if !plan.is(deviceOutputLogits) {
 		return nil, errors.New("inference: reduced device output requires a device batch")
@@ -245,10 +245,10 @@ func (b *ContinuousBatch) step(
 
 func (b *ContinuousBatch) stepDeviceLocked(
 	ctx context.Context,
+	r heldRunner,
 	inputs []SequenceBatchInput,
 	plan deviceOutputPlan,
 ) ([]SequenceBatchOutput, error) {
-	r := b.runner
 	appends := make([]deviceBatchAppend, len(inputs))
 	working := make([]*deviceKVCache, len(inputs))
 	cleanupWorking := func() error {
@@ -351,16 +351,18 @@ var errSequencesHeld = errors.New("inference: a continuous batch holds running s
 
 // ReleaseDevice gives back the batch's card memory and its runner's (Runner.ReleaseDevice): the caches its removed
 // sequences left. It is refused while a sequence is held, whose request still runs, and no step starts until it ends.
-func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) error {
+// Only its runner's release leaves the card and answers a restore; a refusal before it, a held sequence or a cache it
+// could not give back, answers none and leaves the batch serving.
+func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) (restore func(context.Context) error, err error) {
 	if b == nil || b.runner == nil {
-		return errors.New("inference: continuous batch is nil")
+		return nil, errors.New("inference: continuous batch is nil")
 	}
 	b.operation.Lock()
 	defer b.operation.Unlock()
 	b.mu.Lock()
 	if len(b.sequences) != 0 {
 		b.mu.Unlock()
-		return fmt.Errorf("%w: %d", errSequencesHeld, len(b.sequences))
+		return nil, fmt.Errorf("%w: %d", errSequencesHeld, len(b.sequences))
 	}
 	deferred := b.deferred
 	b.deferred = nil
@@ -377,7 +379,7 @@ func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) error {
 		b.mu.Lock()
 		b.deferred = append(b.deferred, failed...)
 		b.mu.Unlock()
-		return errors.Join(errs...)
+		return nil, errors.Join(errs...)
 	}
 	return b.runner.ReleaseDevice(ctx)
 }

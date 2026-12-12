@@ -237,10 +237,11 @@ type preparedModel struct {
 
 // cardState is everything the runner holds on the card, and all a park gives back (ReleaseDevice): the device worker
 // and its context, the executor with its compiled kernels and captured graphs, the weight stores, and the state requests
-// build on them. A runner before its card load holds the zero cardState, and a released one holds it again;
-// RestoreDevice loads it back through the load the open takes (loadCard). What is made on first use (decode sessions,
-// span slots, QSA tables and cells, the Strata round's tier) is made again on first use after a restore; the prompt
-// caches are dropped, so a request after a restore reads its prompt as one past the cache's capacity does.
+// build on them. A runner before its card load holds the zero cardState, and a released one holds it again; the restore
+// a release answers (restoreDevice) loads it back through the load the open takes (loadCard). What is made on first use
+// (decode sessions, span slots, QSA tables and cells, the Strata round's tier) is made again on first use after a
+// restore; the prompt caches are dropped, so a request after a restore reads its prompt as one past the cache's capacity
+// does. Only a held runner (heldRunner) reaches it.
 type cardState struct {
 	cuda          *executor.Executor
 	worker        *device.Worker
@@ -284,7 +285,7 @@ type cardState struct {
 type runnerState struct {
 	closed bool
 	// parked is set while the runner's card state is released (ReleaseDevice): every operation is refused until
-	// RestoreDevice loads it back.
+	// its restore (restoreDevice) loads it back.
 	parked       bool
 	loraAdapters []loadedLoRA
 	// qsaRing is the cells a QSA layer keeps on the card once its sequence streams; zero for qsaRingCells.
@@ -317,8 +318,19 @@ type runnerState struct {
 type Runner struct {
 	preparedModel
 	runnerState
-	cardState
-	mu sync.Mutex
+	// held is the runner's card state, which only the runner's lock reaches (heldRunner).
+	held cardState
+	mu   sync.Mutex
+	// reading is the lock a reading of the card takes (readCard) and a load or release of it holds while it changes
+	// the card's worker, executor and weight stores.
+	reading sync.RWMutex
+}
+
+// heldRunner is the runner with its lock held, the one way code reaches its card state (cardState): only the lock's
+// takers (lockOpen, lockCard) make one, so no method of the runner reads the card without the lock.
+type heldRunner struct {
+	*Runner
+	*cardState
 }
 
 type cachedPrompt struct {
@@ -432,7 +444,8 @@ func (r *Runner) RuntimePolicy() modelrecipe.RuntimePolicy {
 }
 
 // RealizedResidency reports the weight path selected after model open.
-// An empty outcome is unobserved and cannot support a matched comparison.
+// An empty outcome is unobserved and cannot support a matched comparison. The open's first load writes it, before the
+// runner is shared, and no restore does, so it reads without the lock.
 func (r *Runner) RealizedResidency() recipe.RealizedResidency {
 	if r == nil {
 		return ""
@@ -440,7 +453,7 @@ func (r *Runner) RealizedResidency() recipe.RealizedResidency {
 	return r.realizedResidency
 }
 
-// DeviceResident: all execution weights have device residency.
+// DeviceResident: all execution weights have device residency, as the open realized them (hasPreloadedWeights).
 func (r *Runner) DeviceResident() bool { return r != nil && r.hasPreloadedWeights() }
 
 func (r *Runner) layerProgram(layer int) model.CompiledLayerProgram {
@@ -482,23 +495,77 @@ var (
 	errRunnerParked = errors.New("inference: runner is parked off the card")
 )
 
-func (r *Runner) lockOpen() error {
+// lockOpen takes the runner's lock on a runner open on the card and yields the runner held (heldRunner), the lock its
+// caller gives back; a closed or parked runner is refused, unlocked.
+func (r *Runner) lockOpen() (heldRunner, error) {
 	if r == nil {
-		return errRunnerNil
+		return heldRunner{}, errRunnerNil
 	}
-	r.mu.Lock()
+	held := r.lockCard()
 	if r.closed {
 		r.mu.Unlock()
-		return errRunnerClosed
+		return heldRunner{}, errRunnerClosed
 	}
 	if r.parked {
 		r.mu.Unlock()
-		return errRunnerParked
+		return heldRunner{}, errRunnerParked
 	}
-	return nil
+	return held, nil
 }
 
-func (r *Runner) forwardLocked(
+// onCard runs run with the runner held (lockOpen), and refuses it on a closed or parked runner.
+func (r *Runner) onCard(run func(heldRunner) error) error {
+	held, err := r.lockOpen()
+	if err != nil {
+		return err
+	}
+	defer r.mu.Unlock()
+	return run(held)
+}
+
+// lockCard takes the runner's lock whatever its card holds and yields the runner held: the lock a load, a release and
+// a close of the card take (loadCard, ReleaseDevice, Close). Its caller gives the lock back.
+func (r *Runner) lockCard() heldRunner {
+	r.mu.Lock()
+	return heldRunner{Runner: r, cardState: &r.held}
+}
+
+// cardReading is what a reading of the card takes (readCard): the device worker, the executor and the weight stores
+// whose experts it reads, which a load and a release alone change, holding the runner's reading lock as they do.
+type cardReading struct {
+	worker     *device.Worker
+	cuda       *executor.Executor
+	rawWeights *modeldevice.DeviceWeights
+}
+
+// readCard runs read on the runner's card under the runner's reading lock, not its lock: a reading taken inside a
+// generation (GenerateOptions.OnPromptEvaluated), which holds the runner's lock, takes it as one beside it does, and no
+// load or release changes the card under it. A parked runner's card is the zero one, as before its load.
+func readCard[T any](r *Runner, read func(cardReading) (T, error)) (T, error) {
+	if r == nil {
+		var none T
+		return none, errRunnerNil
+	}
+	r.reading.RLock()
+	defer r.reading.RUnlock()
+	return read(cardReading{worker: r.held.worker, cuda: r.held.cuda, rawWeights: r.held.rawWeights})
+}
+
+// errNoDeviceWorker refuses a reading of a runner holding no device worker: parked, or never on the card.
+var errNoDeviceWorker = errors.New("inference: CUDA worker is unavailable")
+
+// readWorker runs read on the runner's card (readCard) where it holds a device worker, and refuses it otherwise.
+func readWorker[T any](r *Runner, read func(cardReading) (T, error)) (T, error) {
+	return readCard(r, func(card cardReading) (T, error) {
+		if card.worker == nil {
+			var none T
+			return none, errNoDeviceWorker
+		}
+		return read(card)
+	})
+}
+
+func (r heldRunner) forwardLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 ) (reference.Value, error) {
@@ -509,20 +576,20 @@ func (r *Runner) forwardLocked(
 	return forwardExecutors[program.Operation](r, ctx, tokenIDs)
 }
 
-type forwardExecutor func(*Runner, context.Context, []tokenizer.TokenID) (reference.Value, error)
+type forwardExecutor func(heldRunner, context.Context, []tokenizer.TokenID) (reference.Value, error)
 
 var forwardExecutors = [...]forwardExecutor{
-	model.ForwardOperationCached: func(r *Runner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
+	model.ForwardOperationCached: func(r heldRunner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
 		hidden, _, err := r.forwardCachedLocked(ctx, ids, nil)
 		return hidden, err
 	},
-	model.ForwardOperationBidirectional: func(r *Runner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
+	model.ForwardOperationBidirectional: func(r heldRunner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
 		return r.forwardNonCausalLocked(ctx, ids)
 	},
-	model.ForwardOperationAudioTokens: func(r *Runner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
+	model.ForwardOperationAudioTokens: func(r heldRunner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
 		return r.forwardAudioTokensLocked(ctx, ids)
 	},
-	model.ForwardOperationEncoder: func(r *Runner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
+	model.ForwardOperationEncoder: func(r heldRunner, ctx context.Context, ids []tokenizer.TokenID) (reference.Value, error) {
 		return r.forwardEncoderLocked(ctx, ids)
 	},
 	model.ForwardOperationSession: forwardSessionError,
@@ -535,7 +602,7 @@ var forwardSessionErrors = [...]error{
 	model.ForwardSessionEncoderDecoder:   errors.New("inference: model requires an encoder-decoder session"),
 }
 
-func forwardSessionError(r *Runner, _ context.Context, _ []tokenizer.TokenID) (reference.Value, error) {
+func forwardSessionError(r heldRunner, _ context.Context, _ []tokenizer.TokenID) (reference.Value, error) {
 	session := r.forwardProgram().Session
 	if int(session) >= len(forwardSessionErrors) || forwardSessionErrors[session] == nil {
 		return reference.Value{}, errors.New("inference: unknown compiled forward session")
@@ -543,7 +610,7 @@ func forwardSessionError(r *Runner, _ context.Context, _ []tokenizer.TokenID) (r
 	return reference.Value{}, forwardSessionErrors[session]
 }
 
-func (r *Runner) forwardCachedWithProjectedInputsLocked(
+func (r heldRunner) forwardCachedWithProjectedInputsLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
@@ -593,7 +660,7 @@ func (r *Runner) forwardCachedWithProjectedInputsLocked(
 	return hidden, next, err
 }
 
-func (r *Runner) forwardCachedLocked(
+func (r heldRunner) forwardCachedLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
@@ -601,7 +668,7 @@ func (r *Runner) forwardCachedLocked(
 	return r.forwardCachedProjectedChunkLocked(ctx, tokenIDs, cache, ProjectedInputs{})
 }
 
-func (r *Runner) forwardCachedProjectedChunkLocked(
+func (r heldRunner) forwardCachedProjectedChunkLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
@@ -612,7 +679,7 @@ func (r *Runner) forwardCachedProjectedChunkLocked(
 	)
 }
 
-func (r *Runner) forwardCachedProjectedChunkModeLocked(
+func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,

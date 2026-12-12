@@ -42,8 +42,8 @@ func TestQwen35DraftsVerifyInAWindow(t *testing.T) {
 	}
 	speculated, _, err := runner.Generate(t.Context(), "", options)
 	testcheck.NoError(t, err)
-	if len(runner.spanned.layers) != 0 {
-		t.Fatalf("a verify window kept %d layers' state at its positions", len(runner.spanned.layers))
+	if len(heldForTest(runner).spanned.layers) != 0 {
+		t.Fatalf("a verify window kept %d layers' state at its positions", len(heldForTest(runner).spanned.layers))
 	}
 	plain := options
 	plain.SpeculativeDecode, plain.PlainDecode, plain.OnDraftSpan = false, true, nil
@@ -57,7 +57,7 @@ func TestQwen35DraftsVerifyInAWindow(t *testing.T) {
 	}
 	largest := func(runner *Runner) uint64 {
 		var bytes uint64
-		for _, slot := range runner.spanSlots {
+		for _, slot := range heldForTest(runner).spanSlots {
 			if slot != nil {
 				bytes = max(bytes, slot.bytes)
 			}

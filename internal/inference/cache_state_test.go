@@ -497,6 +497,12 @@ func TestKVCacheStateRejectsTruncationAndTrailingData(t *testing.T) {
 	if _, err := runner.LoadCache(withTrailing); err == nil {
 		t.Fatal("trailing cache data was accepted")
 	}
+	// SaveCache never writes a zero position for a cache that holds tokens; the loader once read one as the token count.
+	zeroPosition := append([]byte(nil), data...)
+	binary.LittleEndian.PutUint32(zeroPosition[len(cacheStateMagic)+4:], 0)
+	if _, err := runner.LoadCache(zeroPosition); err == nil {
+		t.Fatal("a cache state at position zero was accepted")
+	}
 }
 
 func TestKVCacheStateRejectsLayerCountBeyondPayload(t *testing.T) {

@@ -82,7 +82,8 @@ func TestScoredCommitIsUnknownForAnUnreadableReceipt(t *testing.T) {
 	first := evaluated("a", artifact.ID{})
 	second := evaluated("b", readable("b", first))
 	third := evaluated("c", readable("c", second))
-	broken := evaluated("d", unreadable("d"))
+	brokenReceipt := unreadable("d")
+	broken := evaluated("d", brokenReceipt)
 	beyond := evaluated("e", readable("e", broken))
 
 	for name, test := range map[string]struct {
@@ -97,5 +98,12 @@ func TestScoredCommitIsUnknownForAnUnreadableReceipt(t *testing.T) {
 		if got := scoredCommit(ctx, store, test.carried); got != test.want {
 			t.Errorf("%s: scored at %q, want %q", name, got, test.want)
 		}
+	}
+	// The summary of a record whose run reports a receipt that cannot be read names that receipt: its result is carried,
+	// from a run no commit names. It once named none, and the reading stood on the carrying run's commit as its own.
+	record := testcheck.Must(runrecord.RequireEvaluation(ctx, store, broken))(t)
+	if summary := recordExecution(ctx, store, record); summary.Carried != brokenReceipt || summary.ScoredCommit != "" || summary.ExecutionKnown {
+		t.Errorf("a record whose receipt cannot be read: carried %s scored at %q known %v, want carried %s from no known run",
+			summary.Carried, summary.ScoredCommit, summary.ExecutionKnown, brokenReceipt)
 	}
 }

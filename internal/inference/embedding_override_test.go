@@ -252,7 +252,7 @@ func forwardProjected(
 	t.Helper()
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
-	return runner.forwardCachedWithProjectedInputsLocked(t.Context(), tokenIDs, nil, inputs)
+	return heldForTest(runner).forwardCachedWithProjectedInputsLocked(t.Context(), tokenIDs, nil, inputs)
 }
 
 func TestProjectedInputDeepstackAdmission(t *testing.T) {

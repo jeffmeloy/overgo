@@ -142,8 +142,13 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 	// The environment the run recorded is where it was measured, its execution known or not: a reader that holds one
 	// machine's readings alone tells by it whose this is.
 	summary.Environment = bound.Environment
-	var carried artifact.ID
-	summary.Carried, carried, _ = carriedReceipt(ctx, store, bound)
+	// A receipt that cannot be read stays named: the result is carried, by a run its chain cannot name (ScoredCommit
+	// empty), and no execution of it is known.
+	receipt, carried, readable := carriedReceipt(ctx, store, bound)
+	summary.Carried = receipt
+	if !readable {
+		return summary
+	}
 	if carried.Valid() {
 		summary.ScoredCommit = scoredCommit(ctx, store, carried)
 	}
@@ -430,9 +435,9 @@ func scoredTieBreak(ctx context.Context, store *overgodb.Store, scoring runrecor
 }
 
 // carriedReceipt names the replay receipt a run reports and the record that
-// receipt carried forward; both are zero for a run that scored its own cases,
-// and readable is false for a run that reports a receipt it cannot read, which
-// is no run that scored its own.
+// receipt carried forward; both are zero for a run that scored its own cases.
+// readable is false for a run that reports a receipt it cannot read, which is
+// no run that scored its own: the receipt it reports is still named.
 func carriedReceipt(ctx context.Context, store *overgodb.Store, bound runrecord.Run) (receipt, carried artifact.ID, readable bool) {
 	if len(bound.Outputs) != 1 {
 		return artifact.ID{}, artifact.ID{}, true
@@ -443,7 +448,7 @@ func carriedReceipt(ctx context.Context, store *overgodb.Store, bound runrecord.
 	}
 	named, err := RequireReplayReceipt(ctx, store, descriptor.ID)
 	if err != nil {
-		return artifact.ID{}, artifact.ID{}, false
+		return descriptor.ID, artifact.ID{}, false
 	}
 	if !named.Carried.Valid() {
 		return artifact.ID{}, artifact.ID{}, true

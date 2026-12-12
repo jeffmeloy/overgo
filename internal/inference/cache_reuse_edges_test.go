@@ -47,15 +47,15 @@ func TestValidateStateValueRefusesShapeMismatch(t *testing.T) {
 // operating on caches the runner does not hold.
 func TestOwnsDevicePromptCache(t *testing.T) {
 	runner := &Runner{}
-	if runner.ownsDevicePromptCache(nil) {
+	if heldForTest(runner).ownsDevicePromptCache(nil) {
 		t.Fatal("nil device cache owned")
 	}
 	owned := &deviceKVCache{}
-	runner.promptCaches = append(runner.promptCaches, &cachedPrompt{Device: owned})
-	if !runner.ownsDevicePromptCache(owned) {
+	heldForTest(runner).promptCaches = append(heldForTest(runner).promptCaches, &cachedPrompt{Device: owned})
+	if !heldForTest(runner).ownsDevicePromptCache(owned) {
 		t.Fatal("registered device cache not owned")
 	}
-	if runner.ownsDevicePromptCache(&deviceKVCache{}) {
+	if heldForTest(runner).ownsDevicePromptCache(&deviceKVCache{}) {
 		t.Fatal("foreign device cache owned")
 	}
 }

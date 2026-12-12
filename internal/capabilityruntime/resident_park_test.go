@@ -23,18 +23,18 @@ func (trail *parkTrail) step(name string, err error) func(context.Context) error
 }
 
 // trailModel is a resident model whose release, restore and close are steps of the trail, its release and restore
-// ending with released and restored.
+// ending with released and restored; a release refused before the model left the card ends with refused and answers no
+// restore.
 type trailModel struct {
-	trail              *parkTrail
-	released, restored error
+	trail                       *parkTrail
+	released, restored, refused error
 }
 
-func (model trailModel) ReleaseDevice(ctx context.Context) error {
-	return model.trail.step("release", model.released)(ctx)
-}
-
-func (model trailModel) RestoreDevice(ctx context.Context) error {
-	return model.trail.step("restore", model.restored)(ctx)
+func (model trailModel) ReleaseDevice(ctx context.Context) (func(context.Context) error, error) {
+	if model.refused != nil {
+		return nil, model.trail.step("refused release", model.refused)(ctx)
+	}
+	return model.trail.step("restore", model.restored), model.trail.step("release", model.released)(ctx)
 }
 
 func (model trailModel) Park() ResidentPark { return model }
@@ -60,7 +60,8 @@ func waitForPark[Input, Model, Output any](director *ModelSessionDirector[Input,
 
 // TestParkedResidentModel: ParkResident is the resident model's one way off the card and back. It closes admission,
 // waits for the lease out, releases the model, runs its job and restores the model, and a lease asked for meanwhile
-// waits for the model and is admitted once it is back. A release that fails is restored at once and runs no job. A
+// waits for the model and is admitted once it is back. A release that fails is restored at once and runs no job; one
+// refused before the model left the card restores nothing, runs no job and leaves the model serving. A
 // restore that fails refuses every lease and park after it with its error, and the model still closes with the
 // director. A park cancelled while a lease is out releases nothing and leaves the model serving. Close waits for a park
 // to restore the model before it closes it. A resident that cannot be parked is refused, runs no job and keeps serving.
@@ -133,6 +134,25 @@ func TestParkedResidentModel(t *testing.T) {
 		lease, ok := director.TryLease(-1)
 		if !ok {
 			t.Fatal("the model restored after a failed release admits no lease")
+		}
+		testcheck.NoError(t, lease.Release())
+	})
+
+	t.Run("a release refused before the model left the card restores nothing", func(t *testing.T) {
+		trail := &parkTrail{}
+		refused := errors.New("fixture: a sequence is held")
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail, refused: refused}))(t)
+		defer director.Close(t.Context())
+		err := director.ParkResident(t.Context(), purpose, trail.step("job", nil))
+		if !errors.Is(err, refused) {
+			t.Fatalf("park = %v, want the release's refusal", err)
+		}
+		if steps := trail.steps; !slices.Equal(steps, []string{"refused release"}) {
+			t.Fatalf("park steps = %v, want the refused release alone: no job and no restore", steps)
+		}
+		lease, ok := director.TryLease(-1)
+		if !ok {
+			t.Fatal("the model a refused release left on the card admits no lease")
 		}
 		testcheck.NoError(t, lease.Release())
 	})

@@ -27,7 +27,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			ctx := t.Context()
 			plan := testcheck.Must(compileDeviceOutputPlan(deviceOutputGreedy, 0, runner.spec.VocabularySize))(t)
 			tokens := []tokenizer.TokenID{1, 4, 5, 6, 7}
-			whole := testcheck.Must(runner.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens}}, plan))(t)
+			whole := testcheck.Must(heldForTest(runner).forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens}}, plan))(t)
 			defer whole[0].Release(context.Background())
 			// A prompt's read appends at most the runner's chunk bound a chunk: three chunks launch more than one, to
 			// the same state.
@@ -35,7 +35,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 				t.Helper()
 				runner.promptChunkTokens = chunk
 				before := testcheck.Must(runner.DeviceExecutionStats(ctx))(t)
-				read := testcheck.Must(runner.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens}}, plan))(t)
+				read := testcheck.Must(heldForTest(runner).forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens}}, plan))(t)
 				after := testcheck.Must(runner.DeviceExecutionStats(ctx))(t)
 				return read[0], after.KernelLaunches + after.GraphLaunches - before.KernelLaunches - before.GraphLaunches
 			}
@@ -46,8 +46,8 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 				if left.Tokens != right.Tokens || left.Position != right.Position {
 					t.Fatalf("cache positions differ: %d/%d and %d/%d", left.Tokens, left.Position, right.Tokens, right.Position)
 				}
-				l := testcheck.Must(runner.downloadDeviceCache(ctx, left))(t)
-				r := testcheck.Must(runner.downloadDeviceCache(ctx, right))(t)
+				l := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, left))(t)
+				r := testcheck.Must(heldForTest(runner).downloadDeviceCache(ctx, right))(t)
 				for i, layer := range l.Layers {
 					pairs := [][2]reference.Value{{layer.Key, r.Layers[i].Key}, {layer.Value, r.Layers[i].Value}}
 					for name, state := range layer.States {
@@ -73,28 +73,28 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			// A prompt read in chunks sizes its storage for the whole prompt at its first chunk, and a later chunk
 			// writes into it rather than into a new storage beside it.
 			reserve := uint32(len(tokens))
-			first := testcheck.Must(runner.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[:2], Reserve: reserve}}, plan))(t)
+			first := testcheck.Must(heldForTest(runner).forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[:2], Reserve: reserve}}, plan))(t)
 			defer first[0].Release(context.Background())
-			second := testcheck.Must(runner.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[2:4], Past: first[0], Reserve: reserve}}, plan))(t)
+			second := testcheck.Must(heldForTest(runner).forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[2:4], Past: first[0], Reserve: reserve}}, plan))(t)
 			defer second[0].Release(context.Background())
 			if first[0].storedCapacity() < reserve || second[0].storage != first[0].storage {
 				t.Fatalf("the first chunk holds %d tokens and the second chunk shares its storage: %t", first[0].storedCapacity(), second[0].storage == first[0].storage)
 			}
 			// A refused later chunk releases its intermediate cache and preserves the supplied prefix.
 			refs := split.storage.refs
-			_, err = runner.prefillDeviceCachedLocked(ctx, deviceBatchAppend{Tokens: []tokenizer.TokenID{4, 5, 9999}, Past: split}, plan, 2)
+			_, err = heldForTest(runner).prefillDeviceCachedLocked(ctx, deviceBatchAppend{Tokens: []tokenizer.TokenID{4, 5, 9999}, Past: split}, plan, 2)
 			if err == nil || split.storage.refs != refs {
 				t.Fatalf("late refusal = %v, prefix references = %d, want %d", err, split.storage.refs, refs)
 			}
 			compare(split, whole[0])
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
-			if _, err = runner.prefillDeviceCachedLocked(canceled, deviceBatchAppend{Tokens: tokens, Past: split}, plan, 2); !errors.Is(err, context.Canceled) {
+			if _, err = heldForTest(runner).prefillDeviceCachedLocked(canceled, deviceBatchAppend{Tokens: tokens, Past: split}, plan, 2); !errors.Is(err, context.Canceled) {
 				t.Fatalf("cancellation = %v", err)
 			}
 			var continued [2]*deviceKVCache
 			for i, past := range []*deviceKVCache{split, whole[0]} {
-				continued[i] = testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{3}, past, nil))(t)
+				continued[i] = testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{3}, past, nil))(t)
 				defer continued[i].Release(context.Background())
 			}
 			compare(continued[0], continued[1])

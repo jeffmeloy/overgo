@@ -11,7 +11,7 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-func (r *Runner) forwardDenseLayersPreloaded(
+func (r heldRunner) forwardDenseLayersPreloaded(
 	ctx context.Context,
 	activation reference.Value,
 	embeddingSkip reference.Value,
@@ -173,7 +173,7 @@ func (r *Runner) forwardDenseLayersPreloaded(
 	return results[current], nextCache, nil
 }
 
-func (r *Runner) forwardDenseLayersNoCachePreloaded(
+func (r heldRunner) forwardDenseLayersNoCachePreloaded(
 	ctx context.Context,
 	activation reference.Value,
 	positions []uint32,
@@ -217,7 +217,7 @@ func (r *Runner) forwardDenseLayersNoCachePreloaded(
 	return results[current], nil
 }
 
-func (r *Runner) runLayerCached(
+func (r heldRunner) runLayerCached(
 	ctx context.Context,
 	activation reference.Value,
 	info model.LayerWeights,
@@ -347,7 +347,7 @@ func (r *Runner) runLayerCached(
 	return results[outputTensor], layerCache, nil
 }
 
-func (r *Runner) runLFM2LayerNonCausal(
+func (r heldRunner) runLFM2LayerNonCausal(
 	ctx context.Context,
 	activation reference.Value,
 	info model.LayerWeights,
@@ -400,7 +400,7 @@ func (r *Runner) runLFM2LayerNonCausal(
 	return results[result.Output], nil
 }
 
-func (r *Runner) runDenseLayerNoCache(
+func (r heldRunner) runDenseLayerNoCache(
 	ctx context.Context,
 	activation reference.Value,
 	info model.LayerWeights,
@@ -435,7 +435,7 @@ func (r *Runner) runDenseLayerNoCache(
 	return results[result.Output], nil
 }
 
-func (r *Runner) runOutputNorm(ctx context.Context, activation reference.Value) (reference.Value, error) {
+func (r heldRunner) runOutputNorm(ctx context.Context, activation reference.Value) (reference.Value, error) {
 	if r.program.Model.Terminal().Normalization == model.OutputNormAbsent {
 		return activation, nil
 	}
@@ -452,7 +452,7 @@ func (r *Runner) runOutputNorm(ctx context.Context, activation reference.Value) 
 	return results[output], nil
 }
 
-func (r *Runner) runUnweightedRMSNorm(
+func (r heldRunner) runUnweightedRMSNorm(
 	ctx context.Context,
 	activation reference.Value,
 ) (reference.Value, error) {

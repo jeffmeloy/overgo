@@ -77,10 +77,20 @@ func (r *Runner) GenerateDiffusion(
 	if r.forwardProgram().Operation != model.ForwardOperationDiffusion {
 		return nil, "", fmt.Errorf("inference: architecture %q is not a diffusion model", r.spec.Architecture)
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
+	return held.generateDiffusionHeld(ctx, prompt, options)
+}
+
+// generateDiffusionHeld is GenerateDiffusion with the runner held.
+func (r heldRunner) generateDiffusionHeld(
+	ctx context.Context,
+	prompt string,
+	options DiffusionOptions,
+) ([]tokenizer.TokenID, string, error) {
 	for _, adapter := range r.loraAdapters {
 		if adapter.scale != 0 && adapter.adapter != nil && len(adapter.adapter.InvocationTokens) != 0 {
 			return nil, "", errors.New("inference: aLoRA is unsupported for non-causal diffusion")

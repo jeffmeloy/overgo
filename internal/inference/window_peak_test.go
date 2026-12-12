@@ -32,14 +32,14 @@ func TestACellRunnerDecodesPlainlyOutsideWindows(t *testing.T) {
 	if _, _, err := runner.Generate(t.Context(), "", options); err != nil {
 		t.Fatal(err)
 	}
-	if runner.qsaWindow != nil {
+	if heldForTest(runner).qsaWindow != nil {
 		t.Fatal("a plain request decoded in windows")
 	}
 	options.PlainDecode, options.SpeculativeDecode = false, true
 	if _, _, err := runner.Generate(t.Context(), "", options); err != nil {
 		t.Fatal(err)
 	}
-	if runner.qsaWindow == nil {
+	if heldForTest(runner).qsaWindow == nil {
 		t.Fatal("a drafted request verified outside windows")
 	}
 }

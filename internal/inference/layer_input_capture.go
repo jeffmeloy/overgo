@@ -61,10 +61,16 @@ func (r *Runner) ExtractAttention(ctx context.Context, tokenIDs []tokenizer.Toke
 	if r == nil {
 		return AttentionCapture{}, errRunnerNil
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return AttentionCapture{}, err
 	}
 	defer r.mu.Unlock()
+	return held.extractAttentionHeld(ctx, tokenIDs, layer)
+}
+
+// extractAttentionHeld is ExtractAttention with the runner held.
+func (r heldRunner) extractAttentionHeld(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (AttentionCapture, error) {
 	if !r.forwardProgram().LayerCapture() {
 		return AttentionCapture{}, errors.New("inference: attention capture is unsupported for this architecture")
 	}
@@ -113,10 +119,21 @@ func (r *Runner) ForwardCachedExtractLayerInputs(
 	if r == nil {
 		return reference.Value{}, nil, reference.Value{}, errRunnerNil
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return reference.Value{}, nil, reference.Value{}, err
 	}
 	defer r.mu.Unlock()
+	return held.forwardCachedExtractLayerInputsHeld(ctx, tokenIDs, cache, layerIDs)
+}
+
+// forwardCachedExtractLayerInputsHeld is ForwardCachedExtractLayerInputs with the runner held.
+func (r heldRunner) forwardCachedExtractLayerInputsHeld(
+	ctx context.Context,
+	tokenIDs []tokenizer.TokenID,
+	cache *KVCache,
+	layerIDs []int32,
+) (reference.Value, *KVCache, reference.Value, error) {
 	if !r.forwardProgram().LayerCapture() {
 		return reference.Value{}, nil, reference.Value{}, errors.New("inference: cached layer extraction is unsupported for this architecture")
 	}

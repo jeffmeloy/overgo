@@ -74,7 +74,7 @@ func TestEmbeddingOverrideMatchesTokenLookupAndProducesUsableCache(t *testing.T)
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
-	replacement := testcheck.Must(runner.gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
+	replacement := testcheck.Must(heldForTest(runner).gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
 	want := testcheck.Must(runner.Forward(ctx, []tokenizer.TokenID{9707, 27}))(t)
 	got, cache, err := forwardProjected(
 		t,
@@ -112,7 +112,7 @@ func TestProjectedPromptDecodesOnTheDeviceCache(t *testing.T) {
 		t.Fatal("the fixture keeps no device cache, so nothing here decodes on the device")
 	}
 	ctx := t.Context()
-	replacement := testcheck.Must(runner.gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
+	replacement := testcheck.Must(heldForTest(runner).gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	generate := func(prompt []tokenizer.TokenID, inputs *ProjectedInputs) (generated []tokenizer.TokenID, logits bool) {
 		t.Helper()
@@ -316,9 +316,9 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		},
 	})
 	testcheck.NoError(t, err)
-	if multiEvaluation.Cached != 3 || len(runner.promptCaches) != 2 {
+	if multiEvaluation.Cached != 3 || len(heldForTest(runner).promptCaches) != 2 {
 		t.Fatalf("multi-entry prompt reuse = %+v entries=%d, want 3/2",
-			multiEvaluation, len(runner.promptCaches))
+			multiEvaluation, len(heldForTest(runner).promptCaches))
 	}
 }
 
@@ -536,7 +536,7 @@ func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()
-	if runner.rawWeights == nil {
+	if heldForTest(runner).rawWeights == nil {
 		t.Fatal("Bonsai Q1_0 weights did not use native device storage")
 	}
 	ids, text, err := runner.Generate(t.Context(), "Hello", GenerateOptions{MaxNewTokens: 2})

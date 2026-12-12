@@ -209,7 +209,7 @@ func TestGreedyFeedbackPreservesExplicitInputs(t *testing.T) {
 			// The decision each path makes once: the replay plan's for branches, the packing's for a packed cohort.
 			var feedback []executor.DeviceValue
 			if test.packed {
-				_, selection, owner, err := runner.packDeviceBatchCaches(t.Context(), test.appends, newGreedyFeedback(plan, test.appends))
+				_, selection, owner, err := heldForTest(runner).packDeviceBatchCaches(t.Context(), test.appends, newGreedyFeedback(plan, test.appends))
 				testcheck.NoError(t, err)
 				if owner != nil {
 					t.Fatal("contiguous pasts were copied rather than viewed")

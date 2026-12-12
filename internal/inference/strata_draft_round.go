@@ -41,17 +41,18 @@ func openStrataDraftFile(ctx context.Context, cuda *executor.Executor, path stri
 }
 
 // strataDraftFits reports whether the draft file is one the round's drafter reads: a qwen4exp-mtp layer whose routed
-// experts are the Q2_0 banks the pack relays, with its draft vocabulary.
-func strataDraftFits(path string) bool {
+// experts are the Q2_0 banks the pack relays, with its draft vocabulary. A draft that cannot be read is an error, not
+// a draft of another kind.
+func strataDraftFits(path string) (bool, error) {
 	file, err := gguf.Open(path)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("inference: open draft %s: %w", path, err)
 	}
-	defer file.Close()
 	gateUp, gateUpFound := file.Tensor("mtp.layers.0.mlp.experts.gate_up_proj")
 	down, downFound := file.Tensor("mtp.layers.0.mlp.experts.down_proj")
 	_, vocabulary := file.Tensor(model.HyperDraftVocabulary)
-	return model.DescribesHyperDraft(file) && gateUpFound && downFound && gateUp.Type == dtype.Q2_0 && down.Type == dtype.Q2_0 && vocabulary
+	fits := model.DescribesHyperDraft(file) && gateUpFound && downFound && gateUp.Type == dtype.Q2_0 && down.Type == dtype.Q2_0 && vocabulary
+	return fits, file.Close()
 }
 
 // strataDraftPrompt is a round request's prompt read for the drafter: from, the first position whose row the drafter
@@ -72,7 +73,7 @@ func (r *Runner) strataRoundContext() int64 {
 }
 
 // strataDrafterSpec is the drafter's spec over the pack, the trunk's embedding and head, and the session's cells.
-func (r *Runner) strataDrafterSpec(round *strataRound) (executor.StrataDrafterSpec, error) {
+func (r heldRunner) strataDrafterSpec(round *strataRound) (executor.StrataDrafterSpec, error) {
 	pack := r.strataDraft
 	var errs []error
 	q8 := func(name string) executor.StrataRoundWeight {
@@ -123,7 +124,7 @@ func (r *Runner) strataDrafterSpec(round *strataRound) (executor.StrataDrafterSp
 }
 
 // openStrataDrafter makes the round's drafter over the pack, once.
-func (r *Runner) openStrataDrafter(ctx context.Context) (*strataRound, error) {
+func (r heldRunner) openStrataDrafter(ctx context.Context) (*strataRound, error) {
 	round, err := r.openStrataRound(ctx)
 	if err != nil || round.drafter != nil && round.drafterCells == r.strataRoundContext() {
 		return round, err
@@ -149,7 +150,7 @@ func (r *Runner) openStrataDrafter(ctx context.Context) (*strataRound, error) {
 // beginStrataDraftPromptLocked readies the drafter for a round request that reads its prompt of prompt tokens after
 // cached: the prompt's length set (prefill skips the cells the window can never reach again), and the read keeping its
 // rows' streams from the window's first position.
-func (r *Runner) beginStrataDraftPromptLocked(ctx context.Context, prompt, cached int) error {
+func (r heldRunner) beginStrataDraftPromptLocked(ctx context.Context, prompt, cached int) error {
 	round, err := r.openStrataDrafter(ctx)
 	if err != nil {
 		return err
@@ -163,7 +164,7 @@ func (r *Runner) beginStrataDraftPromptLocked(ctx context.Context, prompt, cache
 // position first, from the read's streams on the card: the last row read before them with this read's first token,
 // then each row but the last with the token after it, from the window's first position; the last row is kept for the
 // round's first draft.
-func (r *Runner) recordStrataDraftPromptLocked(ctx context.Context, streams executor.DeviceValue, kind dtype.Type, tokens []tokenizer.TokenID, first uint32) error {
+func (r heldRunner) recordStrataDraftPromptLocked(ctx context.Context, streams executor.DeviceValue, kind dtype.Type, tokens []tokenizer.TokenID, first uint32) error {
 	prompt, drafter := r.strataPrompt, r.strata.drafter
 	width := uint64(strataRoundStreams * strataRoundEmbedding)
 	rows := uint64(len(tokens))

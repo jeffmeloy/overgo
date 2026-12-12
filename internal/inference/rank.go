@@ -118,10 +118,20 @@ func (r *Runner) RankTokensWithProjectedInputs(
 	if r == nil || r.vocab == nil {
 		return RankResult{}, errRunnerNil
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return RankResult{}, err
 	}
 	defer r.mu.Unlock()
+	return held.rankTokensWithProjectedInputsHeld(ctx, input, inputs)
+}
+
+// rankTokensWithProjectedInputsHeld is RankTokensWithProjectedInputs with the runner held.
+func (r heldRunner) rankTokensWithProjectedInputsHeld(
+	ctx context.Context,
+	input []tokenizer.TokenID,
+	inputs ProjectedInputs,
+) (RankResult, error) {
 	program := r.program.Model.ProjectedInput()
 	if !program.ClassifierHead {
 		return RankResult{}, fmt.Errorf(
@@ -166,7 +176,7 @@ func (r *Runner) RankTokensWithProjectedInputs(
 	return RankResult{Scores: scores, Labels: labels, Tokens: tokens}, nil
 }
 
-func (r *Runner) projectRankScores(ctx context.Context, hidden []float32) ([]float32, error) {
+func (r heldRunner) projectRankScores(ctx context.Context, hidden []float32) ([]float32, error) {
 	info := *r.weights.ClassifierOutput
 	if !r.hasPreloadedWeights() {
 		return model.DotRows(ctx, r.file, info, hidden)

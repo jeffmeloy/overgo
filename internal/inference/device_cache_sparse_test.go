@@ -29,8 +29,8 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 	r := fixtureRunner(spec, model.Weights{Layers: []model.LayerWeights{{}}})
 	r.program.Decode.Session = modelrecipe.DecodeSessionCapacity
 	var err error
-	r.cuda = testcheck.Must(executor.New(0))(t)
-	defer r.cuda.Close()
+	heldForTest(r).cuda = testcheck.Must(executor.New(0))(t)
+	defer heldForTest(r).cuda.Close()
 	_, schema, err := r.cacheSchema(0, 2)
 	testcheck.NoError(t, err)
 	filled := func(shape tensor.Shape, value float32) reference.Value {
@@ -45,7 +45,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 	schema.RangeStates(func(name model.CacheStateName, state model.CacheState[model.CacheValueSchema]) {
 		expected.Layers[0].States[name] = LayerState{Mode: state.Mode, Value: filled(state.Value.Shape, 3)}
 	})
-	past := testcheck.Must(r.uploadDeviceCache(t.Context(), expected))(t)
+	past := testcheck.Must(heldForTest(r).uploadDeviceCache(t.Context(), expected))(t)
 	defer func() {
 		if past != nil {
 			if err := past.Release(context.Background()); err != nil {
@@ -55,7 +55,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 	}()
 	check := func(cache *deviceKVCache, want *KVCache) {
 		t.Helper()
-		got := testcheck.Must(r.downloadDeviceCache(t.Context(), cache))(t)
+		got := testcheck.Must(heldForTest(r).downloadDeviceCache(t.Context(), cache))(t)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("active cache differs: got=%+v want=%+v", got, want)
 		}
@@ -96,7 +96,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 		graphs := []deviceBatchGraph{graph}
 		plans := testcheck.Must(r.compileDeviceCacheTargetPlans(execution.Graph, graphs, appends))(t)
 		before := past.storage.refs
-		targets, storages, err := r.prepareDeviceCacheTargets(t.Context(), execution.Graph, execution.Inputs, graphs, appends, plans)
+		targets, storages, err := heldForTest(r).prepareDeviceCacheTargets(t.Context(), execution.Graph, execution.Inputs, graphs, appends, plans)
 		testcheck.NoError(t, err)
 		ctx := t.Context()
 		if cancel {
@@ -104,7 +104,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 			ctx, stop = context.WithCancel(ctx)
 			stop()
 		}
-		retained, err := r.cuda.ExecuteRetainedCompiledOnce(ctx, execution.Graph, feeds, execution.Inputs, targets, nil)
+		retained, err := heldForTest(r).cuda.ExecuteRetainedCompiledOnce(ctx, execution.Graph, feeds, execution.Inputs, targets, nil)
 		if cancel {
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("canceled append error=%v", err)
@@ -119,7 +119,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 			return nil
 		}
 		testcheck.NoError(t, err)
-		next := testcheck.Must(r.assembleDeviceBatchCaches(ctx, retained, storages, graphs, appends, plans, nil, nil, deviceOutputPlan{}))(t)
+		next := testcheck.Must(heldForTest(r).assembleDeviceBatchCaches(ctx, retained, storages, graphs, appends, plans, nil, nil, deviceOutputPlan{}))(t)
 		return next[0]
 	}
 	for total := uint32(3); total <= 6; total++ {

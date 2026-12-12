@@ -135,7 +135,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 			capture, err := newLayerInputCapture([]int32{1, 6}, len(runner.weights.Layers))
 			testcheck.NoError(t, err)
 			runner.mu.Lock()
-			_, _, err = runner.forwardCachedProjectedChunkModeLocked(t.Context(), ids, nil, input, false, capture)
+			_, _, err = heldForTest(runner).forwardCachedProjectedChunkModeLocked(t.Context(), ids, nil, input, false, capture)
 			runner.mu.Unlock()
 			testcheck.NoError(t, err)
 			rows := make(map[int32][]float32)

@@ -63,25 +63,25 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 		Cache:  &KVCache{},
 	}
 	runner := &Runner{preparedModel: preparedModel{promptCacheCapacity: 2}}
-	runner.promptCaches = []*cachedPrompt{first, second}
-	selected, common := runner.selectPromptCache(
+	heldForTest(runner).promptCaches = []*cachedPrompt{first, second}
+	selected, common := heldForTest(runner).selectPromptCache(
 		[]tokenizer.TokenID{3, 4, 5},
 		2,
 		false,
 	)
-	if selected != second || common != 2 || runner.promptCaches[0] != second {
+	if selected != second || common != 2 || heldForTest(runner).promptCaches[0] != second {
 		t.Fatalf("selected/common/cache order = %p/%d/%p",
-			selected, common, runner.promptCaches[0])
+			selected, common, heldForTest(runner).promptCaches[0])
 	}
 	third := &cachedPrompt{
 		Tokens: []tokenizer.TokenID{6, 7},
 		Cache:  &KVCache{},
 	}
-	testcheck.NoError(t, runner.storePromptCache(t.Context(), third))
-	if len(runner.promptCaches) != 2 ||
-		runner.promptCaches[0] != third ||
-		runner.promptCaches[1] != second {
-		t.Fatalf("cache order after eviction = %+v", runner.promptCaches)
+	testcheck.NoError(t, heldForTest(runner).storePromptCache(t.Context(), third))
+	if len(heldForTest(runner).promptCaches) != 2 ||
+		heldForTest(runner).promptCaches[0] != third ||
+		heldForTest(runner).promptCaches[1] != second {
+		t.Fatalf("cache order after eviction = %+v", heldForTest(runner).promptCaches)
 	}
 	// A cancelled request still releases the device cache it evicts, once, and never the one it shares
 	// with the cache it stores.
@@ -92,21 +92,21 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 	runner.promptCacheCapacity = 1
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := runner.storePromptCache(cancelled, fourth); err != nil {
+	if err := heldForTest(runner).storePromptCache(cancelled, fourth); err != nil {
 		t.Fatalf("eviction under a cancelled request = %v", err)
 	}
-	if len(runner.promptCaches) != 1 || runner.promptCaches[0] != fourth || second.Device != nil || evictedOwner.refs != 1 ||
+	if len(heldForTest(runner).promptCaches) != 1 || heldForTest(runner).promptCaches[0] != fourth || second.Device != nil || evictedOwner.refs != 1 ||
 		third.Device != shared || sharedOwner.refs != 2 {
 		t.Fatalf("after eviction under a cancelled request: caches %+v, evicted device %v with %d refs, shared device %v with %d refs",
-			runner.promptCaches, second.Device, evictedOwner.refs, third.Device, sharedOwner.refs)
+			heldForTest(runner).promptCaches, second.Device, evictedOwner.refs, third.Device, sharedOwner.refs)
 	}
 	// An evicted entry's host rows go with it while the runner serves on.
 	rows := func() weak.Pointer[float32] {
 		evicted := &cachedPrompt{Tokens: []tokenizer.TokenID{8}, Cache: &KVCache{}, Hidden: reference.Value{Data: make([]float32, 4)}}
-		testcheck.NoError(t, runner.storePromptCache(t.Context(), evicted))
+		testcheck.NoError(t, heldForTest(runner).storePromptCache(t.Context(), evicted))
 		return weak.Make(&evicted.Hidden.Data[0])
 	}()
-	testcheck.NoError(t, runner.storePromptCache(t.Context(), &cachedPrompt{Tokens: []tokenizer.TokenID{9}, Cache: &KVCache{}}))
+	testcheck.NoError(t, heldForTest(runner).storePromptCache(t.Context(), &cachedPrompt{Tokens: []tokenizer.TokenID{9}, Cache: &KVCache{}}))
 	runtime.GC()
 	if rows.Value() != nil {
 		t.Fatal("an evicted entry's host rows are still held")
@@ -123,8 +123,8 @@ func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
 		HasProjection: true, ProjectionSignature: signature,
 	}
 	runner := &Runner{}
-	runner.promptCaches = []*cachedPrompt{entry}
-	selected, cached := runner.selectProjectedPromptCache(
+	heldForTest(runner).promptCaches = []*cachedPrompt{entry}
+	selected, cached := heldForTest(runner).selectProjectedPromptCache(
 		[]tokenizer.TokenID{1, 2}, signature, 2,
 	)
 	if selected != entry || cached != 2 {
@@ -133,12 +133,12 @@ func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
 	other := projectedInputsSignature(ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{
 		TokenIndex: 1, Embedding: []float32{1, 3},
 	}}})
-	if selected, cached = runner.selectProjectedPromptCache(
+	if selected, cached = heldForTest(runner).selectProjectedPromptCache(
 		[]tokenizer.TokenID{1, 2}, other, 2,
 	); selected != nil || cached != 0 {
 		t.Fatalf("different media reused cache = %p/%d", selected, cached)
 	}
-	if selected, cached = runner.selectProjectedPromptCache(
+	if selected, cached = heldForTest(runner).selectProjectedPromptCache(
 		[]tokenizer.TokenID{1, 2, 3}, signature, 2,
 	); selected != nil || cached != 0 {
 		t.Fatalf("projected prefix reused cache = %p/%d", selected, cached)
@@ -150,15 +150,15 @@ func TestT5SourceCacheRequiresExactSequence(t *testing.T) {
 	first := &cachedPrompt{Tokens: []tokenizer.TokenID{1, 2}, Hidden: hidden}
 	second := &cachedPrompt{Tokens: []tokenizer.TokenID{3, 4}, Hidden: hidden}
 	runner := &Runner{}
-	runner.promptCaches = []*cachedPrompt{first, second}
-	selected, reused := runner.selectEncoderSourceCache([]tokenizer.TokenID{3, 4}, 2)
-	if selected != second || reused != 2 || runner.promptCaches[0] != second {
-		t.Fatalf("selected/reused/cache order = %p/%d/%p", selected, reused, runner.promptCaches[0])
+	heldForTest(runner).promptCaches = []*cachedPrompt{first, second}
+	selected, reused := heldForTest(runner).selectEncoderSourceCache([]tokenizer.TokenID{3, 4}, 2)
+	if selected != second || reused != 2 || heldForTest(runner).promptCaches[0] != second {
+		t.Fatalf("selected/reused/cache order = %p/%d/%p", selected, reused, heldForTest(runner).promptCaches[0])
 	}
-	if selected, reused = runner.selectEncoderSourceCache([]tokenizer.TokenID{3, 4, 5}, 2); selected != nil || reused != 0 {
+	if selected, reused = heldForTest(runner).selectEncoderSourceCache([]tokenizer.TokenID{3, 4, 5}, 2); selected != nil || reused != 0 {
 		t.Fatalf("prefix-only source cache was reused: %p/%d", selected, reused)
 	}
-	if selected, reused = runner.selectEncoderSourceCache([]tokenizer.TokenID{3, 4}, 3); selected != nil || reused != 0 {
+	if selected, reused = heldForTest(runner).selectEncoderSourceCache([]tokenizer.TokenID{3, 4}, 3); selected != nil || reused != 0 {
 		t.Fatalf("below-threshold source cache was reused: %p/%d", selected, reused)
 	}
 }

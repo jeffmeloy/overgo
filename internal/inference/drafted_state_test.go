@@ -31,7 +31,7 @@ func TestDraftedWindowStateBytesAreReported(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	spanned := runner.spanned
+	spanned := heldForTest(runner).spanned
 	if spanned.positions < 1 || len(spanned.layers) == 0 || spanned.rows == 0 {
 		t.Fatalf("the newest verify span reports %d positions, %d layers and %d bytes of rows, want a drafted window's state", spanned.positions, len(spanned.layers), spanned.rows)
 	}
@@ -42,7 +42,7 @@ func TestDraftedWindowStateBytesAreReported(t *testing.T) {
 		t.Logf("layer %d: %d bytes, %d a position", layer, bytes, bytes/uint64(spanned.positions))
 	}
 	t.Logf("hidden rows and selections: %d bytes; %d positions", spanned.rows, spanned.positions)
-	if !slices.ContainsFunc(runner.spanSlots[:], func(slot *spanSlot) bool { return slot != nil && slot.bytes >= total }) {
+	if !slices.ContainsFunc(heldForTest(runner).spanSlots[:], func(slot *spanSlot) bool { return slot != nil && slot.bytes >= total }) {
 		t.Fatalf("the reported %d bytes fit no span slot", total)
 	}
 }

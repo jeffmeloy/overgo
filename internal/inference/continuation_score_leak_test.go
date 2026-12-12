@@ -27,7 +27,7 @@ func TestHermeticCUDAContinuationScoringHoldsDeviceMemory(t *testing.T) {
 	score := func(length int) {
 		runner.mu.Lock()
 		defer runner.mu.Unlock()
-		if _, err := runner.scoreContinuationsDeviceLocked(t.Context(), tokens[:length], continuations); err != nil {
+		if _, err := heldForTest(runner).scoreContinuationsDeviceLocked(t.Context(), tokens[:length], continuations); err != nil {
 			t.Fatal(err)
 		}
 	}

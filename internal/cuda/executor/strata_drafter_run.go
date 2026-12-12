@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"overgo/internal/cuda/device"
@@ -366,10 +365,6 @@ func (d *StrataDrafter) putStep(row int, cell int64) {
 	}
 }
 
-// strataDrafterSpinQuery is how many spins pass between looks at the clock, which asks every strataRoundQueryInterval
-// whether the stream ended without an output (draft's 1024 spins).
-const strataDrafterSpinQuery = 1 << 10
-
 // StrataDraft is a round's drafts: the tokens and their probabilities under the draft layer, Count of them made.
 type StrataDraft struct {
 	Tokens        []int32
@@ -424,24 +419,11 @@ func (e *Executor) DraftStrata(ctx context.Context, d *StrataDrafter, tokens []i
 			return err
 		})
 	}
-	// The host spins on each draft without yielding its processor, as draft's wait_step does (the round's await).
+	// The host spins on each draft as draft's wait_step does (awaitRing).
 	wait := func(j int) error {
-		queried := time.Now()
-		for spins := 1; atomic.LoadInt32(&out[j]) < 0; spins++ {
-			if spins%strataDrafterSpinQuery != 0 {
-				continue
-			}
-			if now := time.Now(); now.Sub(queried) >= strataRoundQueryInterval {
-				queried = now
-				var done bool
-				if err := e.worker.Do(ctx, func(state *device.State) error {
-					var err error
-					done, err = state.Driver.StreamQuery(d.cs)
-					return err
-				}); err != nil || done {
-					return err
-				}
-			}
+		rung := func() bool { return atomic.LoadInt32(&out[j]) >= 0 }
+		if err := awaitRing(ctx, rung, strataStreamDone(ctx, e, d.cs)); err != nil {
+			return fmt.Errorf("mtp draft %d: %w", j, err)
 		}
 		return nil
 	}

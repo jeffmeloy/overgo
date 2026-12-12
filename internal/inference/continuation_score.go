@@ -51,14 +51,12 @@ func (r *Runner) ScoreContinuationsParsed(
 	if err != nil {
 		return nil, err
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
-	if r.hasPreloadedWeights() && r.forwardProgram().PersistentDeviceCache() {
-		return r.scoreContinuationsDeviceLocked(ctx, promptIDs, continuations)
-	}
-	return r.scoreContinuationsHostLocked(ctx, promptIDs, continuations)
+	return held.scoreContinuationTokensHeld(ctx, promptIDs, continuations)
 }
 
 // ScoreContinuationTokens scores token continuations against a token
@@ -82,10 +80,20 @@ func (r *Runner) ScoreContinuationTokens(
 			return nil, errors.New("inference: continuation carries no tokens")
 		}
 	}
-	if err := r.lockOpen(); err != nil {
+	held, err := r.lockOpen()
+	if err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
+	return held.scoreContinuationTokensHeld(ctx, promptIDs, continuations)
+}
+
+// scoreContinuationTokensHeld is ScoreContinuationTokens with the runner held.
+func (r heldRunner) scoreContinuationTokensHeld(
+	ctx context.Context,
+	promptIDs []tokenizer.TokenID,
+	continuations [][]tokenizer.TokenID,
+) ([]sequencescore.Score, error) {
 	if r.hasPreloadedWeights() && r.forwardProgram().PersistentDeviceCache() {
 		return r.scoreContinuationsDeviceLocked(ctx, promptIDs, continuations)
 	}
@@ -186,7 +194,7 @@ func (r *Runner) continuationTokens(
 // position are read from the returned hidden rows. It serves runners
 // without a resident device cache and is the reference the device path
 // is measured against.
-func (r *Runner) scoreContinuationsHostLocked(
+func (r heldRunner) scoreContinuationsHostLocked(
 	ctx context.Context,
 	promptIDs []tokenizer.TokenID,
 	continuations [][]tokenizer.TokenID,
@@ -254,7 +262,7 @@ func (r *Runner) scoreContinuationsHostLocked(
 // this one) brought every layer's state back through the host per case:
 // the E4B BBH pass spent half its wall time in stream synchronization
 // with the GPU idle, 2.3 s per case against 19 ms of kernel time.
-func (r *Runner) scoreContinuationsDeviceLocked(
+func (r heldRunner) scoreContinuationsDeviceLocked(
 	ctx context.Context,
 	promptIDs []tokenizer.TokenID,
 	continuations [][]tokenizer.TokenID,

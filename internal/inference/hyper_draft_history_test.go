@@ -40,18 +40,18 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
 	ctx := t.Context()
-	span := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, ids, nil, nil))(t)
+	span := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, ids, nil, nil))(t)
 	defer span.Release(context.Background())
 	first, cells := len(prompt)-1, len(ids)-1
 	whole, wholeKeys, err := runner.draftOverCells(ctx, span.SpanHidden, ids, first, cells)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, runner.ensureHyperDraftHistory(ctx, uint32(cells)))
+	testcheck.NoError(t, heldForTest(runner).ensureHyperDraftHistory(ctx, uint32(cells)))
 	width := runner.hyperDraftWidth()
 	// round drafts cells [from, to) through the history and holds its draft to the one read's.
 	round := func(from, to int) {
 		t.Helper()
 		rows := reference.Value{Shape: tensor.MustShape(width, uint64(to-from)), Data: span.SpanHidden.Data[uint64(from)*width : uint64(to)*width]}
-		drafted := testcheck.Must(runner.draftHyperFromHistoryLocked(ctx, rows, ids[from+1:to+1], uint32(from)))(t)
+		drafted := testcheck.Must(heldForTest(runner).draftHyperFromHistoryLocked(ctx, rows, ids[from+1:to+1], uint32(from)))(t)
 		if drafted != whole[to-1] {
 			t.Fatalf("cells %d to %d drafted %d through the history, %d read at once", from, to, drafted, whole[to-1])
 		}
@@ -68,7 +68,7 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 		t.Fatalf("the history holds %d cells after %d", runner.hyperDraft.history.cells, at-first)
 	}
 	// Each cell's keys lie where the one read puts them.
-	stored := testcheck.Must(runner.cuda.ReadDeviceValues(ctx, []executor.DeviceValue{runner.hyperDraft.history.keys}))(t)
+	stored := testcheck.Must(heldForTest(runner).cuda.ReadDeviceValues(ctx, []executor.DeviceValue{runner.hyperDraft.history.keys}))(t)
 	cellElements := uint64(runner.spec.KeyLength) * uint64(runner.spec.HeadCountKV)
 	for index := range uint64(at-first) * cellElements {
 		if delta := math.Abs(float64(stored[0][index] - wholeKeys.Data[index])); !(delta <= 1e-3) {
@@ -79,7 +79,7 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 	alone, _, err := runner.draftOverCells(ctx, span.SpanHidden, ids, at+1, at+2)
 	testcheck.NoError(t, err)
 	rows := reference.Value{Shape: tensor.MustShape(width, 1), Data: span.SpanHidden.Data[uint64(at+1)*width : uint64(at+2)*width]}
-	drafted, err := runner.draftHyperFromHistoryLocked(ctx, rows, ids[at+2:at+3], uint32(at+1))
+	drafted, err := heldForTest(runner).draftHyperFromHistoryLocked(ctx, rows, ids[at+2:at+3], uint32(at+1))
 	if err != nil || drafted != alone[at+1] || runner.hyperDraft.history.cells != 1 {
 		t.Fatalf("a round past the history drafted %d (%v), alone %d, the history holding %d cells", drafted, err, alone[at+1], runner.hyperDraft.history.cells)
 	}
@@ -123,7 +123,7 @@ func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
 	ctx := t.Context()
-	span := testcheck.Must(runner.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, ids, nil, nil))(t)
+	span := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, ids, nil, nil))(t)
 	defer span.Release(context.Background())
 	_, wholeKeys, err := runner.draftOverCells(ctx, span.SpanHidden, ids, 0, len(ids)-1)
 	testcheck.NoError(t, err)
@@ -131,7 +131,7 @@ func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
 	if history.start != 0 || history.cells < uint32(len(prompt)) {
 		t.Fatalf("the history holds %d cells from position %d, want the prompt's %d from 0", history.cells, history.start, len(prompt))
 	}
-	stored := testcheck.Must(runner.cuda.ReadDeviceValues(ctx, []executor.DeviceValue{history.keys}))(t)
+	stored := testcheck.Must(heldForTest(runner).cuda.ReadDeviceValues(ctx, []executor.DeviceValue{history.keys}))(t)
 	// The prompt's cells, the last written by the first round with the token the prompt selected.
 	cellElements := uint64(runner.spec.KeyLength) * uint64(runner.spec.HeadCountKV)
 	for index := range uint64(len(prompt)) * cellElements {
@@ -149,7 +149,7 @@ func (r *Runner) draftOverCells(ctx context.Context, hidden reference.Value, ids
 	var deviceFeeds tensor.InputBindings[driver.DevicePtr]
 	var bindErr error
 	weight := func(info gguf.TensorInfo) *tensor.Tensor {
-		node, pointer, err := r.deviceInput(builder, info)
+		node, pointer, err := heldForTest(r).deviceInput(builder, info)
 		bindErr = errors.Join(bindErr, err)
 		deviceFeeds.Add(node, pointer)
 		return node
@@ -184,7 +184,7 @@ func (r *Runner) draftOverCells(ctx context.Context, hidden reference.Value, ids
 	if err = errors.Join(err, bindErr); err != nil {
 		return nil, reference.Value{}, err
 	}
-	layer, layerFeeds, err := modeldevice.BindDeviceLayerGraphInputs(builder, w.Layer, r.deviceInput)
+	layer, layerFeeds, err := modeldevice.BindDeviceLayerGraphInputs(builder, w.Layer, heldForTest(r).deviceInput)
 	if err != nil {
 		return nil, reference.Value{}, err
 	}
@@ -220,7 +220,7 @@ func (r *Runner) draftOverCells(ctx context.Context, hidden reference.Value, ids
 	if err := graph.Inputs.Bind(deviceFeeds); err != nil {
 		return nil, reference.Value{}, err
 	}
-	retained, err := r.cuda.ExecuteRetainedCompiled(ctx, graph.Graph, feeds, graph.Inputs, nil, nil)
+	retained, err := heldForTest(r).cuda.ExecuteRetainedCompiled(ctx, graph.Graph, feeds, graph.Inputs, nil, nil)
 	if err != nil {
 		return nil, reference.Value{}, err
 	}

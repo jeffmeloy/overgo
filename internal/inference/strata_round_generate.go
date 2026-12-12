@@ -37,7 +37,7 @@ const strataPipedTokens = 256
 // strataRoundOn reports whether a request decodes through the round: a greedy request without a grammar, or a sampled
 // one whose chain is Strata's sampler's, on a runner at Flash-Next's geometry that asks for it
 // (GenerateOptions.StrataRound) and whose tokens the card may choose (deviceSelects).
-func (r *Runner) strataRoundOn(options GenerateOptions, deviceGreedy bool) bool {
+func (r heldRunner) strataRoundOn(options GenerateOptions, deviceGreedy bool) bool {
 	if !options.StrataRound || !r.deviceSelects() || !r.strataRoundModel() {
 		return false
 	}
@@ -116,8 +116,8 @@ func strataChainDeclared(c sampling.Config) bool {
 
 // strataRoundDrafter reports whether a round request drafts with the round's draft layer: a runner holding the pack,
 // a request that neither decodes plainly nor takes a check's drafts.
-func (r *Runner) strataRoundDrafter(options GenerateOptions, deviceGreedy bool) bool {
-	return r.strataDraft != nil && r.strataRoundOn(options, deviceGreedy) && !options.PlainDecode && r.strataTestDrafts == nil
+func (r heldRunner) strataRoundDrafter(options GenerateOptions, deviceGreedy bool) bool {
+	return r.card.strataRound && r.strataRoundOn(options, deviceGreedy) && !options.PlainDecode && r.strataTestDrafts == nil
 }
 
 // strataDraftSource drafts up to want tokens after the pending one, the request's ids so far ending with it.
@@ -134,7 +134,7 @@ func (r *Runner) strataRoundDrafts(options GenerateOptions) strataDraftSource {
 
 // strataWindowRows reads a window's final residual rows, the round's streams over its hidden width a row, into the
 // check that holds them (strataTestRows).
-func (r *Runner) strataWindowRows(ctx context.Context, round *strataRound, position int64, rows int) error {
+func (r heldRunner) strataWindowRows(ctx context.Context, round *strataRound, position int64, rows int) error {
 	data := make([]byte, rows*strataRoundStreams*strataRoundEmbedding*f32Bytes)
 	if err := r.cuda.ReadDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: round.round.FinalResidual(), Data: data}}); err != nil {
 		return err
@@ -163,7 +163,7 @@ func strataRoundWindowSize(draft executor.StrataDraft) int {
 // Then a window a round; the cache it answers names the sequence's state after the tokens the windows fed, the last
 // token pending. evaluated, where set, reports the prompt's time once the round is ready for its first window, where
 // Strata's prompt time ends (after its refill).
-func (r *Runner) generateStrataRound(
+func (r heldRunner) generateStrataRound(
 	ctx context.Context, ids []tokenizer.TokenID, past *deviceKVCache, options GenerateOptions, evaluated func() error,
 ) (_ []tokenizer.TokenID, _ *deviceKVCache, triggered bool, _ error) {
 	// firstWindow: the read stopped before the prompt's last token, which the first window reads.
@@ -281,9 +281,8 @@ func (r *Runner) generateStrataRound(
 			var err error
 			for event := range pipe {
 				if err == nil {
-					if _, err = r.deliverGenerationToken(&event, options, &text); err != nil {
-						pipeFailed.Store(true)
-					}
+					_, err = r.deliverGenerationToken(&event, options, &text)
+					pipeFailed.Store(err != nil)
 				}
 			}
 			piped <- err

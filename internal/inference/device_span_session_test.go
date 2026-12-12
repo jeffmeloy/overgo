@@ -39,7 +39,7 @@ func TestSpanDecodeSession(t *testing.T) {
 	release := func(cache *deviceKVCache) {
 		testcheck.NoError(t, cache.Release(t.Context()))
 	}
-	boundary := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	boundary := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, tokens[:2], nil, nil,
 	))(t)
 	defer release(boundary)
@@ -62,7 +62,7 @@ func TestSpanDecodeSession(t *testing.T) {
 		}
 	}
 
-	first := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	first := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, tokens[2:], boundary, nil,
 	))(t)
 	check("compiled span", first)
@@ -75,7 +75,7 @@ func TestSpanDecodeSession(t *testing.T) {
 	}
 	release(first)
 
-	second := testcheck.Must(runner.forwardDeviceCachedModeLocked(
+	second := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, tokens[2:], boundary, nil,
 	))(t)
 	check("replayed span", second)

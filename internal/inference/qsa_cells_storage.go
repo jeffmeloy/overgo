@@ -164,7 +164,7 @@ func (r *Runner) qsaCellBytes(capacity uint32) uint64 {
 // sequence starts them (qsaResetWrites): a round request's the runner's session cells where they are free, as Strata's
 // one session serves every request at fixed addresses, so the round's graphs name them again; new cells otherwise,
 // which become the session cells for a round request's first sequence.
-func (r *Runner) newQSACells(ctx context.Context, capacity uint32) (*qsaCells, error) {
+func (r heldRunner) newQSACells(ctx context.Context, capacity uint32) (*qsaCells, error) {
 	if capacity == 0 || capacity%tensor.QSABlockCells != 0 || uint64(capacity) > uint64(math.MaxInt32) {
 		return nil, fmt.Errorf("inference: QSA capacity %d is not whole pages", capacity)
 	}
@@ -184,7 +184,7 @@ func (r *Runner) newQSACells(ctx context.Context, capacity uint32) (*qsaCells, e
 }
 
 // allocateQSACells allocates a sequence's cells at a capacity, written as a new sequence starts them.
-func (r *Runner) allocateQSACells(ctx context.Context, capacity uint32) (*qsaCells, error) {
+func (r heldRunner) allocateQSACells(ctx context.Context, capacity uint32) (*qsaCells, error) {
 	slots := r.qsaSlots(capacity)
 	layout := newQSACellLayout(capacity, slots, r.qsaLayerCount())
 	buffer, err := r.cuda.AllocateFixedDeviceBuffer(ctx, layout.total)
@@ -328,7 +328,7 @@ func filledInt32s(count uint64, value int32) []byte {
 // prefix: each layer's pooled rows and block position and the image positions on the card, and the cells' pages -
 // card to card for a state on the card, into the new host copy (from the source's host copy, or from its pages on the
 // card) for a streamed one, whose slots then start empty.
-func (r *Runner) forkQSACells(ctx context.Context, source *qsaCells, count, capacity uint32) (*qsaCells, error) {
+func (r heldRunner) forkQSACells(ctx context.Context, source *qsaCells, count, capacity uint32) (*qsaCells, error) {
 	if source == nil || count > source.capacity || count > capacity {
 		return nil, errors.New("inference: QSA cells fork exceeds its source")
 	}
@@ -391,7 +391,7 @@ func (r *Runner) forkQSACells(ctx context.Context, source *qsaCells, count, capa
 
 // qsaSessionKeeps reports whether a round request's sequence forked from the session's cells at count takes them in
 // place: nothing the prompt cache holds on them reads past count, so the new sequence's cells after it overwrite none.
-func (r *Runner) qsaSessionKeeps(source *qsaCells, count, capacity uint32) bool {
+func (r heldRunner) qsaSessionKeeps(source *qsaCells, count, capacity uint32) bool {
 	if !r.qsaStreamed || !source.session || source.capacity != capacity {
 		return false
 	}
@@ -418,7 +418,7 @@ func (c *qsaCells) release(ctx context.Context) error {
 }
 
 // freeQSASession frees the runner's session cells.
-func (r *Runner) freeQSASession(ctx context.Context) error {
+func (r heldRunner) freeQSASession(ctx context.Context) error {
 	if r.qsaSession == nil {
 		return nil
 	}
@@ -466,7 +466,7 @@ func qsaStageBytes(capacity uint32) uint64 {
 }
 
 // qsaStagePool answers the runner's staging pool for a capacity, grown when a sequence outgrows it.
-func (r *Runner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStage, error) {
+func (r heldRunner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStage, error) {
 	if r.qsaStage != nil && r.qsaStage.capacity >= capacity {
 		return r.qsaStage, nil
 	}
@@ -506,13 +506,6 @@ func (r *Runner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStage, 
 }
 
 // releaseQSAStage releases the runner's staging pool.
-func (r *Runner) releaseQSAStage(ctx context.Context) error {
-	if r.qsaStage == nil {
-		return nil
-	}
-	err := r.qsaStage.buffer.Release(ctx)
-	if err == nil {
-		r.qsaStage = nil
-	}
-	return err
+func (r heldRunner) releaseQSAStage(ctx context.Context) error {
+	return releaseKept(ctx, &r.qsaStage, func(stage *qsaStage) *executor.DeviceBuffer { return stage.buffer })
 }

@@ -7,7 +7,7 @@ import (
 
 func TestRunnerLockOpenRejectsUnavailableRunner(t *testing.T) {
 	var missing *Runner
-	if err := missing.lockOpen(); !errors.Is(err, errRunnerNil) {
+	if _, err := missing.lockOpen(); !errors.Is(err, errRunnerNil) {
 		t.Fatalf("missing runner error = %v", err)
 	}
 	if _, err := missing.TokenizeSamplingText(""); !errors.Is(err, errRunnerNil) {
@@ -15,7 +15,7 @@ func TestRunnerLockOpenRejectsUnavailableRunner(t *testing.T) {
 	}
 
 	closed := &Runner{runnerState: runnerState{closed: true}}
-	if err := closed.lockOpen(); !errors.Is(err, errRunnerClosed) {
+	if _, err := closed.lockOpen(); !errors.Is(err, errRunnerClosed) {
 		t.Fatalf("closed runner error = %v", err)
 	}
 	if !closed.mu.TryLock() {

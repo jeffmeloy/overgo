@@ -2,18 +2,27 @@ package inference
 
 import (
 	"fmt"
+	"slices"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 )
 
+// hasPreloadedWeights says the runner's weights are on the card, as its open realized them (realizedResidency): a fact
+// of the open, which a park keeps, so it reads no card state.
 func (r *Runner) hasPreloadedWeights() bool {
-	return r != nil && r.deviceWeights != nil
+	return r != nil && slices.Contains(deviceResidencies, r.realizedResidency)
 }
 
-func (r *Runner) deviceInput(
+// deviceResidencies are the realized residencies whose weights are on the card (realizedResidencyForOpen).
+var deviceResidencies = []recipe.RealizedResidency{
+	recipe.RealizedDeviceF32, recipe.RealizedDeviceNative, recipe.RealizedDeviceNativeBF16, recipe.RealizedExpertOffloaded,
+}
+
+func (r heldRunner) deviceInput(
 	builder *tensor.Builder,
 	info gguf.TensorInfo,
 ) (*tensor.Tensor, driver.DevicePtr, error) {
@@ -28,7 +37,7 @@ func (r *Runner) deviceInput(
 	return nil, 0, fmt.Errorf("inference: device tensor %q is not preloaded", info.Name)
 }
 
-func (r *Runner) decodeDeviceInput(
+func (r heldRunner) decodeDeviceInput(
 	builder *tensor.Builder,
 	info gguf.TensorInfo,
 ) (*tensor.Tensor, driver.DevicePtr, error) {
@@ -40,7 +49,7 @@ func (r *Runner) decodeDeviceInput(
 	return r.deviceInput(builder, info)
 }
 
-func (r *Runner) applyDeviceOutputNorm(
+func (r heldRunner) applyDeviceOutputNorm(
 	builder *tensor.Builder,
 	input *tensor.Tensor,
 	deviceFeeds *tensor.InputBindings[driver.DevicePtr],

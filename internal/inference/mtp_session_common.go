@@ -28,7 +28,7 @@ func (r *Runner) hasDraftSession(kind model.DraftKind, catalogs int) bool {
 	return plan.Kind == kind && plan.SessionEligible() && catalogs == int(plan.Heads)
 }
 
-func (r *Runner) advanceSingleHeadMTP(
+func (r heldRunner) advanceSingleHeadMTP(
 	ctx context.Context,
 	tokenID tokenizer.TokenID,
 	session *MTPSession,

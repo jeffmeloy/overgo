@@ -15,7 +15,7 @@ import (
 // keys and values rounded to BF16, Qwen2.5-0.5B and MiniCPM5-1B answered BBH and IFEval without a lean against them.
 // F32 keeps the F32 cache, the path a held-out check holds the BF16 cache to.
 func (r *Runner) cacheTypeOf(f32 bool) dtype.Type {
-	if f32 || !r.persistentDeviceCache() || r.qsaLayers != nil || r.cellLayers != nil || r.strataDraft != nil ||
+	if f32 || !r.persistentDeviceCache() || r.qsaLayers != nil || r.cellLayers != nil || r.card.strataRound ||
 		r.spec.KeyLength != r.spec.ValueLength || !executor.BF16CacheAttention(uint64(r.spec.KeyLength)) {
 		return dtype.F32
 	}

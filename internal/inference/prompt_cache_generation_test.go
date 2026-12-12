@@ -226,14 +226,14 @@ func assertPromptCacheAfterDecode(t *testing.T, runner *Runner, host bool) {
 						}
 					}
 				}
-				if len(runner.promptCaches) > capacity {
+				if len(heldForTest(runner).promptCaches) > capacity {
 					t.Fatal("cache exceeded capacity")
 				}
 			}
 		}
 	}
 	clearPromptCaches(t, runner)
-	if len(runner.promptCaches) != 0 {
+	if len(heldForTest(runner).promptCaches) != 0 {
 		t.Fatal("cache survived explicit clear")
 	}
 }
@@ -242,13 +242,13 @@ func assertPromptCacheAfterDecode(t *testing.T, runner *Runner, host bool) {
 //   - a cache whose release fails returns to the pool, so Close releases it
 func clearPromptCaches(t *testing.T, runner *Runner) {
 	t.Helper()
-	testcheck.NoError(t, runner.lockOpen())
-	caches := runner.detachPromptCaches()
+	held := testcheck.Must(runner.lockOpen())(t)
+	caches := held.detachPromptCaches()
 	runner.mu.Unlock()
 	failed, err := releasePromptCaches(t.Context(), caches)
 	if err != nil {
 		runner.mu.Lock()
-		runner.promptCaches = append(runner.promptCaches, failed...)
+		held.promptCaches = append(held.promptCaches, failed...)
 		runner.mu.Unlock()
 		t.Fatal(err)
 	}

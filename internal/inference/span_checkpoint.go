@@ -96,7 +96,7 @@ func collectSpanCheckpoint(retained *executor.RetainedOutputs, graph deviceBatch
 // keys, values and states narrowed to the tokens kept (a later span writes the rows after them again), and the lexical
 // history of the kept tokens after the boundary's. kept are the span's tokens before the checkpoint it keeps: its pending
 // tokens and a prefix of its drafts.
-func (r *Runner) commitSpanCheckpoint(ctx context.Context, span, boundary *deviceKVCache, kept []tokenizer.TokenID) error {
+func (r heldRunner) commitSpanCheckpoint(ctx context.Context, span, boundary *deviceKVCache, kept []tokenizer.TokenID) error {
 	if boundary == nil {
 		return errors.New("inference: a span commits onto its boundary")
 	}
@@ -164,7 +164,7 @@ func (r *Runner) commitSpanCheckpoint(ctx context.Context, span, boundary *devic
 // followNGramHistory gives a span that keeps only its first tokens the lexical history of those tokens after its
 // boundary's, on the host and in the card's copy, which a cache the prompt cache later reads back holds; nothing for a
 // model without the lexical injection.
-func (r *Runner) followNGramHistory(ctx context.Context, span, boundary *deviceKVCache, kept []tokenizer.TokenID) error {
+func (r heldRunner) followNGramHistory(ctx context.Context, span, boundary *deviceKVCache, kept []tokenizer.TokenID) error {
 	if r.spec.NGram == nil {
 		return nil
 	}

@@ -90,7 +90,7 @@ func (l *qsaLive) release(ctx context.Context) error {
 // liveDeviceCache answers past as a cache whose fixed state is its sequence's live state: past itself where it names
 // the live state at its tokens, else a cache beside it that holds the storage and names the live state, into which
 // past's fixed values are copied first (the prompt read hands its state to the verifier).
-func (r *Runner) liveDeviceCache(ctx context.Context, past *deviceKVCache) (*deviceKVCache, error) {
+func (r heldRunner) liveDeviceCache(ctx context.Context, past *deviceKVCache) (*deviceKVCache, error) {
 	var slot **qsaLive
 	if past != nil {
 		slot = past.storage.windowLive()
@@ -159,7 +159,7 @@ func (r *Runner) liveDeviceCache(ctx context.Context, past *deviceKVCache) (*dev
 }
 
 // newQSALive allocates a sequence's live state for the fixed values past holds, each at its value's shape.
-func (r *Runner) newQSALive(ctx context.Context, past *deviceKVCache) (*qsaLive, error) {
+func (r heldRunner) newQSALive(ctx context.Context, past *deviceKVCache) (*qsaLive, error) {
 	live := &qsaLive{
 		keys: make([]executor.DeviceValue, len(past.Keys)), values: make([]executor.DeviceValue, len(past.Values)),
 		states: make([]deviceLayerStates, len(past.States)),
@@ -265,7 +265,7 @@ type qsaWindowScratch struct {
 
 // qsaWindowControl allocates the runner's window control at its first window: the kept count of one, the commit's
 // words and each QSA layer's tail snapshot.
-func (r *Runner) qsaWindowControl(ctx context.Context) (*qsaWindowScratch, error) {
+func (r heldRunner) qsaWindowControl(ctx context.Context) (*qsaWindowScratch, error) {
 	if r.qsaWindow != nil {
 		return r.qsaWindow, nil
 	}
@@ -321,7 +321,7 @@ func windowParts(window model.LayerWindow) [qsaWindowParts]*tensor.Tensor {
 
 // bindWindowRows binds each window row a graph keeps to the runner's rows, allocating them at the first window, so
 // every window and commit reads and writes them at the same addresses.
-func (r *Runner) bindWindowRows(ctx context.Context, targets *executor.RetainedTargets, graphs []deviceBatchGraph) error {
+func (r heldRunner) bindWindowRows(ctx context.Context, targets *executor.RetainedTargets, graphs []deviceBatchGraph) error {
 	for _, graph := range graphs {
 		if graph.window == nil {
 			continue
@@ -349,7 +349,7 @@ func (r *Runner) bindWindowRows(ctx context.Context, targets *executor.RetainedT
 }
 
 // ensureWindowRows allocates the runner's window rows from a window graph's parts.
-func (r *Runner) ensureWindowRows(ctx context.Context, graph deviceBatchGraph) error {
+func (r heldRunner) ensureWindowRows(ctx context.Context, graph deviceBatchGraph) error {
 	scratch := r.qsaWindow
 	if scratch == nil {
 		return errors.New("inference: a window's control is not allocated")
@@ -424,7 +424,7 @@ type qsaCommitGraph struct {
 
 // commitWindowLocked commits a window over a live past: the window's first kept tokens advance the sequence's live
 // state, which holds past's tokens and then past's tokens and the kept ones; a one-token window committed itself.
-func (r *Runner) commitWindowLocked(ctx context.Context, storage *deviceCacheStorage, pastTokens uint32, tokens, kept int) error {
+func (r heldRunner) commitWindowLocked(ctx context.Context, storage *deviceCacheStorage, pastTokens uint32, tokens, kept int) error {
 	layout := r.qsaWindowLayouts[tokens]
 	slot := storage.windowLive()
 	if slot == nil || *slot == nil || kept < 1 || kept > tokens {
@@ -518,7 +518,7 @@ func (r *Runner) commitWindowLocked(ctx context.Context, storage *deviceCacheSto
 // buildWindowCommit compiles the commit of a window graph's size over a sequence's live state and cells: each layer's
 // commit (model.CompiledLayerProgram.Commit) in order, the window's rows read where the window wrote them, the kept count
 // and the cells from the commit's words.
-func (r *Runner) buildWindowCommit(layout []model.LayerWindow, tokens uint64, live *qsaLive, cells *qsaCells) (*qsaCommitGraph, error) {
+func (r heldRunner) buildWindowCommit(layout []model.LayerWindow, tokens uint64, live *qsaLive, cells *qsaCells) (*qsaCommitGraph, error) {
 	builder := r.newGraphBuilder()
 	commit := &qsaCommitGraph{
 		keys: make([]*tensor.Tensor, len(live.keys)), values: make([]*tensor.Tensor, len(live.values)),

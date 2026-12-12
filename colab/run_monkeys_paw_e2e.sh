@@ -8,19 +8,21 @@ set -euo pipefail
 
 MODE="${1:-dry}"
 LLM_MODEL="${2:-Qwen2.5-1.5B-Instruct}"
+VIDEO_MODEL="${3:-}"
+TTS_MODEL="${4:-drama-3}"
 STUDIO_URL="${BOOKSTUDIO_URL:-http://127.0.0.1:8090}"
 SWAP_URL="${OVERGO_SWAP_URL:-http://127.0.0.1:8085}"
 
-python3 - "$MODE" "$LLM_MODEL" "$STUDIO_URL" "$SWAP_URL" << 'PY'
+python3 - "$MODE" "$LLM_MODEL" "$VIDEO_MODEL" "$TTS_MODEL" "$STUDIO_URL" "$SWAP_URL" << 'PY'
 import json, sys, time, urllib.request
 
-mode, llm_model, studio_url, swap_url = sys.argv[1:5]
+mode, llm_model, video_model, tts_model, studio_url, swap_url = sys.argv[1:7]
 
 def req(method, url, body=None):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     r = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(r, timeout=60) as resp:
+    with urllib.request.urlopen(r, timeout=300) as resp:
         return json.loads(resp.read().decode())
 
 examples = req("GET", f"{studio_url}/api/examples")["examples"]
@@ -28,9 +30,9 @@ ex = next(e for e in examples if e["id"] == "monkeys-paw-opening")
 
 cfg = req("GET", f"{studio_url}/api/health")["default_cfg"]
 cfg["overgo_url"] = swap_url
-cfg["max_shots_per_chapter"] = 4
-cfg["width"] = 832
-cfg["height"] = 480
+cfg["max_shots_per_chapter"] = 2
+cfg["width"] = 480
+cfg["height"] = 320
 cfg["fps"] = 16
 cfg["upscale_scale"] = 2
 
@@ -42,7 +44,13 @@ else:
     cfg["dry_run"] = False
     cfg["hybrid_fallback"] = True
     cfg["llm_model"] = llm_model
-    title = f"The Monkey's Paw (Colab L4 Live GPU: {llm_model})"
+    if tts_model:
+        cfg["tts_model"] = tts_model
+    if video_model:
+        cfg["video_engine"] = "overgo-wan"
+        cfg["video_model"] = video_model
+        cfg["use_speed_lora"] = False
+    title = f"The Monkey's Paw (Colab L4 Live GPU: {llm_model} + {tts_model or 'tts'} + {video_model or 'hybrid'})"
 
 proj = req("POST", f"{studio_url}/api/projects", {
     "title": title,

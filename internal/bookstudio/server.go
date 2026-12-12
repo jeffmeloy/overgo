@@ -60,6 +60,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/h3/worker-ping", s.handleH3WorkerPing)
 	s.mux.HandleFunc("GET /api/drama3/profile", s.handleDrama3Profile)
 	s.mux.HandleFunc("GET /api/drama3/inspect", s.handleDrama3Inspect)
+	s.mux.HandleFunc("POST /api/drama3/speak", s.handleDrama3Speak)
+	s.mux.HandleFunc("GET /api/lowvram/schedules", s.handleLowVRAMSchedules)
 	s.mux.HandleFunc("POST /api/vram-plan", s.handleVRAMPlan)
 	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
@@ -128,7 +130,10 @@ func (s *Server) handleDrama3Inspect(w http.ResponseWriter, r *http.Request) {
 	back := strings.TrimSpace(r.URL.Query().Get("backbone"))
 	mm := strings.TrimSpace(r.URL.Query().Get("mmproj"))
 	if back == "" && mm == "" {
-		writeErr(w, http.StatusBadRequest, "backbone or mmproj query parameter is required")
+		back, mm = drama3.DiscoverLocalDrama3()
+	}
+	if back == "" && mm == "" {
+		writeErr(w, http.StatusBadRequest, "backbone or mmproj query parameter is required (and none found locally)")
 		return
 	}
 	rep, err := drama3.InspectGGUF(back, mm)
@@ -137,6 +142,60 @@ func (s *Server) handleDrama3Inspect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleDrama3Speak(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MMProj    string               `json:"mmproj,omitempty"`
+		Turns     []drama3.SpeakerTurn `json:"turns"`
+		MaxFrames int                  `json:"max_frames,omitempty"`
+		ReturnWAV bool                 `json:"return_wav,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	mm := strings.TrimSpace(req.MMProj)
+	if mm == "" {
+		_, mm = drama3.DiscoverLocalDrama3()
+	}
+	if mm == "" {
+		writeErr(w, http.StatusBadRequest, "no mmproj-drama3-*.gguf found locally; pass mmproj path or run colab/download_models.sh drama3-2bpw")
+		return
+	}
+	synth := drama3.NewSynthesizer(mm, drama3.ProsodyBackboneDriver{})
+	res, err := synth.SynthesizeTurns(r.Context(), req.Turns, req.MaxFrames)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if req.ReturnWAV {
+		w.Header().Set("Content-Type", "audio/wav")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(res.WAVBytes)
+		return
+	}
+	summary, _ := res.MarshalSummary()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(summary)
+}
+
+func (s *Server) handleLowVRAMSchedules(w http.ResponseWriter, r *http.Request) {
+	vramGB := s.defaultCfg.VRAMBudgetGB
+	if raw := strings.TrimSpace(r.URL.Query().Get("vram_gb")); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && parsed > 0 {
+			vramGB = parsed
+		}
+	}
+	var schedules []lowvram.DiTExecutionSchedule
+	for _, prof := range lowvram.BuiltinDiTProfiles() {
+		schedules = append(schedules, lowvram.ScheduleDiT(prof, vramGB, 81, 480, 832, 11.48))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"vram_budget_gb": vramGB,
+		"schedules":      schedules,
+	})
 }
 
 func (s *Server) handleH3Inspect(w http.ResponseWriter, r *http.Request) {

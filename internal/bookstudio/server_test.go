@@ -84,4 +84,13 @@ func TestServerEndToEndAPIAndUI(t *testing.T) {
 		t.Fatalf("GET artifact %s failed: %v", prev, err)
 	}
 	artResp.Body.Close()
+
+	// Verify Drama 3 scaling & Low-VRAM DiT schedule endpoints.
+	for _, ep := range []string{"/api/drama3/profile?vram_gb=8", "/api/drama3/profile?vram_gb=24", "/api/lowvram/schedules?vram_gb=12"} {
+		resp, err := http.Get(ts.URL + ep)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s failed: err=%v resp=%v", ep, err, resp)
+		}
+		resp.Body.Close()
+	}
 }

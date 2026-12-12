@@ -568,6 +568,19 @@ function renderVRAMPlan(p) {
       </div>
       <div id="h3-scan-result" class="muted">Click Scan Models Folder to inspect local .safetensors headers (zero weight IO) and check H3 readiness.</div>
     </div>
+    <div class="panel" style="margin-top:12px">
+      <div class="panel-head">
+        <h2>Drama 3 Quantized GGUF Audio &amp; MoE Scaling</h2>
+        <button id="btn-inspect-drama3" class="btn btn-secondary btn-sm">Inspect Local Drama 3 GGUF</button>
+      </div>
+      <div id="drama3-plan-box" class="muted">Loading Drama 3 VRAM profile…</div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <div class="panel-head">
+        <h2>Large Quantized Video DiT Scaling Matrix (${vp.budget_vram_gb} GB VRAM)</h2>
+      </div>
+      <div id="dit-matrix-box" class="muted">Loading DiT block-streaming schedules…</div>
+    </div>
   `;
   const scanBtn = document.getElementById('btn-scan-h3');
   if (scanBtn) {
@@ -588,6 +601,32 @@ function renderVRAMPlan(p) {
       }
     });
   }
+  api(`/api/drama3/profile?vram_gb=${vp.budget_vram_gb}`).then(d => {
+    const box = document.getElementById('drama3-plan-box');
+    if (!box) return;
+    const pr = d.profile, ms = d.moe_scaling;
+    box.innerHTML = `<div><span class="badge ok">${escapeHTML(pr.name)}</span> <strong>${pr.total_weight_gb} GB</strong> (${escapeHTML(pr.backbone_file)} + ${escapeHTML(pr.mmproj_file)}) · MoE Cache: ${ms.resident_expert_slots}/${ms.total_experts} experts ${ms.fully_resident ? '(100% resident)' : `(LRU streamed · ${ms.estimated_miss_ms.toFixed(2)} ms/miss)`}</div><div class="muted" style="margin-top:4px">${escapeHTML(pr.recommended_reason)}</div><div id="drama3-inspect-out" class="muted" style="margin-top:6px"></div>`;
+  }).catch(() => {});
+  const d3Btn = document.getElementById('btn-inspect-drama3');
+  if (d3Btn) {
+    d3Btn.addEventListener('click', async () => {
+      const out = document.getElementById('drama3-inspect-out') || document.getElementById('drama3-plan-box');
+      out.textContent = 'Inspecting local Drama 3 GGUF headers…';
+      try {
+        const rep = await api('/api/drama3/inspect');
+        out.innerHTML = `<span class="badge ${rep.ready_for_overgo ? 'ok' : 'warn'}">${rep.ready_for_overgo ? 'Overgo Ready' : 'Incomplete'}</span> arch=${escapeHTML(rep.backbone_arch || 'mmproj-only')} · ${rep.backbone_layers || 0} layers · ${rep.backbone_experts || 0} experts · ${rep.codebook_mtp_layers} MTP layers · ${rep.mmproj_tensors} mmproj tensors${rep.has_speaker_encoder ? ' · speaker encoder present' : ''}`;
+      } catch (err) {
+        out.textContent = `Drama 3 inspect: ${err.message}`;
+      }
+    });
+  }
+  api(`/api/lowvram/schedules?vram_gb=${vp.budget_vram_gb}`).then(d => {
+    const box = document.getElementById('dit-matrix-box');
+    if (!box || !d.schedules) return;
+    box.innerHTML = `<table><thead><tr><th>Model</th><th>Resident / Total</th><th>Streamed / Step</th><th>Est. H2D / Step</th><th>3D VAE Tiles</th><th>LoRA Mode</th></tr></thead><tbody>` +
+      d.schedules.map(s => `<tr><td><strong>${escapeHTML(s.model)}</strong></td><td>${s.stream_plan.resident_blocks}/${s.stream_plan.total_blocks}</td><td>${s.streamed_gb_per_step} GB</td><td>${s.est_h2d_ms_per_step} ms</td><td>${(s.vae_tiles || []).length}</td><td>${s.on_the_fly_lora_fusion ? 'On-the-fly' : 'Resident'}</td></tr>`).join('') +
+      `</tbody></table>`;
+  }).catch(() => {});
 }
 
 function renderOutput(p) {

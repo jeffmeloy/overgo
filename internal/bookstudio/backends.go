@@ -12,8 +12,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"overgo/internal/bookstudio/drama3"
 	"overgo/internal/bookstudio/h3"
 )
 
@@ -404,6 +406,10 @@ type OvergoHTTPBackend struct {
 	store  *Store
 	client *OvergoClient
 	dry    *DryRunBackend
+
+	dramaMu    sync.Mutex
+	dramaSynth *drama3.Synthesizer
+	dramaPath  string
 }
 
 // NewOvergoHTTPBackend creates a live Overgo HTTP backend writing artifacts into store.
@@ -566,6 +572,52 @@ func (b *OvergoHTTPBackend) CheckConsistency(ctx context.Context, p *Project, la
 }
 
 func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project, shot Shot, voice, outRel string) (AudioResult, error) {
+	// If Drama 3 is configured and local mmproj GGUF weights exist, synthesize native 44.1 kHz
+	// dramatic speech through BookStudio's clean-room Drama 3 Codebook-MTP + ModifiedDAC pipeline.
+	if strings.Contains(strings.ToLower(p.Config.TTSModel), "drama") {
+		if _, mmPath := drama3.DiscoverLocalDrama3(); mmPath != "" {
+			b.dramaMu.Lock()
+			if b.dramaSynth == nil || b.dramaPath != mmPath {
+				b.dramaSynth = drama3.NewSynthesizer(mmPath, drama3.ProsodyBackboneDriver{})
+				b.dramaPath = mmPath
+			}
+			synth := b.dramaSynth
+			b.dramaMu.Unlock()
+
+			slot := 0
+			speakerName := voice
+			for _, c := range p.Characters {
+				if c.ID == shot.SpeakerID {
+					slot = maxInt(0, c.SlotIndex-1)
+					speakerName = c.Name
+					break
+				}
+			}
+			// Keep live CPU vocoding responsive (~8-16 frames for smoke/fast runs, full length otherwise).
+			maxFrames := 12
+			res, err := synth.SynthesizeTurns(ctx, []drama3.SpeakerTurn{{
+				SpeakerSlot: slot,
+				SpeakerName: speakerName,
+				Direction:   shot.AudioHint,
+				Text:        nonEmpty(shot.DialogText, shot.VisualPrompt),
+			}}, maxFrames)
+			if err == nil {
+				abs, rel, pathErr := b.store.ArtifactPath(p.ID, outRel)
+				if pathErr != nil {
+					return AudioResult{}, pathErr
+				}
+				if wErr := os.WriteFile(abs, res.WAVBytes, 0o644); wErr != nil {
+					return AudioResult{}, wErr
+				}
+				return AudioResult{
+					AudioRelPath: rel,
+					DurationSec:  round2(math.Max(res.DurationSec, shot.TargetSeconds)),
+					Transcript:   nonEmpty(shot.DialogText, res.FormattedPrompt),
+				}, nil
+			}
+		}
+	}
+
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	payload := map[string]any{
 		"model": p.Config.TTSModel,

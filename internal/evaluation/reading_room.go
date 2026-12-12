@@ -3,6 +3,7 @@ package evaluation
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 
 	"overgo/internal/tensorstats"
@@ -47,11 +48,27 @@ func ReadingRoomOf(outcomes map[string]bool, media map[string]string) (ReadingRo
 	}
 	room := ReadingRoom{Media: len(asked), Room: len(wrong), PassMark: falseGain,
 		BestTail: tensorstats.GroupedSignTail(slices.Collect(maps.Values(wrong)))}
+	return withNeeded(room), nil
+}
+
+// withNeeded is room with the fewest media, up to its room, a gain must be in to reach the pass mark: zero where the
+// room holds too few.
+func withNeeded(room ReadingRoom) ReadingRoom {
 	for needed := 1; needed <= room.Room; needed++ {
 		if tensorstats.GroupedSignTail(slices.Repeat([]int64{1}, needed)) <= falseGain {
 			room.Needed = needed
 			break
 		}
 	}
-	return room, nil
+	return room
+}
+
+// GroupedGainRule is the uncertainty rule a comparison of families is judged by (control-study/slice): the grouped
+// sign tail with each family one unit, and the fewest families a view must hold for a gain to reach the pass mark,
+// as a room with no bound on its media reads it.
+func GroupedGainRule() UncertaintyRule {
+	return UncertaintyRule{
+		Statistic:      "tensorstats.GroupedSignTail, one family a unit, at evaluation's falseGain",
+		FewestFamilies: withNeeded(ReadingRoom{Room: math.MaxInt}).Needed,
+	}
 }

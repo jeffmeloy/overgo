@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
@@ -40,8 +42,12 @@ func run() error {
 	fit := flags.String("fit-bridge", "", "cheap baseline specification JSON path ({capture, source, held, output}): write a capture's closed-form seam adapter, fitted over the samples a run trains on, as a bridge")
 	rank := flags.String("rank", "", "captured seam representations, a safetensors file of target [N,t], groups [N] and source/<name> [N,w] each: rank each source by its held-out residual against the target, beside its pairing with another group's target")
 	publish := flags.String("publish", "", "judged composite specification JSON path ({encoder, text_model, adapter, encoder_tokens, held_out_split, regression_set, evaluator, training_policy, policy, trials}): publish the image composite to the store as an inactive candidate and print its composition recipe")
+	controlSlice := flags.Bool("control-slice", false, "freeze the slice of the one authorized local MOSS task from what the tree records, and print its digest, its views' case counts and whether the owner has decided its protocol, or the decline that names what it lacks")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
+	}
+	if *controlSlice {
+		return printControlSlice(os.Stdout)
 	}
 	if strings.TrimSpace(*capture) != "" {
 		return captureSeams(context.Background(), *capture)
@@ -335,6 +341,26 @@ func selectComposites(scoresPath string) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(verdicts)
+}
+
+// printControlSlice freezes the MOSS control slice under the evaluation package's grouped gain rule and prints its
+// digest, each search view's case count and its readiness; a declined slice returns its decline.
+func printControlSlice(out io.Writer) error {
+	slice, err := evaluation.FreezeMOSSControlSlice(evaluation.GroupedGainRule())
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "control slice %s\n", slice.Declaration.ID)
+	for _, view := range []struct {
+		name string
+		view evaluation.SearchView
+	}{{"fit", evaluation.FitView}, {"development", evaluation.DevelopmentView}, {"comparison", evaluation.ComparisonView}} {
+		fmt.Fprintf(out, "%s: %d cases\n", view.name, len(slice.Cases(view.view)))
+	}
+	if err := slice.Ready(); err != nil {
+		fmt.Fprintln(out, err)
+	}
+	return nil
 }
 
 // emitPromotion emits one fit composite through the existing ablation-

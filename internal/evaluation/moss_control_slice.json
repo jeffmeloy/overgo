@@ -1,0 +1,30 @@
+{
+  "task": "image-gen",
+  "native": {
+    "model": "model:sha256:fc5fd3cedb681bc901c4b03b9826339375bb94f7d960886833473213358f64c6",
+    "recipe": "recipe:sha256:9055169ad71c193557d96c7ddcabe16309adf194c905f21af2be9fa19d127b07",
+    "licence": "file:sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "control": {
+    "model": "model:sha256:958c4e9ed54871f65bbb3a3d09b1d326761dc945b37d29178498abf81c3dbd99",
+    "licence": "file:sha256:bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+  },
+  "sources": [
+    {
+      "name": "tifa-v1.0/image-questions",
+      "content": "file:sha256:b793c5193552dd5690c991ce8c2aaedd144799afca757a777261e242a86dfde0"
+    }
+  ],
+  "cases": [],
+  "protocol": {
+    "pool": ["native", "donor-control", "shuffled-match", "scaled-procrustes", "ridge", "robust"],
+    "tie_break": "composition.ScoreCompositeSelection",
+    "budget": {
+      "question": "What one search may spend, charging capture, fits and evaluation alike: in which unit (renders, judged questions, or card seconds), and how much, the same for the first search and the fixed order?"
+    },
+    "primary_endpoint": {
+      "question": "Which one endpoint decides control-study/compare: the cost to reach the fixed order's generated-image task quality, or the task quality reached at a fixed cost?"
+    },
+    "retention": "evaluation.AdmitPreset: no loss beyond chance on protected and relation-swap families"
+  }
+}

@@ -7,8 +7,8 @@ import (
 	"slices"
 )
 
-// minimumSeamFolds are the folds a held-out residual needs: one to fit on and one to hold out.
-const minimumSeamFolds = 2
+// MinimumSeamFolds are the folds a held-out residual needs: one to fit on and one to hold out.
+const MinimumSeamFolds = 2
 
 // HeldOutSeamResidual measures how much of the target seam representation a linear adapter cannot reproduce on
 // samples it was not fitted to. The samples fall into folds by group, a group wholly in one fold; each fold's adapter is
@@ -17,7 +17,7 @@ const minimumSeamFolds = 2
 // has, where the in-sample residual reads lower the fewer samples there are, and a target's shared mean explains
 // nothing; the source is not centered, since one taken from a normalization carries its constant in its span.
 func HeldOutSeamResidual(source, target [][]float64, groups []int, folds int) (float64, error) {
-	if len(source) != len(target) || len(groups) != len(source) || folds < minimumSeamFolds {
+	if len(source) != len(target) || len(groups) != len(source) || folds < MinimumSeamFolds {
 		return 0, errors.New("composition: a held-out residual requires paired activations, a group each and two folds")
 	}
 	var unexplained, energy float64

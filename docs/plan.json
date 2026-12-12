@@ -93,27 +93,6 @@
       "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
       "steps": [
         {
-          "id": "slice",
-          "title": "Freeze one authorized local task, native MOSS and the Qwen3.5-4B control before exploration",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint$'",
-          "files": [
-            "cmd/seam-align/main.go",
-            "docs/api_manifest.json",
-            "docs/verification/test-data-origins.json",
-            "internal/composition/held_out_residual.go",
-            "internal/dataset/related_groups.go",
-            "internal/evaluation/control_slice.go",
-            "internal/evaluation/control_slice_test.go",
-            "internal/evaluation/moss_control_slice.json",
-            "internal/evaluation/reading_room.go",
-            "internal/evaluation/testdata/control_slice.json"
-          ],
-          "rationale": "Use approved local cases and existing readers. Bind terms, source and recipe digests, kernels, prompts, seeds, relation swaps and protected cases. Group related cases and duplicates before splitting fit, development, fresh comparison and sealed audit families. Deny audit reads. Predeclare pool, fixed order, tie breaks, budgets, primary endpoint, uncertainty rule and retention margins. Decline on missing permissions, inputs or usable splits. No download, training or publication.",
-          "depends_on": [
-            "reference-ready/pin"
-          ]
-        },
-        {
           "id": "compare",
           "title": "Run a second matched search on fresh families and measure what the first search taught us",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",

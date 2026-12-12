@@ -1,0 +1,221 @@
+{
+ "task": "image-gen",
+ "native": {
+  "model": "model:sha256:bef32d2c315a289576f2a6828d27edb16bb316a4d85c271f2d794045f3ea668d",
+  "recipe": "recipe:sha256:bef32d2c315a289576f2a6828d27edb16bb316a4d85c271f2d794045f3ea668d",
+  "licence": "file:sha256:b5f787caeaf17d3a27849806863bdf76187f1d5c27589541605799d41a3c336b",
+  "permit": "evidence:sha256:656c2eead29fb1713e13360dae3bcff516b1be353f7d16858e9c122829f1ccfb"
+ },
+ "control": {
+  "model": "model:sha256:0fcd568a5cb9bdb4677b69354b11ee415af8f784519cff3da49a26f84eaee7f2",
+  "recipe": "recipe:sha256:0fcd568a5cb9bdb4677b69354b11ee415af8f784519cff3da49a26f84eaee7f2",
+  "licence": "file:sha256:d0575193f283b808d0a412544cadd7dcf5622200ebae34f3bd7739c969192830",
+  "permit": "evidence:sha256:043e8762d138a2334aabb11665ccac20579686837a87ec66d47eabb5e9f4ff46"
+ },
+ "kernels": "file:sha256:e98f56f907c45b8a6621bdf148bdb5afdd9cba932fd4d9898890733e094d9f45",
+ "sources": [
+  {
+   "name": "captions",
+   "content": "file:sha256:dcb3eeed0f2b911bb615f4707c3fa6d775624d8f2c3f4cc66924afbbe7946234",
+   "licence": "file:sha256:22ddf023281151f49ec59cc8823bf228bee94bc77e92c828ae363cdfd58ced91",
+   "permit": "evidence:sha256:76e0a9fb873050af80bd98aac3b7fc2aa58ce32bd786a22acad3c5fd991fec91"
+  },
+  {
+   "name": "panel",
+   "content": "file:sha256:320e00e73a7d24a9a44cde87e98d150e10e72b05ccffb74e7332354fdd85c5e5",
+   "licence": "file:sha256:9b8f35e3141365d3badf5a14325d7c632000031b90784fb730743fed05197564",
+   "permit": "evidence:sha256:407e73609258f2e8ce4697996831a4c99f85aaa633612afd08289e7d4fa5f6f5"
+  }
+ ],
+ "cases": [
+  {
+   "name": "rare-2",
+   "source": "panel",
+   "prompt": "Seven green apples in a ring.",
+   "seed": 2,
+   "protected": true
+  },
+  {
+   "name": "dup-3-a",
+   "source": "panel",
+   "prompt": "A yellow boat on a table.",
+   "seed": 3
+  },
+  {
+   "name": "dup-3-b",
+   "source": "captions",
+   "prompt": "a  YELLOW boat on a table!",
+   "seed": 4
+  },
+  {
+   "name": "item-4-q0",
+   "source": "captions",
+   "item": "caption-4",
+   "prompt": "Two candles beside a window.",
+   "seed": 4
+  },
+  {
+   "name": "item-4-q1",
+   "source": "captions",
+   "item": "caption-4",
+   "prompt": "Two candles beside a window, at dusk.",
+   "seed": 4
+  },
+  {
+   "name": "swap-5-a",
+   "source": "panel",
+   "prompt": "A drum to the left of a easel.",
+   "seed": 5,
+   "swaps": "swap-5-b"
+  },
+  {
+   "name": "swap-5-b",
+   "source": "panel",
+   "prompt": "A easel to the left of a drum.",
+   "seed": 5,
+   "swaps": "swap-5-a"
+  },
+  {
+   "name": "dup-7-a",
+   "source": "panel",
+   "prompt": "A white fern on a table.",
+   "seed": 7
+  },
+  {
+   "name": "dup-7-b",
+   "source": "captions",
+   "prompt": "a  WHITE fern on a table!",
+   "seed": 8
+  },
+  {
+   "name": "item-8-q0",
+   "source": "captions",
+   "item": "caption-8",
+   "prompt": "Two globes beside a window.",
+   "seed": 8
+  },
+  {
+   "name": "item-8-q1",
+   "source": "captions",
+   "item": "caption-8",
+   "prompt": "Two globes beside a window, at dusk.",
+   "seed": 8
+  },
+  {
+   "name": "rare-10",
+   "source": "panel",
+   "prompt": "Seven green harps in a ring.",
+   "seed": 10,
+   "protected": true
+  },
+  {
+   "name": "dup-11-a",
+   "source": "panel",
+   "prompt": "A yellow igloo on a table.",
+   "seed": 11
+  },
+  {
+   "name": "dup-11-b",
+   "source": "captions",
+   "prompt": "a  YELLOW igloo on a table!",
+   "seed": 12
+  },
+  {
+   "name": "item-12-q0",
+   "source": "captions",
+   "item": "caption-12",
+   "prompt": "Two jars beside a window.",
+   "seed": 12
+  },
+  {
+   "name": "item-12-q1",
+   "source": "captions",
+   "item": "caption-12",
+   "prompt": "Two jars beside a window, at dusk.",
+   "seed": 12
+  },
+  {
+   "name": "dup-19-a",
+   "source": "panel",
+   "prompt": "A yellow kite on a table.",
+   "seed": 19
+  },
+  {
+   "name": "dup-19-b",
+   "source": "captions",
+   "prompt": "a  YELLOW kite on a table!",
+   "seed": 20
+  },
+  {
+   "name": "swap-21-a",
+   "source": "panel",
+   "prompt": "A lamp to the left of a mug.",
+   "seed": 21,
+   "swaps": "swap-21-b"
+  },
+  {
+   "name": "swap-21-b",
+   "source": "panel",
+   "prompt": "A mug to the left of a lamp.",
+   "seed": 21,
+   "swaps": "swap-21-a"
+  },
+  {
+   "name": "item-28-q0",
+   "source": "captions",
+   "item": "caption-28",
+   "prompt": "Two nests beside a window.",
+   "seed": 28
+  },
+  {
+   "name": "item-28-q1",
+   "source": "captions",
+   "item": "caption-28",
+   "prompt": "Two nests beside a window, at dusk.",
+   "seed": 28
+  },
+  {
+   "name": "swap-33-a",
+   "source": "panel",
+   "prompt": "A owl to the left of a pear.",
+   "seed": 33,
+   "swaps": "swap-33-b"
+  },
+  {
+   "name": "swap-33-b",
+   "source": "panel",
+   "prompt": "A pear to the left of a owl.",
+   "seed": 33,
+   "swaps": "swap-33-a"
+  },
+  {
+   "name": "rare-38",
+   "source": "panel",
+   "prompt": "Seven black quilts in a ring.",
+   "seed": 38,
+   "protected": true
+  }
+ ],
+ "protocol": {
+  "pool": [
+   "native",
+   "donor-control",
+   "ridge"
+  ],
+  "tie_break": "composition.ScoreCompositeSelection",
+  "budget": {
+   "decided": {
+    "unit": "renders",
+    "amount": 1
+   }
+  },
+  "primary_endpoint": {
+   "question": "Which endpoint?"
+  },
+  "uncertainty": {
+   "statistic": "fixture grouped tail",
+   "fewest_families": 3
+  },
+  "retention": "evaluation.AdmitPreset: no loss beyond chance on protected and relation-swap families"
+ }
+}

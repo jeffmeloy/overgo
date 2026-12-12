@@ -1,6 +1,10 @@
 {
   "records": [
     {
+      "path": "internal/evaluation/testdata/control_slice.json",
+      "recorded": "a control slice's inputs written for its test (control-study/slice): every identity in it is the SHA-256 of a made-up label, naming nothing the store holds, and its cases' names were chosen so each view holds the families its minimums need"
+    },
+    {
       "path": "internal/audioparity/testdata/ami_alignment.json",
       "obtained": [
         "the AMI meeting corpus's Hugging Face parquet export, ihm/test-00000-of-00004.parquet, sha256 d95920dccc6924c15215239461bf5d1152fe07c9c61add073bd12da26dd602e0",

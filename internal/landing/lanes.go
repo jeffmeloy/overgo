@@ -957,7 +957,8 @@ func describeLanes(discovery time.Duration, passed, skipped []string) string {
 // path under one of its prefixes reaches it, and so does a path in its test
 // closure, what its own packages' test binaries import, or such a package
 // imports without tests, save a data file whose readers the document census
-// proves, which enters those readers alone (census.proven); a test file behind tags the lane does not build,
+// proves, which enters those readers alone (census.proven), and one beneath a package that it measures, which enters
+// what may read it (census.known); a test file behind tags the lane does not build,
 // such as CycleTags, reaches no lane that leaves it out. A package or
 // dependency a listing cannot load refuses the landing. What it returns for a
 // lane is its reach: a lane that runs for a change names what pulled it in, and
@@ -1102,9 +1103,9 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 				}
 				return "", nil, nil
 			}
-			// A data file whose readers the census proves enters them alone (census.proven): a package whose production
-			// code reads it, with every lane package that builds it in, and one whose tests alone read it, itself.
-			if reach, proven := readers.proven(name); proven {
+			// A data file whose readers reach holds enters them alone: a package whose production code reads it, with
+			// every lane package that builds it in, and one whose tests read it, itself.
+			readIn := func(reach repoanalysis.DocumentReach) (by string, entered, own []string) {
 				for _, reader := range reach.Production {
 					if _, built := closure[reader]; built {
 						by, entered = cmp.Or(by, name+" read by "+reader), append(entered, reader)
@@ -1117,13 +1118,25 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 				}
 				return by, entered, own
 			}
+			if reach, proven := readers.proven(name); proven {
+				return readIn(reach)
+			}
 			// Any other data file nested under a closure package, testdata or
 			// an embedded recipe, is that package's input; a Go file belongs
 			// to its own package, so only data walks up, and data beneath no
 			// closure package, as under fixtures/, enters the lane's packages
-			// that read it.
+			// that read it. One beneath the package rather than in its directory, as testdata is, that the census
+			// measures enters what may read it (census.known), the rule the re-test's kept passes read too
+			// (codeChanges.dataChanges), never the lane packages that build the package in (census-unbound-readers: over the
+			// 300 commits to d4e5ee82c, combine_sharegpt's archives, an eval reference and a tensorstats jsonl, which
+			// docs/verification/test-data-origins.json lists and storepolicy walks docs/ for, owed 1,928 models-lane runs).
 			for parent := path.Dir(name); ; parent = path.Dir(parent) {
 				if owner, held := closure[parent]; held {
+					if parent != path.Dir(name) {
+						if reach, known := readers.known(name); known {
+							return readIn(reach)
+						}
+					}
 					if owner == parent {
 						return name, []string{parent}, nil
 					}
@@ -1272,7 +1285,7 @@ func (readers census) proven(name string) (repoanalysis.DocumentReach, bool) {
 // known is what may read the data file name where the census measures it (measure), neither Go nor a work record: its
 // readers where the census proves them (proven), and otherwise its readers with the packages that may read it unbound
 // (repoanalysis.DocumentReach.Unbound), each in its production code and its tests alike, since the census cannot say
-// which. A file the census does not measure, as a kernel's module or an archive, is not known.
+// which. A file the census does not measure, as a kernel's module, is not known.
 func (readers census) known(name string) (repoanalysis.DocumentReach, bool) {
 	if strings.HasSuffix(name, ".go") || slices.Contains(repoanalysis.WorkRecords, name) {
 		return repoanalysis.DocumentReach{}, false

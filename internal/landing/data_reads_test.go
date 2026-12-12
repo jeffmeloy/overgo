@@ -2,8 +2,10 @@ package landing
 
 import (
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +207,104 @@ func TestAStatOnlyDirectoryHoldsByExistence(t *testing.T) {
 	testcheck.WriteTextFile(t, filepath.Dir(looked), filepath.Base(looked), "no folder now")
 	if holds() {
 		t.Errorf("a folder the pass looked at is a file now, and the pass is current; it kept %v", reads)
+	}
+}
+
+// The fixture of TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt: package art's test TestIdentity reads its
+// archive at testdata/identity.tar.gz and its reference at testdata/reference.json, and docs/verification/origins.json
+// lists both; package roots walks docs/ by a name the census cannot follow, as storepolicy.CheckoutRoots does, so it
+// may read that list and follow it; package user imports art and its test TestUser runs art's code, reading neither.
+const (
+	unprovenArt   = "package art\n\n// Unpack unpacks.\nfunc Unpack(s string) string { return s }\n"
+	unprovenRoots = "package roots\n\nimport (\n\t\"io/fs\"\n\t\"path/filepath\"\n)\n\n// Roots lists the documents beneath docs.\n" +
+		"func Roots(checkout string) (files []string, err error) {\n\terr = filepath.WalkDir(filepath.Join(checkout, \"docs\"), " +
+		"func(path string, entry fs.DirEntry, err error) error {\n\t\tfiles = append(files, path)\n\t\treturn err\n\t})\n\treturn files, err\n}\n"
+	unprovenUser = "package user\n\nimport \"fixture/internal/art\"\n\n// Use uses art.\nfunc Use(s string) string { return art.Unpack(s) }\n"
+	unprovenList = "{\"files\": [\"internal/art/testdata/identity.tar.gz\", \"internal/art/testdata/reference.json\"]}\n"
+)
+
+// TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt holds the re-test (CurrentTestsAt) and the gate's lanes
+// (discover) to what a change to a testdata file owes where the document census measures it but cannot prove its
+// readers, because a manifest that lists it, docs/verification/origins.json, is read by a walk of docs the census cannot
+// follow: its readers and the packages that may read it unbound (census.known), never every test whose binary links the
+// package it lies beneath; and the census measures a tracked archive by name as it does any document
+// (census-unbound-readers: over the 300 commits to d4e5ee82c, combine_sharegpt's identity and intake archives, an eval
+// reference and a tensorstats jsonl owed 1,928 models-lane runs, 11.8 hours, none with a changed result, each through
+// its package's closure). So a change to the archive or to the reference owes TestIdentity, which reads it, and roots'
+// TestRoots, which may read it through the list, not TestUser, which only ran art's code.
+func TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt(t *testing.T) {
+	// Serial: the data root is set to one of the test's own.
+	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	cudaTest := func(pkg, body string) string {
+		return "//go:build cudatest\n\npackage " + pkg + "\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" + body + "\n\nvar _ = os.ReadFile\n"
+	}
+	writeModule(t, root, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.26\n", "internal/art/art.go": unprovenArt,
+		"internal/art/art_cuda_test.go": cudaTest("art", "func TestIdentity(t *testing.T) {\n\t_, _ = os.ReadFile(\"testdata/identity.tar.gz\")\n"+
+			"\t_, _ = os.ReadFile(\"testdata/reference.json\")\n\t_ = Unpack(\"\")\n}"),
+		"internal/art/testdata/identity.tar.gz": "\x1f\x8b\x08\x00", "internal/art/testdata/reference.json": "{\"loss\": 1}\n",
+		"docs/verification/origins.json":    unprovenList,
+		"internal/roots/roots.go":           unprovenRoots,
+		"internal/roots/roots_cuda_test.go": cudaTest("roots", "func TestRoots(t *testing.T) { _, _ = Roots(\".\") }"),
+		"internal/user/user.go":             unprovenUser,
+		"internal/user/user_cuda_test.go":   cudaTest("user", "func TestUser(t *testing.T) { _ = Use(\"\") }"),
+	})
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	digest, machine := testcheck.Must(plan.CurrentDataDigest())(t), plan.MachineIdentity()
+	// executed are the tests by package directory, each with the functions its pass executed.
+	executed := map[string]map[string][]string{
+		"internal/art":   {"TestIdentity": {"internal/art/art.go Unpack"}},
+		"internal/roots": {"TestRoots": {"internal/roots/roots.go Roots"}},
+		"internal/user":  {"TestUser": {"internal/user/user.go Use", "internal/art/art.go Unpack"}},
+	}
+	key := func(directory, test string) string { return plan.PassedTest("fixture/"+directory, test) }
+	for directory, tests := range executed {
+		for test, functions := range tests {
+			testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{key(directory, test): {Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}}))
+			testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), map[string]plan.ExecutedReach{key(directory, test): {Functions: functions, Commit: base, Machine: machine}}))
+		}
+	}
+	cuda := lane{name: "cuda", tags: cudaTag, packages: []string{"./internal/art", "./internal/roots", "./internal/user"}}
+	for _, row := range []struct {
+		name  string
+		edits map[string]string
+		owed  []string
+		lane  []string
+	}{
+		{name: "nothing"},
+		{name: "an archive a listed manifest names", edits: map[string]string{"internal/art/testdata/identity.tar.gz": "\x1f\x8b\x08\x01"},
+			owed: []string{"TestIdentity", "TestRoots"}, lane: []string{"./internal/art", "./internal/roots"}},
+		{name: "a reference a listed manifest names", edits: map[string]string{"internal/art/testdata/reference.json": "{\"loss\": 2}\n"},
+			owed: []string{"TestIdentity", "TestRoots"}, lane: []string{"./internal/art", "./internal/roots"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Cleanup(func() {
+				git("checkout", "-q", "--", ".")
+			})
+			for _, path := range slices.Sorted(maps.Keys(row.edits)) {
+				testcheck.WriteTextFile(t, root, path, row.edits[path])
+			}
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
+			var owed []string
+			for directory, tests := range executed {
+				for test := range tests {
+					if !current("cuda", "./"+directory, key(directory, test)) {
+						owed = append(owed, test)
+					}
+				}
+			}
+			if slices.Sort(owed); !slices.Equal(owed, row.owed) {
+				t.Errorf("the re-test owes %v; want %v", owed, row.owed)
+			}
+			reached := testcheck.Must(discover(root, nil, cuda))(t)(cuda, slices.Sorted(maps.Keys(row.edits)))
+			if got := reached.packages; !slices.Equal(got, row.lane) && len(got)+len(row.lane) > 0 {
+				t.Errorf("the gate's lane runs %v for the change (%s); want %v", got, reached.by, row.lane)
+			}
+		})
 	}
 }

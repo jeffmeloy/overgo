@@ -57,24 +57,6 @@
       ]
     },
     {
-      "id": "census-unbound-readers",
-      "title": "An unproven document owes the packages that can read it, not its package's closure",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The lanes' reach of a document the census does not prove is its readers, its unbound readers and those of each manifest or prose that names it; the census measures tracked archives by name",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt$'",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/landing/lanes.go",
-            "internal/landing/data_reads_test.go",
-            "internal/landing/reach_invariants_wholetree_test.go"
-          ],
-          "rationale": "Replay the same 300 commits to d4e5ee82c. Three fixture edits owed 1,928 model runs (11.8 h estimated) through unmeasured archives and storepolicy's computed reads of docs/verification/test-data-origins.json. Include direct, transitive and unbound readers. Retain package reach where readers cannot be bounded. Compare selected tests, misses and estimated time against current HEAD after c0d9744e3. Reject new misses and distinguish avoided obligations from measured wall savings."
-        }
-      ]
-    },
-    {
       "id": "selection-cleanup",
       "title": "Reduce re-tests using complete execution records and retain conservative selection for unknowns",
       "steps": [

@@ -26,7 +26,6 @@ import (
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
 	"overgo/internal/plan"
-	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -244,7 +243,6 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 		commits = append(commits, strings.Fields(string(listed))...)
 	}
 	changed := map[string][]string{}
-	var absent []string
 	for _, commit := range commits {
 		listed := testcheck.Must(gitauthority.Query(t.Context(), repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-m", "--first-parent", commit))(t)
 		paths := strings.Fields(string(listed))
@@ -255,25 +253,11 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 			continue
 		}
 		changed[commit] = paths
-		for _, name := range paths {
-			if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(name))); err != nil {
-				absent = append(absent, name)
-			}
-		}
 	}
-	// before is the census as the rule before read it: every reader set unproven, so a changed document entered the
-	// package it lies beneath, or its readers beneath no package. Each path the checkout no longer holds is measured
-	// once, so neither census measures it again.
-	for _, name := range absent {
-		_ = testcheck.Must(readers.reach(name))(t)
-	}
-	taken := testcheck.Must(readers())(t)
-	unproven := &documentCensus{root: taken.root, documents: taken.documents, source: taken.source, reaches: map[string]repoanalysis.DocumentReach{}}
-	for name, reach := range taken.reaches {
-		reach.Proven = false
-		unproven.reaches[name] = reach
-	}
-	before := census(func() (*documentCensus, error) { return unproven, nil })
+	// before is the rule before the census read any reader: a census that measures no document, so a changed data file
+	// entered the package it lies beneath, and one beneath no package no reader the census names (an unproven reader
+	// set no longer stands for it: census.known enters what may read such a file).
+	before := census(func() (*documentCensus, error) { return &documentCensus{root: repo}, nil })
 	after := testcheck.Must(discover(repo, readers, lanes...))(t)
 	prior := testcheck.Must(discover(repo, before, lanes...))(t)
 	tests := map[[2]string][]string{}

@@ -16,6 +16,27 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "weights-unread-until-load",
+      "title": "Naming a model reads none of its weights, and no load is timed after a hidden read",
+      "steps": [
+        {
+          "id": "delete",
+          "title": "Take out the load-time pre-read and prove metadata commands and preflights read no weights",
+          "verify": "go test ./cmd/recipe -count=1 -run '^TestNamingAModelReadsNoWeights$'",
+          "files": [
+            "cmd/recipe",
+            "internal/discovery",
+            "internal/fsatomic",
+            "internal/capabilityruntime",
+            "internal/runrecord/record.go",
+            "internal/repoanalysis/os_homes_test.go",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "SQA-789. ac4b1b876 made naming a model read its weights into memory, so status, policy, retire-orphan, cached runs and every preflight read whole models again (SQA-756) and a timed load hid its disk read. Delete IdentifyLoading, ClaimLoading and MakeResident and restore Identify and Claim at every caller. Prove the listed commands read zero weight bytes of a remembered model. Load-time rows stay open for a measurement-order answer or the owner's cold baseline."
+        }
+      ]
+    },
+    {
       "id": "fixture-reach",
       "title": "A test-only fixture change reaches its readers without rerunning every importer of its directory",
       "steps": [
@@ -2397,6 +2418,64 @@
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "control-slice-permits",
+      "question": "The control slice declines because no record permits local evaluation use of MOSS-Image-SFT or Qwen3.5-4B, and TIFA v1.0 (the only case source in the tree) has no terms recorded. May both models be used for local, unpublished evaluation in the control study, and which case source supplies the cases?",
+      "options": [
+        "Permit both models for local evaluation and record TIFA v1.0's terms as the case source",
+        "Permit both models and name another case source",
+        "Do not permit; retire control-study/compare"
+      ],
+      "recommendation": "Permit both models for local evaluation and record TIFA v1.0's terms as the case source",
+      "blocks": [
+        "control-study"
+      ],
+      "asked": "2026-12-12",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "control-slice-control-identity",
+      "question": "Two Qwen3.5-4B identities are in the store: model:sha256:958c4e9e... carries the licence record and has no recipe, and model:sha256:731de849... is the one that serves and has no licence edge. Which is the control?",
+      "options": [
+        "731de849 (servable), with the licence edge recorded to it",
+        "958c4e9e, with a recipe bound to it"
+      ],
+      "recommendation": "731de849 (servable), with the licence edge recorded to it",
+      "blocks": [
+        "control-study"
+      ],
+      "asked": "2026-12-12"
+    },
+    {
+      "id": "control-slice-primary-endpoint",
+      "question": "Which one endpoint decides control-study/compare: the cost to reach the fixed order's generated-image task quality, or the task quality reached at a fixed cost?",
+      "options": [
+        "Cost to reach the fixed order's quality",
+        "Quality reached at a fixed cost"
+      ],
+      "recommendation": "Cost to reach the fixed order's quality",
+      "blocks": [
+        "control-study"
+      ],
+      "asked": "2026-12-12"
+    },
+    {
+      "id": "control-slice-budget",
+      "question": "What may one search spend, charging capture, fits and evaluation alike: in which unit (renders, judged questions or card seconds) and how much, the same for the first search and the fixed order?",
+      "options": [
+        "Card seconds, the amount being what one full pass of the fixed order measures",
+        "Card seconds, an amount the owner names",
+        "Renders or judged questions, an amount the owner names"
+      ],
+      "recommendation": "Card seconds, the amount being what one full pass of the fixed order measures",
+      "blocks": [
+        "control-study"
+      ],
+      "asked": "2026-12-12",
+      "owners_act": "budget"
     }
   ]
 }

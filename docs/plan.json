@@ -1538,7 +1538,9 @@
           "verify": "go test ./internal/landing -count=1 -run '^TestAChildsExecutedCodeOwesItsTest$'",
           "files": [
             "internal/landing",
-            "cmd/validate"
+            "cmd/validate",
+            "internal/plan",
+            "internal/processcontrol"
           ],
           "rationale": "SQA-785. Keep capture untimed and retain package reach for uninstrumented inputs. Measure child coverage cost against saved package reruns for the 38 spawning tests, including audioparity fresh-process resume, server, validate, evaluate and train. SQA-788 follow-up. At 0c769192c a CUDA test passed but writing coverage failed. Verify the scratch lock protects lane output through collection. Reject incomplete runs and keep package reach on missing evidence.",
           "depends_on": [

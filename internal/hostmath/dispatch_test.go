@@ -47,3 +47,26 @@ func TestDispatchSchedulingPreservesResults(t *testing.T) {
 		}
 	}
 }
+
+// TestTimingAFastOpCostsLessThanOneSlowOp times an op of a few hundred additions and counts its runs: together they
+// add fewer times than one op 256 times its length does once. The host's dispatch costs are read from single ops, a
+// reading for as long as the readings fall, and no op is repeated until a time floor fills. Readings held to a 20 ms
+// floor ran a fast op hundreds of thousands of times, and took 0.36 s of every process whose kernel fanned out, inside
+// its first timed request, which is what Un-0's first output lost when its decoder's convolution moved onto these
+// primitives (scorecard-regressed-4f4c71f5d82471cf).
+func TestTimingAFastOpCostsLessThanOneSlowOp(t *testing.T) {
+	const fast, slow = 1 << 8, 1 << 16
+	ran, values := 0, make([]float64, fast)
+	_, err := timePerOpNs(func() {
+		ran++
+		for index := range values {
+			values[index]++
+		}
+	})
+	if err != nil {
+		t.Fatalf("timing an op of %d additions: %v", fast, err)
+	}
+	if ran*fast >= slow {
+		t.Fatalf("timing an op of %d additions ran it %d times, %d additions; one op of %d additions is less work", fast, ran, ran*fast, slow)
+	}
+}

@@ -23,6 +23,7 @@
 package hostmath
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -32,42 +33,40 @@ import (
 	"overgo/internal/processmeasure"
 )
 
-// calibrationMinBatchNs: a timed batch is long enough that scheduling noise
-// inside it is a small fraction of the reading; the batch is read through
-// the performance counter, whose step is far below this floor.
-const calibrationMinBatchNs = 20e6
-
 // calibrationDim: square kernel shape; dim^2 = 2^18 MACs keeps one op
-// ~100us of real work so the doubling batcher qualifies in a few steps.
-// Protocol size for timer signal, not a behavior threshold.
+// ~100us of real work, far above the performance counter's step, so one op
+// is a reading. Protocol size for timer signal, not a behavior threshold.
 const calibrationDim = 1 << 9
 
-// timePerOpNs: times op in doubling batches until one batch exceeds the
-// granularity floor, then returns the MINIMUM per-op mean over three
-// qualifying batches. Minimum, not mean: contention can only inflate a
-// timing, so the smallest batch is closest to the uncontended cost.
+// timePerOpNs: times op once per reading, for as long as each reading is
+// smaller than the last, and returns the smallest. Minimum, not mean:
+// contention can only inflate a timing, so the smallest reading is closest to
+// the uncontended cost, and a reading of one op is the likeliest to run
+// uninterrupted; the first is the coldest, and the readings end when one no
+// longer falls. Readings had been doubling batches held to a 20 ms floor,
+// three of them, which averaged a batch's interruptions into it and took
+// 0.36 s per process, charged to the first timed request whose kernel fanned
+// out: Un-0's 8 x 8 picture went from 0.06 s to 0.41 s when its decoder's
+// convolution moved onto these primitives (conv-primitives). A counter that
+// does not advance across an op has no signal to derive a dispatch from, and
+// fails the measurement.
 func timePerOpNs(op func()) (float64, error) {
-	const qualifyingBatches = 3
-	best := 0.0
-	reps := 1
-	for measured := 0; measured < qualifyingBatches; {
+	best := math.Inf(1)
+	for {
 		t0 := processmeasure.NewStopwatch()
-		for range reps {
-			op()
-		}
+		op()
 		wall, err := t0.Elapsed()
 		if err != nil {
 			return 0, err
 		}
 		elapsed := float64(wall)
-		if elapsed < calibrationMinBatchNs {
-			reps *= 2
-			continue
+		if elapsed >= best {
+			break
 		}
-		measured++
-		if perOp := elapsed / float64(reps); best == 0 || perOp < best {
-			best = perOp
-		}
+		best = elapsed
+	}
+	if best == 0 {
+		return 0, errors.New("the performance counter did not advance across an op")
 	}
 	return best, nil
 }
@@ -107,14 +106,6 @@ func measureDispatch() (dispatchCalibration, error) {
 		// fanOut needs a task; a single-core host never dispatches anyway
 		2)
 	var cal dispatchCalibration
-	perTask, err := timePerOpNs(func() {
-		fanOut(workers, workers, calibrationNop)
-	})
-	if err != nil {
-		return dispatchCalibration{}, err
-	}
-	cal.perTaskNs = perTask / float64(workers-1)
-
 	// f32 rate: the exact Linear column kernel, one row.
 	x := make([]float32, calibrationDim)
 	w := make([]float32, calibrationDim*calibrationDim)
@@ -153,6 +144,26 @@ func measureDispatch() (dispatchCalibration, error) {
 		return dispatchCalibration{}, err
 	}
 	cal.macNs[macF64] = f64 / float64(calibrationDim*cIn*ck)
+
+	// A no-op round trip of the fan-out is some microseconds, a small part of a kernel op, and read alone it says
+	// mostly how soon the workers woke. It is read in a batch that lasts as long as a kernel reading did: the trips
+	// that fit one, by a first reading of a single trip.
+	trip, err := timePerOpNs(func() {
+		fanOut(workers, workers, calibrationNop)
+	})
+	if err != nil {
+		return dispatchCalibration{}, err
+	}
+	trips := max(int(f32/trip), 1)
+	batch, err := timePerOpNs(func() {
+		for range trips {
+			fanOut(workers, workers, calibrationNop)
+		}
+	})
+	if err != nil {
+		return dispatchCalibration{}, err
+	}
+	cal.perTaskNs = batch / float64(trips*(workers-1))
 
 	// Loud one-line record of what this process derived its dispatch from: a
 	// biased calibration is invisible in every downstream symptom (it just

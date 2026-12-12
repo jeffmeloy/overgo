@@ -7,15 +7,41 @@
 package landing
 
 import (
+	"cmp"
+	"flag"
+	"fmt"
+	"go/ast"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"sync"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
+	"overgo/internal/gosyntax"
+	"overgo/internal/plan"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
+
+// The history the reach replay reads beyond the replayed rows (replayReach), asked for by hand: go test -tags wholetree
+// -run TestReachInvariants ./internal/landing -args -reach-replay=200 -reach-records=<checkout whose lane records
+// convert the tests saved to wall time>.
+var (
+	reachReplay  = flag.Int("reach-replay", 0, "replay the reach of the last n trunk commits that changed a file other than Go beneath internal/ or cmd/")
+	reachRecords = flag.String("reach-records", "", "the checkout whose kept test results give the replay's walls; the replayed checkout's where empty")
+)
+
+// replayedChanges are changes whose reach the invariants replay, each of which must reach fewer tests than the rule
+// before reached (fixture-reach: e7acfe89b added a pin beneath internal/dataset/testdata that dataset's tests alone
+// read, and its entering internal/dataset reached 174 Web UI tests and invalidated 156 kept passes).
+var replayedChanges = []string{"e7acfe89b"}
 
 // The lane sets reach rows name, each written once. Every lane a set names
 // must be in the gate's or the cycle's table, so a renamed or removed lane
@@ -91,7 +117,8 @@ func TestReachInvariants(t *testing.T) {
 		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never a serving lane via a bare word (SQA-544, SQA-549)"},
 	}
 	// One census of what reads each document serves both tables, as one landing's serves its stages.
-	readers := sync.OnceValues(func() (map[string][]string, error) { return documentReaders(repo) })
+	readers := checkoutCensus(repo)
+	provenReadersComplete(t, repo, readers)
 	gateReaches := testcheck.Must(discover(repo, readers, gates...))(t)
 	cycleReaches := testcheck.Must(discover(repo, readers, cycles...))(t)
 	reaches := func(candidate lane, paths []string) bool {
@@ -125,5 +152,220 @@ func TestReachInvariants(t *testing.T) {
 				}
 			}
 		}
+	}
+	replayReach(t, repo, readers, everyLane)
+}
+
+// provenReadersComplete holds every document whose readers the census proves (census.proven), the ones a change
+// reaches no further than, to a reader set that misses none: every package go list reports embedding it, under no tags
+// and under every tag the tree is checked with, and every package one of whose literals spells its path from the
+// package's directory or from the root, or its file name from a directory above it, is among them.
+func provenReadersComplete(t *testing.T, repo string, readers census) {
+	t.Helper()
+	taken := testcheck.Must(readers())(t)
+	module := gomodule.Declared(repo)
+	required := map[string]map[string]bool{}
+	need := func(document, pkg string) {
+		if _, proven := readers.proven(document); proven {
+			if required[document] == nil {
+				required[document] = map[string]bool{}
+			}
+			required[document][pkg] = true
+		}
+	}
+	for _, tags := range []string{"", checkedTags} {
+		for _, pkg := range testcheck.Must(gosource.ListGraph(t.Context(), repo, false, "-tags", tags, "./..."))(t) {
+			directory := strings.TrimPrefix(strings.TrimPrefix(pkg.ImportPath, module), "/")
+			for _, embedded := range slices.Concat(pkg.EmbedFiles, pkg.TestEmbedFiles, pkg.XTestEmbedFiles) {
+				need(path.Join(directory, embedded), directory)
+			}
+		}
+	}
+	byBase := map[string][]string{}
+	for _, document := range taken.documents {
+		byBase[path.Base(document.Path)] = append(byBase[path.Base(document.Path)], document.Path)
+	}
+	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
+	for _, file := range snapshot.Files {
+		syntax := testcheck.Must(file.Syntax())(t)
+		pkg := path.Dir(file.Path)
+		ast.Inspect(syntax, func(node ast.Node) bool {
+			var spelled string
+			switch typed := node.(type) {
+			case *ast.ImportSpec:
+				return false
+			case *ast.BasicLit:
+				spelled, _ = strconv.Unquote(typed.Value)
+			}
+			if spelled == "" {
+				return true
+			}
+			for _, document := range byBase[path.Base(spelled)] {
+				if document == path.Join(pkg, spelled) || document == path.Clean(spelled) || spelled == path.Base(document) && strings.HasPrefix(document, pkg+"/") {
+					need(document, pkg)
+				}
+			}
+			return true
+		})
+	}
+	narrowed := 0
+	for _, document := range taken.documents {
+		reach, proven := readers.proven(document.Path)
+		if !proven {
+			continue
+		}
+		narrowed++
+		for _, pkg := range slices.Sorted(maps.Keys(required[document.Path])) {
+			if !slices.Contains(reach.Production, pkg) && !slices.Contains(reach.Tests, pkg) {
+				t.Errorf("%s reaches %v and %v, and misses %s, which embeds or names it", document.Path, reach.Production, reach.Tests, pkg)
+			}
+		}
+	}
+	t.Logf("%d of %d documents reach their proven readers alone", narrowed, len(taken.documents))
+}
+
+// replayReach replays the reach of real changes under the rule over documents whose readers the census proves
+// (census.proven) and under the rule before it, which proved none, each by the checkout's lanes and their tests: each
+// replayed change (replayedChanges) must reach fewer tests than it did; asked for (reachReplay), the last trunk commits
+// that changed a file other than Go beneath internal/ or cmd/ are replayed too, and the tests, packages and walls
+// reached each way are logged, each distinct test once however many changes reach it, and summed over the changes.
+func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
+	t.Helper()
+	var commits []string
+	for _, commit := range replayedChanges {
+		commits = append(commits, strings.TrimSpace(string(testcheck.Must(gitauthority.Query(t.Context(), repo, "rev-parse", commit))(t))))
+	}
+	replayed := slices.Clone(commits)
+	if *reachReplay > 0 {
+		listed := testcheck.Must(gitauthority.Query(t.Context(), repo, "log", "--first-parent", fmt.Sprintf("-%d", *reachReplay), "--format=%H", "HEAD"))(t)
+		commits = append(commits, strings.Fields(string(listed))...)
+	}
+	changed := map[string][]string{}
+	var absent []string
+	for _, commit := range commits {
+		listed := testcheck.Must(gitauthority.Query(t.Context(), repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-m", "--first-parent", commit))(t)
+		paths := strings.Fields(string(listed))
+		data := slices.ContainsFunc(paths, func(name string) bool {
+			return !strings.HasSuffix(name, ".go") && (strings.HasPrefix(name, "internal/") || strings.HasPrefix(name, "cmd/"))
+		})
+		if !data && !slices.Contains(replayed, commit) {
+			continue
+		}
+		changed[commit] = paths
+		for _, name := range paths {
+			if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(name))); err != nil {
+				absent = append(absent, name)
+			}
+		}
+	}
+	// before is the census as the rule before read it: every reader set unproven, so a changed document entered the
+	// package it lies beneath, or its readers beneath no package. Each path the checkout no longer holds is measured
+	// once, so neither census measures it again.
+	for _, name := range absent {
+		_ = testcheck.Must(readers.reach(name))(t)
+	}
+	taken := testcheck.Must(readers())(t)
+	unproven := &documentCensus{root: taken.root, documents: taken.documents, source: taken.source, reaches: map[string]repoanalysis.DocumentReach{}}
+	for name, reach := range taken.reaches {
+		reach.Proven = false
+		unproven.reaches[name] = reach
+	}
+	before := census(func() (*documentCensus, error) { return unproven, nil })
+	after := testcheck.Must(discover(repo, readers, lanes...))(t)
+	prior := testcheck.Must(discover(repo, before, lanes...))(t)
+	tests := map[[2]string][]string{}
+	laneTests := func(candidate lane, pkg string) []string {
+		at := [2]string{candidate.name, pkg}
+		if _, held := tests[at]; !held {
+			tests[at] = testcheck.Must(candidate.cycle(nil).Tests(repo, pkg))(t)
+		}
+		return tests[at]
+	}
+	// reached are the tests, as lane, package and name, the reach of paths runs in every lane.
+	reached := func(reaches func(lane, []string) reach, paths []string) map[[3]string]bool {
+		found := map[[3]string]bool{}
+		for _, candidate := range lanes {
+			got := reaches(candidate, paths)
+			if got.by == "" {
+				continue
+			}
+			packages := got.packages
+			if len(packages) == 0 {
+				packages = candidate.packages
+			}
+			for _, pkg := range packages {
+				for _, test := range laneTests(candidate, pkg) {
+					found[[3]string{candidate.name, pkg, test}] = true
+				}
+			}
+		}
+		return found
+	}
+	records := cmp.Or(*reachRecords, repo)
+	results := testcheck.Must(plan.ReadTestResults(records))(t)
+	module := gomodule.Declared(repo)
+	// byLane is how many of found each lane runs, before and after, in the lanes' order.
+	byLane := func(was, is map[[3]string]bool) string {
+		var entries []string
+		for _, candidate := range lanes {
+			count := func(found map[[3]string]bool) int {
+				return len(slices.Collect(func(yield func([3]string) bool) {
+					for test := range found {
+						if test[0] == candidate.name && !yield(test) {
+							return
+						}
+					}
+				}))
+			}
+			if before, after := count(was), count(is); before+after > 0 {
+				entries = append(entries, fmt.Sprintf("%s %d->%d", candidate.name, before, after))
+			}
+		}
+		return strings.Join(entries, ", ")
+	}
+	measure := func(found map[[3]string]bool) (packages, kept int, wall time.Duration) {
+		distinct := map[[2]string]bool{}
+		for test := range found {
+			distinct[[2]string{test[0], test[1]}] = true
+			result, held := results[plan.PassedTest(module+"/"+strings.TrimPrefix(test[1], "./"), test[2])]
+			if held && !result.Failed && !result.Yielded {
+				kept++
+				wall += result.Wall
+			}
+		}
+		return len(distinct), kept, wall
+	}
+	allBefore, allAfter := map[[3]string]bool{}, map[[3]string]bool{}
+	// runs are the tests each change ran, summed over the changes, before and after, with their walls: a test two
+	// changes reach runs for each.
+	var runsBefore, runsAfter int
+	var wallBefore, wallAfter time.Duration
+	for _, commit := range slices.Sorted(maps.Keys(changed)) {
+		was, is := reached(prior, changed[commit]), reached(after, changed[commit])
+		maps.Copy(allBefore, was)
+		maps.Copy(allAfter, is)
+		_, _, wasWall := measure(was)
+		_, _, isWall := measure(is)
+		runsBefore, runsAfter, wallBefore, wallAfter = runsBefore+len(was), runsAfter+len(is), wallBefore+wasWall, wallAfter+isWall
+		if *reachReplay > 0 && len(was) != len(is) {
+			t.Logf("history %.9s: %d -> %d tests (%s -> %s); by lane %s", commit, len(was), len(is), wasWall, isWall, byLane(was, is))
+		}
+		if !slices.Contains(replayed, commit) {
+			continue
+		}
+		wasPackages, wasKept, wasWall := measure(was)
+		isPackages, isKept, isWall := measure(is)
+		t.Logf("replay %s: before %d tests in %d packages, %d kept passes (%s); after %d tests in %d packages, %d kept passes (%s); by lane %s",
+			commit, len(was), wasPackages, wasKept, wasWall, len(is), isPackages, isKept, isWall, byLane(was, is))
+		if len(is) >= len(was) {
+			t.Errorf("replay %s reaches %d tests, and the rule before reached %d: a change to a proven fixture saves nothing", commit, len(is), len(was))
+		}
+	}
+	if *reachReplay > 0 {
+		wasPackages, wasKept, wasWall := measure(allBefore)
+		isPackages, isKept, isWall := measure(allAfter)
+		t.Logf("history %d commits, %d changing data: distinct before %d tests in %d packages, %d kept passes (%s); after %d tests in %d packages, %d kept passes (%s); by lane %s; summed over changes %d -> %d test runs (%s -> %s)",
+			*reachReplay, len(changed), len(allBefore), wasPackages, wasKept, wasWall, len(allAfter), isPackages, isKept, isWall, byLane(allBefore, allAfter),
+			runsBefore, runsAfter, wallBefore, wallAfter)
 	}
 }

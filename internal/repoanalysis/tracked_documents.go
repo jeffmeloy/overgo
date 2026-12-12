@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"overgo/internal/gosyntax"
 	"overgo/internal/processcontrol"
@@ -36,6 +39,11 @@ type TrackedDocument struct {
 	Path    string   `json:"path"`
 	Writers []string `json:"writers,omitempty"`
 	Readers []string `json:"readers,omitempty"`
+	// Tests are the readers among Readers whose tests alone name it, whose reads compile into their own test binary.
+	Tests []string `json:"tests,omitempty"`
+	// Unbound are the packages whose Go reads a directory above it by a name the census cannot follow (computedReads),
+	// so what reads it is not known from its readers.
+	Unbound []string `json:"unbound,omitempty"`
 	// ReferencedBy are the documents whose text names this one.
 	ReferencedBy []string `json:"referenced_by,omitempty"`
 }
@@ -91,15 +99,25 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// what it writes -- a golden file it refreshes -- makes no writer. A test
 	// names a file or a pattern, never a directory: it joins a directory to a
 	// file name from its own table, the file name is what it reads, and the
-	// directory alone would pass off every stray beneath it as read. A go:embed
-	// pattern reads what it matches, relative to its package.
-	packages, literals := map[string][]*ast.File{}, map[string][]string{}
+	// directory alone would pass off every stray beneath it as read; where it
+	// computes the name instead, what it reads is unbound (computedReads). A go:embed pattern, a test's as a package's, reads
+	// what it matches, relative to its package.
+	packages, literals, tested, unbound, goPackages := map[string][]*ast.File{}, map[string][]string{}, map[string][]string{}, map[string][]computedRead{}, map[string]bool{}
+	for _, file := range snapshot.Files {
+		goPackages[path.Dir(file.Path)] = true
+	}
 	for _, file := range snapshot.Files {
 		syntax, err := file.Syntax()
 		if err != nil {
 			return nil, err
 		}
 		pkg, names := path.Dir(file.Path), stringLiterals(syntax)
+		unbound[pkg] = append(unbound[pkg], computedReads(pkg, syntax, file.Test, goPackages)...)
+		if file.Test {
+			names = slices.DeleteFunc(names, func(name string) bool {
+				return path.Ext(name) == "" && !strings.ContainsRune(name, '*') && contentDigest(name) == ""
+			})
+		}
 		for _, group := range syntax.Comments {
 			for _, comment := range group.List {
 				if patterns, found := strings.CutPrefix(comment.Text, embedDirective); found {
@@ -110,39 +128,240 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			}
 		}
 		if file.Test {
-			names = slices.DeleteFunc(names, func(name string) bool {
-				return path.Ext(name) == "" && !strings.ContainsRune(name, '*') && contentDigest(name) == ""
-			})
-		} else {
-			packages[pkg] = append(packages[pkg], syntax)
+			tested[pkg] = append(tested[pkg], names...)
+			continue
 		}
+		packages[pkg] = append(packages[pkg], syntax)
 		literals[pkg] = append(literals[pkg], names...)
 	}
 	constants, index := packageStrings(packages), newDocumentIndex(documents)
-	for pkg, named := range literals {
-		writes, reads := map[int]bool{}, map[int]bool{}
+	for pkg := range unbound {
+		writes, reads, testReads := map[int]bool{}, map[int]bool{}, map[int]bool{}
 		for _, syntax := range packages[pkg] {
 			for _, name := range writtenNames(pkg, syntax, constants) {
 				index.named(pkg, name, writes)
 			}
 		}
-		for _, name := range named {
+		for _, name := range literals[pkg] {
 			index.named(pkg, name, reads)
+		}
+		for _, name := range tested[pkg] {
+			index.named(pkg, name, testReads)
 		}
 		for at := range writes {
 			census[at].Writers = append(census[at].Writers, pkg)
+		}
+		for at := range testReads {
+			if !reads[at] && !writes[at] {
+				census[at].Tests = append(census[at].Tests, pkg)
+			}
+			reads[at] = true
 		}
 		for at := range reads {
 			if !writes[at] {
 				census[at].Readers = append(census[at].Readers, pkg)
 			}
 		}
+		walked := map[int]bool{}
+		for _, read := range unbound[pkg] {
+			beneath := map[int]bool{}
+			index.beneath(read.directory, beneath)
+			for at := range beneath {
+				walked[at] = walked[at] || strings.HasSuffix(census[at].Path, read.suffix)
+			}
+		}
+		for at, read := range walked {
+			if read {
+				census[at].Unbound = append(census[at].Unbound, pkg)
+			}
+		}
 	}
 	for index := range census {
-		slices.Sort(census[index].Writers)
-		slices.Sort(census[index].Readers)
+		for _, packages := range []*[]string{&census[index].Writers, &census[index].Readers, &census[index].Tests, &census[index].Unbound} {
+			slices.Sort(*packages)
+		}
 	}
 	return census, nil
+}
+
+// computedRead is where a package reads documents by a name the census cannot follow: every document beneath
+// directory whose path ends in suffix (any, where it is empty).
+type computedRead struct{ directory, suffix string }
+
+// computedReads are the places a file of pkg reads by a name the census cannot follow, each directory as a path from the
+// package's directory and, where production code spells it as one or a join roots it in a computed path, from the
+// repository's root: a literal that names a directory, as os.ReadDir("testdata"), filepath.WalkDir and a variable
+// holding it read it; the literal arguments of a path join that a computed one follows, as filepath.Join("testdata",
+// row.name+".json") and filepath.Join(root, "internal", name, "doc.go"), reading what ends in the literals after it; the
+// directory a path-like literal carries before a name it is concatenated with or formats, as "testdata/" + name +
+// ".json" and "testdata/%s.json", reading what ends in the literal after the last computed part; such a name with an
+// extension and no directory, which resolves in the package's directory as a test runs; and "." handed to a function
+// that reads a directory. A literal that spells a document's whole path, or a join of literals alone, names
+// that document, and the census follows it (stringLiterals), as it follows a literal of production code that names a
+// directory, whose reader reads every document beneath it. A literal of dots and slashes alone is a check of a path,
+// and one that names a directory holding Go (goPackages) names its package, as an import path or a go test pattern does:
+// a read of either goes through a join or a directory reader.
+func computedReads(pkg string, syntax *ast.File, test bool, goPackages map[string]bool) (reads []computedRead) {
+	add := func(name, suffix string, rooted bool) {
+		if name = strings.TrimSuffix(name, "/"); name == "" || name == "." {
+			return
+		}
+		reads = append(reads, computedRead{path.Join(pkg, name), suffix})
+		if rooted || !test && strings.Contains(name, "/") {
+			reads = append(reads, computedRead{path.Clean(name), suffix})
+		}
+	}
+	// computed is where a name made from the path-like literal it starts with and the one it ends with is read: beneath
+	// the first's directory, or where the name has an extension and no directory, beneath the package's own, which a
+	// test runs in and so reads such a name from, its package's code too.
+	computed := func(prefix, suffix string) {
+		if at := strings.LastIndex(prefix, "/"); at >= 0 {
+			add(prefix[:at], suffix, false)
+		} else if path.Ext(suffix) == suffix && suffix != "." && suffix != "" {
+			reads = append(reads, computedRead{pkg, suffix})
+		}
+	}
+	consumed, joined := map[ast.Expr]bool{}, map[ast.Expr]bool{}
+	ast.Inspect(syntax, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.ImportSpec:
+			return false
+		case *ast.CallExpr:
+			if joins(typed) {
+				var runs [][]string
+				computes := []bool{}
+				for _, argument := range typed.Args {
+					value, isLiteral := stringLiteral(argument)
+					if isLiteral && len(computes) > 0 && !computes[len(computes)-1] {
+						runs[len(runs)-1] = append(runs[len(runs)-1], value)
+					} else {
+						runs, computes = append(runs, []string{value}), append(computes, !isLiteral)
+					}
+					consumed[argument], joined[argument] = true, !isLiteral
+					for _, part := range concatenated(argument) {
+						consumed[part] = true
+					}
+				}
+				// Each run of literals a computed argument follows is read beneath, of what ends in the literals that end
+				// the join; a run that ends a join after a computed argument is a path from that one.
+				suffix := ""
+				if last := len(runs) - 1; last > 0 && !computes[last] {
+					suffix = "/" + path.Join(runs[last]...)
+				}
+				for at, run := range runs {
+					switch {
+					case computes[at]:
+					case at < len(runs)-1:
+						add(path.Join(run...), suffix, at > 0)
+					case at > 0:
+						add(path.Join(run...), "", true)
+					}
+				}
+			}
+			if selector, isSelector := typed.Fun.(*ast.SelectorExpr); isSelector && slices.Contains(directoryReaders, selector.Sel.Name) {
+				for _, argument := range typed.Args {
+					if value, isLiteral := stringLiteral(argument); isLiteral && (value == "." || value == "./") {
+						consumed[argument] = true
+						reads = append(reads, computedRead{pkg, ""})
+					}
+				}
+			}
+		case *ast.BinaryExpr:
+			parts := concatenated(typed)
+			if typed.Op != token.ADD || joined[typed] || !slices.ContainsFunc(parts, func(part ast.Expr) bool { _, isLiteral := stringLiteral(part); return !isLiteral }) {
+				return true
+			}
+			// The chain's own links are read with it, not again as a chain of their own.
+			for link := typed.X; ; {
+				if paren, isParen := link.(*ast.ParenExpr); isParen {
+					link = paren.X
+					continue
+				}
+				inner, isChain := link.(*ast.BinaryExpr)
+				if !isChain || inner.Op != token.ADD {
+					break
+				}
+				joined[inner], link = true, inner.X
+			}
+			prefix, suffix, computes, paths := "", "", false, true
+			for _, part := range parts {
+				value, isLiteral := stringLiteral(part)
+				if !isLiteral {
+					computes, suffix = true, ""
+					continue
+				}
+				consumed[part], paths = true, paths && pathLike(value)
+				if !computes {
+					prefix += value
+				} else {
+					suffix += value
+				}
+			}
+			if paths {
+				computed(prefix, suffix)
+			}
+		case *ast.BasicLit:
+			value, isLiteral := stringLiteral(typed)
+			switch {
+			case !isLiteral || consumed[typed] || !pathLike(value) || strings.Trim(value, "./") == "":
+			case strings.Contains(value, "%"):
+				format, _, _ := strings.Cut(value, "%")
+				verb := strings.TrimLeftFunc(value[strings.LastIndex(value, "%"):], func(r rune) bool { return !unicode.IsLetter(r) })
+				_, size := utf8.DecodeRuneInString(verb)
+				computed(format, verb[size:])
+			case !test && strings.ContainsAny(value, "./"):
+			default:
+				if directory := path.Join(pkg, value); !goPackages[directory] {
+					reads = append(reads, computedRead{directory, ""})
+				}
+			}
+		}
+		return true
+	})
+	return reads
+}
+
+// directoryReaders are the functions, whatever package owns them, that read a directory they are handed: "." handed to
+// one reads the package's own.
+var directoryReaders = []string{"ReadDir", "WalkDir", "Walk", "Glob", "DirFS"}
+
+// pathLike says a literal could spell a path or a part of one: file name characters, slashes and formatting verbs,
+// and nothing a sentence holds.
+func pathLike(value string) bool {
+	return value != "" && strings.Trim(value, fileNameRunes+"/%") == ""
+}
+
+// joins says call is filepath.Join or path.Join.
+func joins(call *ast.CallExpr) bool {
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if !isSelector || selector.Sel.Name != "Join" {
+		return false
+	}
+	owner, isIdent := selector.X.(*ast.Ident)
+	return isIdent && (owner.Name == "filepath" || owner.Name == "path")
+}
+
+// stringLiteral is the value of expression where it is a string literal.
+func stringLiteral(expression ast.Expr) (string, bool) {
+	literal, isLiteral := expression.(*ast.BasicLit)
+	if !isLiteral || literal.Kind != token.STRING {
+		return "", false
+	}
+	value, err := strconv.Unquote(literal.Value)
+	return value, err == nil
+}
+
+// concatenated are the operands of a chain of + in order, a parenthesized chain's among them.
+func concatenated(expression ast.Expr) []ast.Expr {
+	switch typed := expression.(type) {
+	case *ast.ParenExpr:
+		return concatenated(typed.X)
+	case *ast.BinaryExpr:
+		if typed.Op == token.ADD {
+			return append(concatenated(typed.X), concatenated(typed.Y)...)
+		}
+	}
+	return []ast.Expr{expression}
 }
 
 // stringLiterals returns the string literals beneath node that could name a
@@ -172,21 +391,13 @@ func stringLiterals(node ast.Node) (names []string) {
 // joinedLiterals is the path a call of filepath.Join or path.Join spells by the string literals it ends with, joined
 // by slashes; nothing for any other call or one that ends in no literal.
 func joinedLiterals(call *ast.CallExpr) string {
-	selector, isSelector := call.Fun.(*ast.SelectorExpr)
-	if !isSelector || selector.Sel.Name != "Join" {
-		return ""
-	}
-	if owner, isIdent := selector.X.(*ast.Ident); !isIdent || owner.Name != "filepath" && owner.Name != "path" {
+	if !joins(call) {
 		return ""
 	}
 	var parts []string
 	for _, argument := range slices.Backward(call.Args) {
-		literal, isLiteral := argument.(*ast.BasicLit)
-		if !isLiteral || literal.Kind != token.STRING {
-			break
-		}
-		value, err := strconv.Unquote(literal.Value)
-		if err != nil {
+		value, isLiteral := stringLiteral(argument)
+		if !isLiteral {
 			break
 		}
 		parts = append([]string{value}, parts...)
@@ -394,14 +605,20 @@ func (index documentIndex) named(pkg, name string, into map[int]bool) {
 		}
 	}
 	if directory := strings.TrimSuffix(name, "/"); directory != documentsRoot && directory != fixturesRoot {
-		prefix := directory + "/"
-		for _, document := range index.paths[sort.SearchStrings(index.paths, prefix):] {
-			if !strings.HasPrefix(document, prefix) {
-				break
-			}
-			if contentDigest(document) == "" {
-				into[index.at[document]] = true
-			}
+		index.beneath(directory, into)
+	}
+}
+
+// beneath adds to into the places of the documents beneath directory, those named by their digest aside: such a file is
+// opened by a name a record carries, never by a walk of its directory (contentDigest).
+func (index documentIndex) beneath(directory string, into map[int]bool) {
+	prefix := directory + "/"
+	for _, document := range index.paths[sort.SearchStrings(index.paths, prefix):] {
+		if !strings.HasPrefix(document, prefix) {
+			break
+		}
+		if contentDigest(document) == "" {
+			into[index.at[document]] = true
 		}
 	}
 }
@@ -449,23 +666,32 @@ var textDocuments = []string{".json", ".jsonl", ".md", ".txt", ".svg"}
 // of its bytes is named by a text that carries the digest, however it writes
 // the rest: a record binds an output by its identity and never by a path.
 func DocumentReferences(census []TrackedDocument, read func(document string) ([]byte, error)) error {
-	documents := make([]string, len(census))
+	referrers := make([]string, len(census))
 	for at, document := range census {
+		referrers[at] = document.Path
+	}
+	return referencesOnto(referrers, census, read)
+}
+
+// referencesOnto records on each of targets the documents of referrers whose text names it (DocumentReferences).
+func referencesOnto(referrers []string, targets []TrackedDocument, read func(document string) ([]byte, error)) error {
+	documents := make([]string, len(targets))
+	for at, document := range targets {
 		documents[at] = document.Path
 	}
 	index := newDocumentIndex(documents)
-	for _, referrer := range census {
-		if !slices.Contains(textDocuments, path.Ext(referrer.Path)) {
+	for _, referrer := range referrers {
+		if !slices.Contains(textDocuments, path.Ext(referrer)) {
 			continue
 		}
-		content, err := read(referrer.Path)
+		content, err := read(referrer)
 		if err != nil {
 			return fmt.Errorf("document references: %w", err)
 		}
 		// A document named by its digest is named where a run of the text's hexadecimal digits is the digest whole, as an
 		// output identity, a path or a file name carries it, a longer run that holds it being another number; any other
 		// by its path, or by its path from the referrer's directory beneath it.
-		text, directory := string(content), path.Dir(referrer.Path)+"/"
+		text, directory := string(content), path.Dir(referrer)+"/"
 		digests, paths := map[int]bool{}, map[int]bool{}
 		for _, run := range strings.FieldsFunc(text, func(r rune) bool { return !strings.ContainsRune(hexDigits, r) }) {
 			for _, at := range index.digests[run] {
@@ -484,46 +710,126 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 				}
 			}
 		}
-		for at := range census {
-			target := census[at].Path
-			if target == referrer.Path {
+		for at := range targets {
+			target := targets[at].Path
+			if target == referrer {
 				continue
 			}
 			if digest := contentDigest(target); digest != "" && digests[at] || digest == "" && paths[at] {
-				census[at].ReferencedBy = append(census[at].ReferencedBy, referrer.Path)
+				targets[at].ReferencedBy = append(targets[at].ReferencedBy, referrer)
 			}
 		}
 	}
 	return nil
 }
 
-// DocumentReaders returns, for each tracked document in census, the packages
-// that read it directly or read a structured data manifest (.json/.jsonl,
-// excluding WorkRecords) whose text names it (SQA-544). Prose mentions inside
-// markdown or text files lend no code reader. Both lane reach and fixture
-// hygiene consume this single definition.
-func DocumentReaders(census []TrackedDocument) map[string][]string {
+// DocumentReach is what reads one document, as the census proves it (DocumentReaches): the packages whose production
+// code reads it, directly or through a structured data manifest that names it, and those whose tests alone do; and
+// whether they are all its readers (Proven).
+type DocumentReach struct {
+	Production, Tests []string
+	// Proven says no package reads it, nor any manifest it is read through, by a directory it reads unbound (Unbound), and
+	// no document a package reads other than through a manifest names it (prose a tool may follow): a change to it
+	// reaches its readers alone, none where nothing reads it. Where it is false, what reads it is not known.
+	Proven bool
+}
+
+// DocumentReaches returns, for each tracked document in census, what reads it (DocumentReach). The lanes' reach and the
+// re-test's kept passes read a changed document's readers here, and fixture hygiene their union (DocumentReaders).
+func DocumentReaches(census []TrackedDocument) map[string]DocumentReach {
 	byPath := map[string]TrackedDocument{}
 	for _, document := range census {
 		byPath[document.Path] = document
 	}
-	readers := map[string][]string{}
+	reaches := map[string]DocumentReach{}
 	for _, document := range census {
-		seen, pending, found := map[string]bool{document.Path: true}, []string{document.Path}, []string(nil)
-		for len(pending) > 0 {
-			named := byPath[pending[0]]
-			pending = pending[1:]
-			found = append(found, named.Readers...)
-			for _, referrer := range named.ReferencedBy {
-				if seen[referrer] || slices.Contains(WorkRecords, referrer) || !slices.Contains(manifestExtensions, path.Ext(referrer)) {
-					continue
-				}
-				seen[referrer] = true
-				pending = append(pending, referrer)
+		reaches[document.Path] = reachOf(byPath, document.Path)
+	}
+	return reaches
+}
+
+// reachOf is what reads the document at path among byPath, following the manifests that name it (DocumentReach).
+func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
+	seen, pending, production, tests, proven := map[string]bool{document: true}, []string{document}, map[string]bool{}, map[string]bool{}, true
+	for len(pending) > 0 {
+		named := byPath[pending[0]]
+		pending, proven = pending[1:], proven && len(named.Unbound) == 0
+		for _, reader := range named.Readers {
+			if slices.Contains(named.Tests, reader) {
+				tests[reader] = true
+			} else {
+				production[reader] = true
 			}
 		}
-		slices.Sort(found)
-		readers[document.Path] = slices.Compact(found)
+		for _, referrer := range named.ReferencedBy {
+			if seen[referrer] || slices.Contains(WorkRecords, referrer) {
+				continue
+			}
+			if !slices.Contains(manifestExtensions, path.Ext(referrer)) {
+				prose := byPath[referrer]
+				proven = proven && len(prose.Readers)+len(prose.Unbound) == 0
+				continue
+			}
+			seen[referrer] = true
+			pending = append(pending, referrer)
+		}
+	}
+	for reader := range production {
+		delete(tests, reader)
+	}
+	return DocumentReach{Production: slices.Sorted(maps.Keys(production)), Tests: slices.Sorted(maps.Keys(tests)),
+		Proven: proven}
+}
+
+// AbsentReaches returns what reads each of absent, documents the checkout no longer holds, against census, the
+// checkout's: the packages of snapshot that still name each, and the documents of census whose text names it, which
+// fail where they are read. A deleted document's readers are those of the tree that held it, and a moved one's those of
+// both trees: what named it there and names it no longer changed with it, and is judged as a change of its own.
+func AbsentReaches(snapshot gosyntax.Snapshot, census []TrackedDocument, absent []string, read func(document string) ([]byte, error)) (map[string]DocumentReach, error) {
+	measured, err := TrackedDocumentCensus(snapshot, absent)
+	if err != nil {
+		return nil, err
+	}
+	referrers := make([]string, len(census))
+	for at, document := range census {
+		referrers[at] = document.Path
+	}
+	if err := referencesOnto(referrers, measured, read); err != nil {
+		return nil, err
+	}
+	byPath := map[string]TrackedDocument{}
+	for _, document := range slices.Concat(census, measured) {
+		byPath[document.Path] = document
+	}
+	reaches := map[string]DocumentReach{}
+	for _, document := range absent {
+		if trackedDocument(document) {
+			reaches[document] = reachOf(byPath, document)
+		}
+	}
+	return reaches, nil
+}
+
+// trackedDocument says the census measures a file at the slash path name, as documentPathspecs select it: one it does
+// not, as a kernel's module or a compiled source, is read by nothing it knows of, held or not, and proves nothing.
+func trackedDocument(name string) bool {
+	return slices.ContainsFunc(documentPathspecs, func(spec string) bool {
+		if extension, isExtension := strings.CutPrefix(spec, "*"); isExtension {
+			return path.Ext(name) == extension
+		}
+		return strings.HasPrefix(name, spec+"/")
+	})
+}
+
+// DocumentReaders returns, for each tracked document in census, the packages
+// that read it directly or read a structured data manifest (.json/.jsonl,
+// excluding WorkRecords) whose text names it (SQA-544): its DocumentReach's
+// readers, production and test alike. Prose mentions inside markdown or text
+// files lend no code reader. Fixture hygiene consumes it.
+func DocumentReaders(census []TrackedDocument) map[string][]string {
+	readers := map[string][]string{}
+	for document, reach := range DocumentReaches(census) {
+		readers[document] = slices.Sorted(slices.Values(slices.Concat(reach.Production, reach.Tests)))
 	}
 	return readers
 }

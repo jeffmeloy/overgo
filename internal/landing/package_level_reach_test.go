@@ -2,6 +2,8 @@ package landing
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +15,10 @@ import (
 
 // The fixture of TestANonGoFileOrPureImportReachesOnlyItsPackagesTests: package kernel embeds ops.ptx in its exported
 // OpsPTX and sm80/ops_sm80.ptx, a directory of no Go, in opsSM80, which Load reads and Version does not, holds
-// notes.json, which no Go embeds, and links crypto/sha256 through hashing; package server imports kernel, its Modules
-// naming kernel.OpsPTX, and its test TestManifest reads ops.ptx by path.
+// notes.json, which no Go embeds and its test TestVersion may read by a name it computes, and links crypto/sha256
+// through hashing; package table's test TestRows reads testdata/rows.json by path and testdata/manifest.json, which
+// names testdata/listed.jsonl, and its TestWalk lists testdata/walked; package server imports kernel and table, its
+// Modules naming kernel.OpsPTX, and its test TestManifest reads ops.ptx and table's testdata/shared.json by path.
 const (
 	levelKernel  = "internal/kernel/kernel.go"
 	levelImports = "import (\n\t_ \"embed\"\n\n\t\"fixture/internal/hashing\"\n)"
@@ -25,7 +29,11 @@ const (
 	levelLoad   = "return len(OpsPTX) + len(opsSM80) + hashing.Size()"
 	levelServer = "//go:build cudatest\n\npackage server\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
 		"func TestServe(t *testing.T) { _ = Serve() }\n\nfunc TestModules(t *testing.T) { _ = Modules() }\n\n" +
-		"func TestManifest(t *testing.T) {\n\t_, _ = os.ReadFile(filepath.Join(\"..\", \"kernel\", \"ops.ptx\"))\n\t_ = Serve()\n}\n"
+		"func TestManifest(t *testing.T) {\n\t_, _ = os.ReadFile(filepath.Join(\"..\", \"kernel\", \"ops.ptx\"))\n" +
+		"\t_, _ = os.ReadFile(filepath.Join(\"..\", \"table\", \"testdata\", \"shared.json\"))\n\t_ = Serve()\n}\n"
+	levelTable = "//go:build cudatest\n\npackage table\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+		"func TestRows(t *testing.T) {\n\t_, _ = os.ReadFile(\"testdata/rows.json\")\n\t_, _ = os.ReadFile(\"testdata/manifest.json\")\n\t_ = Rows()\n}\n\n" +
+		"func TestWalk(t *testing.T) {\n\t_, _ = os.ReadDir(\"testdata/walked\")\n\t_ = Rows()\n}\n"
 )
 
 // TestANonGoFileOrPureImportReachesOnlyItsPackagesTests holds the one rule over records (CurrentTestsAt) to what a
@@ -50,15 +58,20 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 	writeModule(t, root, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.26\n", levelKernel: levelCode,
 		"internal/kernel/ops.ptx": "ops 1\n", "internal/kernel/sm80/ops_sm80.ptx": "ops sm80 1\n", "internal/kernel/notes.json": "{}\n",
-		"internal/kernel/kernel_cuda_test.go": "//go:build cudatest\n\npackage kernel\n\nimport \"testing\"\n\nfunc TestLoad(t *testing.T) { _ = Load() }\n\n" +
-			"func TestVersion(t *testing.T) { _ = Version() }\n",
+		"internal/kernel/kernel_cuda_test.go": "//go:build cudatest\n\npackage kernel\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+			"func TestLoad(t *testing.T) { _ = Load() }\n\nfunc TestVersion(t *testing.T) {\n\t_, _ = os.ReadFile(t.Name() + \".json\")\n\t_ = Version()\n}\n",
 		"internal/hashing/hashing.go": "package hashing\n\nimport \"crypto/sha256\"\n\n// Size is a digest's size.\nfunc Size() int { return sha256.Size }\n",
 		"internal/pure/pure.go":       "package pure\n\n// Twice doubles.\nfunc Twice(x int) int { return 2 * x }\n",
 		"internal/reg/reg.go": "package reg\n\n// Registered is what registers as the package initializes.\nvar Registered = map[string]bool{}\n\n" +
 			"func init() { Registered[\"reg\"] = true }\n",
-		"internal/server/server.go": "package server\n\nimport \"fixture/internal/kernel\"\n\n// Serve serves.\nfunc Serve() int { return 1 }\n\n" +
-			"// Modules counts the kernels' bytes.\nfunc Modules() int { return len(kernel.OpsPTX) }\n",
+		"internal/server/server.go": "package server\n\nimport (\n\t\"fixture/internal/kernel\"\n\t\"fixture/internal/table\"\n)\n\n" +
+			"// Serve serves.\nfunc Serve() int { return table.Rows() }\n\n// Modules counts the kernels' bytes.\nfunc Modules() int { return len(kernel.OpsPTX) }\n",
 		"internal/server/server_cuda_test.go": levelServer,
+		"internal/table/table.go":             "package table\n\n// Rows counts the table's rows.\nfunc Rows() int { return 1 }\n",
+		"internal/table/table_cuda_test.go":   levelTable,
+		"internal/table/testdata/rows.json":   "{}\n", "internal/table/testdata/manifest.json": "{\"rows\": \"listed.jsonl\"}\n",
+		"internal/table/testdata/listed.jsonl": "{}\n", "internal/table/testdata/shared.json": "{}\n",
+		"internal/table/testdata/walked/a.json": "{}\n",
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
@@ -69,6 +82,7 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 		"internal/server": {"TestServe": "internal/server/server.go Serve", "TestModules": "internal/server/server.go Modules",
 			"TestManifest": "internal/server/server.go Serve"},
 		"internal/kernel": {"TestLoad": levelKernel + " Load", "TestVersion": levelKernel + " Version"},
+		"internal/table":  {"TestRows": "internal/table/table.go Rows", "TestWalk": "internal/table/table.go Rows"},
 	}
 	key := func(directory, test string) string { return plan.PassedTest("fixture/"+directory, test) }
 	for directory, tests := range executed {
@@ -78,22 +92,45 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 				key(directory, test): {Functions: []string{function}, Commit: base, Machine: machine}}))
 		}
 	}
-	every := []string{"TestLoad", "TestManifest", "TestModules", "TestServe", "TestVersion"}
+	// every are the tests whose binary links kernel; tables those of table and of server, which imports it.
+	every, tables := []string{"TestLoad", "TestManifest", "TestModules", "TestServe", "TestVersion"}, []string{"TestManifest", "TestModules", "TestRows", "TestServe", "TestWalk"}
 	withImport := func(spec, load string) string {
 		return strings.Replace(strings.Replace(levelCode, "\n\n\t\"fixture/internal/hashing\"", "\n\n\t\"fixture/internal/hashing\"\n\t"+spec, 1), levelLoad, load, 1)
 	}
 	for _, row := range []struct {
-		name  string
-		edits map[string]string
-		added []string
-		owed  []string
+		name           string
+		edits          map[string]string
+		added, deleted []string
+		owed           []string
+		// lane are the packages the gate's cuda lane runs for the change (discover), where the row holds the gate to the
+		// rule the re-test reads.
+		lane []string
 	}{
 		{name: "nothing"},
 		{name: "a file a //go:embed fills an exported variable with", edits: map[string]string{"internal/kernel/ops.ptx": "ops 2\n"},
 			owed: []string{"TestLoad", "TestManifest", "TestModules"}},
 		{name: "an embedded file in a directory of no Go", edits: map[string]string{"internal/kernel/sm80/ops_sm80.ptx": "ops sm80 2\n"}, owed: []string{"TestLoad"}},
-		{name: "a data file of the package no Go embeds", edits: map[string]string{"internal/kernel/notes.json": "{\"kept\": true}\n"},
+		{name: "a data file of the package no Go embeds that its test may read by a name it computes", edits: map[string]string{"internal/kernel/notes.json": "{\"kept\": true}\n"},
 			owed: []string{"TestLoad", "TestVersion"}},
+		// A fixture whose readers the census proves owes their tests alone, never the tests of the packages that import
+		// the one it lies beneath (fixture-reach: the old rule owed tables, every test linking table), whoever reads it:
+		// its own package's test, by path or through a manifest that names it, or another package's.
+		{name: "a fixture its package's test reads by path", edits: map[string]string{"internal/table/testdata/rows.json": "{\"rows\": 2}\n"},
+			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+		{name: "a fixture a read manifest names", edits: map[string]string{"internal/table/testdata/listed.jsonl": "{\"rows\": 2}\n"},
+			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+		{name: "a fixture another package's test reads", edits: map[string]string{"internal/table/testdata/shared.json": "{\"rows\": 2}\n"},
+			owed: []string{"TestManifest", "TestModules", "TestServe"}, lane: []string{"./internal/server"}},
+		{name: "a fixture in a directory a test lists", edits: map[string]string{"internal/table/testdata/walked/a.json": "{\"rows\": 2}\n"},
+			owed: tables, lane: []string{"./internal/server", "./internal/table"}},
+		{name: "a deleted fixture its reader still names", deleted: []string{"internal/table/testdata/rows.json"},
+			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+		{name: "a fixture moved and its reader with it", edits: map[string]string{
+			"internal/table/table_cuda_test.go": strings.Replace(levelTable, "testdata/rows.json", "testdata/rows_v2.json", 1), "internal/table/testdata/rows_v2.json": "{}\n"},
+			added: []string{"internal/table/testdata/rows_v2.json"}, deleted: []string{"internal/table/testdata/rows.json"}, owed: []string{"TestRows", "TestWalk"},
+			lane: []string{"./internal/table"}},
+		{name: "an added fixture nothing reads", edits: map[string]string{"internal/table/testdata/stray.json": "{}\n"},
+			added: []string{"internal/table/testdata/stray.json"}, lane: []string{}},
 		{name: "a //go:embed line", edits: map[string]string{levelKernel: strings.Replace(levelCode, "//go:embed ops.ptx", "//go:embed ops_v2.ptx", 1),
 			"internal/kernel/ops_v2.ptx": "ops 2\n"}, added: []string{"internal/kernel/ops_v2.ptx"}, owed: []string{"TestLoad", "TestModules"}},
 		{name: "an import of a module package that runs nothing as it initializes",
@@ -122,6 +159,9 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 			for _, path := range row.added {
 				git("add", "-N", path)
 			}
+			for _, path := range row.deleted {
+				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(path))))
+			}
 			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
 			var owed []string
 			for directory, tests := range executed {
@@ -133,6 +173,13 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 			}
 			if slices.Sort(owed); !slices.Equal(owed, row.owed) {
 				t.Errorf("the change makes %v owed; want %v", owed, row.owed)
+			}
+			if row.lane != nil {
+				cuda := lane{name: "cuda", tags: cudaTag, packages: []string{"./internal/kernel", "./internal/server", "./internal/table"}}
+				reached := testcheck.Must(discover(root, nil, cuda))(t)(cuda, slices.Concat(slices.Collect(maps.Keys(row.edits)), row.deleted))
+				if got := reached.packages; !slices.Equal(got, row.lane) && len(got)+len(row.lane) > 0 {
+					t.Errorf("the gate's lane runs %v for the change (%s); want %v", got, reached.by, row.lane)
+				}
 			}
 		})
 	}

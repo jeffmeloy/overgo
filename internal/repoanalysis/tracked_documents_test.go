@@ -110,7 +110,14 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 // another function and an import path name nothing, and a directory names
 // what is beneath it only in production source, which may walk it -- a test
 // joins a directory to a file name of its own, and the directory alone would
-// pass off a stray as read.
+// pass off a stray as read. A reader whose tests alone name a document is its
+// test reader (T), and a go:embed pattern of a test reads what it matches, a
+// directory included. A package that reads beneath a directory by a name it
+// computes leaves what it reads there unbound (U): a directory it lists, a join
+// of literals a computed name follows, a literal directory a computed name is
+// concatenated or formatted onto, of what ends in the literal after it, and "."
+// handed to a directory reader; a path of dots and slashes alone, and a
+// package's directory named as a package, read nothing.
 func TestTrackedDocumentCensusFollowsTheName(t *testing.T) {
 	t.Parallel()
 	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
@@ -139,22 +146,42 @@ func TestGolden(t *testing.T) { os.WriteFile("docs/golden.json", nil, 0); open("
 		"internal/fixtures/fixtures_test.go":   []byte("package fixtures\nfunc TestBlocks(t *testing.T) { load(\"fixtures/blocks/resblock.json\") }\n"),
 		"internal/fixtures/stray_name_test.go": []byte("package fixtures\nvar _ = \"unused\"\nvar _ = \"a sentence mentioning unused\"\n"),
 		"internal/production/production.go":    []byte("package production\nvar word = \"orphan\"\n"),
+		"internal/walk/walk_test.go": []byte(`package walk
+func TestWalk(t *testing.T) {
+	os.ReadDir("testdata/listed"); load(filepath.Join("testdata", "rows", row.Name+".json")); load("golden/" + name + ".bin")
+	load(fmt.Sprintf("formatted/%s.json", name)); _ = "../.."; _ = "internal/reader"
+}
+`),
+		"internal/walk/embed_test.go":    []byte("package walk\nimport \"embed\"\n//go:embed testdata/embedded\nvar embedded embed.FS\n"),
+		"internal/listed/listed.go":      []byte("package listed\nfunc List() { os.ReadDir(\".\") }\n"),
+		"internal/listed/listed_test.go": []byte("package listed\nfunc TestList(t *testing.T) { open(\"testdata/known.json\") }\n"),
 	}))(t)
 	documents := []string{
 		"docs/REPORT.md", "docs/baseline.json", "docs/golden.json", "docs/imported.json",
 		"docs/ledger.json", "docs/model_report.json", "docs/notes.md", "docs/receipts/run.json", "docs/receipts/stray.txt", "docs/samples/a.png",
 		"docs/tested.json", "fixtures/blocks/resblock.json", "fixtures/blocks/unused.json", "fixtures/orphan.json",
-		"internal/policy/rules.json", "report.json",
+		"internal/listed/testdata/known.json", "internal/policy/rules.json", "internal/walk/formatted/e.json", "internal/walk/golden/d.bin",
+		"internal/walk/golden/d.json", "internal/walk/named.json", "internal/walk/testdata/embedded/g.json", "internal/walk/testdata/listed/a.json",
+		"internal/walk/testdata/rows/b.json", "report.json",
 	}
 	census := testcheck.Must(TrackedDocumentCensus(snapshot, documents))(t)
 	var measured []string
 	for _, document := range census {
-		measured = append(measured, document.Path+" W="+strings.Join(document.Writers, ",")+" R="+strings.Join(document.Readers, ","))
+		line := document.Path + " W=" + strings.Join(document.Writers, ",") + " R=" + strings.Join(document.Readers, ",")
+		for _, column := range []struct {
+			name     string
+			packages []string
+		}{{" T=", document.Tests}, {" U=", document.Unbound}} {
+			if len(column.packages) > 0 {
+				line += column.name + strings.Join(column.packages, ",")
+			}
+		}
+		measured = append(measured, line)
 	}
 	want := []string{
 		"docs/REPORT.md W=cmd/report R=",
 		"docs/baseline.json W= R=cmd/report",
-		"docs/golden.json W= R=internal/reader",
+		"docs/golden.json W= R=internal/reader T=internal/reader",
 		"docs/imported.json W= R=",
 		"docs/ledger.json W=cmd/report R=internal/owner",
 		"docs/model_report.json W= R=cmd/report",
@@ -162,11 +189,19 @@ func TestGolden(t *testing.T) { os.WriteFile("docs/golden.json", nil, 0); open("
 		"docs/receipts/run.json W= R=internal/reader",
 		"docs/receipts/stray.txt W= R=",
 		"docs/samples/a.png W= R=internal/reader",
-		"docs/tested.json W= R=internal/reader",
-		"fixtures/blocks/resblock.json W= R=internal/fixtures",
+		"docs/tested.json W= R=internal/reader T=internal/reader",
+		"fixtures/blocks/resblock.json W= R=internal/fixtures T=internal/fixtures",
 		"fixtures/blocks/unused.json W= R=",
 		"fixtures/orphan.json W= R=",
+		"internal/listed/testdata/known.json W= R=internal/listed T=internal/listed U=internal/listed",
 		"internal/policy/rules.json W= R=internal/policy",
+		"internal/walk/formatted/e.json W= R= U=internal/walk",
+		"internal/walk/golden/d.bin W= R= U=internal/walk",
+		"internal/walk/golden/d.json W= R=",
+		"internal/walk/named.json W= R=",
+		"internal/walk/testdata/embedded/g.json W= R=internal/walk T=internal/walk",
+		"internal/walk/testdata/listed/a.json W= R= U=internal/walk",
+		"internal/walk/testdata/rows/b.json W= R= U=internal/walk",
 		"report.json W= R=",
 	}
 	if !slices.Equal(measured, want) {

@@ -674,14 +674,14 @@ func (l *landing) resolveLanes(ctx context.Context) ([]resolvedLane, []string, e
 	return l.resolution.resolved, l.resolution.skipped, l.resolution.err
 }
 
-// census is a checkout's document census (documentReaders), taken once by whoever shares it.
-type census func() (map[string][]string, error)
+// census is a checkout's document census (checkoutCensus), taken once by whoever shares it.
+type census func() (*documentCensus, error)
 
 // census is the candidate's document census, taken once a landing for every discovery of it (discover).
 func (l *landing) census() census {
 	l.censusOnce.Do(func() {
 		root := l.stageRoot()
-		l.documents = sync.OnceValues(func() (map[string][]string, error) { return documentReaders(root) })
+		l.documents = checkoutCensus(root)
 	})
 	return l.documents
 }
@@ -749,7 +749,9 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 // no test and reaches none (SQA-666: a comment in cmd/evaluate/soak_test.go ran its 23 GPU tests); where the change
 // cannot be read so, every path.
 func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
-	changed, err := changesSince(newTreeAt(ctx, l.stageRoot(), ""), l.builtOn())
+	tree := newTreeAt(ctx, l.stageRoot(), "")
+	tree.readers = l.census()
+	changed, err := changesSince(tree, l.builtOn())
 	if err != nil {
 		return nil, err
 	}
@@ -955,7 +957,8 @@ func describeLanes(discovery time.Duration, passed, skipped []string) string {
 // whether changed paths reach a lane: a module file reaches every lane, a
 // path under one of its prefixes reaches it, and so does a path in its test
 // closure, what its own packages' test binaries import, or such a package
-// imports without tests; a test file behind tags the lane does not build,
+// imports without tests, save a data file whose readers the document census
+// proves, which enters those readers alone (census.proven); a test file behind tags the lane does not build,
 // such as CycleTags, reaches no lane that leaves it out. A package or
 // dependency a listing cannot load refuses the landing. What it returns for a
 // lane is its reach: a lane that runs for a change names what pulled it in, and
@@ -967,7 +970,7 @@ func describeLanes(discovery time.Duration, passed, skipped []string) string {
 // each); nil takes one of its own.
 func discover(repo string, readers census, candidates ...lane) (func(lane, []string) reach, error) {
 	if readers == nil {
-		readers = sync.OnceValues(func() (map[string][]string, error) { return documentReaders(repo) })
+		readers = checkoutCensus(repo)
 	}
 	patterns := map[string][]string{}
 	for _, candidate := range candidates {
@@ -1011,34 +1014,22 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 			}
 		}
 	}
-	// readBy is what a changed data file beneath no package of a lane's closure reaches the lane by, with the lane's own
-	// packages it enters: those that read it, as the checkout's document census finds them (documentReaders, taken once
-	// and only when such a file changed), as a golden test reads fixtures/ (SQA-415). The census counts a test's reads,
-	// which compile into its own package's test binary alone, so a reader enters only itself, as a test file does. The
-	// work's own records, which change with every landing, reach none, as before; a census that cannot be taken reaches
-	// the lane whole. A file the checkout no longer holds is in no census of it, so its readers are the packages whose Go
-	// still names it, as the census finds a held document's: a deleted fixture had reached nothing, its reader's kept pass
-	// staying current under -reached while the reader failed on the missing file (SQA-415).
-	source := sync.OnceValues(func() (gosyntax.Snapshot, error) { return gosyntax.DiscoverGo(repo, "internal", "cmd") })
+	// readBy is what a changed data file beneath no package of a lane's closure, whose readers the census does not prove
+	// (census.proven), reaches the lane by, with the lane's own packages it enters: those that read it, as the checkout's
+	// document census finds them (checkoutCensus, taken once and only when such a file changed), as a golden test reads
+	// fixtures/ (SQA-415); a reader enters only itself. The work's own records, which change with every landing, reach
+	// none, as before; a census that cannot be taken reaches the lane whole. A file the checkout no longer holds is read
+	// by what still names it (census.reach): a deleted fixture had reached nothing, its reader's kept pass staying
+	// current under -reached while the reader failed on the missing file (SQA-415).
 	readBy := func(name string, candidate lane) (by string, own []string) {
 		if slices.Contains(repoanalysis.WorkRecords, name) {
 			return "", nil
 		}
-		read, err := readers()
-		named := read[name]
-		if _, absent := os.Stat(filepath.Join(repo, filepath.FromSlash(name))); err == nil && errors.Is(absent, fs.ErrNotExist) {
-			var snapshot gosyntax.Snapshot
-			var census []repoanalysis.TrackedDocument
-			if snapshot, err = source(); err == nil {
-				if census, err = repoanalysis.TrackedDocumentCensus(snapshot, []string{name}); err == nil {
-					named = census[0].Readers
-				}
-			}
-		}
+		reach, err := readers.reach(name)
 		if err != nil {
 			return fmt.Sprintf("%s, whose readers are unknown (%v)", name, err), nil
 		}
-		for _, reader := range named {
+		for _, reader := range slices.Concat(reach.Production, reach.Tests) {
 			if candidate.owns(reader) {
 				by = cmp.Or(by, name+" read by "+reader)
 				own = append(own, reader)
@@ -1112,9 +1103,24 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 				}
 				return "", nil, nil
 			}
-			// A data file nested under a closure package, testdata or an
-			// embedded recipe, is that package's input; a Go file belongs to
-			// its own package, so only data walks up, and data beneath no
+			// A data file whose readers the census proves enters them alone (census.proven): a package whose production
+			// code reads it, with every lane package that builds it in, and one whose tests alone read it, itself.
+			if reach, proven := readers.proven(name); proven {
+				for _, reader := range reach.Production {
+					if _, built := closure[reader]; built {
+						by, entered = cmp.Or(by, name+" read by "+reader), append(entered, reader)
+					}
+				}
+				for _, reader := range reach.Tests {
+					if candidate.owns(reader) {
+						by, own = cmp.Or(by, name+" read by "+reader), append(own, reader)
+					}
+				}
+				return by, entered, own
+			}
+			// Any other data file nested under a closure package, testdata or
+			// an embedded recipe, is that package's input; a Go file belongs
+			// to its own package, so only data walks up, and data beneath no
 			// closure package, as under fixtures/, enters the lane's packages
 			// that read it.
 			for parent := path.Dir(name); ; parent = path.Dir(parent) {
@@ -1173,20 +1179,96 @@ func moduleFile(name string) bool {
 	return name == "go.mod" || name == "go.sum"
 }
 
-// documentReaders returns, for each document of the checkout at repo, the
-// package directories that read it directly or through a structured data
-// manifest (repoanalysis.DocumentReaders). A file the checkout no longer holds
-// is in no census, and a directory that is no checkout, as a test's fixture
-// module, tracks no document.
-func documentReaders(repo string) (map[string][]string, error) {
-	if _, err := os.Stat(filepath.Join(repo, ".git")); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	census, err := repoanalysis.CheckoutDocuments(context.Background(), repo)
+// documentCensus is what reads each document of a checkout (repoanalysis.DocumentReaches), and what reads each
+// document it no longer holds, measured once each as it is asked for (reach).
+type documentCensus struct {
+	root      string
+	documents []repoanalysis.TrackedDocument
+	reaches   map[string]repoanalysis.DocumentReach
+	source    func() (gosyntax.Snapshot, error)
+	mu        sync.Mutex
+}
+
+// checkoutCensus is the document census of the checkout at repo, taken once when first asked for. A directory that is
+// no checkout, as a test's fixture module, tracks no document.
+func checkoutCensus(repo string) census {
+	return sync.OnceValues(func() (*documentCensus, error) {
+		taken := &documentCensus{root: repo, reaches: map[string]repoanalysis.DocumentReach{},
+			source: sync.OnceValues(func() (gosyntax.Snapshot, error) { return gosyntax.DiscoverGo(repo, "internal", "cmd") })}
+		if _, err := os.Stat(filepath.Join(repo, ".git")); errors.Is(err, fs.ErrNotExist) {
+			return taken, nil
+		}
+		documents, err := repoanalysis.CheckoutDocuments(context.Background(), repo)
+		if err != nil {
+			return nil, err
+		}
+		taken.documents, taken.reaches = documents, repoanalysis.DocumentReaches(documents)
+		return taken, nil
+	})
+}
+
+// reach is what reads the document name: a held one's as the census measured it, and one the checkout no longer holds
+// as what still names it there (repoanalysis.AbsentReaches), measured once. A path the checkout holds that is no
+// document, as a kernel's .ptx, is read by nothing the census knows, and proves nothing.
+func (readers census) reach(name string) (repoanalysis.DocumentReach, error) {
+	taken, err := readers()
 	if err != nil {
-		return nil, err
+		return repoanalysis.DocumentReach{}, err
 	}
-	return repoanalysis.DocumentReaders(census), nil
+	taken.mu.Lock()
+	defer taken.mu.Unlock()
+	if reach, held := taken.reaches[name]; held || taken.documents == nil {
+		return reach, nil
+	}
+	if _, err := os.Stat(filepath.Join(taken.root, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
+		return repoanalysis.DocumentReach{}, nil
+	}
+	snapshot, err := taken.source()
+	if err != nil {
+		return repoanalysis.DocumentReach{}, err
+	}
+	absent, err := repoanalysis.AbsentReaches(snapshot, taken.documents, []string{name}, func(document string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(taken.root, filepath.FromSlash(document)))
+	})
+	if err != nil {
+		return repoanalysis.DocumentReach{}, err
+	}
+	taken.reaches[name] = absent[name]
+	return absent[name], nil
+}
+
+// proven is the one rule over a changed data file whose readers the census proves, which the gate's lanes (discover)
+// and the re-test's kept passes (codeChanges.dataChanges) both read: its readers, where every one of them is known
+// (repoanalysis.DocumentReach.Proven) and it is neither Go, which its package compiles, nor a work record, whose changes
+// reach nothing. A change to it reaches the packages whose production code reads it, as a change to their code would,
+// and the tests of those whose tests alone read it, as a change to their test code would; never the importers of the
+// directory it lies in (fixture-reach: a pin
+// beneath internal/dataset/testdata that dataset's tests alone read had entered internal/dataset, and so reached 174
+// Web UI tests and invalidated 156 kept passes). Where it is not proven, or the census cannot be read, each reads the
+// broad reach it had.
+func (readers census) proven(name string) (repoanalysis.DocumentReach, bool) {
+	if strings.HasSuffix(name, ".go") || slices.Contains(repoanalysis.WorkRecords, name) {
+		return repoanalysis.DocumentReach{}, false
+	}
+	reach, err := readers.reach(name)
+	return reach, err == nil && reach.Proven
+}
+
+// changes marks in c what a change to the data file name reaches where the census proves its readers (proven): the
+// packages that read it in production code at their level, as each function of theirs might, and the test code of
+// those whose tests alone read it; it says whether it did.
+func (readers census) changes(c codeChanges, name string) bool {
+	reach, proven := readers.proven(name)
+	if !proven {
+		return false
+	}
+	for _, reader := range reach.Production {
+		c.packages[reader] = true
+	}
+	for _, reader := range reach.Tests {
+		c.testPackages[reader] = true
+	}
+	return true
 }
 
 // owns reports whether one of the lane's package patterns, ./directory or

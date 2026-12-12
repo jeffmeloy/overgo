@@ -16,25 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fixture-reach",
-      "title": "A test-only fixture change reaches its readers without rerunning every importer of its directory",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A test-only fixture change reaches its readers without rerunning every importer of its directory",
-          "verify": "go test ./internal/landing -count=1 -run '^TestANonGoFileOrPureImportReachesOnlyItsPackagesTests$' \u0026\u0026 go test -tags=wholetree ./internal/landing -count=1 -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing/lanes.go",
-            "internal/landing/executed_reach.go",
-            "internal/landing/package_level_reach_test.go",
-            "internal/landing/reach_invariants_wholetree_test.go",
-            "internal/repoanalysis/tracked_documents.go"
-          ],
-          "rationale": "Replay e7acfe89b. The dataset pin reached 174 Web UI tests and alone invalidated 156 prior passes in replay. Use DocumentReaders for proven test fixtures in gate and re-test. Preserve direct, manifest, cross-package and embedded readers. Check additions, edits, moves and deletions across both trees. Keep broad reach on dynamic or unknown reads. Extend existing fixture cases and reach invariants. Require zero missed readers and net savings. No path exemptions."
-        }
-      ]
-    },
-    {
       "id": "device-checks",
       "title": "Cut time spent waiting for the card and reloading compatible models during verification",
       "steps": [

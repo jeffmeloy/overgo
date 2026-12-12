@@ -198,7 +198,9 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	// A production file whose edit is only comments and layout changes nothing a check can catch, as the declaration
 	// diff the lanes read says (codeChanges.silent), so it is not restored: a comment's fix could not land alone, no
 	// check able to fail without it (plan-tool-friction).
-	changes, err := changesSince(newTreeAt(ctx, l.Repo, l.candidate), l.head)
+	tree := newTreeAt(ctx, l.Repo, l.candidate)
+	tree.readers = l.census()
+	changes, err := changesSince(tree, l.head)
 	if err != nil {
 		return nil, nil, "", err
 	}

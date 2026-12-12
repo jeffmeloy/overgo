@@ -68,11 +68,13 @@ func (c codeChanges) silent(path string) bool {
 }
 
 // treeAt is the checkout at root as the commit at holds it, or its working tree, where a landing's candidate stands,
-// where at is empty; reads keeps what it has read of it, where the tree was made to keep it (newTreeAt).
+// where at is empty; reads keeps what it has read of it, where the tree was made to keep it (newTreeAt), and readers is
+// the census of what reads the checkout's documents (census.proven), shared where its taker hands it one.
 type treeAt struct {
 	ctx      context.Context
 	root, at string
 	reads    *treeReads
+	readers  census
 }
 
 // treeReads is what has been read of a tree, each file, directory listing (a commit's Go files by directory, listed
@@ -99,7 +101,7 @@ type treeRead[T any] struct {
 // newTreeAt is the tree at root as the commit at holds it, its working tree where at is empty, keeping what is read of
 // it.
 func newTreeAt(ctx context.Context, root, at string) treeAt {
-	return treeAt{ctx: ctx, root: root, at: at, reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
+	return treeAt{ctx: ctx, root: root, at: at, readers: checkoutCensus(root), reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
 		committed: map[string]treeRead[map[string][]string]{}, declarations: map[string]treeRead[[]testDeclaration]{},
 		imports: map[string]treeRead[[]string]{}, closures: map[string]treeRead[map[string]bool]{}, starts: map[string]treeRead[bool]{}}}
 }
@@ -355,6 +357,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 // a build of its directory's package compiles by its name (assembly, C, a .syso: compiledByName) changes the package as
 // its Go would. Any other is data, read through what names it: a file a //go:embed directive of a package above it
 // fills variables with is read through them, which change as a constant does, by name (embedders, named, nameUsers); one
+// whose readers the document census proves changes them alone, as the lanes' reach reads it (census.changes); any other
 // of a package's directory that nothing embeds is read by a name the package's code makes, so the package changes
 // (packages); and the declarations whose string literals spell its name read it by path wherever they are
 // (literalReaders), as latentimage's model tests read modelrecipe's moss_ultra_import.json. The module's files (go.mod,
@@ -382,6 +385,12 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		embedding, err := embedders(base, tree, name)
 		if err != nil {
 			return nil, nil, err
+		}
+		// A file no //go:embed fills whose readers the census proves changes them alone (census.proven): the packages that
+		// read it in production code at their level, as each function of theirs might, and the test code of those whose
+		// tests alone read it, as one rule with the lanes' reach.
+		if len(embedding) == 0 && tree.readers.changes(c, name) {
+			continue
 		}
 		if !goDirectory && len(embedding) == 0 {
 			elsewhere = append(elsewhere, name)
@@ -1286,7 +1295,7 @@ func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool
 // answer replaces package reach for the code, and
 // the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
-func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
+func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) bool {
 	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
 	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
 	// reach again for every commit a pass was kept at).
@@ -1527,7 +1536,11 @@ func holdingAt(ctx context.Context, root, at, kept string, results map[string]pl
 // resultsHolding is the one rule whatever a result says (holdingAt): whether the result kept under key, a pass or a
 // failure, still says what the test does at the commit at of the checkout at root.
 func resultsHolding(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) bool, error) {
-	changes := changesAt(newTreeAt(ctx, root, at))
+	tree := newTreeAt(ctx, root, at)
+	if readers != nil {
+		tree.readers = readers
+	}
+	changes := changesAt(tree)
 	judge, err := executedReach(changes, kept)
 	if err != nil {
 		return nil, err
@@ -1536,7 +1549,7 @@ func resultsHolding(ctx context.Context, root, at, kept string, results map[stri
 	holds := StillHolds(ctx, root, results, sync.OnceValues(plan.CurrentDataDigest), func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
-	}, judge, readers)
+	}, judge, tree.readers)
 	return func(lane, pkg, key string) bool {
 		if !holds(lane, pkg, key) {
 			return false

@@ -254,15 +254,6 @@ func authorityCallName(expression ast.Expr) string {
 	return "call"
 }
 
-func stringLiteral(expression ast.Expr) (string, bool) {
-	literal, ok := expression.(*ast.BasicLit)
-	if !ok || literal.Kind.String() != "STRING" {
-		return "", false
-	}
-	value, err := strconv.Unquote(literal.Value)
-	return value, err == nil
-}
-
 func hasNonGoBehaviorExtension(value string) bool {
 	value = strings.TrimSpace(value)
 	if fields := strings.Fields(value); len(fields) == oneAuthoritySite {

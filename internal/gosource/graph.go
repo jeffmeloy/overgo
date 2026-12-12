@@ -22,7 +22,7 @@ type Package struct {
 	BuildID                                                      string
 	Imports, Deps                                                []string
 	GoFiles, CgoFiles, TestGoFiles, XTestGoFiles, IgnoredGoFiles []string
-	EmbedPatterns, EmbedFiles                                    []string
+	EmbedPatterns, EmbedFiles, TestEmbedFiles, XTestEmbedFiles   []string
 	Module                                                       *struct{ Path, Version string }
 	Error                                                        *struct{ Err string }
 	DepsErrors                                                   []struct{ Err string }

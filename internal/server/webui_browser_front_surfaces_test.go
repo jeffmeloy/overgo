@@ -65,12 +65,12 @@ func TestWebUIBrowserFrontSurfaces(t *testing.T) {
   document.querySelector('.send-button').click();
   return true;
 })()`)
-	// Wait for the committed turn (inspect button renders once the stream closes and response ID is stored),
-	// not just the first streamed text delta, before querying /interactions.
-	settle(`[...document.querySelectorAll('.msg')].some(message => message.textContent.includes('Front answer')) && [...document.querySelectorAll('.msg button.link-button')].some(button => button.textContent === 'inspect')`)
-	var listed conversationListResponse
-	if err := json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/interactions", "").Body.Bytes(), &listed); err != nil || len(listed.Conversations) != 1 {
-		t.Fatalf("conversations = %+v, %v", listed, err)
+	// The committed turn: the assistant row's inspect renders once the page has read the terminal event.
+	// The user row's renders at response.created, while the turn's final record is still owed.
+	settle(`[...document.querySelectorAll('.chat-log .msg.assistant')].some(message => message.textContent.includes('Front answer') && [...message.querySelectorAll('button')].some(button => button.textContent === 'inspect'))`)
+	listed := listedConversations(t, handler)
+	if len(listed.Conversations) != 1 {
+		t.Fatalf("conversations = %+v", listed)
 	}
 	var chain conversationMessagesResponse
 	if err := json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/interactions/messages?response="+listed.Conversations[0].Latest, "").Body.Bytes(), &chain); err != nil || len(chain.Messages) == 0 {
@@ -98,7 +98,7 @@ func TestWebUIBrowserFrontSurfaces(t *testing.T) {
 	check(`(() => { overgo.capabilities().media.max_image_dimension = frontDimension; document.querySelector('[aria-label="Remove wide.png"]').click(); return true; })()`)
 
 	// The turn's inspector reports its status and embeds a view seeded with the turn.
-	check(`(() => { [...document.querySelectorAll('.msg button.link-button')].find(button => button.textContent === 'inspect').click(); return true; })()`)
+	check(`(() => { [...document.querySelectorAll('.chat-log .msg.assistant button')].find(button => button.textContent === 'inspect').click(); return true; })()`)
 	settle(`!document.getElementById('inspector').hidden && document.getElementById('inspector').textContent.includes('Status') && !!frontButton('Logits', document.getElementById('inspector'))`)
 	check(`(() => { frontButton('Logits', document.getElementById('inspector')).click(); return true; })()`)
 	settle(`(document.querySelector('#inspector [aria-label="Prompt to analyze"]')?.value || '').includes('Front answer')`)

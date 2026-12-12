@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -47,6 +50,67 @@ func conversationHistoryFixture(t testing.TB) (*Handler, string, string) {
 		t.Fatal(err)
 	}
 	return h, root, latest
+}
+
+// listedConversations reads the first page of /interactions as the page
+// reads it; a refusal (a 409 history_changed among them) fails the test
+// with its status and body instead of decoding as an empty list.
+func listedConversations(t testing.TB, handler http.Handler) conversationListResponse {
+	t.Helper()
+	response := serveTestRequest(handler, http.MethodGet, "/interactions", "")
+	var listed conversationListResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &listed) != nil {
+		t.Fatalf("/interactions = %d %s", response.Code, response.Body)
+	}
+	return listed
+}
+
+// A stored turn held in generation (the generator's release, never a wait)
+// is listed by its reservation, and its final record is still owed: a
+// reader then races that commit, as the front-surfaces browser check did
+// when it settled on the user row's inspect button, which the page shows
+// at response.created. Once the client reads response.completed the final
+// record is committed: the next read lists the turn as completed.
+func TestAnInteractionIsListedOnceItsResponseCompletes(t *testing.T) {
+	t.Parallel()
+	generator := &fakeGenerator{pieces: []string{"Held answer"}, started: make(chan struct{}), release: make(chan struct{})}
+	handler := newTestHandlerForRepository(t, overgodbtest.Open(t, t.TempDir()), responseRecipeGenerator(t, generator))
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	response := testcheck.Must(http.Post(server.URL+"/v1/responses", "application/json", strings.NewReader(`{"input":"Hold me","stream":true,"store":true,"max_output_tokens":4}`)))(t)
+	defer response.Body.Close()
+	events := bufio.NewScanner(response.Body)
+	readThrough := func(event string) {
+		for events.Scan() {
+			if events.Text() == "event: "+event {
+				return
+			}
+		}
+		t.Fatalf("the stream ended before %s: %d %v", event, response.StatusCode, events.Err())
+	}
+	readThrough("response.created")
+	<-generator.started
+	held := listedConversations(t, handler)
+	if len(held.Conversations) != 1 {
+		t.Fatalf("the held turn's reservation is not listed: %+v", held)
+	}
+	id := held.Conversations[0].Latest
+	var chain conversationMessagesResponse
+	testcheck.NoError(t, json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/interactions/messages?response="+id, "").Body.Bytes(), &chain))
+	if chain.Status == "completed" {
+		t.Fatalf("the held turn %s reads completed before its final record: %+v", id, chain)
+	}
+	close(generator.release)
+	readThrough("response.completed")
+	listed := listedConversations(t, handler)
+	if len(listed.Conversations) != 1 || listed.Conversations[0].Latest != id {
+		t.Fatalf("after response.completed the list is %+v, want %s", listed, id)
+	}
+	chain = conversationMessagesResponse{}
+	testcheck.NoError(t, json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/interactions/messages?response="+id, "").Body.Bytes(), &chain))
+	if chain.Status != "completed" || len(chain.Messages) != 2 || chain.Messages[1].Content != "Held answer" {
+		t.Fatalf("after response.completed the turn reads %+v", chain)
+	}
 }
 
 func TestConversationHistoryPaging(t *testing.T) {

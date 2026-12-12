@@ -42,21 +42,6 @@
       ]
     },
     {
-      "id": "interaction-listed-once-shown",
-      "title": "An interaction the page shows committed is listed by the next read of the interactions",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find where a read of /interactions can miss a turn whose response has completed, reproduce it with a held step, and close it at the source",
-          "verify": "go test ./internal/server -count=1 -run '^TestAnInteractionIsListedOnceItsResponseCompletes$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "Stress of browser-idle-follows-the-stream (ten browser-lane runs beside go test ./..., load 67 to 106): TestWebUIBrowserFrontSurfaces failed once at webui_browser_front_surfaces_test.go:73, the Go-side GET of /interactions answering empty after the page showed the committed turn. Not an idle verdict and not the stream. The server publishes the interaction record before it writes response.completed, so the miss is elsewhere: find it, reproduce with a channel, no sleep."
-        }
-      ]
-    },
-    {
       "id": "selection-cleanup",
       "title": "Reduce re-tests using complete execution records and retain conservative selection for unknowns",
       "steps": [

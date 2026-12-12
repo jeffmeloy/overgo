@@ -13,11 +13,11 @@ import (
 
 // TestTrainingRopeMatchesServingNeoX locks the SERVING-vs-TRAINING RoPE
 // reconciliation: the training-side rotate-half (hostmath.ApplyRotaryHalf over
-// the first hostmath.RopeWidth dims) must compute bit-identical rotated q/k to
-// the serving graph's rope_neox op (reference.rope) for the affected model
+// the first hostmath.RopeWidth dims) must rotate q/k as the serving graph's
+// rope_neox op (reference.rope) does, within both paths' rounding, for the affected model
 // configs -- both partial rope (rope.dimension_count < key_length, e.g. qwen3.5
 // head_dim*partial_rotary_factor) and full rope (gemma3n key_length==head_dim).
-// Serving is the source of truth; this proves training follows it exactly.
+// Serving is the source of truth; this proves training follows its convention.
 func TestTrainingRopeMatchesServingNeoX(t *testing.T) {
 	cases := []struct {
 		name             string
@@ -75,21 +75,24 @@ func TestTrainingRopeMatchesServingNeoX(t *testing.T) {
 				}
 			}
 
-			var maxAbs float64
-			for i := range serving {
-				d := math.Abs(float64(serving[i] - training[i]))
-				maxAbs = max(maxAbs, d)
+			// Both paths rotate the same dims by the same angles. Serving stores its
+			// float64 cosine and sine (one float32 rounding) and rotates in float32
+			// (two products and a sum: three); training rotates in float64 and stores
+			// once (one). Serving forms the frequency as pow(base,-2i/d) inline,
+			// training as 1/pow(base,2i/d): within a few float64 roundings, moving
+			// the output by the angle times the pair's magnitude. A difference past
+			// that bound is a convention mismatch (wrong width/pairing/base).
+			var pairMagnitude float64
+			half := rd / 2
+			for token := range tokens {
+				for head := range heads {
+					base := (token*heads + head) * width
+					for pair := range half {
+						pairMagnitude = max(pairMagnitude, math.Abs(float64(data[base+pair]))+math.Abs(float64(data[base+pair+half])))
+					}
+				}
 			}
-			// Both paths rotate the same dims by the same angles in float64 and
-			// store float32. They agree to ~1 float32 ULP, not bit-exact: serving
-			// forms the frequency as pow(base,-2i/d) inline while training
-			// precomputes 1/pow(base,2i/d) (RopeInvFreq) -- equal in exact
-			// arithmetic, differing only in the last float64 bit. A larger diff
-			// would mean a real convention mismatch (wrong width/pairing/base).
-			const tol = 1e-6
-			if maxAbs > tol {
-				t.Fatalf("training vs serving rope max abs diff = %g, want <= %g", maxAbs, tol)
-			}
+			testcheck.RequireRounded(t, "training vs serving rope", training, serving, 1+3+1, 2*(3+2+3), pairMagnitude*max(1, float64(tokens-1)))
 			// Guard against a no-op test: the untouched tail must be unchanged and
 			// the rotated head must actually differ from the input at pos>0.
 			if rd < width {
@@ -100,8 +103,8 @@ func TestTrainingRopeMatchesServingNeoX(t *testing.T) {
 					}
 				}
 			}
-			t.Logf("%s: headDim=%d ropeDim=%d rotated exactly, tail passthrough ok, max|serving-training|=%g",
-				tc.name, tc.headDim, tc.ropeDim, maxAbs)
+			t.Logf("%s: headDim=%d ropeDim=%d rotated within rounding, tail passthrough ok, max|serving-training|=%g",
+				tc.name, tc.headDim, tc.ropeDim, testcheck.MaxAbsDiff(serving, training))
 		})
 	}
 }

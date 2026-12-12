@@ -8,6 +8,8 @@ import (
 	"math"
 	"math/rand"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func TestAdaptiveShiftScaleBackwardFiniteDifference(t *testing.T) {
@@ -161,10 +163,9 @@ func TestPatchifyChannelMajorAdjoint(t *testing.T) {
 	for i := range x {
 		rhs += float64(x[i]) * float64(aty[i])
 	}
-	// Same multiset of products on both sides; only f64 summation order differs.
-	if math.Abs(lhs-rhs) > 1e-9*(1+math.Abs(lhs)) {
-		t.Fatalf("patchify adjoint identity: %g vs %g", lhs, rhs)
-	}
+	// Same multiset of products on both sides, each exact in float64 (two float32 significands); only the order of
+	// the float64 sums differs: each of len(y) terms.
+	testcheck.RequireRounded(t, "patchify adjoint identity", []float64{lhs}, []float64{rhs}, 0, 2*len(y), absoluteInnerProduct(ax, y))
 	roundTrip := make([]float32, len(x))
 	patchifyChannelMajorIndexed(channels, frames, height, width, p0, p1, p2, func(rowIndex, latentIndex int) {
 		roundTrip[latentIndex] = ax[rowIndex]
@@ -188,9 +189,7 @@ func TestPatchifyChannelMajorAdjoint(t *testing.T) {
 	for i := range rows {
 		rhs += float64(rows[i]) * float64(rowGrad[i])
 	}
-	if math.Abs(lhs-rhs) > 1e-9*(1+math.Abs(lhs)) {
-		t.Fatalf("unpatchify adjoint identity: %g vs %g", lhs, rhs)
-	}
+	testcheck.RequireRounded(t, "unpatchify adjoint identity", []float64{lhs}, []float64{rhs}, 0, 2*len(rows), absoluteInnerProduct(latent, latentGrad))
 	rowsBack := make([]float32, len(rows))
 	UnpatchifyChannelMajorTranspose(rowsBack, latent, channels, frames, height, width, p0, p1, p2)
 	for i := range rows {
@@ -228,4 +227,13 @@ func TestLinearGradientKernelsMatchLinearBackward(t *testing.T) {
 			t.Fatalf("dW diverges at %d: %g vs %g", i, dWWant[i], dWGot[i])
 		}
 	}
+}
+
+// absoluteInnerProduct is the sum of |left[i]*right[i]|: the magnitude of their inner product's terms.
+func absoluteInnerProduct(left, right []float32) float64 {
+	var sum float64
+	for index := range left {
+		sum += math.Abs(float64(left[index]) * float64(right[index]))
+	}
+	return sum
 }

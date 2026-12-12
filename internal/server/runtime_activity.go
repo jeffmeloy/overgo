@@ -108,17 +108,7 @@ func (h *Handler) runtimeActivitySnapshot(ctx context.Context) (runtimeActivityR
 	if err != nil {
 		return runtimeActivityResponse{}, err
 	}
-	activity := make([]servingActivity, 0, h.config.MaxStoredResponses)
-	page, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
-		Contracts: []artifact.DocumentContract{{
-			Kind: artifact.KindEvidence, MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
-		}},
-		AliasPrefixes: []string{runrecord.ServingAttemptAliasRoot},
-		Order:         overgodb.DocumentNewestFirst, MaxResults: h.config.MaxStoredResponses,
-	}, runrecord.ParseServingObservation, func(view overgodb.DocumentView, observation runrecord.ServingObservation) error {
-		activity = append(activity, servingActivity{ID: view.Content.Descriptor.ID, ServingObservation: observation})
-		return nil
-	})
+	activity, activityTruncated, err := servingActivityPage(ctx, store.ReadAtHead(), h.config.MaxStoredResponses)
 	if err != nil {
 		return runtimeActivityResponse{}, err
 	}
@@ -138,9 +128,52 @@ func (h *Handler) runtimeActivitySnapshot(ctx context.Context) (runtimeActivityR
 		Cursor: cursor, Limit: h.config.MaxStoredResponses,
 		Count: len(activity), PublishFail: h.observationErrors.Load(), Activity: activity, Operations: h.operations.List(),
 		Stages: stages, Decisions: decisions, Interactions: interactions,
-		Truncated: page.Truncated || stagesTruncated || decisionsTruncated || interactionsTruncated,
+		Truncated: activityTruncated || stagesTruncated || decisionsTruncated || interactionsTruncated,
 	}, err
 }
+
+// servingActivityPage is the newest serving attempts, up to limit, and
+// whether more stand behind them: the observations whose own attempt alias
+// (ServingObservation.AttemptAlias) binds them at the read's head, newest
+// first. It pages the schema's own positions and resolves each one's alias,
+// so a page costs what it reads, not a scan of every alias in the store.
+func servingActivityPage(ctx context.Context, read *overgodb.HeadRead, limit int) ([]servingActivity, bool, error) {
+	activity := make([]servingActivity, 0, limit)
+	truncated := false
+	query := overgodb.DocumentQuery{
+		Contracts: []artifact.DocumentContract{{
+			Kind: artifact.KindEvidence, MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
+		}},
+		Order: overgodb.DocumentNewestFirst,
+	}
+	visit := func(view overgodb.DocumentView, observation runrecord.ServingObservation) error {
+		target, bound, err := read.ResolveAlias(ctx, observation.AttemptAlias())
+		if err != nil || !bound || target != view.Content.Descriptor.ID {
+			return err
+		}
+		if len(activity) == limit {
+			truncated = true
+			return errServingActivityFull
+		}
+		activity = append(activity, servingActivity{ID: view.Content.Descriptor.ID, ServingObservation: observation})
+		return nil
+	}
+	for {
+		// One past the bound shows that more stand behind the page.
+		query.MaxResults = limit + 1 - len(activity)
+		page, err := overgodb.VisitDecodedDocuments(ctx, read, query, runrecord.ParseServingObservation, visit)
+		if errors.Is(err, errServingActivityFull) || err == nil && page.Next == nil {
+			return activity, truncated, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		query.Cursor = page.Next
+	}
+}
+
+// errServingActivityFull stops the activity's read at the attempt past its bound.
+var errServingActivityFull = errors.New("serving activity holds more attempts than its bound")
 
 func projectedDocuments(
 	ctx context.Context,

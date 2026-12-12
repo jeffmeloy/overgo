@@ -31,11 +31,13 @@ func TestRoPEMultiNativePairing(t *testing.T) {
 		testcheck.NoError(t, builder.Err())
 		value := testcheck.Must(NewValue(input.Shape, inputData))(t)
 		results := testcheck.Must(Execute([]*tensor.Tensor{output}, map[*tensor.Tensor]Value{input: value}))(t)
-		for index, actual := range results[output].Data {
-			if math.Abs(float64(actual-expected[index])) > 1e-6 {
-				t.Fatalf("native rotary channel %d: got %g, want %g", index, actual, expected[index])
-			}
-		}
+		// Two float32 rotations of one pair: here the angle is float64 and its cosine and sine are stored (one
+		// rounding each), then two products and a sum (three); ggml builds the angle by one float32 product per pair
+		// (pairs of them) after its powf, takes cosf/sinf (two roundings: within an ulp) and rotates (three), and
+		// prints the result (one). An angle's relative error moves the output by up to angle times the pair's
+		// magnitude, the largest position and the largest NeoX pair (4, 8) bounding both.
+		const pairs, position, pairMagnitude = 4, 7, 4 + 8
+		testcheck.RequireRounded(t, "native rotary", results[output].Data, expected, 1+3+pairs+2+2+3+1, 0, position*pairMagnitude)
 	}
 }
 
@@ -87,9 +89,9 @@ func TestExecuteElementwiseNormSoftmax(t *testing.T) {
 		for _, value := range got.Data[row*4 : row*4+4] {
 			sum += value
 		}
-		if math.Abs(float64(sum-1)) > 1e-6 {
-			t.Fatalf("softmax row %d sums to %v", row, sum)
-		}
+		// Each probability: its float64 exponential stored, the float64 sum stored, one division (three float32
+		// roundings); the test's float32 sum of four adds three more. The probabilities sum to one.
+		testcheck.RequireRounded(t, "softmax row sum", []float32{sum}, []float64{1}, 3+3, 4+1, 1)
 	}
 }
 
@@ -123,8 +125,9 @@ func TestExecuteGELUErf(t *testing.T) {
 	value, _ := NewValue(input.Shape, values)
 	results := testcheck.Must(Execute([]*tensor.Tensor{output}, map[*tensor.Tensor]Value{input: value}))(t)
 	for index, item := range results[output].Data {
+		// The executor's float64 expression, in its order, stored once: bit for bit.
 		want := float32(0.5 * float64(values[index]) * (1 + math.Erf(float64(values[index])/math.Sqrt2)))
-		if math.Abs(float64(item-want)) > 1e-7 {
+		if math.Float32bits(item) != math.Float32bits(want) {
 			t.Fatalf("GELU erf[%d] = %v, want %v", index, item, want)
 		}
 	}
@@ -172,11 +175,9 @@ func TestExecuteXIELU(t *testing.T) {
 		0.2*1.5*1.5 + 0.5*1.5,
 		0.2*3*3 + 0.5*3,
 	}
-	for index, item := range results[output].Data {
-		if math.Abs(float64(item-want[index])) > 1e-6 {
-			t.Fatalf("xIELU[%d] = %v, want %v", index, item, want[index])
-		}
-	}
+	// The executor: the stored coefficients (one rounding each) and epsilon (one), expm1 stored (one), and a float32
+	// product, product, and sum (three); the test's float32 chain makes as many. The largest terms: 0.2*3*3 + 0.5*3.
+	testcheck.RequireRounded(t, "xIELU", results[output].Data, want, 2*(2+1+1+3), 0, 0.2*3*3+0.5*3)
 }
 
 func TestExecuteAffineLayerNorm(t *testing.T) {
@@ -205,11 +206,24 @@ func TestExecuteAffineLayerNorm(t *testing.T) {
 			}
 		}
 	}
-	normalized := results[output].Data
-	if math.Abs(float64(normalized[0]-(-0.841635))) > 1e-5 ||
-		math.Abs(float64(normalized[3]-4.36654)) > 1e-5 {
-		t.Fatalf("unexpected affine LayerNorm output: %v", normalized)
+	want := make([]float64, len(inputValue.Data))
+	for row := range 2 {
+		values := inputValue.Data[row*4 : row*4+4]
+		var mean, variance float64
+		for _, value := range values {
+			mean += float64(value) / 4
+		}
+		for _, value := range values {
+			variance += (float64(value) - mean) * (float64(value) - mean) / 4
+		}
+		for column, value := range values {
+			want[row*4+column] = (float64(value)-mean)/math.Sqrt(variance+float64(float32(1e-5)))*float64(weightValue.Data[column]) + float64(biasValue.Data[column])
+		}
 	}
+	// The executor: mean and inverse stored, the float32 difference and product (four float32 roundings), then the
+	// weight's product and the bias's sum (two); float64 sums of four and the root and division on both sides. The
+	// largest terms: |x - mean| * inverse * weight + |bias| for the row whose deviation is 3 (row 1, weight 4).
+	testcheck.RequireRounded(t, "affine LayerNorm", results[output].Data, want, 4+2, 2*(4+4+3), 3/math.Sqrt(5)*4+1)
 }
 
 func TestExecuteSigmoidSoftplusAndL2Norm(t *testing.T) {
@@ -233,9 +247,10 @@ func TestExecuteSigmoidSoftplusAndL2Norm(t *testing.T) {
 		for _, item := range results[normalized].Data[row*3 : row*3+3] {
 			sumSquares += float64(item) * float64(item)
 		}
-		if math.Abs(sumSquares-1) > 1e-6 {
-			t.Fatalf("L2Norm row %d squared norm = %v", row, sumSquares)
-		}
+		// Each element: its float32 sigmoid and softplus and their sum (three roundings, each stored from float64),
+		// the stored inverse and its product (two); squared, each relative error doubles. The test's float64 squares
+		// and sum of three.
+		testcheck.RequireRounded(t, "L2Norm squared norm", []float64{sumSquares}, []float64{1}, 2*(3+2), 3+3+3, 1)
 	}
 }
 
@@ -248,11 +263,8 @@ func TestExecuteAtan(t *testing.T) {
 		input: {Shape: input.Shape, Data: []float32{-1, 0, 1}},
 	}))(t)
 	want := []float32{-math.Pi / 4, 0, math.Pi / 4}
-	for index := range want {
-		if diff := math.Abs(float64(values[output].Data[index] - want[index])); diff > 1e-7 {
-			t.Fatalf("atan[%d] diff %g", index, diff)
-		}
-	}
+	// math.Atan (within an ulp: two float64 roundings) stored once; the constant stored once.
+	testcheck.RequireRounded(t, "atan", values[output].Data, want, 1+1, 2, math.Pi/4)
 }
 
 func TestExecuteRoPENormalWithFrequencyFactors(t *testing.T) {
@@ -273,10 +285,10 @@ func TestExecuteRoPENormalWithFrequencyFactors(t *testing.T) {
 		float32(math.Cos(1)),
 		float32(math.Sin(1)),
 	}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("RoPE output[%d] = %v, want %v", index, value, want[index])
-		}
+	// Base one makes every angle the position over its factor, exactly; rotating (1, 0) multiplies by one and adds
+	// zero, so each output is its float64 cosine or sine stored once, as the want is: bit for bit.
+	if !slices.Equal(results[output].Data, want) {
+		t.Fatalf("RoPE output = %v, want %v", results[output].Data, want)
 	}
 }
 
@@ -299,11 +311,9 @@ func TestExecuteSSMConv(t *testing.T) {
 		weights: weightValue,
 	}))(t)
 	want := []float32{-2, 14, -2, 20, -2, 26}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("SSMConv output[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	// A float32 dot of three taps (three roundings) on weights stored from tenths (one); the largest terms are the
+	// last window's 30*0.1 + 40*0.2 + 50*0.3.
+	testcheck.RequireRounded(t, "SSMConv", results[output].Data, want, 3+1, 0, 30*0.1+40*0.2+50*0.3)
 }
 
 func TestExecuteSSMScan(t *testing.T) {
@@ -326,11 +336,10 @@ func TestExecuteSSMScan(t *testing.T) {
 	results := testcheck.Must(Execute([]*tensor.Tensor{output}, feeds))(t)
 	logTwo := float32(math.Log(2))
 	want := []float32{3 + 2*logTwo, logTwo, 1 + 2*logTwo, 2 + 3*logTwo}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("SSMScan output[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	// Softplus(0) = log 2 stored (one rounding), x*delta (one), the state's factor product and update (three), the
+	// output's float32 sum of two (two); the test stores log 2 and makes a product and a sum (three). The largest
+	// terms: state 2 plus 3*log 2 from the second token.
+	testcheck.RequireRounded(t, "SSMScan", results[output].Data, want, 1+1+3+2+3, 2, 2+3*math.Ln2)
 }
 
 func TestExecuteGatedDeltaNet(t *testing.T) {
@@ -359,11 +368,10 @@ func TestExecuteGatedDeltaNet(t *testing.T) {
 		-rootTwo, -rootTwo,
 		2, 4, 3, 5,
 	}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("GatedDeltaNet output[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	// The executor's float32 state update and read-out on whole numbers are exact but for the stored scale
+	// 1/sqrt(2) and its product (two roundings); the test stores sqrt(2) and divides (two). The largest terms are
+	// the state's |2| + |3| and |4| + |5| read by a query of ones, over sqrt(2).
+	testcheck.RequireRounded(t, "GatedDeltaNet", results[output].Data, want, 2+2, 2, (4+5)/math.Sqrt2)
 }
 
 func TestExecuteGatedLinearAttention(t *testing.T) {
@@ -384,10 +392,9 @@ func TestExecuteGatedLinearAttention(t *testing.T) {
 	}
 	results := testcheck.Must(Execute([]*tensor.Tensor{output}, feeds))(t)
 	want := []float32{34.5, 46, 4.5, 7, 1.75, 2.75, 3, 4}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("GatedLinearAttention output[%d] = %v, want %v", index, value, want[index])
-		}
+	// Small whole numbers, halves and quarters: every product and sum the float32 recurrence makes is exact.
+	if !slices.Equal(results[output].Data, want) {
+		t.Fatalf("GatedLinearAttention output = %v, want %v", results[output].Data, want)
 	}
 }
 
@@ -411,10 +418,9 @@ func TestExecuteRWKV6(t *testing.T) {
 	}
 	results := testcheck.Must(Execute([]*tensor.Tensor{output}, feeds))(t)
 	want := []float32{16.5, 22, 10.25, 14.5, 3.5, 6, 4, 6}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("WKV6 output[%d] = %v, want %v", index, value, want[index])
-		}
+	// Small whole numbers, halves and quarters: every product and sum the float32 recurrence makes is exact.
+	if !slices.Equal(results[output].Data, want) {
+		t.Fatalf("WKV6 output = %v, want %v", results[output].Data, want)
 	}
 }
 
@@ -446,11 +452,11 @@ func TestExecuteSumRowsAndRWKV7(t *testing.T) {
 			t.Fatalf("SumRows output[%d] = %v, want %v", index, results[reduced].Data[index], want)
 		}
 	}
-	for index, want := range []float32{58.45, 85.79, 3.65, 6.7, 5.83, 9.44} {
-		if math.Abs(float64(results[packed].Data[index]-want)) > 1e-5 {
-			t.Fatalf("WKV7 output[%d] = %v, want %v", index, results[packed].Data[index], want)
-		}
-	}
+	// The float32 recurrence on tenths stored (one rounding each): state*a sum of two (three roundings), the next
+	// state's three products and two sums (four on its longest path), the read-out's sum of two (three); the want's
+	// decimal stored once. The largest terms: receptance 6 times a next state of at most 4*0.25 + 4*2 + 11*0.4.
+	wantPacked := []float32{58.45, 85.79, 3.65, 6.7, 5.83, 9.44}
+	testcheck.RequireRounded(t, "WKV7", results[packed].Data, wantPacked, 1+3+4+3+1, 0, 5*(2*0.5+3*1+1.1*0.3)+6*(4*0.25+4*2+1.1*0.4)+5*(1*0.5+3*1+1.1*0.3)+6*(3*0.25+3*2+1.1*0.4))
 }
 
 func TestExecuteSparsePrimitives(t *testing.T) {
@@ -493,11 +499,9 @@ func TestExecuteSparsePrimitives(t *testing.T) {
 		float32((10 + 40*math.Exp(3)) / (1 + math.Exp(3))),
 		float32((10 + 30*math.Exp(2)) / (1 + math.Exp(2))),
 	}
-	for index, want := range wantAttention {
-		if got := results[attention].Data[index]; math.Abs(float64(got-want)) > 1e-5 {
-			t.Fatalf("SparseAttention output[%d] = %v, want %v", index, got, want)
-		}
-	}
+	// Float64 scores, exponentials, sum and weighted sum of two keys, stored once; the want's float64 expression
+	// stored once. The weights sum to one: the largest value, 40, bounds the terms.
+	testcheck.RequireRounded(t, "SparseAttention", results[attention].Data, wantAttention, 1+1, 2*(2+2+2+2), 40)
 	if got := results[causalAttention].Data; !reflect.DeepEqual(got, []float32{10, 10}) {
 		t.Fatalf("causal SparseAttention = %v, want [10 10]", got)
 	}
@@ -539,10 +543,9 @@ func TestExecuteGatedDeltaNetRepeatInterleave(t *testing.T) {
 		beta: betaValue, state: stateValue,
 	}))(t)
 	scale := float32(1 / math.Sqrt(2))
-	for index, want := range []float32{scale, scale, scale, scale, 0, 0, 0, 0} {
-		if got := results[interleaved].Data[index]; math.Abs(float64(got-want)) > 1e-6 {
-			t.Fatalf("repeat-interleave output[%d] = %v, want %v", index, got, want)
-		}
+	// The state and read-out on ones and zeros are exact; each output is the stored scale times one, bit for bit.
+	if want := []float32{scale, scale, scale, scale, 0, 0, 0, 0}; !slices.Equal(results[interleaved].Data[:8], want) {
+		t.Fatalf("repeat-interleave output = %v, want %v", results[interleaved].Data[:8], want)
 	}
 	if reflect.DeepEqual(results[cyclic].Data[:8], results[interleaved].Data[:8]) {
 		t.Fatal("cyclic and repeat-interleave head mapping unexpectedly match")
@@ -608,9 +611,8 @@ func TestExecuteAttentionALiBiMatchesLlamaSlope(t *testing.T) {
 	}))(t)
 	older := math.Exp(-0.25) // one-token distance times the single-head 2^-2 slope
 	want := float32((older + 3) / (older + 1))
-	if got := results[output].Data[0]; math.Abs(float64(got-want)) > 1e-6 {
-		t.Fatalf("ALiBi attention = %v, want %v", got, want)
-	}
+	// Float64 slope, scores, exponentials, sum and weighted sum of two, stored once; the want stored once.
+	testcheck.RequireRounded(t, "ALiBi attention", results[output].Data, []float32{want}, 1+1, 2*(3+2+2+2), 3)
 }
 
 func TestExecuteMoETopKNormalization(t *testing.T) {
@@ -641,11 +643,9 @@ func TestExecuteMoETopKNormalization(t *testing.T) {
 		float32(p0*wantActivation0 + p1*3*wantActivation1),
 		float32(p0*2*wantActivation0 + p1*4*wantActivation1),
 	}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-5 {
-			t.Fatalf("MoE output[%d] = %v, want %v", index, got, want[index])
-		}
-	}
+	// Float64 routing, activations and weighted sum, stored once; the want's float64 expression stored once. The
+	// largest terms: the second output's 2*silu(1) and 4*silu(2), the weights summing to one.
+	testcheck.RequireRounded(t, "MoE output", results[output].Data, want, 1+1, 2*moeFloat64Roundings, 4*2)
 }
 
 func TestExecuteUngatedMoE(t *testing.T) {
@@ -674,11 +674,7 @@ func TestExecuteUngatedMoE(t *testing.T) {
 		float32(p0*wantActivation0 + p1*3*wantActivation1),
 		float32(p0*2*wantActivation0 + p1*4*wantActivation1),
 	}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-5 {
-			t.Fatalf("ungated MoE output[%d] = %v, want %v", index, got, want[index])
-		}
-	}
+	testcheck.RequireRounded(t, "ungated MoE output", results[output].Data, want, 1+1, 2*moeFloat64Roundings, 4*2)
 }
 
 func TestExecuteUngatedMoEWithSelectionBias(t *testing.T) {
@@ -703,11 +699,7 @@ func TestExecuteUngatedMoEWithSelectionBias(t *testing.T) {
 	}))(t)
 	activation := 2 / (1 + math.Exp(-2))
 	want := []float32{float32(3 * activation), float32(4 * activation)}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-5 {
-			t.Fatalf("biased ungated MoE output[%d] = %v, want %v", index, got, want[index])
-		}
-	}
+	testcheck.RequireRounded(t, "biased ungated MoE output", results[output].Data, want, 1+1, 2*moeFloat64Roundings, 4*2)
 }
 
 func TestExecuteReLUMoEWithRouterInput(t *testing.T) {
@@ -734,11 +726,9 @@ func TestExecuteReLUMoEWithRouterInput(t *testing.T) {
 		up:          values(up.Shape, []float32{0, 2, 0, 0}),
 		down:        values(down.Shape, []float32{3, 4, 0, 0}),
 	}))(t)
-	want := []float32{6, 8}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-6 {
-			t.Fatalf("ReLU MoE output[%d] = %v, want %v", index, got, want[index])
-		}
+	// One expert selected and normalized to weight one; a ReLU of whole numbers: exact.
+	if want := []float32{6, 8}; !slices.Equal(results[output].Data, want) {
+		t.Fatalf("ReLU MoE output = %v, want %v", results[output].Data, want)
 	}
 }
 
@@ -767,11 +757,8 @@ func TestExecuteGroupedMoEWithRouterInput(t *testing.T) {
 	}))(t)
 	activation := float32(2 / (1 + math.Exp(-2)))
 	want := []float32{20 * activation, 24 * activation}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-5 {
-			t.Fatalf("grouped MoE output[%d] = %v, want %v", index, got, want[index])
-		}
-	}
+	// The executor's float64 work stored once; the test stores the activation and multiplies (two).
+	testcheck.RequireRounded(t, "grouped MoE output", results[output].Data, want, 1+2, 2*moeFloat64Roundings, 24*2)
 }
 
 func TestExecuteGELUMoE(t *testing.T) {
@@ -796,11 +783,9 @@ func TestExecuteGELUMoE(t *testing.T) {
 	gateDot := float16Round(1)
 	wantActivation := float16Round(float32(hostmath.GELUTanh(float64(gateDot)))) * 2
 	want := []float32{3 * wantActivation, 4 * wantActivation}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-6 {
-			t.Fatalf("GELU MoE output[%d] = %v, want %v", index, got, want[index])
-		}
-	}
+	// The executor's float64 work stored once; the test's float16-rounded activation is exact in float32, and its
+	// doubling and products (one rounding) are float32. The largest term: 4 * 2 * gelu(1).
+	testcheck.RequireRounded(t, "GELU MoE output", results[output].Data, want, 1+1, moeFloat64Roundings, 4*2)
 }
 
 func TestExecuteGELUMoEExpertScale(t *testing.T) {
@@ -829,9 +814,7 @@ func TestExecuteGELUMoEExpertScale(t *testing.T) {
 	results := testcheck.Must(Execute([]*tensor.Tensor{output}, feeds))(t)
 	gelu := moeGELU(1)
 	want := float32(6 * gelu)
-	if got := results[output].Data[0]; math.Abs(float64(got-want)) > 1e-6 {
-		t.Fatalf("scaled GELU MoE = %g, want %g", got, want)
-	}
+	testcheck.RequireRounded(t, "scaled GELU MoE", results[output].Data, []float32{want}, 1+1, 2*moeFloat64Roundings, 6)
 }
 
 func TestExecuteRoPEMulti(t *testing.T) {
@@ -876,10 +859,9 @@ func TestExecuteRoPEMulti(t *testing.T) {
 					want[first+1] = data[first]*sine + data[first+1]*cosine
 				}
 			}
-			for index, value := range results[output].Data {
-				if math.Abs(float64(value-want[index])) > 1e-6 {
-					t.Fatalf("RoPEMulti output[%d] = %v, want %v", index, value, want[index])
-				}
+			// The executor's angle, stored cosine and sine and float32 rotation, in its order: bit for bit.
+			if !slices.Equal(results[output].Data, want) {
+				t.Fatalf("RoPEMulti output = %v, want %v", results[output].Data, want)
 			}
 		})
 	}
@@ -967,11 +949,9 @@ func TestExecuteRoPENeoX(t *testing.T) {
 		1*sine + 3*cosine,
 		2*float32(math.Sin(0.01)) + 4*float32(math.Cos(0.01)),
 	}
-	for i := range want {
-		if difference := math.Abs(float64(got[4+i] - want[i])); difference > 1e-6 {
-			t.Fatalf("position-one value[%d] = %v, want %v", i, got[4+i], want[i])
-		}
-	}
+	// Both sides store a cosine and a sine (one rounding each) and make two products and a sum (three); the
+	// executor's angle 10000^(-1/2) is float64 (two roundings). The largest pair: 2 and 4.
+	testcheck.RequireRounded(t, "position-one value", got[4:], want, 2*(1+3), 2+2, 2+4)
 }
 
 func TestExecuteRoPENormal(t *testing.T) {
@@ -988,11 +968,9 @@ func TestExecuteRoPENormal(t *testing.T) {
 		1, 2, 3, 4,
 		-1.1426396, 1.9220756, 2.9598503, 4.0297995,
 	}
-	for index := range want {
-		if difference := math.Abs(float64(got[index] - want[index])); difference > 1e-5 {
-			t.Fatalf("normal RoPE value[%d] = %v, want %v", index, got[index], want[index])
-		}
-	}
+	// The want is a float32 rotation like the executor's, printed: its cosine and sine stored, two products and a
+	// sum, on each side; the float64 angle and functions (four). The largest pair: 3 and 4.
+	testcheck.RequireRounded(t, "normal RoPE value", got, want, 2*(1+3), 2*4, 3+4)
 }
 
 func TestExecuteYaRNRoPEAppliesMagnitudeAndFrequencyBlend(t *testing.T) {
@@ -1011,7 +989,9 @@ func TestExecuteYaRNRoPEAppliesMagnitudeAndFrequencyBlend(t *testing.T) {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
 			t.Fatalf("YaRN output[%d] is non-finite", index)
 		}
-		differs = differs || math.Abs(float64(value-results[linear].Data[index])) > 1e-5
+		// Both rotate the same input by float32 products; they differ only if YaRN moved a value past the rounding
+		// of two such rotations of the pair (1, 3) or (2, 4).
+		differs = differs || math.Abs(float64(value-results[linear].Data[index])) > testcheck.MixedRoundingBound(2*(1+3), 2*4, 2+4)
 	}
 	if !differs {
 		t.Fatal("YaRN output equals pure linear interpolation")
@@ -1062,11 +1042,9 @@ func TestExecuteWindowAttentionWithBidirectionalBlocks(t *testing.T) {
 		blocks: {Shape: blocks.Shape, Data: []float32{-1, 0, 0, -1, -1}},
 	}))(t)
 	want := []float32{1, 7.0 / 3, 7.0 / 3, 14.0 / 3, 28.0 / 3}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("block attention[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	// Equal scores: float64 weights of one over at most three keys and their weighted sum (three roundings each
+	// way), stored once; the constant stored once. The largest values summed: 4 + 8 + 16.
+	testcheck.RequireRounded(t, "block attention", results[output].Data, want, 1+1, attentionFloat64Roundings(3), 4+8+16)
 }
 
 func TestExecuteAttentionSinksAddHiddenLogit(t *testing.T) {
@@ -1082,9 +1060,9 @@ func TestExecuteAttentionSinksAddHiddenLogit(t *testing.T) {
 		value: {Shape: value.Shape, Data: []float32{2, 4}},
 		sinks: {Shape: sinks.Shape, Data: []float32{float32(math.Log(2))}},
 	}))(t)
-	if difference := math.Abs(float64(results[output].Data[0] - 1.5)); difference > 1e-6 {
-		t.Fatalf("sink attention = %v, want 1.5", results[output].Data[0])
-	}
+	// The sink's log 2 stored (one rounding: exp of it moves by its relative error) and the float64 softmax of
+	// three logits stored once.
+	testcheck.RequireRounded(t, "sink attention", results[output].Data, []float64{1.5}, 1+1, attentionFloat64Roundings(3), 2+4)
 }
 
 func TestExecuteRepeatHeads(t *testing.T) {
@@ -1120,9 +1098,7 @@ func TestExecuteSigmoidMoEUsesBiasOnlyForSelection(t *testing.T) {
 		bias:   {Shape: bias.Shape, Data: []float32{-1, 1}},
 	}))(t)
 	want := float32(6 / (1 + math.Exp(-2)))
-	if difference := math.Abs(float64(results[output].Data[0] - want)); difference > 1e-6 {
-		t.Fatalf("sigmoid MoE output = %v, want %v", results[output].Data[0], want)
-	}
+	testcheck.RequireRounded(t, "sigmoid MoE output", results[output].Data, []float32{want}, 1+1, 2*moeFloat64Roundings, 6)
 }
 
 func TestExecuteLimitedSigmoidMoE(t *testing.T) {
@@ -1140,9 +1116,9 @@ func TestExecuteLimitedSigmoidMoE(t *testing.T) {
 		up:     {Shape: up.Shape, Data: []float32{2}},
 		down:   {Shape: down.Shape, Data: []float32{1}},
 	}))(t)
-	if difference := math.Abs(float64(results[output].Data[0] - 1)); difference > 1e-6 {
-		t.Fatalf("limited sigmoid MoE output = %v, want 1", results[output].Data[0])
-	}
+	// The clamp limits the gate's activation to one and the up projection to one: the float64 product of them,
+	// the normalized weight one and the down weight one, stored once.
+	testcheck.RequireRounded(t, "limited sigmoid MoE output", results[output].Data, []float64{1}, 1, moeFloat64Roundings, 1)
 }
 
 func TestExecuteFusedGateUpMoEMatchesSeparate(t *testing.T) {
@@ -1163,7 +1139,9 @@ func TestExecuteFusedGateUpMoEMatchesSeparate(t *testing.T) {
 		gateUp: {Shape: gateUp.Shape, Data: []float32{1, 3, 2, 4}},
 		down:   {Shape: down.Shape, Data: []float32{1, 3}},
 	}))(t)
-	if difference := math.Abs(float64(results[separate].Data[0] - results[fused].Data[0])); difference > 1e-6 {
+	// The fused bank only moves where the gate and up rows are read from: the same float64 operations in the
+	// same order, stored once, bit for bit.
+	if math.Float32bits(results[separate].Data[0]) != math.Float32bits(results[fused].Data[0]) {
 		t.Fatalf("fused MoE output = %v, separate = %v", results[fused].Data[0], results[separate].Data[0])
 	}
 }
@@ -1183,9 +1161,9 @@ func TestExecuteSoftcappedAttention(t *testing.T) {
 	capped := 2 * math.Tanh(5)
 	want := float32((math.Exp(capped) + 3*math.Exp(-capped)) /
 		(math.Exp(capped) + math.Exp(-capped)))
-	if difference := math.Abs(float64(results[output].Data[0] - want)); difference > 1e-6 {
-		t.Fatalf("softcapped attention = %v, want %v", results[output].Data[0], want)
-	}
+	// Float64 dot, softcap (tanh within an ulp: two roundings, a division and a product), exponentials, sum and
+	// weighted sum of two, stored once on each side.
+	testcheck.RequireRounded(t, "softcapped attention", results[output].Data, []float32{want}, 1+1, 2*(attentionFloat64Roundings(2)+4), 3)
 }
 
 func TestExecuteCachedAttentionAndConcat(t *testing.T) {
@@ -1271,11 +1249,7 @@ func TestExecuteSymmetricWindowAttention(t *testing.T) {
 		value: {Shape: shape, Data: []float32{1, 2, 4, 8, 16}},
 	}))(t)
 	want := []float32{7.0 / 3, 15.0 / 4, 31.0 / 5, 30.0 / 4, 28.0 / 3}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("symmetric attention[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	testcheck.RequireRounded(t, "symmetric attention", results[output].Data, want, 1+1, attentionFloat64Roundings(5), 1+2+4+8+16)
 	attributes := output.Attrs.(tensor.AttentionAttributes)
 	if !attributes.SymmetricWindow || attributes.Causal || attributes.Window != 4 {
 		t.Fatalf("unexpected symmetric attention attributes: %+v", attributes)
@@ -1297,11 +1271,7 @@ func TestExecuteSymmetricWindowAttentionWithSinks(t *testing.T) {
 		sinks: {Shape: sinks.Shape, Data: []float32{0}},
 	}))(t)
 	want := []float32{7.0 / 4, 15.0 / 5, 31.0 / 6, 30.0 / 5, 28.0 / 4}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("symmetric sink attention[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	testcheck.RequireRounded(t, "symmetric sink attention", results[output].Data, want, 1+1, attentionFloat64Roundings(6), 1+2+4+8+16)
 }
 
 func TestExecuteChunkedWindowAttention(t *testing.T) {
@@ -1317,11 +1287,7 @@ func TestExecuteChunkedWindowAttention(t *testing.T) {
 		value: {Shape: shape, Data: []float32{1, 2, 4, 8, 16, 32}},
 	}))(t)
 	want := []float32{1, 1.5, 7.0 / 3, 15.0 / 4, 16, 24}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
-			t.Fatalf("chunked attention[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	testcheck.RequireRounded(t, "chunked attention", results[output].Data, want, 1+1, attentionFloat64Roundings(4), 1+2+4+8+16+32)
 	attributes := output.Attrs.(tensor.AttentionAttributes)
 	if !attributes.ChunkedWindow || !attributes.Causal || attributes.Window != 4 {
 		t.Fatalf("unexpected chunked attention attributes: %+v", attributes)
@@ -1354,11 +1320,9 @@ func TestExecuteOpenAIMoEUsesSelectedSoftmaxAndBiases(t *testing.T) {
 	activation0 := 1 / (1 + math.Exp(-1.702))
 	activation1 := 2 / (1 + math.Exp(-3.404)) * 2
 	want := []float64{0.25*activation0 + 0.75*2, 0.25 + 0.75*activation1}
-	for index, value := range results[output].Data {
-		if math.Abs(float64(value)-want[index]) > 1e-6 {
-			t.Fatalf("OpenAI MoE[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	// The router bias log 3 stored (one rounding, carried into the weights), the float64 routing, activations and
+	// sums, stored once. The largest terms: 0.25 + 0.75*activation1, activation1 below 4.
+	testcheck.RequireRounded(t, "OpenAI MoE", results[output].Data, want, 1+1, 2*moeFloat64Roundings, 0.25+0.75*4)
 	attributes := output.Attrs.(tensor.MoEAttributes)
 	if attributes.Routing != tensor.MoERoutingSelectedSoftmax ||
 		attributes.Activation != tensor.MoEActivationSwiGLUOAI ||
@@ -1384,11 +1348,10 @@ func TestExecuteDeepSeek4RawAttention(t *testing.T) {
 		positions: {Shape: positions.Shape, Data: []float32{0}},
 		sinks:     {Shape: sinks.Shape, Data: []float32{-100}},
 	}))(t)
-	for index, want := range []float32{3, 4} {
-		if difference := math.Abs(float64(results[output].Data[index] - want)); difference > 1e-6 {
-			t.Fatalf("DeepSeek 4 raw attention[%d] = %v, want %v", index, results[output].Data[index], want)
-		}
-	}
+	// One key at position zero, its rotation the identity; a sink of -100 moves the weight by exp(-100), far
+	// below a rounding. The float64 weight times each value stored (one rounding), added to zero, and rotated back
+	// by the identity in float32 (a stored cosine and sine, three roundings).
+	testcheck.RequireRounded(t, "DeepSeek 4 raw attention", results[output].Data, []float32{3, 4}, 1+1+3, attentionFloat64Roundings(2), 3+4)
 }
 
 func TestExecuteDeepSeek4RawAttentionHonorsPositionGaps(t *testing.T) {
@@ -1415,11 +1378,9 @@ func TestExecuteDeepSeek4RawAttentionHonorsPositionGaps(t *testing.T) {
 		cacheWithoutOld:     {Shape: cacheWithoutOld.Shape, Data: []float32{2, 1, 4, 3}},
 		positionsWithoutOld: {Shape: positionsWithoutOld.Shape, Data: []float32{2, 3}},
 	}))(t)
-	for index, want := range results[withoutOld].Data {
-		if difference := math.Abs(float64(results[withGap].Data[index] - want)); difference > 1e-6 {
-			t.Fatalf("DeepSeek 4 gapped attention[%d] = %v, want %v", index, results[withGap].Data[index], want)
-		}
-	}
+	// The same two keys, their rotations and the same float64 softmax on both sides; the float32 accumulation of
+	// two weighted values (two roundings) and the inverse rotation (a stored cosine and sine, three) on each side.
+	testcheck.RequireRounded(t, "DeepSeek 4 gapped attention", results[withGap].Data, results[withoutOld].Data, 2*(2+1+3), 2*attentionFloat64Roundings(2), 2+1+4+3)
 }
 
 func TestDeepSeek4CompressedBlocksSkipIncompletePositionGroup(t *testing.T) {
@@ -1506,11 +1467,11 @@ func TestExecuteDeepSeek4CompressedAttention(t *testing.T) {
 				(1 + compressed*math.Cos(float64(position))) / 2,
 				-compressed * math.Sin(float64(position)) / 2,
 			}
-			for index, value := range results[output].Data {
-				if math.Abs(float64(value)-want[index]) > 1e-5 {
-					t.Fatalf("DeepSeek 4 ratio %d attention[%d] = %v, want %v", ratio, index, value, want[index])
-				}
-			}
+			// The compressed block: its float64 pooling and RMS norm stored (two roundings, epsilon stored: one); its
+			// rotation (a stored cosine and sine and three); the weighted values stored and summed over the raw and
+			// the compressed key (three); the inverse rotation (four). The want is float64. The largest terms: the
+			// two values, one and 2/sqrt(2), their rotation's sum, halved.
+			testcheck.RequireRounded(t, "DeepSeek 4 compressed attention", results[output].Data, want, 2+1+4+3+4, 2*attentionFloat64Roundings(2)+2*8, (1+2*math.Sqrt2)/2)
 		})
 	}
 }
@@ -1536,15 +1497,11 @@ func TestExecuteDeepSeek4HCAndFixedRouting(t *testing.T) {
 		gate: {Shape: gate.Shape, Data: []float32{0, 0, 2, 0}}, up: {Shape: up.Shape, Data: []float32{0, 0, 1, 0}},
 		down: {Shape: down.Shape, Data: []float32{0, 0, 3, 0}}, selected: {Shape: selected.Shape, Data: []float32{1}},
 	}))(t)
-	for index, want := range []float32{2.000004, 4.000008} {
-		if difference := math.Abs(float64(results[head].Data[index] - want)); difference > 1e-5 {
-			t.Fatalf("DeepSeek 4 HC head[%d] = %v, want %v", index, results[head].Data[index], want)
-		}
-	}
+	// Zero mixes give each stream the float64 weight sigmoid(0) + epsilon (epsilon stored: one rounding): each
+	// stream's product stored (one) and the float32 sum of two streams (one); the decimal want stored (one).
+	testcheck.RequireRounded(t, "DeepSeek 4 HC head", results[head].Data, []float32{2.000004, 4.000008}, 1+1+1+1, 4, 2*4*(0.5+1e-6))
 	wantMoE := float32(3 / (1 + math.Exp(-1)))
-	if difference := math.Abs(float64(results[moe].Data[0] - wantMoE)); difference > 1e-6 {
-		t.Fatalf("DeepSeek 4 fixed MoE = %v, want %v", results[moe].Data[0], wantMoE)
-	}
+	testcheck.RequireRounded(t, "DeepSeek 4 fixed MoE", results[moe].Data[:1], []float32{wantMoE}, 1+1, 2*moeFloat64Roundings, 3)
 }
 
 func TestExecuteAttentionWithT5RelativeBias(t *testing.T) {
@@ -1561,11 +1518,10 @@ func TestExecuteAttentionWithT5RelativeBias(t *testing.T) {
 		value: {Shape: zeroShape, Data: []float32{1, 3}},
 		bias:  {Shape: tensor.MustShape(1, 4), Data: []float32{0, 0, 0, 10}},
 	}))(t)
-	got := results[output].Data
-	if math.Abs(float64(got[0]-2.9999092)) > 1e-5 ||
-		math.Abs(float64(got[1]-2)) > 1e-5 {
-		t.Fatalf("relative-bias attention = %v, want approximately [2.9999092 2]", got)
-	}
+	// Query 0 sees bias 0 for itself and 10 for the later key: (1 + 3e^10)/(1 + e^10); query 1 sees 0 and 0. The
+	// float64 softmax of two stored once.
+	far := math.Exp(10)
+	testcheck.RequireRounded(t, "relative-bias attention", results[output].Data, []float64{(1 + 3*far) / (1 + far), 2}, 1, attentionFloat64Roundings(2), 3)
 }
 
 func TestT5DecoderRelativeBucketUsesAbsoluteQueryPosition(t *testing.T) {
@@ -1612,12 +1568,12 @@ func TestExecuteSameConv1DAndGroupNorm(t *testing.T) {
 	if !reflect.DeepEqual(results[convolution].Data, []float32{7, 13, 11}) {
 		t.Fatalf("same Conv1D = %v, want [7 13 11]", results[convolution].Data)
 	}
-	want := []float64{-1.2126768, -0.7276061, -1.2126768, -0.7276061, 0.7276061, 1.2126768, 0.7276061, 1.2126768}
-	for index, value := range results[normalized].Data {
-		if math.Abs(float64(value)-want[index]) > 1e-5 {
-			t.Fatalf("group norm[%d] = %v, want %v", index, value, want[index])
-		}
-	}
+	// Groups {1,2,5,6} and {3,4,7,8}: mean 3.5 and 5.5, variance 4.25 each.
+	inverse := 1 / math.Sqrt(4.25+float64(float32(1e-5)))
+	want := []float64{-2.5 * inverse, -1.5 * inverse, -2.5 * inverse, -1.5 * inverse, 1.5 * inverse, 2.5 * inverse, 1.5 * inverse, 2.5 * inverse}
+	// The float64 normalization stored (one rounding), the float32 weight product and bias sum (two); the float64
+	// mean and variance of four and the root and division on both sides.
+	testcheck.RequireRounded(t, "group norm", results[normalized].Data, want, 1+2, 2*(4+4+3), 2.5*inverse)
 }
 
 func TestExecuteGroupedMulMat(t *testing.T) {
@@ -1724,11 +1680,9 @@ func TestExecuteLoRAFusedMoE(t *testing.T) {
 	results := testcheck.Must(Execute([]*tensor.Tensor{output}, feeds))(t)
 	activated := float32(7 / (1 + math.Exp(-1)))
 	want := []float32{activated, 2 * activated}
-	for index, got := range results[output].Data {
-		if math.Abs(float64(got-want[index])) > 1e-5 {
-			t.Fatalf("MoE output = %v, want %v", results[output].Data, want)
-		}
-	}
+	// The merged weights are whole numbers; the float64 routing and activation stored once; the want stored once
+	// and doubled exactly.
+	testcheck.RequireRounded(t, "LoRA MoE output", results[output].Data, want, 1+1, 2*moeFloat64Roundings, 2*7)
 	merged := false
 	for _, node := range testcheck.Must(tensor.CompileProgram(output))(t).Order() {
 		merged = merged || node.Op == tensor.OpLoRAMerge
@@ -1791,3 +1745,14 @@ func TestExecuteSAMAttentionUniform(t *testing.T) {
 		t.Fatalf("SAM attention = %v, want %v", results[output].Data, want)
 	}
 }
+
+// moeFloat64Roundings counts the float64 roundings on the longest path of the executor's MoE for these one- and
+// two-channel fixtures: the router dot and bias (two), the routing function (exponentials within an ulp, a sum and a
+// division: four), the normalization (two), the gate and up dots (two), the activation (exponential within an ulp, a
+// sum, a division and a product: five), the down product and the routed product and sum (three).
+const moeFloat64Roundings = 2 + 4 + 2 + 2 + 5 + 3
+
+// attentionFloat64Roundings counts the float64 roundings on the longest path of the executor's attention over keys
+// keys: the score's product and scale (two), the exponential within an ulp (two), the sum of keys, the weighted sum
+// of keys (each keys) and the division.
+func attentionFloat64Roundings(keys int) int { return 2 + 2 + keys + keys + 1 }

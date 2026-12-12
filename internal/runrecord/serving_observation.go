@@ -170,9 +170,7 @@ func RequireServingAttemptObservation(
 	if !observation.Operation.Valid() {
 		return ServingObservation{}, errors.New("run record: serving observation has no operation binding")
 	}
-	current, found, err := artifact.ResolveAlias(
-		ctx, reader, servingAttemptAlias(observation.Operation, observation.Attempt),
-	)
+	current, found, err := artifact.ResolveAlias(ctx, reader, observation.AttemptAlias())
 	if err != nil {
 		return ServingObservation{}, err
 	}
@@ -199,12 +197,20 @@ func (value ServingObservation) Lineage() []artifact.Lineage {
 	return artifact.DependencyLineage(value.ID, parents...)
 }
 
-func (value ServingObservation) Batch(key string) (artifact.Batch, error) {
-	alias := ServingAttemptAliasRoot + value.ID.String()
+// AttemptAlias is the one name under ServingAttemptAliasRoot that binds the
+// observation as a serving attempt: its operation's attempt, or its own
+// identity where no operation binds it. Batch binds it once and nothing
+// moves or removes it; an observation committed without it is evidence of
+// another record (a gate's proof), not serving activity.
+func (value ServingObservation) AttemptAlias() string {
 	if value.Operation.Valid() {
-		alias = servingAttemptAlias(value.Operation, value.Attempt)
+		return servingAttemptAlias(value.Operation, value.Attempt)
 	}
-	batch, err := servingObservationCodec().Batch(key, value, value.Lineage(), []artifact.AliasBinding{{Name: alias, Target: value.ID}})
+	return ServingAttemptAliasRoot + value.ID.String()
+}
+
+func (value ServingObservation) Batch(key string) (artifact.Batch, error) {
+	batch, err := servingObservationCodec().Batch(key, value, value.Lineage(), []artifact.AliasBinding{{Name: value.AttemptAlias(), Target: value.ID}})
 	if err != nil {
 		return artifact.Batch{}, err
 	}

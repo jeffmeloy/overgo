@@ -41,7 +41,8 @@ func TestAttentionUsesLogicalTokensWithinCapacity(t *testing.T) {
 			Scale: 1, Causal: true, QueryStart: 1, KeyValueTokens: 2,
 		},
 	))(t)
-	if delta := math.Abs(float64(compact.Data[0] - capacity.Data[0])); delta > 1e-6 {
+	// The keys past the logical count are never read: the same float64 operations in the same order, bit for bit.
+	if math.Float32bits(compact.Data[0]) != math.Float32bits(capacity.Data[0]) {
 		t.Fatalf("logical/capacity attention = %v/%v", compact.Data, capacity.Data)
 	}
 }

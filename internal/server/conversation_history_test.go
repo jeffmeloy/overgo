@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -442,6 +443,62 @@ func TestConversationHistoryPaging(t *testing.T) {
 			t.Fatalf("materialized chain: %+v", messages)
 		}
 	}
+	// A fork from the root shares its ancestors with the long chain. The
+	// whole history, every page, lists each leaf once with its own chain.
+	fork := storeTurn(t, h, "A fork from the root", root)
+	leaves := map[string]conversationSummary{}
+	for page := list("/interactions"); ; page = list("/interactions?cursor=" + url.QueryEscape(page.Next)) {
+		for _, item := range page.Conversations {
+			leaves[item.Latest] = item
+		}
+		if page.Next == "" {
+			break
+		}
+	}
+	if len(leaves) != 6 || leaves[fork].Root != root || leaves[fork].Turns != 2 || leaves[latest].Turns != 5 {
+		t.Fatalf("with a fork from the root the history lists %+v", leaves)
+	}
+	// One request that walks every page (a search nothing matches) loads
+	// by id only the ancestors its chains need, each once: the leaf check
+	// of a turn asks for a child the walk decoded already, and a chain's
+	// ancestor is not decoded again when the walk reaches it.
+	interactions := testcheck.Must(h.repository.ReadAtHead().CountDocuments(t.Context(), overgodb.DocumentQuery{
+		Contracts:     []artifact.DocumentContract{{Kind: artifact.KindEvidence, MediaType: runrecord.InteractionMediaType, Schema: runrecord.InteractionSchema}},
+		AliasPrefixes: []string{runrecord.InteractionResponseAliasRoot}, Order: overgodb.DocumentNewestFirst,
+	}))(t)
+	counted := &interactionReadsByID{Context: t.Context()}
+	walked := httptest.NewRecorder()
+	h.ServeHTTP(walked, httptest.NewRequestWithContext(counted, http.MethodGet, "/interactions?q=absent", nil))
+	if walked.Code != http.StatusOK || !strings.Contains(walked.Body.String(), `"conversations":[]`) {
+		t.Fatalf("a search nothing matches = %d %s", walked.Code, walked.Body)
+	}
+	if want := interactions - len(leaves); counted.reads != want {
+		t.Fatalf("a walk of the whole history loaded %d interactions by id, want %d: the %d of its %d interactions that are not leaves, each once", counted.reads, want, want, interactions)
+	}
+}
+
+// interactionReadsByID is a request context that counts the interactions
+// a read loads by id (runrecord.RequireInteraction): each such load checks
+// its context once, in the codec's Read, before it reads the document.
+type interactionReadsByID struct {
+	context.Context
+	reads int
+}
+
+func (c *interactionReadsByID) Err() error {
+	callers := make([]uintptr, 8)
+	frames := runtime.CallersFrames(callers[:runtime.Callers(2, callers)])
+	caller, more := frames.Next()
+	if strings.HasPrefix(caller.Function, "overgo/internal/artifact.DocumentCodec[") && strings.HasSuffix(caller.Function, ".Read") {
+		for more {
+			var frame runtime.Frame
+			if frame, more = frames.Next(); frame.Function == "overgo/internal/runrecord.RequireInteraction" {
+				c.reads++
+				break
+			}
+		}
+	}
+	return c.Context.Err()
 }
 
 func TestConversationHistoryRefresh(t *testing.T) {

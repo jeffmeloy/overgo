@@ -23,9 +23,19 @@ func TestSelectedLogProbIntoMatchesMaterialized(t *testing.T) {
 		AddBias(logits[row*output:(row+1)*output], bias)
 		SoftmaxInPlace(logits[row*output : (row+1)*output])
 		want := math.Log(float64(logits[row*output+targets[row]]))
-		if math.Abs(got[row]-want) > 1e-6 {
-			t.Fatalf("row %d log probability=%g want=%g", row, got[row], want)
+		// Both paths round each logit into float32 (its dot stored, the bias added: two roundings on its terms); an
+		// absolute error in the logits moves a log probability by at most twice the largest. The materialized path
+		// then stores the exponential and the probability (two roundings, relative: absolute in the log). The
+		// float64 dots, log-sum-exp and log on both sides.
+		var logitMagnitude float64
+		for column := range output {
+			var terms float64
+			for inner := range input {
+				terms += math.Abs(float64(x[row*input+inner]) * float64(weight[column*input+inner]))
+			}
+			logitMagnitude = max(logitMagnitude, terms+math.Abs(float64(bias[column])))
 		}
+		testcheck.RequireRounded(t, "log probability", got[row:row+1], []float64{want}, 2*2+2, 2*(input+output+4), 1+2*logitMagnitude)
 	}
 }
 

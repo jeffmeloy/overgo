@@ -107,11 +107,12 @@ func TestGELUTanh(t *testing.T) {
 	v := []float32{0, 1, -1, 2, -2, 0.5}
 	want := []float64{0, 0.8411919906082768, -0.15880801, 1.9545976, -0.04540229, 0.34571400982514394}
 	GELUTanhInPlace(v)
-	for i := range v {
-		if diff := math.Abs(float64(v[i]) - want[i]); diff > 1e-6 {
-			t.Fatalf("gelu[%d] = %g, want %g", i, v[i], want[i])
-		}
-	}
+	// Here: float64 stored once. PyTorch's float32 values (eight digits printed: one rounding) come from its
+	// float32 chain: the cube (two), its coefficient's product and sum (two), the scale (one), tanh within an ulp
+	// (two), the sum with one and the products by x and a half (two). A relative error in tanh's argument moves the
+	// output by up to x times that argument: at x = 2, 2*0.8*(2 + 0.045*8).
+	const x = 2
+	testcheck.RequireRounded(t, "gelu", v, want, 1+1+2+2+1+2+2, 2*8, x*math.Sqrt(2/math.Pi)*(x+GELUTanhCubicCoefficient*x*x*x))
 }
 
 // TestLayerNormInto checks mean/biased-variance normalization, the affine
@@ -138,22 +139,27 @@ func TestLayerNormInto(t *testing.T) {
 		variance /= d
 		inv := 1 / math.Sqrt(variance+eps)
 		for j := range d {
-			want := (float64(row[j])-mean)*inv*float64(weight[j]) + float64(bias[j])
-			if diff := math.Abs(float64(out[r*d+j]) - want); diff > 1e-7 {
+			// The host's float64 operations, in its order, stored once: bit for bit.
+			want := float32((float64(row[j])-mean)*inv*float64(weight[j]) + float64(bias[j]))
+			if math.Float32bits(out[r*d+j]) != math.Float32bits(want) {
 				t.Fatalf("ln[%d][%d] = %g, want %g", r, j, out[r*d+j], want)
 			}
 		}
 	}
 	plain := make([]float32, d)
 	LayerNormInto(plain, x[:d], nil, nil, 1, d, eps)
-	var sum, ss float64
+	var sum, ss, magnitude float64
 	for _, v := range plain {
 		sum += float64(v)
 		ss += float64(v) * float64(v)
+		magnitude += math.Abs(float64(v))
 	}
-	if math.Abs(sum) > 1e-6 || math.Abs(ss/d-1) > 1e-5 {
-		t.Fatalf("no-affine row not standardized: sum=%g meanSq=%g", sum, ss/d)
-	}
+	// Each output is its float64 normalization (mean, variance of four, the root and division: eleven roundings)
+	// stored once; the test's float64 sum of four adds three. The standardized row sums to zero, and its mean square
+	// is variance/(variance+eps) for variance 1.25: squaring doubles each output's relative error.
+	const variance = 1.25
+	testcheck.RequireRounded(t, "no-affine row sum", []float64{sum}, []float64{0}, 1, 11+3, magnitude)
+	testcheck.RequireRounded(t, "no-affine row mean square", []float64{ss / d}, []float64{variance / (variance + eps)}, 2, 2*11+3+1, 1)
 	aliased := append([]float32(nil), x[:d]...)
 	LayerNormInto(aliased, aliased, nil, nil, 1, d, eps)
 	for j := range plain {
@@ -174,14 +180,11 @@ func TestGELUErf(t *testing.T) {
 	v := []float32{0, 1, -1, 2, 0.5}
 	want := []float64{0, 0.8413447460685429, -0.15865525393145707, 1.9544997361036416, 0.34573123063700656}
 	GELUErfInPlace(v)
-	for i := range v {
-		if diff := math.Abs(float64(v[i]) - want[i]); diff > 1e-6 {
-			t.Fatalf("geluErf[%d] = %g, want %g", i, v[i], want[i])
-		}
-	}
-	if g := GELUErf(10); math.Abs(g-10) > 1e-9 {
-		t.Fatalf("geluErf(10) = %g, want ~10", g)
-	}
+	// float64 erf (within an ulp: two roundings), a division, a sum and two products, stored once; the closed form
+	// as many in float64. The largest term: x = 2.
+	testcheck.RequireRounded(t, "geluErf", v, want, 1, 2*(2+4), 2)
+	// At 10 GELU falls short of 10 by 5*erfc(10/sqrt 2), far below float64's rounding of 10.
+	testcheck.RequireRounded(t, "geluErf(10)", []float64{GELUErf(10)}, []float64{10 - 5*math.Erfc(10/math.Sqrt2)}, 0, 2*(2+4), 10)
 }
 
 // bruteBidirectional: direct per-query softmax over an explicit key subset.
@@ -237,20 +240,18 @@ func TestMaskedBidirectionalAttention(t *testing.T) {
 
 	got := make([]float32, querySeq*heads*headDim)
 	MaskedBidirectionalAttention(got, q, k, v, querySeq, keySeq, heads, heads, headDim, nil)
+	// The brute force makes the host's float64 scores, exponentials, sum and weights and its float32 accumulation in
+	// the same order: bit for bit.
 	want := bruteBidirectional(q, k, v, querySeq, keySeq, heads, headDim, func(int) bool { return true })
-	for i := range got {
-		if diff := math.Abs(float64(got[i]) - float64(want[i])); diff > 1e-6 {
-			t.Fatalf("unmasked[%d] = %g, want %g", i, got[i], want[i])
-		}
+	if !slices.Equal(got, want) {
+		t.Fatalf("unmasked = %v, want %v", got, want)
 	}
 
 	mask := []bool{true, true, false, true, false}
 	MaskedBidirectionalAttention(got, q, k, v, querySeq, keySeq, heads, heads, headDim, mask)
 	want = bruteBidirectional(q, k, v, querySeq, keySeq, heads, headDim, func(ki int) bool { return mask[ki] })
-	for i := range got {
-		if diff := math.Abs(float64(got[i]) - float64(want[i])); diff > 1e-6 {
-			t.Fatalf("masked[%d] = %g, want %g", i, got[i], want[i])
-		}
+	if !slices.Equal(got, want) {
+		t.Fatalf("masked = %v, want %v", got, want)
 	}
 }
 
@@ -262,8 +263,10 @@ func TestCausalAttentionStepMatchesFull(t *testing.T) {
 	values := []float32{1e8, 1, -1e8}
 	mean := make([]float32, 1)
 	CausalAttentionStep(mean, []float32{0}, make([]float32, len(values)), values, len(values), 1, 1, 1)
-	if math.Abs(float64(mean[0])-1.0/3.0) > 1e-7 {
-		t.Fatalf("causal value mean=%g, want 1/3 within FP32 rounding", mean[0])
+	// Each weight is the stored float32 of 1/3; its float64 products with 1e8 and -1e8 are exact and cancel, leaving
+	// the weight itself: bit for bit.
+	if want := float32(1.0 / 3.0); math.Float32bits(mean[0]) != math.Float32bits(want) {
+		t.Fatalf("causal value mean=%g, want %g", mean[0], want)
 	}
 	const seq, heads, kvHeads, headDim = 6, 4, 2, 8
 	fill := func(n int, seed float64) []float32 {

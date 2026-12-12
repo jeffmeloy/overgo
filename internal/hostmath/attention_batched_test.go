@@ -2,16 +2,18 @@ package hostmath
 
 import (
 	"math"
+	"slices"
 	"testing"
 )
 
 func TestLayerNormAndAdaptiveAffineF64(t *testing.T) {
+	// Mean 2, variance 1, epsilon 0: every step is exact on these whole numbers.
 	normed := LayerNormF64([]float64{1, 3}, 1, 2, 0)
-	if math.Abs(normed[0]+1) > 1e-12 || math.Abs(normed[1]-1) > 1e-12 {
+	if !slices.Equal(normed, []float64{-1, 1}) {
 		t.Fatalf("layer norm=%v", normed)
 	}
 	got := AdaptiveAffineF64(normed, []float64{0, 0}, []float32{0, 0, 1, 2}, 1, 2)
-	if math.Abs(got[0]) > 1e-12 || math.Abs(got[1]-3) > 1e-12 {
+	if !slices.Equal(got, []float64{0, 3}) {
 		t.Fatalf("adaptive affine=%v", got)
 	}
 }

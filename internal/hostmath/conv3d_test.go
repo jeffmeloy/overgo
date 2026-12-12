@@ -2,6 +2,7 @@ package hostmath
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -24,7 +25,10 @@ func TestCausalConv3DMatchesWanTorchFixture(t *testing.T) {
 	got := make([]float32, 8)
 	testcheck.NoError(t, CausalConv3DInto(got, x, nil, w, []float32{0.25}, 0, shape))
 	want := []float32{25.950000762939453, 24.950000762939453, 22.950000762939453, 21.950000762939453, 82.6500015258789, 79.05000305175781, 71.8499984741211, 68.25}
-	testcheck.RequireSliceClose(t, "causal conv", got, want, 1e-5)
+	// Every input, weight and bias is positive: each output is its own terms' magnitude. torch sums the 27 taps and
+	// the bias in float32 (in any order: 27 roundings); here the sum is float64 (27) and stored once.
+	const taps = 27
+	testcheck.RequireRounded(t, "causal conv", got, want, taps+1, taps, float64(slices.Max(want)))
 }
 
 // TestCausalConv3DWithCacheUsesPriorFrames: a 2-frame cache fills the whole
@@ -111,15 +115,26 @@ func TestResizeConv2DMatchesWanTorchFixture(t *testing.T) {
 		28.513334274291992, 29.033334732055664, 29.2933349609375, 19.793331146240234,
 		20.35333251953125, 29.03333282470703, 29.2933349609375, 29.813335418701172,
 	}
-	testcheck.RequireSliceClose(t, "resize conv", got[:len(want)], want, 9e-6)
-	var sum float64
-	for _, v := range got {
+	// The convolution is a sum of products: run on the absolute inputs, weights and bias it gives each output's
+	// terms' magnitude. torch sums the cIn*3*3 taps and the bias in float32 (in any order); here the sum is float64
+	// and stored once.
+	magnitudes := make([]float32, len(got))
+	testcheck.NoError(t, ResizeConv2DInto(magnitudes, absolute(x), absolute(weight), absolute(bias), cIn, cOut, frames, height, width))
+	taps := cIn * 3 * 3
+	testcheck.RequireRounded(t, "resize conv", got[:len(want)], want, taps+1, taps, float64(slices.Max(magnitudes)))
+	// torch's float32 sum of every output adds one rounding per output on the sum of their magnitudes.
+	var sum, magnitude float64
+	for index, v := range got {
 		sum += float64(v)
+		magnitude += float64(magnitudes[index])
 	}
-	if diff := math.Abs(sum - 4807.14697265625); diff > 3e-4 {
-		t.Fatalf("sum diff=%g sum=%g", diff, sum)
-	}
+	testcheck.RequireRounded(t, "resize conv sum", []float64{sum}, []float32{4807.14697265625}, taps+1+len(got), taps+len(got), magnitude)
 	if err := ResizeConv2DInto(got, x, weight[:len(weight)-1], bias, cIn, cOut, frames, height, width); err == nil {
 		t.Fatal("inconsistent resize kernel was accepted")
 	}
+}
+
+// absolute is values' absolute values.
+func absolute(values []float32) []float32 {
+	return testcheck.Map(values, func(value float32) float32 { return float32(math.Abs(float64(value))) })
 }

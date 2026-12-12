@@ -109,37 +109,45 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	result := conversationListResponse{Conversations: []conversationSummary{}}
-	known := map[artifact.ID]runrecord.Interaction{}
+	walk := conversationWalk{read: read, held: map[artifact.ID]runrecord.Interaction{}, askers: map[artifact.ID]int{}}
 	for {
 		query.MaxResults = limit - len(result.Conversations)
-		page, err := overgodb.VisitDecodedDocuments(request.Context(), read, query, runrecord.ParseInteraction,
-			func(_ overgodb.DocumentView, interaction runrecord.Interaction) error {
-				leaf, err := conversationLeaf(request.Context(), read, interaction)
-				if err != nil || !leaf {
+		page, err := read.VisitDocuments(request.Context(), query, func(document overgodb.DocumentView) error {
+			// An interaction a chain already read is the same canonical
+			// document at the same head: it is not decoded again.
+			interaction, held := walk.held[document.Content.Descriptor.ID]
+			if !held {
+				var err error
+				if interaction, err = runrecord.ParseInteraction(document.Content.Data); err != nil {
 					return err
 				}
-				chain, err := conversationChain(request.Context(), read, interaction, known)
-				if err != nil {
-					return err
-				}
-				root := chain[len(chain)-1]
-				summary := conversationSummary{Root: root.Response, Latest: interaction.Response, Turns: len(chain), Model: interaction.Model, Recipe: interaction.Recipe}
-				label, found, err := conversationLabelCodec().Resolve(request.Context(), read, conversationLabelAliasRoot+root.Response)
-				if err != nil {
-					return err
-				}
-				if found {
-					summary.Title, summary.Archived = label.Title, label.Archived
-				}
-				if summary.Title == "" {
-					summary.Title = conversationTitle(request.Context(), read, root)
-				}
-				if (view == "active" && summary.Archived) || (view == "archived" && !summary.Archived) || !strings.Contains(strings.ToLower(summary.Title), search) {
-					return nil
-				}
-				result.Conversations = append(result.Conversations, summary)
+			}
+			leaf, err := walk.pass(request.Context(), interaction)
+			if err != nil || !leaf {
+				return err
+			}
+			chain, err := conversationChain(request.Context(), read, interaction, walk.held)
+			if err != nil {
+				return err
+			}
+			root := chain[len(chain)-1]
+			summary := conversationSummary{Root: root.Response, Latest: interaction.Response, Turns: len(chain), Model: interaction.Model, Recipe: interaction.Recipe}
+			label, found, err := conversationLabelCodec().Resolve(request.Context(), read, conversationLabelAliasRoot+root.Response)
+			if err != nil {
+				return err
+			}
+			if found {
+				summary.Title, summary.Archived = label.Title, label.Archived
+			}
+			if summary.Title == "" {
+				summary.Title = conversationTitle(request.Context(), read, root)
+			}
+			if (view == "active" && summary.Archived) || (view == "archived" && !summary.Archived) || !strings.Contains(strings.ToLower(summary.Title), search) {
 				return nil
-			})
+			}
+			result.Conversations = append(result.Conversations, summary)
+			return nil
+		})
 		if err != nil {
 			writeReadError(response, err)
 			return
@@ -615,31 +623,103 @@ func publishConversationLabel(ctx context.Context, repository artifact.Repositor
 	return value, nil
 }
 
-// Parent membership is global, not relative to the current list page.
-// A terminal revision also depends on its reservation; only actual active
-// child turns make a response cease to be a conversation leaf.
-func conversationLeaf(ctx context.Context, reader artifact.Reader, interaction runrecord.Interaction) (bool, error) {
-	edges, err := reader.Children(ctx, interaction.ID)
+// conversationWalk is one history listing's walk, newest first, over every
+// page it reads at its one head. It reuses the interactions it decodes: a
+// document is decoded once however often the walk asks for it, and is held
+// only while a later step can still ask. Every reference between turns
+// (Parent, Continues) names an older record, so the walk meets a turn
+// after every turn that names it and before every turn it names:
+//   - a chain reads a leaf's ancestors before the walk reaches them, and
+//     holds each until the walk visits it;
+//   - a visited turn is asked for again only as a child, by the leaf check
+//     of each turn it names, and is held until those checks have asked.
+//
+// The walk holds no more than the ancestors ahead of it and the turns
+// behind it whose named turns lie ahead, however many filtered pages it
+// reads.
+type conversationWalk struct {
+	read artifact.Reader
+	held map[artifact.ID]runrecord.Interaction
+	// askers counts, for each held turn the walk has passed, the leaf
+	// checks still to ask for it.
+	askers map[artifact.ID]int
+}
+
+// pass visits interaction: it reports whether the interaction is its
+// conversation's leaf, then releases what no later step asks for.
+func (w *conversationWalk) pass(ctx context.Context, interaction runrecord.Interaction) (bool, error) {
+	w.passed(interaction)
+	leaf, err := w.leaf(ctx, interaction)
+	if err != nil {
+		return false, err
+	}
+	w.asked(interaction.ID, nil)
+	return leaf, nil
+}
+
+// passed holds an interaction the walk has visited or read as a child, for
+// the leaf checks of the turns it names.
+func (w *conversationWalk) passed(interaction runrecord.Interaction) {
+	w.held[interaction.ID] = interaction
+	w.askers[interaction.ID] = len(successorNames(interaction))
+}
+
+// asked records that the leaf check of by (a turn it names) has asked for
+// id, or none for nil, and releases id once nothing asks for it any more.
+func (w *conversationWalk) asked(id artifact.ID, by *artifact.ID) {
+	if by != nil {
+		w.askers[id]--
+	}
+	if w.askers[id] <= 0 {
+		delete(w.held, id)
+		delete(w.askers, id)
+	}
+}
+
+// successorNames are the distinct turns interaction succeeds: the reply's
+// parent and the stopped turn a continuation resumes.
+func successorNames(interaction runrecord.Interaction) []artifact.ID {
+	var names []artifact.ID
+	for _, name := range []artifact.ID{interaction.Parent, interaction.Continues} {
+		if name.Valid() && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// leaf reports whether interaction ends its conversation. Parent membership
+// is global, not relative to the current list page. A terminal revision
+// also depends on its reservation; only actual active child turns make a
+// response cease to be a conversation leaf.
+func (w *conversationWalk) leaf(ctx context.Context, interaction runrecord.Interaction) (bool, error) {
+	edges, err := w.read.Children(ctx, interaction.ID)
 	if err != nil {
 		return false, err
 	}
 	for _, edge := range edges {
-		descriptor, found, err := reader.Artifact(ctx, edge.Child)
+		descriptor, found, err := w.read.Artifact(ctx, edge.Child)
 		if err != nil {
 			return false, err
 		}
 		if !found || descriptor.MediaType != runrecord.InteractionMediaType || descriptor.Schema != runrecord.InteractionSchema {
 			continue
 		}
-		child, err := runrecord.RequireInteraction(ctx, reader, edge.Child)
-		if err != nil {
-			return false, err
+		child, held := w.held[edge.Child]
+		if !held {
+			// A child the walk did not pass in this request: an earlier
+			// request's page, or a turn no alias selects.
+			if child, err = runrecord.RequireInteraction(ctx, w.read, edge.Child); err != nil {
+				return false, err
+			}
+			w.passed(child)
 		}
 		// A continuation succeeds the stopped turn it resumed, as a reply does its parent.
 		if child.Parent != interaction.ID && child.Continues != interaction.ID {
 			continue
 		}
-		active, found, err := artifact.ResolveAlias(ctx, reader, runrecord.InteractionResponseAliasRoot+child.Response)
+		w.asked(child.ID, &interaction.ID)
+		active, found, err := artifact.ResolveAlias(ctx, w.read, runrecord.InteractionResponseAliasRoot+child.Response)
 		if err != nil {
 			return false, err
 		}
@@ -650,7 +730,8 @@ func conversationLeaf(ctx context.Context, reader artifact.Reader, interaction r
 	return true, nil
 }
 
-// conversationChain returns the exact immutable branch, newest first.
+// conversationChain returns the exact immutable branch, newest first. A
+// parent known holds is not read again; a parent it reads joins known.
 func conversationChain(ctx context.Context, reader artifact.Reader, latest runrecord.Interaction, known map[artifact.ID]runrecord.Interaction) ([]runrecord.Interaction, error) {
 	var chain []runrecord.Interaction
 	seen := map[artifact.ID]bool{}
@@ -659,7 +740,6 @@ func conversationChain(ctx context.Context, reader artifact.Reader, latest runre
 			return nil, errors.New("conversation parent chain contains a cycle")
 		}
 		seen[current.ID] = true
-		known[current.ID] = current
 		chain = append(chain, current)
 		if !current.Parent.Valid() {
 			return chain, nil
@@ -671,6 +751,7 @@ func conversationChain(ctx context.Context, reader artifact.Reader, latest runre
 			if err != nil {
 				return nil, err
 			}
+			known[current.Parent] = parent
 		}
 		current = parent
 	}

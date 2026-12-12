@@ -28,8 +28,14 @@ func (*realizedServingGenerator) RealizedResidency() recipe.RealizedResidency {
 	return recipe.RealizedOOMStreamed
 }
 
+// TestServingObservationPublication publishes serving attempts through the
+// server and reads them back as the activity view lists them: each attempt
+// once, newest first, a retried attempt beside its retry, and no observation
+// another record committed without an attempt alias (a gate's proof, or one
+// sharing an attempt's ordinal). The activity reads its page, not the
+// history: attempts behind it add no allocation to a read.
 func TestServingObservationPublication(t *testing.T) {
-	t.Parallel()
+	// Serial: it counts the process's allocations, which a test beside it would add to.
 	store := overgodbtest.Open(t, t.TempDir())
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "serving-publication-model")
 	recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "serving-publication-recipe")
@@ -95,6 +101,71 @@ func TestServingObservationPublication(t *testing.T) {
 		if err != nil || observation.RealizedResidency != recipe.RealizedOOMStreamed {
 			t.Fatalf("serving residency was not observed: %+v, %v", observation, err)
 		}
+	}
+	served := testcheck.Must(runrecord.RequireServingObservation(t.Context(), store, status.Attempts[0]))(t)
+	// An attempt of an operation that failed and its retry, then two
+	// observations committed without an attempt alias: one as a gate's
+	// proof carries it, one sharing the retry's ordinal.
+	retried := testutil.ArtifactID(t, artifact.KindEvidence, "serving-publication-retried-operation")
+	failed := testcheck.Must(runrecord.PublishServingObservation(t.Context(), store, runrecord.ServingObservation{
+		Model: modelID, Recipe: recipeID, Environment: served.Environment, Operation: retried, Task: recipe.TaskInference,
+		Outcome: runrecord.OutcomeFailed, Failure: "execution_failed", StartedUnixNS: served.StartedUnixNS + 1,
+	}))(t)
+	retry := failed
+	retry.ID, retry.Previous, retry.Attempt, retry.Outcome, retry.Failure, retry.StartedUnixNS = artifact.ID{}, failed.ID, failed.Attempt+1, runrecord.OutcomeSucceeded, "", failed.StartedUnixNS+1
+	retry = testcheck.Must(runrecord.PublishServingObservation(t.Context(), store, retry))(t)
+	proof, foreign := retry, retry
+	proof.Operation, proof.Previous, proof.Attempt = artifact.ID{}, artifact.ID{}, 0
+	foreign.MeasuredNS++
+	for _, unaliased := range []runrecord.ServingObservation{proof, foreign} {
+		unaliased = testcheck.Must(runrecord.NewServingObservation(unaliased))(t)
+		content := testcheck.Must(unaliased.Content())(t)
+		batch := testcheck.Must(artifact.NewDocumentBatch("serving/publication/unaliased/"+unaliased.ID.String(), []artifact.Content{content}, unaliased.Lineage(), nil))(t)
+		testcheck.Must(artifact.CommitBatch(t.Context(), store, batch))(t)
+	}
+	listed := func() []artifact.ID {
+		t.Helper()
+		activity := testcheck.Must(handler.runtimeActivitySnapshot(t.Context()))(t)
+		ids := make([]artifact.ID, len(activity.Activity))
+		for index, item := range activity.Activity {
+			ids[index] = item.ID
+		}
+		if activity.Count != len(ids) || activity.Truncated && len(ids) != handler.config.MaxStoredResponses {
+			t.Fatalf("activity count %d truncated %v for %d attempts", activity.Count, activity.Truncated, len(ids))
+		}
+		return ids
+	}
+	attempts := listed()
+	published := []artifact.ID{result.Artifacts[0].ID, result.Artifacts[1].ID}
+	if len(attempts) != 4 || attempts[0] != retry.ID || attempts[1] != failed.ID || !slices.Contains(published, attempts[2]) || !slices.Contains(published, attempts[3]) || attempts[2] == attempts[3] {
+		t.Fatalf("the activity lists %v, want the retry %s, the attempt it retried %s and the two published %v, each once", attempts, retry.ID, failed.ID, published)
+	}
+	// Attempts behind the page: a page's worth, then another.
+	limit := handler.config.MaxStoredResponses
+	behind := func() {
+		t.Helper()
+		for range limit {
+			retry.StartedUnixNS++
+			later := retry
+			later.ID, later.Operation, later.Previous, later.Attempt = artifact.ID{}, artifact.ID{}, artifact.ID{}, 0
+			testcheck.Must(runrecord.PublishServingObservation(t.Context(), store, later))(t)
+		}
+	}
+	// read counts one activity read's allocations. Each starts from a sealed
+	// store, as a served store's reads do after its checkpoint, so where the
+	// page's bytes lie does not move the count.
+	read := func() float64 {
+		testcheck.Must(store.Snapshot(t.Context()))(t)
+		return testing.AllocsPerRun(1, func() { testcheck.Must(handler.runtimeActivitySnapshot(t.Context()))(t) })
+	}
+	behind()
+	if page := listed(); len(page) != limit {
+		t.Fatalf("the activity lists %d attempts, want its bound %d", len(page), limit)
+	}
+	before := read()
+	behind()
+	if after := read(); after-before >= float64(limit) {
+		t.Fatalf("%d attempts behind the activity's page add %.0f allocations to a read (%.0f to %.0f): it reads more than its page", limit, after-before, before, after)
 	}
 }
 

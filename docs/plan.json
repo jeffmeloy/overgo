@@ -452,28 +452,28 @@
     },
     {
       "id": "control-study",
-      "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
+      "title": "Automate progressively harder MOSS problems and measure whether each search makes the next cheaper",
       "steps": [
         {
           "id": "bind",
-          "title": "Bind local MOSS-Image-SFT, serving Qwen3.5-4B and TIFA v1.0 to the approved study protocol",
+          "title": "Bind local MOSS-Image-SFT, serving Qwen3.5-4B and TIFA v1.0. Predeclare a progression from single attributes to spatial relations to combined constraints where supported. Confirm increasing difficulty on native development results and merge indistinguishable levels.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestControlSliceBindsApprovedLocalInputsAndSearchLimits$'",
           "files": [
             "internal/evaluation/moss_control_slice.json",
             "internal/evaluation/control_slice.go",
             "internal/evaluation/control_slice_test.go"
           ],
-          "rationale": "Local unpublished evaluation only. Verify full 731de849 model and recipe lineage before recording its licence. Never copy the 958c4e9e edge by name. Record model and TIFA source digests, applicable terms and permits. Bind kernels, seeds, disjoint families, protected cases and sealed audit. Declare GPU seconds to matched quality primary. Freeze the one-pass cap rule and uncertainty test. Require measured fixed-order receipts for a live comparison. Decline missing evidence."
+          "rationale": "Local unpublished evaluation only. Verify full 731de849 model and recipe lineage before recording its licence. Never copy the 958c4e9e edge by name. Bind model and TIFA digests, terms, permits, kernels, seeds, disjoint families, protected cases and sealed audit. Freeze level targets, retention, uncertainty and stops before search. GPU seconds to matched quality is primary. One measured fixed-order pass caps the entire search. Require fixed-order receipts before live comparison. Decline missing evidence."
         },
         {
           "id": "compare",
-          "title": "Compare GPU seconds to the fixed order's image quality on unseen families",
+          "title": "Run the bounded progression against fixed order. Freeze the policy from first-round receipts including failures. Let only development results steer the next trial. Judge both frozen searches on fresh MOSS families and report quality by level.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
           "files": [
             "internal/evaluation",
             "internal/composition"
           ],
-          "rationale": "Require valid permits and bound protocol before live capture. Charge sequential captures on identical fit prompts, fits and evaluation to each search. Cap GPU seconds at one measured fixed-order pass. Freeze order from first-round receipts including failures. Pair fresh MOSS families, pool, seeds, cache and stop rule. Require cheaper matched quality with retention and confidence. On miss or doubt keep fixed order. Report fixed-cost quality, CPU, wall, peak memory and human input. Decline missing inputs.",
+          "rationale": "Require valid permits and the bound protocol before live capture. Decline incomplete evidence. Match fit prompts, candidate pool, seeds, cache and stop rule. Charge all sequential captures, fits, failures and evaluation to each search within one fixed-order pass of GPU seconds across all levels. Require confidently lower GPU seconds to matched image quality with retention. Keep fixed order on doubt or miss. Report fixed-cost quality, CPU, wall, peak memory and human input. No automatic promotion.",
           "depends_on": [
             "planokeys-pilot/select",
             "control-study/bind"
@@ -978,12 +978,12 @@
         },
         {
           "id": "probe-sweep",
-          "title": "Run a repeatable tensor-by-stage intervention from a dataset case to a served result",
+          "title": "Turn one unresolved development constraint into a repeatable two-site MOSS intervention from a dataset case to a served result",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "An experimenter can reproduce a two-site MOSS comparison from its specification and inspect where each intervention actually ran, what it changed locally and what happened to the finished images.",
+          "rationale": "Replay a failure and its matched control from the same specification. Change one site or stage at a time. Link actual execution, local effects and finished images. Check earlier capabilities for loss. Record helpful, harmful and null results for the next development choice. Use an admitted development case if the early study declined. Keep comparison and audit examples sealed from search.",
           "depends_on": [
             "forward-fit/tensor-interventions"
           ]
@@ -1029,12 +1029,12 @@
         },
         {
           "id": "select",
-          "title": "Replay the bridge screen on matched development records before comparing live searches",
-          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$'",
+          "title": "Replay paired development cases offline and automatically choose the next problem and candidate. Compare native MOSS, the small donor, shuffled matches, scaled Procrustes, ridge and robust fits. Isolate layer and token alignment effects at matched seeds.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$'",
           "files": [
             "internal/composition"
           ],
-          "rationale": "Compare native MOSS, the small donor control, shuffled matches, scaled Procrustes, ridge and robust fits on matched development families and seeds. Include reversed spatial relations and protected rare cases. Isolate layer and token alignment effects. Choose by generated-image task quality, retention, first-output and peak-device-memory including fallback. Activation similarity alone cannot qualify a bridge. Record a provisional choice or decline. Keep all attempts for control-study/compare.",
+          "rationale": "Start at the first unmet level. Advance one level on image quality meeting frozen targets and uncertainty rules with prior levels, relation swaps and rare cases retained. On a miss use the failed constraint to select an untried fit or stop. Include first-output and peak-device-memory with fallback. Replay every choice from attempt receipts. Stop on missing evidence, exhausted options or budget. Exclude comparison and audit data. Return a provisional choice or decline. Similarity alone cannot qualify.",
           "depends_on": [
             "planokeys-pilot/capture"
           ]
@@ -1477,12 +1477,12 @@
         },
         {
           "id": "next-experiment",
-          "title": "Choose only a follow-on earned by the pilot evidence",
+          "title": "Use pilot verdicts to propose one harder problem within scope, isolate a remaining failure or close the branch",
           "verify": "go test ./internal/composition -count=1 -run '^TestFollowOnRequiresMeasuredPilotEvidenceOrClosure$'",
           "files": [
             "internal/composition"
           ],
-          "rationale": "Record the next justified composition experiment or close this branch. Send any qualified recipe to behavior-routing/qualify-options with its supporting evidence. Reuse the same recorded outcomes to identify redundant options. Remove duplicate execution paths after equivalence checks. Prefer the smallest recipe meeting the task and resource budget.",
+          "rationale": "Replay the development progression. For a verified gain, add one independently scorable constraint with a matched control, earlier retention cases and a stop rule. For failure, isolate one cause. Stop if authority, evidence, budget or an untried option is missing. Never reuse audit examples. Send qualified recipes and evidence to behavior-routing/qualify-options. Prefer the smallest sufficient recipe and remove equivalent paths after parity. Leave training and activation to the owner.",
           "depends_on": [
             "composition-follow-ons/concept-probe",
             "composition-follow-ons/combined-recipe"
@@ -1850,12 +1850,12 @@
         },
         {
           "id": "reuse-search-evidence",
-          "title": "Optional after scope approval. Measure whether Overgo learns to find qualifying edits more cheaply",
+          "title": "Optional after scope approval. Test whether successive searches solve harder problems more cheaply on unseen models or failure families",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestSearchReuseReportsCostAndYieldOnUnseenFamilies$'",
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "After scope approval, replicate control-study/compare across unseen models or failure families using completed steering, compression or repair receipts including withdrawals. Freeze ordering before each campaign. Charge all attempts and human input. Claim a repeatable improvement in search only for lower cost to matched quality or higher qualified yield at equal budget with retention intact. Otherwise retain fixed order.",
+          "rationale": "Repeat control-study/compare with prior steering, compression or repair receipts including withdrawals. Freeze each policy before its campaign. Compare reused evidence to fixed order at matched difficulty on fresh families. Charge all attempts and human input. Report gains by level separately from search efficiency. Require repeated lower cost to matched quality or higher qualified yield at equal budget with retention intact. Otherwise keep fixed order.",
           "depends_on": [
             "behavior-routing/served-audit",
             "control-study/compare"

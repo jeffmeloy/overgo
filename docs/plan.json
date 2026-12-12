@@ -405,19 +405,6 @@
       "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
       "steps": [
         {
-          "id": "ngrams",
-          "title": "Read the bundled Engram table on demand and match reference bigram and trigram lookup",
-          "verify": "go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modeldevice",
-            "internal/gguf",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Map per_layer_token_embd.weight from Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf once on the host. Reuse Flash Next row access and history. Compare hashes, offsets, per-head IDs, rows and injected activations to reference traces across shard edges, collisions, padding, image and sequence boundaries, chunked prefill, reuse and rollback. Reject stale history or table identity. Measure cold and warm reads, host memory and peak-device-memory separately from experts."
-        },
-        {
           "id": "inference",
           "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path. Measure long streamed tool arguments separately. If repeated JSON work dominates, reuse settled prefixes. Preserve exact JSON escaping, split UTF-8 and incomplete tags. Never substitute Go literal quoting.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",

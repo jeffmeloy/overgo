@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"os"
 	"runtime"
 	"slices"
 	"sync"
@@ -18,12 +16,9 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-// hostRowReads is the handles of its table's file a HostRows reads through,
-// a read in flight on each. Go reads a Windows file through one handle a
-// read at a time: Flash-Next's cold n-gram rows took 458 us each through
-// one handle and 5 us each through 32 (2,048 rows), and a decode token's 16
-// took 9.5 ms and 0.51 ms. Strata's ple_reader keeps up to 256 reads in
-// flight.
+// hostRowReads is the reads of a HostRows in flight at once, each a positioned read of the file the table's open
+// holds: Flash-Next's cold n-gram rows took 458 us each read one after another and 5 us each 32 at a time (2,048
+// rows), and a decode token's 16 took 9.5 ms and 0.51 ms. Strata's ple_reader keeps up to 256 reads in flight.
 const hostRowReads = 32
 
 // hostRowsPerPart is the fewest rows a Load gives a CPU to dequantize: a 16K prompt's 260,000 n-gram rows took about
@@ -49,21 +44,18 @@ const (
 const NGramCacheRows = 1 << 20
 
 // HostRows reads selected rows of a table from its GGUF file. A call's rows
-// not yet read are read together, through hostRowReads handles of the file
-// that holds the table: Flash-Next's decode read a token's sixteen n-gram
-// rows one after another through the model's one handle, 0.6 ms each where
-// the file cache lacked them. The rows read are kept in a bounded
-// set-associative cache. A HostRows serves one call at a time and holds its
-// handles until Close.
+// not yet read are read together, hostRowReads at a time: Flash-Next's decode
+// read a token's sixteen n-gram rows one after another, 0.6 ms each where the
+// file cache lacked them. Every read goes through the file the table's open
+// holds (gguf.File.ReadTensorRange), its shard's own handle, never a path
+// opened again: the rows are those of the file the open bound and its load
+// verified, whatever its path names later. The rows read are kept in a
+// bounded set-associative cache. A HostRows serves one call at a time.
 type HostRows struct {
 	file   *gguf.File
 	info   gguf.TensorInfo
 	layout gguf.TensorRowLayout
-	// handles read the table at base, each read taking one idle; without them the rows are read through file.
-	handles []*os.File
-	idle    chan *os.File
-	base    uint64
-	mu      sync.Mutex
+	mu     sync.Mutex
 	// reading is the rows a prefetch is reading, each with the channel its batch closes once they are cached.
 	reading map[uint32]chan struct{}
 	// queued is the rows prefetches named that the prefetching reader has not taken yet, and wake starts that reader on
@@ -79,34 +71,7 @@ type HostRows struct {
 	next        []uint8
 }
 
-// NewHostRows reads info's rows from file through handles of its own,
-// keeping at most cacheRows of them, none for zero.
-func NewHostRows(file *gguf.File, info gguf.TensorInfo, cacheRows uint64) (*HostRows, error) {
-	rows, err := newHostRows(file, info, cacheRows)
-	if err != nil {
-		return nil, err
-	}
-	paths, shards := file.SourcePaths(), file.Shards()
-	if int(info.Shard) >= len(paths) || int(info.Shard) >= len(shards) {
-		return rows, nil
-	}
-	rows.base = shards[info.Shard].DataOffset + info.Offset
-	if rows.base < info.Offset || rows.base > math.MaxInt64-info.Size {
-		return nil, errors.New("host rows: the table lies outside a file's range")
-	}
-	rows.idle = make(chan *os.File, hostRowReads)
-	for range hostRowReads {
-		handle, err := os.Open(paths[info.Shard])
-		if err != nil {
-			return nil, errors.Join(fmt.Errorf("host rows: %w", err), rows.Close())
-		}
-		rows.handles = append(rows.handles, handle)
-		rows.idle <- handle
-	}
-	return rows, nil
-}
-
-// Close closes the handles the rows are read through, once the prefetches still reading are done.
+// Close stops the prefetching reader once the prefetches still reading are done; the file stays its open's to close.
 func (h *HostRows) Close() error {
 	if h == nil {
 		return nil
@@ -118,16 +83,11 @@ func (h *HostRows) Close() error {
 	h.stopped = true
 	h.queue.Unlock()
 	h.prefetching.Wait()
-	var errs []error
-	for _, handle := range h.handles {
-		errs = append(errs, handle.Close())
-	}
-	h.handles = nil
-	return errors.Join(errs...)
+	return nil
 }
 
-// newHostRows reads info's rows through file, keeping at most cacheRows.
-func newHostRows(file *gguf.File, info gguf.TensorInfo, cacheRows uint64) (*HostRows, error) {
+// NewHostRows reads info's rows through file, keeping at most cacheRows of them, none for zero.
+func NewHostRows(file *gguf.File, info gguf.TensorInfo, cacheRows uint64) (*HostRows, error) {
 	if file == nil {
 		return nil, errors.New("host rows: GGUF file is nil")
 	}
@@ -160,7 +120,7 @@ func LoadHostRows(
 	info gguf.TensorInfo,
 	indices []uint32,
 ) (reference.Value, error) {
-	rows, err := newHostRows(file, info, 0)
+	rows, err := NewHostRows(file, info, 0)
 	if err != nil {
 		return reference.Value{}, err
 	}
@@ -333,9 +293,8 @@ func (h *HostRows) prefetchBatch(rows []uint32, slots map[uint32]int, done chan 
 	close(done)
 }
 
-// read reads rows into their slots of storage, a reader an idle handle, or
-// hostRowReads readers through the file without handles; a cancelled
-// context starts no further read.
+// read reads rows into their slots of storage, hostRowReads readers through the file; a cancelled context starts no
+// further read.
 func (h *HostRows) read(ctx context.Context, rows []uint32, slots map[uint32]int, storage []byte) error {
 	rowBytes := h.layout.BytesPerRow
 	var taken atomic.Int64
@@ -343,12 +302,6 @@ func (h *HostRows) read(ctx context.Context, rows []uint32, slots map[uint32]int
 	var group sync.WaitGroup
 	for reader := range errs {
 		group.Go(func() {
-			var handle *os.File
-			defer func() {
-				if handle != nil {
-					h.idle <- handle
-				}
-			}()
 			for {
 				next := int(taken.Add(1)) - 1
 				if next >= len(rows) {
@@ -360,23 +313,7 @@ func (h *HostRows) read(ctx context.Context, rows []uint32, slots map[uint32]int
 				}
 				index := rows[next]
 				at := uint64(slots[index]) * rowBytes
-				destination := storage[at : at+rowBytes]
-				var err error
-				if len(h.handles) > 0 {
-					if handle == nil {
-						handle = <-h.idle
-					}
-					var read int
-					read, err = handle.ReadAt(destination, int64(h.base+uint64(index)*rowBytes))
-					if read == len(destination) {
-						err = nil
-					} else if err == nil || errors.Is(err, io.EOF) {
-						err = io.ErrUnexpectedEOF
-					}
-				} else {
-					err = h.file.ReadTensorRange(h.info, uint64(index)*rowBytes, destination)
-				}
-				if err != nil {
+				if err := h.file.ReadTensorRange(h.info, uint64(index)*rowBytes, storage[at:at+rowBytes]); err != nil {
 					errs[reader] = fmt.Errorf("read host row %d from %q: %w", index, h.info.Name, err)
 					return
 				}

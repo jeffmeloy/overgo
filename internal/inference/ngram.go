@@ -64,12 +64,8 @@ func (r *Runner) feedNGramInputs(ctx context.Context, embedding, nextHistory *te
 	feeds[nextHistory] = reference.Value{Shape: nextHistory.Shape, Data: values}
 	return func() error {
 		// A request holds the runner, so the reader is built once.
-		if r.ngramRows == nil {
-			reader, err := model.NewHostRows(r.file, *r.weights.NGramTokenEmbedding, model.NGramCacheRows)
-			if err != nil {
-				return err
-			}
-			r.ngramRows = reader
+		if err := r.openNGramRows(); err != nil {
+			return err
 		}
 		selected, err := r.ngramRows.Load(ctx, rows)
 		if err != nil {

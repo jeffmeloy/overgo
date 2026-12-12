@@ -33,8 +33,8 @@ func TestLoadHostTensor(t *testing.T) {
 // TestLoadHostRowsAndDotRows reads a 300-row table's rows, reordered and
 // repeated, each distinct row once and through the file together; a cached
 // reader serves rows it read without the file and keeps at most its eight
-// ways a set; a table in a file is read through handles of its own at its
-// offset; DotRows scores every row; invalid rows are refused; and a read
+// ways a set; a table in a file is read through the file its open holds, at its
+// offset, though its path names another file after the open; DotRows scores every row; invalid rows are refused; and a read
 // cancelled before or during its reads returns no values, starting no read
 // past those in flight.
 func TestLoadHostRowsAndDotRows(t *testing.T) {
@@ -102,24 +102,26 @@ func TestLoadHostRowsAndDotRows(t *testing.T) {
 	}
 	check(four, value.Data)
 
-	// A table in a file is read through handles of its own, at the table's offset in the file.
+	// A table in a file is read at the table's offset through the file its open holds, though a file of other rows
+	// replaces it at its path before the reader is made.
 	path := filepath.Join(t.TempDir(), "table.gguf")
 	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 	opened := testcheck.Must(gguf.Open(path))(t)
 	defer opened.Close()
+	other := bytes.Clone(data)
+	for at := len(other) - 2*tableRows*4; at < len(other); at++ {
+		other[at] ^= 0xff
+	}
+	testcheck.NoError(t, os.WriteFile(path+".other", other, 0o600))
+	testcheck.NoError(t, os.Rename(path+".other", path))
 	if rows, err = NewHostRows(opened, opened.Tensors[0], 0); err != nil {
 		t.Fatal(err)
-	}
-	if len(rows.handles) != hostRowReads {
-		t.Fatalf("the reader holds %d handles, want %d", len(rows.handles), hostRowReads)
 	}
 	if value, err = rows.Load(t.Context(), every); err != nil {
 		t.Fatal(err)
 	}
 	check(every, value.Data)
-	if err := rows.Close(); err != nil || len(rows.handles) != 0 {
-		t.Fatalf("closing the reader left %d handles: %v", len(rows.handles), err)
-	}
+	testcheck.NoError(t, rows.Close())
 
 	scores := testcheck.Must(DotRows(t.Context(), file, file.Tensors[0], []float32{1, 1}))(t)
 	for row, score := range scores {

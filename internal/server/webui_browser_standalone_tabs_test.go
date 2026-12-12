@@ -87,7 +87,11 @@ func TestWebUIBrowserStandaloneTabs(t *testing.T) {
 			Metrics: []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}},
 		})
 	}
-	evaluations := newTestHandler(t, &fakeGenerator{})
+	// The run completes only where the store holds it (TestACompletionTheStoreDoesNotHoldFailsItsOperation).
+	evaluations := newTestHandlerWithRepository(t, &fakeGenerator{})
+	if _, err := evaluations.repository.Commit(t.Context(), artifact.Batch{Key: "fixture/standalone-evaluations/run", Artifacts: []artifact.Descriptor{{ID: campaign.run}}}); err != nil {
+		t.Fatal(err)
+	}
 	evaluations.config.Evaluation = fixture
 	check, settle = page(evaluations, "evaluations")
 	settle(`!!document.querySelector('#panel-evaluations input[type=checkbox]')`)

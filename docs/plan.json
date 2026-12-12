@@ -54,24 +54,6 @@
       ]
     },
     {
-      "id": "parked-run-on-card",
-      "title": "A run that parks the served model is proven on the real card, handler and runner together",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A parked run trains on the card through the handler and a real runner, and the model serves again after it",
-          "verify": "go test -tags modeltest ./internal/server -count=1 -run '^(TestAParkedRunTrainsOnTheCardAndTheModelServesAgain|TestARunSubmittedWhileTheModelIsParkedIsRefused)$'",
-          "files": [
-            "internal/server/parked_run_model_test.go",
-            "internal/server/resident_fit.go",
-            "internal/server/resident_fit_test.go",
-            "internal/server/resident_park_test.go"
-          ],
-          "rationale": "Runner-release (734aa0ba4) broke every parked run (\"runner is nil\"): the park is tested on a fake model, the release on a bare runner, nothing through both. e85d9d0e3 removed the read. Also: a second run submitted during a park is admitted unweighed, and Runner.ReserveDeviceMemory reads r.cuda unlocked against a release. Smallest served model and run that park."
-        }
-      ]
-    },
-    {
       "id": "method-set-reach",
       "title": "A method added or removed owes the tests of code that asks for its method set",
       "steps": [
@@ -572,18 +554,6 @@
           "depends_on": [
             "bind/crosswalk"
           ]
-        },
-        {
-          "id": "conformance",
-          "title": "Prove shared stage receipts, replay and reuse on the first reader",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestInterruptedIngestAndRebuildProduceTheSameReceipts$'",
-          "files": [
-            "internal/runrecord/ingest_conformance_test.go"
-          ],
-          "rationale": "An interrupted ingest and clean rebuild agree on output identities, exclusions and counts. Retrying an unchanged publication reuses its completed artifacts. The fixture retains input positions, turn order and media order. Compare partial invalidation against a clean rebuild. Change one source, template or calibration input at a time. Reuse only untouched artifacts and verify all dependent stage receipts change. Unknown input provenance requires recomputation.",
-          "depends_on": [
-            "intake/core"
-          ]
         }
       ]
     },
@@ -1018,23 +988,6 @@
           ]
         },
         {
-          "id": "solve",
-          "title": "Fit ridge, robust and scaled Procrustes candidates against numerical references",
-          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeAndResidualFitsRespectRankBasisAndCentering$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProcrustesFitRespectsSupportedSpanAndScale$' \u0026\u0026 go test ./cmd/seam-align -count=1 -run '^TestTheCheapBaselineIsTheCapturesClosedFormFit$'",
-          "files": [
-            "cmd/seam-align/fit.go",
-            "cmd/seam-align/fit_test.go",
-            "internal/composition/linear_fit.go",
-            "internal/composition/linear_fit_test.go",
-            "internal/tensorstats/spectral.go",
-            "internal/tensorstats/spectral_test.go"
-          ],
-          "rationale": "Keep centering, scale, rank, protected spans and solver identity explicit. If repeated Procrustes SVD costs matter, compare existing Newton–Schulz kernels with thin SVD on real and weak or rank-deficient spectra. Check supported directions, held-out alignment, wall and memory. Require matched served quality before adoption. Fall back to SVD on uncertainty. Keep ridge and rank selection independent.",
-          "depends_on": [
-            "forward-fit/capture-path"
-          ]
-        },
-        {
           "id": "probe-sweep",
           "title": "Run a repeatable tensor-by-stage intervention from a dataset case to a served result",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
@@ -1334,33 +1287,6 @@
       ]
     },
     {
-      "id": "one-reference-formatter",
-      "title": "One leaf formats a float as Python's repr and a digest as hex",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The three Python-repr float formatters and three SHA-256 hex helpers become one each",
-          "verify": "go test ./internal/pyrepr -count=1 -run '^TestFloatMatchesPythonsRepr$'",
-          "files": [
-            "docs/api_manifest.json",
-            "internal/adaptiveparity/scratch_oracle.go",
-            "internal/artifact/record_identity.go",
-            "internal/artifact/record_identity_port_test.go",
-            "internal/evaluation/credit_g_requests.go",
-            "internal/evaluation/credit_g_requests_test.go",
-            "internal/jinja/json.go",
-            "internal/jinja/value.go",
-            "internal/modelrecipe/profile_derivation.go",
-            "internal/pyrepr/pyrepr.go",
-            "internal/pyrepr/pyrepr_test.go",
-            "internal/tensorstats/calibration_port_test.go",
-            "internal/tensorstats/calibration_test.go"
-          ],
-          "rationale": "Found by the bind ports: pythonFloat (evaluation/credit_g_requests.go), formatFloat (jinja/value.go) and the calibration port's referenceFloat format one thing three ways; artifact, modelrecipe and adaptiveparity each hash to hex privately. One leaf each, callers migrated, copies deleted; production shrinks. Name the leaf by what exists if a fitting one does."
-        }
-      ]
-    },
-    {
       "id": "fixture-reach-unbound-gaps",
       "title": "A fixture read by a name the census cannot follow is never proven",
       "steps": [
@@ -1586,46 +1512,6 @@
           "rationale": "SQA-779. Reproduce the binaryschema byte-size and byte-order false positives. Compare fixing the census with moving definitions. Prove an arbitrary exported timeout and a copied threshold remain detectable alongside genuine format constants. Audit the tree-wide delta. Split a package only for a demonstrated benefit."
         },
         {
-          "id": "external-waits",
-          "title": "Tie socket and HTTP waits to request lifetime and declared external limits",
-          "verify": "go test ./cmd/comfy-reference -count=1 -run '^TestProgressEndsWithTheProducer$' \u0026\u0026 go test ./internal/hfhub -count=1 -run '^TestDownloadSameTargetSerializationAndWaitCancellation$' \u0026\u0026 go test ./cmd/server -count=1 -run '^TestServerTimeoutsUseDeclaredPolicy$'",
-          "files": [
-            "cmd/comfy-reference/clips_test.go",
-            "cmd/comfy-reference/progress.go",
-            "cmd/comfy-reference/progress_test.go",
-            "cmd/comfy-reference/record.go",
-            "cmd/comfy-reference/record_test.go",
-            "cmd/server/exposure.go",
-            "cmd/server/exposure_limits.json",
-            "cmd/server/exposure_test.go",
-            "cmd/server/main.go",
-            "internal/hfhub/client.go",
-            "internal/hfhub/download.go",
-            "internal/hfhub/download_resume_test.go"
-          ],
-          "rationale": "Resolve socketWait from terminal history, stream completion or cancellation. Propagate caller budgets through hfhub instead of a copied requestTimeout. Record owner policy for externally exposed server read and idle limits. Keep bounded failure for lost peers. Use controlled peers and separate independent fixes if their proofs differ.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
-          "id": "recorded-costs",
-          "title": "Order unmeasured work by comparable records and preserve evaluation progress",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestBenchmarkDoesNotReuseUnknownExecution$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestScoringFixRunsNoCaseAgain$'",
-          "files": [
-            "cmd/validate/bound_records.go",
-            "cmd/validate/bound_records_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/selection.go",
-            "internal/evaluation/observation.go",
-            "internal/evaluation/observation_test.go"
-          ],
-          "rationale": "Replace the six-hour unmeasuredBenchmarkCost with matching recorded cost and deterministic handling of unknowns. Treat observedWait as a flush cadence. Derive it from the persistence contract or record the policy. Extend the existing resume check for interruption, final flush and unchanged work. Keep timing out of pass and failure decisions.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "delivery",
           "title": "Measure pace over recorded work and end retries on existing stop conditions",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheFirstPassRateCountsAttemptsToEachLanding$'",
@@ -1716,32 +1602,6 @@
       "id": "implicit-invariants",
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
-        {
-          "id": "server",
-          "title": "Surface server failures at request and operation boundaries",
-          "verify": "go test ./internal/server -count=1 -run '^TestACompletionTheStoreDoesNotHoldFailsItsOperation$'",
-          "files": [
-            "internal/server/agent_workspace.go",
-            "internal/server/analyze_tensors.go",
-            "internal/server/analyze_vocab.go",
-            "internal/server/analyze_vocab_test.go",
-            "internal/server/artifact_gallery.go",
-            "internal/server/browse_runs.go",
-            "internal/server/evaluation_workspace.go",
-            "internal/server/evaluation_workspace_test.go",
-            "internal/server/generation_workspace.go",
-            "internal/server/library_workspace.go",
-            "internal/server/operation_evidence.go",
-            "internal/server/operation_record_test.go",
-            "internal/server/serving_observation.go",
-            "internal/server/webui_browser_standalone_tabs_test.go"
-          ],
-          "rationale": "Check operation receipts at request boundaries. Distinguish allowed absence from failed reads, writes and cancellation. Reproduce a failure that looked successful and verify it propagates. Fix every observed serving failure before Linux close. Leave the remaining package census and namedAreas enforcement to rest-of-tree.",
-          "depends_on": [
-            "review-regressions/error-flow",
-            "linux-rebaseline/measure"
-          ]
-        },
         {
           "id": "rest-of-tree",
           "title": "Finish the error census and enforce zero unnamed fallbacks across the tree",

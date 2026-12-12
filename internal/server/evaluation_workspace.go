@@ -170,9 +170,7 @@ func (workspace *evaluationWorkspace) ExecuteEvaluation(
 	if workspace == nil || model != workspace.model || len(plans) == 0 || reporter == nil {
 		return operation.Completion{}, errors.New("evaluation workspace: request is not admitted")
 	}
-	return operation.ExecuteHeld(ctx, workspace.repository, func(ctx context.Context) (operation.Completion, error) {
-		return workspace.executeEvaluation(ctx, workspace.campaign.On(runtime), plans, reporter)
-	})
+	return workspace.executeEvaluation(ctx, workspace.campaign.On(runtime), plans, reporter)
 }
 
 func (workspace *evaluationWorkspace) executeEvaluation(

@@ -2,8 +2,6 @@ package modelrecipe
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,7 +73,7 @@ func catalogProfileDerivation(profile model.ArchitectureProfile, facts []Profile
 	document := CatalogProfileDerivation{catalogProfileDerivationBody: catalogProfileDerivationBody{
 		Version: CatalogProfileDerivationVersion, ProfileVersion: ProfileVersion,
 		Architecture: profile.Name, Source: catalogProfileSource,
-		FactSchemaSHA256: sha256Hex(schema), PolicySHA256: sha256Hex(policy),
+		FactSchemaSHA256: artifact.SHA256Hex(schema), PolicySHA256: artifact.SHA256Hex(policy),
 	}}
 	return catalogProfileDerivationCodec().New(document)
 }
@@ -87,7 +85,7 @@ func (d CatalogProfileDerivation) Content() (artifact.Content, error) {
 func (d CatalogProfileDerivation) validate() error {
 	if d.Version != CatalogProfileDerivationVersion || d.ProfileVersion != ProfileVersion ||
 		d.Architecture == "" || d.Source != catalogProfileSource ||
-		!validSHA256(d.FactSchemaSHA256) || !validSHA256(d.PolicySHA256) {
+		!artifact.ValidHexDigest(d.FactSchemaSHA256) || !artifact.ValidHexDigest(d.PolicySHA256) {
 		return errors.New("model recipe: invalid profile derivation")
 	}
 	return nil
@@ -99,15 +97,6 @@ func catalogProfileDerivationContent(document CatalogProfileDerivation) ([]byte,
 		return nil, fmt.Errorf("model recipe: encode profile derivation: %w", err)
 	}
 	return content, nil
-}
-
-func sha256Hex(content []byte) string {
-	digest := sha256.Sum256(content)
-	return hex.EncodeToString(digest[:])
-}
-
-func validSHA256(value string) bool {
-	return artifact.ValidHexDigest(value)
 }
 
 // ProfilePublicationFacts binds a profile to the derivation evidence it declares.

@@ -112,6 +112,8 @@ type residentFitFixture struct {
 	// turn's. exported is an export recipe, not a training one, with a 6 GiB
 	// training record.
 	measured, host, unmeasured, failed, cancelled, served, exported artifact.ID
+	// model and environment are what each of the fixture's records names.
+	model, environment artifact.ID
 }
 
 // newResidentFitFixture serves generator over the fixture's store, with each of configure setting the handler's config first.
@@ -129,7 +131,8 @@ func newResidentFitFixture(t *testing.T, generator Generator, configure ...func(
 		cancelled: id(artifact.KindRecipe, "cancelled recipe"),
 		served:    id(artifact.KindRecipe, "served recipe"), exported: id(artifact.KindRecipe, "exported recipe"),
 	}
-	model, environment := id(artifact.KindModel, "model"), id(artifact.KindEvidence, "environment")
+	fixture.model, fixture.environment = id(artifact.KindModel, "model"), id(artifact.KindEvidence, "environment")
+	model, environment := fixture.model, fixture.environment
 	staged := id(artifact.KindEvidence, "staged operation")
 	authorities := []artifact.Descriptor{{ID: model}, {ID: environment}, {ID: staged}}
 	workspace := &residentFitWorkspace{repository: store, runs: map[artifact.ID]int{}, capabilities: map[WorkflowKind][]WorkflowCapability{}}

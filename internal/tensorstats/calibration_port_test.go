@@ -3,14 +3,13 @@ package tensorstats
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
-	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/pyrepr"
 )
 
 // The calibration statistics of the dataset reference (combine_sharegpt, SPEC §14: calibration/estimate.py and
@@ -57,7 +56,7 @@ func JudgeCorrectedRate(yes, samples uint64, judge JudgeCounts, minYouden float6
 	p, se, sp := float64(yes)/n, float64(judge.TruePositives)/positives, float64(judge.TrueNegatives)/negatives
 	youden := se + sp - 1
 	if youden < minYouden || youden <= 0 {
-		return CorrectedRate{}, &CalibrationRefusal{Reason: fmt.Sprintf("the judge separates too little: se + sp - 1 = %.4f, below %s", youden, referenceFloat(minYouden))}
+		return CorrectedRate{}, &CalibrationRefusal{Reason: fmt.Sprintf("the judge separates too little: se + sp - 1 = %.4f, below %s", youden, pyrepr.Float(minYouden))}
 	}
 	rate := (p + sp - 1) / youden
 	variance := (p*(1-p)/n + rate*rate*se*(1-se)/positives + (1-rate)*(1-rate)*sp*(1-sp)/negatives) / (youden * youden)
@@ -130,21 +129,7 @@ func (rule ThresholdRule) Choose(sample []JudgedScore, constructedPositives []fl
 		}
 		return ThresholdChoice{Value: value, Precision: estimate, Recall: recall, Sampled: above, JudgedYes: yesFrom[at]}, nil
 	}
-	return ThresholdChoice{}, &CalibrationRefusal{Reason: fmt.Sprintf("no threshold reaches a corrected precision of %s at its lower bound", referenceFloat(rule.Target))}
-}
-
-// referenceFloat writes a float as the reference's messages do (Python's repr): the shortest digits that read back as
-// the same float, a decimal point always, and an exponent only below 1e-4 or from 1e16 up.
-func referenceFloat(value float64) string {
-	mantissa, exponent, _ := strings.Cut(strconv.FormatFloat(value, 'e', -1, 64), "e")
-	if power, _ := strconv.Atoi(exponent); value != 0 && (power < -4 || power >= 16) {
-		return fmt.Sprintf("%se%+03d", mantissa, power)
-	}
-	text := strconv.FormatFloat(value, 'f', -1, 64)
-	if !strings.Contains(text, ".") {
-		text += ".0"
-	}
-	return text
+	return ThresholdChoice{}, &CalibrationRefusal{Reason: fmt.Sprintf("no threshold reaches a corrected precision of %s at its lower bound", pyrepr.Float(rule.Target))}
 }
 
 // ProducerInputs are what a calibrating producer ran on (stage.py reduce_input): InputSet, the hash of its input set
@@ -190,10 +175,7 @@ func canonicalJSON(value any) []byte {
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
 }
 
-func digestOf(value any) string {
-	sum := sha256.Sum256(canonicalJSON(value))
-	return hex.EncodeToString(sum[:])
-}
+func digestOf(value any) string { return artifact.SHA256Hex(canonicalJSON(value)) }
 
 // ThresholdOutcome is what one calibration run recorded for a threshold: a calibrated value, or a refusal that
 // withdraws whatever an earlier run chose.

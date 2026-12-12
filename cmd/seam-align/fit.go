@@ -21,11 +21,11 @@ type fitSpec struct {
 	Output  string `json:"output"`
 }
 
-// fitBridge writes a capture's closed-form seam adapter as a bridge: the least-squares map of the source
-// representation of the samples a run trains on to their captions' mean embeddings, centered on those captions' mean,
-// which the bridge's offsets carry. It is the cheap baseline a trained bridge is read against, fitted with no gradient
-// through the text model; applied to each of a frame's tokens, it places rows whose mean is its estimate of the
-// caption's.
+// fitBridge writes a capture's closed-form seam adapter as a bridge: the least-squares affine map of the source
+// representation of the samples a run trains on to their captions' mean embeddings, both centered on those samples'
+// means, on the source directions the samples support; the bridge's offsets carry the captions' mean less the map of
+// the sources'. It is the cheap baseline a trained bridge is read against, fitted with no gradient through the text
+// model; applied to each of a frame's tokens, it places rows whose mean is its estimate of the caption's.
 func fitBridge(specPath string) (err error) {
 	var spec fitSpec
 	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
@@ -57,28 +57,24 @@ func fitBridge(specPath string) (err error) {
 		return errors.New("seam-align: every sample of the capture is held back")
 	}
 	inWidth, outWidth := len(source[0]), len(target[0])
-	mean := make([]float64, outWidth)
-	for _, row := range trainedTarget {
-		for column, value := range row {
-			mean[column] += value / float64(len(trainedTarget))
+	moments, err := composition.NewAffineMoments(inWidth, outWidth)
+	if err != nil {
+		return err
+	}
+	for index := range trainedTarget {
+		if err := moments.Add(trainedSource[index], trainedTarget[index], 1); err != nil {
+			return err
 		}
 	}
-	centered := make([][]float64, len(trainedTarget))
-	for index, row := range trainedTarget {
-		centered[index] = make([]float64, outWidth)
-		for column, value := range row {
-			centered[index][column] = value - mean[column]
-		}
-	}
-	adapter, _, err := composition.AlignSeamAdapter(trainedSource, centered)
+	fitted, err := moments.Fit(composition.FitSpec{})
 	if err != nil {
 		return err
 	}
 	bridge := rae.EncoderBridge{Weight: make([]float32, outWidth*inWidth), Bias: make([]float32, outWidth)}
 	for out := range outWidth {
-		bridge.Bias[out] = float32(mean[out])
+		bridge.Bias[out] = float32(fitted.Bias[out])
 		for in := range inWidth {
-			bridge.Weight[out*inWidth+in] = float32(adapter[in][out])
+			bridge.Weight[out*inWidth+in] = float32(fitted.Map[in][out])
 		}
 	}
 	return rae.SaveBridgeWeights(spec.Output, bridge)

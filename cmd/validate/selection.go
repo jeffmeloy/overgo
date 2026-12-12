@@ -29,7 +29,7 @@ type ModelValidation struct {
 	Validation     string      `json:"validation,omitzero"` // empty: no validation applicable to the kind
 	Recipe         artifact.ID `json:"recipe,omitzero"`
 	Protocol       string      `json:"protocol,omitzero"`     // a benchmark's prompting protocol, which its re-acquisition repeats
-	Cost           int64       `json:"cost_ns,omitzero"`      // measured wall or declared timeout, for smallest-first
+	Cost           int64       `json:"cost_ns,omitzero"`      // the wall a record keeps of it or comparable work, for smallest-first (unmeasured)
 	Stale          string      `json:"stale,omitzero"`        // activation defect, if any
 	Inapplicable   string      `json:"inapplicable,omitzero"` // why the model's declared evaluation domains exclude the cell
 	OperatorOnly   bool        `json:"operator_only,omitzero"`
@@ -273,10 +273,21 @@ func SelectValidation(in Inputs) Plan {
 	}
 	for _, bucket := range [][]Selected{plan.Run, plan.Background, plan.OperatorOwned, plan.RegisteredInactive, plan.SkipInappropriate, plan.MeasuredOnce} {
 		slices.SortStableFunc(bucket, func(a, b Selected) int {
-			return cmp.Or(cmp.Compare(a.Cost, b.Cost), cmp.Compare(a.Model.String(), b.Model.String()), cmp.Compare(a.Validation, b.Validation))
+			return cmp.Or(cmp.Compare(unmeasured(a.ModelValidation), unmeasured(b.ModelValidation)), cmp.Compare(a.Cost, b.Cost),
+				cmp.Compare(a.Model.String(), b.Model.String()), cmp.Compare(a.Validation, b.Validation))
 		})
 	}
 	return plan
+}
+
+// unmeasured is one for a cell whose cost a record gives, a benchmark or a proof, and none did (bind, proofCost), and
+// zero for every other: a cost no record gives is not known to be small, so the cell orders after every cell a record
+// costs, whatever that costs.
+func unmeasured(cell ModelValidation) int {
+	if cell.Cost == 0 && (benchmark(cell) || cell.Validation == trainingProof || cell.Validation == projectionProof) {
+		return 1
+	}
+	return 0
 }
 
 // schedule files a cell that runs by what the scorecard compares, saying which

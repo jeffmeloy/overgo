@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"overgo/internal/pyrepr"
 )
 
 // DecodeJSON reads one JSON value as a template is to see a request's JSON,
@@ -263,7 +265,7 @@ func writeJSON(out *jsonOut, value any, style jsonStyle, depth int) error {
 		case math.IsInf(number, -1):
 			out.write("-Infinity")
 		default:
-			out.write(formatFloat(number))
+			out.write(pyrepr.Float(number))
 		}
 	case []any:
 		if len(typed) == 0 {

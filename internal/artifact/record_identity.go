@@ -54,7 +54,7 @@ func RecordTextHash(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sha256Hex([]byte(canonical)), nil
+	return SHA256Hex([]byte(canonical)), nil
 }
 
 // RecordJSON is a value's canonical record JSON (canon.py canonical_json): keys sorted by code point (UTF-8 byte
@@ -341,7 +341,7 @@ func ConversationHash(turns []RecordTurn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sha256Hex(encoded.data), nil
+	return SHA256Hex(encoded.data), nil
 }
 
 // conversationForms are the hashed forms of turns, refusing the system prompt anywhere among them.
@@ -357,7 +357,8 @@ func conversationForms(turns []RecordTurn) ([]any, error) {
 	return forms, nil
 }
 
-func sha256Hex(data []byte) string {
+// SHA256Hex is the lowercase hex encoding of data's SHA-256 digest.
+func SHA256Hex(data []byte) string {
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
 }

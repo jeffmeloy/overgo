@@ -179,8 +179,8 @@ func (f *clipFakeComfyUI) serveSocket(w http.ResponseWriter, r *http.Request) {
 	event("progress", map[string]any{"prompt_id": "clip-p1", "node": "2", "value": 1, "max": 4})
 	event("progress", map[string]any{"prompt_id": "clip-p1", "node": "2", "value": 4, "max": 4})
 	event("executing", map[string]any{"prompt_id": "clip-p1", "node": "4", "timestamp": 2200})
-	event("executing", map[string]any{"prompt_id": "clip-p1", "node": nil, "timestamp": 2500})
 	event("execution_success", map[string]any{"prompt_id": "clip-p1", "timestamp": 2500})
+	event("executing", map[string]any{"prompt_id": "clip-p1", "node": nil, "timestamp": 2500})
 	_ = buffered.Flush()
 	_, _ = io.Copy(io.Discard, bufio.NewReader(buffered))
 }

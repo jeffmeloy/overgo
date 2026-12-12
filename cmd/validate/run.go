@@ -40,10 +40,6 @@ import (
 // surface; it runs to its end, under no deadline (no-clocks/own-budgets).
 const guardCorpus = "cmd/longform/testdata/guard-corpus.txt"
 
-// unmeasuredBenchmarkCost is what a benchmark with no measured wall is ordered by: the six hours evaluate's pass was
-// once bounded to. It orders the work and ends none of it.
-const unmeasuredBenchmarkCost = 6 * time.Hour
-
 // videoUserSize and imageUserSize are the cells that time a model's request at the size a person asks for, the page's
 // defaults (mediacapability.PersonRequest), where its proof times a small one: 81 frames at 832 by 480 for Wan, about
 // six minutes; 2048 by 2048 for Krea-2-Turbo and SenseNova, 1024 by 1024 for MOSS-Image-SFT.

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
@@ -21,15 +20,13 @@ const (
 	// and a second that says otherwise is refused.
 	observedKey = "evaluation/observations/"
 	// observedPending is the most answers an evaluation holds before it writes
-	// them down, and observedWait the longest it goes without writing while it
-	// holds one: between them, what a process killed outright loses. A suite a
-	// model answers in a fraction of a second a case is written a record every
-	// observedPending cases; one it takes that long a case to answer, as it does
-	// the instruction rules' long generations, is written case by case. An
-	// evaluation that is cancelled, or whose model fails on a case, writes what
-	// it holds first.
+	// them down. Every end the evaluation is told of writes what it holds: it
+	// finishes, it is cancelled (a signal ends it so, processcontrol's
+	// SignalContext), or its model fails on a case. What a process killed
+	// outright loses is what it held, fewer than observedPending answers, as
+	// many however long they took: when the answers are written is decided by
+	// what was answered, never by a clock.
 	observedPending = 32
-	observedWait    = 10 * time.Second
 )
 
 // caseAnswers is a run of one execution's answers to consecutive cases, as
@@ -113,10 +110,8 @@ func (held recording[T]) recorded(index int) (T, error) {
 type answers[T any] struct {
 	recording[T]
 	repository artifact.Repository
-	// written is how many of values the store holds, and wrote when it last
-	// held them all.
+	// written is how many of values the store holds.
 	written int
-	wrote   time.Time
 }
 
 // loadAnswers reads the answers the store holds to what a plan's execution is
@@ -137,7 +132,7 @@ func loadObserved[T any](ctx context.Context, repository artifact.Repository, ob
 	if err != nil {
 		return nil, err
 	}
-	return &answers[T]{recording: held, repository: repository, written: len(held.values), wrote: time.Now()}, nil
+	return &answers[T]{recording: held, repository: repository, written: len(held.values)}, nil
 }
 
 // readRecording reads the recording a reader holds under the identity of what
@@ -193,10 +188,10 @@ func (held *answers[T]) said(progress *progressTracker, total int) {
 
 // answer is the answer to the case at index, which is one already answered or
 // the next: for the next, run puts the case to the model, and its answer is
-// written down with those before it once observedPending are held or
-// observedWait has passed since the last were. When the evaluation has been
-// cancelled, or run fails, the answers held are written down before the error
-// returns.
+// written down with those before it once observedPending are held. When the
+// evaluation has been cancelled, or run fails, the answers held are written
+// down before the error returns; the evaluation writes the rest as it ends
+// (write).
 func (held *answers[T]) answer(ctx context.Context, index int, run func() (T, error)) (T, error) {
 	value, err := held.recorded(index)
 	if !errors.Is(err, errUnrecorded) {
@@ -214,7 +209,7 @@ func (held *answers[T]) answer(ctx context.Context, index int, run func() (T, er
 		return none, errors.Join(err, held.write(ctx))
 	}
 	held.values = append(held.values, value)
-	if len(held.values)-held.written < observedPending && time.Since(held.wrote) < observedWait {
+	if len(held.values)-held.written < observedPending {
 		return value, nil
 	}
 	return value, held.write(ctx)
@@ -249,6 +244,6 @@ func (held *answers[T]) write(ctx context.Context) error {
 	if _, err := artifact.Publish(context.WithoutCancel(ctx), held.repository, batch); err != nil {
 		return fmt.Errorf("evaluation: the answers to cases %d to %d were not written down: %w", held.written, len(held.values)-1, err)
 	}
-	held.written, held.wrote = len(held.values), time.Now()
+	held.written = len(held.values)
 	return nil
 }

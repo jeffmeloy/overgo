@@ -160,8 +160,8 @@ func validateScratchOracle(oracle *ScratchOracle) error {
 	previous := ""
 	for _, group := range oracle.Groups {
 		if group.Name == "" || group.Name <= previous || group.Rows <= 0 || group.Cols <= 0 ||
-			!sha256Hex(group.WeightSHA256) || !sha256Hex(group.GradientSHA256) ||
-			!sha256Hex(group.Gradient1e12SHA256) || !sha256Hex(group.UpdateSHA256) || !sha256Hex(group.Update1e8SHA256) {
+			!artifact.ValidHexDigest(group.WeightSHA256) || !artifact.ValidHexDigest(group.GradientSHA256) ||
+			!artifact.ValidHexDigest(group.Gradient1e12SHA256) || !artifact.ValidHexDigest(group.UpdateSHA256) || !artifact.ValidHexDigest(group.Update1e8SHA256) {
 			return errors.New("adaptive scratch oracle: invalid parameter group")
 		}
 		if group.Rows > math.MaxInt/group.Cols {
@@ -234,14 +234,6 @@ func sameDocumentMultiset(all []string, partitions ...[]string) bool {
 		}
 	}
 	return true
-}
-
-func sha256Hex(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
 }
 
 func positiveFinite(value float64) bool {

@@ -365,31 +365,91 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 	}
 }
 
-// TestACompletionTheStoreDoesNotHoldFailsItsOperation holds that a workflow's operation completes only with a run the store holds.
-//   - a completion that names a run the store lacks ends the operation failed, and the failure names the run
-//   - the same workflow completes once its execution commits the run
+// TestACompletionTheStoreDoesNotHoldFailsItsOperation holds that every operation the server runs or restores completes
+// only with a run the store holds (implicit-invariants/server), the check at the one boundary they all pass
+// (executeObservedOperation), not in each workspace:
+//   - a workflow, an evaluation and a library validation whose completion names a run the store lacks end failed, and
+//     the failure says the store does not hold it; each completes once the store holds its run
+//   - a numbered submission recorded done with a run the store does not hold is refused, not restored as completed
 func TestACompletionTheStoreDoesNotHoldFailsItsOperation(t *testing.T) {
 	t.Parallel()
+	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
+	id := func(kind artifact.Kind, name string) artifact.ID {
+		return testutil.ArtifactID(t, kind, "unheld completion "+name)
+	}
 	workflow := newRecordWorkflow(t, store, "unheld completion")
-	handler := testcheck.Must(New(Config{Repository: store, Workflows: workflow}, &fakeGenerator{}))(t)
+	model, plan := id(artifact.KindModel, "model"), id(artifact.KindProfile, "plan")
+	evaluations := &evaluationWorkspaceFixture{
+		capability: evaluationCapability{Model: model, Recipe: id(artifact.KindRecipe, "evaluation"), Suite: evaluation.SuiteDescriptor{Plan: plan}},
+		run:        id(artifact.KindRun, "evaluation run"),
+	}
+	validationRun := id(artifact.KindRun, "validation run")
+	intake := LibraryIntake{
+		ModelFiles: func(path, projector string) (string, string, error) { return path, projector, nil },
+		Register: func(context.Context, *overgodb.Store, string, string) (map[string]any, error) {
+			return nil, errors.New("the fixture registers no model")
+		},
+		Validate: func(context.Context, *overgodb.Store, string, string) (operation.Request, operation.Executor, error) {
+			return operation.Request{Task: recipe.TaskInference, Recipe: id(artifact.KindRecipe, "validation")}, func(context.Context, operation.Reporter) (operation.Completion, error) {
+				return operation.Completion{Run: validationRun}, nil
+			}, nil
+		},
+	}
+	handler := testcheck.Must(New(Config{Repository: store, Workflows: workflow, Evaluation: evaluations, LibraryIntake: intake}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
-	run := func() operation.Status {
+	post := func(path string, body any) (int, string, artifact.ID) {
 		t.Helper()
-		response := serveTestRequest(handler, http.MethodPost, "/generation/run", marshalTestJSON(t, workflow.request("")))
+		response := serveTestRequest(handler, http.MethodPost, path, marshalTestJSON(t, body))
 		var submission workflowResponse
-		if err := json.Unmarshal(response.Body.Bytes(), &submission); response.Code != http.StatusAccepted || err != nil {
-			t.Fatalf("the run answered %d %s (%v), want an operation", response.Code, response.Body.String(), err)
+		_ = json.Unmarshal(response.Body.Bytes(), &submission)
+		return response.Code, response.Body.String(), submission.Operation
+	}
+	run := func(path string, body any) operation.Status {
+		t.Helper()
+		code, answer, operationID := post(path, body)
+		if code != http.StatusAccepted || !operationID.Valid() {
+			t.Fatalf("%s answered %d %s, want an operation", path, code, answer)
 		}
-		status := testcheck.Must(handler.operations.Wait(t.Context(), submission.Operation))(t)
-		return status
+		return testcheck.Must(handler.operations.Wait(ctx, operationID))(t)
+	}
+	hold := func(name string, held artifact.ID) {
+		t.Helper()
+		if _, err := store.Commit(ctx, artifact.Batch{Key: "fixture/unheld-completion/" + name, Artifacts: []artifact.Descriptor{{ID: held}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries := []struct {
+		name, path string
+		body       any
+		run        artifact.ID
+		held       func()
+	}{
+		{"workflow", "/generation/run", workflow.request(""), workflow.run, func() { workflow.unheld.Store(false) }},
+		{"evaluation", "/evaluations/run", evaluationRunRequest{Model: model, Plans: []artifact.ID{plan}}, evaluations.run, func() { hold("evaluation", evaluations.run) }},
+		{"library validation", "/library/validate", libraryValidateRequest{Path: "model.gguf"}, validationRun, func() { hold("validation", validationRun) }},
 	}
 	workflow.unheld.Store(true)
-	if status := run(); status.State != operation.StateFailed || !strings.Contains(status.Failure, workflow.run.String()) {
-		t.Fatalf("a completion that names a run the store lacks ended %s with the failure %q, want it failed with the run %s named", status.State, status.Failure, workflow.run)
+	for _, entry := range entries {
+		if status := run(entry.path, entry.body); status.State != operation.StateFailed || !strings.Contains(status.Failure, "does not hold "+entry.run.String()) {
+			t.Errorf("%s: a completion that names a run the store lacks ended %s with the failure %q, want it failed saying the store does not hold %s", entry.name, status.State, status.Failure, entry.run)
+		}
+		entry.held()
+		if status := run(entry.path, entry.body); status.State != operation.StateCompleted || status.Run == nil || *status.Run != entry.run {
+			t.Errorf("%s: a completion that names a run the store holds ended %s (%q), want it completed with the run %s", entry.name, status.State, status.Failure, entry.run)
+		}
 	}
-	workflow.unheld.Store(false)
-	if status := run(); status.State != operation.StateCompleted || status.Run == nil || *status.Run != workflow.run {
-		t.Fatalf("a completion that names a run the store holds ended %s (%q), want it completed with the run %s", status.State, status.Failure, workflow.run)
+
+	// A numbered submission bound and recorded done before a restart, naming a run the store does not hold.
+	numbered := workflow.request("unheld")
+	fingerprint := testcheck.Must(submissionFingerprint(numbered))(t)
+	key := string(workflowGeneration) + "/" + numbered.Request
+	bound, _, _, _, err := claimDurableSubmission(ctx, store, key, fingerprint, workflow.capability.Task, workflow.capability.Recipe)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, markDurableSubmissionDone(ctx, store, key, fingerprint, workflow.capability.Task, workflow.capability.Recipe,
+		operation.Completion{Run: id(artifact.KindRun, "recorded run")}))
+	if code, answer, _ := post("/generation/run", numbered); code == http.StatusAccepted {
+		status, _ := handler.operations.Status(bound)
+		t.Errorf("a numbered submission recorded done with a run the store does not hold answered %d %s and its operation is %s, want it refused", code, answer, status.State)
 	}
 }

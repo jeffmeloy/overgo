@@ -126,3 +126,32 @@ func TestEffectiveRankInvalidInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestSymmetricEigenVectorsDiagonalizeTheMatrix(t *testing.T) {
+	// [[2,-1,0],[-1,2,-1],[0,-1,2]]: each returned vector v is a unit vector with S·v = λ·v, largest λ first.
+	s := []float64{2, -1, 0, -1, 2, -1, 0, -1, 2}
+	values, vectors, ok := SymmetricEigen(s, 3)
+	if !ok {
+		t.Fatal("a 3×3 matrix was refused")
+	}
+	closeVec(t, "values", values, []float64{2 + math.Sqrt2, 2, 2 - math.Sqrt2})
+	for index, vector := range vectors {
+		image := make([]float64, 3)
+		for row := range 3 {
+			for column := range 3 {
+				image[row] += s[row*3+column] * vector[column]
+			}
+		}
+		scaled := make([]float64, 3)
+		norm := 0.0
+		for row, value := range vector {
+			scaled[row] = values[index] * value
+			norm += value * value
+		}
+		closeVec(t, "S·v", image, scaled)
+		closeVec(t, "‖v‖²", []float64{norm}, []float64{1})
+	}
+	if _, _, ok := SymmetricEigen(s, 2); ok {
+		t.Fatal("a matrix of the wrong length was decomposed")
+	}
+}

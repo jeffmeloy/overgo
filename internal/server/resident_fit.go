@@ -24,7 +24,7 @@ const (
 )
 
 // errResidentFit refuses a device run that does not fit beside the served model, nor without it where the served
-// model can be parked.
+// model can be parked, or that cannot be weighed against the card (admitDeviceRun).
 var errResidentFit = errors.New("workflow workspace: the device run does not fit beside the served model")
 
 // residentFit is the fit rule over a run's measured peak: what the run needs
@@ -81,12 +81,16 @@ func deviceTrainingRun(kind WorkflowKind, capability WorkflowCapability) bool {
 // beside the served model runs beside it; one that fits only with the served model's memory released runs with the
 // model parked, as the answer says, where the resident the session director serves can be parked (Parks); any other
 // is refused with the numbers, and the model stays loaded. A run no session measured on the device is admitted: its
-// first run measures it.
+// first run measures it. While the served model is off the card (parked for another run, or lost by a restore that
+// failed) the card cannot be read through it, so no run, measured or not, can be weighed, and each is refused.
 func (h *Handler) admitDeviceRun(ctx context.Context, recipeID artifact.ID) (park bool, err error) {
 	if h.host.deviceMemory == nil {
 		return false, nil
 	}
 	memory, err := h.host.deviceMemory(ctx)
+	if errors.Is(err, errServedModelOffCard) {
+		return false, fmt.Errorf("%w: it cannot be weighed: %w", errResidentFit, err)
+	}
 	if err != nil {
 		// As /health reads it: a model whose device memory cannot be read is
 		// no device-resident model to weigh, and the device's own allocation

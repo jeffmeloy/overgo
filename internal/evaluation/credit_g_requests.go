@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"overgo/internal/pyrepr"
 )
 
 const (
@@ -40,11 +42,6 @@ const (
 	// cellBits the width they and the standardized values are read at.
 	decimalBase = 10
 	cellBits    = 64
-	// pythonFixedFrom and pythonFixedBelow bound the decimal exponents Python
-	// writes without an exponent: from a ten-thousandth up to, and not
-	// including, ten to the sixteenth.
-	pythonFixedFrom  = -4
-	pythonFixedBelow = 16
 )
 
 // TableColumn is one column of a table a tabular evaluation set is built
@@ -141,13 +138,13 @@ func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 				} else {
 					value = codes[index][row]
 				}
-				x = append(x, pythonFloat(value))
+				x = append(x, pyrepr.Float(value))
 			}
 			var class float64
 			if classes[row] == creditGGood {
 				class = 1
 			}
-			y = append(y, pythonFloat(class))
+			y = append(y, pyrepr.Float(class))
 		}
 		requests = append(requests, fmt.Appendf(nil, `{"task":"classification","x":[%s],"y":[%s],"rows":%d,"cols":%d,"train_rows":%d,"categorical_columns":[%s]}`,
 			strings.Join(x, ","), strings.Join(y, ","), len(order), len(features), len(context), strings.Join(categorical, ",")))
@@ -179,20 +176,4 @@ func meanAndSpread(column []int64, rows []int) (float64, float64) {
 	variance := new(big.Float).SetPrec(creditGRootBits).Quo(precise(numerator), precise(new(big.Int).Mul(count, count)))
 	spread, _ := new(big.Float).SetPrec(creditGRootBits).Sqrt(variance).Float64()
 	return mean, spread
-}
-
-// pythonFloat writes a float as Python's repr does, which is how the
-// published requests hold their numbers: the shortest digits that read back
-// as the same float, with a decimal point always, and an exponent only below
-// a ten-thousandth or from ten to the sixteenth up.
-func pythonFloat(value float64) string {
-	mantissa, exponent, _ := strings.Cut(strconv.FormatFloat(value, 'e', -1, cellBits), "e")
-	if power, _ := strconv.Atoi(exponent); value != 0 && (power < pythonFixedFrom || power >= pythonFixedBelow) {
-		return fmt.Sprintf("%se%+03d", mantissa, power)
-	}
-	text := strconv.FormatFloat(value, 'f', -1, cellBits)
-	if !strings.Contains(text, ".") {
-		text += ".0"
-	}
-	return text
 }

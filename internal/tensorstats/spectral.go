@@ -1,7 +1,9 @@
 package tensorstats
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"sort"
 
 	"overgo/internal/checked"
@@ -79,8 +81,50 @@ func symmetricEigenvalues(symmetric []float64, k int) []float64 {
 		return nil
 	}
 	s := append([]float64(nil), symmetric...)
+	jacobi(s, nil, k)
+	eigenvalues := make([]float64, k)
+	for i := range k {
+		eigenvalues[i] = s[i*k+i]
+	}
+	return eigenvalues
+}
+
+// SymmetricEigen is the eigendecomposition of a k×k row-major symmetric
+// matrix by the same cyclic Jacobi sweep: the eigenvalues, descending, and
+// the unit eigenvector of each, the vector at an index belonging to the value
+// at it. The matrix is read-only. Returns false on a data-length mismatch.
+func SymmetricEigen(symmetric []float64, k int) ([]float64, [][]float64, bool) {
+	if k <= 0 || len(symmetric) != k*k {
+		return nil, nil, false
+	}
+	s := append([]float64(nil), symmetric...)
+	rotations := make([]float64, k*k)
+	for i := range k {
+		rotations[i*k+i] = 1
+	}
+	jacobi(s, rotations, k)
+	order := make([]int, k)
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(s[b*k+b], s[a*k+a]) })
+	values, vectors := make([]float64, k), make([][]float64, k)
+	for at, column := range order {
+		values[at] = s[column*k+column]
+		vectors[at] = make([]float64, k)
+		for row := range k {
+			vectors[at][row] = rotations[row*k+column]
+		}
+	}
+	return values, vectors, true
+}
+
+// jacobi diagonalizes the k×k row-major symmetric s in place by cyclic Jacobi
+// rotations; a non-nil rotations, k×k, is multiplied by each rotation on the
+// right, so a start at the identity ends holding the eigenvectors as columns.
+func jacobi(s, rotations []float64, k int) {
 	if k == 1 {
-		return []float64{s[0]}
+		return
 	}
 	epsilon := math.Nextafter(1, 2) - 1
 	for sweep, sweepLimit := 0, k*k; sweep < sweepLimit; sweep++ {
@@ -119,14 +163,14 @@ func symmetricEigenvalues(symmetric []float64, k int) []float64 {
 					s[i*k+p] = c*cp - sn*cq
 					s[i*k+q] = sn*cp + c*cq
 				}
+				for i := range len(rotations) / k {
+					rp, rq := rotations[i*k+p], rotations[i*k+q]
+					rotations[i*k+p] = c*rp - sn*rq
+					rotations[i*k+q] = sn*rp + c*rq
+				}
 			}
 		}
 	}
-	eigenvalues := make([]float64, k)
-	for i := range k {
-		eigenvalues[i] = s[i*k+i]
-	}
-	return eigenvalues
 }
 
 // EffectiveRank returns the normalized effective rank in (0, 1]: exp(H)/n, where

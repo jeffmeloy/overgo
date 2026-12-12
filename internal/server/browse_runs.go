@@ -86,7 +86,11 @@ func (h *Handler) browseRuns(response http.ResponseWriter, request *http.Request
 		return
 	}
 	query := request.URL.Query()
-	limit := parseIntDefault(query.Get("limit"), browseRunsDefaultLimit)
+	limit, err := queryInt("limit", query.Get("limit"), browseRunsDefaultLimit)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
 	if limit <= 0 {
 		limit = browseRunsDefaultLimit
 	}

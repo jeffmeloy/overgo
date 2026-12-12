@@ -187,7 +187,10 @@ func (h *Handler) artifactContent(response http.ResponseWriter, request *http.Re
 
 func (h *Handler) artifactQuery(request *http.Request) (overgodb.Query, int, error) {
 	values := request.URL.Query()
-	limit := parseIntDefault(values.Get("limit"), h.config.MaxStoredResponses)
+	limit, err := queryInt("limit", values.Get("limit"), h.config.MaxStoredResponses)
+	if err != nil {
+		return overgodb.Query{}, 0, err
+	}
 	var selected *artifact.ID
 	if value := values.Get("id"); value != "" {
 		id, err := artifact.ParseID(value)

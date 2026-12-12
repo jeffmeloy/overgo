@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
@@ -74,7 +76,9 @@ func (tally *choiceTally) ScoreContinuations(_ context.Context, prompt string, _
 // back with theirs.
 //
 // A model that stops part way keeps the answers it gave: the evaluation asked
-// again puts it only the cases after them.
+// again puts it only the cases after them. A model that takes an hour a case is
+// written down as one that answers at once, and an evaluation cancelled part
+// way writes what it holds and, asked again, finishes from there.
 func TestScoringFixRunsNoCaseAgain(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -208,6 +212,59 @@ func TestScoringFixRunsNoCaseAgain(t *testing.T) {
 	}()) || accuracy(resumed) != float64(cases-1)/cases {
 		t.Fatalf("asked again, the model was put %d cases in all and reads %v (%v); want the %d it had not answered and no other, and the candidate's reading", len(interrupted.tally.asked), accuracy(resumed), err, cases-stopped)
 	}
+
+	// A model that takes an hour over each case is written down as one that answers at once: what is written, and when,
+	// is decided by what was answered, never by a clock. Cancelled as it answers a case, the evaluation writes every
+	// answer it holds; asked again, it puts the model only the cases after them, and as it finishes writes the rest.
+	synctest.Test(t, func(t *testing.T) {
+		store := overgodbtest.Open(t, t.TempDir())
+		definition := publishSelectionModel(t, store, "slow", 4096)
+		slow := &slowTally{choiceTally: &choiceTally{scores: candidate}, pause: func() { time.Sleep(time.Hour) }}
+		campaign := testcheck.Must(newCampaign(store, slow, modelrecipe.ProgramIdentity{
+			Model: planID(t, artifact.KindModel, "slow-model"), Definition: planID(t, artifact.KindModelDefinition, "slow-definition"), Recipe: definition.ID,
+		}, environment, runtimeLedgerCommit, LifecycleIsolated))(t)
+		compiled := testcheck.Must(CompileSuite(testcheck.Must(json.Marshal(suite))(t), campaign.Authorities()))(t)
+		asked := make([]askedChoice, len(suite.Cases))
+		for index, testCase := range suite.Cases {
+			asked[index] = askedChoice{Name: testCase.Name, Prompt: testCase.Prompt, Candidates: testCase.Candidates}
+		}
+		observed := testcheck.Must(compiled.Plan().observed(asked))(t)
+		written := func() int {
+			count := 0
+			for _, edge := range testcheck.Must(store.Children(t.Context(), observed))(t) {
+				if edge.Child.Kind() == artifact.KindOutput {
+					count++
+				}
+			}
+			return count
+		}
+		cancelled, cancel := context.WithCancel(t.Context())
+		slow.cancel, slow.at = cancel, suite.Cases[stopped].Prompt
+		if _, err := campaign.Evaluate(cancelled, compiled); !errors.Is(err, context.Canceled) || len(slow.asked) != stopped+1 || written() != 2 {
+			t.Fatalf("cancelled at case %d, a slow model's evaluation = %v, having answered %d cases in %d records; want the cancellation, and the %d answers in a record of %d and one of the rest",
+				stopped, err, len(slow.asked), written(), stopped+1, observedPending)
+		}
+		slow.cancel, slow.at = nil, ""
+		if _, err := campaign.Evaluate(t.Context(), compiled); err != nil || len(slow.asked) != cases || written() != 3 {
+			t.Fatalf("asked again, the slow model was put %d cases in all, in %d records (%v); want the %d after those it answered, and one record more", len(slow.asked), written(), err, cases-stopped-1)
+		}
+	})
+}
+
+// slowTally is a choice tally that pauses over each case, and cancels the evaluation as it answers the prompt at.
+type slowTally struct {
+	*choiceTally
+	pause  func()
+	cancel context.CancelFunc
+	at     string
+}
+
+func (slow *slowTally) ScoreContinuations(ctx context.Context, prompt string, candidates []string) ([]sequencescore.Score, error) {
+	slow.pause()
+	if prompt == slow.at {
+		slow.cancel()
+	}
+	return slow.choiceTally.ScoreContinuations(ctx, prompt, candidates)
 }
 
 // TestCaseOutcomesAreReadFromTheReportThatScoredThem reads whether each case

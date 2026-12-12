@@ -116,7 +116,7 @@ func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revi
 			}
 		}
 		c.authorize(httpRequest)
-		response, err := c.transfer.Do(httpRequest)
+		response, err := c.http.Do(httpRequest)
 		if err != nil {
 			return err
 		}

@@ -130,7 +130,11 @@ func (h *Handler) analyzeTensorsSimilar(response http.ResponseWriter, request *h
 		}
 		k = parsed
 	}
-	profiles, source := h.storeComponentPool(request)
+	profiles, source, err := h.storeComponentPool(request)
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "overgodb_error", "read the tensor catalog: "+err.Error())
+		return
+	}
 	if len(profiles) == 0 {
 		var ok bool
 		profiles, _, _, ok = h.characterizeLoadedModel(request.Context(), response, false)
@@ -172,17 +176,24 @@ func (h *Handler) analyzeTensorsSimilar(response http.ResponseWriter, request *h
 	})
 }
 
-// storeComponentPool reads the retained cross-model tensor catalog.
-func (h *Handler) storeComponentPool(request *http.Request) ([]analyzeTensor, string) {
+// storeComponentPool reads the retained cross-model tensor catalog: none where the server has no store, and a store
+// that cannot be read fails rather than answering from another pool.
+func (h *Handler) storeComponentPool(request *http.Request) ([]analyzeTensor, string, error) {
 	store, err := h.browseStore(request.Context())
+	if errors.Is(err, errBrowseRepositoryUnavailable) {
+		return nil, "", nil
+	}
 	if err != nil {
-		return nil, ""
+		return nil, "", err
 	}
 	ctx := request.Context()
 	var profiles []analyzeTensor
 	err = visitTensorMeasurements(ctx, store, overgodb.DocumentOldestFirst, func(document modelartifact.TensorMeasurementDocument) error {
 		inventory, ok, err := modelartifact.ReadTensorInventoryDocument(ctx, store, document.Inventory)
-		if err != nil || !ok {
+		if err != nil {
+			return err
+		}
+		if !ok {
 			return nil
 		}
 		model := inventory.Owner.String()
@@ -196,9 +207,9 @@ func (h *Handler) storeComponentPool(request *http.Request) ([]analyzeTensor, st
 		return nil
 	})
 	if err != nil {
-		return nil, ""
+		return nil, "", err
 	}
-	return profiles, "store-catalog"
+	return profiles, "store-catalog", nil
 }
 
 // characterizeLoadedModel opens the served model and profiles every tensor via

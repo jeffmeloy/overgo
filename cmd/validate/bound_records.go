@@ -83,8 +83,8 @@ func readBenchmarkEvidence(ctx context.Context, store *overgodb.Store) benchmark
 // bind gives a benchmark cell the protocol and cost of its
 // recipe's newest evaluation of the family's suite, under the protocol the
 // cell names when the scorecard compares it, else under whichever
-// protocol ran last. A family no record measures yet takes the named protocol
-// or its first, and runs in full. The cell is inapplicable when its model
+// protocol ran last. A family no record of its recipe measures yet takes the named protocol
+// or its first, runs in full, and is costed by comparable work (comparableCost). The cell is inapplicable when its model
 // declares evaluation domains that admit no suite of the family, as
 // evaluate's own routing finds.
 func (benchmarks benchmarkEvidence) bind(ctx context.Context, store *overgodb.Store, cell ModelValidation) (ModelValidation, error) {
@@ -98,20 +98,50 @@ func (benchmarks benchmarkEvidence) bind(ctx context.Context, store *overgodb.St
 		if !summary.ExecutionKnown || !ofFamily(summary.Suite, cell.Validation) || cell.Protocol != "" && summary.Prompting != cell.Protocol {
 			continue
 		}
-		evaluated, err := runrecord.RequireEvaluation(ctx, store, summary.Record)
-		if err != nil {
-			return cell, err
-		}
-		run, err := runrecord.RequireRun(ctx, store, evaluated.Run)
-		cell.Protocol, cell.Cost = summary.Prompting, int64(run.MeasuredNS)
+		var err error
+		cell.Protocol = summary.Prompting
+		cell.Cost, err = measuredWall(ctx, store, summary.Record)
 		return cell, err
 	}
 	protocol := evaluation.PromptingRawCompletion.Label()
 	if slices.Contains(templateFamilies, cell.Validation) {
 		protocol = evaluation.PromptingChatTemplate.Label()
 	}
-	cell.Protocol, cell.Cost = cmp.Or(cell.Protocol, protocol), int64(unmeasuredBenchmarkCost)
-	return cell, nil
+	cell.Protocol = cmp.Or(cell.Protocol, protocol)
+	var err error
+	cell.Cost, err = benchmarks.comparableCost(ctx, store, cell)
+	return cell, err
+}
+
+// comparableCost is what the records keep of work comparable to a benchmark cell its own recipe never measured: the
+// wall of the costliest run among every recipe's newest known evaluation of the cell's family under its protocol. Zero
+// when no record matches, which orders the cell after every cell a record costs (unmeasured).
+func (benchmarks benchmarkEvidence) comparableCost(ctx context.Context, store *overgodb.Store, cell ModelValidation) (int64, error) {
+	var cost int64
+	for _, summaries := range benchmarks.evidence.EvaluationsByRecipe {
+		at := slices.IndexFunc(summaries, func(summary evaluation.EvalSummary) bool {
+			return summary.ExecutionKnown && ofFamily(summary.Suite, cell.Validation) && summary.Prompting == cell.Protocol
+		})
+		if at < 0 {
+			continue
+		}
+		wall, err := measuredWall(ctx, store, summaries[at].Record)
+		if err != nil {
+			return 0, err
+		}
+		cost = max(cost, wall)
+	}
+	return cost, nil
+}
+
+// measuredWall is the wall of the run an evaluation record scored.
+func measuredWall(ctx context.Context, store *overgodb.Store, record artifact.ID) (int64, error) {
+	evaluated, err := runrecord.RequireEvaluation(ctx, store, record)
+	if err != nil {
+		return 0, err
+	}
+	run, err := runrecord.RequireRun(ctx, store, evaluated.Run)
+	return int64(run.MeasuredNS), err
 }
 
 // ofFamily reports whether a suite, named by its source, is of a benchmark
@@ -126,7 +156,8 @@ func benchmark(cell ModelValidation) bool {
 
 // proofCost is the wall of the verified run a proof cell's activation
 // accepted, which orders the proofs smallest-first; zero when the active
-// recipe is not the selected one or none is accepted.
+// recipe is not the selected one or none is accepted, which orders the proof after every cell a record costs
+// (unmeasured).
 func proofCost(ctx context.Context, store *overgodb.Store, cell ModelValidation) (int64, error) {
 	activation, found, err := modelrecipe.ActiveRecord(ctx, store, cell.Model, cell.Kind)
 	if err != nil || !found || activation.Definition.ID != cell.Recipe {

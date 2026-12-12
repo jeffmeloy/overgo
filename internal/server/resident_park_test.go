@@ -228,3 +228,57 @@ func TestARunThatFitsAloneParksTheServedModel(t *testing.T) {
 		t.Fatal("a refused run left the served model parked")
 	}
 }
+
+// TestARunSubmittedWhileTheModelIsParkedIsRefused: while the served model is parked for a device training run, the
+// card cannot be read through it, so a second device run can be weighed against nothing: one with a measured peak and
+// one no session measured are each refused at once as runs that cannot be weighed, and neither runs. The parked run
+// ends as it would alone, and the model serves after it.
+func TestARunSubmittedWhileTheModelIsParkedIsRefused(t *testing.T) {
+	t.Parallel()
+	generator := &parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}
+	fixture := newResidentFitFixture(t, generator)
+	handler := fixture.handler
+	started := make(chan struct{}, 1)
+	verdict := make(chan error)
+	fixture.workspace.during = func(ctx context.Context) error {
+		started <- struct{}{}
+		select {
+		case err := <-verdict:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	code, body, id := fixture.post(t, "/training/run", fixture.measured, "")
+	if code != http.StatusAccepted {
+		t.Fatalf("the first run: status=%d body=%s, want it accepted with the served model parked for it", code, body)
+	}
+	<-started
+	if parked := parkedFor(t, handler); parked != "training run" {
+		t.Fatalf("/health says the served model is parked for %q, want for the training run", parked)
+	}
+	for _, second := range []struct {
+		recipe artifact.ID
+		why    string
+	}{{fixture.measured, "a measured run"}, {fixture.unmeasured, "a run no session measured"}} {
+		code, body, _ := fixture.post(t, "/training/run", second.recipe, "")
+		if code != http.StatusServiceUnavailable || !strings.Contains(body, "insufficient_memory") || !strings.Contains(body, errServedModelOffCard.Error()) {
+			t.Fatalf("%s submitted while the model is parked: status=%d body=%s, want a 503 insufficient_memory refusal saying the served model is off the card", second.why, code, body)
+		}
+	}
+	verdict <- nil
+	if status := settled(t, handler, id); status.State != operation.StateCompleted {
+		t.Fatalf("the parked run ended %s (%s), want it completed", status.State, status.Failure)
+	}
+	for recipeID, want := range map[artifact.ID]int{fixture.measured: 1, fixture.unmeasured: 0} {
+		if got := fixture.workspace.executions(recipeID); got != want {
+			t.Fatalf("%d runs of %s executed, want %d: a run submitted while the model was parked ran", got, recipeID, want)
+		}
+	}
+	if steps := generator.trail(); !slices.Equal(steps, []string{"release", "restore"}) {
+		t.Fatalf("the served model took the steps %v, want one release and one restore", steps)
+	}
+	if response := serveTestRequest(handler, http.MethodPost, "/completion", parkedModelRequest); response.Code != http.StatusOK {
+		t.Fatalf("a request after the parked run: status=%d body=%s, want it answered", response.Code, response.Body.String())
+	}
+}

@@ -495,6 +495,10 @@ func (h *Handler) resumeOrReturnSubmission(
 		return boundID, false, nil
 	}
 	if completed {
+		// A completion is restored only while the store holds what it names, as it ran (executeObservedOperation).
+		if _, err := operation.ExecuteHeld(ctx, h.repository, func(context.Context) (operation.Completion, error) { return completion, nil }); err != nil {
+			return artifact.ID{}, false, err
+		}
 		if err := h.operations.RestoreCompleted(boundID, operation.Request{Task: capability.Task, Recipe: capability.Recipe}, completion); err != nil {
 			return artifact.ID{}, false, err
 		}
@@ -636,10 +640,8 @@ func (h *Handler) workflowExecutor(
 	return func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
 		completion, err := h.executeObservedOperation(ctx, reporter, capability.Task, capability.Recipe, capability.model,
 			func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
-				return operation.ExecuteHeld(ctx, h.repository, func(ctx context.Context) (operation.Completion, error) {
-					return h.runDeviceRun(ctx, kind, capability, func(ctx context.Context) (operation.Completion, error) {
-						return h.config.Workflows.ExecuteWorkflow(withWorkflowSources(ctx, sources), kind, capability, input, reporter)
-					})
+				return h.runDeviceRun(ctx, kind, capability, func(ctx context.Context) (operation.Completion, error) {
+					return h.config.Workflows.ExecuteWorkflow(withWorkflowSources(ctx, sources), kind, capability, input, reporter)
 				})
 			})
 		if key != "" && err == nil && completion.Run.Kind() == artifact.KindRun {

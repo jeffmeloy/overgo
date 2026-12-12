@@ -14,13 +14,13 @@ package jinja
 
 import (
 	"errors"
-	"math"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/pyrepr"
 )
 
 // Getter is implemented by caller-supplied objects (chat tool adapters) to
@@ -276,9 +276,9 @@ func stringifyAt(v any, depth int) string {
 		}
 		return "False"
 	case float32:
-		return formatFloat(float64(n))
+		return pyrepr.Float(float64(n))
 	case float64:
-		return formatFloat(n)
+		return pyrepr.Float(n)
 	case []any:
 		var b strings.Builder
 		b.WriteByte('[')
@@ -326,39 +326,6 @@ func mapPairRepr(key string, val any, depth int) string {
 	}
 	return k + ": " + vs
 }
-
-// formatFloat writes a float as Python's repr does, which is how a template
-// prints one and how tojson writes one: the shortest digits that read back as
-// the same value, in fixed notation with a fraction always shown, and in
-// exponent notation when the decimal point would stand more than sixteen
-// digits right of the first digit or more than three zeros left of it.
-func formatFloat(f float64) string {
-	switch {
-	case math.IsNaN(f):
-		return "nan"
-	case math.IsInf(f, 1):
-		return "inf"
-	case math.IsInf(f, -1):
-		return "-inf"
-	}
-	scientific := strconv.FormatFloat(f, 'e', -1, binaryschema.Width64Bits)
-	exponent, err := strconv.Atoi(scientific[strings.IndexByte(scientific, 'e')+1:])
-	if err != nil || exponent < pythonFixedFrom || exponent >= pythonFixedBelow {
-		return scientific
-	}
-	fixed := strconv.FormatFloat(f, 'f', -1, binaryschema.Width64Bits)
-	if strings.Contains(fixed, ".") {
-		return fixed
-	}
-	return fixed + ".0"
-}
-
-// Python's repr writes a float in fixed notation when its decimal exponent is
-// from -4 up to, and not including, 16.
-const (
-	pythonFixedFrom  = -4
-	pythonFixedBelow = 16
-)
 
 // equal mirrors gonja Value.EqualValueTo().
 func equal(a, b any) bool { return equalAt(a, b, 0) }

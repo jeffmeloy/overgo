@@ -62,7 +62,11 @@ func (h *Handler) operationEvidence(response http.ResponseWriter, request *http.
 		writeError(response, http.StatusBadRequest, "invalid_operation", "operation evidence identity is required")
 		return
 	}
-	limit := parseIntDefault(request.URL.Query().Get("limit"), h.config.MaxStoredResponses)
+	limit, err := queryInt("limit", request.URL.Query().Get("limit"), h.config.MaxStoredResponses)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
 	if limit <= 0 || limit > h.config.MaxStoredResponses {
 		limit = h.config.MaxStoredResponses
 	}

@@ -80,6 +80,13 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 	return published.ID
 }
 
+// errOperationStoreUnavailable refuses an operation on a server with no store: nothing would hold the run its
+// completion names.
+var errOperationStoreUnavailable = errors.New("server: an operation needs the store that holds its run and outputs")
+
+// executeObservedOperation is the one way the server runs an operation: execute's completion must name a run and
+// outputs the store holds (operation.ExecuteHeld), or the operation fails, and a served model's attempt is observed
+// with that outcome.
 func (h *Handler) executeObservedOperation(
 	ctx context.Context,
 	reporter operation.Reporter,
@@ -88,14 +95,17 @@ func (h *Handler) executeObservedOperation(
 	modelID artifact.ID,
 	execute operation.Executor,
 ) (operation.Completion, error) {
-	if h.repository != nil {
-		if err := h.repository.Refresh(ctx); err != nil {
-			return failWorkflow(ctx, h.repository, recipeID, nil, "operation_prepare_failed", err)
-		}
+	if h.repository == nil {
+		return operation.Completion{}, errOperationStoreUnavailable
+	}
+	if err := h.repository.Refresh(ctx); err != nil {
+		return failWorkflow(ctx, h.repository, recipeID, nil, "operation_prepare_failed", err)
 	}
 	started := time.Now()
 	clock := processmeasure.NewStopwatch()
-	completion, err := execute(ctx, reporter)
+	completion, err := operation.ExecuteHeld(ctx, h.repository, func(ctx context.Context) (operation.Completion, error) {
+		return execute(ctx, reporter)
+	})
 	if modelID.Kind() != artifact.KindModel || recipeID.Kind() != artifact.KindRecipe {
 		return completion, err
 	}
@@ -104,9 +114,6 @@ func (h *Handler) executeObservedOperation(
 		return completion, errors.Join(err, wallErr)
 	}
 	outcome, failure := executionOutcome(err)
-	if err == nil && completion.Run.Kind() != artifact.KindRun {
-		outcome, failure = runrecord.OutcomeFailed, "operation_failed"
-	}
 	observation := runrecord.ServingObservation{
 		Model: modelID, Recipe: recipeID, Operation: reporter.OperationID(),
 		Task: task, Outcome: outcome, Failure: failure,

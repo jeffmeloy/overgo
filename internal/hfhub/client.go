@@ -19,7 +19,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
@@ -28,19 +27,17 @@ const (
 	PublicEndpoint = "https://huggingface.co"
 	// maxListingBytes bounds one discovery response.
 	maxListingBytes = 32 << 20
-	requestTimeout  = 60 * time.Second
 )
 
-// Client is one configured hub connection. Listing calls carry a total
-// deadline; transfers must not -- a multi-gigabyte file outlives any
-// fixed request timeout, so the transfer client bounds only the wait
-// for response headers and leaves body time to context cancellation.
+// Client is one configured hub connection. Every request, a listing as a
+// transfer, lasts as long as the caller's context: the client holds no clock
+// of its own, so a hub that stops answering fails at the caller's budget or
+// cancellation, and a multi-gigabyte transfer is never cut short by one.
 type Client struct {
 	endpoint   string
 	modelScope bool
 	token      string
 	http       *http.Client
-	transfer   *http.Client
 }
 
 // New returns a client for the endpoint; an empty endpoint means the public
@@ -57,11 +54,7 @@ func New(endpoint, token string) (*Client, error) {
 	return &Client{
 		endpoint: strings.TrimRight(endpoint, "/"),
 		token:    strings.TrimSpace(token),
-		http:     &http.Client{Timeout: requestTimeout},
-		transfer: &http.Client{Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			ResponseHeaderTimeout: requestTimeout,
-		}},
+		http:     &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}},
 	}, nil
 }
 

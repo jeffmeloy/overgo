@@ -148,8 +148,7 @@ func creditGClassOf(table []TableColumn, row int) float64 {
 
 // TestSeededPythonRandomDrawsWhatCPythonDraws holds the seeded generator to
 // CPython 3.13's random.Random(17): its first three 32-bit outputs and its
-// shuffle of the ten integers from zero, recorded from that interpreter, and
-// a float written as Python's repr writes it.
+// shuffle of the ten integers from zero, recorded from that interpreter.
 func TestSeededPythonRandomDrawsWhatCPythonDraws(t *testing.T) {
 	t.Parallel()
 	random := seededPythonRandom(creditGSeed)
@@ -160,13 +159,5 @@ func TestSeededPythonRandomDrawsWhatCPythonDraws(t *testing.T) {
 	seededPythonRandom(creditGSeed).shuffle(values)
 	if !slices.Equal(values, []int{7, 3, 0, 5, 1, 9, 2, 4, 6, 8}) {
 		t.Fatalf("shuffle = %v", values)
-	}
-	for value, want := range map[float64]string{
-		3: "3.0", 2.562648: "2.562648", 0: "0.0", math.Copysign(0, -1): "-0.0", 0.0001: "0.0001",
-		0.00001234: "1.234e-05", 1e-06: "1e-06", 123456.789012: "123456.789012", 1e16: "1e+16",
-	} {
-		if got := pythonFloat(value); got != want {
-			t.Errorf("pythonFloat(%v) = %q, want %q", value, got, want)
-		}
 	}
 }

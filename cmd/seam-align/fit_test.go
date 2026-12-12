@@ -22,8 +22,12 @@ func TestTheCheapBaselineIsTheCapturesClosedFormFit(t *testing.T) {
 	t.Parallel()
 	const tolerance = 1e-4
 	weights, offsets := [][]float64{{1, -2, 0.5}, {0.25, 3, -1}}, []float64{7, -4}
-	// The trained sources come in opposite pairs, so their mean is zero and the captions' mean is the map's offset.
+	// The trained sources sit far from the origin, so a fit that centers only the captions, and lets the sources'
+	// mean into the map, misses the captions.
 	trainedSources := [][]float64{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {1, 1, 1}, {-1, -1, -1}}
+	for _, source := range trainedSources {
+		source[0], source[1], source[2] = source[0]+3, source[1]-2, source[2]+5
+	}
 	capture := evaluation.CaptionTrainingCapture{EncoderWidth: len(weights[0]), TextWidth: len(weights)}
 	var sources, targets []float32
 	add := func(group string, source, target []float64) {

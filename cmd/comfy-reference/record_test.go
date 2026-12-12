@@ -49,6 +49,9 @@ type fakeComfyUI struct {
 	quit chan struct{}
 	// ponged is the payload of the pong the recorder answered the websocket's ping with.
 	ponged []byte
+	// ending is how the websocket ends the run: empty, its success and then its last word (an executing event of no
+	// node), as ComfyUI does; endsWithoutSuccess, the last word alone; endsClosed, the socket closed before either.
+	ending string
 }
 
 func newFake(free ...uint64) *fakeComfyUI {
@@ -167,9 +170,15 @@ func (f *fakeComfyUI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// The ways fakeComfyUI's websocket ends a run other than ComfyUI's own.
+const (
+	endsWithoutSuccess = "the last word without the success"
+	endsClosed         = "the socket closed"
+)
+
 // socket is ComfyUI's websocket for the recorder: an event of no prompt at once, and once the prompt is posted, its
 // start, its sampler's first step, a preview (binary, longer than a one-byte length), a ping, its second step, a step of
-// another prompt and its success; then it reads the recorder's frames until the recorder closes.
+// another prompt, and its end as f.ending says; then it reads the recorder's frames until the recorder closes.
 func (f *fakeComfyUI) socket(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("clientId") != clientID {
 		http.Error(w, "unknown client", http.StatusForbidden)
@@ -209,8 +218,15 @@ func (f *fakeComfyUI) socket(w http.ResponseWriter, r *http.Request) {
 	frame(opPing, []byte("still there"))
 	event("progress", map[string]any{"value": 2, "max": 2, "prompt_id": "p1", "node": "598"})
 	event("progress", map[string]any{"value": 1, "max": 1, "prompt_id": "another", "node": "598"})
+	switch f.ending {
+	case endsClosed:
+		_ = buffered.Flush()
+		return
+	case endsWithoutSuccess:
+	default:
+		event("execution_success", map[string]any{"prompt_id": "p1", "timestamp": 3500})
+	}
 	event("executing", map[string]any{"prompt_id": "p1", "node": nil, "timestamp": 3500})
-	event("execution_success", map[string]any{"prompt_id": "p1", "timestamp": 3500})
 	_ = buffered.Flush()
 	// The recorder's first frame is its pong, masked.
 	var header [2]byte

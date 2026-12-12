@@ -35,11 +35,6 @@ import (
 )
 
 const (
-	serverReadHeaderTimeout = 10 * time.Second
-	serverReadTimeout       = 30 * time.Second
-	serverIdleTimeout       = 2 * time.Minute
-	serverMaxHeaderBytes    = 1 << 20
-
 	// generationCatalogLimit bounds the activated models the generation workspace lists.
 	generationCatalogLimit = 256
 
@@ -528,16 +523,13 @@ func run() error {
 }
 
 // serve binds the address, announces the bound listener, and runs the
-// handler until the context ends; the drain then waits for the requests in
+// handler under the recorded exposure limits until the context ends; the drain then waits for the requests in
 // flight, each already bounded by the declared request timeout when one is
 // set, and a further interrupt abandons it.
 func serve(ctx context.Context, address string, handler http.Handler, requestTimeout time.Duration) error {
-	httpServer := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: serverReadHeaderTimeout,
-		ReadTimeout:       serverReadTimeout,
-		IdleTimeout:       serverIdleTimeout,
-		MaxHeaderBytes:    serverMaxHeaderBytes,
+	httpServer, err := exposedServer(handler, exposureRecord)
+	if err != nil {
+		return err
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {

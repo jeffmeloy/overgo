@@ -3,8 +3,6 @@ package tensorstats
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
 )
 
@@ -157,7 +156,7 @@ func TestCalibrationDependsOnPopulationRecipeAndVectorDimensions(t *testing.T) {
 	t.Run("golden m2's recorded outcomes resolve as the reference resolved them", func(t *testing.T) {
 		t.Parallel()
 		data := testcheck.Must(os.ReadFile(referenceThresholds))(t)
-		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != referenceThresholdsSHA256 {
+		if artifact.SHA256Hex(data) != referenceThresholdsSHA256 {
 			t.Fatalf("%s is not the pinned golden m2 threshold dump", referenceThresholds)
 		}
 		evidence := ThresholdEvidence{}
@@ -217,7 +216,7 @@ func TestCalibrationDependsOnPopulationRecipeAndVectorDimensions(t *testing.T) {
 		t.Parallel()
 		const name, configured, calibrated = "related-groups.min_question", "0.9", "0.952299"
 		model := "stub-model"
-		digest := func(label string) string { sum := sha256.Sum256([]byte(label)); return hex.EncodeToString(sum[:]) }
+		digest := func(label string) string { return artifact.SHA256Hex([]byte(label)) }
 		// The search identity key of the embedder's vectors at a dimension; the embedding owner derives it, and here
 		// it need only change with the dimension.
 		vectors := func(dimension int) string {

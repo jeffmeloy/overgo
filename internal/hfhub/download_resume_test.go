@@ -1,6 +1,7 @@
 package hfhub
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -8,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"overgo/internal/processlock"
@@ -328,6 +332,57 @@ func TestDownloadSameTargetSerializationAndWaitCancellation(t *testing.T) {
 	}
 	if transfers.Load() != 1 {
 		t.Fatalf("duplicate content streams: %d", transfers.Load())
+	}
+	// A hub that stops answering ends the request at the caller's budget alone, a listing as a transfer: the client
+	// holds no clock of its own, and the simulated clock would pass any it held on its way to the budget.
+	listing := []byte(`{"id":"acme/tiny","sha":"commit1","siblings":[{"rfilename":"weights.bin","size":8}]}`)
+	for stage, answered := range map[string][]byte{"listing": nil, "transfer": listing} {
+		synctest.Test(t, func(t *testing.T) {
+			client := testcheck.Must(New("http://127.0.0.1:0", ""))(t)
+			transport := http.DefaultTransport.(*http.Transport)
+			if own, held := client.http.Transport.(*http.Transport); held {
+				transport = own
+			}
+			transport = transport.Clone()
+			transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+				near, far := net.Pipe()
+				go hubThatGoesSilent(far, answered)
+				return near, nil
+			}
+			client.http.Transport = transport
+			budget := errors.New("the caller's budget")
+			ctx, cancel := context.WithTimeoutCause(t.Context(), 24*time.Hour, budget)
+			defer cancel()
+			deadline, _ := ctx.Deadline()
+			_, err := client.Download(ctx, DownloadRequest{Kind: KindModel, Repository: "acme/tiny", Revision: "main", Destination: t.TempDir()})
+			if err == nil || !time.Now().Equal(deadline) || !errors.Is(context.Cause(ctx), budget) {
+				t.Errorf("a hub silent at the %s ended the download at %s, the caller's budget ends at %s: %v", stage, time.Now(), deadline, err)
+			}
+		})
+	}
+}
+
+// hubThatGoesSilent answers the hub's API requests on conn with listing and, at the first other request (every request
+// when listing is nil), says nothing more until the client hangs up.
+func hubThatGoesSilent(conn net.Conn, listing []byte) {
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+	for {
+		request, err := http.ReadRequest(reader)
+		if err != nil {
+			return
+		}
+		if listing == nil || !strings.HasPrefix(request.URL.Path, "/api/") {
+			_, _ = io.Copy(io.Discard, reader)
+			return
+		}
+		response := &http.Response{
+			StatusCode: http.StatusOK, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{},
+			ContentLength: int64(len(listing)), Body: io.NopCloser(bytes.NewReader(listing)),
+		}
+		if response.Write(conn) != nil {
+			return
+		}
 	}
 }
 

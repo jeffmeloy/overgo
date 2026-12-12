@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/operation"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -83,7 +84,12 @@ func TestEvaluationCampaignAPIUsesCompiledPlans(t *testing.T) {
 		capability: evaluationCapability{Model: modelID, Recipe: recipeID, Suite: compiled.Descriptor()},
 		run:        testutil.ArtifactID(t, artifact.KindRun, "evaluation-api-run"),
 	}
-	handler := testcheck.Must(New(Config{Evaluation: fixture}, &fakeGenerator{}))(t)
+	// The operation completes only with a run the store holds (TestACompletionTheStoreDoesNotHoldFailsItsOperation).
+	store := overgodbtest.Open(t, t.TempDir())
+	if _, err := store.Commit(t.Context(), artifact.Batch{Key: "fixture/evaluation-api/run", Artifacts: []artifact.Descriptor{{ID: fixture.run}}}); err != nil {
+		t.Fatal(err)
+	}
+	handler := testcheck.Must(New(Config{Evaluation: fixture, Repository: store}, &fakeGenerator{}))(t)
 	defer handler.Close()
 	capabilities := serveTestRequest(handler, http.MethodGet, "/evaluations/capabilities", "")
 	if capabilities.Code != http.StatusOK || !strings.Contains(capabilities.Body.String(), compiled.Descriptor().Plan.String()) {

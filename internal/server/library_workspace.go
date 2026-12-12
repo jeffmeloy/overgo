@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/apimanifest"
+	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
@@ -367,8 +368,10 @@ func (h *Handler) libraryValidate(response http.ResponseWriter, request *http.Re
 		writeLibraryError(response, err)
 		return
 	}
-	id, err := h.operations.Submit(context.WithoutCancel(request.Context()),
-		validation, execute)
+	id, err := h.operations.Submit(context.WithoutCancel(request.Context()), validation,
+		func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
+			return h.executeObservedOperation(ctx, reporter, validation.Task, validation.Recipe, artifact.ID{}, execute)
+		})
 	if err != nil {
 		writeGenerationError(response, err)
 		return

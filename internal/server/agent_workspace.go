@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -252,7 +253,9 @@ func (h *Handler) agentSessionList(response http.ResponseWriter, request *http.R
 	for id, last := range steps {
 		tip, err := h.agentCoordinator.ReadSessionTip(request.Context(), id, last)
 		if err != nil {
-			continue
+			// A session whose end cannot be read is not left out of a list that answers as whole.
+			writeError(response, http.StatusInternalServerError, "agent_error", fmt.Sprintf("read agent session %s: %v", id, err))
+			return
 		}
 		sessions = append(sessions, map[string]any{
 			"id": id, "steps": tip.Steps, "bound": h.config.MaxStoredResponses, "inspected": tip.Inspected,

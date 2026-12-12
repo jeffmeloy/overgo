@@ -29,9 +29,10 @@ const (
 	socketAccept = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	// largestMessage bounds a message the recorder reads; a preview is ComfyUI's largest, a few hundred kilobytes.
 	largestMessage = 64 << 20
-	// socketWait is how long after ComfyUI's history says a run ended its websocket may take to tell the same.
-	socketWait = 30 * time.Second
 )
+
+// errSuccessUntold is a run whose websocket ended, or told the run's last word, without telling its success.
+var errSuccessUntold = errors.New("comfy-reference: ComfyUI's websocket ended the run without telling its success")
 
 // websocket frame opcodes (RFC 6455 5.2).
 const (
@@ -245,26 +246,27 @@ func (w *progressWatch) close() {
 }
 
 // stamps returns prompt's progress events by node (microseconds after execution_start) and each executed node's elapsed
-// seconds from ComfyUI's executing and execution_success events, once the socket has told the run's success.
-func (w *progressWatch) stamps(ctx context.Context, prompt string, wait time.Duration) (map[string][]progressStamp, map[string]float64, error) {
-	deadline := time.NewTimer(wait)
-	defer deadline.Stop()
+// seconds from ComfyUI's executing and execution_success events, once the socket has told the run's success. The wait
+// ends with ComfyUI, never a clock: ComfyUI tells execution_success, writes the run's history, and then tells an
+// executing event of no node, its last word on the prompt (main.py prompt_worker), so the last word without the success,
+// or the socket's end (ComfyUI listens on the machine, so its process ending closes it), fails the run, and ctx's end
+// abandons it.
+func (w *progressWatch) stamps(ctx context.Context, prompt string) (map[string][]progressStamp, map[string]float64, error) {
 	for {
 		w.mu.Lock()
 		succeeded := slices.ContainsFunc(w.events, func(event heard) bool { return event.prompt == prompt && event.kind == "execution_success" })
+		finished := slices.ContainsFunc(w.events, func(event heard) bool { return event.prompt == prompt && event.kind == "executing" && event.node == "" })
 		ended := w.ended
 		w.mu.Unlock()
 		if succeeded {
 			break
 		}
-		if ended {
-			return nil, nil, errors.New("comfy-reference: ComfyUI's websocket closed before it told the run's success")
+		if finished || ended {
+			return nil, nil, errSuccessUntold
 		}
 		select {
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
-		case <-deadline.C:
-			return nil, nil, fmt.Errorf("comfy-reference: ComfyUI's websocket told no success of the run within %s of its history's", wait)
 		case <-w.changed:
 		}
 	}

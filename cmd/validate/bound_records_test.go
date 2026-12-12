@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -39,8 +40,9 @@ func (runtime benchmarkFixtureRuntime) ScoreContinuations(_ context.Context, pro
 }
 
 // TestBenchmarkDoesNotReuseUnknownExecution makes missing execution authority
-// bind a fresh measurement, while a complete real campaign is the record its
-// re-run takes its protocol and cost from. Its command names no record: what
+// bind a fresh measurement, costed by comparable work another recipe measured
+// and, where none did, ordered after every cell a record costs, while a
+// complete real campaign is the record its re-run takes its protocol and cost from. Its command names no record: what
 // a run asks its model again is decided where the answers are kept, by the
 // code that gives them. A benchmark its model's declared domains exclude is
 // inapplicable.
@@ -81,19 +83,42 @@ func TestBenchmarkDoesNotReuseUnknownExecution(t *testing.T) {
 		return value
 	}
 	raw := evaluation.PromptingRawCompletion.Label()
-	if value := read(cell); value.Cost != int64(unmeasuredBenchmarkCost) || value.Protocol != raw {
-		t.Errorf("unknown execution was bound: %+v, want a fresh raw measurement at the budget's cost", value)
+	if value := read(cell); value.Cost != 0 || value.Protocol != raw {
+		t.Errorf("unknown execution was bound: %+v, want a fresh raw measurement no record costs", value)
+	}
+	// A cell no record costs orders after every cell a record costs, however costly: a cost no record gives is not
+	// known to be small.
+	measured := cell
+	measured.Model, measured.Cost = testutil.ArtifactID(t, artifact.KindModel, "measured model"), math.MaxInt64
+	unknown := cell
+	unknown.Cost = read(cell).Cost
+	if plan := SelectValidation(Inputs{Registered: []ModelValidation{unknown, measured}}); len(plan.Background) != 2 || plan.Background[1].Model != model {
+		t.Errorf("benchmarks ordered %+v, want the one no record costs after the one a record does", plan.Background)
 	}
 	platform := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "fixture", Arch: "fixture", Device: "fixture", Backend: "host", Driver: "fixture"}))(t)
 	scored := 0
-	campaign := testcheck.Must(evaluation.NewIsolatedCampaign(store, benchmarkFixtureRuntime{scored: &scored}, modelrecipe.ProgramIdentity{
-		Model: model, Definition: authorities.ModelDefinition, Recipe: authorities.RuntimeRecipe,
-	}, platform, strings.Repeat("a", 40)))(t)
-	suite = testcheck.Must(evaluation.CompileSuite(data, campaign.Authorities()))(t)
-	fresh := testcheck.Must(campaign.Evaluate(t.Context(), suite))(t)
-	run := testcheck.Must(runrecord.RequireRun(t.Context(), store, fresh.Run))(t)
+	evaluate := func(recipe artifact.ID) runrecord.Run {
+		t.Helper()
+		campaign := testcheck.Must(evaluation.NewIsolatedCampaign(store, benchmarkFixtureRuntime{scored: &scored}, modelrecipe.ProgramIdentity{
+			Model: model, Definition: authorities.ModelDefinition, Recipe: recipe,
+		}, platform, strings.Repeat("a", 40)))(t)
+		suite = testcheck.Must(evaluation.CompileSuite(data, campaign.Authorities()))(t)
+		fresh := testcheck.Must(campaign.Evaluate(t.Context(), suite))(t)
+		return testcheck.Must(runrecord.RequireRun(t.Context(), store, fresh.Run))(t)
+	}
+	// Another recipe's measured evaluation of the family under the protocol is the comparable work the cell is costed by,
+	// until its own recipe measures it.
+	other := testutil.ArtifactID(t, artifact.KindRecipe, "comparable recipe")
+	if _, err := store.Commit(t.Context(), artifact.Batch{Key: "benchmark/comparable", Artifacts: []artifact.Descriptor{{ID: other}}}); err != nil {
+		t.Fatal(err)
+	}
+	comparable := evaluate(other)
+	if bound := read(cell); bound.Cost != int64(comparable.MeasuredNS) || bound.Cost == 0 || bound.Protocol != raw {
+		t.Errorf("a benchmark its recipe never measured was bound %+v, want the comparable run's wall %d", bound, comparable.MeasuredNS)
+	}
+	run := evaluate(authorities.RuntimeRecipe)
 	bound := read(cell)
-	if bound.Cost != int64(run.MeasuredNS) || bound.Protocol != raw || scored != 1 {
+	if bound.Cost != int64(run.MeasuredNS) || bound.Protocol != raw || scored != 2 {
 		t.Fatalf("known real execution was not retained: %+v, scored=%d", bound, scored)
 	}
 	_, args, err := reacquireCommand(bound, "C:/stores/selected")

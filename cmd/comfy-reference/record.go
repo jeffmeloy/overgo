@@ -250,7 +250,7 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		return recording{}, fmt.Errorf("comfy-reference: %q: %w", title, err)
 	}
 	if watch != nil {
-		if taken.Progress, taken.NodeSeconds, err = watch.stamps(ctx, taken.Prompt, socketWait); err != nil {
+		if taken.Progress, taken.NodeSeconds, err = watch.stamps(ctx, taken.Prompt); err != nil {
 			return recording{}, err
 		}
 	}

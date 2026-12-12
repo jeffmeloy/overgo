@@ -31,7 +31,7 @@ func ConversationPrefixHashes(turns []RecordTurn) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		hashes[index] = sha256Hex(encoded.data)
+		hashes[index] = SHA256Hex(encoded.data)
 	}
 	return hashes, nil
 }

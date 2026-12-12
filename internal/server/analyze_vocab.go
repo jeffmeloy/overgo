@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,8 +48,17 @@ func (h *Handler) analyzeVocab(response http.ResponseWriter, request *http.Reque
 	}
 	size := api.length()
 	query := request.URL.Query()
-	offset := clampNonNegative(parseIntDefault(query.Get("offset"), 0))
-	limit := parseIntDefault(query.Get("limit"), analyzeVocabDefaultLimit)
+	offset, err := queryInt("offset", query.Get("offset"), 0)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
+	offset = clampNonNegative(offset)
+	limit, err := queryInt("limit", query.Get("limit"), analyzeVocabDefaultLimit)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
 	if limit <= 0 {
 		limit = analyzeVocabDefaultLimit
 	}
@@ -109,15 +119,17 @@ func tokenTypeName(kind tokenizer.TokenType) string {
 	}
 }
 
-func parseIntDefault(raw string, fallback int) int {
+// queryInt reads a whole number a request's query gives, fallback where it gives none; one that is no whole number is
+// the request's fault, refused rather than read as the fallback.
+func queryInt(name, raw string, fallback int) (int, error) {
 	if raw == "" {
-		return fallback
+		return fallback, nil
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil {
-		return fallback
+		return 0, fmt.Errorf("%s must be a whole number: %w", name, err)
 	}
-	return value
+	return value, nil
 }
 
 func clampNonNegative(value int) int {

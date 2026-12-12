@@ -101,6 +101,27 @@
       ]
     },
     {
+      "id": "longest-model-tests",
+      "title": "The ten longest real-weight tests, half the models lane's time, each hold their regression at the least load that shows it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "For each of the ten longest real-weight tests, show what it alone catches and cut it to that, or hand a measurement to the cycle's cells",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/seq2seq",
+            "internal/latentvideo",
+            "cmd/train",
+            "cmd/evaluate",
+            "internal/inference",
+            "internal/adaptiveparity",
+            "internal/mediacapability"
+          ],
+          "rationale": "synthetic-plumbing/do's inventory: 273 real-weight tests record 13,613 s a full run; ten record 6,596 s (Needle upstream calls 1,305, Wan eight-bit bound 903, TabFM objective 901, E4B route 734, Flash-Next prompt lengths 697, judge repeat 603, bridge synthesis 396, depth redraw 389, two Wan latent floors 668). Every landing that touches code they run owes them again. For each: what regression only it catches, the smallest input that still shows it, proven by restoring the production it guards."
+        }
+      ]
+    },
+    {
       "id": "qwen4",
       "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
       "steps": [
@@ -1538,7 +1559,15 @@
           "title": "Account for every remaining real-weight test and enforce the numeric reference requirement",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
           "files": [
-            "internal/repoanalysis"
+            "compatibility.json",
+            "docs/COMPATIBILITY.md",
+            "internal/artifact/record_identity_port_test.go",
+            "internal/artifact/record_identity_test.go",
+            "internal/audioparity/audio_recovery_test.go",
+            "internal/dataset/crosswalk_map_test.go",
+            "internal/inference/prompt_cache_generation_test.go",
+            "internal/inference/runner_integration_test.go",
+            "internal/repoanalysis/real_weight_tests_test.go"
           ],
           "rationale": "Cover all packages and tags. Require an upstream, ComfyUI or parity pin for real-weight numeric checks. Keep distinct device, integration, race and failure coverage. For each replacement show the retained check catches the regression or the invalid state is impossible. Remove duplicate runs and fixtures. Compare production and test size, bytes of fixtures, model loads, elapsed time and coverage with the original inventory. Account for remaining costs by contract.",
           "depends_on": [

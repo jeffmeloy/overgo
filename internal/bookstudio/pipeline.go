@@ -657,7 +657,11 @@ func assignReferenceLines(p *Project) {
 				var parts []string
 				for _, cid := range sh.CharacterIDs {
 					if c, ok := byID[cid]; ok {
-						parts = append(parts, fmt.Sprintf("Picture %d is %s", c.SlotIndex, c.Name))
+						if desc := strings.TrimSpace(c.VisualPrompt); desc != "" {
+							parts = append(parts, fmt.Sprintf("Picture %d is %s (%s)", c.SlotIndex, c.Name, desc))
+						} else {
+							parts = append(parts, fmt.Sprintf("Picture %d is %s", c.SlotIndex, c.Name))
+						}
 					}
 				}
 				sh.ReferenceLine = strings.Join(parts, ". ")
@@ -670,6 +674,22 @@ func composeShotPrompt(p *Project, sh Shot) string {
 	var parts []string
 	if sh.ReferenceLine != "" {
 		parts = append(parts, sh.ReferenceLine)
+	}
+	// Inject canonical location card visual anchor for the shot's scene so setting & lighting stay consistent.
+	locByID := map[string]AssetCard{}
+	for _, l := range p.Locations {
+		locByID[l.ID] = l
+	}
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, candidate := range sc.Shots {
+				if candidate.ID == sh.ID {
+					if loc, ok := locByID[sc.LocationID]; ok && strings.TrimSpace(loc.VisualPrompt) != "" {
+						parts = append(parts, fmt.Sprintf("Setting (%s): %s", loc.Name, loc.VisualPrompt))
+					}
+				}
+			}
+		}
 	}
 	parts = append(parts, sh.VisualPrompt)
 	if sh.Camera != "" {

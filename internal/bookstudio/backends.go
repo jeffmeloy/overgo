@@ -717,6 +717,13 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 	}
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/images/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		// If dedicated image model isn't loaded yet, try generating a real 1-frame GPU still PNG
+		// via the active Overgo video diffusion model (e.g. Wan2.1) before falling back to SVG.
+		if p.Config.HybridFallback && p.Config.VideoEngine == EngineOvergoWan && strings.TrimSpace(p.Config.VideoModel) != "" {
+			if pngRel, stillErr := b.generateStillViaWan(ctx, p, prompt, outRel); stillErr == nil {
+				return pngRel, nil
+			}
+		}
 		if p.Config.HybridFallback {
 			return b.dry.GenerateImage(ctx, p, prompt, outRel)
 		}
@@ -735,6 +742,48 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 		return "", err
 	}
 	return rel, nil
+}
+
+// generateStillViaWan renders a real single-frame photorealistic character/location card PNG
+// through Overgo's native Wan 2.1 /v1/videos/generations (frames=1) and extracts frame 0 via FFmpeg.
+func (b *OvergoHTTPBackend) generateStillViaWan(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		return "", err
+	}
+	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	payload := map[string]any{
+		"model":  p.Config.VideoModel,
+		"prompt": prompt,
+		"width":  480,
+		"height": 480,
+		"frames": 1,
+		"steps":  12,
+		"seed":   int64(4242),
+		"format": "mp4",
+	}
+	raw, _, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
+	if err != nil {
+		return "", err
+	}
+	vidBytes, _, err := b.resolveMediaResponse(ctx, p, raw, ".mp4")
+	if err != nil {
+		return "", err
+	}
+	tmpMP4 := filepath.Join(os.TempDir(), fmt.Sprintf("bs_card_%d.mp4", time.Now().UnixNano()))
+	if err := os.WriteFile(tmpMP4, vidBytes, 0o644); err != nil {
+		return "", err
+	}
+	defer os.Remove(tmpMP4)
+
+	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".png"
+	absPNG, relPNG, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return "", err
+	}
+	if err := ExtractKeyframePNG(ctx, tmpMP4, absPNG); err != nil {
+		return "", err
+	}
+	return relPNG, nil
 }
 
 func (b *OvergoHTTPBackend) CheckConsistency(ctx context.Context, p *Project, label, imageRel, expectedPrompt string) (bool, float64, string, error) {

@@ -16,6 +16,23 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "type-change-reach",
+      "title": "A type's change owes the tests that could see it, not every test that executed a function naming a type that names it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Measure what the name closure through type declarations costs over the recorded commits, then narrow it to what Go lets a type change reach",
+          "verify": "go test ./internal/landing -count=1 -run '^TestATypesChangeOwesTheTestsThatCouldSeeIt$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "internal/gosource"
+          ],
+          "rationale": "e85d9d0e3 added one unexported int field (residentReads) to ModelSessionDirector. nameUsers followed the type's name through Observer and routeSession to 528 functions, and the cuda lane owed 445 of its 494 tests (174 the commit before). Measure the closure's share of the replay's 41,505 runs; narrow soundly; replay finds no recorded failure missed. Keep today's reach wherever the narrower rule cannot be shown sound."
+        }
+      ]
+    },
+    {
       "id": "control-study",
       "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
       "steps": [

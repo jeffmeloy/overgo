@@ -85,7 +85,21 @@ go build -o bin/overgo-recipe ./cmd/recipe
 if command -v nvidia-smi >/dev/null 2>&1; then
   echo "=== 6. CUDA Smoke Check ==="
   ./bin/overgo-cuda-info || true
-  ./bin/overgo-cuda-smoke || true
+  if ! SMOKE_OUT="$(./bin/overgo-cuda-smoke 2>&1)"; then
+    echo "$SMOKE_OUT"
+    if echo "$SMOKE_OUT" | grep -q "CUDA_ERROR_UNSUPPORTED_PTX_VERSION" && command -v nvcc >/dev/null 2>&1; then
+      echo "Bundled PTX targets a newer CUDA toolkit than Colab's driver; rebuilding PTX with local nvcc ($(nvcc --version | tail -n 1))..."
+      go run ./cmd/build-kernels
+      go build -o bin/overgo-server ./cmd/server
+      go build -o bin/overgo-swap ./cmd/swap
+      go build -o bin/overgo-cuda-smoke ./cmd/cuda-smoke
+      go build -o bin/overgo-recipe ./cmd/recipe
+      echo -n "Rebuilt cuda-smoke output: "
+      ./bin/overgo-cuda-smoke
+    fi
+  else
+    echo "cuda-smoke output: $SMOKE_OUT"
+  fi
 fi
 
 echo "=== BookStudio Bootstrap Complete ==="

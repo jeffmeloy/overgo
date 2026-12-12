@@ -57,12 +57,39 @@
       "steps": [
         {
           "id": "do",
-          "title": "Reuse caller scratch for the host expert row pointers and products. Verify allocation and throughput on the host before the shared Strata measurement.",
-          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$'",
+          "title": "Eliminate row and successful task allocations. Compare direct calls to the existing noescape assembly with task-owned scratch. Keep the smallest bit-exact winner. Cover the results array in rows. Take the address of an error copy only on failure.",
+          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$' \u0026\u0026 go test ./internal/hostexpert -count=1 -run '^TestSuccessfulBatchTasksAllocateNothingAndKeepFirstError$'",
           "files": [
             "internal/hostexpert"
           ],
-          "rationale": "SQA-802. TestFlashNextDecodeRoundIsStratas attributed 519,943,680 of 556,220,244 objects and 11.9 of 22.8 GB to hostexpert.vectorKernel.func1. Inspect assembly call escapes with go build -gcflags=-m ./internal/hostexpert. Prove zero allocations per row, bitwise parity and rows per second. Batch with the repeatability fix when ready. Confirm end-to-end cost in strata-wait-cost/do."
+          "rationale": "SQA-802. vectorKernel accounted for 519.9M allocations. Check escapes with go build -gcflags=-m ./internal/hostexpert. Use AllocsPerRun after warmup on rows and successful batch.take. Preserve first error, concurrent isolation, split tails, scalar and AVX parity. Check activation and scalar indirection only if still hot. Reuse flat layer storage and row views. Report rows/s and allocations in existing benchmarks. Batch with repeatability when ready. Confirm in strata-wait-cost/do."
+        }
+      ]
+    },
+    {
+      "id": "model-open-cost",
+      "title": "Remove redundant model-test reads and Flash Next packing allocations before the shared decode measurement",
+      "steps": [
+        {
+          "id": "fixture",
+          "title": "Reuse verified shard identities across servingtest publication and resolution. Prove the bytes before serving.",
+          "verify": "go test ./internal/servingtest -count=1 -run '^TestFixtureReusesShardClaimsWithoutSkippingVerification$' \u0026\u0026 go test ./internal/modeldevice -count=1 -run '^(TestLoaderRefusesATamperedByteAnywhere|TestLoaderVerifiesEverySplitShard)$'",
+          "files": [
+            "internal/servingtest/active_gguf.go",
+            "internal/servingtest/active_gguf_test.go"
+          ],
+          "rationale": "Flash Next setup spent about 33 CPU seconds hashing in each of publication and resolution. Pass only matching staged shard claims to ResolveClaimedGGUF. Keep upload verification and VerifyClaims on host or fallback. Hash unknown inputs. No path-only trust or global cache. Use a small split fixture to count reads and reject replacement, reordered shards and tampering. Check setup wall separately from load-time on the next matched run."
+        },
+        {
+          "id": "draft-pack",
+          "title": "Range directly over slices.Chunk in all four strataDraftBlobs loops. Reuse caller-owned gate, down and destination buffers across uploads after each transfer completes.",
+          "verify": "go test ./internal/inference -count=1 -run '^TestDraftPackingReusesBuffersAndPreservesPlanes$'",
+          "files": [
+            "internal/inference/strata_draft.go",
+            "internal/inference/strata_draft_test.go",
+            "internal/inference/strata_draft_model_test.go"
+          ],
+          "rationale": "Collecting row slices allocated 6150 MiB cumulatively in the Flash Next profile. Use AllocsPerRun for zero warm packing allocations. Check byte order, tails and dirty buffer reuse. Derive aligned dense offsets before allocating if growth copies still matter. Preserve TestStrataDraftPackIsStratas for real dense and expert parity in the model lane. Report packing time, B/op and peak host memory separately. Batch ready setup changes with their own checks."
         }
       ]
     },
@@ -72,7 +99,7 @@
       "steps": [
         {
           "id": "do",
-          "title": "SQA-802. Profile first draft, round and MoE waits only after repeatable greedy tokens and allocation-free host rows. Share one matched Flash-Next decode baseline with both fixes.",
+          "title": "SQA-802. Share one matched Flash Next baseline after repeatability and row fixes. Separate fixture setup, draft packing, load and decode. Sample launch count, host submission gaps, allocations and waits before changing dispatch.",
           "verify": "go test ./internal/cuda/executor ./internal/cuda/device -count=1 -run '^(TestStrataWaitQueryCost|TestWorkerHandoffCost)$'",
           "card_work": true,
           "files": [
@@ -85,7 +112,7 @@
             "internal/cuda/executor/strata_round_run.go",
             "internal/inference/strata_round_generate.go"
           ],
-          "rationale": "SQA-799. Measure queries, allocations, CPU and blocked handoffs per token. Isolate bounded query backoff, serialized handoff reuse and first-draft spin only where costly. Preserve flush, wrap, completion, error, cleanup and cancellation latency. Require identical greedy tokens and compare latency, throughput and peak-device-memory under matched load. Extend host checks. Keep measured gains or record no change.",
+          "rationale": "SQA-799. Measure queries, CPU and blocked handoffs per token. Isolate bounded query backoff, serialized handoff reuse and first-draft spin only where costly. Preserve flush, wrap, completion, error, cleanup and cancellation latency. Verify identical greedy output, first-output, throughput and peak-device-memory in uninstrumented paired runs. Profile allocations separately. Keep host checks and measured gains or record no change.",
           "depends_on": [
             "strata-output-repeatable/do",
             "host-expert-row-scratch/do"
@@ -99,7 +126,7 @@
       "steps": [
         {
           "id": "do",
-          "title": "Serve /interactions and /agents/thread from one view per request, including every page, leaf, chain, alias, label and transcript. Check stored /interactions/messages against the same rule while preserving in-flight status.",
+          "title": "Serve /interactions and /agents/thread from one view per request, including every page, leaf, chain, alias, label and transcript. Check stored /interactions/messages against the same rule while preserving in-flight status. Measure page B/op and allocations. Remove redundant copies within the view first. File a DeepCopy fast path only for measured value-only types after copyRefusal, preserving isolation and nil versus empty values.",
           "verify": "go test ./internal/server -count=1 -run '^(TestTheHistoryListAnswersWhileATurnCommits|TestTheAgentThreadAnswersWhileATurnCommits)$'",
           "files": [
             "internal/overgodb",
@@ -182,7 +209,7 @@
       "steps": [
         {
           "id": "profile",
-          "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here.",
+          "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here. Record launches, host submission gaps, device time and denoiser allocations separately.",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
           "card_work": true,
           "files": [
@@ -454,7 +481,7 @@
       "steps": [
         {
           "id": "contract",
-          "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe",
+          "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe. Profile GGUF metadata reads while opening the shards. If cursor.bytes dominates, reuse fixed-width scratch. Borrow buffered bytes only until the next read. Preserve owned strings, bounds and short-read errors.",
           "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$'",
           "files": [
             "internal/model",
@@ -484,7 +511,7 @@
         },
         {
           "id": "inference",
-          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path",
+          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path. Measure long streamed tool arguments separately. If repeated JSON work dominates, reuse settled prefixes. Preserve exact JSON escaping, split UTF-8 and incomplete tags. Never substitute Go literal quoting.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
           "files": [
             "internal/inference",
@@ -529,7 +556,7 @@
       "steps": [
         {
           "id": "real-slice",
-          "title": "Bind the inputs and model roles of the real qualification slice",
+          "title": "Bind the inputs and model roles of the real qualification slice. Measure peak host memory and bytes allocated per admitted row. Prefer bounded Arrow or Parquet column views where they save copying. Require identical records, digests and splits.",
           "verify": "go test ./internal/dataset -count=1 -run '^TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies$'",
           "files": [
             "internal/dataset"
@@ -640,13 +667,31 @@
           ]
         },
         {
+          "id": "launch-abi",
+          "title": "Only if Wan or Strata traces show material host launch cost, trial typed arguments and worker-owned reusable storage on one hot kernel family. Retire with evidence otherwise.",
+          "verify": "go test ./internal/cuda/executor -count=1 -run '^(TestAWrongArgumentWidthIsRefused|TestGeneratedKernelArgumentCountValidation|TestALaunchCensusCountsEachKernelByName)$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestReusedLaunchArgumentsPreserveTraceAndDeviceResults$'",
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/device",
+            "internal/cuda/driver",
+            "internal/cuda/dynlib",
+            "cmd/kernel-bindings"
+          ],
+          "rationale": "Separate caller escapes, reflection, pointer tables, pins and dynlib.Call. Try one bounded argument buffer per worker. Derive sizes and alignment from the manifest including FP64 and 2048-byte by-value parameters. Preserve count, width, nil, probe, trace, graph replay and result checks. Prove pin lifetime, isolation and cleanup on error and close. Report warm allocs/launch and CPU time. Expand only for repeatable end-to-end gains with unchanged memory and parity. Remove losing paths.",
+          "depends_on": [
+            "wan-baseline/profile"
+          ]
+        },
+        {
           "id": "packing",
-          "title": "Remove redundant preparation and reuse invariant text K/V",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$'",
+          "title": "Remove redundant preparation and reuse invariant text K/V. For measured per-step patch and unpatch churn, write into request-owned destinations. Preserve simultaneous guidance branches and retained outputs. Distinguish once-per-request buffers from step work.",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestWanDenoiserRunsOfficialGuidanceForms$'",
           "files": [
             "internal/cuda/executor",
             "kernels/cuda",
-            "kernels/manifest.json"
+            "kernels/manifest.json",
+            "internal/latentvideo/denoiser.go",
+            "internal/latentvideo/guidance_test.go"
           ],
           "rationale": "Measure passes, bytes and end-to-end savings at fixed numerics. Reuse staging and invariant text K/V only under matching inputs and precision. Tile V scales can skip the global V reduction while global K statistics still need theirs. Count preparation, metadata reads, per-tile arithmetic and scratch against the incumbent. Keep only measured savings.",
           "depends_on": [
@@ -758,6 +803,17 @@
           "depends_on": [
             "general-inference/language-prefill"
           ]
+        },
+        {
+          "id": "converted-weights",
+          "title": "Bound temporary host memory on converted routes. Use the existing block decoder and caller-owned output where full-tensor staging dominates. Skip raw and mapped routes.",
+          "verify": "go test ./internal/modeldevice -count=1 -run '^TestConvertedUploadsBoundScratchAndMatchWholeTensors$' \u0026\u0026 go test -tags=cudatest ./internal/modeldevice -count=1 -run '^TestDeviceConvertedWeightsFeedExecutor$'",
+          "files": [
+            "internal/modeldevice",
+            "internal/quant",
+            "internal/model/host_weights.go"
+          ],
+          "rationale": "Profile a real converted load. Compare peak host memory, bytes read, load-time and transfers. Reuse DequantizeInto on complete blocks, convert once for all destinations and carry partial reads across boundaries. Verify exact F32, F16 and BF16 bytes, tails, offsets, shard digests, cancellation and cleanup. Check warm buffer allocations in the existing loader tests. Keep a measured memory or speed win without regressions. Retire on no opportunity."
         }
       ]
     },
@@ -1181,7 +1237,7 @@
       "steps": [
         {
           "id": "residency",
-          "title": "Measure resident and memory-constrained expert execution across prompt lengths",
+          "title": "Measure resident and memory-constrained expert execution across prompt lengths. Reuse flat storage for measured dense row churn. Track retained capacity after long requests. Require bounded size, isolation and measured benefit for any shared pool.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ExpertPlacementPreservesBothModels$'",
           "files": [
             "internal/inference",

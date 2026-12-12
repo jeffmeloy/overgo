@@ -109,6 +109,7 @@
             "internal/plan/card.go",
             "internal/plan/plan.go",
             "internal/plan/card_dispatch_test.go",
+            "internal/plan/step_fields_test.go",
             "docs/plan.json"
           ],
           "rationale": "Wan profiling needs a device although its verifier reads receipts. Add one optional step flag for required live GPU work when the check alone cannot express it. Mark affected open steps in this landing. Preserve model tags and full-cycle handling. Test held and free dispatch, including prerequisites and only-card queues. Keep offline replay, gap reads and host verification off the card. Preserve ordinary lane yielding. No name matching, new queue or extra model runs."
@@ -125,7 +126,13 @@
           "verify": "go test ./internal/scorecard ./cmd/recipe -count=1 -run '^(TestALoadReadingIsJudgedAgainstReadingsTimedItsWay|TestAMeasuredLoadStartsFromDroppedFiles)$'",
           "files": [
             "internal/scorecard",
-            "cmd/recipe"
+            "cmd/recipe",
+            "internal/runrecord/serving_observation.go",
+            "internal/servingattempt/servingattempt.go",
+            "internal/processmeasure",
+            "internal/fsatomic/fsatomictest/pages_linux.go",
+            "internal/repoanalysis/os_homes_test.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "12 of 17 regressed rows trace to page-cache state no record names: 793695fbd removed the pre-read, and Krea and SenseNova user-size cells flip by what the proof left cached. A matched primed/evicted pair reproduces both levels (overgo_lead/loadcold/pair_results.txt). Record the state in the attempt; compare only readings timed the same way, read from the attempt, not a date or commit. Rewrite no stored scorecard, keep every open row's verifier running, change no target. Owner authorized 2026-12-12."
         }
@@ -508,9 +515,26 @@
           "files": [
             "internal/evaluation/moss_control_slice.json",
             "internal/evaluation/control_slice.go",
-            "internal/evaluation/control_slice_test.go"
+            "internal/evaluation/control_slice_test.go",
+            "internal/evaluation/testdata/control_slice.json",
+            "cmd/seam-align/main.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "Local unpublished evaluation only. Verify full 731de849 model and recipe lineage before recording its licence. Never copy the 958c4e9e edge by name. Bind model and TIFA digests, terms, permits, kernels, seeds, disjoint families, protected cases and sealed audit. Freeze level targets, retention, uncertainty and stops before search. GPU seconds to matched quality is primary. One measured fixed-order pass caps the entire search. Require fixed-order receipts before live comparison. Decline missing evidence."
+        },
+        {
+          "id": "levels",
+          "title": "Record TIFA v1.0's terms, bind the cases and confirm the levels grow harder on native MOSS's development results",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
+          "files": [
+            "internal/evaluation/moss_control_slice.json",
+            "internal/evaluation/control_slice.go",
+            "internal/evaluation/control_slice_test.go"
+          ],
+          "rationale": "Left by bind (50323c7dd): the real slice declines on two records. TIFA v1.0 (content b793c519) has no recorded terms: record them from its source at a pinned revision before any prompt enters the tree. Then bind cases, seeds, disjoint families, protected cases and the sealed audit, replay native MOSS on the development families by level on the card, confirm each level is harder and merge levels it cannot tell apart. Local unpublished evaluation only.",
+          "depends_on": [
+            "control-study/bind"
+          ]
         },
         {
           "id": "compare",
@@ -523,7 +547,8 @@
           "rationale": "Require valid permits and the bound protocol before live capture. Decline incomplete evidence. Match fit prompts, candidate pool, seeds, cache and stop rule. Charge all sequential captures, fits, failures and evaluation to each search within one fixed-order pass of GPU seconds across all levels. Require confidently lower GPU seconds to matched image quality with retention. Keep fixed order on doubt or miss. Report fixed-cost quality, CPU, wall, peak memory and human input. No automatic promotion.",
           "depends_on": [
             "planokeys-pilot/select",
-            "control-study/bind"
+            "control-study/bind",
+            "control-study/levels"
           ]
         }
       ]

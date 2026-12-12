@@ -1733,7 +1733,8 @@
             "internal/server/library_workspace.go",
             "internal/server/operation_evidence.go",
             "internal/server/operation_record_test.go",
-            "internal/server/serving_observation.go"
+            "internal/server/serving_observation.go",
+            "internal/server/webui_browser_standalone_tabs_test.go"
           ],
           "rationale": "Check operation receipts at request boundaries. Distinguish allowed absence from failed reads, writes and cancellation. Reproduce a failure that looked successful and verify it propagates. Fix every observed serving failure before Linux close. Leave the remaining package census and namedAreas enforcement to rest-of-tree.",
           "depends_on": [

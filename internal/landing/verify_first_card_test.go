@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/envsetting"
 	"overgo/internal/plan"
+	"overgo/internal/testcheck"
 )
 
 // TestAnOnTheCardCheckRunsAfterTheTestStage holds SQA-601: a card-bound step
@@ -16,7 +17,7 @@ import (
 // card turn before verify takes it.
 func TestAnOnTheCardCheckRunsAfterTheTestStage(t *testing.T) {
 	t.Parallel()
-	const name = "overgo-test-verify-last-turn"
+	name := testcheck.MachineName("verify-last-turn")
 	ctx := withLanes(atLaneTurn(t.Context(), name), nil)
 	modelTest := "//go:build modeltest\n\npackage p\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
 		"func TestA(t *testing.T) {\n\tif os.Getenv(\"OVERGO_CUDA_TEST\") != \"1\" {\n\t\tt.Fatal(\"gate did not set OVERGO_CUDA_TEST=1 on cycle-tag check\")\n\t}\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n"

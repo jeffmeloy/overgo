@@ -17,11 +17,8 @@ import (
 // live in one fixed machine-wide directory rather than os.TempDir(), so processes launched with distinct
 // TMPDIR values meet the same locks and holders.
 func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
-	const (
-		resourceName = "overgo-test-tmpdir-res"
-		turnName     = "overgo-test-tmpdir-turn"
-		cardName     = CardTurnPrefix + "test-tmpdir-card"
-	)
+	resourceName, turnName := testcheck.MachineName("tmpdir-res"), testcheck.MachineName("tmpdir-turn")
+	cardName := CardTurnPrefix + testcheck.MachineName("tmpdir-card")
 
 	dirA := t.TempDir()
 	dirB := t.TempDir()
@@ -65,7 +62,7 @@ func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 // belonging to dead processes, and the lock files no process holds (TestAReleasedTurnLeavesNoFile).
 func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 	const deadPID uint32 = 1 << 30
-	name := AttemptTurnPrefix + "dead-prune-test"
+	name := AttemptTurnPrefix + testcheck.MachineName("dead-prune")
 	recordPath := testcheck.Must(unixLockPath(name, unixTurnRecordSuffix))(t)
 	lockPath := testcheck.Must(unixLockPath(name, unixTurnLockSuffix))(t)
 	txPath := testcheck.Must(unixLockPath(name, unixTransactionLockSuffix))(t)
@@ -75,7 +72,7 @@ func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 	holderPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.1", unixResourceHash(name), unixHolderToken, deadPID))
 	waiterPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.2", unixResourceHash(name), unixWaiterToken, deadPID))
 	refusedPath := filepath.Join(dir, fmt.Sprintf("%s%s%d", unixResourceHash(name), unixRefusedToken, deadPID))
-	otherCard := CardTurnPrefix + "dead-entry-prune-test"
+	otherCard := CardTurnPrefix + testcheck.MachineName("dead-entry-prune")
 	otherHolderPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.1", unixResourceHash(otherCard), unixHolderToken, deadPID))
 	otherRefusedPath := filepath.Join(dir, fmt.Sprintf("%s%s%d", unixResourceHash(otherCard), unixRefusedToken, deadPID))
 

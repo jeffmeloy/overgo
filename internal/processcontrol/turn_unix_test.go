@@ -18,7 +18,7 @@ import (
 func TestTurnMemberStagingPrefixAndLockedMembership(t *testing.T) {
 	t.Parallel()
 	dir := testcheck.Must(unixResourceDir())(t)
-	turnName := fmt.Sprintf("overgo-test-staging-race-%d", os.Getpid())
+	turnName := testcheck.MachineName("staging-race")
 
 	// 1. An unlocked staging file with unixMemberStagePrefix survives turnMembers.
 	staging := filepath.Join(dir, fmt.Sprintf("%s%s%s99999991.1", unixMemberStagePrefix, unixResourceHash(turnName), unixWaiterToken))

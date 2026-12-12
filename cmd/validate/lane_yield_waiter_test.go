@@ -68,7 +68,7 @@ import "testing"
 func TestRunsAfterWaiter(t *testing.T) {}
 `), 0o644))
 
-	const turnName = "overgo-test-lane-waiter"
+	turnName := testcheck.MachineName("lane-waiter")
 	exe := testcheck.Must(os.Executable())(t)
 	waiterDone := make(chan error, 1)
 	go func() {

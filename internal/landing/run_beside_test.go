@@ -21,8 +21,8 @@ import (
 // run by a written rule.
 func TestALandingBesideARunWaitsOnlyForTheDevice(t *testing.T) {
 	t.Parallel()
-	const machine = "overgo-test-quiet-machine-lanes"
-	ctx := atLaneTurn(t.Context(), "overgo-test-lane-turn")
+	machine := testcheck.MachineName("quiet-machine-lanes")
+	ctx := atLaneTurn(t.Context(), testcheck.MachineName("lane-turn"))
 	l := &landing{Options: Options{Log: io.Discard}}
 	release := testcheck.Must(l.holdQuiet(ctx, machine))(t)
 	l.quiet, l.quietMachine = release, machine

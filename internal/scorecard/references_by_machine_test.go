@@ -41,7 +41,7 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 		}
 	}
 
-	elsewhere := runrecord.Machine{Host: "overgo-test-elsewhere", OS: "linux", Arch: "amd64"}
+	elsewhere := runrecord.Machine{Host: "fixture-host-elsewhere", OS: "linux", Arch: "amd64"}
 	source := testutil.ArtifactID(t, artifact.KindEvaluation, "references-by-machine")
 	// Each reading takes twice its reference's time and memory, so wherever it is compared it falls short.
 	const shortfall = 2

@@ -172,13 +172,37 @@
   },
   {
    "id": "audio-cpu-cancellation-lifecycle",
-   "evidence_tier": "fixture-gated",
-   "artifact_identity": "model:sha256:1712f360981e18b30efad1e17611d16066549b820da88c0eb7c7b6f6ad39c098",
-   "summary": "Real CPU FLAC decoder and encoder-boundary interruption return no partial output; cancelled adapter optimization after completed gradients preserves parameters and refuses unfinished checkpoint state. Dataset cursors roll back, model leases release, and an authenticated HTTP operation cancels and joins with a persisted terminal run. Full non-short acceptance is mandatory. No mid-kernel preemption, forced-process recovery or GPU claim.",
+   "evidence_tier": "contract-tested",
+   "summary": "Audio cancellation on host fixtures: an authenticated HTTP transcription cancels and joins with a persisted cancelled run; FLAC decoding cancelled inside the decoder and encoding cancelled at a block boundary return no partial output, and the encoder workspace serves the next clip as a new one does; adapter optimization cancelled after completed gradients keeps parameters and forward logits and refuses unfinished checkpoint state until a restore; a cancelled batch leaves the dataset cursor where it started and gives the same records next; a closed transcription session admits no lease. No real-weight, mid-kernel preemption, forced-process recovery or GPU claim.",
    "evidence": [
     {
-     "path": "internal/audioparity/audio_recovery_test.go",
-     "contains": "func TestAudioCancellationAcceptance(",
+     "path": "internal/server/audio_transcriptions_test.go",
+     "contains": "func TestAudioTranscriptionsAcceptance(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/media/audio_test.go",
+     "contains": "func TestAudioDecodeConsolidationAcceptance(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/speechrecognition/encoder_test.go",
+     "contains": "func TestEncoderRefusesInvalidExecution(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/adaptertrain/linear_ctc_test.go",
+     "contains": "func TestLinearCTCAdmissionAndPhases(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/trainingdata/materializer_test.go",
+     "contains": "func TestBatcherRestoresStreamAfterDecodeFailure(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/speechrecognition/transcriber_test.go",
+     "contains": "func TestTranscriptionRecipeLineage(",
      "role": "artifact"
     },
     {

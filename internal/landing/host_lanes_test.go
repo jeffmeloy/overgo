@@ -20,7 +20,7 @@ func uncachedHeldTurns() string {
 // card on its own, nested go tests included; once the landing gives the turn back, nothing it starts rides on it.
 func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	t.Parallel()
-	const name = "overgo-test-landing-card-turn"
+	name := testcheck.MachineName("landing-card-turn")
 	ctx := atLaneTurn(t.Context(), name)
 	gateTemp := testcheck.Must(HoldGateTemp(nil))(t)
 	t.Cleanup(func() { testcheck.NoError(t, gateTemp.Release()) })
@@ -55,7 +55,7 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 // step's check on the card still runs, after the host's tests and before the lanes (verify-first/do).
 func TestALandingRunsNoCycleLane(t *testing.T) {
 	t.Parallel()
-	const name = "overgo-test-landing-no-card-lane"
+	name := testcheck.MachineName("landing-no-card-lane")
 	// The host's lane is the table's own, its packages the fixture's.
 	table := hostLanes()
 	host := table[slices.IndexFunc(table, func(candidate lane) bool { return candidate.name == "models-host" })]

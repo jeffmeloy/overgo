@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/plan"
+	"overgo/internal/testcheck"
 )
 
 // TestACheckOnTheCardHoldsTheCardsTurn lands a change that reaches no lane on the card but whose step's check runs on
@@ -16,7 +17,7 @@ import (
 // each waiting out a render's clip.
 func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
 	t.Parallel()
-	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-check-turn"), nil)
+	ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("check-turn")), nil)
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items[0].Steps[0].Verify = "go test -tags modeltest ./internal/p -run '^TestA$' -count=1"

@@ -3,6 +3,7 @@ package processcontrol
 import (
 	"context"
 	"errors"
+	"overgo/internal/testcheck"
 	"testing"
 )
 
@@ -55,7 +56,7 @@ func TestDeterministicCancellationContracts(t *testing.T) {
 		err := AwaitResource(t.Context(), func() error {
 			claims++
 			if claims == 1 {
-				return &ResourceBusyError{Name: "overgo-test-det-grant"}
+				return &ResourceBusyError{Name: testcheck.MachineName("det-grant")}
 			}
 			return nil
 		})
@@ -72,7 +73,7 @@ func TestDeterministicCancellationContracts(t *testing.T) {
 			if claims >= 2 {
 				cancel(nil)
 			}
-			return &ResourceBusyError{Name: "overgo-test-det-wait"}
+			return &ResourceBusyError{Name: testcheck.MachineName("det-wait")}
 		})
 		if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrResourceBusy) || claims < 2 {
 			t.Fatalf("cancel while waiting: err=%v claims=%d", err, claims)

@@ -43,7 +43,7 @@ func TestFixtureLanding(t *testing.T) {
 // attempt and the day as a commit attempt failed at verify, the stage it had reached.
 func TestALandingEndedFromOutsideLeavesItsAttempt(t *testing.T) {
 	t.Parallel()
-	const turnName = "overgo-test-landing-ended-outside"
+	turnName := testcheck.MachineName("landing-ended-outside")
 	ctx := atLaneTurn(t.Context(), turnName)
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {

@@ -311,7 +311,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "dedup-exact", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.dedup.exact.DedupExact",
-			Owner:       toMake(datasetPackage, "dup_of and prefix_of by clean hash, eval members kept, contains-eval flags"),
+			Owner:       toMake(datasetPackage, "dup_of and prefix_of by clean hash, eval members kept, contains-eval flags, and the eligible training view of the exact facts, ported beside TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining (reference_overlap_port_test.go) until the stage runner calls it; prefix hashes are ConversationHash over each prefix of the cleaned turns; lacks the run report's exclusions and notes"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/003-dedup-exact.jsonl.gz", SHA256: "1deca6547017b38962a2b9d82a9ba02d49cc263b2007e6c5f3d078c17c407408"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"}, FixtureRef{Path: "fixtures/golden/m1/dump/conversation_prefix.jsonl", SHA256: "02069843471cbabf49e84bd13e1f2efbeda7afe4523336397eea8b17964274ba"})},
 		},
 		{
@@ -426,8 +426,13 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "eval-overlap", Kind: CrosswalkReduceStage, Section: "§12", Reference: "combine_sharegpt.eval.overlap.EvalOverlap",
-			Owner:       toMake(datasetPackage, "13-token runs hashed with BLAKE2b-96 over eval texts and reference lines, overlaps-eval flags, short-prompt matches"),
-			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/024-eval-overlap.jsonl.gz", SHA256: "5b1139c1c7e921f79b2f1549d3e61dc3b0db5c6c88061bb255d6b47cdbcb6673"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"})},
+			Owner: toMake(datasetPackage, "13-token runs over eval texts and reference lines, overlaps-eval flags and short-prompt matches, with the prose tokens of §10, ported beside TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining (reference_overlap_port_test.go) until the stage runner calls it; lacks NFKC and the run report's exclusions and notes"),
+			Comparisons: []Comparison{
+				entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/024-eval-overlap.jsonl.gz", SHA256: "5b1139c1c7e921f79b2f1549d3e61dc3b0db5c6c88061bb255d6b47cdbcb6673"}),
+				exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"}),
+				reviewed("prose tokens normalize with NFC where the reference takes NFKC (Overgo holds no compatibility decomposition) and lowercase by Go's simple mapping with Python's capital I with dot above but without its final sigma; no golden m1 text tokenizes differently", FixtureRef{Path: "fixtures/golden/stages/corpus/eval_reference.txt", SHA256: "1146f6334fd98e345784cb7f37e5e276deedb19f371b23c59c44b87caefe80ec"}),
+				reviewed("a run is keyed by its tokens joined by U+001F, not BLAKE2b-96 of them: exact where the reference's key could collide, and the key is never written", FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"}),
+			},
 		},
 		{
 			Name: "system-leakage", Kind: CrosswalkReduceStage, Section: "§22", Reference: "combine_sharegpt.rewrite.leakage.SystemLeakage",

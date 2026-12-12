@@ -80,4 +80,31 @@ func TestAudioDecodeConsolidationAcceptance(t *testing.T) {
 			t.Fatalf("audio=%+v error=%v", audio, err)
 		}
 	})
+	// Cancelled at the decoder's first poll after DecodeAudio admitted the
+	// request: the FLAC decoder itself stops, and no partial signal returns.
+	t.Run("cancelled-inside-flac", func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		probe := &cancelAtSecondPoll{Context: ctx, cancel: cancel}
+		audio, _, err := DecodeAudio(probe, flac, 48)
+		if !errors.Is(err, context.Canceled) || probe.polls < 2 || audio.Samples != nil {
+			t.Fatalf("audio=%+v polls=%d error=%v", audio, probe.polls, err)
+		}
+	})
+}
+
+// cancelAtSecondPoll cancels when its Err is asked a second time: after the
+// entry check, at the first poll inside the work. No clock enters.
+type cancelAtSecondPoll struct {
+	context.Context
+	cancel context.CancelCauseFunc
+	polls  int
+}
+
+func (ctx *cancelAtSecondPoll) Err() error {
+	ctx.polls++
+	if ctx.polls == 2 {
+		ctx.cancel(context.Canceled)
+	}
+	return ctx.Context.Err()
 }

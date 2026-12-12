@@ -30,7 +30,7 @@ func TestPreflightHolderHelper(t *testing.T) {
 	if purpose == "" {
 		return
 	}
-	releaseCard := testcheck.Must(processcontrol.TakeTurn(processcontrol.CardTurnPrefix+"preflight-holders", purpose, io.Discard))(t)
+	releaseCard := testcheck.Must(processcontrol.TakeTurn(processcontrol.CardTurnPrefix+testcheck.MachineName("preflight-holders"), purpose, io.Discard))(t)
 	defer func() { _ = releaseCard() }()
 	if quietmachine.Status(quietmachine.Name) == "" {
 		releaseQuiet, _, qErr := quietmachine.Await(t.Context(), quietmachine.Name, false, func() {})

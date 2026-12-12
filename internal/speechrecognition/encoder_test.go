@@ -156,6 +156,27 @@ func TestEncoderRefusesInvalidExecution(t *testing.T) {
 	if _, _, err := e.Encode(ctx, tc.Features, tc.Frames, &w, func(Trace) error { cancel(nil); return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("mid-forward cancellation=%v", err)
 	}
+	// Cancelled at a block boundary, the encoder returns no partial hidden
+	// state, and the workspace it left serves the next clip as a new one does.
+	want, wantFrames, err := e.Encode(t.Context(), tc.Features, tc.Frames, &Workspace{}, nil)
+	testcheck.NoError(t, err)
+	want = slices.Clone(want)
+	ctx, cancel = context.WithCancelCause(t.Context())
+	observed := false
+	hidden, frames, err := e.Encode(ctx, tc.Features, tc.Frames, &w, func(trace Trace) error {
+		if trace.Block >= 0 {
+			observed = true
+			cancel(nil)
+		}
+		return nil
+	})
+	if !observed || !errors.Is(err, context.Canceled) || len(hidden) != 0 || frames != 0 {
+		t.Fatalf("block cancellation: observed=%t hidden=%d frames=%d err=%v", observed, len(hidden), frames, err)
+	}
+	hidden, frames, err = e.Encode(t.Context(), tc.Features, tc.Frames, &w, nil)
+	if err != nil || frames != wantFrames || !slices.Equal(hidden, want) {
+		t.Fatalf("encode after cancellation differs: frames=%d want %d err=%v", frames, wantFrames, err)
+	}
 }
 
 func TestEncoderWeightAndWorkspaceBudgets(t *testing.T) {

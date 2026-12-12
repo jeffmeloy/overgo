@@ -32,7 +32,7 @@ func TestAFixtureLandingTakesNoTurnOfTheTrunk(t *testing.T) {
 		t.Fatalf("git worktree add: %v: %s", err, output)
 	}
 	attempts := AttemptTurnsOf(trunk)
-	if !strings.HasPrefix(attempts, processcontrol.AttemptTurnPrefix) || attempts == processcontrol.AttemptTurnPrefix+":" ||
+	if !strings.HasPrefix(attempts, processcontrol.AttemptTurnPrefix) || strings.TrimPrefix(attempts, processcontrol.AttemptTurnPrefix) == ":" ||
 		AttemptTurnsOf(fixture) == attempts || AttemptTurnsOf(worktree) != attempts {
 		t.Fatalf("the attempt turns read %q for the trunk, %q for a fixture and %q for the trunk's worktree; want the trunk's own, the worktree's the same",
 			attempts, AttemptTurnsOf(fixture), AttemptTurnsOf(worktree))

@@ -12,7 +12,7 @@ import (
 )
 
 func TestPromptCacheReuseAfterDecodeTokens(t *testing.T) {
-	assertPromptCacheAfterDecode(t, openHermeticScoringRunner(t))
+	assertPromptCacheAfterDecode(t, openHermeticScoringRunner(t), false)
 }
 
 func TestPromptCacheRetainsDecodedTokensDevice(t *testing.T) {
@@ -28,7 +28,7 @@ func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
 	// Token 7 opens a turn: the prompt's history is 1 4 5 and the follow-up keeps it and that turn's opening token.
 	prompt, followUp := []tokenizer.TokenID{1, 4, 5, 7, 6, 4}, []tokenizer.TokenID{1, 4, 5, 7, 5, 6, 7, 4}
 	// A history shorter than promptBoundaryTokens is read whole: its turn read apart costs more than reading it again.
-	generatePromptCacheFixture(t, runner, prompt, true, false)
+	generatePromptCacheFixture(t, runner, prompt, true, false, 0)
 	for _, boundary := range runner.promptCaches[0].Boundaries {
 		if boundary.Tokens < uint32(len(prompt)) {
 			t.Fatalf("a three-token history kept a boundary after %d tokens", boundary.Tokens)
@@ -36,8 +36,8 @@ func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
 	}
 	clearPromptCaches(t, runner)
 	runner.promptBoundaryTokens = 0
-	cold := generatePromptCacheFixture(t, runner, followUp, false, false)
-	generatePromptCacheFixture(t, runner, prompt, true, false)
+	cold := generatePromptCacheFixture(t, runner, followUp, false, false, 0)
+	generatePromptCacheFixture(t, runner, prompt, true, false, 0)
 	entry := runner.promptCaches[0]
 	if len(entry.Boundaries) == 0 || entry.Boundaries[0].Tokens != 3 {
 		t.Fatalf("the decoded entry keeps boundaries %v, want one after 3 tokens", entry.Boundaries)
@@ -47,7 +47,7 @@ func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
 			t.Fatal("the decode copied the cache beside the prompt's entry")
 		}
 	}
-	warm := generatePromptCacheFixture(t, runner, followUp, true, false)
+	warm := generatePromptCacheFixture(t, runner, followUp, true, false, 0)
 	if warm.evaluation.Cached != 3 || !slices.Equal(cold.ids, warm.ids) {
 		t.Fatalf("follow-up read %+v to %v, cold %v", warm.evaluation, warm.ids, cold.ids)
 	}

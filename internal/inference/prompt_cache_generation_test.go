@@ -23,7 +23,7 @@ func TestPromptCacheReuseAfterDecodeTokensHost(t *testing.T) {
 	if !runner.SupportsPromptCache() {
 		t.Fatal("prepared runner does not advertise prompt reuse")
 	}
-	assertPromptCacheAfterDecode(t, runner)
+	assertPromptCacheAfterDecode(t, runner, true)
 }
 
 // TestPromptCacheRetainsDecodedTokens: a greedy run stopped after three
@@ -31,6 +31,49 @@ func TestPromptCacheReuseAfterDecodeTokensHost(t *testing.T) {
 // token and produces the tokens of the uninterrupted run.
 func TestPromptCacheRetainsDecodedTokens(t *testing.T) {
 	assertDecodedTokensContinue(t, openPromptCacheHostRunner(t))
+}
+
+// TestCacheResumesFromItsStateAndShiftsPastTheContext: a cache saved after one token and loaded again reads on to the
+// full forward's last row exactly; a shift dropping its first token keeps its position, and a token appended after it
+// lands at the next one; and a generation past the context is refused unless it shifts, keeping the tokens asked.
+func TestCacheResumesFromItsStateAndShiftsPastTheContext(t *testing.T) {
+	runner := openPromptCacheHostRunner(t)
+	ctx := t.Context()
+	full := testcheck.Must(runner.Forward(ctx, []tokenizer.TokenID{1, 4}))(t)
+	_, cache, err := runner.ForwardCached(ctx, []tokenizer.TokenID{1}, nil)
+	testcheck.NoError(t, err)
+	cache = testcheck.Must(runner.LoadCache(testcheck.Must(runner.SaveCache(cache))(t)))(t)
+	incremental, cache, err := runner.ForwardCached(ctx, []tokenizer.TokenID{4}, cache)
+	testcheck.NoError(t, err)
+	if width := int(full.Shape.Dims[0]); cache.Tokens != 2 || !slices.Equal(incremental.Data, full.Data[len(full.Data)-width:]) {
+		t.Fatalf("the loaded cache read on to %v over %d tokens, the full forward's last row is %v",
+			incremental.Data, cache.Tokens, full.Data[len(full.Data)-width:])
+	}
+	shifted := testcheck.Must(runner.RemoveCacheRange(cache, 0, 1))(t)
+	shifted = testcheck.Must(runner.LoadCache(testcheck.Must(runner.SaveCache(shifted))(t)))(t)
+	if shifted.Tokens != 1 || shifted.Position != 2 {
+		t.Fatalf("shifted cache count/position = %d/%d, want 1/2", shifted.Tokens, shifted.Position)
+	}
+	_, shifted, err = runner.ForwardCached(ctx, []tokenizer.TokenID{5}, shifted)
+	testcheck.NoError(t, err)
+	if shifted.Tokens != 2 || shifted.Position != 3 {
+		t.Fatalf("appended shifted cache count/position = %d/%d, want 2/3", shifted.Tokens, shifted.Position)
+	}
+	// Six tokens after one past a context of two, or of five keeping the first token.
+	for _, context := range []uint32{2, 5} {
+		bounded := testcheck.Must(openFixtureRunnerWithResidency(t, testutil.HermeticLlamaGGUF(t, context), OpenOptions{}, recipe.ResidencyHostReference))(t)
+		t.Cleanup(func() { _ = bounded.Close() })
+		for _, shift := range []bool{false, true} {
+			sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
+			ids, _, err := bounded.Generate(ctx, "", GenerateOptions{
+				PromptTokenIDs: []tokenizer.TokenID{1}, MaxNewTokens: 6, ContinueAfterEOG: true, Sampler: sampler,
+				ContextShift: shift, KeepTokens: 1,
+			})
+			if shift && (err != nil || len(ids) != 7) || !shift && err == nil {
+				t.Fatalf("context=%d shift=%t generated %v, error %v", context, shift, ids, err)
+			}
+		}
+	}
 }
 
 func assertDecodedTokensContinue(t *testing.T, runner *Runner) {
@@ -89,7 +132,7 @@ type promptCacheGeneration struct {
 	evaluation PromptEvaluation
 }
 
-func generatePromptCacheFixture(t *testing.T, runner *Runner, prompt []tokenizer.TokenID, cached, cancel bool) promptCacheGeneration {
+func generatePromptCacheFixture(t *testing.T, runner *Runner, prompt []tokenizer.TokenID, cached, cancel bool, minimum int) promptCacheGeneration {
 	t.Helper()
 	ctx, stop := context.WithCancelCause(t.Context())
 	defer stop(nil)
@@ -98,7 +141,7 @@ func generatePromptCacheFixture(t *testing.T, runner *Runner, prompt []tokenizer
 	var result promptCacheGeneration
 	result.ids, _, err = runner.Generate(ctx, "", GenerateOptions{
 		PromptTokenIDs: prompt, MaxNewTokens: 4, ContinueAfterEOG: true,
-		CachePrompt: cached, Sampler: sampler,
+		CachePrompt: cached, MinCacheReuse: minimum, Sampler: sampler,
 		OnPromptEvaluated: func(value PromptEvaluation) { result.evaluation = value },
 		OnToken: func(event TokenEvent) error {
 			result.logits = append(result.logits, slices.Clone(event.Logits))
@@ -119,32 +162,54 @@ func generatePromptCacheFixture(t *testing.T, runner *Runner, prompt []tokenizer
 	return result
 }
 
-func assertPromptCacheAfterDecode(t *testing.T, runner *Runner) {
+// promptReuseCase is a request read after the prompt [1 4 5] was cached and decoded (the fixture decodes token 2 after
+// it): reads[capacity-1][stopped] is the tokens it reads from the cache, for a prompt cache of one or two entries and a
+// warm-up that decoded all its tokens or stopped at its first. A decoded entry keeps only its last hidden row, so a
+// request ending inside it reads its last token again; a prompt's entry keeps every row. The device path keeps
+// several entries apart and trims a shared one only alone, so it reads these counts where device is set.
+type promptReuseCase struct {
+	next    []tokenizer.TokenID
+	minimum int
+	reads   [2][2]int
+	device  bool
+}
+
+var promptReuseCases = []promptReuseCase{
+	{next: []tokenizer.TokenID{1, 4, 5}, reads: [2][2]int{{2, 3}, {3, 3}}, device: true},
+	{next: []tokenizer.TokenID{1, 4, 5, 6}, reads: [2][2]int{{3, 3}, {3, 3}}},
+	{next: []tokenizer.TokenID{1, 4, 7}, reads: [2][2]int{{2, 2}, {2, 2}}},
+	{next: []tokenizer.TokenID{1, 4}, reads: [2][2]int{{1, 1}, {2, 1}}},
+	// Into the decoded tokens: the entry the decode kept, not the prompt's.
+	{next: []tokenizer.TokenID{1, 4, 5, 2, 2}, reads: [2][2]int{{4, 3}, {4, 3}}},
+	{next: []tokenizer.TokenID{1, 4, 5, 2, 7}, reads: [2][2]int{{4, 3}, {4, 3}}},
+	// A request asking for more common tokens than any entry holds reads its prompt whole.
+	{next: []tokenizer.TokenID{1, 4, 7}, minimum: 3},
+}
+
+// assertPromptCacheAfterDecode: a request read after the prompt was cached generates the tokens and logits of its cold
+// read, reading from the cache the tokens promptReuseCases names (on the host, every case's; on the device, those
+// marked), and the cache holds no more entries than its capacity.
+func assertPromptCacheAfterDecode(t *testing.T, runner *Runner, host bool) {
 	t.Helper()
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	for _, capacity := range []int{1, 2} {
 		runner.promptCacheCapacity = capacity
-		for _, next := range [][]tokenizer.TokenID{prompt, {1, 4, 5, 6}, {1, 4, 7}, {1, 4}} {
-			for _, cancelled := range []bool{false, true} {
+		for _, reuse := range promptReuseCases {
+			next := reuse.next
+			for stopped, cancelled := range []bool{false, true} {
 				clearPromptCaches(t, runner)
-				cold := generatePromptCacheFixture(t, runner, next, false, false)
-				generatePromptCacheFixture(t, runner, prompt, true, cancelled)
-				warm := generatePromptCacheFixture(t, runner, next, true, false)
+				cold := generatePromptCacheFixture(t, runner, next, false, false, 0)
+				generatePromptCacheFixture(t, runner, prompt, true, cancelled, 0)
+				warm := generatePromptCacheFixture(t, runner, next, true, false, reuse.minimum)
 				if !slices.Equal(cold.ids, warm.ids) {
 					t.Fatalf("capacity=%d prompt=%v cancel=%t cold=%v reused=%v", capacity, next, cancelled, cold.ids, warm.ids)
 				}
 				if warm.evaluation.Tokens != len(next) || cold.evaluation.Cached != 0 {
 					t.Fatalf("accounting cold=%+v warm=%+v", cold.evaluation, warm.evaluation)
 				}
-				// The decoded entry replaces the prompt's when only one fits: the
-				// exact prompt then recomputes its last token, unless the run
-				// stopped at its first token and decoded nothing past the prompt.
-				exact := len(prompt)
-				if capacity == 1 && !cancelled {
-					exact--
-				}
-				if slices.Equal(next, prompt) && warm.evaluation.Cached != exact {
-					t.Fatalf("capacity=%d exact prompt reused %+v, want %d cached", capacity, warm.evaluation, exact)
+				if want := reuse.reads[capacity-1][stopped]; (host || reuse.device) && warm.evaluation.Cached != want {
+					t.Fatalf("capacity=%d prompt=%v minimum=%d cancel=%t read %d tokens from the cache, want %d",
+						capacity, next, reuse.minimum, cancelled, warm.evaluation.Cached, want)
 				}
 				if len(warm.logits) != 4 || len(cold.logits) != 4 {
 					t.Fatal("incomplete token/logit comparison")

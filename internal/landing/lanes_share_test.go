@@ -15,7 +15,7 @@ import (
 // with the whole card, the second run its answer, since the refusal says nothing of what the work checks.
 func TestCardLanesShareTheCard(t *testing.T) {
 	t.Parallel()
-	const name = processcontrol.CardTurnPrefix + "test-lanes-share"
+	name := processcontrol.CardTurnPrefix + testcheck.MachineName("lanes-share")
 	ctx := atLaneTurn(t.Context(), name)
 	failure := errors.New("the work failed")
 	// ran runs a lane's work whose first run fails, a process of it refused memory where refused says so, and answers

@@ -123,7 +123,7 @@ func TestAPublicationFilesNoReferenceRowOfAnotherMachine(t *testing.T) {
 		rows = append(rows, row)
 	}
 	windows := runrecord.Machine{Host: "AI", OS: "windows", Arch: "amd64"}
-	for _, machine := range []runrecord.Machine{{Host: "overgo-test-elsewhere", OS: "linux", Arch: "amd64"}, {}, windows} {
+	for _, machine := range []runrecord.Machine{{Host: "fixture-host-elsewhere", OS: "linux", Arch: "amd64"}, {}, windows} {
 		repository := t.TempDir()
 		gitFixture(t, repository, "init", "-q", "-b", "master")
 		gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")

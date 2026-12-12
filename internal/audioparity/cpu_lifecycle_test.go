@@ -195,7 +195,7 @@ func verifyLifecycleHTTP(t *testing.T, l *adapterLifecycle, corpus lifecycleCorp
 	testcheck.NoError(t, err)
 	expected, err := speechrecognition.RequireTranscription(t.Context(), l.store, report.Executions[0].Output)
 	testcheck.NoError(t, err)
-	handler, _ := newAudioHTTPFixture(t, l.store, definition, input.Policy, binding.CodeCommit)
+	handler := newAudioHTTPFixture(t, l.store, definition, input.Policy, binding.CodeCommit)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, audioHTTPRequest(t, definition, payload, true))
 	var actual struct {

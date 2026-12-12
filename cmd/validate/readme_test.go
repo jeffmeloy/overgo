@@ -142,7 +142,7 @@ func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-root", root, "-readme", "-check"}, io.Discard); err == nil {
 		t.Fatal("-readme -check admitted a hand-edited workflow parity figure")
 	}
-	elsewhere := runrecord.Machine{Host: "overgo-test-elsewhere", OS: "linux", Arch: "amd64"}
+	elsewhere := runrecord.Machine{Host: "fixture-host-elsewhere", OS: "linux", Arch: "amd64"}
 	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Date(2026, time.December, 10, 17, 0, 0, 0, time.UTC), scorecard.Record{
 		Commit: strings.Repeat("b", 40), Machine: elsewhere, Rows: []scorecard.Row{row},
 	}))(t)

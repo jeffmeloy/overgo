@@ -81,7 +81,7 @@ func TestWorkflowReferenceGapsFireOnTimeOrMemoryShortfall(t *testing.T) {
 		Task:          recipe.TaskVideoGen,
 		Variant:       "t2v-81f",
 		Reference:     "ComfyUI 0.46.0",
-		Machine:       runrecord.Machine{Host: "overgo-test-reference", OS: "linux", Arch: "amd64"},
+		Machine:       runrecord.Machine{Host: "fixture-host-reference", OS: "linux", Arch: "amd64"},
 		WarmMs:        229230.02,
 		PeakCardBytes: 13543333082,
 	}
@@ -123,8 +123,8 @@ func TestWorkflowReferenceGapsFireOnTimeOrMemoryShortfall(t *testing.T) {
 // another machine or of none declared, and judges one whose reference stands on its machine.
 func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 	t.Parallel()
-	here := runrecord.Machine{Host: "overgo-test-here", OS: "linux", Arch: "amd64"}
-	there := runrecord.Machine{Host: "overgo-test-there", OS: "windows", Arch: "amd64"}
+	here := runrecord.Machine{Host: "fixture-host-here", OS: "linux", Arch: "amd64"}
+	there := runrecord.Machine{Host: "fixture-host-there", OS: "windows", Arch: "amd64"}
 	reference := func(model string, machine runrecord.Machine) WorkflowReference {
 		return WorkflowReference{Model: model, Task: recipe.TaskVideoGen, Variant: "t2v-81f", Reference: "ComfyUI 0.46.0", Machine: machine, WarmMs: 1, PeakCardBytes: 1}
 	}

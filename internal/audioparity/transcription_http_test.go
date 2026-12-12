@@ -24,21 +24,7 @@ import (
 
 const audioHTTPFixtureKey = "audio-integration-test-only-key"
 
-type audioHTTPRuntime struct {
-	*server.TranscriptionWorkspace
-	observe func(context.Context, operation.Reporter)
-}
-
-// ExecuteWorkflow exposes a test observation of admission, then invokes the
-// unchanged production operation. It never replaces inference or publication.
-func (runtime *audioHTTPRuntime) ExecuteWorkflow(ctx context.Context, kind server.WorkflowKind, capability server.WorkflowCapability, raw json.RawMessage, reporter operation.Reporter) (operation.Completion, error) {
-	if runtime.observe != nil {
-		runtime.observe(ctx, reporter)
-	}
-	return runtime.TranscriptionWorkspace.ExecuteWorkflow(ctx, kind, capability, raw, reporter)
-}
-
-func newAudioHTTPFixture(t *testing.T, store *overgodb.Store, definition recipe.Definition, policy dataset.AudioInspectionPolicy, commit string) (*server.Handler, *audioHTTPRuntime) {
+func newAudioHTTPFixture(t *testing.T, store *overgodb.Store, definition recipe.Definition, policy dataset.AudioInspectionPolicy, commit string) *server.Handler {
 	t.Helper()
 	// Actual inference/evaluation precedes this isolated routing fixture. This
 	// scaffolding does not claim a quality win or production promotion.
@@ -50,15 +36,14 @@ func newAudioHTTPFixture(t *testing.T, store *overgodb.Store, definition recipe.
 	if err != nil || !found {
 		t.Fatalf("HTTP host policy absent: %v", err)
 	}
-	runtime := &audioHTTPRuntime{TranscriptionWorkspace: workspace}
-	handler := testcheck.Must(server.New(server.Config{Repository: store, APIKey: audioHTTPFixtureKey, RuntimePolicy: runtimePolicy, Workflows: runtime},
+	handler := testcheck.Must(server.New(server.Config{Repository: store, APIKey: audioHTTPFixtureKey, RuntimePolicy: runtimePolicy, Workflows: workspace},
 		server.GenerationRefused{Reason: "text generation is not part of this audio fixture"}))(t)
 	t.Cleanup(func() {
 		if err := handler.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	return handler, runtime
+	return handler
 }
 
 func audioHTTPOperations(t *testing.T, handler *server.Handler) []operation.Status {

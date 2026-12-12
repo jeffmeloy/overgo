@@ -13,7 +13,7 @@ import (
 
 // workloadTestMachine is the machine this test holds, not the host's own, so
 // a timed measurement on this machine never waits for a test.
-const workloadTestMachine = "overgo-test-workload-machine"
+var workloadTestMachine = testcheck.MachineName("workload-machine")
 
 // said is an output a test reads while another goroutine writes it, which
 // says when it is first written to.
@@ -166,7 +166,7 @@ func TestOvergoWorkloadsShareTheQuietMachine(t *testing.T) {
 func TestExclusiveQuietMachineWaiterIsNotStarvedBySharedWorkloads(t *testing.T) {
 	t.Setenv(HeldEnvironment, "")
 	ctx := t.Context()
-	const machine = "overgo-test-writer-priority-machine"
+	machine := testcheck.MachineName("writer-priority-machine")
 	quiet := func() *said { return &said{written: func() {}} }
 
 	inside, leave := make(chan struct{}), make(chan struct{})

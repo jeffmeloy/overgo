@@ -4,7 +4,6 @@ package processcontrol
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -24,7 +23,7 @@ import (
 // (turn-files).
 func TestAReleasedTurnLeavesNoFile(t *testing.T) {
 	t.Parallel()
-	name := fmt.Sprintf("turn-files-%d-%s", os.Getpid(), t.Name())
+	name := testcheck.MachineName("turn-files-" + t.Name())
 	names := []string{name, name + "-held", name + "-shared", name + "-transaction", name + "-probed", CardTurnPrefix + name}
 	testcheck.NoError(t, testcheck.Must(TakeTurn(names[0], "a released turn", io.Discard))(t)())
 	testcheck.NoError(t, testcheck.Must(HoldResource(names[1]))(t)())

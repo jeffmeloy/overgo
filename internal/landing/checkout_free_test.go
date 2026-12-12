@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/processlock"
+	"overgo/internal/testcheck"
 )
 
 // freedLog is a landing's log that says, once, when the landing let the checkout go, and keeps what it said when said
@@ -36,7 +37,7 @@ func (f freedLog) Write(p []byte) (int, error) {
 // state, for the next landing.
 func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 	t.Parallel()
-	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-checkout-free-turn"), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
+	ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("checkout-free-turn")), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
 	answer := func(value string) string {
 		return "package p\n\nfunc a() string { return \"" + value + "\" }\n"
 	}
@@ -93,7 +94,7 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 // turn; and it lands.
 func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 	t.Parallel()
-	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-free-card-turn"), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
+	ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("free-card-turn")), []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-json"}}})
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p_test.go": laneFixtureTest, "internal/p/shipped_model_test.go": shippedModelTest, "internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedOnTheCard)
 	fixture.git("config", "core.autocrlf", "false")
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
@@ -164,7 +165,7 @@ func landBesideACommit(t *testing.T, turn string) (fixture *repoFixture, moved, 
 // left it.
 func TestALandingWaitingOnTheDeviceGivesUpItsCommitTurn(t *testing.T) {
 	t.Parallel()
-	fixture, moved, _, err := landBesideACommit(t, "overgo-test-commit-turn-device")
+	fixture, moved, _, err := landBesideACommit(t, testcheck.MachineName("commit-turn-device"))
 	if err == nil || !strings.Contains(err.Error(), "while this waited for the device") {
 		t.Fatalf("a landing whose trunk moved during the wait = %v, want it refused", err)
 	}
@@ -179,7 +180,7 @@ func TestALandingWaitingOnTheDeviceGivesUpItsCommitTurn(t *testing.T) {
 // was refused on 2026-11-13 by TestALandingWaitingOnTheDeviceGivesUpItsCommitTurn).
 func TestALandingWaitsForALaneTurnAnotherProcessHolds(t *testing.T) {
 	t.Parallel()
-	_, _, said, _ := landBesideACommit(t, "overgo-test-commit-turn-waits")
+	_, _, said, _ := landBesideACommit(t, testcheck.MachineName("commit-turn-waits"))
 	if !strings.Contains(said, "waits for the turn") {
 		t.Fatalf("the landing said no wait for the lane turn another process held:\n%s", said)
 	}
@@ -191,7 +192,7 @@ func TestALandingWaitsForALaneTurnAnotherProcessHolds(t *testing.T) {
 // 30 minutes into process-identity/start's checks refused it after its lanes.
 func TestALandingTakesItsCommitTurnBackOnceTheCardIsItsOwn(t *testing.T) {
 	t.Parallel()
-	_, _, said, err := landBesideACommit(t, "overgo-test-commit-turn-back")
+	_, _, said, err := landBesideACommit(t, testcheck.MachineName("commit-turn-back"))
 	if err == nil || !strings.Contains(err.Error(), "card turn: land: ") || !strings.Contains(err.Error(), "while this waited for the device") {
 		t.Fatalf("a landing whose trunk moved during its card wait = %v, want it refused at the card's turn", err)
 	}

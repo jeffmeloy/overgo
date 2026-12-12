@@ -3,7 +3,6 @@
 package audioparity
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,15 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/adaptertrain"
 	"overgo/internal/artifact"
-	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
-	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
@@ -30,174 +25,12 @@ import (
 	"overgo/internal/trainingworkflow"
 )
 
-// cancelDecodeContext cancels at the first decoder-internal cancellation poll,
-// after DecodeAudio's entry admission. No sleeps or CPU-speed assumptions enter
-// the interruption witness; the underlying context supplies Done and Err.
-type cancelDecodeContext struct {
-	context.Context
-	cancel  context.CancelCauseFunc
-	entered bool
-}
-
-func (ctx *cancelDecodeContext) Err() error {
-	if ctx.entered {
-		ctx.cancel(context.Canceled)
-	}
-	ctx.entered = true
-	return ctx.Context.Err()
-}
-
-func TestAudioCancellationAcceptance(t *testing.T) {
-	t.Parallel()
-	l := newAdapterLifecycle(t)
-	t.Run("decode", func(t *testing.T) {
-		ctx, cancel := context.WithCancelCause(t.Context())
-		defer cancel(context.Canceled)
-		probe := &cancelDecodeContext{Context: ctx, cancel: cancel}
-		audio, _, err := media.DecodeAudio(probe, l.fixture.payload, l.fixture.record.Samples)
-		if !errors.Is(err, context.Canceled) || !probe.entered || len(audio.Samples) != 0 {
-			t.Fatalf("decoder returned partial output or lost cancellation: %v", err)
-		}
-	})
-	t.Run("encoder-boundary", func(t *testing.T) {
-		ctx, cancel := context.WithCancelCause(t.Context())
-		defer cancel(context.Canceled)
-		var workspace speechrecognition.Workspace
-		observed := false
-		hidden, frames, err := l.fixture.encoder.Encode(ctx, l.fixture.features, l.fixture.frames, &workspace, func(trace speechrecognition.Trace) error {
-			if trace.Block >= 0 && len(trace.Values) != 0 {
-				observed = true
-				cancel(context.Canceled)
-			}
-			return nil
-		})
-		if !observed || !errors.Is(err, context.Canceled) || len(hidden) != 0 || frames != 0 {
-			t.Fatalf("real encoder interruption: observed=%t err=%v", observed, err)
-		}
-		// A fresh invocation reuses the interrupted workspace without retaining
-		// partial output as a valid transcript or changing frozen parameters.
-		hidden, frames, err = l.fixture.encoder.Encode(t.Context(), l.fixture.features, l.fixture.frames, &workspace, nil)
-		if err != nil || frames != l.frames || !slices.Equal(hidden, l.hidden) {
-			t.Fatalf("encoder replay after cancellation: %v", err)
-		}
-	})
-	t.Run("adapter-update-boundary", func(t *testing.T) {
-		weights := adapterWeights(t, l.adapter, l.binding)
-		state, err := l.adapter.OptimizerSnapshot()
-		testcheck.NoError(t, err)
-		ctx, cancel := context.WithCancelCause(t.Context())
-		defer cancel(context.Canceled)
-		execution, err := l.adapter.Bind(ctx)
-		testcheck.NoError(t, err)
-		gradients, err := execution.Select(trainingprogram.PhaseForward, trainingprogram.PhaseBackward)
-		testcheck.NoError(t, err)
-		update, err := execution.Select(trainingprogram.PhaseOptimize)
-		testcheck.NoError(t, err)
-		example := adaptertrain.LinearCTCExample{Hidden: l.hidden, Frames: l.frames, Targets: l.fixture.targets}
-		if err := gradients.Run(&example); err != nil || len(example.Gradient) == 0 {
-			t.Fatalf("real adapter gradients: %v", err)
-		}
-		beforeLogits := slices.Clone(example.Logits)
-		cancel(context.Canceled)
-		if err := update.Run(&example); !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancelled update succeeded: %v", err)
-		}
-		if _, err := l.adapter.OptimizerSnapshot(); err == nil {
-			t.Fatal("unfinished update advertised a checkpoint")
-		}
-		verifyExecution := testcheck.Must(l.adapter.Bind(t.Context()))(t)
-		verifyForward := testcheck.Must(verifyExecution.Select(trainingprogram.PhaseForward))(t)
-		check := adaptertrain.LinearCTCExample{Hidden: l.hidden, Frames: l.frames, Targets: l.fixture.targets}
-		if err := verifyForward.Run(&check); err != nil || !slices.Equal(beforeLogits, check.Logits) {
-			t.Fatalf("cancelled update mutated parameters: %v", err)
-		}
-		testcheck.NoError(t, l.adapter.Restore(weights, state))
-		actual, err := l.adapter.OptimizerSnapshot()
-		if err != nil || !reflect.DeepEqual(actual, state) {
-			t.Fatalf("checkpoint restore after cancelled update: %v", err)
-		}
-	})
-	t.Run("dataset-cursor", func(t *testing.T) {
-		stream, err := trainingdata.NewStream(l.data, nil)
-		testcheck.NoError(t, err)
-		batcher, err := trainingdata.NewBatcher(stream, trainingdata.BatchPolicy{Examples: 1, DecodeWorkers: 1, MaxBytes: adapterAcceptanceMemory})
-		testcheck.NoError(t, err)
-		before := stream.Snapshot()
-		ctx, cancel := context.WithCancelCause(t.Context())
-		cancel(context.Canceled)
-		if _, err := batcher.Next(ctx); !errors.Is(err, context.Canceled) || stream.Snapshot() != before {
-			t.Fatalf("cancelled batch advanced cursor: %v", err)
-		}
-		batch, err := batcher.Next(t.Context())
-		if err != nil || len(batch.Examples) != 1 || batch.Examples[0].ID != l.fixture.record.RowID {
-			t.Fatalf("source replay after cancellation: %v", err)
-		}
-	})
-	t.Run("session-release", func(t *testing.T) {
-		session, err := speechrecognition.LoadSession(t.Context(), l.store, l.base.ID, adapterAcceptanceMemory)
-		testcheck.NoError(t, err)
-		defer session.Close(context.WithoutCancel(t.Context()))
-		lease, err := session.Lease(t.Context())
-		testcheck.NoError(t, err)
-		ctx, cancel := context.WithCancelCause(t.Context())
-		cancel(context.Canceled)
-		_, _, err = lease.Transcribe(ctx, l.fixture.payload, l.origin, l.policy, speechrecognition.RunBinding{Key: "cancelled/session"})
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancelled transcription: %v", err)
-		}
-		testcheck.NoError(t, lease.Release())
-		testcheck.NoError(t, session.Close(t.Context()))
-		if _, err := session.Lease(t.Context()); err == nil {
-			t.Fatal("closed model session admitted execution")
-		}
-	})
-	t.Run("http-operation", func(t *testing.T) {
-		commit := strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD"))
-		handler, runtime := newAudioHTTPFixture(t, l.store, l.base, l.policy, commit)
-		entered := make(chan artifact.ID, 1)
-		runtime.observe = func(ctx context.Context, reporter operation.Reporter) {
-			entered <- reporter.OperationID()
-			<-ctx.Done()
-		}
-		ctx, cancel := context.WithCancelCause(t.Context())
-		defer cancel(context.Canceled)
-		request := audioHTTPRequest(t, l.base, l.fixture.payload, true).WithContext(ctx)
-		response := httptest.NewRecorder()
-		done := make(chan struct{})
-		go func() { defer close(done); handler.ServeHTTP(response, request) }()
-		var id artifact.ID
-		select {
-		case id = <-entered:
-		case <-done:
-			t.Fatalf("HTTP operation did not enter the real workspace: %d", response.Code)
-		case <-t.Context().Done():
-			t.Fatal("HTTP operation admission did not finish")
-		}
-		cancel(context.Canceled)
-		select {
-		case <-done:
-		case <-t.Context().Done():
-			t.Fatal("cancelled HTTP request did not finish")
-		}
-		testcheck.NoError(t, handler.Close())
-		statuses := audioHTTPOperations(t, handler)
-		if response.Code == http.StatusOK || len(statuses) != 1 || statuses[0].ID != id || statuses[0].State != operation.StateCancelled || statuses[0].Run == nil {
-			t.Fatalf("HTTP cancellation lacked terminal operation: %+v", statuses)
-		}
-		run, err := runrecord.RequireExactRun(t.Context(), l.store, *statuses[0].Run)
-		if err != nil || run.Outcome != runrecord.OutcomeCancelled || run.Recipe != l.base.ID {
-			t.Fatalf("HTTP cancellation record: %v", err)
-		}
-	})
-	t.Log("real CPU FLAC decode and encoder-boundary cancellation, completed adapter gradients with cancelled update, restored optimizer, unchanged dataset cursor, released/closed model session and joined cancelled HTTP operation; no forced process termination or GPU claim")
-}
-
 func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 	t.Parallel()
 	l := newAdapterLifecycle(t)
 	step := l.update(t, l.batcher(t, nil))
 	commit := strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD"))
-	handler, _ := newAudioHTTPFixture(t, l.store, l.base, l.policy, commit)
+	handler := newAudioHTTPFixture(t, l.store, l.base, l.policy, commit)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, audioHTTPRequest(t, l.base, l.fixture.payload, true))
 	if response.Code != http.StatusOK {

@@ -131,7 +131,7 @@ func TestCardProcess(t *testing.T) {
 // sharedCard names a card of this test's own (no manual share mark needed; sharing is dynamic).
 func sharedCard(t *testing.T, label string) string {
 	t.Helper()
-	return CardTurnPrefix + "test-" + label + "-" + t.Name()
+	return CardTurnPrefix + testcheck.MachineName(label+"-"+t.Name())
 }
 
 // cardTaker is a running card probe: its input, and its output read a line at a time.
@@ -265,7 +265,7 @@ func TestRunsWhosePeaksFitShareTheCard(t *testing.T) {
 	after.until("given")
 
 	// Two runs that state no claim hold the card one after the other: the second waits for the turn.
-	turn := CardTurnPrefix + "test-alone-" + t.Name()
+	turn := CardTurnPrefix + testcheck.MachineName("alone-"+t.Name())
 	holder := takeCard(t, turn, capacity)
 	holder.until("taken")
 	waiter := takeCard(t, turn, capacity)

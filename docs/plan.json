@@ -16,58 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "test-machine-names",
-      "title": "A test's machine-wide names are its own run's",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Tests name turns and quiet machines through testcheck.MachineName; no test file holds a fixed machine name",
-          "verify": "go test -tags wholetree ./internal/repoanalysis -count=1 -run '^TestNoTestNamesAMachineResourceByAFixedWord$'",
-          "files": [
-            "cmd/comfy-reference/clips_test.go",
-            "cmd/evaluate/readings_turn_test.go",
-            "cmd/gate/preflight_holders_test.go",
-            "cmd/loop/publish_scorecard_test.go",
-            "cmd/plan/next_says_it_test.go",
-            "cmd/validate/lane_yield_waiter_test.go",
-            "cmd/validate/readme_test.go",
-            "internal/landing/checkout_free_test.go",
-            "internal/landing/check_turn_test.go",
-            "internal/landing/ended_outside_test.go",
-            "internal/landing/every_refusal_test.go",
-            "internal/landing/host_lanes_test.go",
-            "internal/landing/lane_cause_test.go",
-            "internal/landing/lanes_share_test.go",
-            "internal/landing/preflight_holders_test.go",
-            "internal/landing/quiet_test.go",
-            "internal/landing/run_beside_test.go",
-            "internal/landing/run_settings_test.go",
-            "internal/landing/turn_outcome_test.go",
-            "internal/landing/turns_test.go",
-            "internal/landing/verify_first_card_test.go",
-            "internal/latentimage/linux_suite_test.go",
-            "internal/latentimage/workflow_quiet_test.go",
-            "internal/processcontrol/card_test.go",
-            "internal/processcontrol/card_unix_test.go",
-            "internal/processcontrol/detached_unix_test.go",
-            "internal/processcontrol/machine_locks_unix_test.go",
-            "internal/processcontrol/resource_wait_test.go",
-            "internal/processcontrol/turn_files_test.go",
-            "internal/processcontrol/turn_unix_test.go",
-            "internal/processcontrol/turn_waiter_watch_test.go",
-            "internal/quietmachine/quietmachine_test.go",
-            "internal/repoanalysis/machine_names_wholetree_test.go",
-            "internal/scorecard/references_by_machine_test.go",
-            "internal/scorecard/workflow_references_test.go",
-            "internal/testcheck/machine_name.go",
-            "internal/testcheck/machine_name_test.go",
-            "internal/workflowclock/clock_test.go"
-          ],
-          "rationale": "Tests named machine-wide turns and quiet machines by fixed words, so the same test run from two checkouts met: two runs of TestALandingBesideARunWaitsOnlyForTheDevice each held a side of one quiet machine while one waited for the other's turn, and thirteen internal/landing suites in as many checkouts stood to their ten-minute limits on 2026-12-12. One helper (testcheck.MachineName) gives each test run its own names; every fixed name migrates in the same change."
-        }
-      ]
-    },
-    {
       "id": "parked-run-on-card",
       "title": "A run that parks the served model is proven on the real card, handler and runner together",
       "steps": [
@@ -657,18 +605,6 @@
       "id": "eligibility",
       "title": "Establish fit and evaluation eligibility with first parity between exact and lexical filtering",
       "steps": [
-        {
-          "id": "exact-overlap",
-          "title": "Exact and prefix duplicates, evaluation overlap and source use",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Golden m1 flags and occurrence rows equal; a planted eval copy with higher priority never reaches a train view.",
-          "depends_on": [
-            "intake/core"
-          ]
-        },
         {
           "id": "first-parity",
           "title": "Prove a thin text path through normal Overgo entry points",
@@ -1867,36 +1803,6 @@
             "internal/overgodbtest"
           ],
           "rationale": "Find real-model request, routing, session and swap tests. Reuse the smallest existing local fixture and control cancellation by event. Extend the retained check to reproduce the original failure. Delete its redundant heavy copy in the same change. Keep distinct protocol, race and device boundary checks.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
-          "id": "cache",
-          "title": "Exercise cache reuse, rollback and resume on deterministic host inputs",
-          "verify": "go test ./internal/inference -count=1 -run '^TestPromptCacheReuseAfterDecodeTokensHost$'",
-          "files": [
-            "internal/inference",
-            "internal/servingtest",
-            "internal/overgodbtest"
-          ],
-          "rationale": "Use tiny runners, fixed tokens and exact state transitions. Prove the retained path catches stale cache and cross-request reuse before removing duplicate plumbing checks. Keep real backend and numerical parity coverage.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
-          "id": "media",
-          "title": "Exercise media routing, audio cancellation and checkpoint recovery without loading weights",
-          "verify": "go test ./internal/capabilityruntime -count=1 -run '^(TestAudioSessionBackpressureCancellationAndLeaseLifetime|TestAudioSessionFailurePreservesCheckpoint)$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/capabilityruntime",
-            "internal/audioparity",
-            "internal/servingtest",
-            "internal/overgodbtest"
-          ],
-          "rationale": "Use bounded streams and explicit completion events. Keep the smallest failing case for lease release, cancellation and resume. Remove equivalent copies as each contract moves. Preserve fresh-process and real codec coverage where they exercise a distinct boundary.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]

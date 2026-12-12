@@ -87,7 +87,7 @@ func TestADetachedProcessOutlivesTheTreeThatStartedIt(t *testing.T) {
 	dir := t.TempDir()
 	probe := detachedProbe{
 		Part:       "start",
-		Turn:       "overgo-test-detached",
+		Turn:       testcheck.MachineName("detached"),
 		Outlived:   filepath.Join(dir, "outlived"),
 		CgroupFile: filepath.Join(dir, "cgroup"),
 	}

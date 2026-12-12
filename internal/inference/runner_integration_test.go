@@ -15,6 +15,10 @@ import (
 	"overgo/internal/tokenizer"
 )
 
+// TestIncrementalCacheMatchesFullForward holds the real backend's cached read to its full forward on real weights: a
+// cache saved after one token and loaded again reads on to the full forward's last row. The cache's accounting, its
+// shifts and prompt reuse are held on the hermetic host runner (TestCacheResumesFromItsStateAndShiftsPastTheContext,
+// TestPromptCacheReuseAfterDecodeTokensHost).
 func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
@@ -30,99 +34,7 @@ func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 		t.Fatalf("cache token count = %d, want 2", cache.Tokens)
 	}
 	width := int(full.Shape.Dims[0])
-	expected := full.Data[len(full.Data)-width:]
-	if len(incremental.Data) != width {
-		t.Fatalf("incremental output length = %d, want %d", len(incremental.Data), width)
-	}
-	var maximum float64
-	for index, want := range expected {
-		difference := math.Abs(float64(incremental.Data[index] - want))
-		maximum = max(maximum, difference)
-	}
-	if maximum > 5e-4 {
-		t.Fatalf("incremental/full max absolute difference = %g", maximum)
-	}
-	shifted := testcheck.Must(runner.RemoveCacheRange(cache, 0, 1))(t)
-	shiftedState := testcheck.Must(runner.SaveCache(shifted))(t)
-	shifted = testcheck.Must(runner.LoadCache(shiftedState))(t)
-	if shifted.Tokens != 1 || shifted.Position != 2 {
-		t.Fatalf(
-			"shifted cache count/position = %d/%d, want 1/2",
-			shifted.Tokens,
-			shifted.Position,
-		)
-	}
-	_, shifted, err = runner.ForwardCached(
-		ctx,
-		[]tokenizer.TokenID{18},
-		shifted,
-	)
-	testcheck.NoError(t, err)
-	if shifted.Tokens != 2 || shifted.Position != 3 {
-		t.Fatalf(
-			"appended shifted cache count/position = %d/%d, want 2/3",
-			shifted.Tokens,
-			shifted.Position,
-		)
-	}
-	originalContext := runner.spec.ContextLength
-	runner.spec.ContextLength = 2
-	defer func() { runner.spec.ContextLength = originalContext }()
-	shiftSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	// Context shift lets a generation run past the two-token context.
-	shiftedIDs, _, err := runner.Generate(ctx, "Hello", GenerateOptions{
-		MaxNewTokens: 3,
-		Sampler:      shiftSampler,
-		ContextShift: true,
-	})
-	testcheck.NoError(t, err)
-	if len(shiftedIDs) != 4 {
-		t.Fatalf("shifted generation history = %d, want 4", len(shiftedIDs))
-	}
-	firstPromptSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var firstEvaluation PromptEvaluation
-	_, _, err = runner.Generate(ctx, "", GenerateOptions{
-		MaxNewTokens:   1,
-		Sampler:        firstPromptSampler,
-		PromptTokenIDs: []tokenizer.TokenID{9707},
-		CachePrompt:    true,
-		OnPromptEvaluated: func(evaluation PromptEvaluation) {
-			firstEvaluation = evaluation
-		},
-	})
-	testcheck.NoError(t, err)
-	reusedSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var reusedEvaluation PromptEvaluation
-	reusedIDs, _, err := runner.Generate(ctx, "", GenerateOptions{
-		MaxNewTokens:   1,
-		Sampler:        reusedSampler,
-		PromptTokenIDs: []tokenizer.TokenID{9707, 27},
-		CachePrompt:    true,
-		MinCacheReuse:  1,
-		OnPromptEvaluated: func(evaluation PromptEvaluation) {
-			reusedEvaluation = evaluation
-		},
-	})
-	testcheck.NoError(t, err)
-	fullSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	fullIDs, _, err := runner.Generate(ctx, "", GenerateOptions{
-		MaxNewTokens:   1,
-		Sampler:        fullSampler,
-		PromptTokenIDs: []tokenizer.TokenID{9707, 27},
-	})
-	testcheck.NoError(t, err)
-	if firstEvaluation.Cached != 0 ||
-		reusedEvaluation.Cached != 1 ||
-		reusedIDs[len(reusedIDs)-1] != fullIDs[len(fullIDs)-1] {
-		t.Fatalf(
-			"prompt reuse first/reused=%+v/%+v token=%d full=%d",
-			firstEvaluation,
-			reusedEvaluation,
-			reusedIDs[len(reusedIDs)-1],
-			fullIDs[len(fullIDs)-1],
-		)
-	}
-	t.Logf("incremental/full max absolute difference = %g", maximum)
+	assertMaximumDifference(t, "incremental/full", incremental.Data, full.Data[len(full.Data)-width:], 5e-4)
 }
 
 func TestPreloadedCachedLayerInputsMatchFullExtraction(t *testing.T) {

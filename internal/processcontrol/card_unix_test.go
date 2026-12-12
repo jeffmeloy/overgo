@@ -32,7 +32,7 @@ func (w *signalWriter) Write(p []byte) (int, error) {
 // acquires the parts promptly instead of blocking forever.
 func TestCardWaiterWakesAfterKilledHolder(t *testing.T) {
 	t.Parallel()
-	const card = "test-card-dead-holder"
+	card := testcheck.MachineName("card-dead-holder")
 
 	// Lock 5 parts directly via flock (simulating a holder that dies without calling giveBack).
 	held := make([]*os.File, 5)
@@ -75,7 +75,7 @@ func TestCardWaiterWakesAfterKilledHolder(t *testing.T) {
 // exceeds free parts cannot deadlock each other.
 func TestTwoCardWaitersDoNotDeadlock(t *testing.T) {
 	t.Parallel()
-	const card = "test-card-two-waiters"
+	card := testcheck.MachineName("card-two-waiters")
 
 	// Hold 20 parts so only 28 are free; two waiters each want 30 (30+30 > 28).
 	initial := testcheck.Must(holdCardParts(card, 20, newSignalWriter()))(t)

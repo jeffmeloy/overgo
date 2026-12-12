@@ -66,7 +66,7 @@ func TestEveryStageRefusalIsRecorded(t *testing.T) {
 // cause are promoted into landing_refusals.json once without duplication.
 func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 	t.Parallel()
-	const turnName = "overgo-test-killed-refusal"
+	turnName := testcheck.MachineName("killed-refusal")
 	ctx := atLaneTurn(t.Context(), turnName)
 
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})

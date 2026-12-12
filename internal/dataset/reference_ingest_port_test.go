@@ -115,9 +115,7 @@ func ingestReferenceSources(dataRoot string, sources []referenceSourceRow) (refe
 		}
 	}
 	for id, occurrences := range ingest.conversations {
-		first, best := occurrences[0], slices.MinFunc(occurrences, func(left, right referenceOccurrence) int {
-			return cmp.Or(cmp.Compare(right.source.Priority, left.source.Priority), strings.Compare(left.source.Path, right.source.Path), cmp.Compare(left.position, right.position))
-		})
+		first, best := occurrences[0], ingest.primary(id)
 		hasTools := best.record.Tools != nil || slices.ContainsFunc(first.record.Turns, func(turn ReferenceTurn) bool {
 			return turn.Kind == turnToolCall || turn.Kind == turnToolResult
 		})
@@ -155,12 +153,17 @@ func (ingest referenceIngest) storedTurns(id string) []ReferenceTurn {
 	return slices.Clone(ingest.conversations[id][0].record.Turns)
 }
 
+// primary is a conversation's best-ranked occurrence (ingest.py _rerank): higher priority, then source path, then
+// position.
+func (ingest referenceIngest) primary(id string) referenceOccurrence {
+	return slices.MinFunc(ingest.conversations[id], func(left, right referenceOccurrence) int {
+		return cmp.Or(cmp.Compare(right.source.Priority, left.source.Priority), strings.Compare(left.source.Path, right.source.Path), cmp.Compare(left.position, right.position))
+	})
+}
+
 // primaryTools is a conversation's tool definitions, its best-ranked occurrence's.
 func (ingest referenceIngest) primaryTools(id string) *string {
-	occurrences := ingest.conversations[id]
-	return slices.MinFunc(occurrences, func(left, right referenceOccurrence) int {
-		return cmp.Or(cmp.Compare(right.source.Priority, left.source.Priority), strings.Compare(left.source.Path, right.source.Path), cmp.Compare(left.position, right.position))
-	}).record.Tools
+	return ingest.primary(id).record.Tools
 }
 
 // referenceToolNames are the names of tool definitions in the OpenAI form ({"function": {"name"}}) or the bare form

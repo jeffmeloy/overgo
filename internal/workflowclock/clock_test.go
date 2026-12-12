@@ -40,7 +40,7 @@ func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
 
 	samplePath := filepath.Join(root, "sample.bin")
 	var out bytes.Buffer
-	timing, _, err := MeasureAndAppend(t.Context(), root, record, "overgo-test-workflowclock", &out, nil, []string{"pass-1", "pass-2"}, func(recorded string) ([]SectionSpec, error) {
+	timing, _, err := MeasureAndAppend(t.Context(), root, record, testcheck.MachineName("workflowclock"), &out, nil, []string{"pass-1", "pass-2"}, func(recorded string) ([]SectionSpec, error) {
 		return []SectionSpec{
 			{
 				Name: "text-to-clip",

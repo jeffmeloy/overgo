@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
 )
 
 // TestTwoRunsAtOnceKeepTheirOwnSettings holds the lanes a run lists and the card's turn it takes to the run's own: two
@@ -30,7 +31,7 @@ func TestTwoRunsAtOnceKeepTheirOwnSettings(t *testing.T) {
 	inside.Add(len(names))
 	var runs sync.WaitGroup
 	for index, name := range names {
-		turn := processcontrol.CardTurnPrefix + "test-settings-" + name
+		turn := processcontrol.CardTurnPrefix + testcheck.MachineName("settings-"+name)
 		ctx := withLanes(atLaneTurn(t.Context(), turn), []lane{{name: name, tags: name, packages: []string{"./internal/" + name}}})
 		entered := sync.OnceFunc(inside.Done)
 		runs.Go(func() {

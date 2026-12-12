@@ -21,7 +21,7 @@ import (
 
 // quietTestMachine is the machine these tests share among themselves, not the host's own,
 // so a cycle measuring on this machine never waits for a test.
-const quietTestMachine = "overgo-test-quiet-machine"
+var quietTestMachine = testcheck.MachineName("quiet-machine")
 
 // noWait is the notice of a wait the tests have no use for.
 func noWait() {}
@@ -114,7 +114,7 @@ func TestAMeasurementUnderALandingDoesNotWaitForIt(t *testing.T) {
 // returned beside the reading.
 func TestTimedWorkExcludesCompetingWork(t *testing.T) {
 	t.Parallel()
-	const machine, self = quietTestMachine + "-competing", 13
+	machine, self := quietTestMachine+"-competing", 13
 	running := []Process{
 		{Name: "systemd", ID: 1, Parent: 0}, {Name: "hyprland", ID: 2, Parent: 1},
 		// The measurement's own run: a go command ran the loop, which ran the go command of this process.
@@ -240,7 +240,7 @@ func (n *noticed) Write(data []byte) (int, error) {
 // Which happens first, the landing's end or its notice of the wait, is read from the two events, never a clock.
 func TestMetadataOnlyLandingWhileMeasuring(t *testing.T) {
 	t.Parallel()
-	const machine = quietTestMachine + "-metadata"
+	machine := quietTestMachine + "-metadata"
 	ctx := t.Context()
 	measuring, _, err := quietmachine.Await(ctx, machine, true, noWait)
 	testcheck.NoError(t, err)

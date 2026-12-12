@@ -16,7 +16,7 @@ import (
 // their own order, and guidance-ops/image-readings' as the CUDA lane's command line, cut before the package that failed.
 func TestALanesRefusalNamesTheLaneThatFailedFirst(t *testing.T) {
 	t.Parallel()
-	ctx := withLanes(atLaneTurn(t.Context(), "overgo-test-lane-cause-turn"), []lane{
+	ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("lane-cause-turn")), []lane{
 		{name: "cuda", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestWaits"},
 		{name: "webui", packages: []string{"./internal/p"}, tags: "fixturelane", command: []string{"test", "-json"}, testPrefix: "TestFails", gateOnly: true},
 	})

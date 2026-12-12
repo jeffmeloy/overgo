@@ -74,7 +74,7 @@ func TestNextSaysWhatTheHooksSay(t *testing.T) {
 
 	// Hold a synthetic card turn and shared quiet-machine side in a child process
 	// so TurnsHeld and quiet-machine probing see real cross-process holders.
-	const turnName = processcontrol.CardTurnPrefix + "test-next"
+	turnName := processcontrol.CardTurnPrefix + testcheck.MachineName("next")
 	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNextSaysWhatTheHooksSayHelper$")
 	child.Env = append(os.Environ(), nextHolderHelperEnv+"="+turnName)
 	stdin := testcheck.Must(child.StdinPipe())(t)

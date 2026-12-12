@@ -15,7 +15,7 @@ func TestLinuxBuildsVideoAndImageSuites(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "1")
 	var out strings.Builder
 	ran := false
-	_, err := workflowclock.TimedQuietly(t.Context(), "overgo-test-linux-suite", &out, func(work func() error) error {
+	_, err := workflowclock.TimedQuietly(t.Context(), testcheck.MachineName("linux-suite"), &out, func(work func() error) error {
 		return work()
 	}, func() error {
 		ran = true

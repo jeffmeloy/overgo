@@ -140,7 +140,7 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 		t.Fatalf("training must publish without activating: status=%s err=%v", status, err)
 	}
 	commit := strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD"))
-	handler, _ := newAudioHTTPFixture(t, l.store, candidate, l.policy, commit)
+	handler := newAudioHTTPFixture(t, l.store, candidate, l.policy, commit)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, audioHTTPRequest(t, candidate, l.fixture.payload, true))
 	var transcript struct {

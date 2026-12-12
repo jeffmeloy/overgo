@@ -21,7 +21,7 @@ const readingWaiterEnvironment = "OVERGO_TEST_READING_WAITER"
 
 // readingTurn is the turn the readings' tests hold as a model's session holds the card's: one name for every run, so
 // its files beside the resource admissions are written again rather than left behind.
-const readingTurn = "overgo-test-reading-turn"
+var readingTurn = testcheck.MachineName("reading-turn")
 
 // readingWaiter starts a waiter for the reading's turn, a process another started, as a landing's tests are, and not
 // the reading's child, which would ride its place; it returns the waiter, once it says it waits for the reading, and its

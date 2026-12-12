@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -170,6 +171,37 @@ func TestLinearCTCAdmissionAndPhases(t *testing.T) {
 	cancel(nil)
 	if err := bound.Run(&example); !errors.Is(err, context.Canceled) || !slices.Equal(weights, m.weights) {
 		t.Fatalf("canceled execution changed weights: %v", err)
+	}
+	// Cancelled between completed gradients and their update: the update
+	// refuses, the weights and the forward logits stay, no checkpoint boundary
+	// is advertised, and a restore brings back the last completed one.
+	testcheck.NoError(t, testcheck.Must(m.Bind(t.Context()))(t).Run(&example))
+	weights, state := slices.Clone(m.weights), testcheck.Must(m.OptimizerSnapshot())(t)
+	ctx, cancel = context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	bound = testcheck.Must(m.Bind(ctx))(t)
+	gradient = testcheck.Must(bound.Select(trainingprogram.PhaseForward, trainingprogram.PhaseBackward))(t)
+	update = testcheck.Must(bound.Select(trainingprogram.PhaseOptimize))(t)
+	pending := LinearCTCExample{Hidden: tc.Hidden, Targets: tc.Targets, Frames: tc.Frames}
+	if err := gradient.Run(&pending); err != nil || len(pending.Gradient) == 0 {
+		t.Fatalf("gradients before the cancelled update: %v", err)
+	}
+	logits := slices.Clone(pending.Logits)
+	cancel(nil)
+	if err := update.Run(&pending); !errors.Is(err, context.Canceled) || !slices.Equal(weights, m.weights) {
+		t.Fatalf("cancelled update ran or changed weights: %v", err)
+	}
+	if _, err := m.OptimizerSnapshot(); err == nil {
+		t.Fatal("an unfinished update advertised a checkpoint boundary")
+	}
+	check := LinearCTCExample{Hidden: tc.Hidden, Targets: tc.Targets, Frames: tc.Frames}
+	forward := testcheck.Must(testcheck.Must(m.Bind(t.Context()))(t).Select(trainingprogram.PhaseForward))(t)
+	if err := forward.Run(&check); err != nil || !slices.Equal(logits, check.Logits) {
+		t.Fatalf("forward after the cancelled update differs: %v", err)
+	}
+	testcheck.NoError(t, m.Restore(weights, state))
+	if restored, err := m.OptimizerSnapshot(); err != nil || !reflect.DeepEqual(restored, state) || !slices.Equal(weights, m.weights) {
+		t.Fatalf("restore after the cancelled update: %v", err)
 	}
 }
 

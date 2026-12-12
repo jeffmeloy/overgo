@@ -155,30 +155,48 @@ func TestProcessorBindingsCoverTypedRunSignature(t *testing.T) {
 	}
 }
 
+// TestBatcherRestoresStreamAfterDecodeFailure holds a failed or cancelled
+// batch to the stream position it started from, and a cancelled one to give
+// the same records again to the next batch.
 func TestBatcherRestoresStreamAfterDecodeFailure(t *testing.T) {
 	t.Parallel()
-	processor := profileID(t, "failing-processor")
-	authority := Authority{
-		Dataset:    testutil.ArtifactID(t, artifact.KindDataset, "failing-dataset"),
-		Split:      testutil.ArtifactID(t, artifact.KindDatasetShard, "failing-split"),
-		Processors: []artifact.ID{processor},
-		Signature:  textSignature(),
-	}
-	d := testcheck.Must(MaterializeDocuments(authority, processor, []string{"first", "second"}, ProcessorBinding{
-		Artifact:   processor,
-		Modalities: []recipecontract.Modality{recipecontract.ModalityText},
-		Process: func(context.Context, RawRecord) (Example, error) {
-			return Example{}, errors.New("decode failed")
-		},
-	}))(t)
-	stream := testcheck.Must(NewStream(d, nil))(t)
-	batcher := testcheck.Must(NewBatcher(stream, BatchPolicy{Examples: 2, DecodeWorkers: 2}))(t)
-	before := stream.Snapshot()
-	if _, err := batcher.Next(t.Context()); err == nil {
-		t.Fatal("expected decode failure")
-	}
-	if after := stream.Snapshot(); after != before {
-		t.Fatalf("stream advanced after failed batch: got %+v want %+v", after, before)
+	for _, name := range []string{"decode-failure", "cancelled"} {
+		t.Run(name, func(t *testing.T) {
+			processor := profileID(t, name+"-processor")
+			authority := Authority{
+				Dataset:    testutil.ArtifactID(t, artifact.KindDataset, name+"-dataset"),
+				Split:      testutil.ArtifactID(t, artifact.KindDatasetShard, name+"-split"),
+				Processors: []artifact.ID{processor},
+				Signature:  textSignature(),
+			}
+			process := Passthrough(RoleInput, recipecontract.ModalityText, "utf-8")
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			if name == "decode-failure" {
+				process = func(context.Context, RawRecord) (Example, error) { return Example{}, errors.New("decode failed") }
+			} else {
+				cancel(context.Canceled)
+			}
+			d := testcheck.Must(MaterializeDocuments(authority, processor, []string{"first", "second"}, ProcessorBinding{
+				Artifact: processor, Modalities: []recipecontract.Modality{recipecontract.ModalityText}, Process: process,
+			}))(t)
+			stream := testcheck.Must(NewStream(d, nil))(t)
+			batcher := testcheck.Must(NewBatcher(stream, BatchPolicy{Examples: 1, DecodeWorkers: 1}))(t)
+			before := stream.Snapshot()
+			if _, err := batcher.Next(ctx); err == nil || name == "cancelled" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("failed batch accepted or lost its cause: %v", err)
+			}
+			if after := stream.Snapshot(); after != before {
+				t.Fatalf("stream advanced after failed batch: got %+v want %+v", after, before)
+			}
+			if name == "cancelled" {
+				want := testcheck.Must(NewBatcher(testcheck.Must(NewStream(d, nil))(t), BatchPolicy{Examples: 1, DecodeWorkers: 1}))(t)
+				first, again := testcheck.Must(want.Next(t.Context()))(t), testcheck.Must(batcher.Next(t.Context()))(t)
+				if len(again.Examples) != 1 || !reflect.DeepEqual(again, first) {
+					t.Fatalf("batch after cancellation is not the first batch: %+v", again.Examples)
+				}
+			}
+		})
 	}
 }
 

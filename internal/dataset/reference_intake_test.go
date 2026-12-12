@@ -218,6 +218,23 @@ func TestReaderMatchesM1RepairsQuarantinesAndPositions(t *testing.T) {
 	}
 }
 
+// referenceRegistry is the reference's clean rule registry the archive holds under the clean_version golden m1's meta
+// records.
+func referenceRegistry(t *testing.T, files map[string][]byte) cleanRegistry {
+	t.Helper()
+	var version struct{ Value string }
+	for _, line := range dumpLines(files, "meta") {
+		if strings.Contains(line, `"key":"clean_version"`) {
+			testcheck.NoError(t, json.Unmarshal([]byte(line), &version))
+		}
+	}
+	rules, found := files["clean_version/"+version.Value+".json"]
+	if !found {
+		t.Fatalf("the archive holds no registry digesting to the clean_version %q", version.Value)
+	}
+	return testcheck.Must(parseCleanRegistry(rules, referenceCleanPasses))(t)
+}
+
 // TestCleanTurnsEventsAndFlagsMatchM1 cleans every conversation the first test reads with the reference's rule
 // registry, whose canonical JSON digests to the clean_version golden m1 records, and holds the cleaned turns, the clean
 // events and the clean flags to the dump byte for byte, and each conversation's clean hash, the identity of its
@@ -229,17 +246,7 @@ func TestReaderMatchesM1RepairsQuarantinesAndPositions(t *testing.T) {
 func TestCleanTurnsEventsAndFlagsMatchM1(t *testing.T) {
 	t.Parallel()
 	run := runReferenceIntake(t)
-	var version struct{ Value string }
-	for _, line := range dumpLines(run.files, "meta") {
-		if strings.Contains(line, `"key":"clean_version"`) {
-			testcheck.NoError(t, json.Unmarshal([]byte(line), &version))
-		}
-	}
-	rules, found := run.files["clean_version/"+version.Value+".json"]
-	if !found {
-		t.Fatalf("the archive holds no registry digesting to the clean_version %q", version.Value)
-	}
-	registry := testcheck.Must(parseCleanRegistry(rules, referenceCleanPasses))(t)
+	registry := referenceRegistry(t, run.files)
 	var cleanMessages, events, flags, hashes []string
 	for id := range run.ingest.conversations {
 		turns := run.ingest.storedTurns(id)

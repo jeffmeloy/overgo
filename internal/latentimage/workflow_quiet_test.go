@@ -43,7 +43,7 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	// command they run, this test's binary among them.
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	ctx := t.Context()
-	const machine = "overgo-test-workflow-quiet"
+	machine := testcheck.MachineName("workflow-quiet")
 	checks, _, err := quietmachine.Await(ctx, machine, false, func() {})
 	testcheck.NoError(t, err)
 	// taken is written by the timing's goroutine and read once it has ended (done); whether anything was taken before

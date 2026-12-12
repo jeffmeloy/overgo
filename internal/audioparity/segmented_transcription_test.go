@@ -189,7 +189,7 @@ func TestValidatedTranscriptionConsumers(t *testing.T) {
 	f.policy.MaximumEncodedBytes = max(f.policy.MaximumEncodedBytes, uint64(len(silence)))
 	result, _ := f.run(t)
 	f.evaluate(t, result)
-	handler, _ := newAudioHTTPFixture(t, f.store, f.definition, f.policy, f.binding.CodeCommit)
+	handler := newAudioHTTPFixture(t, f.store, f.definition, f.policy, f.binding.CodeCommit)
 	for _, test := range []struct {
 		name       string
 		data       []byte

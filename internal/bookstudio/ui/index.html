@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Overgo BookStudio — Automated Book-to-Video</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <h1>Overgo BookStudio</h1>
+          <p class="muted">Book → Video · Low-VRAM Scaled</p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Projects</h2>
+          <button id="btn-new-project" class="btn btn-primary btn-sm">+ New</button>
+        </div>
+        <div id="project-list" class="project-list"></div>
+      </section>
+
+      <section class="panel" id="config-panel">
+        <div class="panel-head">
+          <h2>Engine &amp; VRAM Budget</h2>
+          <span id="gpu-badge" class="badge">Probing GPU…</span>
+        </div>
+
+        <label class="field">
+          <span>VRAM Budget (GB)</span>
+          <div class="preset-row">
+            <button class="chip" data-vram="8">8</button>
+            <button class="chip" data-vram="12">12</button>
+            <button class="chip" data-vram="16">16</button>
+            <button class="chip" data-vram="24">24 L4</button>
+            <button class="chip" data-vram="48">48 4090D</button>
+            <button class="chip" data-vram="80">80 H100</button>
+          </div>
+          <input id="cfg-vram" type="number" min="6" max="192" step="1" value="24" />
+        </label>
+
+        <label class="field">
+          <span>Video Engine</span>
+          <select id="cfg-engine">
+            <option value="minimax-h3-ref2va">MiniMax H3 — Ref2VA (Identity + Audio)</option>
+            <option value="minimax-h3-fl2va">MiniMax H3 — FL2VA (First/Last Frame + Audio)</option>
+            <option value="overgo-wan">Overgo Wan 2.1 (1.3B Fast Native)</option>
+          </select>
+        </label>
+
+        <div class="row-2">
+          <label class="field">
+            <span>Resolution</span>
+            <select id="cfg-res">
+              <option value="832x480">832×480 (Fast L4)</option>
+              <option value="1280x720" selected>1280×720 (720p)</option>
+              <option value="1920x1080">1920×1080 (1080p)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Upscale</span>
+            <select id="cfg-upscale">
+              <option value="1">1× (None)</option>
+              <option value="2" selected>2×</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Overgo Server URL</span>
+          <input id="cfg-overgo-url" type="text" value="http://127.0.0.1:8080" />
+        </label>
+
+        <div class="toggles">
+          <label class="check"><input id="cfg-dry-run" type="checkbox" checked /> Dry-Run (synthetic zero-GPU test)</label>
+          <label class="check"><input id="cfg-speed-lora" type="checkbox" checked /> Pika H3 Flex Speed LoRA (6-step LCM)</label>
+        </div>
+
+        <div class="lora-box">
+          <div class="panel-head">
+            <h3>H3 LoRA Stack (max 3)</h3>
+            <span id="lora-count" class="muted">0/3</span>
+          </div>
+          <div id="lora-list" class="lora-list"></div>
+        </div>
+
+        <button id="btn-save-config" class="btn btn-secondary btn-full">Apply Config &amp; Recalculate VRAM Plan</button>
+      </section>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="proj-title">Select or create a book project</h2>
+          <div id="proj-meta" class="muted">Stage-batched execution minimizes GPU model swaps</div>
+        </div>
+        <div class="actions">
+          <button id="btn-run" class="btn btn-primary">▶ Run Pipeline</button>
+          <button id="btn-pause" class="btn btn-warn">⏸ Pause</button>
+          <button id="btn-backup" class="btn btn-secondary">☁ Backup</button>
+        </div>
+      </header>
+
+      <div id="stage-rail" class="stage-rail"></div>
+
+      <nav class="tabs">
+        <button class="tab active" data-tab="storyboard">Storyboard &amp; Shots</button>
+        <button class="tab" data-tab="assets">Character &amp; Asset Cards</button>
+        <button class="tab" data-tab="vram">VRAM Scaling Plan</button>
+        <button class="tab" data-tab="output">Composite, Upscale &amp; Live Log</button>
+      </nav>
+
+      <section id="tab-storyboard" class="tab-view active"></section>
+      <section id="tab-assets" class="tab-view"></section>
+      <section id="tab-vram" class="tab-view"></section>
+      <section id="tab-output" class="tab-view"></section>
+    </main>
+  </div>
+
+  <dialog id="new-modal" class="modal">
+    <form method="dialog" id="new-project-form">
+      <h2>New Book-to-Video Production</h2>
+      <label class="field">
+        <span>Project Title</span>
+        <input id="new-title" type="text" placeholder="e.g., The Lantern Pier — Chapter 1" required />
+      </label>
+      <label class="field">
+        <span>Book Excerpt (blank lines separate beats/shots)</span>
+        <textarea id="new-book" rows="9" placeholder="Paste chapter text here..."></textarea>
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="btn-fill-sample" class="btn btn-secondary">Load Sample Chapter</button>
+        <span style="flex:1"></span>
+        <button type="button" id="btn-cancel-modal" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Create Project</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

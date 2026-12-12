@@ -1,0 +1,242 @@
+// Package bookstudio implements a resumable, VRAM-scaled book-to-video
+// production pipeline and embedded HTML studio controller backed by Overgo.
+package bookstudio
+
+import "time"
+
+// Stage identifies one of the seven production stages in the book-to-video pipeline.
+type Stage string
+
+const (
+	StageScreenPlan  Stage = "screen_plan"
+	StageAssets      Stage = "assets"
+	StageAudio       Stage = "audio"
+	StageVideoRender Stage = "video_render"
+	StageVideoEdit   Stage = "video_edit"
+	StageComposite   Stage = "composite"
+	StageUpscale     Stage = "upscale"
+)
+
+// AllStages lists the pipeline stages in stage-batched execution order.
+var AllStages = []Stage{
+	StageScreenPlan,
+	StageAssets,
+	StageAudio,
+	StageVideoRender,
+	StageVideoEdit,
+	StageComposite,
+	StageUpscale,
+}
+
+// VideoEngine selects which video generation engine renders shots.
+type VideoEngine string
+
+const (
+	EngineOvergoWan       VideoEngine = "overgo-wan"
+	EngineMiniMaxH3FL2VA  VideoEngine = "minimax-h3-fl2va"
+	EngineMiniMaxH3Ref2VA VideoEngine = "minimax-h3-ref2va"
+)
+
+// RunStatus describes the lifecycle state of a project or individual stage/shot.
+type RunStatus string
+
+const (
+	StatusIdle      RunStatus = "idle"
+	StatusRunning   RunStatus = "running"
+	StatusPaused    RunStatus = "paused"
+	StatusCompleted RunStatus = "completed"
+	StatusFailed    RunStatus = "failed"
+)
+
+// Project is the durable root record for one book-to-video production.
+type Project struct {
+	ID            string                  `json:"id"`
+	Title         string                  `json:"title"`
+	CreatedAt     time.Time               `json:"created_at"`
+	UpdatedAt     time.Time               `json:"updated_at"`
+	BookText      string                  `json:"book_text"`
+	Config        ProjectConfig           `json:"config"`
+	VRAMPlan      VRAMPlan                `json:"vram_plan"`
+	Status        RunStatus               `json:"status"`
+	CurrentStage  Stage                   `json:"current_stage,omitempty"`
+	LastError     string                  `json:"last_error,omitempty"`
+	StageStatus   map[Stage]StageSummary  `json:"stage_status"`
+	Characters    []CharacterCard         `json:"characters"`
+	Locations     []AssetCard             `json:"locations"`
+	Chapters      []Chapter               `json:"chapters"`
+	CompositePath string                  `json:"composite_path,omitempty"`
+	UpscaledPath  string                  `json:"upscaled_path,omitempty"`
+	Events        []TimelineEvent         `json:"events,omitempty"`
+}
+
+// ProjectConfig holds user-editable models, VRAM budget, LoRAs, and output settings.
+type ProjectConfig struct {
+	OvergoURL       string        `json:"overgo_url"`
+	DryRun          bool          `json:"dry_run"`
+	VRAMBudgetGB    float64       `json:"vram_budget_gb"`
+	HostRAMGB       float64       `json:"host_ram_gb"`
+	GPUName         string        `json:"gpu_name,omitempty"`
+	ComputeCap      string        `json:"compute_cap,omitempty"`
+	Width           int           `json:"width"`
+	Height          int           `json:"height"`
+	FPS             int           `json:"fps"`
+	LLMModel        string        `json:"llm_model"`
+	ImageModel      string        `json:"image_model"`
+	VLMModel        string        `json:"vlm_model"`
+	TTSModel        string        `json:"tts_model"`
+	ASRModel        string        `json:"asr_model"`
+	VideoEngine     VideoEngine   `json:"video_engine"`
+	VideoModel      string        `json:"video_model"`
+	EditModel       string        `json:"edit_model"`
+	UseSpeedLoRA    bool          `json:"use_speed_lora"`
+	LoRAs           []LoRASelection `json:"loras"`
+	UpscaleScale    int           `json:"upscale_scale"`
+	MaxShotsPerChap int           `json:"max_shots_per_chapter"`
+}
+
+// LoRASelection binds one catalog or custom LoRA with a weight.
+type LoRASelection struct {
+	ID       string  `json:"id"`
+	Strength float64 `json:"strength"`
+}
+
+// StageSummary tracks progress and timing for one pipeline stage.
+type StageSummary struct {
+	Status     RunStatus `json:"status"`
+	Completed  int       `json:"completed"`
+	Total      int       `json:"total"`
+	ModelSwaps int       `json:"model_swaps"`
+	StartedAt  time.Time `json:"started_at,omitempty"`
+	EndedAt    time.Time `json:"ended_at,omitempty"`
+	Note       string    `json:"note,omitempty"`
+}
+
+// CharacterCard holds canonical identity anchors for cross-shot consistency.
+type CharacterCard struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	VisualPrompt    string   `json:"visual_prompt"`
+	VoiceProfile    string   `json:"voice_profile"`
+	FaceImagePath   string   `json:"face_image_path,omitempty"`
+	BodyImagePath   string   `json:"body_image_path,omitempty"`
+	ConsistencyNote string   `json:"consistency_note,omitempty"`
+	ConsistencyPass bool     `json:"consistency_pass"`
+	SlotIndex       int      `json:"slot_index"`
+	Tags            []string `json:"tags,omitempty"`
+}
+
+// AssetCard holds a canonical location or prop reference image.
+type AssetCard struct {
+	ID           string `json:"id"`
+	Kind         string `json:"kind"` // "location" or "prop"
+	Name         string `json:"name"`
+	VisualPrompt string `json:"visual_prompt"`
+	ImagePath    string `json:"image_path,omitempty"`
+	SlotIndex    int    `json:"slot_index"`
+}
+
+// Chapter groups ordered scenes derived from the source book.
+type Chapter struct {
+	ID     string  `json:"id"`
+	Index  int     `json:"index"`
+	Title  string  `json:"title"`
+	Summary string `json:"summary"`
+	Scenes []Scene `json:"scenes"`
+}
+
+// Scene groups continuous shots sharing a location and continuity chain.
+type Scene struct {
+	ID         string `json:"id"`
+	Index      int    `json:"index"`
+	Title      string `json:"title"`
+	LocationID string `json:"location_id"`
+	Mood       string `json:"mood"`
+	Shots      []Shot `json:"shots"`
+}
+
+// Shot is one atomic renderable clip in the timeline with immutable attempt history.
+type Shot struct {
+	ID                string        `json:"id"`
+	Index             int           `json:"index"`
+	Mode              string        `json:"mode"` // "t2v" or "continue"
+	ParentShotID      string        `json:"parent_shot_id,omitempty"`
+	VisualPrompt      string        `json:"visual_prompt"`
+	Camera            string        `json:"camera"`
+	CharacterIDs      []string      `json:"character_ids"`
+	ReferenceLine     string        `json:"reference_line,omitempty"`
+	SpeakerID         string        `json:"speaker_id,omitempty"`
+	DialogText        string        `json:"dialog_text,omitempty"`
+	AudioHint         string        `json:"audio_hint,omitempty"`
+	TargetSeconds     float64       `json:"target_seconds"`
+	MeasuredAudioSec  float64       `json:"measured_audio_sec,omitempty"`
+	AudioPath         string        `json:"audio_path,omitempty"`
+	AudioTranscript   string        `json:"audio_transcript,omitempty"`
+	Seed              int64         `json:"seed"`
+	Locked            bool          `json:"locked"`
+	NeedsEdit         bool          `json:"needs_edit"`
+	EditInstruction   string        `json:"edit_instruction,omitempty"`
+	QAScore           float64       `json:"qa_score,omitempty"`
+	QANotes           string        `json:"qa_notes,omitempty"`
+	ContinuationMode  string        `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
+	LatentTailPath    string        `json:"latent_tail_path,omitempty"`
+	SelectedAttemptID string        `json:"selected_attempt_id,omitempty"`
+	Attempts          []ShotAttempt `json:"attempts,omitempty"`
+}
+
+// ShotAttempt records one immutable render or edit take for a shot.
+type ShotAttempt struct {
+	ID               string          `json:"id"`
+	Kind             string          `json:"kind"` // "render" or "edit"
+	Engine           VideoEngine     `json:"engine"`
+	Prompt           string          `json:"prompt"`
+	Seed             int64           `json:"seed"`
+	LoRAs            []LoRASelection `json:"loras,omitempty"`
+	Segments         int             `json:"segments"`
+	VideoPath        string          `json:"video_path"`
+	PreviewPath      string          `json:"preview_path,omitempty"`
+	LatentTailPath   string          `json:"latent_tail_path,omitempty"`
+	ContinuationMode string          `json:"continuation_mode,omitempty"`
+	QAScore          float64         `json:"qa_score"`
+	QANotes          string          `json:"qa_notes,omitempty"`
+	CreatedAt        time.Time       `json:"created_at"`
+}
+
+// TimelineEvent records user-visible progress updates streamed via SSE.
+type TimelineEvent struct {
+	Timestamp time.Time `json:"timestamp"`
+	Stage     Stage     `json:"stage,omitempty"`
+	ShotID    string    `json:"shot_id,omitempty"`
+	Level     string    `json:"level"` // "info", "warn", "error"
+	Message   string    `json:"message"`
+}
+
+// DefaultConfig returns sensible defaults tuned for Colab L4 (24 GB VRAM) and dry-run ready.
+func DefaultConfig() ProjectConfig {
+	return ProjectConfig{
+		OvergoURL:       "http://127.0.0.1:8080",
+		DryRun:          true,
+		VRAMBudgetGB:    24.0,
+		HostRAMGB:       53.0,
+		GPUName:         "NVIDIA L4 (24 GB)",
+		ComputeCap:      "8.9",
+		Width:           1280,
+		Height:          720,
+		FPS:             24,
+		LLMModel:        "Qwen3.8 Flash Next",
+		ImageModel:      "MOSS-Image-SFT",
+		VLMModel:        "Qwen3.5-4B",
+		TTSModel:        "pocket-tts",
+		ASRModel:        "nemotron-3.5-asr-streaming-0.6b",
+		VideoEngine:     EngineMiniMaxH3Ref2VA,
+		VideoModel:      "minimax-h3-ref2va",
+		EditModel:       "LiveEdit",
+		UseSpeedLoRA:    true,
+		LoRAs: []LoRASelection{
+			{ID: "face-swap", Strength: 0.8},
+			{ID: "h3-anti-burn", Strength: 0.5},
+		},
+		UpscaleScale:    2,
+		MaxShotsPerChap: 6,
+	}
+}

@@ -1,0 +1,305 @@
+package bookstudio
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+//go:embed ui/*
+var uiFS embed.FS
+
+// Server exposes the BookStudio REST API, SSE stream, artifact files, and embedded HTML GUI.
+type Server struct {
+	store      *Store
+	runner     *Runner
+	defaultCfg ProjectConfig
+	gpu        GPUProbe
+	mux        *http.ServeMux
+}
+
+// NewServer constructs an HTTP handler for BookStudio.
+func NewServer(store *Store, runner *Runner, defaultCfg ProjectConfig) *Server {
+	s := &Server{
+		store:      store,
+		runner:     runner,
+		defaultCfg: defaultCfg,
+		gpu:        ProbeLocalGPU(),
+		mux:        http.NewServeMux(),
+	}
+	if s.gpu.Available && defaultCfg.VRAMBudgetGB <= 0 {
+		s.defaultCfg.VRAMBudgetGB = s.gpu.TotalGB
+		s.defaultCfg.GPUName = s.gpu.Name
+		s.defaultCfg.ComputeCap = s.gpu.ComputeCap
+	}
+	s.routes()
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/catalog", s.handleCatalog)
+	s.mux.HandleFunc("POST /api/vram-plan", s.handleVRAMPlan)
+	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
+	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
+	s.mux.HandleFunc("GET /api/projects/{id}", s.handleGetProject)
+	s.mux.HandleFunc("PATCH /api/projects/{id}/config", s.handleUpdateConfig)
+	s.mux.HandleFunc("POST /api/projects/{id}/run", s.handleRunProject)
+	s.mux.HandleFunc("POST /api/projects/{id}/pause", s.handlePauseProject)
+	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/regenerate", s.handleRegenerateShot)
+	s.mux.HandleFunc("PATCH /api/projects/{id}/shots/{shotId}", s.handleUpdateShot)
+	s.mux.HandleFunc("GET /api/projects/{id}/events", s.handleEventsSSE)
+	s.mux.HandleFunc("GET /artifacts/{id}/{path...}", s.handleArtifact)
+
+	sub, _ := fs.Sub(uiFS, "ui")
+	fileServer := http.FileServer(http.FS(sub))
+	s.mux.Handle("/", fileServer)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"store_root":  s.store.Root(),
+		"gpu":         s.gpu,
+		"default_cfg": s.defaultCfg,
+	})
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"stages":  AllStages,
+		"engines": []VideoEngine{EngineMiniMaxH3Ref2VA, EngineMiniMaxH3FL2VA, EngineOvergoWan},
+		"loras":   BuiltinH3LoRACatalog(),
+		"gpu":     s.gpu,
+	})
+}
+
+func (s *Server) handleVRAMPlan(w http.ResponseWriter, r *http.Request) {
+	cfg := s.defaultCfg
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, DeriveVRAMPlan(cfg))
+}
+
+func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
+	projects, err := s.store.List()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if projects == nil {
+		projects = []*Project{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"projects": projects})
+}
+
+func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title    string         `json:"title"`
+		BookText string         `json:"book_text"`
+		Config   *ProjectConfig `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg := s.defaultCfg
+	if req.Config != nil {
+		cfg = *req.Config
+	}
+	p, err := s.store.Create(req.Title, req.BookText, cfg)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, p)
+}
+
+func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var cfg ProjectConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p.Config = cfg
+	p.VRAMPlan = DeriveVRAMPlan(cfg)
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleRunProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stage Stage `json:"stage"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	id := r.PathValue("id")
+	if err := s.runner.RunAsync(id, req.Stage); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": "started", "project_id": id, "start_stage": req.Stage})
+}
+
+func (s *Server) handlePauseProject(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	paused := s.runner.Pause(id)
+	writeJSON(w, http.StatusOK, map[string]any{"paused": paused, "project_id": id})
+}
+
+func (s *Server) handleBackupProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TargetDir string `json:"target_dir"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(req.TargetDir) == "" {
+		req.TargetDir = os.Getenv("BOOKSTUDIO_BACKUP_DIR")
+	}
+	n, err := s.store.BackupTo(r.PathValue("id"), req.TargetDir)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"copied_files": n, "target_dir": req.TargetDir})
+}
+
+func (s *Server) handleRegenerateShot(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EditInstruction string `json:"edit_instruction"`
+		Seed            int64  `json:"seed"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	p, err := s.runner.RegenerateShot(r.Context(), r.PathValue("id"), r.PathValue("shotId"), req.EditInstruction, req.Seed)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleUpdateShot(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var req struct {
+		Locked            *bool   `json:"locked"`
+		VisualPrompt      *string `json:"visual_prompt"`
+		DialogText        *string `json:"dialog_text"`
+		Camera            *string `json:"camera"`
+		SelectedAttemptID *string `json:"selected_attempt_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sh, _ := findShotAndParentTail(p, r.PathValue("shotId"))
+	if sh == nil {
+		writeErr(w, http.StatusNotFound, "shot not found")
+		return
+	}
+	if req.Locked != nil {
+		sh.Locked = *req.Locked
+	}
+	if req.VisualPrompt != nil {
+		sh.VisualPrompt = *req.VisualPrompt
+	}
+	if req.DialogText != nil {
+		sh.DialogText = *req.DialogText
+	}
+	if req.Camera != nil {
+		sh.Camera = *req.Camera
+	}
+	if req.SelectedAttemptID != nil {
+		sh.SelectedAttemptID = *req.SelectedAttemptID
+	}
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleEventsSSE(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch, unsub := s.runner.Subscribe(r.PathValue("id"))
+	defer unsub()
+
+	fmt.Fprintf(w, "event: ready\ndata: {\"ok\":true}\n\n")
+	flusher.Flush()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			b, _ := json.Marshal(ev)
+			fmt.Fprintf(w, "event: progress\ndata: %s\n\n", b)
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
+	id := sanitizeID(r.PathValue("id"))
+	rel := filepath.ToSlash(filepath.Clean(r.PathValue("path")))
+	if strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
+		writeErr(w, http.StatusBadRequest, "invalid artifact path")
+		return
+	}
+	full := filepath.Join(s.store.ProjectDir(id), filepath.FromSlash(rel))
+	http.ServeFile(w, r, full)
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

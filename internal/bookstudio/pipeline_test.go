@@ -1,0 +1,82 @@
+package bookstudio
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFullSevenStageDryRunAndRegenerate(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	runner := NewRunner(store)
+
+	cfg := DefaultConfig()
+	cfg.DryRun = true
+	cfg.VRAMBudgetGB = 24.0 // Colab L4
+	book := "Mara waited beneath the sodium lamps as harbor fog swallowed the pier.\n\n\"If the iron boat sails without us, we lose the map,\" Jonah whispered.\n\nThe brass lantern swung once, casting long shadows over the wet planks."
+
+	proj, err := store.Create("Harbor Fog", book, cfg)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := runner.RunSync(context.Background(), proj.ID, ""); err != nil {
+		t.Fatalf("RunSync: %v", err)
+	}
+
+	loaded, err := store.Load(proj.ID)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if loaded.Status != StatusCompleted {
+		t.Fatalf("status=%q, want completed", loaded.Status)
+	}
+	for _, st := range AllStages {
+		if loaded.StageStatus[st].Status != StatusCompleted {
+			t.Fatalf("stage %s status=%q, want completed", st, loaded.StageStatus[st].Status)
+		}
+	}
+	if len(loaded.Chapters) == 0 || len(loaded.Chapters[0].Scenes[0].Shots) != 3 {
+		t.Fatalf("expected 3 planned shots, got %d", countShots(loaded))
+	}
+
+	shots := loaded.Chapters[0].Scenes[0].Shots
+	// Shot 2 must have received native_latent_tail from Shot 1 AND been auto-edited by StageVideoEdit.
+	if shots[1].ContinuationMode != "native_latent_tail" {
+		t.Fatalf("shot 2 continuation=%q, want native_latent_tail", shots[1].ContinuationMode)
+	}
+	if len(shots[1].Attempts) != 2 || shots[1].Attempts[1].Kind != "edit" {
+		t.Fatalf("expected shot 2 to have 1 render + 1 edit attempt, got %+v", shots[1].Attempts)
+	}
+	if !strings.Contains(shots[0].ReferenceLine, "Picture 1 is ") {
+		t.Fatalf("expected reference line on shot 1, got %q", shots[0].ReferenceLine)
+	}
+	if loaded.CompositePath == "" || loaded.UpscaledPath == "" {
+		t.Fatalf("expected composite and upscaled paths, got %q / %q", loaded.CompositePath, loaded.UpscaledPath)
+	}
+
+	// Single-shot regenerate must preserve earlier attempts and select the new take.
+	updated, err := runner.RegenerateShot(context.Background(), proj.ID, shots[0].ID, "", 9999)
+	if err != nil {
+		t.Fatalf("RegenerateShot: %v", err)
+	}
+	s0 := updated.Chapters[0].Scenes[0].Shots[0]
+	if len(s0.Attempts) != 2 || s0.SelectedAttemptID != s0.Attempts[1].ID {
+		t.Fatalf("expected 2 preserved attempts on shot 1, got %d", len(s0.Attempts))
+	}
+
+	// Backup to simulated Drive folder must copy artifacts cleanly.
+	backupDir := t.TempDir()
+	n, err := store.BackupTo(proj.ID, backupDir)
+	if err != nil || n < 5 {
+		t.Fatalf("BackupTo: count=%d err=%v", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(backupDir, proj.ID, "project.json")); err != nil {
+		t.Fatalf("backed up project.json missing: %v", err)
+	}
+}

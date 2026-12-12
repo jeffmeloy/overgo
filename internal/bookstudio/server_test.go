@@ -1,0 +1,87 @@
+package bookstudio
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestServerEndToEndAPIAndUI(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	runner := NewRunner(store)
+	srv := NewServer(store, runner, DefaultConfig())
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	// 1. Embedded HTML UI must serve cleanly.
+	resp, err := http.Get(ts.URL + "/")
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / failed: status=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 2. Catalog endpoint returns engines + curated H3 LoRAs.
+	resp, err = http.Get(ts.URL + "/api/catalog")
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/catalog failed: %v", err)
+	}
+	var cat struct {
+		LoRAs []LoRACatalogEntry `json:"loras"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&cat); err != nil || len(cat.LoRAs) < 8 {
+		t.Fatalf("expected >=8 curated H3 LoRAs, got %d (err=%v)", len(cat.LoRAs), err)
+	}
+	resp.Body.Close()
+
+	// 3. Create project and run dry-run pipeline via HTTP.
+	createBody := `{"title":"Glass Tower","book_text":"Elena opened the copper door.\n\n\"Don't touch the dial,\" Marcus warned."}`
+	resp, err = http.Post(ts.URL+"/api/projects", "application/json", strings.NewReader(createBody))
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/projects failed: %v", err)
+	}
+	var proj Project
+	if err := json.NewDecoder(resp.Body).Decode(&proj); err != nil {
+		t.Fatalf("decode project: %v", err)
+	}
+	resp.Body.Close()
+
+	resp, err = http.Post(ts.URL+"/api/projects/"+proj.ID+"/run", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil || resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST /run failed: %v", err)
+	}
+	resp.Body.Close()
+
+	// Wait briefly for dry-run completion.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		r, err := http.Get(ts.URL + "/api/projects/" + proj.ID)
+		if err != nil {
+			t.Fatalf("GET project: %v", err)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&proj)
+		r.Body.Close()
+		if proj.Status == StatusCompleted {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if proj.Status != StatusCompleted {
+		t.Fatalf("expected completed status, got %q (err=%q)", proj.Status, proj.LastError)
+	}
+
+	// 4. Artifact endpoint must serve generated preview SVG.
+	shot0 := proj.Chapters[0].Scenes[0].Shots[0]
+	prev := shot0.Attempts[0].PreviewPath
+	artResp, err := http.Get(ts.URL + "/artifacts/" + proj.ID + "/" + prev)
+	if err != nil || artResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET artifact %s failed: %v", prev, err)
+	}
+	artResp.Body.Close()
+}

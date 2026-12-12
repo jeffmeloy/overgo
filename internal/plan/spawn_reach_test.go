@@ -3,6 +3,7 @@ package plan
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"overgo/internal/processlock"
@@ -83,9 +84,11 @@ func TestCalled(t *testing.T)    { start(t) }
 	}
 }
 
-// TestASpawningReadUnderTheOldRuleIsNotKnown holds SQA-691's records: a reach kept as spawning when any process a test
-// started counted is read as none, so the test runs again and its coverage is read, while one kept under the rule that
-// counts only a child running the module's code stands, and a reach that executed functions stands as kept.
+// TestASpawningReadUnderTheOldRuleIsNotKnown holds the records of the rules before spawnsUncovered: a reach kept as
+// spawning when any process a test started counted (SQA-691), or any process of the module's code, its own binary's
+// children among them, which a covered run reads since 33483b0e8, is read as none, so the test runs again and its
+// coverage is read; one kept under the rule that counts only a child whose coverage the run could not read stands, and
+// a reach that executed functions stands as kept.
 func TestASpawningReadUnderTheOldRuleIsNotKnown(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -94,15 +97,18 @@ func TestASpawningReadUnderTheOldRuleIsNotKnown(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(path, []byte(`{"functions": ["internal/x/x.go F"], "tests": {
 		"old-spawning": {"commit": "a", "machine": "m", "spawns": true},
 		"old-executing": {"commit": "a", "machine": "m", "executed": [0]},
-		"new-spawning": {"commit": "a", "machine": "m", "spawns": true, "spawns_read": 1}}}`), 0o600))
+		"module-code-spawning": {"commit": "a", "machine": "m", "spawns": true, "spawns_read": 1},
+		"new-spawning": {"commit": "a", "machine": "m", "spawns": true, "spawns_read": `+strconv.Itoa(spawnsUncovered)+`}}}`), 0o600))
 	kept := testcheck.Must(ReadTestReach(root))(t)
-	if _, known := kept["old-spawning"]; known {
-		t.Error("a spawning read under the old rule is still known")
+	for _, old := range []string{"old-spawning", "module-code-spawning"} {
+		if _, known := kept[old]; known {
+			t.Errorf("%s, a spawning read under an earlier rule, is still known", old)
+		}
 	}
 	if reach, known := kept["old-executing"]; !known || len(reach.Executed) != 1 {
 		t.Errorf("a reach that executed functions reads %+v (%t); want it as kept", reach, known)
 	}
 	if reach, known := kept["new-spawning"]; !known || !reach.Spawns {
-		t.Errorf("a spawning read under the module-code rule reads %+v (%t); want it as kept", reach, known)
+		t.Errorf("a spawning read under the rule now reads %+v (%t); want it as kept", reach, known)
 	}
 }

@@ -22,8 +22,7 @@ type TestReach struct {
 	Commit  string `json:"commit"`
 	Machine string `json:"machine"`
 	Spawns  bool   `json:"spawns,omitzero"`
-	// SpawnsRead is how Spawns was read: spawnsByModuleCode where it says a child ran the module's own code, none for a
-	// record made when any process the test started counted, whose spawning is not known now.
+	// SpawnsRead is the rule Spawns was read under (spawnsUncovered); a Spawns read under an earlier rule is not known now.
 	SpawnsRead int   `json:"spawns_read,omitzero"`
 	Executed   []int `json:"executed,omitempty"`
 	// Build, Measured and Capture are a cell's (CellReach): the go list words of the build its command runs, how long its
@@ -82,17 +81,23 @@ func ReadTestReach(root string) (map[string]TestReach, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A spawning read under the rule that counted any process is not known now: its test runs again and its coverage is
-	// read (SQA-691: such records had kept 40 tests' reach discarded at every commit).
-	maps.DeleteFunc(kept.Tests, func(_ string, reach TestReach) bool { return reach.Spawns && reach.SpawnsRead != spawnsByModuleCode })
+	// A spawning read under an earlier rule is not known now: its test runs again with coverage, which reads it anew
+	// (StillSpawns), and until then its lane's package reach judges it, as it judged the mark.
+	maps.DeleteFunc(kept.Tests, func(_ string, reach TestReach) bool { return reach.Spawns && reach.SpawnsRead != spawnsUncovered })
 	if kept.Tests == nil {
 		return map[string]TestReach{}, nil
 	}
 	return kept.Tests, nil
 }
 
-// spawnsByModuleCode marks a reach whose Spawns says a child ran the module's own Go code (spawnStarters, TestSpawns).
-const spawnsByModuleCode = 1
+// spawnsUncovered marks a reach whose Spawns says the run started a process of the module's own Go code whose coverage
+// it could not read: by its test's own source (TestSpawns), through moduleChild (spawnStarters), or a child of its own
+// binary that left no counters or none named (coveredChildren). The rules before it read Spawns of any process the test
+// started (none: SQA-691, 40 tests that started only git or ffmpeg had lost their reach) and of any process of the
+// module's code (1), its binary's own children among them, which a covered run reads since 33483b0e8; a mark read so
+// stood while its package was unchanged (StillSpawns), so those tests ran without coverage at every rerun and kept their
+// package reach: eight tests of internal/audioparity and cmd/longform, kept at d3ec7846e and 0d367fde9.
+const spawnsUncovered = 2
 
 // ExecutedReach is a test's reach as its pass reports it, to be kept (RecordTestReaches): TestReach with its functions
 // named, and how many processes of the module's code its run started under its coverage folder (CoveredRun), whose
@@ -114,7 +119,7 @@ func RecordTestReaches(root string, reaches map[string]ExecutedReach) error {
 	return keepReaches(root, func(kept *testReaches, function func(string) int) (changed bool) {
 		for _, test := range slices.Sorted(maps.Keys(reaches)) {
 			reach := reaches[test]
-			if recorded, known := kept.Tests[test]; known && recorded.SpawnsRead == spawnsByModuleCode && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
+			if recorded, known := kept.Tests[test]; known && recorded.SpawnsRead == spawnsUncovered && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
 				continue
 			}
 			kept.Tests[test], changed = keptReach(reach, function), true
@@ -130,7 +135,7 @@ func keptReach(reach ExecutedReach, function func(string) int) TestReach {
 		executed = append(executed, function(name))
 	}
 	slices.Sort(executed)
-	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsByModuleCode,
+	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsUncovered,
 		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture}
 }
 

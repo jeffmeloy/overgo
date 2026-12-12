@@ -118,4 +118,4 @@ PY
 fi
 
 echo "=== BookStudio Bootstrap Complete ==="
-echo "Run Studio UI: $WORKDIR/bin/overgo-bookstudio -listen 127.0.0.1:8090 -overgo http://127.0.0.1:8080"
+echo "Run Studio UI: $WORKDIR/bin/overgo-bookstudio -listen 127.0.0.1:8090 -overgo http://127.0.0.1:8085"

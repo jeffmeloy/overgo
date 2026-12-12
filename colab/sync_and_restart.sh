@@ -11,33 +11,43 @@ export OVERGO_DATA_ROOT="$DATA_ROOT"
 export BOOKSTUDIO_DATA_DIR="${BOOKSTUDIO_DATA_DIR:-$DATA_ROOT/bookstudio}"
 mkdir -p "$DATA_ROOT/overgodb-store" "$DATA_ROOT/models" "$DATA_ROOT/loras" "$DATA_ROOT/datasets" "$BOOKSTUDIO_DATA_DIR"
 
-cd "$WORKDIR"
-git fetch origin "$BRANCH"
-git reset --hard "origin/$BRANCH"
-if [ -f /content/.colab_ptx_overlay.tar ]; then
-  tar -xf /content/.colab_ptx_overlay.tar -C "$WORKDIR"
+if [ "${SYNC_REEXEC:-0}" = "0" ]; then
+  cd "$WORKDIR"
+  git fetch origin "$BRANCH"
+  git reset --hard "origin/$BRANCH"
+  if [ -f /content/.colab_ptx_overlay.tar ]; then
+    tar -xf /content/.colab_ptx_overlay.tar -C "$WORKDIR"
+  fi
+  export SYNC_REEXEC=1
+  exec bash "$WORKDIR/colab/sync_and_restart.sh" "$@"
 fi
+cd "$WORKDIR"
 
 echo "Rebuilding overgo-bookstudio & overgo-bookstudio-bench..."
 export CGO_ENABLED=1
 go build -o bin/overgo-bookstudio ./cmd/bookstudio
 go build -o bin/overgo-bookstudio-bench ./cmd/bookstudio-bench
 
-# Ensure overgo-swap (:8080) is running with OVERGO_DATA_ROOT
-if ! curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+# Ensure overgo-swap (:8085 — avoids Colab's built-in :8080 service) is running with OVERGO_DATA_ROOT
+SWAP_ADDR="${OVERGO_SWAP_ADDR:-127.0.0.1:8085}"
+if ! curl -fsSI "http://${SWAP_ADDR}/health" 2>/dev/null | grep -qi "X-Overgo-Swap-Proxy"; then
   pkill -f "bin/overgo-swap " 2>/dev/null || true
   sleep 0.3
-  nohup "$WORKDIR/bin/overgo-swap" -listen 127.0.0.1:8080 >/content/overgo_swap.log 2>&1 &
-  sleep 1
+  nohup "$WORKDIR/bin/overgo-swap" -listen "$SWAP_ADDR" >/content/overgo_swap.log 2>&1 &
+  sleep 1.5
 fi
 
 pkill -f "bin/overgo-bookstudio " 2>/dev/null || true
 sleep 0.5
-nohup "$WORKDIR/bin/overgo-bookstudio" -listen 127.0.0.1:8090 -overgo http://127.0.0.1:8080 >/content/bookstudio.log 2>&1 &
+nohup "$WORKDIR/bin/overgo-bookstudio" -listen 127.0.0.1:8090 -overgo "http://${SWAP_ADDR}" >/content/bookstudio.log 2>&1 &
 sleep 1
 curl -fsSL http://127.0.0.1:8090/api/health | head -c 260
 echo ""
 echo -n "Overgo swap probe: "
-curl -fsSL http://127.0.0.1:8090/api/overgo/probe | head -c 260
+curl -fsSL http://127.0.0.1:8090/api/overgo/probe | head -c 300
 echo ""
-echo "BookStudio synced to $(git rev-parse --short HEAD) and running on :8090."
+if ! curl -fsSL http://127.0.0.1:8090/api/overgo/probe | grep -q '"reachable":true'; then
+  echo "--- /content/overgo_swap.log ---"
+  tail -n 20 /content/overgo_swap.log 2>/dev/null || true
+fi
+echo "BookStudio synced to $(git rev-parse --short HEAD) and running on :8090 (swap: $SWAP_ADDR)."

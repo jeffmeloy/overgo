@@ -16,6 +16,26 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "interrupted-run-is-unfinished",
+      "title": "SQA-801. A lane test, cell or repeat that a signal or a cancellation interrupts is unfinished: it records no failure and wipes no reach",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Cancellation and signals count as unfinished through the whole class: lane tests, cells, repeats, credit and the later-due run",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestAnInterruptedLaneTestRecordsNoFailure|TestAnInterruptedCellRecordsNoFailure|TestACanceledLanesRunStartsNoLaterRun)$'",
+          "files": [
+            "cmd/validate/run.go",
+            "cmd/validate/test_steps.go",
+            "cmd/validate/lane_failure_test.go",
+            "cmd/validate/own_run_test.go",
+            "cmd/loop/lanes_on_close.go",
+            "cmd/loop/lanes_run_test.go"
+          ],
+          "rationale": "SQA-801. Stopping the re-test by SIGTERM at 11:48 recorded TestUMT5EncodesOnTheCardAsTheHostDoes and lane models failed at d32c1f5f6, wiped its executed reach and turned the trunk red. Sweep the class: unfinished(), the lane loop, cells, repeats, credit and laterDue. In the existing test files cancel after go test -json emits start/run and assert test_passes, test_reach, measurement_run and cycle_credit record no failure and no later run starts."
+        }
+      ]
+    },
+    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -33,7 +53,11 @@
             "internal/cuda/executor/strata_round_run.go",
             "internal/inference/strata_round_generate.go"
           ],
-          "rationale": "SQA-799. Measure queries, allocations, CPU and blocked handoffs per token first. Test bounded query backoff apart from cancellation, a serialized reusable handoff and scoped spin before first draft only where costly. Preserve initial flush, wrap, completion, error, cleanup and cancellation latency. Compare matched Flash-Next output, latency, throughput and peak memory. Extend existing host checks. Keep only measured gains or record no change with evidence."
+          "rationale": "SQA-799. Measure queries, allocations, CPU and blocked handoffs per token first. Test bounded query backoff apart from cancellation, a serialized reusable handoff and scoped spin before first draft only where costly. Preserve initial flush, wrap, completion, error, cleanup and cancellation latency. Compare matched Flash-Next output, latency, throughput and peak memory. Extend existing host checks. Keep only measured gains or record no change with evidence.",
+          "depends_on": [
+            "strata-output-repeatable/do",
+            "host-expert-row-scratch/do"
+          ]
         }
       ]
     },
@@ -55,7 +79,12 @@
             "internal/server/webui/composer.js",
             "internal/server/webui_browser_navigation_test.go",
             "internal/server/webui_browser_firstrun_test.go",
-            "internal/server/webui_browser_agent_thread_test.go"
+            "internal/server/webui_browser_agent_thread_test.go",
+            "internal/server/dataset_keeping.go",
+            "internal/server/response_interaction.go",
+            "internal/server/workspace_inspect.go",
+            "internal/evaluation/heldout_verdict.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "SQA-800. Both reads returned 409 history_changed after an unrelated model commit. Force a commit after page selection without sleeps. Require coherent 200s, no omissions or duplicates, correct order, bounds and truncation, then fresh results on the next read. Continue retained cursors at their head. Reject changed filters. Retain reload for expiry or real errors. Preserve drafts, edits and focus. Check cancellation and bound memory by page size. Extend existing host and UI tests."
         },
@@ -70,7 +99,12 @@
             "internal/server/artifact_gallery.go",
             "internal/server/artifact_gallery_test.go",
             "internal/server/webui/mod/artifacts.js",
-            "internal/server/webui/mod/training.js"
+            "internal/server/webui/mod/training.js",
+            "internal/server/workspace_conversations.go",
+            "internal/server/conversation_history_test.go",
+            "internal/server/webui_browser_navigation_test.go",
+            "internal/server/webui_browser_artifact_links_test.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "Both valid page-two requests went from 200 to 500 after an unrelated model commit. Exercise both query types at limit one. Bind rows, counts and lookups to the retained view. Check concurrent insert, release and repeated navigation. Reject malformed or cross-query cursors and report expiration as recoverable, preserving real storage errors. Advance cursor, offset and back stack only on the latest successful response. Keep page cost bounded. Batch with do when ready.",
           "depends_on": [
@@ -78,13 +112,25 @@
           ]
         },
         {
+          "id": "interleave",
+          "title": "One test helper commits a write at a walk's second store read",
+          "verify": "go test ./internal/overgodbtest -count=1 -run '^TestCommitDuringWalkCommitsAtTheWalksSecondRead$'",
+          "files": [
+            "internal/overgodbtest/interleave.go",
+            "internal/overgodbtest/interleave_test.go"
+          ],
+          "rationale": "The walks' three checks force a commit between a walk's reads through one shared helper, overgodbtest.CommitDuringWalk (d31c69ae7). It is a non-test file, so it lands as its own step before walks: listed with walks, the gate's undo would remove it and the three checks would fail to compile, which is no evidence."
+        },
+        {
           "id": "walks",
           "title": "Check filtered evaluation history and local and remote model listings for the same cursor race before changing callers",
           "verify": "go test ./internal/evaluation ./internal/discovery ./internal/remoteprovider -count=1 -run '^(TestEvaluationHistoryAcrossCommit|TestCapabilityCatalogAcrossCommit|TestRemoteListAcrossCommit)$'",
           "files": [
             "internal/evaluation/history.go",
+            "internal/evaluation/campaign.go",
             "internal/evaluation/runtime_ledger_test.go",
             "internal/discovery/capability.go",
+            "internal/discovery/servable.go",
             "internal/discovery/capability_paging_test.go",
             "internal/remoteprovider/declare.go",
             "internal/remoteprovider/declare_test.go",
@@ -92,23 +138,9 @@
           ],
           "rationale": "In existing host fixtures force a second page in Campaign.History, listCapabilities and remoteprovider.List. Interleave an unrelated write and a matching change separately. For reproduced failures reuse the bounded view for pages and nested metrics, aliases and activation reads. Compare IDs, order and truncation to the original view, then check a fresh read. Keep model replacement checks, selection provenance and write preconditions strict. No blanket cursor relaxation or new harness.",
           "depends_on": [
-            "history-list-one-head/do"
+            "history-list-one-head/do",
+            "history-list-one-head/interleave"
           ]
-        }
-      ]
-    },
-    {
-      "id": "host-expert-row-scratch",
-      "title": "The host expert row kernel allocates nothing per row",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A row kernel's pointer and product arrays live in scratch the caller holds, so decoding a window's host experts makes no garbage",
-          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$'",
-          "files": [
-            "internal/hostexpert"
-          ],
-          "rationale": "Found profiling strata-wait-cost: in one run of TestFlashNextDecodeRoundIsStratas hostexpert.vectorKernel.func1 made 519,943,680 of 556,220,244 heap objects (93.5%) and 11.9 of 22.8 GB: its two arrays escape through the assembly kernels' function values, once per row call (rows_amd64.go:150-154). Hold them in the caller's scratch. Measure rows per second and allocations on the host, then Flash-Next decode on the card. Keep the arithmetic bit for bit."
         }
       ]
     },
@@ -129,6 +161,21 @@
       ]
     },
     {
+      "id": "host-expert-row-scratch",
+      "title": "The host expert row kernel allocates nothing per row",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A row kernel's pointer and product arrays live in scratch the caller holds, so decoding a window's host experts makes no garbage",
+          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$'",
+          "files": [
+            "internal/hostexpert"
+          ],
+          "rationale": "Found profiling strata-wait-cost: in one run of TestFlashNextDecodeRoundIsStratas hostexpert.vectorKernel.func1 made 519,943,680 of 556,220,244 heap objects (93.5%) and 11.9 of 22.8 GB: its two arrays escape through the assembly kernels' function values, once per row call (rows_amd64.go:150-154). Hold them in the caller's scratch. Measure rows per second and allocations on the host, then Flash-Next decode on the card. Keep the arithmetic bit for bit."
+        }
+      ]
+    },
+    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -136,6 +183,7 @@
           "id": "profile",
           "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here.",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
+          "card_work": true,
           "files": [
             "internal/scorecard"
           ],
@@ -381,6 +429,7 @@
           "id": "levels",
           "title": "Record TIFA v1.0's terms, bind the cases and confirm the levels grow harder on native MOSS's development results",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
+          "card_work": true,
           "files": [
             "internal/evaluation/moss_control_slice.json",
             "internal/evaluation/control_slice.go",
@@ -770,6 +819,7 @@
           "id": "live-qualification",
           "title": "Qualify a bounded mixed-source release on the actual models",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$'",
+          "card_work": true,
           "files": [
             "internal/evaluation"
           ],
@@ -984,6 +1034,7 @@
           "id": "audit",
           "title": "Judge the frozen control bridge against native MOSS once",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestFrozenBridgeAuditUsesFreshFamiliesAndNativeControls$'",
+          "card_work": true,
           "files": [
             "internal/evaluation"
           ],
@@ -996,6 +1047,7 @@
           "id": "qwen4",
           "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
+          "card_work": true,
           "files": [
             "internal/composition",
             "internal/evaluation"
@@ -1065,6 +1117,7 @@
           "id": "audit",
           "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
+          "card_work": true,
           "files": [
             "internal/evaluation"
           ],
@@ -1119,6 +1172,7 @@
           "id": "served-audit",
           "title": "Demonstrate the working router and decide whether to enable its policy",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestServedRouteAuditComparesFallbackAndBestFixedRecipe$'",
+          "card_work": true,
           "files": [
             "internal/evaluation"
           ],

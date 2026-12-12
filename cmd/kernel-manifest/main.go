@@ -134,9 +134,13 @@ type module struct {
 	// CompilerFlags: optional per-module nvcc flag override recorded when a
 	// module deviates from the manifest-global compilerFlags. torch_cuda_randn
 	// omits -use_fast_math for bit-exact curand normals.
-	CompilerFlags   []string         `json:"compilerFlags,omitempty"`
-	Functions       []string         `json:"functions"`
-	ArgumentLayouts []argumentLayout `json:"argumentLayouts"`
+	CompilerFlags []string `json:"compilerFlags,omitempty"`
+	Functions     []string `json:"functions"`
+	// RoundedFunctions are the functions whose every float add, subtract, multiply, fused multiply-add and division
+	// names its rounding (requireRounded): every normalization row, written to the rounding each compiled to
+	// (kernels/cuda/rounding.cuh).
+	RoundedFunctions []string         `json:"roundedFunctions,omitempty"`
+	ArgumentLayouts  []argumentLayout `json:"argumentLayouts"`
 }
 
 type sourceDependency struct {
@@ -217,9 +221,8 @@ func run(root string, update bool) error {
 		if err := requireToolchain(document, item.Asset, assetData); err != nil {
 			return err
 		}
-		if _, unrounded := unroundedArithmetic(assetData, roundedKernels); len(unrounded) != 0 {
-			return fmt.Errorf("kernel manifest: %q leaves the rounding of its layer-norm rows to the driver's compiler: %s",
-				item.Asset, strings.Join(unrounded, "; "))
+		if err := requireRounded(item, assetData); err != nil {
+			return err
 		}
 		sum := sha256.Sum256(assetData)
 		assetHash := hex.EncodeToString(sum[:])
@@ -297,11 +300,21 @@ func requireToolchain(document manifest, asset string, data []byte) error {
 	return nil
 }
 
-// roundedKernels begin the names of the kernels whose arithmetic names its rounding: the layer-norm rows
-// (kernels/cuda/ops_f32_norms.cuh), whose numbers the driver's own fusing once moved under an exact suite
-// (ocr-determinism), and MOSS's SiTU halves (kernels/cuda/ops_f32_activations.cuh), written step for step as
-// comfy_kitchen's sm_89 code computes them, which a toolkit's own expm1f had moved from ComfyUI's product (hand-pins).
-var roundedKernels = []string{"layer_norm", "moss_situ_halves"}
+// requireRounded refuses a module that names a function rounded (roundedFunctions) and does not export it, or whose
+// rounded function leaves the rounding of a float step to the driver's compiler (unroundedArithmetic): a later rewrite
+// cannot move a rounded row's numbers unseen.
+func requireRounded(item *module, data []byte) error {
+	for _, name := range item.RoundedFunctions {
+		if !slices.Contains(item.Functions, name) {
+			return fmt.Errorf("kernel manifest: %q names %q rounded and exports no such function", item.Asset, name)
+		}
+	}
+	if unrounded := unroundedArithmetic(data, item.RoundedFunctions); len(unrounded) != 0 {
+		return fmt.Errorf("kernel manifest: %q leaves the rounding of its rounded functions to the driver's compiler: %s",
+			item.Asset, strings.Join(unrounded, "; "))
+	}
+	return nil
+}
 
 // floatArithmetic are the PTX operations whose float results the driver's compiler may fuse, or for div.approx and
 // div.full expand into a product it may fuse, when no rounding is named.
@@ -313,20 +326,19 @@ var floatTypes = []string{"f16", "f16x2", "bf16", "bf16x2", "f32", "f64"}
 // roundings are the PTX rounding modifiers: an operation that names one is computed as written.
 var roundings = []string{"rn", "rz", "rm", "rp"}
 
-// unroundedArithmetic counts the entries of compiled PTX whose name begins with one of prefixes and names each float add,
-// subtract, multiply, fused multiply-add or division in them that names no rounding. The driver compiles PTX when it
-// loads it and may fuse such an operation with its neighbours as it chooses, by the shape of the code around it: once
-// layer_norm_modulate_f32 held a row in registers (835d439d4), the driver fused the row mean into each centred value
-// and Unlimited-OCR's projector read its exact suite's pages two tokens apart.
-func unroundedArithmetic(data []byte, prefixes []string) (entries int, unrounded []string) {
+// unroundedArithmetic names each float add, subtract, multiply, fused multiply-add or division that names no rounding in
+// the entries of compiled PTX named names. The driver compiles PTX when it loads it and may fuse such an operation with
+// its neighbours as it chooses, by the shape of the code around it: once layer_norm_modulate_f32 held a row in registers
+// (835d439d4), the driver fused the row mean into each centred value and Unlimited-OCR's projector read its exact
+// suite's pages two tokens apart.
+func unroundedArithmetic(data []byte, names []string) (unrounded []string) {
 	entry := ""
 	for line := range strings.Lines(string(data)) {
 		if head, found := strings.CutPrefix(line, ".visible .entry "); found {
 			name, _, _ := strings.Cut(head, "(")
 			entry = ""
-			if slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
+			if slices.Contains(names, name) {
 				entry = name
-				entries++
 			}
 			continue
 		}
@@ -351,7 +363,7 @@ func unroundedArithmetic(data []byte, prefixes []string) (entries int, unrounded
 		}
 		unrounded = append(unrounded, entry+": "+strings.TrimSuffix(strings.Join(fields, " "), ";"))
 	}
-	return entries, unrounded
+	return unrounded
 }
 
 // includedSources walks a kernel source's project includes, each relative to the file that names it, so a header compiled

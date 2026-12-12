@@ -44,8 +44,10 @@ func TestTheRequestLogSaysWhenItChanges(t *testing.T) {
 
 	handler := newTestHandler(t, &fakeGenerator{})
 	defer handler.Close()
-	events, requests, unsubscribe, err := handler.events.subscribe(1 << 4)
+	subscriber, unsubscribe, err := handler.events.subscribe(1 << 4)
 	testcheck.NoError(t, err)
+	events := subscriber.events
+	requests := subscriber.requests
 	defer unsubscribe()
 	serveTestRequest(handler, http.MethodGet, "/v1/models", "")
 	if len(requests) != 1 {

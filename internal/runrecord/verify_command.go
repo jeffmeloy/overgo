@@ -138,23 +138,31 @@ func (c VerifyCommand) Targets() []*GoTestTarget {
 }
 
 // CycleTags are the build tags of tests that run real models or external-store
-// integrations (modeltest, integration): the single source of truth for card-
-// bound verify checks and cycle lanes (SQA-620).
+// integrations (modeltest, integration): the single source of truth for the
+// tests that read the real data (CycleTagged) and the cycle lanes (SQA-620).
 const CycleTags = "modeltest,integration"
 
-// BuildsCycleTags reports whether any go test segment in c passes a build tag
-// from CycleTags (SQA-620).
-func (c VerifyCommand) BuildsCycleTags() bool {
-	for _, segment := range c.Segments {
-		if segment.Kind != SegmentGoTest {
-			continue
-		}
+// DeviceTag is the build tag of the device tests that build their own inputs (//go:build cudatest), the cuda lane's:
+// host `go test ./...` never compiles them (SQA-564).
+const DeviceTag = "cudatest"
+
+// CardTags are the build tags whose tests may reach the graphics card: the cycle's (CycleTags) and the device tests'
+// (DeviceTag). A check built with one gets the card and its setting (BuildsCardTags): one rule for the landing's card
+// turn, the check's environment and the tags vet reads, where a cudatest check had run off the card and been refused
+// by its own test (card-check-tags).
+const CardTags = CycleTags + "," + DeviceTag
+
+// BuildsCardTags reports whether any go test segment in c passes a build tag
+// from CardTags.
+func (c VerifyCommand) BuildsCardTags() bool {
+	card := strings.Split(CardTags, ",")
+	for _, segment := range c.GoTests() {
 		for _, flag := range segment.Flags {
 			raw, ok := strings.CutPrefix(flag, "-tags=")
 			if !ok {
 				raw, ok = strings.CutPrefix(flag, "--tags=")
 			}
-			if ok && CycleTagged(raw) {
+			if ok && slices.ContainsFunc(buildTags(raw), func(tag string) bool { return slices.Contains(card, tag) }) {
 				return true
 			}
 		}
@@ -162,12 +170,17 @@ func (c VerifyCommand) BuildsCycleTags() bool {
 	return false
 }
 
+// buildTags splits go's -tags list, written with commas or spaces.
+func buildTags(tags string) []string {
+	return strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+}
+
 // CycleTagged says a build with tags, go's -tags list, builds a tag of CycleTags: only such a test binary reads the real
 // data (dataroot.RealDataTests), and one built without them cannot open the live data root. A verifier's check and a
 // run that keeps its tests' results ask it alike (SQA-744).
 func CycleTagged(tags string) bool {
 	cycle := strings.Split(CycleTags, ",")
-	return slices.ContainsFunc(strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }), func(tag string) bool {
+	return slices.ContainsFunc(buildTags(tags), func(tag string) bool {
 		return slices.Contains(cycle, tag)
 	})
 }

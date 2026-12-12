@@ -10,6 +10,7 @@ extern "C" __device__ float __nv_expf(float);
 #include "attention_row.cuh"
 #include "bf16_pack.cuh"
 #include "iq_tables_generated.cuh"
+#include "rounding.cuh"
 #include "strata_qsa_native.cuh"
 
 #include "ops_f32_common.cuh"

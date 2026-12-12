@@ -300,7 +300,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "analyze", Kind: CrosswalkMapStage, Section: "§10", Reference: "combine_sharegpt.analysis.stage.Analyze",
-			Owner:       toMake(datasetPackage, "segments (fence, code, tag, json, math, prose), sentences and prose tokens per distinct text hash"),
+			Owner:       toMake(datasetPackage, "segments (fence, code, tag, json, math, prose) and sentences per distinct text hash; its prose tokens are ported beside the exact-overlap test (eval-overlap)"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/001-analyze.jsonl.gz", SHA256: "bed45c592009b3d6e9037e20f1bb2280fd4d596eee7a81af871bf1f25b1a094c"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/text_analysis.jsonl", SHA256: "f8795844b9533b841fac48a9171d25140f13055118df6855f2f11e356f5bd34c"})},
 			Unpinned:    "fixtures/spec/segment_vectors.json, sentence_vectors.json and token_vectors.json lie outside the pin's golden inventory",
 		},
@@ -312,7 +312,7 @@ func Crosswalk() []CrosswalkEntry {
 		{
 			Name: "dedup-exact", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.dedup.exact.DedupExact",
 			Owner:       toMake(datasetPackage, "dup_of and prefix_of by clean hash, eval members kept, contains-eval flags, and the eligible training view of the exact facts, ported beside TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining (reference_overlap_port_test.go) until the stage runner calls it; prefix hashes are ConversationHash over each prefix of the cleaned turns; lacks the run report's exclusions and notes"),
-			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/003-dedup-exact.jsonl.gz", SHA256: "1deca6547017b38962a2b9d82a9ba02d49cc263b2007e6c5f3d078c17c407408"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"}, FixtureRef{Path: "fixtures/golden/m1/dump/conversation_prefix.jsonl", SHA256: "02069843471cbabf49e84bd13e1f2efbeda7afe4523336397eea8b17964274ba"})},
+			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/003-dedup-exact.jsonl.gz", SHA256: "1deca6547017b38962a2b9d82a9ba02d49cc263b2007e6c5f3d078c17c407408"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"})},
 		},
 		{
 			Name: "embed-text", Kind: CrosswalkMapStage, Section: "§15", Reference: "combine_sharegpt.embed.stage.EmbedText",

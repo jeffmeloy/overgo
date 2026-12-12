@@ -31,8 +31,9 @@ func TestEventHubFansOutOnce(t *testing.T) {
 	const streams = 3
 	queues := make([]<-chan hubEvent, streams)
 	for index := range queues {
-		events, _, unsubscribe, err := hub.subscribe(64)
+		subscriber, unsubscribe, err := hub.subscribe(64)
 		testcheck.NoError(t, err)
+		events := subscriber.events
 		defer unsubscribe()
 		queues[index] = events
 	}
@@ -108,8 +109,9 @@ func TestEventHubFansOutOnce(t *testing.T) {
 	// behind the resync, which this test called a backlog (2 of 4000 runs at 21fbd5e1e, 2026-11-25).
 	still := newEventHub()
 	defer still.close()
-	slow, _, unsubscribe, err := still.subscribe(64)
+	subscriber, unsubscribe, err := still.subscribe(64)
 	testcheck.NoError(t, err)
+	slow := subscriber.events
 	defer unsubscribe()
 	for range cap(slow) + 1 {
 		still.publish("hub.downloads", []downloadJob{})

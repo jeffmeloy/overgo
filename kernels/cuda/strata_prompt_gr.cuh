@@ -16,7 +16,7 @@ constexpr int N = 2560, HC = 4, D = N * HC, LR = 320;
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
-    for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+    for (int o = 16; o > 0; o >>= 1) v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, o));
     return v;
 }
 
@@ -48,9 +48,9 @@ __device__ __forceinline__ void gr_norm_rs_kernel(const float* __restrict__ R, c
     const int64_t xo = (row / HC) * D + (int64_t) c * N;   // the BF16 image's row
     float ss = 0.0f;
     for (int d = threadIdx.x; d < N; d += blockDim.x) ss += r[d] * r[d];
-    const float rs = rsqrtf(block_sum(ss, sh) / (float) N + eps);
+    const float rs = rsqrtf(__fadd_rn(block_sum(ss, sh) / (float) N, eps));
     if (threadIdx.x == 0) rs_out[row] = rs;
-    for (int d = threadIdx.x; d < N; d += blockDim.x) xn16[xo + d] = bf16_pack(r[d] * rs * w[c * N + d]);
+    for (int d = threadIdx.x; d < N; d += blockDim.x) xn16[xo + d] = bf16_pack(__fmul_rn(__fmul_rn(r[d], rs), w[c * N + d]));
 }
 
 __device__ __forceinline__ void gr_silu_kernel(const float* __restrict__ lo, uint16_t* __restrict__ lo16, int64_t n) {

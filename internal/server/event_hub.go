@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -44,9 +45,9 @@ type hubEvent struct {
 // another owner's lock cannot deadlock.
 type eventHub struct {
 	mu sync.Mutex
-	// subscribers holds each stream's queue, with the one place that says the request log changed since the
-	// stream last said so.
-	subscribers map[chan hubEvent]chan struct{}
+	// subscribers holds each stream by the number its account is read under (heldAccount).
+	subscribers map[uint64]*hubSubscriber
+	numbered    uint64
 	closed      bool
 	// sessionsChanged coalesces operation transitions into one sessions
 	// snapshot for every stream, taken outside the operation manager's lock.
@@ -56,27 +57,121 @@ type eventHub struct {
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{subscribers: map[chan hubEvent]chan struct{}{}, sessionsChanged: make(chan struct{}, 1), stop: make(chan struct{})}
+	return &eventHub{subscribers: map[uint64]*hubSubscriber{}, sessionsChanged: make(chan struct{}, 1), stop: make(chan struct{})}
 }
 
-// subscribe admits one stream under limit, which also sizes its queue, and hands it its queue and the place that
-// says the request log changed.
-func (hub *eventHub) subscribe(limit int) (<-chan hubEvent, <-chan struct{}, func(), error) {
+// hubSubscriber is one stream: its queue, the one place that says the request log changed since the stream last said
+// so, and its account of what it still owes its reader.
+type hubSubscriber struct {
+	events   chan hubEvent
+	requests chan struct{}
+	number   uint64
+	account  streamAccount
+}
+
+// subscribe admits one stream under limit, which also sizes its queue. The stream owes its reader its first state from
+// the moment it is admitted (streamAccount).
+func (hub *eventHub) subscribe(limit int) (*hubSubscriber, func(), error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	if hub.closed || len(hub.subscribers) >= limit {
-		return nil, nil, nil, errEventHubUnavailable
+		return nil, nil, errEventHubUnavailable
 	}
-	events, requests := make(chan hubEvent, limit), make(chan struct{}, 1)
-	hub.subscribers[events] = requests
-	return events, requests, func() {
+	hub.numbered++
+	subscriber := &hubSubscriber{events: make(chan hubEvent, limit), requests: make(chan struct{}, 1), number: hub.numbered}
+	subscriber.account.queue()
+	hub.subscribers[subscriber.number] = subscriber
+	return subscriber, func() {
 		hub.mu.Lock()
 		defer hub.mu.Unlock()
-		if _, found := hub.subscribers[events]; found {
-			delete(hub.subscribers, events)
-			close(events)
+		if _, found := hub.subscribers[subscriber.number]; found {
+			delete(hub.subscribers, subscriber.number)
+			close(subscriber.events)
+			subscriber.account.end()
 		}
 	}, nil
+}
+
+// heldAccount is the account of the stream numbered number, nil once the stream has ended.
+func (hub *eventHub) heldAccount(number uint64) *streamAccount {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if subscriber, found := hub.subscribers[number]; found {
+		return &subscriber.account
+	}
+	return nil
+}
+
+// streamAccount is what one stream owes its reader: every event the hub queued for it (a notice that the request log
+// changed and its first state among them) until the stream has handled it, by writing it or passing it over as one its
+// reader has already been sent, and the bytes it has written. A reader that compares the bytes it has received with
+// the account knows whether the server still has something on its way to it, which nothing the reader does can tell
+// it: a browser test's wait read a page idle while its stream's next event was still in the server (2026-12-12).
+type streamAccount struct {
+	mu              sync.Mutex
+	queued, handled uint64
+	written         uint64
+	ended           bool
+	moved           chan struct{}
+}
+
+// queue counts one event queued for the stream.
+func (account *streamAccount) queue() {
+	account.mu.Lock()
+	defer account.mu.Unlock()
+	account.queued++
+}
+
+// handle counts one queued event the stream has handled.
+func (account *streamAccount) handle() {
+	account.mu.Lock()
+	defer account.mu.Unlock()
+	account.handled++
+	account.move()
+}
+
+// end says the stream has ended and owes nothing more.
+func (account *streamAccount) end() {
+	account.mu.Lock()
+	defer account.mu.Unlock()
+	account.ended = true
+	account.move()
+}
+
+// move wakes whoever waits on the account; the caller holds its lock.
+func (account *streamAccount) move() {
+	if account.moved != nil {
+		close(account.moved)
+		account.moved = nil
+	}
+}
+
+// Write counts the bytes the stream writes to its reader.
+func (account *streamAccount) Write(data []byte) (int, error) {
+	account.mu.Lock()
+	defer account.mu.Unlock()
+	account.written += uint64(len(data))
+	return len(data), nil
+}
+
+// settled waits until the stream has handled every event queued for it when asked, or has ended, or the asker has gone
+// (ctx), and answers the bytes it has written by then.
+func (account *streamAccount) settled(ctx context.Context) uint64 {
+	account.mu.Lock()
+	defer account.mu.Unlock()
+	for owed := account.queued; !account.ended && account.handled < owed && ctx.Err() == nil; {
+		if account.moved == nil {
+			account.moved = make(chan struct{})
+		}
+		moved := account.moved
+		account.mu.Unlock()
+		select {
+		case <-moved:
+		case <-ctx.Done():
+		}
+		account.mu.Lock()
+	}
+	return account.written
 }
 
 func (hub *eventHub) publish(name string, value any) {
@@ -86,18 +181,22 @@ func (hub *eventHub) publish(name string, value any) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	event := hubEvent{name, value}
-	for events := range hub.subscribers {
+	for _, subscriber := range hub.subscribers {
+		// The stream owes this event, or the resync that stands for it, from now: its reader could take it at once.
+		subscriber.account.queue()
 		select {
-		case events <- event:
+		case subscriber.events <- event:
 		default:
 			// Only this locked publisher writes a queue; its reader drains
-			// concurrently, so the clear uses nonblocking receives.
+			// concurrently, so the clear uses nonblocking receives. What it
+			// clears the resync's snapshots show.
 		clear:
 			for {
 				select {
-				case <-events:
+				case <-subscriber.events:
+					subscriber.account.handle()
 				default:
-					events <- hubEvent{name: hubResync}
+					subscriber.events <- hubEvent{name: hubResync}
 					break clear
 				}
 			}
@@ -113,10 +212,13 @@ func (hub *eventHub) requestsMoved() {
 	}
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	for _, requests := range hub.subscribers {
+	for _, subscriber := range hub.subscribers {
+		subscriber.account.queue()
 		select {
-		case requests <- struct{}{}:
+		case subscriber.requests <- struct{}{}:
 		default:
+			// The stream holds one notice already, which says this one.
+			subscriber.account.handle()
 		}
 	}
 }
@@ -205,9 +307,10 @@ func (hub *eventHub) close() {
 		return
 	}
 	hub.closed = true
-	for events := range hub.subscribers {
-		delete(hub.subscribers, events)
-		close(events)
+	for number, subscriber := range hub.subscribers {
+		delete(hub.subscribers, number)
+		close(subscriber.events)
+		subscriber.account.end()
 	}
 	hub.mu.Unlock()
 	close(hub.stop)

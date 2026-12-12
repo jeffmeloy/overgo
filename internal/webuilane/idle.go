@@ -1,5 +1,7 @@
 package webuilane
 
+import "overgo/internal/apimanifest"
+
 // idleScript runs in each document the browser loads, before the page's own scripts (Page.addScriptToEvaluateOnNewDocument),
 // and keeps what the page is doing that can still change what it shows, so a wait whose predicate cannot come true ends
 // once the page is idle, in every run, where it had waited for ever (idle-wait: four hangs on 2026-11-24). No clock
@@ -11,13 +13,15 @@ package webuilane
 // animation that ends until it has, a picture or a clip loading, a
 // frame it asked for until the frame runs, a sound it plays until the sound ends, a worklet it made until the worklet
 // is disconnected, or a run it follows (overgo.awaiting), an operation a request of its own was accepted for (202) among
-// them until the page hears it ended. The activity stream, open for the page's life, is no work. The work an interval
+// them until the page hears it ended. A subscription the page holds open (apimanifest.HeldOpenHeader), its activity
+// stream, is no work once its answer has begun: what it still owes the page is read from the account its server keeps
+// (apimanifest.HeldAccountHeader) before a wait calls the page idle (owed). The work an interval
 // starts, synchronously in its handler, is polling: it does not make the page busy, but a wait does not end while it
 // is in flight, and it ends only once every interval has fired since the page last was busy, so a poll's answer is
 // read before the page is called idle. The wait keeps the native timers (__laneIdle.native) for its own loop.
 const idleScript = `(() => {
   if (window.__laneIdle) return;
-  const idle = window.__laneIdle = { work: 0, polling: 0, polls: 0, timeouts: new Set(), intervals: new Map() };
+  const idle = window.__laneIdle = { work: 0, polling: 0, polls: 0, timeouts: new Set(), intervals: new Map(), held: new Set() };
   const native = idle.native = {
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
     setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window), fetch: window.fetch.bind(window),
@@ -48,8 +52,6 @@ const idleScript = `(() => {
   };
   window.clearInterval = function (id) { idle.intervals.delete(id); native.clearInterval(id); };
   window.fetch = function (input, init) {
-    const path = typeof input === "string" ? input : (input && input.url) || "";
-    if (path.includes("/runtime/activity/stream")) return native.fetch(input, init);
     // The request counts while its body is read to the end and while a read of the whole body is awaited: hold counts
     // it again, as it was first counted, when such a read starts after the rest has ended.
     const polled = idle.polling > 0;
@@ -64,6 +66,11 @@ const idleScript = `(() => {
       // before the request's count ends (followed), so no turn between the two reads the page idle.
       const [kept, counted] = response.body.tee();
       const reader = counted.getReader();
+      if (response.ok && response.headers.has("` + apimanifest.HeldOpenHeader + `")) {
+        held(response, reader, init && init.headers || (input instanceof Request ? input.headers : undefined));
+        release();
+        return answered(kept, response);
+      }
       const accepted = response.status === 202 ? [] : null;
       const drain = () => reader.read().then(({ done, value }) => {
         if (!done) { if (accepted) accepted.push(value); return drain(); }
@@ -71,8 +78,7 @@ const idleScript = `(() => {
         release();
       }, release);
       drain();
-      const answer = new Response(kept, { status: response.status, statusText: response.statusText, headers: response.headers });
-      Object.defineProperty(answer, "url", { value: response.url });
+      const answer = answered(kept, response);
       // A read of the whole body answers in a task after the body's end, and a wait that read the page between the two
       // called it idle before the page had the answer (2026-11-28, the Monitor's second read). The request counts until
       // each such read has answered; release is the first to hear the answer, so what the page does with it, in the
@@ -91,6 +97,38 @@ const idleScript = `(() => {
       return answer;
     }, (err) => { release(); throw err; });
   };
+  // answered is the answer the page is handed in place of response: the same, its body the copy the lane leaves it.
+  const answered = (kept, response) => {
+    const answer = new Response(kept, { status: response.status, statusText: response.statusText, headers: response.headers });
+    Object.defineProperty(answer, "url", { value: response.url });
+    return answer;
+  };
+  // held follows a subscription the page holds open: the bytes it has received, read from the lane's copy, until it
+  // ends. One whose server keeps an account names it, read with the subscription's own headers (owed).
+  const held = (response, reader, headers) => {
+    const address = response.headers.get("` + apimanifest.HeldAccountHeader + `");
+    const stream = { account: address && new URL(address, response.url), headers, received: 0, waiters: [] };
+    if (stream.account) idle.held.add(stream);
+    const wake = () => { stream.waiters = stream.waiters.filter((waiter) => !waiter()); };
+    const ended = () => { idle.held.delete(stream); wake(); };
+    const drain = () => reader.read().then(({ done, value }) => {
+      if (done) { ended(); return; }
+      stream.received += value.length;
+      wake();
+      return drain();
+    }, ended);
+    drain();
+  };
+  // owed answers whether a subscription the page holds open was owed what its server had written or held for it when
+  // asked, once the page has received that or the subscription has ended: an event the server publishes reaches the
+  // page with no work of the page's, and a wait read the page idle while its next event was still in the server
+  // (2026-12-12: TestWebUIBrowserServingStream's reconnect, under load). An account that cannot be read owes nothing.
+  idle.owed = () => Promise.all([...idle.held].map((stream) => native.fetch(stream.account, { headers: stream.headers })
+    .then((answer) => answer.ok ? answer.json() : { written: 0 }).then(({ written }) => {
+      const reached = () => !idle.held.has(stream) || stream.received >= written;
+      if (reached()) return false;
+      return new Promise((resolve) => stream.waiters.push(() => reached() && (resolve(true), true)));
+    }, () => false))).then((owed) => owed.includes(true));
   // followed follows the operation an accepted request's answer names, as the page's own follower does
   // (overgo.waitOperation), which counts it among the runs the page awaits (overgo.awaiting) until the page hears it
   // ended, or that it waits on a person's decision, which the page's work cannot bring. A page that starts an operation
@@ -260,7 +298,8 @@ const idleScript = `(() => {
 // page observes (ResizeObserver, IntersectionObserver), comes after them: three quiet turns hold two whole renders
 // between them, the second for what the first one's observers changed. Read at two, the conversation's log was
 // called idle before the observer that keeps it at its newest line had run, once no interval gave the wait time.
-// A page without the instrumentation (idleScript) is never idle.
+// A page idle so is settled once nothing a subscription it holds open was owed is still on its way to it (laneSettled). A
+// page without the instrumentation (idleScript) is never idle.
 const idleWait = `
 	const lane = window.__laneIdle;
 	let quietFrom = null, quietTurns = 0;
@@ -274,5 +313,12 @@ const idleWait = `
 		for (const [id, count] of fired) if (!quietFrom.has(id) || count <= quietFrom.get(id)) return false;
 		return true;
 	};
+	// laneSettled says the page is idle and owes nothing to a subscription it holds open (owed): a page owed something
+	// waits for it, and is read quiet again from when it came.
+	const laneSettled = () => !idle() ? Promise.resolve(false) : lane.owed().then((owed) => {
+		if (!owed && !lane.busy()) return true;
+		quietFrom = null;
+		return false;
+	});
 	const later = (lane && lane.native.setTimeout) || setTimeout;
 `

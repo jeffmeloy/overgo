@@ -39,8 +39,9 @@ func TestTrainingSamplesReachTheEventHub(t *testing.T) {
 	}
 	handler := testcheck.Must(New(Config{Repository: fixture.store, Workflows: fixture.workspace}, &fakeGenerator{}))(t)
 	defer handler.Close()
-	events, _, unsubscribe, err := handler.events.subscribe(1024)
+	subscriber, unsubscribe, err := handler.events.subscribe(1024)
 	testcheck.NoError(t, err)
+	events := subscriber.events
 	defer unsubscribe()
 	body := testcheck.Must(json.Marshal(map[string]any{"task": "training", "recipe": capabilities[0].Recipe, "input": map[string]any{
 		"dataset": fixture.conversations, "steps": 4, "sample_every": 2, "output": "live-samples",

@@ -418,6 +418,41 @@ extern "C" __global__ void vae_downsample2d_f32(
     }
 }
 
+// libdevice_exp is exp(x) in double precision as CUDA 13.4's libdevice computes it (__nv_exp), step for step and each
+// step's rounding named: the library leaves its overflow sum and its split scaling product to the driver
+// (rounding.cuh). The reduction by ln 2 rounds to the nearest whole power through 1.5 * 2^52, the polynomial is
+// libdevice's, and a power past the exponent's range is applied in two halves, or overflows to infinity or flushes to zero.
+__device__ __forceinline__ double libdevice_exp(double x) {
+    const double shifted = __fma_rn(x, __longlong_as_double(0x3FF71547652B82FEll), __longlong_as_double(0x4338000000000000ll));
+    const int power = __double2loint(shifted);
+    const double whole = __dadd_rn(shifted, __longlong_as_double(0xC338000000000000ll));
+    double reduced = __fma_rn(whole, __longlong_as_double(0xBFE62E42FEFA39EFll), x);
+    reduced = __fma_rn(whole, __longlong_as_double(0xBC7ABC9E3B39803Fll), reduced);
+    double series = __fma_rn(__longlong_as_double(0x3E5ADE1569CE2BDFll), reduced, __longlong_as_double(0x3E928AF3FCA213EAll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3EC71DEE62401315ll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3EFA01997C89EB71ll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3F2A01A014761F65ll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3F56C16C1852B7AFll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3F81111111122322ll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3FA55555555502A1ll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3FC5555555555511ll));
+    series = __fma_rn(series, reduced, __longlong_as_double(0x3FE000000000000Bll));
+    series = __fma_rn(series, reduced, 1.0);
+    series = __fma_rn(series, reduced, 1.0);
+    double result = __hiloint2double(__double2hiint(series) + (power << 20), __double2loint(series));
+    const float magnitude = fabsf(__int_as_float(__double2hiint(x)));
+    if (!(magnitude < __int_as_float(0x4086232B))) {
+        const double overflow = __dadd_rn(x, __longlong_as_double(0x7FF0000000000000ll));
+        result = x < 0.0 ? 0.0 : overflow;
+        if (magnitude < __int_as_float(0x40874800)) {
+            const int half = power / 2;
+            result = __dmul_rn(__hiloint2double(__double2hiint(series) + (half << 20), __double2loint(series)),
+                __hiloint2double(((power - half) << 20) + 0x3FF00000, 0));
+        }
+    }
+    return result;
+}
+
 // vae_channel_rms_norm_f32: RMS over channels at each position, sqrt(C)
 // scale, 1e-12 zero guard, f64 accumulation (reference engine convention),
 // optional fused SiLU applied after the f32 rounding (host rounding order).
@@ -455,10 +490,10 @@ extern "C" __global__ void vae_channel_rms_norm_f32(
         double sum = 0.0;
         for (int ch = first; ch < channels; ch += VAE_RMS_FOLD) {
             const double v = (double) x[ch * plane + pos];
-            sum += v * v;
+            sum = __fma_rn(v, v, sum);
         }
         for (unsigned int carry = leaf; carry & 1u; carry >>= 1) {
-            sum = folded[--depth] + sum;
+            sum = __dadd_rn(folded[--depth], sum);
         }
         folded[depth++] = sum;
     }
@@ -469,10 +504,10 @@ extern "C" __global__ void vae_channel_rms_norm_f32(
     const double scale = sqrt((double) channels) / norm;
     for (int ch = 0; ch < channels; ++ch) {
         const int idx = ch * plane + pos;
-        float value = (float) ((double) x[idx] * scale * (double) gamma[ch]);
+        float value = (float) __dmul_rn(__dmul_rn((double) x[idx], scale), (double) gamma[ch]);
         if (apply_silu) {
             const double s = (double) value;
-            value = (float) (s / (1.0 + exp(-s)));
+            value = (float) (s / __dadd_rn(1.0, libdevice_exp(-s)));
         }
         out[idx] = value;
     }
@@ -498,12 +533,12 @@ extern "C" __global__ void vae_channel_rms_norm_fast_f32(
         sum_sq = fmaf(v, v, sum_sq);
     }
     const float norm = fmaxf(sqrtf(sum_sq), 1.0e-12f);
-    const float scale = sqrtf((float) channels) / norm;
+    const float scale = approximate_quotient(sqrtf((float) channels), norm);
     for (int ch = 0; ch < channels; ++ch) {
         const size_t idx = (size_t) ch * plane + pos;
-        float value = x[idx] * scale * gamma[ch];
+        float value = __fmul_rn(__fmul_rn(x[idx], scale), gamma[ch]);
         if (apply_silu) {
-            value = value / (1.0f + expf(-value));
+            value = approximate_quotient(value, __fadd_rn(approximate_exp_negated(value), 1.0f));
         }
         out[idx] = value;
     }
@@ -803,8 +838,11 @@ __device__ __forceinline__ unsigned int mad_value_rank(
     return rank;
 }
 
+// mad_raw_weight is a rank's weight in [-1, 1]: twice the rank's midpoint (a sum, as it compiled) over the width, minus
+// one in the same fused step.
 __device__ __forceinline__ float mad_raw_weight(unsigned int rank, unsigned int width) {
-    return 2.0f * ((float)rank + 0.5f) / (float)width - 1.0f;
+    const float midpoint = __fadd_rn((float)rank, 0.5f);
+    return __fmaf_rn(__fadd_rn(midpoint, midpoint), approximate_reciprocal((float)width), -1.0f);
 }
 
 __device__ __forceinline__ unsigned int mad_distance_rank(
@@ -812,7 +850,7 @@ __device__ __forceinline__ unsigned int mad_distance_rank(
         unsigned int width,
         double location,
         unsigned int index) {
-    const double distance = fabs((double)row[index] - location);
+    const double distance = fabs(__dsub_rn((double)row[index], location));
     const unsigned int value_rank = mad_value_rank(row, width, index);
     const bool left = (double)row[index] < location;
     unsigned int rank = 0;
@@ -820,7 +858,7 @@ __device__ __forceinline__ unsigned int mad_distance_rank(
         if (other == index) {
             continue;
         }
-        const double other_distance = fabs((double)row[other] - location);
+        const double other_distance = fabs(__dsub_rn((double)row[other], location));
         if (other_distance < distance) {
             ++rank;
             continue;
@@ -848,17 +886,17 @@ __device__ __forceinline__ void mad_row_facts(
         double * c_out) {
     double location = 0.0;
     for (unsigned int index = 0; index < width; ++index) {
-        const float normalized = mad_raw_weight(mad_value_rank(row, width, index), width) / (float)width;
+        const float normalized = approximate_quotient(mad_raw_weight(mad_value_rank(row, width, index), width), (float)width);
         location += (double)row[index] * (double)normalized;
     }
     const double two_over_width = 2.0 / (double)width;
     double scale = 0.0;
     double c = 0.0;
     for (unsigned int index = 0; index < width; ++index) {
-        const double distance = fabs((double)row[index] - location);
+        const double distance = fabs(__dsub_rn((double)row[index], location));
         const float raw = mad_raw_weight(mad_distance_rank(row, width, location, index), width);
         scale += distance * (double)raw;
-        c += (double)raw * two_over_width * ((double)row[index] >= location ? 1.0 : -1.0);
+        c = __fma_rn(__dmul_rn((double)raw, two_over_width), (double)row[index] >= location ? 1.0 : -1.0, c);
     }
     *location_out = location;
     *inverse_out = 1.0 / (scale * two_over_width + (double)epsilon);

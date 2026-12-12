@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 
+	"overgo/internal/apimanifest"
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/modelrecipe"
@@ -155,18 +159,27 @@ func projectedDocuments(
 	return documents, page.Truncated, err
 }
 
+// heldAccountQuery names, on the stream's own address, the stream whose account a reader asks for
+// (runtimeActivityAccount).
+const heldAccountQuery = "held"
+
 func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *http.Request) {
-	events, requests, unsubscribe, err := h.events.subscribe(h.config.MaxStoredResponses)
+	if held := request.URL.Query().Get(heldAccountQuery); held != "" {
+		h.runtimeActivityAccount(response, request, held)
+		return
+	}
+	subscriber, unsubscribe, err := h.events.subscribe(h.config.MaxStoredResponses)
 	if err != nil {
 		writeGenerationError(response, err)
 		return
 	}
 	defer unsubscribe()
+	response.Header().Set(apimanifest.HeldAccountHeader, "?"+url.Values{heldAccountQuery: {strconv.FormatUint(subscriber.number, 10)}}.Encode())
 	flusher, ok := beginSSE(response)
 	if !ok {
 		return
 	}
-	stream := newSSEEmitter(request.Context(), response, flusher)
+	stream := newSSEEmitter(request.Context(), io.MultiWriter(response, &subscriber.account), flusher)
 	// snapshots sends every state a stream shows, at connect and when it fell
 	// a queue behind; serving events at or before its cursor are already in it.
 	var cursor uint64
@@ -202,23 +215,25 @@ func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *h
 	if snapshots() != nil {
 		return
 	}
+	subscriber.account.handle()
 	for {
 		var event hubEvent
 		var open bool
 		select {
-		case event, open = <-events:
+		case event, open = <-subscriber.events:
 		default:
 			// The queue is empty. That the request log changed is said only here, behind every queued event, so it
 			// never stands between a stream and an event it was sent.
 			select {
 			case <-request.Context().Done():
 				return
-			case <-requests:
+			case <-subscriber.requests:
 				if stream.named(hubRequestsChanged, struct{}{}) != nil {
 					return
 				}
+				subscriber.account.handle()
 				continue
-			case event, open = <-events:
+			case event, open = <-subscriber.events:
 			}
 		}
 		if !open {
@@ -230,16 +245,36 @@ func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *h
 		case hubRecordsChanged:
 			err = activity()
 		case "runtime.serving":
-			serving := event.value.(runtimeServingEvent)
-			if serving.Cursor <= cursor {
-				continue
+			// A serving event at or before the cursor is in what the stream has sent.
+			if serving := event.value.(runtimeServingEvent); serving.Cursor > cursor {
+				cursor, err = serving.Cursor, stream.named(event.name, serving)
 			}
-			cursor, err = serving.Cursor, stream.named(event.name, serving)
 		default:
 			err = stream.named(event.name, event.value)
 		}
 		if err != nil {
 			return
 		}
+		subscriber.account.handle()
 	}
+}
+
+// runtimeActivityAccount answers, for the stream the query numbers, the bytes it has written once it has handled every
+// event queued for it when asked (streamAccount): a stream that has ended, or never was, has written nothing its reader
+// can still wait for. The stream's response names this address (apimanifest.HeldAccountHeader).
+func (h *Handler) runtimeActivityAccount(response http.ResponseWriter, request *http.Request, held string) {
+	number, err := strconv.ParseUint(held, 10, 64)
+	if err != nil {
+		writeError(response, http.StatusBadRequest, "invalid_request_error", "held names a stream by its number: "+err.Error())
+		return
+	}
+	// The answer is no subscription: a swap proxy waits for it as for any other.
+	response.Header().Del(apimanifest.HeldOpenHeader)
+	var written uint64
+	if account := h.events.heldAccount(number); account != nil {
+		written = account.settled(request.Context())
+	}
+	writeJSON(response, http.StatusOK, struct {
+		Written uint64 `json:"written"`
+	}{written})
 }

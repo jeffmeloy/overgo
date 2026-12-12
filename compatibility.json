@@ -214,18 +214,37 @@
   },
   {
    "id": "audio-cpu-publication-recovery",
-   "evidence_tier": "fixture-gated",
-   "artifact_identity": "model:sha256:1712f360981e18b30efad1e17611d16066549b820da88c0eb7c7b6f6ad39c098",
-   "summary": "Real adapter publication interrupted after the weight write or at the store commit leaves no partial checkpoint authority. A candidate cannot reuse predecessor verification or execute an unpublished checkpoint. Isolated backup tail repair and supported compaction retain exact checkpoint state; resumed source, loss, weights and optimizer match an uninterrupted update. Full non-short acceptance is mandatory. Canonical user models, datasets and stores are not damaged; no device or arbitrary-corruption recovery claim.",
+   "evidence_tier": "contract-tested",
+   "summary": "Checkpoint publication recovery on host fixtures: a publication whose weight writer fails leaves no target, and an overwrite or tampered weights refuse; a batch the store fails to commit publishes nothing and leaves the head; a torn journal tail recovers to the committed prefix; a release keeps every artifact the live set reaches; an activation refuses verifier output for another recipe. The real-weight exact resume is the claim asr-cpu-exact-adapter-resume. No real-weight, device or arbitrary-corruption recovery claim.",
    "evidence": [
     {
-     "path": "internal/audioparity/audio_recovery_test.go",
-     "contains": "func TestAudioPublicationRecoveryAcceptance(",
+     "path": "internal/trainingprogram/checkpoint_test.go",
+     "contains": "func TestProductionCheckpointResumeExact(",
      "role": "artifact"
     },
     {
-     "path": "internal/trainingworkflow/input_projection.go",
-     "contains": "func RestoreInputProjection(",
+     "path": "internal/overgodb/store_test.go",
+     "contains": "func TestFailedBatchPublishesNothing(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/overgodb/store_test.go",
+     "contains": "func TestTornTailRecovered(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/overgodb/release_test.go",
+     "contains": "func TestReleaseKeepsChainAuthority(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/trainingworkflow/recipe_eligibility_test.go",
+     "contains": "func TestEveryRetiredLifecycleFailureIsStillCaught(",
+     "role": "artifact"
+    },
+    {
+     "path": "internal/trainingprogram/checkpoint.go",
+     "contains": "func PublishCheckpoint(",
      "role": "source"
     }
    ]

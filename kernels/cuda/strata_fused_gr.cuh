@@ -28,10 +28,16 @@ constexpr int kFusedGrMaxT = 8;
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
-    for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+    for (int o = 16; o > 0; o >>= 1) v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, o));
     return v;
 }
 __device__ __forceinline__ float sigmoidf_(float x) { return 1.0f / (1.0f + __expf(-x)); }
+// rounded_gate_weight is twice sigmoidf_, each step's rounding named (strata_exp_negated) and the doubling a sum as it
+// compiled, for the rounded norm kernel (gr_norm_split_kernel); sigmoidf_'s other callers compile as they did.
+__device__ __forceinline__ float rounded_gate_weight(float x) {
+    const float sigmoid = 1.0f / __fadd_rn(strata_exp_negated(x), 1.0f);
+    return __fadd_rn(sigmoid, sigmoid);
+}
 
 struct FusedGrArgs {
     const float* R = nullptr;          ///< (hc, n_embd), read by `down`; `up` updates it in place when apply
@@ -379,8 +385,12 @@ __device__ __forceinline__ void gr_norm_split_kernel(const GrMulti& m) {
     const int c = blockIdx.y;
     float* xn = m.xn + (size_t) blockIdx.x * D;
     const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
-    const float gw = a.apply ? 2.0f * sigmoidf_(a.inj_prev[c] / (float) HC) : 0.0f;
+    // The division by HC, a power of two, is the product with its exact reciprocal, as it compiled.
+    const float gw = a.apply ? rounded_gate_weight(__fmul_rn(a.inj_prev[c], 1.0f / (float) HC)) : 0.0f;
     float ss = 0.0f;
+    // Unrolled by two as nvcc unrolled it when the squares were written as an expression it contracted; written with
+    // their rounding, the loop would otherwise unroll by its own count.
+#pragma unroll 2
     for (int i = t * 4; i < D; i += THREADS * 4) {
         if (i / N != c) continue;                       // another stream's element: another block's
         const int d = i - c * N;
@@ -390,25 +400,25 @@ __device__ __forceinline__ void gr_norm_split_kernel(const GrMulti& m) {
             r.x = fmaf(b.x, gw, r.x); r.y = fmaf(b.y, gw, r.y);
             r.z = fmaf(b.z, gw, r.z); r.w = fmaf(b.w, gw, r.w);
         }
-        const float sq = r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w;
-        ss += sq;
+        const float sq = __fmaf_rn(r.w, r.w, __fmaf_rn(r.z, r.z, __fmaf_rn(r.x, r.x, __fmul_rn(r.y, r.y))));
+        ss = __fadd_rn(ss, sq);
         // Retain the unscaled product in the existing scratch instead of reloading R
         // and recomputing the pending write after the reduction.
         const float4 g = *reinterpret_cast<const float4*>(a.w_norm + i);
-        *reinterpret_cast<float4*>(xn + i) = make_float4(r.x * g.x, r.y * g.y, r.z * g.z, r.w * g.w);
+        *reinterpret_cast<float4*>(xn + i) = make_float4(__fmul_rn(r.x, g.x), __fmul_rn(r.y, g.y), __fmul_rn(r.z, g.z), __fmul_rn(r.w, g.w));
     }
     const float v = warp_sum(ss);
     if (lane == 0) part[warp] = v;
     __syncthreads();
     if (t == 0) {
         float s = 0.0f;
-        for (int w = 0; w < WARPS; ++w) s += part[w];
-        s_rs = rsqrtf(s / (float) N + a.eps);
+        for (int w = 0; w < WARPS; ++w) s = __fadd_rn(s, part[w]);
+        s_rs = rsqrtf(__fadd_rn(s / (float) N, a.eps));
         a.rs[c] = s_rs;
     }
     __syncthreads();
     const float rs = s_rs;
-    for (int d = t; d < N; d += THREADS) xn[c * N + d] *= rs;
+    for (int d = t; d < N; d += THREADS) xn[c * N + d] = __fmul_rn(xn[c * N + d], rs);
 }
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800

@@ -115,41 +115,43 @@ __device__ __forceinline__ void strata_gdn_step_norm_body(
             if (rg == 0) sk[nxt][col] = ht_next[qk + qh * S + col];
             else if (rg == 1 && need_next) sq[nxt][col] = ht_next[qh * S + col];
         }
-        const float g = __expf(gate[(size_t) t * h_v + head]);
+        const float g = strata_exp(gate[(size_t) t * h_v + head]);
         float kv = 0.0f;
 #pragma unroll
         for (int r = 0; r < RPG; ++r) kv = fmaf(s[r], sk[cur][rg * RPG + r], kv);
         red_kv[rg][col] = kv;
         __syncthreads();
-        const float kv_col = red_kv[0][col] + red_kv[1][col] + red_kv[2][col] + red_kv[3][col];
-        const float delta = (ht[2 * qk + head * S + col] - g * kv_col) * beta[(size_t) t * h_v + head];
+        const float kv_col = __fadd_rn(__fadd_rn(__fadd_rn(red_kv[0][col], red_kv[1][col]), red_kv[2][col]), red_kv[3][col]);
+        const float delta = __fmul_rn(__fmaf_rn(-g, kv_col, ht[2 * qk + head * S + col]), beta[(size_t) t * h_v + head]);
         if (!need_out) {
 #pragma unroll
-            for (int r = 0; r < RPG; ++r) s[r] = fmaf(g, s[r], sk[cur][rg * RPG + r] * delta);
+            for (int r = 0; r < RPG; ++r) s[r] = fmaf(g, s[r], __fmul_rn(sk[cur][rg * RPG + r], delta));
             continue;
         }
         float o = 0.0f;
 #pragma unroll
         for (int r = 0; r < RPG; ++r) {
-            s[r] = fmaf(g, s[r], sk[cur][rg * RPG + r] * delta);
+            s[r] = fmaf(g, s[r], __fmul_rn(sk[cur][rg * RPG + r], delta));
             o = fmaf(s[r], sq[cur][rg * RPG + r], o);
         }
         red_o[rg][col] = o;
         __syncthreads();
         float oc = 0.0f, sq_part = 0.0f;
         if (rg == 0) {
-            oc = (red_o[0][col] + red_o[1][col] + red_o[2][col] + red_o[3][col]) * rsqrtf((float) S);
-            sq_part = oc * oc;
+            oc = __fmul_rn(__fadd_rn(__fadd_rn(__fadd_rn(red_o[0][col], red_o[1][col]), red_o[2][col]), red_o[3][col]),
+                rsqrtf((float) S));
+            sq_part = __fmul_rn(oc, oc);
         }
-        for (int o2 = 16; o2 > 0; o2 >>= 1) sq_part += __shfl_xor_sync(0xffffffffu, sq_part, o2);
+        for (int o2 = 16; o2 > 0; o2 >>= 1) sq_part = __fadd_rn(sq_part, __shfl_xor_sync(0xffffffffu, sq_part, o2));
         if (rg == 0 && (col & 31) == 0) wsum[col >> 5] = sq_part;
         __syncthreads();
         if (rg == 0) {
-            const float ss = wsum[0] + wsum[1] + wsum[2] + wsum[3];
-            const float scale = rsqrtf(ss / (float) S + eps);
+            const float ss = __fadd_rn(__fadd_rn(__fadd_rn(wsum[0], wsum[1]), wsum[2]), wsum[3]);
+            // S is a power of two, so the mean is the sum times its exact reciprocal, fused with epsilon's sum.
+            const float scale = rsqrtf(__fmaf_rn(ss, 1.0f / (float) S, eps));
             const float zz = z[(size_t) t * value_dim + head * S + col];
-            const float sig = 1.0f / (1.0f + __expf(-zz));
-            const float yv = oc * scale * gam * (silu ? zz * sig : sig);
+            const float sig = 1.0f / __fadd_rn(strata_exp_negated(zz), 1.0f);
+            const float yv = __fmul_rn(__fmul_rn(__fmul_rn(oc, scale), gam), silu ? __fmul_rn(zz, sig) : sig);
             y[(size_t) t * value_dim + head * S + col] = yv;
         }
     }

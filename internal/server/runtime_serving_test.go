@@ -158,8 +158,8 @@ func TestRuntimeStreamDeliversServingObservation(t *testing.T) {
 		handler.servingEvents.mu.Unlock()
 		handler.events.mu.Lock()
 		buffered := 0
-		for channel := range handler.events.subscribers {
-			buffered += len(channel)
+		for _, subscriber := range handler.events.subscribers {
+			buffered += len(subscriber.events)
 		}
 		handler.events.mu.Unlock()
 		if failedCursor != initial.Cursor || buffered != 0 {

@@ -85,13 +85,13 @@ extern "C" __global__ void l2_norm_f32(
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const float value = input[offset + column];
-        sum_squares += value * value;
+        sum_squares = __fmaf_rn(value, value, sum_squares);
     }
     __shared__ float partial[256];
     sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = 1.0f / fmaxf(sqrtf(sum_squares), epsilon);
+    const float inverse = approximate_reciprocal(fmaxf(sqrtf(sum_squares), epsilon));
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        output[offset + column] = input[offset + column] * inverse;
+        output[offset + column] = __fmul_rn(input[offset + column], inverse);
     }
 }
 
@@ -114,7 +114,7 @@ extern "C" __global__ void l2_norm_backward_f32(
     double sum_squares = 0.0;
     for (unsigned int column = 0; column < width; ++column) {
         const double value = (double)input[offset + column];
-        sum_squares += value * value;
+        sum_squares = __fma_rn(value, value, sum_squares);
     }
     const double norm = sqrt(sum_squares);
     const double inverse = 1.0 / fmax(norm, (double)epsilon);
@@ -122,14 +122,14 @@ extern "C" __global__ void l2_norm_backward_f32(
     double dot = 0.0;
     if (!clamped) {
         for (unsigned int column = 0; column < width; ++column) {
-            dot += (double)grad_output[offset + column] * (double)input[offset + column];
+            dot = __fma_rn((double)grad_output[offset + column], (double)input[offset + column], dot);
         }
     }
-    const double inverse_cubed = inverse * inverse * inverse;
+    const double inverse_cubed = __dmul_rn(__dmul_rn(inverse, inverse), inverse);
     for (unsigned int column = 0; column < width; ++column) {
-        double gradient = inverse * (double)grad_output[offset + column];
+        double gradient = __dmul_rn(inverse, (double)grad_output[offset + column]);
         if (!clamped) {
-            gradient -= inverse_cubed * (double)input[offset + column] * dot;
+            gradient = __fma_rn(__dmul_rn(inverse_cubed, (double)input[offset + column]), -dot, gradient);
         }
         grad_input[offset + column] = (float)gradient;
     }

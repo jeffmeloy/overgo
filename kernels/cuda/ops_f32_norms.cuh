@@ -15,13 +15,12 @@ extern "C" __global__ void rms_norm_f32(
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const float value = input[offset + column];
-        sum_squares += value * value;
+        sum_squares = __fmaf_rn(value, value, sum_squares);
     }
     __shared__ float partial[256];
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        output[offset + column] = input[offset + column] * inverse;
+        output[offset + column] = __fmul_rn(input[offset + column], inverse);
     }
 }
 
@@ -41,13 +40,12 @@ extern "C" __global__ void weighted_rms_norm_f32(
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const float value = input[offset + column];
-        sum_squares += value * value;
+        sum_squares = __fmaf_rn(value, value, sum_squares);
     }
     __shared__ float partial[256];
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        output[offset + column] = input[offset + column] * inverse * weight[(row % weight_rows) * width + column];
+        output[offset + column] = __fmul_rn(__fmul_rn(input[offset + column], inverse), weight[(row % weight_rows) * width + column]);
     }
 }
 
@@ -64,15 +62,14 @@ extern "C" __global__ void weighted_rms_norm_add_f32(
     const unsigned int offset = row * width;
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float merged = left[offset + column] + right[offset + column];
-        sum_squares += merged * merged;
+        const float merged = __fadd_rn(left[offset + column], right[offset + column]);
+        sum_squares = __fmaf_rn(merged, merged, sum_squares);
     }
     __shared__ float partial[256];
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float merged = left[offset + column] + right[offset + column];
-        output[offset + column] = merged * inverse * weight[column];
+        const float merged = __fadd_rn(left[offset + column], right[offset + column]);
+        output[offset + column] = __fmul_rn(__fmul_rn(merged, inverse), weight[column]);
     }
 }
 
@@ -98,38 +95,42 @@ extern "C" __global__ void weighted_rms_norm_bias_f32(
 #pragma unroll
         for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
             const unsigned int column = threadIdx.x + index * blockDim.x;
-            const float merged = column < width ? input[offset + column] + bias[column] : 0.0f;
+            const float merged = column < width ? __fadd_rn(input[offset + column], bias[column]) : 0.0f;
             values[index] = merged;
-            sum_squares += merged * merged;
+            sum_squares = __fmaf_rn(merged, merged, sum_squares);
         }
-        sum_squares = block_sum_f32(sum_squares, partial);
-        const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+        const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
 #pragma unroll
         for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
             const unsigned int column = threadIdx.x + index * blockDim.x;
             if (column >= width) {
                 break;
             }
-            output[offset + column] = values[index] * inverse * weight[column];
+            output[offset + column] = __fmul_rn(__fmul_rn(values[index], inverse), weight[column]);
         }
         return;
     }
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float merged = input[offset + column] + bias[column];
-        sum_squares += merged * merged;
+        const float merged = __fadd_rn(input[offset + column], bias[column]);
+        sum_squares = __fmaf_rn(merged, merged, sum_squares);
     }
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float merged = input[offset + column] + bias[column];
-        output[offset + column] = merged * inverse * weight[column];
+        const float merged = __fadd_rn(input[offset + column], bias[column]);
+        output[offset + column] = __fmul_rn(__fmul_rn(merged, inverse), weight[column]);
     }
 }
 
 // weighted_rms_norm_bias_rope_3axis_f32 fuses optional rank-1 bias add,
 // weighted RMS normalization across all heads of a token, and 3-axis
 // partitioned RoPE in one pass, sharing per-token sin/cos tables across heads.
+// rope_rotated is a value pair rotated by an angle of sine s and cosine c, each sum fused with x0's product as the
+// rotation compiled.
+__device__ __forceinline__ float2 rope_rotated(float x0, float x1, float s, float c) {
+    return make_float2(__fmaf_rn(x0, c, -__fmul_rn(x1, s)), __fmaf_rn(x0, s, __fmul_rn(x1, c)));
+}
+
 extern "C" __global__ void weighted_rms_norm_bias_rope_3axis_f32(
         const float * input,
         const float * bias,
@@ -178,8 +179,8 @@ extern "C" __global__ void weighted_rms_norm_bias_rope_3axis_f32(
             local_pair = threadIdx.x - p01;
             axis_dim = c2;
         }
-        const float theta = (float) axis_pos *
-            exp2f(log2f(frequency_base) * (-2.0f * (float) local_pair / (float) axis_dim));
+        const float theta = __fmul_rn((float) axis_pos, exp2f(__fmul_rn(log2f(frequency_base),
+            approximate_quotient(__fmul_rn((float) local_pair, -2.0f), (float) axis_dim))));
         float sine;
         float cosine;
         sincosf(theta, &sine, &cosine);
@@ -202,26 +203,25 @@ extern "C" __global__ void weighted_rms_norm_bias_rope_3axis_f32(
                 float2 v = in2[pair];
                 if (bias2 != nullptr) {
                     const float2 b = bias2[pair];
-                    v.x += b.x;
-                    v.y += b.y;
+                    v.x = __fadd_rn(v.x, b.x);
+                    v.y = __fadd_rn(v.y, b.y);
                 }
                 vals[slot] = v;
-                sum_squares += v.x * v.x + v.y * v.y;
+                sum_squares = __fadd_rn(sum_squares, __fmaf_rn(v.x, v.x, __fmul_rn(v.y, v.y)));
             }
         }
-        sum_squares = block_sum_f32(sum_squares, partial);
-        const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+        const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
 #pragma unroll
         for (unsigned int slot = 0; slot < 8u; ++slot) {
             const unsigned int pair = threadIdx.x + slot * blockDim.x;
             if (pair < total_pairs) {
                 const float2 w = weight2[pair];
-                const float x0 = vals[slot].x * inverse * w.x;
-                const float x1 = vals[slot].y * inverse * w.y;
+                const float x0 = __fmul_rn(__fmul_rn(vals[slot].x, inverse), w.x);
+                const float x1 = __fmul_rn(__fmul_rn(vals[slot].y, inverse), w.y);
                 const unsigned int hp = pair % head_pairs;
                 const float s = s_sin[hp];
                 const float c = s_cos[hp];
-                out2[pair] = make_float2(x0 * c - x1 * s, x0 * s + x1 * c);
+                out2[pair] = rope_rotated(x0, x1, s, c);
             }
         }
         return;
@@ -232,27 +232,26 @@ extern "C" __global__ void weighted_rms_norm_bias_rope_3axis_f32(
         float2 v = in2[pair];
         if (bias2 != nullptr) {
             const float2 b = bias2[pair];
-            v.x += b.x;
-            v.y += b.y;
+            v.x = __fadd_rn(v.x, b.x);
+            v.y = __fadd_rn(v.y, b.y);
         }
-        sum_squares += v.x * v.x + v.y * v.y;
+        sum_squares = __fadd_rn(sum_squares, __fmaf_rn(v.x, v.x, __fmul_rn(v.y, v.y)));
     }
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int pair = threadIdx.x; pair < total_pairs; pair += blockDim.x) {
         float2 v = in2[pair];
         if (bias2 != nullptr) {
             const float2 b = bias2[pair];
-            v.x += b.x;
-            v.y += b.y;
+            v.x = __fadd_rn(v.x, b.x);
+            v.y = __fadd_rn(v.y, b.y);
         }
         const float2 w = weight2[pair];
-        const float x0 = v.x * inverse * w.x;
-        const float x1 = v.y * inverse * w.y;
+        const float x0 = __fmul_rn(__fmul_rn(v.x, inverse), w.x);
+        const float x1 = __fmul_rn(__fmul_rn(v.y, inverse), w.y);
         const unsigned int hp = pair % head_pairs;
         const float s = s_sin[hp];
         const float c = s_cos[hp];
-        out2[pair] = make_float2(x0 * c - x1 * s, x0 * s + x1 * c);
+        out2[pair] = rope_rotated(x0, x1, s, c);
     }
 }
 
@@ -287,17 +286,16 @@ extern "C" __global__ void weighted_rms_norm_q8_0_f32(
         float sum_squares = 0.0f;
 #pragma unroll
         for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
-            sum_squares += values[index] * values[index];
+            sum_squares = __fmaf_rn(values[index], values[index], sum_squares);
         }
-        sum_squares = block_sum_f32(sum_squares, partial);
-        const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+        const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
 #pragma unroll
         for (unsigned int index = 0; index < NORM_ROW_VALUES; ++index) {
             const unsigned int column = threadIdx.x + index * blockDim.x;
             if (column >= width) {
                 break;
             }
-            const float value = values[index] * inverse * weights[index];
+            const float value = __fmul_rn(__fmul_rn(values[index], inverse), weights[index]);
             output[offset + column] = value;
             store_q8_input_warp(quantized, row * blocks_per_row + column / Q8_0_BLOCK_WIDTH, value, lane);
         }
@@ -306,12 +304,11 @@ extern "C" __global__ void weighted_rms_norm_q8_0_f32(
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const float value = input[offset + column];
-        sum_squares += value * value;
+        sum_squares = __fmaf_rn(value, value, sum_squares);
     }
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float value = input[offset + column] * inverse * row_weight[column];
+        const float value = __fmul_rn(__fmul_rn(input[offset + column], inverse), row_weight[column]);
         output[offset + column] = value;
         store_q8_input_warp(quantized, row * blocks_per_row + column / Q8_0_BLOCK_WIDTH, value, lane);
     }
@@ -331,17 +328,16 @@ extern "C" __global__ void weighted_rms_norm_add_q8_0_f32(
     const unsigned int offset = row * width;
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float merged = left[offset + column] + right[offset + column];
-        sum_squares += merged * merged;
+        const float merged = __fadd_rn(left[offset + column], right[offset + column]);
+        sum_squares = __fmaf_rn(merged, merged, sum_squares);
     }
     __shared__ float partial[256];
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     const unsigned int blocks_per_row = width / Q8_0_BLOCK_WIDTH;
     const unsigned int lane = threadIdx.x % CUDA_WARP_WIDTH;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float merged = left[offset + column] + right[offset + column];
-        const float normalized = merged * inverse * weight[column];
+        const float merged = __fadd_rn(left[offset + column], right[offset + column]);
+        const float normalized = __fmul_rn(__fmul_rn(merged, inverse), weight[column]);
         output[offset + column] = normalized;
         store_q8_input_warp(
             quantized,
@@ -367,18 +363,17 @@ extern "C" __global__ void weighted_rms_gate_f32(
     const unsigned int offset = row * width;
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float source = left[offset + column] +
-            (use_add != 0 ? right[offset + column] : 0.0f);
-        sum_squares += source * source;
+        const float source = __fadd_rn(left[offset + column],
+            use_add != 0 ? right[offset + column] : 0.0f);
+        sum_squares = __fmaf_rn(source, source, sum_squares);
     }
     __shared__ float partial[256];
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const unsigned int index = offset + column;
-        const float source = left[index] + (use_add != 0 ? right[index] : 0.0f);
-        output[index] = source * inverse * weight[column] *
-            activated_gate_value(gate[index], activation);
+        const float source = __fadd_rn(left[index], use_add != 0 ? right[index] : 0.0f);
+        output[index] = __fmul_rn(__fmul_rn(__fmul_rn(source, inverse), weight[column]),
+            activated_gate_value(gate[index], activation));
     }
 }
 
@@ -399,20 +394,19 @@ extern "C" __global__ void weighted_rms_gate_q8_0_f32(
     const unsigned int offset = row * width;
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        const float source = left[offset + column] +
-            (use_add != 0 ? right[offset + column] : 0.0f);
-        sum_squares += source * source;
+        const float source = __fadd_rn(left[offset + column],
+            use_add != 0 ? right[offset + column] : 0.0f);
+        sum_squares = __fmaf_rn(source, source, sum_squares);
     }
     __shared__ float partial[256];
-    sum_squares = block_sum_f32(sum_squares, partial);
-    const float inverse = rsqrtf(sum_squares / (float) width + epsilon);
+    const float inverse = rms_inverse(block_sum_f32(sum_squares, partial), (float) width, epsilon);
     const unsigned int blocks_per_row = width / Q8_0_BLOCK_WIDTH;
     const unsigned int lane = threadIdx.x % CUDA_WARP_WIDTH;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const unsigned int index = offset + column;
-        const float source = left[index] + (use_add != 0 ? right[index] : 0.0f);
-        const float value = source * inverse * weight[column] *
-            activated_gate_value(gate[index], activation);
+        const float source = __fadd_rn(left[index], use_add != 0 ? right[index] : 0.0f);
+        const float value = __fmul_rn(__fmul_rn(__fmul_rn(source, inverse), weight[column]),
+            activated_gate_value(gate[index], activation));
         output[index] = value;
         store_q8_input_warp(
             quantized,
@@ -428,16 +422,8 @@ extern "C" __global__ void weighted_rms_gate_q8_0_f32(
 // row in registers (835d439d4) it fused the mean, the row's sum times the width's reciprocal, into each centred value,
 // so every layer norm of Unlimited-OCR's projector came out an ulp apart from the rows its exact suite was recorded on,
 // and its paired reading two tokens short (ocr-determinism). Each step written with its rounding compiles to that step
-// alone, whichever way a row is read and whichever driver compiles it (cmd/kernel-manifest
-// TestALayerNormRowNamesItsRounding).
-
-// layer_norm_reciprocal is the width's approximate reciprocal, the one -use_fast_math divides by (div.approx), named so
-// the products with it are rounded where written.
-__device__ __forceinline__ float layer_norm_reciprocal(unsigned int width) {
-    float reciprocal;
-    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(reciprocal) : "f"((float) width));
-    return reciprocal;
-}
+// alone, whichever way a row is read and whichever driver compiles it (rounding.cuh, kernels/manifest.json
+// roundedFunctions).
 
 extern "C" __global__ void layer_norm_f32(
         const float * input,
@@ -455,7 +441,7 @@ extern "C" __global__ void layer_norm_f32(
         sum = __fadd_rn(sum, input[offset + column]);
     }
     __shared__ float partial[256];
-    const float reciprocal = layer_norm_reciprocal(width);
+    const float reciprocal = approximate_reciprocal((float) width);
     const float mean = __fmul_rn(block_sum_f32(sum, partial), reciprocal);
     float sum_squares = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
@@ -503,7 +489,7 @@ __device__ __forceinline__ void layer_norm_modulate_row(
         float epsilon,
         unsigned int adaptive,
         float * partial) {
-    const float reciprocal = layer_norm_reciprocal(width);
+    const float reciprocal = approximate_reciprocal((float) width);
     if (width <= NORM_ROW_VALUES * blockDim.x) {
         float centered[NORM_ROW_VALUES];
         float sum = 0.0f;

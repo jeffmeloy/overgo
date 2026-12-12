@@ -64,7 +64,7 @@
     },
     {
       "source": "kernels/cuda/ops_f32.cu",
-      "sourceSha256": "fecc4d02774e27a53c82a1bb22c668bfe0dade4f93ec88864ba6dc60d1ef7e43",
+      "sourceSha256": "06e6cfde6f8e99fd9770fe24909d854f1520d9fc84e0fe84ead81cc6e0057c95",
       "sourceDependencies": [
         {
           "path": "kernels/cuda/attention_row.cuh",
@@ -80,7 +80,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_activations.cuh",
-          "sha256": "46c6d523bf0c747805112b1ff507e560272f3203172d2b120d6d361757879f0d"
+          "sha256": "05d370d65ce889fb5c1c171dd8508ed466494478e1b3557bf112636c0e78a563"
         },
         {
           "path": "kernels/cuda/ops_f32_attention.cuh",
@@ -92,7 +92,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
-          "sha256": "b024aeffea8d1f4a23d31dc47c534e2cbf0f7c13f2910e282958dcac4252816d"
+          "sha256": "666c968714471177ddc971617e8792310f1bef3733e7bfdc175a10c46546476c"
         },
         {
           "path": "kernels/cuda/ops_f32_elementwise.cuh",
@@ -108,11 +108,11 @@
         },
         {
           "path": "kernels/cuda/ops_f32_int8_product.cuh",
-          "sha256": "98876d8f324935f26436819cae48c0b2aa47d326ca004e36b2fcf7c34546b518"
+          "sha256": "754e489a51a54b0bbb1a2a67c6a266a95cc0c95656e0ed9bf5344f453585eb76"
         },
         {
           "path": "kernels/cuda/ops_f32_norms.cuh",
-          "sha256": "16fbaef3135929c479edb67c8328ebce952ab1345e48121d8e8118e5e9e38858"
+          "sha256": "2d52c7dd4319400f588a9de6ef08e1d35610b248f86bebdf855058a34ec189cc"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -140,19 +140,23 @@
         },
         {
           "path": "kernels/cuda/ops_f32_tail.cuh",
-          "sha256": "abbf9ffbebdd8da11db305a1dfc91637a23cac1ee61f968ae8a1e6d1b1f129ba"
+          "sha256": "95a6881d09fbb15e89d7669db206b04beefe7c879d9efe1be5da365bd167395b"
         },
         {
           "path": "kernels/cuda/ops_f32_unary.cuh",
-          "sha256": "490b1e5df5fc12e12a1414a2b0b82c1e838fea36052a73dd13813953b7f2348f"
+          "sha256": "8d408fac935cf47c1a99da5bc5235f42c79c7b610209c1603e4f6b4bc3a4fca9"
         },
         {
           "path": "kernels/cuda/ops_f32_vae.cuh",
-          "sha256": "83af23457f526172c30ecf79b047c8b43d80325a772283c685baded2630a66be"
+          "sha256": "701d23126f8643657c4e55734c541eb0cdaaafef1f4b3cf44716f002726e3de2"
         },
         {
           "path": "kernels/cuda/ops_f32_vision.cuh",
-          "sha256": "45c13e554a52b2359432b55874a9e93205773f2eda91186d262f5886139f34bd"
+          "sha256": "a344cc267811ac8be165c7e2733cf2c60cba00fefe9b39999eaa6279ca973e96"
+        },
+        {
+          "path": "kernels/cuda/rounding.cuh",
+          "sha256": "e59999364507958099b97e27ab6ba09e4ebf05a5a47950923e27c62190c23cb3"
         },
         {
           "path": "kernels/cuda/strata_qsa_native.cuh",
@@ -160,7 +164,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "9ffe98748f3d49eb8e2a07ddcdd907fe1717bcb15476f702561bdbee340dfd1c",
+      "assetSha256": "fa91746681789c41b6205273ef73e473c8418a7f8490c9911fa2901913206032",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -472,6 +476,39 @@
         "window_partition_2d_f32",
         "window_unpartition_2d_f32",
         "xielu_f32"
+      ],
+      "roundedFunctions": [
+        "group_norm_f32",
+        "group_norm_grouped_f32",
+        "group_norm_native_f32",
+        "int8_convrot_product_norm_rotate_bf16_f32",
+        "l2_norm_backward_f32",
+        "l2_norm_f32",
+        "layer_norm_f32",
+        "layer_norm_modulate_bf16_f32",
+        "layer_norm_modulate_f32",
+        "mad_norm_backward_f32",
+        "mad_norm_f32",
+        "moss_norm_rotate_bf16_round_f32",
+        "moss_situ_halves_f32",
+        "quantize_int8_convrot_norm_columns_f32",
+        "rms_norm_backward_f32",
+        "rms_norm_f32",
+        "rms_norm_input_backward_f32",
+        "rms_norm_mean_affine_bf16_round_f32",
+        "rms_norm_mean_bf16_round_f32",
+        "rms_norm_mean_f32",
+        "rms_norm_weight_backward_f32",
+        "vae_channel_rms_norm_f32",
+        "vae_channel_rms_norm_fast_f32",
+        "weighted_rms_gate_f32",
+        "weighted_rms_gate_q8_0_f32",
+        "weighted_rms_norm_add_f32",
+        "weighted_rms_norm_add_q8_0_f32",
+        "weighted_rms_norm_bias_f32",
+        "weighted_rms_norm_bias_rope_3axis_f32",
+        "weighted_rms_norm_f32",
+        "weighted_rms_norm_q8_0_f32"
       ],
       "argumentLayouts": [
         {
@@ -2604,6 +2641,9 @@
         "rope_native_bf16_f32",
         "softplus_native_f32"
       ],
+      "roundedFunctions": [
+        "rms_norm_native_f32"
+      ],
       "argumentLayouts": [
         {
           "parameters": [
@@ -2714,7 +2754,7 @@
     },
     {
       "source": "kernels/cuda/strata_qsa.cu",
-      "sourceSha256": "4c98074aee38cfae6e236ce6fb941bc752befaa3032735947a873e6c58e291c7",
+      "sourceSha256": "503ee6e00dca6546d884a5d1618ad15fd7ff9af4759673aa0944765cc185e2a2",
       "sourceDependencies": [
         {
           "path": "kernels/cuda/attention_row.cuh",
@@ -2726,11 +2766,11 @@
         },
         {
           "path": "kernels/cuda/strata_fused_gr.cuh",
-          "sha256": "c124b6a8f3a6c197ae4076814bd3432411641de9dec7f5d253d8a294330714d4"
+          "sha256": "696241ff1aa0cb7c197e9eb203e786f999e3e6da72a41d5a46d3129809af4240"
         },
         {
           "path": "kernels/cuda/strata_gdn.cuh",
-          "sha256": "c857bc89129026a8b9811622ce6ace48bd48d83ecebccf04e30da7a6fdd97cb8"
+          "sha256": "282a497c2c3fae124082679d8f877b4ce7a699e9122ef53f975eb0af290b69eb"
         },
         {
           "path": "kernels/cuda/strata_iq_experts.cuh",
@@ -2742,7 +2782,7 @@
         },
         {
           "path": "kernels/cuda/strata_prompt_gr.cuh",
-          "sha256": "1171ad47e217a476b8983de7821584514120c1a012ce2059bed21e03240a4a05"
+          "sha256": "78fe3825ea19f4f481cd198bea39039a79f7fd4bab7d62200554b12cfa5f6d51"
         },
         {
           "path": "kernels/cuda/strata_round_elementwise.cuh",
@@ -2754,7 +2794,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/strata_qsa.ptx",
-      "assetSha256": "257811133f896cfa09205506af60413dea7b2a97e1a0f201d1fef9d6e210a42a",
+      "assetSha256": "d2440171bb8c10712ed7d0b8c3f5b1a51c2960279e77d1988126a0d314fb293e",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -2886,6 +2926,12 @@
         "strata_prompt_gr_mix_r",
         "strata_sampler_split_part",
         "strata_sampler_split_merge"
+      ],
+      "roundedFunctions": [
+        "strata_gdn_step_norm_multi_all",
+        "strata_gdn_step_norm_multi_kept",
+        "strata_gr_norm_split",
+        "strata_prompt_gr_norm_rs"
       ],
       "argumentLayouts": [
         {
@@ -3723,8 +3769,12 @@
     },
     {
       "source": "kernels/cuda/strata_native.cu",
-      "sourceSha256": "88d58ab2963874e35968d2d1ad74fc64f1e853eadc2a1e0bc669a6182795e0d3",
+      "sourceSha256": "e33355f5ef7d9299a0727448a4c2acdb2d1966c688a1f7066b2a1b952fd710df",
       "sourceDependencies": [
+        {
+          "path": "kernels/cuda/rounding.cuh",
+          "sha256": "e59999364507958099b97e27ab6ba09e4ebf05a5a47950923e27c62190c23cb3"
+        },
         {
           "path": "kernels/cuda/strata_native_bf16.cuh",
           "sha256": "5dc29b94d7326d6b79d182629b2f21b92196c6156415ccf5cf84e07f74af297a"
@@ -3743,11 +3793,11 @@
         },
         {
           "path": "kernels/cuda/strata_native_ple.cuh",
-          "sha256": "321e13ee746d057a4f285a103ac3b931f980e8e2192eae9b3af60002c6ccaf26"
+          "sha256": "d8566e77bd457dec6827b60825140a571562402478faead50cecd875b58e7257"
         },
         {
           "path": "kernels/cuda/strata_native_qsa.cuh",
-          "sha256": "3a2c660a78aa1e20a4c7767bd1d64ae5f78630bd796490c3f1a615a0977c3c09"
+          "sha256": "bab4721bfd6507259dbf8564fa886b809bdfdf5a41291f9272b34de808f9376b"
         },
         {
           "path": "kernels/cuda/strata_native_router.cuh",
@@ -3755,7 +3805,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/strata_native.ptx",
-      "assetSha256": "569807c9928974eeb3394b7dedfec858ec10988abf4375a18af26dd1f5b1ca12",
+      "assetSha256": "8be4ead3f79249d3cd6df2e7d88ec42db3419a2806b0c2b441be17420dedcd66",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -3833,6 +3883,13 @@
         "strata_native_ple_broadcast",
         "strata_native_ple_conv_residual",
         "strata_native_combine_k10_vec4"
+      ],
+      "roundedFunctions": [
+        "strata_native_norm_rope",
+        "strata_native_qsa_norm_1024",
+        "strata_native_qsa_norm_256",
+        "strata_native_weighted_rms_norm_1024",
+        "strata_native_weighted_rms_norm_256"
       ],
       "argumentLayouts": [
         {

@@ -113,8 +113,9 @@ func draftFixture(t *testing.T, pairless int32) (*Handler, *draftingGenerator, s
 // to read again since the function was last called.
 func workspacesTold(t *testing.T, handler *Handler) func() []string {
 	t.Helper()
-	events, _, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
+	subscriber, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
 	testcheck.NoError(t, err)
+	events := subscriber.events
 	t.Cleanup(unsubscribe)
 	return func() []string {
 		inventories := []string{}

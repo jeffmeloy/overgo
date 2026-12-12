@@ -431,19 +431,20 @@ extern "C" __global__ void group_norm_f32(
 	float mean = 0.0f;
 	for (unsigned int token = 0; token < tokens; ++token) {
 		for (unsigned int item = 0; item < channels_per_group; ++item) {
-			mean += input[token * channels + first_channel + item];
+			mean = __fadd_rn(mean, input[token * channels + first_channel + item]);
 		}
 	}
-	mean /= (float) values_per_group;
+	mean = approximate_quotient(mean, (float) values_per_group);
 	float variance = 0.0f;
 	for (unsigned int token = 0; token < tokens; ++token) {
 		for (unsigned int item = 0; item < channels_per_group; ++item) {
-			const float delta = input[token * channels + first_channel + item] - mean;
-			variance += delta * delta;
+			const float delta = __fsub_rn(input[token * channels + first_channel + item], mean);
+			variance = __fmaf_rn(delta, delta, variance);
 		}
 	}
-	const float normalized = (input[index] - mean) * rsqrtf(variance / (float) values_per_group + epsilon);
-	output[index] = normalized * weight[channel] + bias[channel];
+	const float normalized = __fmul_rn(__fsub_rn(input[index], mean),
+			rsqrtf(__fmaf_rn(variance, approximate_reciprocal((float) values_per_group), epsilon)));
+	output[index] = __fmaf_rn(normalized, weight[channel], bias[channel]);
 }
 
 extern "C" __global__ void group_norm_native_f32(
@@ -520,15 +521,15 @@ extern "C" __global__ void group_norm_grouped_f32(
 		float mean = 0.0f;
 		for (unsigned int token = 0; token < tokens; ++token) {
 			for (unsigned int item = 0; item < channels_per_group; ++item) {
-				mean += input[token * channels + first_channel + item];
+				mean = __fadd_rn(mean, input[token * channels + first_channel + item]);
 			}
 		}
-		mean /= (float) values_per_group;
+		mean = approximate_quotient(mean, (float) values_per_group);
 		float variance = 0.0f;
 		for (unsigned int token = 0; token < tokens; ++token) {
 			for (unsigned int item = 0; item < channels_per_group; ++item) {
-				const float delta = input[token * channels + first_channel + item] - mean;
-				variance += delta * delta;
+				const float delta = __fsub_rn(input[token * channels + first_channel + item], mean);
+				variance = __fmaf_rn(delta, delta, variance);
 			}
 		}
 		statistics[0] = mean;
@@ -540,8 +541,9 @@ extern "C" __global__ void group_norm_grouped_f32(
 	for (unsigned int item = threadIdx.x; item < values_per_group; item += blockDim.x) {
 		const unsigned int index = (item / channels_per_group) * channels + first_channel + item % channels_per_group;
 		const unsigned int channel = index % channels;
-		const float normalized = (input[index] - mean) * rsqrtf(variance / (float) values_per_group + epsilon);
-		output[index] = normalized * weight[channel] + bias[channel];
+		const float normalized = __fmul_rn(__fsub_rn(input[index], mean),
+			rsqrtf(__fmaf_rn(variance, approximate_reciprocal((float) values_per_group), epsilon)));
+		output[index] = __fmaf_rn(normalized, weight[channel], bias[channel]);
 	}
 }
 

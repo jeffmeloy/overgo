@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -105,24 +106,64 @@ func TestAnAlignedWordLoadsOnce(t *testing.T) {
 	}
 }
 
-// TestALayerNormRowNamesItsRounding: every float add, subtract, multiply, fused multiply-add and division of a
-// layer-norm row names its rounding, so the driver's compiler, which compiles the PTX when it loads it, has no fusing of
-// its own to choose (ops_f32_norms.cuh). The manifest refuses a row that leaves one to it, as it refused a register row
-// whose mean the driver fused into each centred value (ocr-determinism).
-func TestALayerNormRowNamesItsRounding(t *testing.T) {
+// TestANormRowNamesItsRounding: every float add, subtract, multiply, fused multiply-add and division of a rounded function
+// (roundedFunctions) names its rounding, so the driver's compiler, which compiles the PTX when it loads it, has no fusing
+// of its own to choose (kernels/cuda/rounding.cuh): the manifest refuses a rounded function that leaves one to it, as it
+// refused a layer-norm row whose mean the driver fused into each centred value (ocr-determinism), and a rounded name
+// the module does not export. Every normalization row, a function named for a norm or an RMS, is rounded.
+func TestANormRowNamesItsRounding(t *testing.T) {
 	t.Parallel()
-	const planted = ".visible .entry layer_norm_planted(\n\t.param .u64 x\n)\n{\n" +
-		"\tdiv.approx.ftz.f32 \t%f3, %f1, %f2;\n\t@%p1 sub.ftz.f32 \t%f4, %f5, %f3;\n\tfma.rn.ftz.f32 \t%f6, %f4, %f4, %f6;\n" +
-		"\tmul.wide.u32 \t%rd1, %r1, 4;\n\trcp.approx.ftz.f32 \t%f7, %f8;\n}\n" +
-		".visible .entry softmax_planted(\n)\n{\n\tsub.ftz.f32 \t%f1, %f2, %f3;\n}\n"
-	entries, unrounded := unroundedArithmetic([]byte(planted), roundedKernels)
-	want := []string{"layer_norm_planted: div.approx.ftz.f32 %f3, %f1, %f2", "layer_norm_planted: sub.ftz.f32 %f4, %f5, %f3"}
-	if entries != len([]string{"layer_norm_planted"}) || !slices.Equal(unrounded, want) {
-		t.Fatalf("the planted rows read as %d entries leaving %q unrounded; want the one row leaving %q", entries, unrounded, want)
+	root := t.TempDir()
+	for _, directory := range []string{"kernels", "src", "asset"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, directory), 0o755))
 	}
-	compiled := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "internal", "cuda", "kernel", "ops_f32.ptx")))(t)
-	if entries, unrounded := unroundedArithmetic(compiled, roundedKernels); entries == 0 || len(unrounded) != 0 {
-		t.Fatalf("ops_f32.ptx holds %d layer-norm rows, leaving %q unrounded", entries, unrounded)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cu"), []byte("\n"), 0o644))
+	plant := func(body string, rounded string) error {
+		t.Helper()
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "asset", "x.ptx"), []byte(fixtureCompiler+
+			".visible .entry x_norm(\n\t.param .u64 x_param_0\n)\n{\n"+body+"}\n"+
+			".visible .entry y(\n\t.param .u64 y_param_0\n)\n{\n\tsub.ftz.f32 \t%f1, %f2, %f3;\n}\n"), 0o644))
+		document := fmt.Sprintf(`{"schema": 2, "abiVersion": %d, "cudaToolkit": "12.9", "nvcc": "12.9.86", "target": "compute_89",
+  "compilerFlags": ["-ptx"], "defaultThreads": 256, "vaeConvTile": %d, "sharedMemoryABI": "explicit-per-launch-v1",
+  "modules": [{"source": "src/x.cu", "sourceSha256": "", "asset": "asset/x.ptx", "assetSha256": "",
+    "functions": ["x_norm", "y"], "roundedFunctions": [%q], "argumentLayouts": []}]}`,
+			cudaKernel.BundleABIVersion, cudaKernel.BundleVAEConvTile, rounded)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(manifestPath)), []byte(document), 0o644))
+		return run(root, true)
+	}
+	rounded := "\tdiv.rn.ftz.f32 \t%f3, %f1, %f2;\n\t@%p1 sub.rn.ftz.f32 \t%f4, %f5, %f3;\n\tfma.rn.ftz.f32 \t%f6, %f4, %f4, %f6;\n" +
+		"\tmul.wide.u32 \t%rd1, %r1, 4;\n\trcp.approx.ftz.f32 \t%f7, %f8;\n"
+	testcheck.NoError(t, plant(rounded, "x_norm"))
+	err := plant(rounded+"\tdiv.approx.ftz.f32 \t%f9, %f1, %f2;\n\t@%p1 sub.ftz.f32 \t%f4, %f5, %f9;\n", "x_norm")
+	if err == nil || !strings.Contains(err.Error(), "x_norm: div.approx.ftz.f32 %f9, %f1, %f2; x_norm: sub.ftz.f32 %f4, %f5, %f9") {
+		t.Fatalf("a rounded function's unrounded division and difference: %v", err)
+	}
+	if err := plant(rounded, "z_norm"); err == nil || !strings.Contains(err.Error(), `"z_norm" rounded and exports no such`) {
+		t.Fatalf("a rounded name the module does not export: %v", err)
+	}
+	var document struct {
+		Modules []struct {
+			Asset            string   `json:"asset"`
+			Functions        []string `json:"functions"`
+			RoundedFunctions []string `json:"roundedFunctions"`
+		} `json:"modules"`
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(manifestPath))))(t), &document))
+	normalizing := 0
+	for _, item := range document.Modules {
+		for _, name := range item.Functions {
+			words := strings.Split(name, "_")
+			if !slices.Contains(words, "norm") && !slices.Contains(words, "rms") {
+				continue
+			}
+			normalizing++
+			if !slices.Contains(item.RoundedFunctions, name) {
+				t.Errorf("%s's normalization row %s is not rounded", item.Asset, name)
+			}
+		}
+	}
+	if normalizing == 0 {
+		t.Fatal("the manifest exports no normalization row")
 	}
 }
 

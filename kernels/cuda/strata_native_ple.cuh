@@ -40,7 +40,7 @@ __device__ float warp_sum(float x) {
 
 __device__ __forceinline__ float norm_warp_sum(float value) {
 #pragma unroll
-    for (int offset = 16; offset > 0; offset >>= 1) value += __shfl_xor_sync(0xffffffffu, value, offset, 32);
+    for (int offset = 16; offset > 0; offset >>= 1) value = __fadd_rn(value, __shfl_xor_sync(0xffffffffu, value, offset, 32));
     return value;
 }
 
@@ -56,7 +56,7 @@ __device__ __forceinline__ void weighted_rms_norm(const float* __restrict__ inpu
     float partial = 0.0f;
     for (int col = tid; col < n_cols; col += BlockSize) {
         const float value = input[col];
-        partial += value * value;
+        partial = __fmaf_rn(value, value, partial);
     }
 
     // Pinned block_reduce<SUM,BlockSize>: every warp repeats the final XOR
@@ -70,10 +70,9 @@ __device__ __forceinline__ void weighted_rms_norm(const float* __restrict__ inpu
     if (lane < BlockSize / 32) partial = sums[lane];
     partial = norm_warp_sum(partial);
 
-    const float mean = partial / n_cols;
-    const float scale = rsqrtf(mean + epsilon);
+    const float scale = rms_inverse(partial, (float) n_cols, epsilon);
     for (int col = tid; col < n_cols; col += BlockSize) {
-        output[col] = scale * input[col] * gamma[col];
+        output[col] = __fmul_rn(__fmul_rn(scale, input[col]), gamma[col]);
     }
 }
 

@@ -297,8 +297,11 @@ const settledWhileBusy = `function () {
 		awaited.then((value) => { done = true; resolve({ value }); }, (error) => { done = true; reject(error); });` + pageShown + idleWait + `
 		const loop = () => {
 			if (done) return;
-			if (idle()) { done = true; resolve({ idle: shown() }); return; }
-			if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
+			laneSettled().then((quiet) => {
+				if (done) return;
+				if (quiet) { done = true; resolve({ idle: shown() }); return; }
+				if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
+			});
 		};
 		loop();
 	});
@@ -446,10 +449,14 @@ func predicateWait(expression string) string {
 		if (done) return;
 		holds().then((ready) => {
 			if (settle(ready)) return;
-			// A page with nothing left to do will not make the predicate true: the wait ends, saying what it shows.
-			if (idle()) { finish({idle: shown()}); return; }
-			// The wait's own frames are the browser's and no work of the page's, which the lane counts (idleScript).
-			if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
+			return laneSettled().then((quiet) => {
+				if (done) return;
+				// A page with nothing left to do will not make the predicate true: the wait ends, saying what it shows. What
+				// came while the page was owed it is read first.
+				if (quiet) return holds().then((ready) => { if (!settle(ready)) finish({idle: shown()}); });
+				// The wait's own frames are the browser's and no work of the page's, which the lane counts (idleScript).
+				if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
+			});
 		});
 	};
 	observer.observe(document, {childList: true, subtree: true, attributes: true, characterData: true});

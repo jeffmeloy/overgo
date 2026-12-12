@@ -64,7 +64,7 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 	if err != nil {
 		return "", err
 	}
-	if parsed.BuildsCycleTags() && !slices.ContainsFunc(overrides, func(entry string) bool { return strings.HasPrefix(entry, "OVERGO_CUDA_TEST=") }) {
+	if parsed.BuildsCardTags() && !slices.ContainsFunc(overrides, func(entry string) bool { return strings.HasPrefix(entry, "OVERGO_CUDA_TEST=") }) {
 		environment = append(environment, "OVERGO_CUDA_TEST=1")
 	}
 	if slices.ContainsFunc(parsed.Segments, handsAShellAString) {

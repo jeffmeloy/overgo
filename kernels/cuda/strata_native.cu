@@ -9,6 +9,7 @@
 
 #include <cfloat>
 #include <cuda_fp16.h>
+#include "rounding.cuh"
 
 #include "strata_native_mmvq.cuh"
 #include "strata_native_bf16.cuh"

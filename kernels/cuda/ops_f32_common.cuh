@@ -84,10 +84,11 @@ __device__ __forceinline__ float4 load_f32x4_any(const float * source) {
     return make_float4(source[0], source[1], source[2], source[3]);
 }
 
-// warp_sum_down adds a value across a warp's lanes by halving shuffles, and lane 0 holds the sum.
+// warp_sum_down adds a value across a warp's lanes by halving shuffles, each sum rounded as written, and lane 0 holds
+// the sum.
 __device__ __forceinline__ float warp_sum_down(float value) {
     for (unsigned int offset = CUDA_WARP_WIDTH / 2; offset > 0; offset /= 2) {
-        value += __shfl_down_sync(0xffffffffu, value, offset);
+        value = __fadd_rn(value, __shfl_down_sync(0xffffffffu, value, offset));
     }
     return value;
 }
@@ -102,14 +103,14 @@ __device__ __forceinline__ void store_q8_input_warp(
         maximum = fmaxf(maximum, __shfl_down_sync(0xffffffff, maximum, offset));
     }
     maximum = __shfl_sync(0xffffffff, maximum, 0);
-    const float scale = maximum / 127.0f;
+    const float scale = approximate_quotient(maximum, 127.0f);
     unsigned char * destination = output + block * Q8_INPUT_BLOCK_BYTES;
     if (lane == 0) {
         *reinterpret_cast<float *>(destination) = scale;
     }
     const int quantized = maximum == 0.0f
         ? 0
-        : max(-127, min(127, __float2int_rn(value / scale)));
+        : max(-127, min(127, __float2int_rn(approximate_quotient(value, scale))));
     *(reinterpret_cast<signed char *>(destination + sizeof(float)) + lane) =
         (signed char) quantized;
 }
@@ -118,9 +119,9 @@ __device__ __forceinline__ float activated_gate_value(
         float gate,
         unsigned int activation) {
     if (activation == 1) {
-        return gate / (1.0f + expf(-gate));
+        return approximate_quotient(gate, __fadd_rn(approximate_exp_negated(gate), 1.0f));
     }
-    return 1.0f / (1.0f + expf(-gate));
+    return approximate_reciprocal(__fadd_rn(approximate_exp_negated(gate), 1.0f));
 }
 
 // block_sum_f32 sums the block's values pairwise in shared memory, each sum rounded as written (ops_f32_norms.cuh, the

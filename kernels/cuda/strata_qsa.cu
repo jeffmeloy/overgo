@@ -25,6 +25,24 @@
 #include <string.h>
 #include "attention_row.cuh"
 
+// strata_exp2 is 2^x as __expf's ex2.approx computes it in this module, which keeps subnormals; strata_exp and
+// strata_exp_negated are __expf(x) and __expf(-x), 2 to the power of x times log2(e), and times -log2(e) as nvcc folds the
+// negation, each product rounded, so a rounded kernel (kernels/manifest.json roundedFunctions) leaves the driver no
+// product to fuse (rounding.cuh).
+__device__ __forceinline__ float strata_exp2(float x) {
+    float result;
+    asm("ex2.approx.f32 %0, %1;" : "=f"(result) : "f"(x));
+    return result;
+}
+
+__device__ __forceinline__ float strata_exp(float x) {
+    return strata_exp2(__fmul_rn(x, 1.44269504088896340736f));
+}
+
+__device__ __forceinline__ float strata_exp_negated(float x) {
+    return strata_exp2(__fmul_rn(x, -1.44269504088896340736f));
+}
+
 // ---- f16_bits.hpp: round-to-nearest-even f32 -> fp16 as bits, and the exact reverse. Not __float2half, for the
 // reason f16_bits.hpp records (wrong bits, not a rounding difference).
 

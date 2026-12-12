@@ -172,7 +172,7 @@ var retestRun = []string{"test", "-count=1", "-p=1", "-timeout=0"}
 
 // cudaTag is the build tag of synthetic real-device tests run by the cuda
 // lane so host `go test ./...` never compiles or runs them (SQA-564).
-const cudaTag = "cudatest"
+const cudaTag = runrecord.DeviceTag
 
 // CycleTags are the build tags of tests that read external models or stores,
 // aliased from runrecord.CycleTags so card-verify detection, landing checks,
@@ -181,7 +181,7 @@ const CycleTags = runrecord.CycleTags
 
 // checkedTags are the tags vet and fix read the tree with, so every tagged file is still checked. No run of tests builds
 // with them all at once: what runs is laneBuildContexts'.
-const checkedTags = CycleTags + "," + wholeTreeTag + "," + cudaTag
+const checkedTags = runrecord.CardTags + "," + wholeTreeTag
 
 // laneBuildContexts are the build tags of each run of the tree's tests, one set a run: none, the gate's host tests' and
 // the browser lane's; wholeTreeTag, the invariants stage's (WholeTreeRun); and each other lane's own. A test file runs

@@ -253,8 +253,15 @@ func TestCanonicalDatasetIdentitiesMatchReferenceVectors(t *testing.T) {
 			}
 		}
 		for _, vector := range vectors.PrefixHashes {
-			if got := testcheck.Must(ConversationPrefixHashes(vectorTurns(t, vector.Turns)))(t); !slices.Equal(got, vector.Expected) {
-				t.Errorf("%s: ConversationPrefixHashes = %v, want %v", vector.Note, got, vector.Expected)
+			turns := vectorTurns(t, vector.Turns)
+			if len(turns) != len(vector.Expected) {
+				t.Errorf("%s: %d turns, %d prefix hashes", vector.Note, len(turns), len(vector.Expected))
+				continue
+			}
+			for index, want := range vector.Expected {
+				if got := testcheck.Must(ConversationHash(turns[:index+1]))(t); got != want {
+					t.Errorf("%s: ConversationHash of the first %d turns = %s, want %s", vector.Note, index+1, got, want)
+				}
 			}
 		}
 		for _, vector := range vectors.TextHash {
@@ -381,13 +388,13 @@ func TestCanonicalDatasetIdentitiesMatchReferenceVectors(t *testing.T) {
 			if got := testcheck.Must(ConversationHash(source))(t); got != id {
 				t.Errorf("conversation %s: record id recomputed as %s", id, got)
 			}
-			hashes := testcheck.Must(ConversationPrefixHashes(clean))(t)
-			if hashes[len(hashes)-1] != conversation["clean_hash"] {
-				t.Errorf("conversation %s: clean hash %v, recomputed %s", id, conversation["clean_hash"], hashes[len(hashes)-1])
+			if hash := testcheck.Must(ConversationHash(clean))(t); hash != conversation["clean_hash"] {
+				t.Errorf("conversation %s: clean hash %v, recomputed %s", id, conversation["clean_hash"], hash)
 			}
 			for _, prefix := range prefixes[id] {
-				if turns := prefix["turns"].(int64); hashes[turns-1] != prefix["hash"] {
-					t.Errorf("conversation %s: prefix of %d turns %v, recomputed %s", id, turns, prefix["hash"], hashes[turns-1])
+				turns := prefix["turns"].(int64)
+				if hash := testcheck.Must(ConversationHash(clean[:turns]))(t); hash != prefix["hash"] {
+					t.Errorf("conversation %s: prefix of %d turns %v, recomputed %s", id, turns, prefix["hash"], hash)
 				}
 			}
 		}

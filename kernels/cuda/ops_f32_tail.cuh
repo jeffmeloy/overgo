@@ -16,7 +16,7 @@ extern "C" __global__ void mad_norm_f32(
     double location, inverse, c;
     mad_row_facts(row, width, epsilon, &location, &inverse, &c);
     for (unsigned int index = 0; index < width; ++index) {
-        out[index] = (float)(((double)row[index] - location) * inverse);
+        out[index] = (float)__dmul_rn(inverse, __dsub_rn((double)row[index], location));
     }
 }
 
@@ -41,17 +41,17 @@ extern "C" __global__ void mad_norm_backward_f32(
     double sum = 0.0;
     double weighted = 0.0;
     for (unsigned int index = 0; index < width; ++index) {
-        sum += (double)dy[index];
+        sum = __dadd_rn(sum, (double)dy[index]);
         weighted += (double)dy[index] * (double)normalized[index];
     }
-    const double t1 = inverse * (sum + c * weighted);
-    const double t2 = inverse * weighted;
+    const double t1 = __dmul_rn(inverse, __fma_rn(c, weighted, sum));
+    const double t2 = __dmul_rn(inverse, weighted);
     const double two_over_width = 2.0 / (double)width;
     for (unsigned int index = 0; index < width; ++index) {
-        const float a = mad_raw_weight(mad_value_rank(row, width, index), width) / (float)width;
+        const float a = approximate_quotient(mad_raw_weight(mad_value_rank(row, width, index), width), (float)width);
         const float raw = mad_raw_weight(mad_distance_rank(row, width, location, index), width);
-        const float b = (float)((double)raw * two_over_width * ((double)row[index] >= location ? 1.0 : -1.0));
-        dx[index] = (float)(inverse * (double)dy[index] - (double)a * t1 - (double)b * t2);
+        const float b = (float)__dmul_rn(__dmul_rn((double)raw, two_over_width), (double)row[index] >= location ? 1.0 : -1.0);
+        dx[index] = (float)__fma_rn(-t2, (double)b, __fma_rn((double)dy[index], inverse, -__dmul_rn(t1, (double)a)));
     }
 }
 
@@ -345,15 +345,15 @@ __device__ __forceinline__ float rms_norm_mean_inverse(
             for (unsigned int column = threadIdx.x * 4u; column < width; column += 128u) {
                 for (unsigned int part = 0; part < 4u; ++part) {
                     const float value = row_values[column + part];
-                    sums[part] += __fmul_rn(value, value);
+                    sums[part] = __fadd_rn(sums[part], __fmul_rn(value, value));
                 }
             }
-            sum_squares = ((sums[0] + sums[1]) + sums[2]) + sums[3];
+            sum_squares = __fadd_rn(__fadd_rn(__fadd_rn(sums[0], sums[1]), sums[2]), sums[3]);
         }
     } else {
         for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
             const float value = row_values[column];
-            sum_squares += value * value;
+            sum_squares = __fmaf_rn(value, value, sum_squares);
         }
     }
     __shared__ float partial[256];
@@ -374,7 +374,7 @@ __device__ __forceinline__ void rms_norm_mean_elementwise(
     const unsigned int offset = row * width;
     const float inverse = rms_norm_mean_inverse(input + offset, width, rows, epsilon);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        output[offset + column] = elementwise_store<ROUND>(input[offset + column] * inverse);
+        output[offset + column] = elementwise_store<ROUND>(__fmul_rn(input[offset + column], inverse));
     }
 }
 
@@ -405,13 +405,13 @@ __device__ __forceinline__ void rms_norm_mean_step_values(
 // each multiplying or adding its vector's value at the value's column, read into stepped (rms_norm_mean_step_values),
 // and rounding to BF16, in order.
 __device__ __forceinline__ float rms_norm_mean_stepped(float value, float inverse, const float (&stepped)[RMS_NORM_STEPS], unsigned int kinds) {
-    float result = bf16_rounded(value * inverse);
+    float result = bf16_rounded(__fmul_rn(value, inverse));
     for (unsigned int step = 0; step < RMS_NORM_STEPS; ++step) {
         const unsigned int kind = (kinds >> (step * RMS_NORM_STEP_BITS)) & RMS_NORM_STEP_MASK;
         if (kind == RMS_NORM_STEP_MULTIPLY) {
-            result = bf16_rounded(result * stepped[step]);
+            result = bf16_rounded(__fmul_rn(result, stepped[step]));
         } else if (kind == RMS_NORM_STEP_ADD) {
-            result = bf16_rounded(result + stepped[step]);
+            result = bf16_rounded(__fadd_rn(result, stepped[step]));
         }
     }
     return result;

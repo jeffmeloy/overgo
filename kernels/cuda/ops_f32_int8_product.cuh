@@ -159,8 +159,8 @@ __device__ __forceinline__ float4 int8_product_norm_rotate(
         float4 sines,
         unsigned int lane,
         unsigned int rows) {
-    const float sum = ((__fmul_rn(values[0], values[0]) + __fmul_rn(values[1], values[1])) + __fmul_rn(values[2], values[2])) +
-        __fmul_rn(values[3], values[3]);
+    const float sum = __fadd_rn(__fadd_rn(__fadd_rn(__fmul_rn(values[0], values[0]), __fmul_rn(values[1], values[1])),
+        __fmul_rn(values[2], values[2])), __fmul_rn(values[3], values[3]));
     const float inverse = rms_norm_mean_scale(__shfl_sync(0xffffffffu, warp_sum_down(sum), 0), MOSS_HEAD_WIDTH, rows, epsilon);
     for (unsigned int part = 0; part < MOSS_HEAD_LANE; ++part) {
         values[part] = rms_norm_mean_stepped(values[part], inverse, stepped[part], kinds);
@@ -168,7 +168,7 @@ __device__ __forceinline__ float4 int8_product_norm_rotate(
     const float turn = lane < CUDA_WARP_WIDTH / 2u ? -1.0f : 1.0f;
     float turned[MOSS_HEAD_LANE];
     for (unsigned int part = 0; part < MOSS_HEAD_LANE; ++part) {
-        turned[part] = turn * __shfl_xor_sync(0xffffffffu, values[part], CUDA_WARP_WIDTH / 2u);
+        turned[part] = __fmul_rn(turn, __shfl_xor_sync(0xffffffffu, values[part], CUDA_WARP_WIDTH / 2u));
     }
     return make_float4(
         moss_rotate_value(values[0], turned[0], cosines.x, sines.x),

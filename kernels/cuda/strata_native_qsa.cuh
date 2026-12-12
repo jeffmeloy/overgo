@@ -39,9 +39,9 @@ __device__ __forceinline__ int mrope_pos(const int32_t* tab, int pos, int pair) 
 // ggml/src/ggml-cuda/rope.cu `rope_yarn_ramp`: `1 - clamp(y, 0, 1)` with
 // `y = (i0 / 2 - low) / max(0.001, high - low)`, by pair index.
 __device__ __forceinline__ float rope_yarn_ramp(float low, float high, int pair) {
-    const float y = ((float) pair - low) / (high - low > 0.001f ? high - low : 0.001f);
-    const float clamped = y < 0.0f ? 0.0f : (y > 1.0f ? 1.0f : y);
-    return 1.0f - clamped;
+    const float span = __fsub_rn(high, low);
+    const float y = approximate_quotient(__fsub_rn((float) pair, low), span > 0.001f ? span : 0.001f);
+    return y < 0.0f ? 1.0f : __fsub_rn(1.0f, y > 1.0f ? 1.0f : y);
 }
 
 /// The scaled angle for one pair, float32, the ANALYTIC paths' contract (pinned ggml arithmetic).
@@ -49,16 +49,16 @@ __device__ __forceinline__ void rope_scaled_angle(float theta_extrap, float freq
                                                   float corr_high, float ext_factor, float mscale_in,
                                                   int pair, float& cos_out, float& sin_out) {
     // The interpolation, always applied; the correction mixed in on top (ggml-cuda/rope.cu rope_yarn).
-    float theta = freq_scale * theta_extrap;
+    float theta = __fmul_rn(freq_scale, theta_extrap);
     float mscale = mscale_in;
     if (ext_factor != 0.0f) {
-        const float ramp_mix = rope_yarn_ramp(corr_low, corr_high, pair) * ext_factor;
-        theta = theta * (1.0f - ramp_mix) + theta_extrap * ramp_mix;
+        const float ramp_mix = __fmul_rn(rope_yarn_ramp(corr_low, corr_high, pair), ext_factor);
+        theta = __fmaf_rn(theta_extrap, ramp_mix, __fmul_rn(theta, __fsub_rn(1.0f, ramp_mix)));
         // "Get n-d magnitude scaling corrected for interpolation" - the log term only when correcting.
-        mscale *= 1.0f + 0.1f * logf(1.0f / freq_scale);
+        mscale = __fmul_rn(mscale, __fmaf_rn(approximate_log(approximate_reciprocal(freq_scale)), 0.1f, 1.0f));
     }
-    cos_out = cosf(theta) * mscale;
-    sin_out = sinf(theta) * mscale;
+    cos_out = __fmul_rn(cosf(theta), mscale);
+    sin_out = __fmul_rn(sinf(theta), mscale);
 }
 
 }  // namespace strata_native_qsa
@@ -86,7 +86,7 @@ extern "C" __global__ void strata_native_norm_rope(const float* x, int in_stride
     float partial = 0.0f;
     for (size_t col = tid; col < size_t(n_cols); col += 256) {
         const float xv = in_row[col];
-        partial += xv * xv;
+        partial = __fmaf_rn(xv, xv, partial);
     }
     const int half_rot = n_rot / 2;
     const float x_tid = tid < n_cols ? in_row[tid] : 0.0f;
@@ -94,29 +94,28 @@ extern "C" __global__ void strata_native_norm_rope(const float* x, int in_stride
     __shared__ float sums[32];
 #pragma unroll
     for (int offset = 16; offset; offset >>= 1)
-        partial += __shfl_xor_sync(0xffffffffu, partial, offset, 32);
+        partial = __fadd_rn(partial, __shfl_xor_sync(0xffffffffu, partial, offset, 32));
     const int lane = tid % 32;
     if (lane == 0) sums[tid / 32] = partial;
     __syncthreads();
     partial = lane < 256 / 32 ? sums[lane] : 0.0f;
 #pragma unroll
     for (int offset = 16; offset; offset >>= 1)
-        partial += __shfl_xor_sync(0xffffffffu, partial, offset, 32);
-    const float mean = partial / n_cols;
-    const float scale = rsqrtf(mean + epsilon);
+        partial = __fadd_rn(partial, __shfl_xor_sync(0xffffffffu, partial, offset, 32));
+    const float scale = rms_inverse(partial, (float) n_cols, epsilon);
     if (tid >= n_rot && tid < n_cols) {
-        out_row[tid] = (scale * x_tid) * gamma[tid];
+        out_row[tid] = __fmul_rn(__fmul_rn(scale, x_tid), gamma[tid]);
     } else if (tid < half_rot) {
         const int pair = tid;
-        float a = (scale * x_tid) * gamma[pair];
-        float b = (scale * x_hi) * gamma[pair + half_rot];
+        float a = __fmul_rn(__fmul_rn(scale, x_tid), gamma[pair]);
+        float b = __fmul_rn(__fmul_rn(scale, x_hi), gamma[pair + half_rot]);
         asm volatile("mov.f32 %0, %1;" : "=f"(a) : "f"(a));
         asm volatile("mov.f32 %0, %1;" : "=f"(b) : "f"(b));
         float c, s;
-        const float theta_extrap = mrope_pos(mtab, positions[row], pair) * powf(theta_scale, float(pair));
+        const float theta_extrap = __fmul_rn((float) mrope_pos(mtab, positions[row], pair), approximate_pow(theta_scale, float(pair)));
         rope_scaled_angle(theta_extrap, freq_scale, corr_low, corr_high, ext_factor, mscale, pair, c, s);
-        float bs = b * s;
-        float bc = b * c;
+        float bs = __fmul_rn(b, s);
+        float bc = __fmul_rn(b, c);
         asm volatile("mov.f32 %0, %1;" : "=f"(bs) : "f"(bs));
         asm volatile("mov.f32 %0, %1;" : "=f"(bc) : "f"(bc));
         out_row[pair] = fmaf(a, c, -bs);
@@ -135,12 +134,12 @@ __device__ __forceinline__ void strata_native_qsa_norm(const float* input, const
     float partial = 0.0f;
     for (std::size_t col = tid; col < std::size_t(n_cols); col += BlockSize) {
         const float x = input[col];
-        partial += x * x;
+        partial = __fmaf_rn(x, x, partial);
     }
     __shared__ float sums[32];
 #pragma unroll
     for (int offset = 16; offset; offset >>= 1)
-        partial += __shfl_xor_sync(0xffffffffu, partial, offset, 32);
+        partial = __fadd_rn(partial, __shfl_xor_sync(0xffffffffu, partial, offset, 32));
     const int lane = tid % 32;
     if (lane == 0) sums[tid / 32] = partial;
     // All reads of input for the reduction precede this barrier. Afterwards,
@@ -149,11 +148,10 @@ __device__ __forceinline__ void strata_native_qsa_norm(const float* input, const
     partial = lane < BlockSize / 32 ? sums[lane] : 0.0f;
 #pragma unroll
     for (int offset = 16; offset; offset >>= 1)
-        partial += __shfl_xor_sync(0xffffffffu, partial, offset, 32);
-    const float mean = partial / n_cols;
-    const float scale = rsqrtf(mean + epsilon);
+        partial = __fadd_rn(partial, __shfl_xor_sync(0xffffffffu, partial, offset, 32));
+    const float scale = rms_inverse(partial, (float) n_cols, epsilon);
     for (std::size_t col = tid; col < std::size_t(n_cols); col += BlockSize)
-        output[col] = scale * input[col] * gamma[col];
+        output[col] = __fmul_rn(__fmul_rn(scale, input[col]), gamma[col]);
 }
 extern "C" __global__ void strata_native_qsa_norm_256(const float* input, const float* __restrict__ gamma, float* output,
                                                       int n_cols, float epsilon) {

@@ -8,15 +8,15 @@ import (
 )
 
 // CardCheckSetting is the environment variable the gate sets automatically when
-// running a cycle-tag check (OnTheCard), without requiring it to be hand-typed
+// running a check on the card (OnTheCard), without requiring it to be hand-typed
 // in plan verify commands (SQA-620).
 const CardCheckSetting = "OVERGO_CUDA_TEST=1"
 
 // OnTheCard says a step's check runs on the graphics card: it builds with a
-// cycle build tag (runrecord.CycleTags: modeltest or integration, SQA-620).
+// card tag (runrecord.CardTags: modeltest, integration or cudatest, SQA-620).
 func OnTheCard(verify string) bool {
 	parsed, err := runrecord.ParseVerify(verify)
-	return err == nil && parsed.BuildsCycleTags()
+	return err == nil && parsed.BuildsCardTags()
 }
 
 // JudgedByEveryModel says a step's check reads the whole scorecard a cycle publishes: one of its commands runs
@@ -43,7 +43,7 @@ func JudgedByEveryModel(verify string) bool {
 	})
 }
 
-// NeedsTheCard says the step's work needs the graphics card: its check builds with a cycle tag (OnTheCard, SQA-620),
+// NeedsTheCard says the step's work needs the graphics card: its check builds with a card tag (OnTheCard, SQA-620),
 // or it is a full measurement whose work is a cycle of every model (JudgedByEveryModel, SQA-774). A gap read
 // (-scorecard -gap) and a host check need none. This orders work only; what a landing holds for the check is OnTheCard's.
 func (step Step) NeedsTheCard() bool {

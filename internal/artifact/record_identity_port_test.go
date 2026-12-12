@@ -13,28 +13,9 @@ import (
 	"overgo/internal/textcheck"
 )
 
-// The rest of the reference's record identities (SPEC §2-§3: canon.py prefix_hashes and split.py): the cumulative
-// prefix hashes and the choices derived from a SHA-256. No command calls them yet, so they live beside their test: the
-// clean stage's port moves ConversationPrefixHashes, and the split stage's the choices, to record_identity.go with
-// their callers, unchanged.
-
-// ConversationPrefixHashes are the cumulative hashes of turns (canon.py prefix_hashes): entry k is the hash of turns
-// 0..k, so the last is the ConversationHash.
-func ConversationPrefixHashes(turns []RecordTurn) ([]string, error) {
-	forms, err := conversationForms(turns)
-	if err != nil {
-		return nil, err
-	}
-	hashes := make([]string, len(forms))
-	for index := range forms {
-		encoded, err := EncodeRecordJSON(forms[:index+1])
-		if err != nil {
-			return nil, err
-		}
-		hashes[index] = SHA256Hex(encoded.data)
-	}
-	return hashes, nil
-}
+// The rest of the reference's record identities (SPEC §3: split.py): the choices derived from a SHA-256. No command
+// calls them yet, so they live beside their test: the split stage's port moves them to record_identity.go with their
+// callers, unchanged. canon.py prefix_hashes is ConversationHash over each prefix of the turns.
 
 // HashPartition is one named, weighted partition of a hash-derived split.
 type HashPartition struct {

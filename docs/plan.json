@@ -16,56 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "browser-idle-follows-the-stream",
-      "title": "A browser wait is not judged idle while the activity stream still owes the page an event",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The lane's idle verdict counts the activity stream while the server holds an unsent event or a reconnect lacks its snapshot",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/webuilane -count=1 -run '^TestWebUIBrowserAWaitOnAStreamedEventOutlastsASlowServer$'",
-          "files": [
-            "internal/apimanifest/held_open.go",
-            "internal/server/agent_session_recovery_test.go",
-            "internal/server/dataset_drafting_test.go",
-            "internal/server/event_hub.go",
-            "internal/server/event_hub_test.go",
-            "internal/server/held_stream_account_test.go",
-            "internal/server/inventory_change_test.go",
-            "internal/server/request_monitor_events_test.go",
-            "internal/server/runtime_activity.go",
-            "internal/server/runtime_serving_test.go",
-            "internal/server/training_progress_test.go",
-            "internal/server/training_samples_live_test.go",
-            "internal/server/webui_browser_acceptance_test.go",
-            "internal/webuilane/browser.go",
-            "internal/webuilane/held_stream_test.go",
-            "internal/webuilane/idle.go"
-          ],
-          "rationale": "On the clean trunk (14db93aa2 and before) under load the browser lane failed 1 run in 4, a different test each time (ServingStream, TaskEffort, VideoComparesTwoClips), each 'the page is idle and the predicate does not hold'. idle.go leaves /runtime/activity/stream uncounted, so a wait on a pushed event ends when the server is slow to push. Reproduce with a delayed push, then count the stream until it has delivered what the server published. No timeout."
-        }
-      ]
-    },
-    {
-      "id": "card-check-tags",
-      "title": "A check that builds a device tag reaches the card or is refused when it is set",
-      "steps": [
-        {
-          "id": "do",
-          "title": "One rule says which build tags give a step's check the card, and -setverify refuses a check the landing would run off it",
-          "verify": "go test ./internal/plan -count=1 -run '^TestACheckBuiltForTheDeviceIsOnTheCardOrRefused$'",
-          "files": [
-            "internal/landing/lanes.go",
-            "internal/landing/spent.go",
-            "internal/plan/card.go",
-            "internal/plan/card_tags_test.go",
-            "internal/planverify/verify.go",
-            "internal/runrecord/verify_command.go"
-          ],
-          "rationale": "exact-pins-by-environment/executor-pins named a -tags=cudatest test. plan.OnTheCard knows modeltest and integration only (runrecord.CycleTags), so the landing ran the check off the card, where the test refuses to reach it, and -setverify had accepted it: one refused landing. Give a cudatest check the card as a cycle-tag check gets it, or refuse it at -setverify with the reason."
-        }
-      ]
-    },
-    {
       "id": "interaction-listed-once-shown",
       "title": "An interaction the page shows committed is listed by the next read of the interactions",
       "steps": [
@@ -590,51 +540,6 @@
             "docs/plan.json"
           ],
           "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "norm-rounding",
-      "title": "Every normalization kernel names the rounding of each step",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The RMS-norm and group-norm kernels (and any other reduction the manifest finds) name the rounding of every step, written to the rounding each compiles to today (SASS identical), and the kernel manifest's rule covers them as it covers layer norm",
-          "verify": "go test ./cmd/kernel-manifest -count=1 -run '^TestANormRowNamesItsRounding$'",
-          "files": [
-            "cmd/kernel-manifest/main.go",
-            "cmd/kernel-manifest/main_test.go",
-            "internal/cuda/kernel/manifest_generated.go",
-            "internal/cuda/kernel/ops_f32.ptx",
-            "internal/cuda/kernel/sm80/ops_f32.ptx",
-            "internal/cuda/kernel/sm80/strata_native.ptx",
-            "internal/cuda/kernel/sm80/strata_qsa.ptx",
-            "internal/cuda/kernel/strata_native.ptx",
-            "internal/cuda/kernel/strata_qsa.ptx",
-            "kernels/cuda/ops_f32_activations.cuh",
-            "kernels/cuda/ops_f32_common.cuh",
-            "kernels/cuda/ops_f32.cu",
-            "kernels/cuda/ops_f32_int8_product.cuh",
-            "kernels/cuda/ops_f32_norms.cuh",
-            "kernels/cuda/ops_f32_tail.cuh",
-            "kernels/cuda/ops_f32_unary.cuh",
-            "kernels/cuda/ops_f32_vae.cuh",
-            "kernels/cuda/ops_f32_vision.cuh",
-            "kernels/cuda/rounding.cuh",
-            "kernels/cuda/strata_fused_gr.cuh",
-            "kernels/cuda/strata_gdn.cuh",
-            "kernels/cuda/strata_native.cu",
-            "kernels/cuda/strata_native_ple.cuh",
-            "kernels/cuda/strata_native_qsa.cuh",
-            "kernels/cuda/strata_prompt_gr.cuh",
-            "kernels/cuda/strata_qsa.cu",
-            "kernels/manifest.json",
-            "docs/verification/exact-pins.json"
-          ],
-          "rationale": "Found with ocr-determinism (b59976308): the RMS-norm kernels, and possibly group norm, leave variance and epsilon to the driver's compiler, which chose a fused form for layer_norm_modulate's register path and moved Unlimited-OCR's projection and five Wan pins. Written to their current compiled rounding, verified by SASS identity, nothing moves now and no later rewrite can move them unseen.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
         }
       ]
     },
@@ -1632,33 +1537,6 @@
           "depends_on": [
             "implicit-invariants/server",
             "implicit-invariants/results"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "synthetic-plumbing",
-      "title": "Replace real-weight plumbing tests by domain and retain numerical and integration coverage",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Account for every remaining real-weight test and enforce the numeric reference requirement",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
-          "files": [
-            "compatibility.json",
-            "docs/COMPATIBILITY.md",
-            "internal/artifact/record_identity_port_test.go",
-            "internal/artifact/record_identity_test.go",
-            "internal/audioparity/audio_recovery_test.go",
-            "internal/dataset/crosswalk_map_test.go",
-            "internal/inference/runner_integration_test.go",
-            "internal/repoanalysis/real_weight_tests_test.go"
-          ],
-          "rationale": "Cover all packages and tags. Require an upstream, ComfyUI or parity pin for real-weight numeric checks. Keep distinct device, integration, race and failure coverage. For each replacement show the retained check catches the regression or the invalid state is impossible. Remove duplicate runs and fixtures. Compare production and test size, bytes of fixtures, model loads, elapsed time and coverage with the original inventory. Account for remaining costs by contract.",
-          "depends_on": [
-            "synthetic-plumbing/server",
-            "synthetic-plumbing/cache",
-            "synthetic-plumbing/media"
           ]
         }
       ]

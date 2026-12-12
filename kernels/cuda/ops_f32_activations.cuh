@@ -30,6 +30,13 @@ extern "C" __global__ void attention_score_affine_backward_f32(
     atomicAdd(grad_scale, grad * dot);
 }
 
+// rms_backward_coefficient is the factor an RMS norm's input gradient subtracts per input value: the inverse cubed over
+// the width, times the gradient's dot product with the weighted input, each product rounded as the backward rows
+// compiled.
+__device__ __forceinline__ float rms_backward_coefficient(float inverse, unsigned int width, float dot) {
+    return __fmul_rn(approximate_quotient(__fmul_rn(__fmul_rn(inverse, inverse), inverse), (float) width), dot);
+}
+
 // rms_norm_backward_f32: VJP of affine RMSNorm y = x * rsqrt(mean(x^2)+eps) * w.
 // One thread per row writes the row's input gradient and its scale into inverse,
 // from which rms_norm_weight_backward_f32 sums the weight gradient.
@@ -52,13 +59,13 @@ extern "C" __global__ void rms_norm_backward_f32(
     float ss = 0.0f;
     float dotGX = 0.0f;
     for (unsigned int i = 0; i < d; i++) {
-        ss += xr[i] * xr[i];
-        dotGX += dyr[i] * weight[i] * xr[i];
+        ss = __fmaf_rn(xr[i], xr[i], ss);
+        dotGX = __fmaf_rn(__fmul_rn(dyr[i], weight[i]), xr[i], dotGX);
     }
-    const float inv = rsqrtf(ss / (float)d + eps);
-    const float coef = inv * inv * inv / (float)d * dotGX;
+    const float inv = rms_inverse(ss, (float) d, eps);
+    const float coef = rms_backward_coefficient(inv, d, dotGX);
     for (unsigned int i = 0; i < d; i++) {
-        dxr[i] = inv * weight[i] * dyr[i] - coef * xr[i];
+        dxr[i] = __fmaf_rn(__fmul_rn(inv, weight[i]), dyr[i], -__fmul_rn(coef, xr[i]));
     }
     inverse[row] = inv;
 }
@@ -80,9 +87,9 @@ extern "C" __global__ void rms_norm_weight_backward_f32(
     float sum = 0.0f;
     for (unsigned int row = 0; row < rows; row++) {
         const size_t at = (size_t)row * d + column;
-        sum += dy[at] * x[at] * inverse[row];
+        sum = __fmaf_rn(__fmul_rn(dy[at], x[at]), inverse[row], sum);
     }
-    dscale[column] += sum;
+    dscale[column] = __fadd_rn(dscale[column], sum);
 }
 
 // rms_norm_input_backward_f32 is rms_norm_backward_f32's input gradient alone, for a weight no step trains: no weight
@@ -104,15 +111,16 @@ extern "C" __global__ void rms_norm_input_backward_f32(
     float squares = 0.0f, dot = 0.0f;
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
         const float value = x[offset + column];
-        squares += value * value;
-        dot += dy[offset + column] * weight[column] * value;
+        squares = __fmaf_rn(value, value, squares);
+        dot = __fmaf_rn(__fmul_rn(dy[offset + column], weight[column]), value, dot);
     }
     squares = block_sum_f32(squares, partial);
     dot = block_sum_f32(dot, partial);
-    const float inverse = rsqrtf(squares / (float) width + epsilon);
-    const float coefficient = inverse * inverse * inverse / (float) width * dot;
+    const float inverse = rms_inverse(squares, (float) width, epsilon);
+    const float coefficient = rms_backward_coefficient(inverse, width, dot);
     for (unsigned int column = threadIdx.x; column < width; column += blockDim.x) {
-        dx[offset + column] = inverse * weight[column] * dy[offset + column] - coefficient * x[offset + column];
+        dx[offset + column] = __fmaf_rn(__fmul_rn(inverse, weight[column]), dy[offset + column],
+            -__fmul_rn(coefficient, x[offset + column]));
     }
 }
 
@@ -377,7 +385,7 @@ extern "C" __global__ void moss_situ_bf16_round_f32(
 // the sum rounded to BF16 as bf16_round_f32 rounds it: the value times the cosine, plus the half-turned value (the
 // head's other half at its place, negated where the channel lies in the first half) times the sine.
 __device__ __forceinline__ float moss_rotate_value(float value, float turned, float cosine, float sine) {
-    return bf16_rounded(bf16_rounded(value * cosine) + bf16_rounded(turned * sine));
+    return bf16_rounded(__fadd_rn(bf16_rounded(__fmul_rn(value, cosine)), bf16_rounded(__fmul_rn(turned, sine))));
 }
 
 // moss_rotate_bf16_round_f32 is MOSS's rotary embedding (moss_rotate_value) over heads [width, heads, tokens] and

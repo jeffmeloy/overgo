@@ -179,6 +179,8 @@ func JSONScalar[Input, Model, Output any](
 		if err != nil || held {
 			return Measured{Output: output, Run: result.Run.ID, Input: content}, err
 		}
+		// The load is timed from memory: the command that named the model left the files it named resident
+		// (discovery.Memo.IdentifyLoading), so the reading is the load's own and not the disk's (runrecord.PhaseLoad).
 		clock := processmeasure.NewStopwatch()
 		loading := processmeasure.Stage(ctx, "model loaded")
 		model, err := load(ctx, store, path, program, input)

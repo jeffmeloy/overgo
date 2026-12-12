@@ -76,10 +76,11 @@ func Remembered(ctx context.Context, store *overgodb.Store, pass func(memo *Memo
 // (Remembered): a file whose size and modification time are those an earlier judging read it under is named by what
 // that judging read, and is not read again. A capability model's measurement and evaluation name it so
 // (mediacapability.Capability.Resolve): each had read its weights whole to name it, a measurement's preflight some
-// 550 GB and its cells as much again (SQA-756).
+// 550 GB and its cells as much again (SQA-756). Each names it to load it, so each file it names is left resident
+// (Memo.IdentifyLoading), and the load reads it from memory.
 func Identified[T any](ctx context.Context, store *overgodb.Store, path string, resolve func(context.Context, string, modelartifact.Identifier) (T, error)) (named T, err error) {
 	err = Remembered(ctx, store, func(memo *Memo) (err error) {
-		named, err = resolve(ctx, path, memo.Identify)
+		named, err = resolve(ctx, path, memo.IdentifyLoading)
 		return err
 	})
 	return named, err

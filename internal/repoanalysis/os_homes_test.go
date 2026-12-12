@@ -30,7 +30,7 @@ var osBuildTags = map[string]bool{
 // each with the mechanic it owns. Adding a home is a reviewed edit of this map.
 var osHomes = map[string]string{
 	"internal/cuda/dynlib/":    "native shared-library loading and platform CUDA library names and search paths",
-	"internal/fsatomic/":       "atomic file replacement, file/volume sync, volume free space, open-file rename semantics, supported systems list, and directory-link test fixtures",
+	"internal/fsatomic/":       "atomic file replacement, file/volume sync, volume free space, open-file rename semantics, supported systems list, a file's page-cache residency, and directory-link and page-cache test fixtures",
 	"internal/processcontrol/": "process supervision, turns, process listing, and directory change watches",
 	"internal/processlock/":    "OS file locks",
 	"internal/processmeasure/": "OS process memory and CPU counters",

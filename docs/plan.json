@@ -444,25 +444,6 @@
       "title": "Restore needle seq2seq load-time to 22.891669 ms",
       "steps": [
         {
-          "id": "resident",
-          "title": "A timed load reads its model from memory: the cell's command makes the model's files resident before the load clock starts, as the hash it replaced did",
-          "verify": "go test ./cmd/recipe -count=1 -run '^TestATimedLoadFindsItsModelResident$'",
-          "files": [
-            "cmd/recipe/main.go",
-            "cmd/recipe/resident_load_test.go",
-            "internal/capabilityruntime/runtime.go",
-            "internal/capabilityruntime/session_director.go",
-            "internal/discovery/capability.go",
-            "internal/discovery/resident.go",
-            "internal/fsatomic/doc.go",
-            "internal/fsatomic/fsatomictest/pages_linux.go",
-            "internal/fsatomic/resident_linux.go",
-            "internal/repoanalysis/os_homes_test.go",
-            "internal/runrecord/record.go"
-          ],
-          "rationale": "Load-time group. 793695fbd let the memo answer for the hash that read a model's weights just before its timed load, so the load paid the disk read whenever earlier work had pushed them out: needle 19 to 41 ms, nine more 1.4 to 2.3 times. Name a model to load it through the memo's loading lookup, which reads in the pages the page cache lacks. Keep every target and verifier; the gaps clear at the next measurement."
-        },
-        {
           "id": "do",
           "title": "Restore needle seq2seq load-time to 22.891669 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a6e51eccf48eac72 -target 22.891668999999997",

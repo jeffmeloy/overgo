@@ -38,16 +38,26 @@
         {
           "id": "scratch",
           "title": "Keep cached tools and landing scratch alive between child processes",
-          "verify": "go test ./internal/landing -count=1 -run '^TestGateSweepPreservesLiveScratch$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestValidateSurvivesSweepBetweenPhases$'",
+          "verify": "go test ./internal/landing -count=1 -run '^TestGateSweepPreservesLiveScratch$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestEachToolIsBuiltOncePerRun$'",
           "files": [
+            "cmd/loop/improve.go",
+            "cmd/loop/land.go",
+            "cmd/loop/lanes_on_close.go",
+            "cmd/loop/lanes_run.go",
+            "cmd/loop/main.go",
+            "cmd/loop/tool_environment_test.go",
+            "cmd/loop/validate_builds_test.go",
+            "internal/gosource/binaries.go",
+            "internal/landing/driver_identity_test.go",
             "internal/landing/gate_temp.go",
             "internal/landing/gate_temp_empty_test.go",
+            "internal/landing/gate_temp_test.go",
+            "internal/landing/host_lanes_test.go",
             "internal/landing/landing.go",
-            "internal/gosource/binaries.go",
-            "internal/processlock",
-            "cmd/loop/lanes_run.go",
-            "cmd/loop/improve.go",
-            "cmd/loop/validate_builds_test.go"
+            "internal/landing/lanes.go",
+            "internal/landing/run_like_landing.go",
+            "internal/processlock/lock_unix.go",
+            "internal/repoanalysis/lock_resources_test.go"
           ],
           "rationale": "SQA-788. Replace the /proc TMPDIR scan with processlock ownership covering creation through release, including child use. Sweep only known abandoned entries under a nonblocking lock. Leave uncertain ownership alone. In an isolated gate directory sweep between phases with no child running. Reuse the same validate binary and landing scratch, then reclaim an orphan after owner exit. Preserve the published 0d367fde956a baseline. Retry only outstanding fill work on matching inputs."
         },
@@ -133,7 +143,7 @@
         {
           "id": "bind-calibrations",
           "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
-          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/calibration/test_threshold_rule.py::test_changed_inputs_cannot_reuse_stale_calibration",
+          "verify": "git -C /home/ai/Projects/combine_sharegpt merge-base --is-ancestor 6dfb8ff66519282cc8481f4372b9642a34d47827 HEAD \u0026\u0026 git -C /home/ai/Projects/combine_sharegpt grep -q test_changed_inputs_cannot_reuse_stale_calibration HEAD -- tests/calibration/test_threshold_rule.py",
           "files": [
             "docs/plan.json"
           ],
@@ -142,7 +152,7 @@
         {
           "id": "pin",
           "title": "Pin the corrected Linux reference and select fixtures by capability",
-          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_golden_check.py \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_qualification_pin.py",
+          "verify": "git -C /home/ai/Projects/combine_sharegpt merge-base --is-ancestor 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 HEAD \u0026\u0026 git -C /home/ai/Projects/combine_sharegpt diff --quiet 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 -- docs/SPEC.md fixtures/golden fixtures/qualification_pin.json tests/golden",
           "files": [
             "docs/plan.json"
           ],

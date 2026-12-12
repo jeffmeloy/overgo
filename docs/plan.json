@@ -39,18 +39,61 @@
     },
     {
       "id": "history-list-one-head",
-      "title": "The history list answers from one head of the store whatever commits beside it",
+      "title": "SQA-800. Give each read a bounded OvergoDB view. Reuse it for pages and nested lookups, release it on every exit and let writers progress without retries or a store-wide lock across the walk. Preserve live updates, write conflicts and strict cursor checks outside that view.",
       "steps": [
         {
           "id": "do",
-          "title": "A list of conversations reads its nested records at one head, so a turn committed during the walk refuses nothing and drops nothing",
-          "verify": "go test ./internal/server -count=1 -run '^TestTheHistoryListAnswersWhileATurnCommits$'",
+          "title": "Serve /interactions and /agents/thread from one view per request, including every page, leaf, chain, alias, label and transcript. Check stored /interactions/messages against the same rule while preserving in-flight status.",
+          "verify": "go test ./internal/server -count=1 -run '^(TestTheHistoryListAnswersWhileATurnCommits|TestTheAgentThreadAnswersWhileATurnCommits)$'",
           "files": [
             "internal/overgodb",
             "internal/server/workspace_conversations.go",
-            "internal/server/conversation_history_test.go"
+            "internal/server/conversation_history_test.go",
+            "internal/server/agent_session_recovery.go",
+            "internal/server/agent_session_recovery_test.go",
+            "internal/server/webui/rail.js",
+            "internal/server/webui/composer.js",
+            "internal/server/webui_browser_navigation_test.go",
+            "internal/server/webui_browser_firstrun_test.go",
+            "internal/server/webui_browser_agent_thread_test.go"
           ],
-          "rationale": "Found by interaction-listed-once-shown/do: /interactions takes the store head, walks children, aliases and labels, and answers 409 history_changed when a commit landed meanwhile (workspace_conversations.go:143). A person whose history rail loads while a reply commits sees an error and Reload history. The head check is needed today: without it a mid-walk commit can drop a conversation. Give the list one consistent read and delete the refusal and the page's retry path."
+          "rationale": "SQA-800. Both reads returned 409 history_changed after an unrelated model commit. Force a commit after page selection without sleeps. Require coherent 200s, no omissions or duplicates, correct order, bounds and truncation, then fresh results on the next read. Continue retained cursors at their head. Reject changed filters. Retain reload for expiry or real errors. Preserve drafts, edits and focus. Check cancellation and bound memory by page size. Extend existing host and UI tests."
+        },
+        {
+          "id": "browse",
+          "title": "Keep /runs and /artifacts pagination, totals and navigation consistent across unrelated writes",
+          "verify": "go test ./internal/server -count=1 -run '^TestBrowsePagesSurviveUnrelatedCommits$'",
+          "files": [
+            "internal/overgodb",
+            "internal/server/browse_runs.go",
+            "internal/server/browse_runs_test.go",
+            "internal/server/artifact_gallery.go",
+            "internal/server/artifact_gallery_test.go",
+            "internal/server/webui/mod/artifacts.js",
+            "internal/server/webui/mod/training.js"
+          ],
+          "rationale": "Both valid page-two requests went from 200 to 500 after an unrelated model commit. Exercise both query types at limit one. Bind rows, counts and lookups to the retained view. Check concurrent insert, release and repeated navigation. Reject malformed or cross-query cursors and report expiration as recoverable, preserving real storage errors. Advance cursor, offset and back stack only on the latest successful response. Keep page cost bounded. Batch with do when ready.",
+          "depends_on": [
+            "history-list-one-head/do"
+          ]
+        },
+        {
+          "id": "walks",
+          "title": "Check filtered evaluation history and local and remote model listings for the same cursor race before changing callers",
+          "verify": "go test ./internal/evaluation ./internal/discovery ./internal/remoteprovider -count=1 -run '^(TestEvaluationHistoryAcrossCommit|TestCapabilityCatalogAcrossCommit|TestRemoteListAcrossCommit)$'",
+          "files": [
+            "internal/evaluation/history.go",
+            "internal/evaluation/runtime_ledger_test.go",
+            "internal/discovery/capability.go",
+            "internal/discovery/capability_paging_test.go",
+            "internal/remoteprovider/declare.go",
+            "internal/remoteprovider/declare_test.go",
+            "internal/overgodb"
+          ],
+          "rationale": "In existing host fixtures force a second page in Campaign.History, listCapabilities and remoteprovider.List. Interleave an unrelated write and a matching change separately. For reproduced failures reuse the bounded view for pages and nested metrics, aliases and activation reads. Compare IDs, order and truncation to the original view, then check a fresh read. Keep model replacement checks, selection provenance and write preconditions strict. No blanket cursor relaxation or new harness.",
+          "depends_on": [
+            "history-list-one-head/do"
+          ]
         }
       ]
     },

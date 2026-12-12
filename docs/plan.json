@@ -16,6 +16,25 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "strata-placement-state",
+      "title": "Expert homing, reclaim and refill cannot move a greedy answer between two runs of one request",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Left by SQA-803's fix. Show which run-time inputs to expert placement can move greedy output on one machine, and fix those from fixed budgets and committed tokens.",
+          "verify": "go test ./internal/modeldevice ./internal/inference -count=1 -run '^(TestExpertReclaimFollowsRoutesAlone|TestOwnDraftJudgementKeepsPlacement)$'",
+          "files": [
+            "internal/modeldevice/expert_residency.go",
+            "internal/modeldevice/expert_residency_test.go",
+            "internal/inference/runner_lifecycle.go",
+            "internal/inference/nextn_device_speculation.go",
+            "internal/cuda/executor/expert_banks.go"
+          ],
+          "rationale": "The expert split at load (runner_lifecycle.go:567), the homing budget and refill slots (expert_residency.go:545, 1242), ReserveExpertMemory's releases (1396-1411) and the arena release (expert_banks.go:112) read free device memory at run time. Reclaim evicts by a recency every routed graph run advances, drafter runs included (1081-1083). JudgeOwnDrafts branches on a measured rate. Keep memory safety against other holders of the card. Retire what cannot move output."
+        }
+      ]
+    },
+    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -305,6 +324,21 @@
       ]
     },
     {
+      "id": "flow-euler-rounding",
+      "title": "The host Euler step rounds as its reference does",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match routedlm.FlowEulerStep to the SenseNova fixture's arithmetic bit for bit and say which served outputs and pins move.",
+          "verify": "go test ./internal/routedlm -count=1 -run '^TestFlowEulerStepMatchesTheFixtureBitForBit$'",
+          "files": [
+            "internal/routedlm"
+          ],
+          "rationale": "Found by no-magic-numbers/serving-bounds: FlowEulerStep rounds once, bf16(z+dt*v), where the fixture's reference rounds twice, bf16(z+bf16(dt*v)); 9 of 16 probes agree on generation step 1. It is serving code. Confirm against upstream's source which rounding is the model's own. Hold all 96 generation and edit probes bit for bit on the host. Give the card commands for the device step and the evidence a change makes stale."
+        }
+      ]
+    },
+    {
       "id": "store-read-cost",
       "title": "Reduce repeated store opens and document reads without changing the journal or migrating live data",
       "steps": [
@@ -325,7 +359,8 @@
             "internal/server/workspace_conversations.go",
             "internal/server/conversation_history_test.go",
             "internal/overgodb/documents.go",
-            "internal/overgodb/head_read.go"
+            "internal/overgodb/head_read.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "Profile BenchmarkTheHistoryListPage and BenchmarkTheAgentThreadPage on matched fixtures. Reuse validated values by ID within the same head, bounding retained state across filtered pages. Preserve canonical checks, active aliases, continuations, forks, labels, ordering and cursors during writes. Extend paging coverage to count duplicate reads. Compare handler time, B/op, allocs/op and peak memory. Keep only a measured win. A single schema already has ordered positions."
         },
@@ -340,9 +375,29 @@
             "internal/server/serving_observation_test.go",
             "internal/server/operation_evidence_test.go",
             "internal/overgodb/documents.go",
-            "internal/overgodb/document_page_test.go"
+            "internal/overgodb/document_page_test.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "Trace readers and retention roots first. Compare alias growth, prefix scan work and page cost on mixed legacy and new records. Extend publication checks for one result per ID, historical visibility and superseded attempts. Keep operation and retry aliases, chunk heads, reachability, replay and release protection. Leave existing aliases intact. If these guarantees require another index or policy change, keep the bindings and target only measured scan cost or retire."
+        }
+      ]
+    },
+    {
+      "id": "alias-prefix-reads",
+      "title": "A prefix read of aliases costs its own names, not every alias in the store",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Give the alias facet an ordered or target-to-names lookup so the activity's and the history's prefix reads stop scanning every alias.",
+          "verify": "go test ./internal/overgodb -count=1 -run '^TestAliasPrefixReadScansItsOwnNames$'",
+          "files": [
+            "internal/overgodb/facets.go",
+            "internal/overgodb/documents.go",
+            "internal/overgodb/document_page_test.go",
+            "internal/server/runtime_activity.go",
+            "internal/server/workspace_conversations.go"
+          ],
+          "rationale": "Measured by store-read-cost/attempts on a store of 72,843 aliases: the activity's other three prefix reads (stage receipts, decisions, interactions) scan every alias, 9.4 ms and 5.4 MB a snapshot, and /interactions and /agents/thread scan every alias once a request. Build the lookup at restore in aliasFacet, one home. Compare page time, B/op and allocations with the open's added cost and kept heap. Retire if the open pays more than the reads save. After store-read-cost/open."
         }
       ]
     },
@@ -497,6 +552,21 @@
             "internal/inference"
           ],
           "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in rewrite-export/live-qualification before release."
+        }
+      ]
+    },
+    {
+      "id": "m1-raw-import",
+      "title": "M1's raw sources reach its admitted rows through production stages",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Import M1's raw sources record by record, excluding with a reason, and give the stages that decide its exclusions one production home.",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestRawM1SourcesReachTheAdmittedRowsWithReasons$'",
+          "files": [
+            "internal/dataset"
+          ],
+          "rationale": "eligibility/first-parity proved the path from M1's export only. The ordinary importer refuses M1's raw files whole: legacy_combine is never detected and one quarantined record refuses its file. Ranking, clean, exact and eval overlap and tool validation exist only as test ports (reference_*_port_test.go); the crosswalk's owner internal/curation is unmade. Match the manifest's per-source exclusions from Go. conversationSplit must honor M1's own partitions. Retire if the export stays the contract."
         }
       ]
     },
@@ -1174,17 +1244,20 @@
             "internal/latentimage",
             "internal/latentvideo",
             "internal/sampling/edit_flow.go",
-            "internal/sampling/schedules.go"
+            "internal/sampling/schedules.go",
+            "docs/verification/exact-pins.json"
           ],
           "rationale": "Use dtype and reduction geometry or measured spread from matched reference pins. Preserve ComfyUI and upstream checks. Extend the nearest comparison to catch stale pins and show the previously hidden relative L2 and MAE regressions remain detectable. Derive oversized Wan test inputs from the available budget. Check the committed pins in read-only mode before admitting Wan results. Refresh affected evidence after rounding changes."
         },
         {
           "id": "reference-bounds",
           "title": "Derive reference and host math bounds from the operation and dtype",
-          "verify": "go test ./internal/tensor/reference -count=1 -run '^TestExecuteFusedGateUpMoEMatchesSeparate$' \u0026\u0026 go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$'",
+          "verify": "go test ./internal/tensor/reference -count=1 -run '^TestExecuteFusedGateUpMoEMatchesSeparate$' \u0026\u0026 go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$' \u0026\u0026 go test ./internal/testcheck -count=1 -run '^TestRequireRoundedRefusesDriftJustOverItsBound$'",
           "files": [
             "internal/tensor/reference",
-            "internal/hostmath"
+            "internal/hostmath",
+            "internal/testcheck/rounding.go",
+            "internal/testcheck/rounding_test.go"
           ],
           "rationale": "Start with reductions and BF16 conversions. Extend existing reference comparisons to reject drift beyond the derived rounding bound. Keep exact operations exact. Reuse the derivation for identical operations. Pin reference spread only on the environment that measured it."
         },

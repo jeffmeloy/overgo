@@ -455,6 +455,46 @@ func TestControllingModelQwen4VideoReviewAndClosedLoopEdit(t *testing.T) {
 	}
 }
 
+func TestOvergoClientResolvesNestedCatalogAlias(t *testing.T) {
+	const wanCanonical = "model:sha256:9c63000e359054f67a0b0b32079da7766e7dea62a701fd12286af9a044031592"
+	var swappedTo []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			target := r.URL.Query().Get("swap")
+			swappedTo = append(swappedTo, target)
+			if target == wanCanonical {
+				w.Header().Set("X-Overgo-Swap-Proxy", wanCanonical)
+				writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+				return
+			}
+			http.Error(w, "model swap: requested model unavailable", http.StatusUnprocessableEntity)
+		case "/catalog/models":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"models": []map[string]any{
+					{
+						"model":        wanCanonical,
+						"location":     "/content/overgo_data/models/Wan2.1-T2V-1.3B/vae/wan_2.1_vae.safetensors",
+						"verification": "verified",
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewOvergoClient()
+	swapped, err := client.EnsureModel(context.Background(), srv.URL, "", "Wan2.1-T2V-1.3B")
+	if err != nil || !swapped {
+		t.Fatalf("EnsureModel alias resolution failed: swapped=%v err=%v (attempts=%v)", swapped, err, swappedTo)
+	}
+	if got := client.ResolveModel("Wan2.1-T2V-1.3B"); got != wanCanonical {
+		t.Fatalf("ResolveModel=%q, want %q", got, wanCanonical)
+	}
+}
+
 func makeTinyPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

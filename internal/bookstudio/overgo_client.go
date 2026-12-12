@@ -35,13 +35,27 @@ type OvergoClient struct {
 
 	mu          sync.Mutex
 	activeModel string
+	aliases     map[string]string
 }
 
 // NewOvergoClient creates an OvergoClient with generous timeouts for local/Colab GPU inference.
 func NewOvergoClient() *OvergoClient {
 	return &OvergoClient{
-		http: &http.Client{Timeout: 30 * time.Minute},
+		http:    &http.Client{Timeout: 30 * time.Minute},
+		aliases: map[string]string{},
 	}
+}
+
+// ResolveModel returns the canonical OvergoDB model identifier discovered via /catalog/models
+// for human-readable model names (e.g. "Wan2.1-T2V-1.3B" -> "model:sha256:..."), or model as-is.
+func (c *OvergoClient) ResolveModel(model string) string {
+	key := strings.TrimSpace(model)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if alias, ok := c.aliases[key]; ok && alias != "" {
+		return alias
+	}
+	return key
 }
 
 func authHeaders(req *http.Request, apiKey string) {
@@ -174,39 +188,122 @@ func (c *OvergoClient) EnsureModel(ctx context.Context, baseURL, apiKey, targetM
 	if target == "" {
 		return false, nil
 	}
+	effective := c.ResolveModel(target)
 	c.mu.Lock()
-	already := c.activeModel == target
+	already := c.activeModel == effective || c.activeModel == target
 	c.mu.Unlock()
 	if already {
 		return false, nil
 	}
 
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	swapURL := base + "/health?swap=" + url.QueryEscape(target)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, swapURL, nil)
+	doSwap := func(swapName string) (int, string, error) {
+		swapURL := base + "/health?swap=" + url.QueryEscape(swapName)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, swapURL, nil)
+		if err != nil {
+			return 0, "", err
+		}
+		authHeaders(req, apiKey)
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return 0, "", fmt.Errorf("overgo-swap %q: %w", swapName, err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return resp.StatusCode, strings.TrimSpace(string(body)), nil
+	}
+
+	status, body, err := doSwap(effective)
 	if err != nil {
 		return false, err
+	}
+	if status == http.StatusUnprocessableEntity || status == http.StatusNotFound || status == http.StatusBadRequest {
+		if resolved := c.resolveFromCatalog(ctx, base, apiKey, target); resolved != "" && resolved != effective {
+			if st2, body2, err2 := doSwap(resolved); err2 == nil && st2 < 300 {
+				c.mu.Lock()
+				c.aliases[target] = resolved
+				c.activeModel = resolved
+				c.mu.Unlock()
+				return true, nil
+			} else if err2 == nil {
+				status, body = st2, body2
+			}
+		}
+	}
+	if status >= 300 {
+		// If hitting direct overgo-server (no swap proxy), 404/405 on /health?swap is non-fatal
+		// as long as the caller still sends "model" in the endpoint request body.
+		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+			return false, nil
+		}
+		return false, fmt.Errorf("overgo-swap %q HTTP %d: %s", effective, status, body)
+	}
+
+	c.mu.Lock()
+	c.activeModel = effective
+	c.mu.Unlock()
+	return true, nil
+}
+
+func (c *OvergoClient) resolveFromCatalog(ctx context.Context, base, apiKey, target string) string {
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/catalog/models", nil)
+	if err != nil {
+		return ""
 	}
 	authHeaders(req, apiKey)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("overgo-swap %q: %w", target, err)
+		return ""
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	if resp.StatusCode >= 300 {
-		// If hitting direct overgo-server (no swap proxy), 404/405 on /health?swap is non-fatal
-		// as long as the caller still sends "model" in the endpoint request body.
-		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-			return false, nil
-		}
-		return false, fmt.Errorf("overgo-swap %q HTTP %d: %s", target, resp.StatusCode, strings.TrimSpace(string(body)))
+	if resp.StatusCode != http.StatusOK {
+		return ""
 	}
-
-	c.mu.Lock()
-	c.activeModel = target
-	c.mu.Unlock()
-	return true, nil
+	var cat struct {
+		Models []struct {
+			Name         string `json:"name"`
+			Model        string `json:"model"`
+			Location     string `json:"location"`
+			Verification string `json:"verification"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&cat); err != nil {
+		return ""
+	}
+	needle := strings.ToLower(strings.TrimSpace(target))
+	best := ""
+	bestRank := -1
+	for _, m := range cat.Models {
+		id := nonEmpty(m.Model, m.Name)
+		if id == "" {
+			continue
+		}
+		locLower := strings.ToLower(filepath.ToSlash(m.Location))
+		rank := -1
+		switch {
+		case strings.EqualFold(m.Model, target) || strings.EqualFold(m.Name, target):
+			rank = 10
+		case strings.EqualFold(filepath.Base(locLower), needle):
+			rank = 8
+		case strings.Contains(locLower, "/"+needle+"/"):
+			rank = 7
+		case strings.Contains(locLower, needle):
+			rank = 5
+		}
+		if rank < 0 {
+			continue
+		}
+		if strings.EqualFold(m.Verification, "verified") {
+			rank += 2
+		}
+		if rank > bestRank {
+			bestRank = rank
+			best = id
+		}
+	}
+	return best
 }
 
 // PostJSON sends a JSON POST request and returns raw response bytes plus Content-Type.

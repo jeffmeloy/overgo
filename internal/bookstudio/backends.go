@@ -608,7 +608,7 @@ Return ONLY valid JSON matching:
 		}
 
 		payload := map[string]any{
-			"model": p.Config.LLMModel,
+			"model": b.client.ResolveModel(p.Config.LLMModel),
 			"messages": []map[string]string{
 				{"role": "system", "content": sysPrompt},
 				{"role": "user", "content": beatText.String()},
@@ -790,7 +790,7 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	// Overgo's /v1/images/generations requires response_format="url" and returns committed artifact URLs.
 	payload := map[string]any{
-		"model":           p.Config.ImageModel,
+		"model":           b.client.ResolveModel(p.Config.ImageModel),
 		"prompt":          prompt,
 		"response_format": "url",
 	}
@@ -832,7 +832,7 @@ func (b *OvergoHTTPBackend) generateStillViaWan(ctx context.Context, p *Project,
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	seed := seedFromString(outRel)
 	payload := map[string]any{
-		"model":  p.Config.VideoModel,
+		"model":  b.client.ResolveModel(p.Config.VideoModel),
 		"prompt": prompt,
 		"width":  480,
 		"height": 480,
@@ -877,7 +877,7 @@ func (b *OvergoHTTPBackend) CheckConsistency(ctx context.Context, p *Project, la
 	}
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	payload := map[string]any{
-		"model": p.Config.VLMModel,
+		"model": b.client.ResolveModel(p.Config.VLMModel),
 		"messages": []map[string]any{
 			{
 				"role": "user",
@@ -1041,7 +1041,7 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		wanFrames = ((wanFrames-1)/4)*4 + 1
 	}
 	payload := map[string]any{
-		"model":  nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine)),
+		"model":  b.client.ResolveModel(nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine))),
 		"prompt": prompt,
 		"width":  p.Config.Width,
 		"height": p.Config.Height,
@@ -1219,6 +1219,27 @@ func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in 
 	ctrlModel := p.ControllingModel()
 	now := time.Now().UTC()
 
+	// Never falsely pass a dry-run placeholder descriptor when running live Overgo review.
+	if att := selectedAttempt(in.Shot); att != nil && strings.HasSuffix(strings.ToLower(att.VideoPath), ".json") {
+		return ShotReview{
+			Pass:           false,
+			OverallScore:   0.25,
+			CharacterScore: 0.25,
+			SettingScore:   0.25,
+			ActionScore:    0.25,
+			Findings: []ConsistencyFinding{{
+				Category: "action",
+				Severity: "critical",
+				Detail:   "Shot rendered only a dry-run JSON descriptor instead of a real GPU video clip.",
+			}},
+			EditInstruction: composeShotPrompt(p, in.Shot),
+			Summary:         "Missing real rendered video clip; queued for live GPU re-render.",
+			ReviewedByModel: ctrlModel,
+			Round:           round,
+			ReviewedAt:      now,
+		}, nil
+	}
+
 	// Build labeled multimodal inspection prompt attaching character cards, location card,
 	// output video keyframe, and output video last frame to one controlling-model VLM call.
 	var textBuf strings.Builder
@@ -1298,10 +1319,10 @@ EVALUATION RUBRIC:
 1. character_score (0.0-1.0): Do visible faces, age, hair, and wardrobe match the canonical character cards?
 2. setting_score (0.0-1.0): Does the room/environment, props, and lighting match the location card and scene mood?
 3. action_score (0.0-1.0): Does the staging, camera framing, and temporal continuity between start and final frame match the screenplay beat?
-4. If overall_score < 0.80 or any major/critical mismatch exists, set "pass": false and provide a concrete, actionable "edit_instruction" that a video editor model (LiveEdit / MiniMax H3 Ref2VA) can execute to fix every finding while preserving matching elements.
+4. If overall_score < 0.80 or temporal_drift > 0.22 or any major/critical mismatch exists, set "pass": false and provide a concrete, actionable "edit_instruction" tailored specifically to this shot.
 
-Return ONLY valid JSON:
-{"pass":true,"overall_score":0.92,"character_score":0.93,"setting_score":0.91,"action_score":0.92,"findings":[{"category":"character|setting|action|lighting|temporal|dialog","severity":"minor|major|critical","detail":"..."}],"edit_instruction":"","summary":"short director verdict"}`)
+Return ONLY valid JSON with these exact keys (compute real scores specific to this shot; do NOT copy placeholder text):
+{"pass": <true|false>, "overall_score": <0.0-1.0>, "character_score": <0.0-1.0>, "setting_score": <0.0-1.0>, "action_score": <0.0-1.0>, "findings": [{"category": "character|setting|action|lighting|temporal|dialog", "severity": "minor|major|critical", "detail": "<specific finding>"}], "edit_instruction": "<concrete edit instruction if pass is false, else empty>", "summary": "<one-sentence verdict naming specific elements of this shot>"}`)
 
 	content := make([]map[string]any, 0, 1+len(attached))
 	content = append(content, map[string]any{"type": "text", "text": textBuf.String()})
@@ -1313,8 +1334,9 @@ Return ONLY valid JSON:
 	}
 
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	resolvedCtrl := b.client.ResolveModel(ctrlModel)
 	payload := map[string]any{
-		"model": ctrlModel,
+		"model": resolvedCtrl,
 		"messages": []map[string]any{
 			{"role": "user", "content": content},
 		},
@@ -1327,7 +1349,7 @@ Return ONLY valid JSON:
 		// If the active controlling model is text-only (no vision projector loaded yet),
 		// retry with text-only prompt + measured visual telemetry so the live GPU LLM still reviews the shot.
 		textOnlyPayload := map[string]any{
-			"model": ctrlModel,
+			"model": resolvedCtrl,
 			"messages": []map[string]string{
 				{"role": "user", "content": textBuf.String()},
 			},
@@ -1498,7 +1520,7 @@ func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot 
 
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	payload := map[string]any{
-		"model":  editModel,
+		"model":  b.client.ResolveModel(editModel),
 		"prompt": instruction,
 		"seed":   shot.Seed,
 	}

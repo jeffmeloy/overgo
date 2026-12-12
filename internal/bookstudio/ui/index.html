@@ -83,9 +83,16 @@
         <details style="font-size:12px;color:var(--muted)">
           <summary style="cursor:pointer;margin-bottom:6px">Stage Models &amp; Auth</summary>
           <div style="display:flex;flex-direction:column;gap:6px">
-            <label class="field"><span>LLM (Screen Plan)</span><input id="cfg-llm-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>LLM (Screen Plan)</span><input id="cfg-llm-model" type="text" list="qwen-models-list" /></label>
             <label class="field"><span>Image (Asset Cards)</span><input id="cfg-image-model" type="text" list="overgo-models-list" /></label>
-            <label class="field"><span>VLM (Consistency QA)</span><input id="cfg-vlm-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>VLM (Consistency QA)</span><input id="cfg-vlm-model" type="text" list="qwen-models-list" /></label>
+            <datalist id="qwen-models-list">
+              <option value="Qwen4-35B-A3B-Q8_0"></option>
+              <option value="Qwen4-35B-A3B-Uncensored-Q8_0"></option>
+              <option value="Qwen3.8 Flash Next"></option>
+              <option value="Qwen3.5-4B"></option>
+              <option value="Qwen2.5-1.5B-Instruct"></option>
+            </datalist>
             <label class="field"><span>TTS (Dialog Audio)</span><input id="cfg-tts-model" type="text" list="tts-models-list" placeholder="pocket-tts or drama-3" /></label>
             <datalist id="tts-models-list">
               <option value="pocket-tts"></option>

@@ -158,23 +158,48 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		loraGB = round2(float64(loraCount) * 0.35)
 	}
 
-	// 1. LLM Screen Plan stage
+	// 1. LLM Screen Plan stage (Qwen4-35B-A3B Q8_0 w/ host-mapped Engram + LRU MoE expert cache, or fallback LLM)
+	llmModel := nonEmpty(cfg.LLMModel, "Qwen4-35B-A3B-Q8_0")
 	llmQuant, llmGB := selectLLMQuant(usable)
 	llmPlan := StageMemoryPlan{
 		Stage:             StageScreenPlan,
-		ModelClass:        nonEmpty(cfg.LLMModel, "Qwen3.8 Flash Next"),
+		ModelClass:        llmModel,
 		Quantization:      llmQuant,
 		EstimatedModelGB:  llmGB,
 		ActivationArenaGB: round2(math.Min(3.5, usable*0.18)),
 		PeakVRAMGB:        round2(math.Min(usable, llmGB+math.Min(3.5, usable*0.18))),
 		Notes:             "Unloaded completely after screen plan JSON is persisted.",
 	}
+	if strings.Contains(strings.ToLower(llmModel), "qwen4") {
+		// Pinned Qwen4-35B-A3B Q8_0 (~37 GB split Q8_0 + mmproj-BF16):
+		// Fully resident on 48/80 GB cards; on 8-24 GB cards, Engram per_layer_token_embd stays
+		// host-mapped and routed experts stream via LRU cache while DeltaNet/shared layers stay resident.
+		const q4TotalGB = 37.2
+		if usable >= q4TotalGB+3.0 {
+			llmPlan.Quantization = "Q8_0 + BF16 mmproj (resident)"
+			llmPlan.EstimatedModelGB = q4TotalGB
+			llmPlan.ActivationArenaGB = 3.0
+			llmPlan.PeakVRAMGB = round2(q4TotalGB + 3.0)
+			llmPlan.Notes = "Qwen4-35B-A3B Q8_0 + BF16 vision projector fits fully resident; also handles VLM QA with 0 extra swaps."
+		} else {
+			residentExperts := int(math.Max(12, math.Min(40, math.Floor((usable-4.5)/0.42))))
+			llmPlan.Quantization = "Q8_0 (host Engram + LRU MoE)"
+			llmPlan.EstimatedModelGB = q4TotalGB
+			llmPlan.TotalBlocks = 40
+			llmPlan.ResidentBlocks = residentExperts
+			llmPlan.BlockStreaming = true
+			llmPlan.AsyncPrefetch = true
+			llmPlan.ActivationArenaGB = round2(math.Min(2.4, usable*0.14))
+			llmPlan.PeakVRAMGB = round2(math.Min(usable, usable*0.92))
+			llmPlan.Notes = "Host-maps Engram table (per_layer_token_embd) in system RAM and caches hot Q8_0 MoE experts in VRAM (matches overgo plan qwen4-serving/residency)."
+		}
+	}
 
 	// 2. Character/Location Asset stage (MOSS/Krea + VLM consistency check, run sequentially)
 	imgQuant, imgGB := selectImageQuant(usable)
 	assetPlan := StageMemoryPlan{
 		Stage:             StageAssets,
-		ModelClass:        fmt.Sprintf("%s -> %s (VLM QA)", nonEmpty(cfg.ImageModel, "MOSS-Image-SFT"), nonEmpty(cfg.VLMModel, "Qwen3.5-4B")),
+		ModelClass:        fmt.Sprintf("%s -> %s (VLM QA)", nonEmpty(cfg.ImageModel, "MOSS-Image-SFT"), nonEmpty(cfg.VLMModel, "Qwen4-35B-A3B-Q8_0")),
 		Quantization:      imgQuant,
 		EstimatedModelGB:  imgGB,
 		ActivationArenaGB: round2(1.4 * math.Sqrt(pixelRatio)),

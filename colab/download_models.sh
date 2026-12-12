@@ -141,12 +141,41 @@ download_drama3() {
   echo "Verified Drama 3 ($tier) ready in $DATA_ROOT/models/Drama-3-GGUF"
 }
 
+download_qwen4_q8() {
+  local variant="${1:-unsloth}"
+  local repo rev files name
+  if [ "$variant" = "uncensored" ]; then
+    name="Qwen4-35B-A3B-Uncensored-Q8_0"
+    repo="AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF"
+    rev="dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd"
+    files="Qwen4-35B-A3B-Uncensored-Q8_0-00001-of-00002.gguf,Qwen4-35B-A3B-Uncensored-Q8_0-00002-of-00002.gguf,mmproj-Qwen4-35B-A3B-BF16.gguf"
+  else
+    name="Qwen4-35B-A3B-Q8_0"
+    repo="unsloth/Qwen4-35B-A3B-GGUF"
+    rev="3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+    files="Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf,Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf,mmproj-BF16.gguf"
+  fi
+  local dst="$TARGET_MODELS/$name"
+  echo "Downloading pinned $repo @ $rev (Q8_0 split shards + BF16 vision mmproj)..."
+  "$WORKDIR/bin/overgo-hf-hub" download -revision "$rev" -files "$files" -dest "$dst" "$repo"
+  if [ "$TARGET_MODELS" != "$DATA_ROOT/models" ]; then
+    ln -sfn "$dst" "$DATA_ROOT/models/$name"
+  fi
+  echo "Verified $name ready in $DATA_ROOT/models/$name"
+}
+
 case "$PROFILE" in
   h3-loras)
     download_h3_loras
     ;;
   qwen-fast)
     download_qwen_fast
+    ;;
+  qwen4-q8)
+    download_qwen4_q8 unsloth
+    ;;
+  qwen4-uncensored-q8)
+    download_qwen4_q8 uncensored
     ;;
   wan-1.3b)
     download_wan_official
@@ -165,8 +194,13 @@ case "$PROFILE" in
     download_qwen_fast
     download_wan_official
     ;;
+  full-target)
+    download_qwen4_q8 unsloth
+    download_drama3 3bpw
+    download_h3_loras
+    ;;
   *)
-    echo "Usage: $0 [h3-loras|qwen-fast|wan-1.3b|drama3-2bpw|drama3-3bpw|drama3-4bpw|l4-starter]" >&2
+    echo "Usage: $0 [h3-loras|qwen-fast|qwen4-q8|qwen4-uncensored-q8|wan-1.3b|drama3-2bpw|drama3-3bpw|drama3-4bpw|l4-starter|full-target]" >&2
     exit 1
     ;;
 esac

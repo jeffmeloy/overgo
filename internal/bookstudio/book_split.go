@@ -73,8 +73,28 @@ func isChapterHeading(line string) bool {
 	}
 	clean := strings.TrimLeft(line, "# ")
 	lower := strings.ToLower(clean)
-	return strings.HasPrefix(lower, "chapter ") ||
+	if strings.HasPrefix(lower, "chapter ") ||
 		strings.HasPrefix(lower, "prologue") ||
 		strings.HasPrefix(lower, "epilogue") ||
-		strings.HasPrefix(lower, "part ")
+		strings.HasPrefix(lower, "part ") ||
+		strings.HasPrefix(lower, "act ") ||
+		strings.HasPrefix(lower, "section ") {
+		return true
+	}
+	// Match standalone Roman numeral chapter/act headings such as "I.", "II.", "III.", "IV".
+	trimmed := strings.TrimRight(clean, ".:")
+	if len(trimmed) >= 1 && len(trimmed) <= 7 {
+		allRoman := true
+		for _, r := range trimmed {
+			switch r {
+			case 'I', 'V', 'X', 'L', 'C':
+			default:
+				allRoman = false
+			}
+		}
+		if allRoman {
+			return true
+		}
+	}
+	return false
 }

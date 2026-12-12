@@ -432,55 +432,279 @@ func (b *OvergoHTTPBackend) EnsureStageModel(ctx context.Context, p *Project, mo
 	return swapped, err
 }
 
+// GenerateScreenPlan adapts a story or novel of arbitrary length into a complete,
+// continuous multi-chapter screen plan by chunking the manuscript via SplitBookChapters
+// (preserving 100% of prose across all acts/chapters/parts), maintaining a rolling
+// canonical character & location bible across LLM calls, and guaranteeing beat coverage
+// so smaller LLMs never silently drop scenes or collapse a full story into one clip.
 func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) (ScreenPlanResult, error) {
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
-	sysPrompt := `You are a film director adapting book prose into a JSON screen plan.
+	chunkSize := p.Config.MaxShotsPerChap
+	if chunkSize <= 0 {
+		chunkSize = 6
+	}
+	bookChunks := SplitBookChapters(p.BookText, chunkSize)
+	if len(bookChunks) == 0 {
+		return b.dry.GenerateScreenPlan(ctx, p)
+	}
+
+	sysPrompt := `You are a film director adapting a book chapter section into a JSON screen plan.
+Create ONE distinct shot for EACH numbered beat so the entire story is adapted without skipping any beat.
 Return ONLY valid JSON matching:
 {"characters":[{"id":"char-1","name":"...","description":"...","visual_prompt":"...","voice_profile":"...","slot_index":1}],
  "locations":[{"id":"loc-1","kind":"location","name":"...","visual_prompt":"...","slot_index":1}],
  "chapters":[{"id":"ch1","index":1,"title":"...","summary":"...","scenes":[{"id":"ch1-sc1","index":1,"title":"...","location_id":"loc-1","mood":"...","shots":[{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","parent_shot_id":"","visual_prompt":"...","camera":"...","character_ids":["char-1"],"speaker_id":"char-1","dialog_text":"...","audio_hint":"...","target_seconds":5.0,"seed":4201}]}]}]}`
 
-	payload := map[string]any{
-		"model": p.Config.LLMModel,
-		"messages": []map[string]string{
-			{"role": "system", "content": sysPrompt},
-			{"role": "user", "content": fmt.Sprintf("Adapt this excerpt (max %d shots):\n\n%s", maxInt(2, p.Config.MaxShotsPerChap), p.BookText)},
-		},
-		"temperature": 0.2,
-		"max_tokens":  3072,
-	}
-	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
-	if err != nil {
-		if p.Config.HybridFallback {
-			return b.dry.GenerateScreenPlan(ctx, p)
+	var (
+		allChars   []CharacterCard
+		charByName = map[string]string{} // lowercase name -> canonical ID
+		allLocs    []AssetCard
+		locByName  = map[string]string{}
+		allChaps   []Chapter
+		globalShot int
+	)
+
+	mergeChar := func(c CharacterCard) string {
+		key := strings.ToLower(strings.TrimSpace(c.Name))
+		if key == "" {
+			return ""
 		}
-		return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan (%s): %w", base, err)
-	}
-	var resp struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
-		if p.Config.HybridFallback {
-			return b.dry.GenerateScreenPlan(ctx, p)
+		if id, ok := charByName[key]; ok {
+			return id
 		}
-		return ScreenPlanResult{}, fmt.Errorf("unexpected LLM response from %s", base)
-	}
-	content := extractJSONObject(resp.Choices[0].Message.Content)
-	var out ScreenPlanResult
-	if err := json.Unmarshal([]byte(content), &out); err != nil {
-		if p.Config.HybridFallback {
-			return b.dry.GenerateScreenPlan(ctx, p)
+		id := fmt.Sprintf("char-%d", len(allChars)+1)
+		c.ID = id
+		c.SlotIndex = len(allChars) + 1
+		if c.VoiceProfile == "" {
+			c.VoiceProfile = fmt.Sprintf("expressive_voice_%d", c.SlotIndex)
 		}
-		return ScreenPlanResult{}, fmt.Errorf("parse screen plan JSON: %w", err)
+		allChars = append(allChars, c)
+		charByName[key] = id
+		return id
 	}
-	if len(out.Chapters) == 0 {
-		return b.dry.GenerateScreenPlan(ctx, p)
+	mergeLoc := func(l AssetCard) string {
+		key := strings.ToLower(strings.TrimSpace(l.Name))
+		if key == "" {
+			return ""
+		}
+		if id, ok := locByName[key]; ok {
+			return id
+		}
+		id := fmt.Sprintf("loc-%d", len(allLocs)+1)
+		l.ID = id
+		l.Kind = "location"
+		l.SlotIndex = len(allLocs) + 1
+		allLocs = append(allLocs, l)
+		locByName[key] = id
+		return id
 	}
-	return out, nil
+
+	// Pre-seed deterministic fallback plan for beat-coverage fill if a small LLM drops beats.
+	dryFull, _ := b.dry.GenerateScreenPlan(ctx, p)
+
+	for ci, chunk := range bookChunks {
+		if err := ctx.Err(); err != nil {
+			return ScreenPlanResult{}, err
+		}
+		var beatText strings.Builder
+		fmt.Fprintf(&beatText, "Section %d of %d — %s (%d beats; emit %d shots, one per beat):\n",
+			ci+1, len(bookChunks), chunk.Title, len(chunk.Beats), len(chunk.Beats))
+		if len(allChars) > 0 {
+			var names []string
+			for _, c := range allChars {
+				names = append(names, fmt.Sprintf("%s (%s)", c.ID, c.Name))
+			}
+			fmt.Fprintf(&beatText, "Existing characters (reuse these IDs): %s\n", strings.Join(names, ", "))
+		}
+		if len(allLocs) > 0 {
+			var names []string
+			for _, l := range allLocs {
+				names = append(names, fmt.Sprintf("%s (%s)", l.ID, l.Name))
+			}
+			fmt.Fprintf(&beatText, "Existing locations (reuse these IDs): %s\n", strings.Join(names, ", "))
+		}
+		beatText.WriteByte('\n')
+		for bi, beat := range chunk.Beats {
+			fmt.Fprintf(&beatText, "[Beat %d] %s\n\n", bi+1, beat)
+		}
+
+		payload := map[string]any{
+			"model": p.Config.LLMModel,
+			"messages": []map[string]string{
+				{"role": "system", "content": sysPrompt},
+				{"role": "user", "content": beatText.String()},
+			},
+			"temperature": 0.2,
+			"max_tokens":  3072,
+		}
+
+		var chunkRes ScreenPlanResult
+		var parseErr error
+		raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
+		if err != nil {
+			if !p.Config.HybridFallback {
+				return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan chunk %d/%d (%s): %w", ci+1, len(bookChunks), base, err)
+			}
+			parseErr = err
+		} else {
+			var resp struct {
+				Choices []struct {
+					Message struct {
+						Content string `json:"content"`
+					} `json:"message"`
+				} `json:"choices"`
+			}
+			if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
+				if !p.Config.HybridFallback {
+					return ScreenPlanResult{}, fmt.Errorf("unexpected LLM response from %s on chunk %d/%d", base, ci+1, len(bookChunks))
+				}
+				parseErr = fmt.Errorf("empty LLM choices")
+			} else {
+				content := extractJSONObject(resp.Choices[0].Message.Content)
+				if err := json.Unmarshal([]byte(content), &chunkRes); err != nil {
+					if !p.Config.HybridFallback {
+						return ScreenPlanResult{}, fmt.Errorf("parse screen plan JSON chunk %d/%d: %w", ci+1, len(bookChunks), err)
+					}
+					parseErr = err
+				}
+			}
+		}
+
+		// Merge characters and locations discovered in this chunk, tracking local->canonical ID maps.
+		localCharMap := map[string]string{}
+		for _, c := range chunkRes.Characters {
+			canon := mergeChar(c)
+			if c.ID != "" && canon != "" {
+				localCharMap[c.ID] = canon
+			}
+		}
+		localLocMap := map[string]string{}
+		for _, l := range chunkRes.Locations {
+			canon := mergeLoc(l)
+			if l.ID != "" && canon != "" {
+				localLocMap[l.ID] = canon
+			}
+		}
+		if len(allChars) == 0 && len(dryFull.Characters) > 0 {
+			for _, c := range dryFull.Characters {
+				mergeChar(c)
+			}
+		}
+		if len(allLocs) == 0 && len(dryFull.Locations) > 0 {
+			for _, l := range dryFull.Locations {
+				mergeLoc(l)
+			}
+		}
+
+		// Collect shots returned by the LLM for this chunk.
+		var chunkShots []Shot
+		if parseErr == nil {
+			for _, ch := range chunkRes.Chapters {
+				for _, sc := range ch.Scenes {
+					for _, sh := range sc.Shots {
+						chunkShots = append(chunkShots, sh)
+					}
+				}
+			}
+		}
+
+		// Full-story beat coverage: if a small LLM emitted fewer shots than beats in this chunk,
+		// fill the uncovered beats from the deterministic beat planner so no part of the story is lost.
+		if len(chunkShots) < len(chunk.Beats) && ci < len(dryFull.Chapters) {
+			var fallbackShots []Shot
+			for _, sc := range dryFull.Chapters[ci].Scenes {
+				fallbackShots = append(fallbackShots, sc.Shots...)
+			}
+			for bi := len(chunkShots); bi < len(chunk.Beats); bi++ {
+				if bi < len(fallbackShots) {
+					chunkShots = append(chunkShots, fallbackShots[bi])
+				} else {
+					beat := chunk.Beats[bi]
+					dialog := extractDialogOrNarration(beat)
+					chunkShots = append(chunkShots, Shot{
+						VisualPrompt:  fmt.Sprintf("Cinematic film still: %s", truncateText(beat, 180)),
+						Camera:        "medium tracking shot, 35mm film",
+						DialogText:    dialog,
+						AudioHint:     "dramatic narration",
+						TargetSeconds: round2(math.Max(3.5, math.Min(6.5, float64(len(strings.Fields(dialog)))/2.4+1.2))),
+					})
+				}
+			}
+		}
+
+		// Normalize globally unique sequential IDs, canonical character IDs, and continuity chains.
+		chID := fmt.Sprintf("ch%d", ci+1)
+		scID := fmt.Sprintf("%s-sc1", chID)
+		locID := allLocs[ci%len(allLocs)].ID
+		if len(chunkRes.Chapters) > 0 && len(chunkRes.Chapters[0].Scenes) > 0 {
+			if mapped, ok := localLocMap[chunkRes.Chapters[0].Scenes[0].LocationID]; ok {
+				locID = mapped
+			}
+		}
+		normShots := make([]Shot, 0, len(chunkShots))
+		for si, sh := range chunkShots {
+			globalShot++
+			sh.ID = fmt.Sprintf("%s-sh%02d", scID, si+1)
+			sh.Index = globalShot
+			if si == 0 {
+				sh.Mode = "t2v"
+				sh.ParentShotID = ""
+			} else {
+				sh.Mode = "continue"
+				sh.ParentShotID = normShots[si-1].ID
+			}
+			// Remap character IDs to canonical IDs.
+			var mappedChars []string
+			for _, cid := range sh.CharacterIDs {
+				if canon, ok := localCharMap[cid]; ok {
+					mappedChars = append(mappedChars, canon)
+				} else if cid != "" {
+					mappedChars = append(mappedChars, cid)
+				}
+			}
+			if len(mappedChars) == 0 && len(allChars) > 0 {
+				mappedChars = []string{allChars[(globalShot-1)%len(allChars)].ID}
+			}
+			sh.CharacterIDs = mappedChars
+			if canon, ok := localCharMap[sh.SpeakerID]; ok {
+				sh.SpeakerID = canon
+			} else if sh.SpeakerID == "" && len(mappedChars) > 0 {
+				sh.SpeakerID = mappedChars[0]
+			}
+			if sh.TargetSeconds <= 0 {
+				sh.TargetSeconds = 4.5
+			}
+			if sh.Seed == 0 {
+				sh.Seed = int64(4200 + globalShot*17)
+			}
+			normShots = append(normShots, sh)
+		}
+
+		summary := truncateText(chunk.Beats[0], 140)
+		if len(chunkRes.Chapters) > 0 && strings.TrimSpace(chunkRes.Chapters[0].Summary) != "" {
+			summary = chunkRes.Chapters[0].Summary
+		}
+		allChaps = append(allChaps, Chapter{
+			ID:      chID,
+			Index:   ci + 1,
+			Title:   chunk.Title,
+			Summary: summary,
+			Scenes: []Scene{{
+				ID:         scID,
+				Index:      1,
+				Title:      chunk.Title,
+				LocationID: locID,
+				Mood:       "cinematic storytelling",
+				Shots:      normShots,
+			}},
+		})
+	}
+
+	return ScreenPlanResult{
+		Characters: allChars,
+		Locations:  allLocs,
+		Chapters:   allChaps,
+	}, nil
 }
 
 func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, prompt, outRel string) (string, error) {

@@ -38,9 +38,9 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 	mockOvergo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/models":
-			w.Header().Set("X-Overgo-Swap-Proxy", "Qwen3.8 Flash Next")
+			w.Header().Set("X-Overgo-Swap-Proxy", "Qwen4-35B-A3B-Q8_0")
 			writeJSON(w, http.StatusOK, map[string]any{
-				"data": []map[string]string{{"id": "Qwen3.8 Flash Next"}, {"id": "Wan2.1-T2V-1.3B"}},
+				"data": []map[string]string{{"id": "Qwen4-35B-A3B-Q8_0"}, {"id": "Wan2.1-T2V-1.3B"}},
 			})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/catalog/models":
@@ -147,6 +147,7 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.DryRun = false
 	cfg.OvergoURL = mockOvergo.URL
+	cfg.TTSModel = "pocket-tts"
 	cfg.VideoEngine = EngineOvergoWan
 	cfg.VideoModel = "Wan2.1-T2V-1.3B"
 	cfg.Width = 160
@@ -177,7 +178,7 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 	}
 
 	// Verify strict stage-batched swap sequence: LLM -> Image -> VLM (cards) -> TTS -> Video -> VLM (batched shot keyframes).
-	wantSwaps := []string{"Qwen3.8 Flash Next", "MOSS-Image-SFT", "Qwen3.5-4B", "pocket-tts", "Wan2.1-T2V-1.3B", "Qwen3.5-4B"}
+	wantSwaps := []string{"Qwen4-35B-A3B-Q8_0", "MOSS-Image-SFT", "Qwen4-35B-A3B-Q8_0", "pocket-tts", "Wan2.1-T2V-1.3B", "Qwen4-35B-A3B-Q8_0"}
 	if len(swapOrder) != len(wantSwaps) {
 		t.Fatalf("swapOrder=%v, want %v", swapOrder, wantSwaps)
 	}

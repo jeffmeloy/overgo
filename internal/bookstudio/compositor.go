@@ -89,7 +89,9 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		if dur <= 0 {
 			dur = 4.0
 		}
-		vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p", width, height, width, height, fps)
+		// Pad trailing video frames via clone hold if clip < dur, and pad trailing audio with silence (apad)
+		// instead of -shortest so rendered GPU video frames are never truncated by shorter audio clips.
+		vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,tpad=stop_mode=clone:stop_duration=%.3f,format=yuv420p", width, height, width, height, fps, dur)
 
 		var args []string
 		// Loop GIF or short clip cleanly to match exact spoken dialog duration;
@@ -106,18 +108,18 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			args = append(args, "-y", "-f", "lavfi", "-i", fmt.Sprintf("color=c=#0f172a:s=%dx%d:r=%d", width, height, fps))
 		}
 		if it.AudioAbs != "" {
+			af := "apad"
+			if opts.NormalizeAudio {
+				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"
+			}
 			args = append(args, "-i", it.AudioAbs,
 				"-map", "0:v:0", "-map", "1:a:0",
 				"-vf", vf,
+				"-af", af,
 				"-t", fmt.Sprintf("%.3f", dur),
 				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-			)
-			if opts.NormalizeAudio {
-				args = append(args, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11")
-			}
-			args = append(args,
 				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
-				"-shortest", segOut,
+				segOut,
 			)
 		} else {
 			args = append(args, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",

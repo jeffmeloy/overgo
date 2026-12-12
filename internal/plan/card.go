@@ -1,6 +1,11 @@
 package plan
 
-import "overgo/internal/runrecord"
+import (
+	"slices"
+	"strings"
+
+	"overgo/internal/runrecord"
+)
 
 // CardCheckSetting is the environment variable the gate sets automatically when
 // running a cycle-tag check (OnTheCard), without requiring it to be hand-typed
@@ -14,9 +19,36 @@ func OnTheCard(verify string) bool {
 	return err == nil && parsed.BuildsCycleTags()
 }
 
-// NeedsTheCard says the step's work needs the graphics card, derived solely
-// from whether its check builds with a cycle tag (SQA-620).
-func (step Step) NeedsTheCard() bool { return OnTheCard(step.Verify) }
+// JudgedByEveryModel says a step's check reads the whole scorecard a cycle publishes: one of its commands runs
+// cmd/validate -scorecard naming no one gap (-gap, a decline's check, judged by its model's cells). A campaign's closing
+// measurement is such a step (moss-close/run), and the run that passes it was started outside the session by a launcher
+// of validate's phases, with neither the cycle's credit nor its execution identity, so a restart would measure again
+// every cell it had finished (SQA-502). Only a field that begins with a dash names a flag, so a gap named like a
+// flag (-gap gap) is still a gap read. Its check only reads a publication, so it is not OnTheCard: landing it takes no
+// card lease and sets no CardCheckSetting; its work, the cycle that publishes, is what needs the card (NeedsTheCard).
+func JudgedByEveryModel(verify string) bool {
+	parsed, err := runrecord.ParseVerify(verify)
+	return err == nil && slices.ContainsFunc(parsed.Segments, func(segment runrecord.VerifySegment) bool {
+		if len(segment.Fields) < 3 || !slices.Equal(segment.Fields[:3], []string{"go", "run", "./cmd/validate"}) {
+			return false
+		}
+		flags := map[string]bool{}
+		for _, field := range segment.Fields[3:] {
+			if flag, named := strings.CutPrefix(field, "-"); named {
+				name, _, _ := strings.Cut(strings.TrimPrefix(flag, "-"), "=")
+				flags[name] = true
+			}
+		}
+		return flags["scorecard"] && !flags["gap"]
+	})
+}
+
+// NeedsTheCard says the step's work needs the graphics card: its check builds with a cycle tag (OnTheCard, SQA-620),
+// or it is a full measurement whose work is a cycle of every model (JudgedByEveryModel, SQA-774). A gap read
+// (-scorecard -gap) and a host check need none. This orders work only; what a landing holds for the check is OnTheCard's.
+func (step Step) NeedsTheCard() bool {
+	return OnTheCard(step.Verify) || JudgedByEveryModel(step.Verify)
+}
 
 // cardHolder names who holds the graphics card at this reading: the measurement
 // run while it measures (MeasurementRun.HoldsTheCard), else empty. Background

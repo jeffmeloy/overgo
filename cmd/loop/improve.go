@@ -432,7 +432,7 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 // does not declare it takes (plan.Plan.TakesGap) is the work of the campaign that does, filed by a publication once that
 // campaign's plan is the plan: the publication of 2026-12-10 had filed twelve held-out evaluations to build and a
 // training target into the cleanup campaign. An unmeasured cell is no row while a step whose check reads the whole
-// scorecard is open (judgedByEveryModel), since that step's measurement measures it: the same publication had filed
+// scorecard is open (plan.JudgedByEveryModel), since that step's measurement measures it: the same publication had filed
 // three such rows beside the baseline's own measurement step.
 func leftBecause(document plan.Plan, gap scorecard.Gap) string {
 	if !document.TakesGap(gap.Kind) {
@@ -443,7 +443,7 @@ func leftBecause(document plan.Plan, gap scorecard.Gap) string {
 	}
 	for _, item := range document.Items {
 		for _, step := range item.Steps {
-			if judgedByEveryModel(step.Verify) {
+			if plan.JudgedByEveryModel(step.Verify) {
 				return fmt.Sprintf("%s/%s is open, whose measurement measures every cell", item.ID, step.ID)
 			}
 		}

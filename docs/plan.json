@@ -20,18 +20,6 @@
       "title": "Keep independent work moving without disturbing timed measurements or other edits",
       "steps": [
         {
-          "id": "dispatch",
-          "title": "Let ready host work proceed while the scorecard owns the card",
-          "verify": "go test ./internal/plan -count=1 -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$'",
-          "files": [
-            "internal/plan/card.go",
-            "internal/plan/card_dispatch_test.go",
-            "cmd/loop/trigger.go",
-            "cmd/loop/improve.go"
-          ],
-          "rationale": "SQA-774. Use one full-scorecard predicate in the loop and plan. Distinguish required device work from reading a publication. Test free, held and released states with host, gap, cycle-tag and full measurement rows. During a hold select safe, independent host or reference work, preserve dependency and stop checks, and avoid relaunching an active cell. Release must restore the highest eligible priority. A read needs no CUDA flag."
-        },
-        {
           "id": "plan-only",
           "title": "Keep a verified metadata-only landing out of the quiet-machine wait",
           "verify": "go test -count=1 ./internal/landing -run '^(TestMetadataOnlyLandingWhileMeasuring|TestATimedMeasurementAndALandingNeverRunTogether|TestPlanOnlyLandingNeedsNoPlaceholderStep)$'",

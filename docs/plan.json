@@ -1,5 +1,5 @@
 {
-  "campaign": "Preserve valid cycle credit and publish a comparable Linux baseline before serving changes. Prioritize measurement progress, safe host dispatch, metadata-only landings, clean candidate scope and incremental verification. Use existing loop status, stage times and refusal records to decide which recurring delays justify work. Review portable test selection near Linux close. During cleanup, correct and pin the external combine_sharegpt reference. After linux-close/close, profile Wan and start the Go dataset port from bind/crosswalk. Qualify on the final kernels, prove the release handoff, compare both composition pilots and audit two qualified choices, fallback, image and clip replay against the best fixed recipe. This plan owns dispatch. Detailed experiment contracts are in /home/ai/Projects/overgo_plans/plan.json. The Go reader contracts and real slice now belong to bind, and the tag decision belongs to linux-close. Check each conditional experiment against its evidence before execution. Retire inapplicable work with reasons. Revisit automation only if repeated manual decisions cause observed failures or delays. Optional studies, activation, downloads, training and external publication retain separate authorization.",
+  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. Consolidate duplicates only when the remaining check still detects the regression. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Prioritize dispatch, metadata landings, clean candidate scope and visible measurement progress. Audit command reach before accepting the published Linux baseline. Triage the Un-0 first-output results and load-time regressions by shared cause before repairs. Scope fixes after baseline acceptance. Batch related gaps with the repair, keeping each target and verifier. Reuse one matching measurement for all applicable checks. Narrow reruns only after proving complete coverage and net savings. Use card holds for independent host work and pinning combine_sharegpt. Respect quiet periods for builds and verifiers. Use one multi-step landing when ready slices share a change and can be reverted together. Retain each verifier and receipt. Separate changes at independent failure, parity and publication boundaries. Fix storage, CUDA cleanup and serving regressions before Linux close. Keep test migration and remaining audits open independently. After linux-close/close, profile Wan, start Qwen4-35B-A3B and begin the Go port at bind/crosswalk independently. Share one device and requalify affected evidence on final kernels. Keep Flash Next as the MoE control. Prove the dataset handoff before fitting. Run the Qwen3.5-4B control first. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -15,46 +15,6 @@
   ],
   "lane": "master-lead",
   "items": [
-    {
-      "id": "linux-rebaseline",
-      "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
-      "steps": [
-        {
-          "id": "measure",
-          "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "SQA-777. The cancelled cells phase did not publish a baseline. Reconcile existing attempts and credit under their exact code, data, recipe and library identities. Recheck no-load cells, failed repeats and set-aside medians. Resume from the earliest unmet phase through the loop, preserving valid credit. Require a complete comparable Linux publication before serving changes. A cancellation or stale publication earns no new credit.",
-          "depends_on": [
-            "measurement-integrity/attempts",
-            "measurement-integrity/repeat-credit",
-            "measurement-integrity/history"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "measurement-integrity",
-      "title": "Make baseline readings, repeats and retained history agree",
-      "steps": [
-        {
-          "id": "progress",
-          "title": "Show which cell is running and whether repeats advance",
-          "verify": "go test ./internal/plan -count=1 -run '^TestMeasurementReportShowsCellProgress$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCellProgressSurvivesResumeAndRepeats$'",
-          "files": [
-            "internal/plan/measurement_run.go",
-            "internal/plan/measurement_run_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/own_run_test.go",
-            "cmd/loop/status.go",
-            "internal/plan/session_notice.go"
-          ],
-          "rationale": "SQA-776. Show completed, total, failed and current cells, start time and eligible repeat counts through MeasurementRun.Report in -status and -next. Distinguish a stalled repeat from productive work. Reconcile cancellation and resume with durable credit, clear terminal activity and prevent double-counting. Check transitions without extra processes, store scans or per-token writes."
-        }
-      ]
-    },
     {
       "id": "landing-throughput",
       "title": "Keep independent work moving without disturbing timed measurements or other edits",
@@ -97,28 +57,50 @@
       ]
     },
     {
-      "id": "reference-ready",
-      "title": "Correct and pin the external combine_sharegpt reference during Linux cleanup",
+      "id": "measurement-integrity",
+      "title": "Make baseline readings, repeats and retained history agree",
       "steps": [
         {
-          "id": "bind-calibrations",
-          "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
-          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/calibration/test_threshold_rule.py::test_changed_inputs_cannot_reuse_stale_calibration",
+          "id": "progress",
+          "title": "Show which cell is running and whether repeats advance",
+          "verify": "go test ./internal/plan -count=1 -run '^TestMeasurementReportShowsCellProgress$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCellProgressSurvivesResumeAndRepeats$'",
           "files": [
-            "docs/plan.json"
+            "internal/plan/measurement_run.go",
+            "internal/plan/measurement_run_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/own_run_test.go",
+            "cmd/loop/status.go",
+            "internal/plan/session_notice.go"
           ],
-          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Add a regression at the shared threshold resolver for matching and changed inputs and a refused or skipped producer. Assert both stage output and export evidence. Record the fixing commit. Only the reference repository changes during cleanup."
+          "rationale": "SQA-776. Show completed, total, failed and current cells, start time and eligible repeat counts through MeasurementRun.Report in -status and -next. Distinguish a stalled repeat from productive work. Reconcile cancellation and resume with durable credit, clear terminal activity and prevent double-counting. Check transitions without extra processes, store scans or per-token writes."
+        }
+      ]
+    },
+    {
+      "id": "linux-rebaseline",
+      "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
+      "steps": [
+        {
+          "id": "command-reach",
+          "title": "Cover the real commands behind every scorecard cell before accepting carried readings",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestReachedCellsCoverCommandDependencies$'",
+          "files": [
+            "cmd/validate",
+            "internal/loop",
+            "internal/gosource"
+          ],
+          "rationale": "SQA-780. Derive reach from cellCommand, commandBuild and the actual build closure across all 12 mapped tasks and special paths. Test evaluate and recipe serving and benchmark paths through evaluation, modelcli, servingattempt, capabilityruntime, textgeneration, benchmarkrecord and server. Compare with SurfaceClosure. Cover unknown, deleted and unrelated paths. Remeasure on uncertainty. Exclude latentvideo from inference only with proof it is unrelated. Never carry an affected cell as Unchosen."
         },
         {
-          "id": "pin",
-          "title": "Pin the corrected Linux reference and select fixtures by capability",
-          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_golden_check.py \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_qualification_pin.py",
+          "id": "measure",
+          "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",
+          "verify": "go run ./cmd/validate -scorecard",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Verify the corrected commit, SPEC.md digest and complete tracked golden inventory together offline. Compare carried slices by path, digest and semantics. Bind the configuration and fixture hashes used for final parity.",
+          "rationale": "SQA-777, SQA-780. Audit the published cycle, carried and unchosen cells against corrected reach since each measured commit. Preserve credit only under matching code, recipe, data and library identities. Check load-free attempts, failed repeats, set-aside medians and credited coverage. Resume unmet work only. Require comparable publication before serving edits. Keep all regression targets open through repair. Apply SQA-779 backup guidance only at a green checkpoint.",
           "depends_on": [
-            "reference-ready/bind-calibrations"
+            "linux-rebaseline/command-reach"
           ]
         }
       ]
@@ -136,12 +118,10 @@
             "internal/gosource",
             "internal/landing"
           ],
-          "rationale": "A linked package change can currently invalidate a whole cycle. Bind credit to executed code from untimed coverage plus actual inputs, data, recipe and environment. Keep timed binaries uninstrumented. Demonstrate unrelated edits keep credit, affected and failed cells rerun and missing reach falls back to build identity. Compare against full selection on the same changes and record time saved net of capture costs.",
+          "rationale": "SQA-780. Narrow the corrected command closure only with complete untimed executed reach, including subprocesses and actual inputs, data, recipe and environment. Timed binaries stay uninstrumented. Rerun failed or affected cells. Fall back to the full command closure on missing evidence. Replay the same changes against full selection, require zero misses and measure time saved net of capture costs.",
           "depends_on": [
             "selection-cleanup/real-children",
-            "measurement-integrity/attempts",
-            "measurement-integrity/repeat-credit",
-            "measurement-integrity/history"
+            "linux-rebaseline/command-reach"
           ]
         }
       ]
@@ -178,6 +158,94 @@
       ]
     },
     {
+      "id": "reference-ready",
+      "title": "Correct and pin the external combine_sharegpt reference during Linux cleanup",
+      "steps": [
+        {
+          "id": "bind-calibrations",
+          "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
+          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/calibration/test_threshold_rule.py::test_changed_inputs_cannot_reuse_stale_calibration",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Add a regression at the shared threshold resolver for matching and changed inputs and a refused or skipped producer. Assert both stage output and export evidence. Record the fixing commit. Only the reference repository changes during cleanup."
+        },
+        {
+          "id": "pin",
+          "title": "Pin the corrected Linux reference and select fixtures by capability",
+          "verify": "cd /home/ai/Projects/combine_sharegpt \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_golden_check.py \u0026\u0026 .venv/bin/python -m pytest -q tests/golden/test_qualification_pin.py",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Separate work in /home/ai/Projects/combine_sharegpt. Verify the corrected commit, SPEC.md digest and complete tracked golden inventory together offline. Compare carried slices by path, digest and semantics. Bind the configuration and fixture hashes used for final parity.",
+          "depends_on": [
+            "reference-ready/bind-calibrations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "store-integrity",
+      "title": "Keep reads and backups consistent while the store changes",
+      "steps": [
+        {
+          "id": "inline",
+          "title": "Verify inline records across log rotation, refresh and close",
+          "verify": "go test -race ./internal/overgodb -count=1 -run '^TestInlineReadsSurviveSealRefreshAndClose$'",
+          "files": [
+            "internal/overgodb"
+          ],
+          "rationale": "SQA-781. Use one verified read for OpenContent, VisitDocuments and Rebuild. Resolve current locators and copy inline bytes under the read lock. Verify SHA-256 against the ID. Return verified bytes or an explicit stale or short-read error. Run callbacks unlocked. Coordinate Snapshot, Commit, Refresh and Close at known transitions under the race detector. Exercise a second handle, same-size offset reuse and a reader across a seal without relying on timing.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "backup",
+          "title": "Keep loose and packed content available for the entire backup",
+          "verify": "go test -race ./internal/overgodb -count=1 -run '^TestBackupPinsContentAcrossReleaseAndRepack$'",
+          "files": [
+            "internal/overgodb"
+          ],
+          "rationale": "SQA-781. Keep the writer lock or pin the required files through copying loose blobs and small.pack. Interleave Release and PackSmallBlobs with backup on a fixture store. Restore and verify the exact captured head and every retained digest. A cancelled or failed copy must leave no new published backup and allow a clean retry.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cuda-cleanup",
+      "title": "Restore safe device ownership after errors and cancellation",
+      "steps": [
+        {
+          "id": "streams",
+          "title": "Drain submitted work before recycling any affected device buffer",
+          "verify": "go test ./internal/cuda/executor -count=1 -run '^TestFailedExecutionDrainsStreamsBeforeLeaseReuse$'",
+          "files": [
+            "internal/cuda/executor"
+          ],
+          "rationale": "SQA-782. Give one cleanup path ownership of draining submitted work before releasing auxiliary, input and retained leases. On failed sync quarantine outstanding buffers. Use one stub-driver trace to inject errors and cancellation after submission and MoE host gather. Assert main and moeReadStream completion before trim, reuse or MemFree. Preserve both errors and avoid extra sync on success.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "media",
+          "title": "Release image and video resources even after cancellation or partial construction",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestCancelledImageCleanupReturnsToBaseline$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestVideoCleanupSurvivesCancellationAndPartialConstruction$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "SQA-782. Use uncancelled cleanup for Release, Close, ReleaseStageMemory and releaseWorkspace on all exits. Clear previous rotary ownership only after release. Arm LiveEdit cleanup before compiling history. Unwind partial VAE allocation, copy and binding. Inject those failures, sink errors and cancellation with host doubles. Check live allocations and workers before retry. Extend TestWanDecodeCancellation to verify immediate release and recovered output.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        }
+      ]
+    },
+    {
       "id": "review-regressions",
       "title": "Resolve reproduced errors before relying on affected serving and evaluation paths",
       "steps": [
@@ -205,13 +273,14 @@
         },
         {
           "id": "sampler",
-          "title": "Honor sampler order under zero temperature",
-          "verify": "go test -count=1 ./internal/sampling -run '^TestZeroBiasPreservesOrderedSampling$'",
+          "title": "Keep greedy, bounded and ordered sampling consistent for active and disabled filters",
+          "verify": "go test -count=1 ./internal/sampling -run '^TestZeroBiasPreservesOrderedSampling$' \u0026\u0026 go test -count=1 ./internal/sampling -run '^TestDisabledFiltersPreserveBoundedSampling$'",
           "files": [
+            "internal/sampling/order.go",
             "internal/sampling/sampler.go",
             "internal/sampling/sampler_test.go"
           ],
-          "rationale": "SQA-778. With logits [1,0,0,0,0], typical-p 0.1 then zero temperature, adding zero bias changed the token. Compare greedyBeyondGrammar to the ordered reference with both orders, ties and other stages that can change the argmax.",
+          "rationale": "SQA-778. Derive greedyBeyondGrammar, BoundedTopK and applySamplerStage from one ordered chain and stageIdle. Preserve explicit order and repeats. TopP and TypicalP apply only inside (0,1). Check zero separately and together, one and active controls. Compare SampleTopK with SampleWithHistory under explicit defaultSamplerOrder using identical fixed draws across eligible tokens. Retain the zero-bias case on [1,0,0,0,0] with typical-p 0.1 and zero temperature in both orders, plus ties.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -224,10 +293,180 @@
             "internal/seq2seq/tools.go",
             "internal/seq2seq/tools_test.go"
           ],
-          "rationale": "SQA-778. getWeather and get_weather share a normalized key. Both names must round-trip through rendering, parsing and lookup or the ambiguous catalog must be rejected before invocation. Include a collision-free control.",
+          "rationale": "SQA-778. Resolve names when building the catalog. Preserve exact identities or reject ambiguous aliases before invocation. Rendering, parsing and lookup must use the same mapping regardless of insertion order. One round trip covers getWeather and get_weather sharing a normalized key, with a collision-free control.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-uncompared-inference-20261207t042856z",
+      "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-uncompared-inference",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- gemma-4-12B-it held-out-quality: no comparison of the path a request takes with a reference output is named for this reading, so a fault in that path would read as the model's score; name the test that makes the comparison in internal/scorecard/path_comparisons.json, write it where none exists, or record there why none is made and what would reopen it\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure",
+            "review-regressions/stream",
+            "review-regressions/sampler"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-4f4c71f5d82471cf",
+      "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-4f4c71f5d82471cf -target 93.03873200000018",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 53.323028 to 408.786868 (+355.46384, +666.6%, allowed 39.715704; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-e1b6dd8ef99a22ad",
+      "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 59.810595 to 422.767927 (+362.957332, +606.8%, allowed 7.596468; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-2af660c27dcb3d51",
+      "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 93.55533599999995",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 62.340968 to 421.055549 (+358.714581, +575.4%, allowed 31.214368; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-d9a7ba3852c25253",
+      "title": "Restore Un-0 image-gen load-time to 0.165166 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 image-gen load-time to 0.165166 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-d9a7ba3852c25253 -target 0.16516599999999998",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.10469 to 0.263459 (+0.158769, +151.7%, allowed 0.060476; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-fb612229ac2031f5",
+      "title": "Restore Fractale-350M-base generation load-time to 598.337992 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Fractale-350M-base generation load-time to 598.337992 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-fb612229ac2031f5 -target 598.3379920000001",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Fractale-350M-base load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:2ed5f2eadfb749508e69d0e78e298d311cabbcff517af6f201025430cb48d4ea}: 513.941508 to 794.314784 (+280.373276, +54.6%, allowed 84.396484; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-7a6124fa2df88a0c",
+      "title": "Restore ViTXL_n08 reconstruction load-time to 695.408383 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore ViTXL_n08 reconstruction load-time to 695.408383 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7a6124fa2df88a0c -target 695.4083829999997",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 519.931887 to 821.017593 (+301.085706, +57.9%, allowed 175.476496; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-a6e51eccf48eac72",
+      "title": "Restore needle seq2seq load-time to 22.891669 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore needle seq2seq load-time to 22.891669 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a6e51eccf48eac72 -target 22.891668999999997",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- needle load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:39a6dd0e08e92af95336a3676aebde026946b88dcd98a6fb763de704834e5d2a}: 18.637013 to 39.475335 (+20.838322, +111.8%, allowed 4.254656; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-dbb460b2b672d2ab",
+      "title": "Restore pocket-tts speech load-time to 171.412041 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore pocket-tts speech load-time to 171.412041 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- pocket-tts load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:353213be1a91a29530711460da9a2cd8de4e44f43c97e824d029881a74d0f403}: 132.470121 to 178.85079 (+46.380669, +35.0%, allowed 38.94192; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-e80f77f702781302",
+      "title": "Restore timesfm-2.5-200m-transformers forecast load-time to 184.20542 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore timesfm-2.5-200m-transformers forecast load-time to 184.20542 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e80f77f702781302 -target 184.20542",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- timesfm-2.5-200m-transformers load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bfebea0c7c6ba6f37e92c9dfa56fbe5c31595d9c23fe606015dfb2dbd55db763}: 115.514516 to 211.48608 (+95.971564, +83.1%, allowed 68.690904; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-2bcc4d785f84f473",
+      "title": "Restore webssl-dino-to-rae-bridge reconstruction load-time to 1013.39019 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore webssl-dino-to-rae-bridge reconstruction load-time to 1013.39019 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2bcc4d785f84f473 -target 1013.3901929999997",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- webssl-dino-to-rae-bridge load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:d649df7f77dcfc72357ef4f52d8e7b5b49fc2a5ea3e12153afaef255300ff969}: 550.538881 to 1072.9885 (+522.449619, +94.9%, allowed 462.851312; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     },
@@ -265,7 +504,7 @@
             "internal/projector",
             "internal/discovery"
           ],
-          "rationale": "hfconvert's init registers gguf's directory and projector-directory openers, so whether gguf.Open reads a folder depends on which packages a binary links. A test move dropped that import and a models-lane test failed at runtime (projector-test-home); the server-split study found the same registration at the root of discovery's coupling.",
+          "rationale": "A test import changed whether gguf.Open could read a model directory. Remove init registration from hfconvert. Supply directory and projector openers explicitly at construction. Cover a supplied and an absent opener at the GGUF boundary and remove fixtures that only vary package link order once that dependency is gone.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -363,27 +602,6 @@
       ]
     },
     {
-      "id": "synthetic-plumbing",
-      "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/inference",
-            "internal/mediacapability",
-            "internal/capabilityruntime",
-            "internal/server",
-            "internal/servingtest",
-            "internal/overgodbtest"
-          ],
-          "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
-        }
-      ]
-    },
-    {
       "id": "store-pins",
       "title": "The live store is found by what a test opens, not by a substring: the rule reads each test's syntax for a store opened on the resolved data root, the 15 files it missed (two writing the live store) and the 10 liveStoreInputs keeps assert only what product code computes on fixture inputs, and liveStoreInputs empties (SQA-719)",
       "steps": [
@@ -450,196 +668,6 @@
       ]
     },
     {
-      "id": "no-magic-numbers",
-      "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
-      "steps": [
-        {
-          "id": "definitions",
-          "title": "Recognize format definitions without exempting hand-picked behavior constants",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
-          "files": [
-            "internal/repoanalysis/deciding_numbers_test.go",
-            "internal/repoanalysis/deciding_numbers_rule_test.go"
-          ],
-          "rationale": "SQA-779. Reproduce the binaryschema byte-size and byte-order false positives. Compare fixing the census with moving definitions. Prove an arbitrary exported timeout and a copied threshold remain detectable alongside genuine format constants. Audit the tree-wide delta. Split a package only for a demonstrated benefit.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
-          "id": "derive-or-decide",
-          "title": "Every hand-picked number in the code is replaced, one class per change with all its instances: a liveness wait (cuda executor's doorbellPatience and strataRoundLayerTimeout, evaluation's observedWait, comfy-reference's socketWait, hfhub's requestTimeout) waits on the event or process it stands for and fails when that ends without it; a window or gap (landing's deliveryWindow, paceWindow, paceDay and idleGap) becomes the event that starts it; cmd/loop's caps (defaultAttempts 3, defaultInvocations 40) give way to no-endless-loops; a cost copied from a run (cmd/validate's unmeasuredBenchmarkCost, six hours) is read from that run's record; a test input standing for too large, too slow or too many is derived from the quantity it must exceed; and what remains, such as cmd/server's read and idle timeouts, is an owner's decision recorded where it is used",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/evaluation",
-            "cmd/comfy-reference",
-            "internal/hfhub",
-            "cmd/server",
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Each decides an outcome with no input behind it: a two-second doorbell wait fails a correct step on a busy card, a day or week window changes what status counts as time passes, three attempts and forty invocations stop or continue the loop whatever changed, and a six-hour guess orders benchmarks however the run it came from has moved. Wan's oversized test geometry was typed and retyped when memory shrank.",
-          "depends_on": [
-            "no-magic-numbers/definitions",
-            "no-magic-numbers/census",
-            "no-endless-loops/retest-holds-failures"
-          ]
-        },
-        {
-          "id": "derived-tolerances",
-          "title": "Every test tolerance, floor and threshold is derived from the dtype and the operation (its rounding unit times the length of the reduction it bounds), measured as the reference's own spread on that numeric environment and recorded with its pin, or an owner's decision; one with none of these is replaced, a loosened one stays refused (small-model-loop/checks-the-agent-cannot-weaken), and a test whose only claim is a hand-set number becomes a parity check against its reference",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryToleranceSaysWhereItComesFrom$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/tensor/reference",
-            "internal/latentimage",
-            "internal/inference",
-            "internal/hostmath",
-            "internal/latentvideo",
-            "cmd/validate"
-          ],
-          "rationale": "Tests hold 454 float comparisons in 52 packages, most in internal/tensor/reference (49), latentimage (47), inference (33), hostmath (27) and latentvideo (22); cmd/validate types nativeBF16RelativeTolerance = 0.03 and eulerFixtureTolerance = 6e-3. On 2026-12-05 two failing outputs were first passed by raising bounds by hand (relative L2 5e-4, MAE 3.5). A typed tolerance cannot tell drift from noise.",
-          "depends_on": [
-            "norm-rounding/do",
-            "exact-pins-by-environment/executor-pins",
-            "no-magic-numbers/census",
-            "exact-pins-by-environment/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "implicit-invariants",
-      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
-      "steps": [
-        {
-          "id": "rest-of-tree",
-          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change.",
-          "depends_on": [
-            "review-regressions/error-flow",
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-uncompared-inference-20261207t042856z",
-      "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-uncompared-inference",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- gemma-4-12B-it held-out-quality: no comparison of the path a request takes with a reference output is named for this reading, so a fault in that path would read as the model's score; name the test that makes the comparison in internal/scorecard/path_comparisons.json, write it where none exists, or record there why none is made and what would reopen it\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
-          "depends_on": [
-            "linux-rebaseline/measure",
-            "review-regressions/stream",
-            "review-regressions/sampler"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "linux-close",
-      "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
-      "steps": [
-        {
-          "id": "tags-decision",
-          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags.",
-          "depends_on": [
-            "selection-cleanup/do",
-            "synthetic-plumbing/do"
-          ]
-        },
-        {
-          "id": "measure",
-          "title": "Run the full Linux measurement and publish the Linux scorecard",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Compare with linux-rebaseline/measure in the same environment. Resolve new gaps and refresh affected evidence. Use existing loop status and landing records for stage time, waits, first-pass rate and refusals. Check repeated work against actual changes to inputs. Investigate regressions before closing. Reuse results only when their identities and contracts match.",
-          "depends_on": [
-            "landing-throughput/dispatch",
-            "landing-throughput/plan-only",
-            "landing-throughput/candidate-scope",
-            "measurement-integrity/progress",
-            "cell-credit-by-executed-code/do",
-            "selection-cleanup/do",
-            "exact-pins-by-environment/test-fallbacks",
-            "review-regressions/stream",
-            "review-regressions/sampler",
-            "review-regressions/tool-names",
-            "runtime-types-apart/do",
-            "explicit-directory-openers/do",
-            "one-diagnostic-tail/do",
-            "park-tests-consolidated/do",
-            "park-served-model/runner-release",
-            "draft-probe-release/do",
-            "synthetic-plumbing/do",
-            "store-pins/mixed",
-            "no-magic-numbers/derive-or-decide",
-            "no-magic-numbers/derived-tolerances",
-            "implicit-invariants/rest-of-tree",
-            "linux-close/tags-decision",
-            "scorecard-uncompared-inference-20261207t042856z/do",
-            "delete-dead-code/dead-code",
-            "working-folders-in-data-root/do",
-            "live-visibility-and-hygiene/status-shows-owed-retests",
-            "live-visibility-and-hygiene/red-verdict-names-its-tests",
-            "retries-keep-passes/do",
-            "tools-not-hands/no-second-preflight",
-            "implicit-invariants/loop-machinery",
-            "no-endless-loops/retest-holds-failures",
-            "no-endless-loops/handoff-keeps-running-test",
-            "linux-baseline/one-environment",
-            "linux-baseline/complete",
-            "retire-declared-trades/do",
-            "tests-prove-once/timed-asserts",
-            "tests-prove-once/measurements-are-not-tests",
-            "exact-pins-by-environment/do",
-            "exact-pins-by-environment/checks-the-agent-cannot-weaken",
-            "no-magic-numbers/census",
-            "every-deferred-lane-runs/do",
-            "real-data-tests-after-commit/do",
-            "gate-temp-on-data-volume/do",
-            "landing-outlives-its-session/do",
-            "retire-moves-dependents/do",
-            "register-is-the-reviewers/do"
-          ]
-        },
-        {
-          "id": "close",
-          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number that decides behaviour; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
-          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "SQA-779. Reconcile findings, coverage and scorecard gaps before capability landings. Use existing status and landing data to identify recurring costs, including instrumentation. Keep unknowns explicit and report the largest remaining avoidable delay. Preserve the size audit against 189885c1a and cleanup start. Check backup reachability. External publication requires explicit authorization.",
-          "depends_on": [
-            "linux-close/measure"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -658,8 +686,85 @@
       ]
     },
     {
+      "id": "qwen4",
+      "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
+      "steps": [
+        {
+          "id": "contract",
+          "title": "Pin Qwen4 artifacts and prove the model and tokenizer contract",
+          "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$'",
+          "files": [
+            "internal/model",
+            "internal/modelrecipe",
+            "internal/tokenizer",
+            "internal/gguf",
+            "internal/hfconvert",
+            "internal/projector"
+          ],
+          "rationale": "Pin https://huggingface.co/Qwen/Qwen4-35B-A3B. Bind authorized weights, shards, quantization, tokenizer, processor, vision and MTP revisions. Validate once at load. Derive expert layout, residual streams and layer order from the same immutable recipe for Flash Next and Qwen4 execution and capture. Reject incompatible layouts or missing shards before allocation. Check token IDs for controls, thinking, tools and images against the pinned reference.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "ngrams",
+          "title": "Match reference bigram and trigram lookup without loading the entire embedding table onto the card",
+          "verify": "go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "internal/gguf",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Reuse Flash Next host rows and lexical history. Compare hashes, offsets, per-head IDs, gathered rows and injected activations with pinned Qwen4 traces. Include shard edges, collisions, padding, image and sequence boundaries, chunked prefill, cache reuse and rollback. Measure cold and warm row reads, host memory and peak-device-memory separately from expert weights. Fail on unbound table identity or stale history.",
+          "depends_on": [
+            "qwen4/contract"
+          ]
+        },
+        {
+          "id": "inference",
+          "title": "Qualify text and vision generation on the shared Flash Next execution path",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "internal/tensor",
+            "internal/cuda/executor",
+            "internal/projector",
+            "internal/vqaserve",
+            "internal/modelrecipe",
+            "internal/scorecard",
+            "cmd/validate",
+            "docs/verification"
+          ],
+          "rationale": "Run one real model at a time. Match gated DeltaNet, sparse attention, residual streams, routed and shared expert outputs, logits and cached decode to pinned reference traces. Exercise ordinary text, tools and image prompts, cancellation and request isolation. Compare quantized serving against its declared parent. Register scorecard evidence for held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Retain Flash Next parity and protected metrics.",
+          "depends_on": [
+            "qwen4/ngrams"
+          ]
+        },
+        {
+          "id": "encoder",
+          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
+          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
+          "files": [
+            "internal/representation",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/projector",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency.",
+          "depends_on": [
+            "qwen4/inference"
+          ]
+        }
+      ]
+    },
+    {
       "id": "bind",
-      "title": "Bind the reference to Overgo owners, identities and evidence",
+      "title": "Map contracts and prove conformance on the first reader. Land its receipt with intake when the fixtures match",
       "steps": [
         {
           "id": "crosswalk",
@@ -668,7 +773,7 @@
           "files": [
             "internal/dataset"
           ],
-          "rationale": "SQA-779. Map the importer, scorer, artifact store and evaluation boundaries at the Linux closing commit. Bind each in-scope stage to an owner, identified fixture and exact or numerical comparison or reviewed difference. Recheck changed owners and kernel identities before live qualification.",
+          "rationale": "SQA-779. Map the importer, scorer, artifact store and evaluation boundaries at the Linux closing commit. Bind each in-scope stage to an owner, identified fixture and exact or numerical comparison or reviewed difference. Recheck changed owners and kernel identities before live qualification. Reuse the existing Go readers, statistics and storage. Identify duplicates to remove and keep the Python reference outside the runtime.",
           "depends_on": [
             "linux-close/close"
           ]
@@ -710,18 +815,6 @@
           ]
         },
         {
-          "id": "conformance",
-          "title": "Prove shared stage receipts, replay and reuse on the first reader",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestInterruptedIngestAndRebuildProduceTheSameReceipts$'",
-          "files": [
-            "internal/runrecord"
-          ],
-          "rationale": "An interrupted ingest and clean rebuild agree on output identities, exclusions and counts. Retrying an unchanged publication reuses its completed artifacts. The fixture retains input positions, turn order and media order. Compare partial invalidation against a clean rebuild. Change one source, template or calibration input at a time. Reuse only untouched artifacts and verify all dependent stage receipts change. Unknown input provenance requires recomputation.",
-          "depends_on": [
-            "intake/reader"
-          ]
-        },
-        {
           "id": "model-calls",
           "title": "One record of model calls for every role, replayable offline",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestBoundModelReplayRefusesMissingOrMismatchedRecordings$'",
@@ -745,12 +838,24 @@
             "bind/crosswalk",
             "reference-ready/pin"
           ]
+        },
+        {
+          "id": "conformance",
+          "title": "Prove shared stage receipts, replay and reuse on the first reader",
+          "verify": "go test ./internal/runrecord -count=1 -run '^TestInterruptedIngestAndRebuildProduceTheSameReceipts$'",
+          "files": [
+            "internal/runrecord"
+          ],
+          "rationale": "An interrupted ingest and clean rebuild agree on output identities, exclusions and counts. Retrying an unchanged publication reuses its completed artifacts. The fixture retains input positions, turn order and media order. Compare partial invalidation against a clean rebuild. Change one source, template or calibration input at a time. Reuse only untouched artifacts and verify all dependent stage receipts change. Unknown input provenance requires recomputation.",
+          "depends_on": [
+            "intake/reader"
+          ]
         }
       ]
     },
     {
       "id": "intake",
-      "title": "Bounded ingest, provenance and complete publication",
+      "title": "Batch reader, structure cleaning and tools/media on the same bounded fixture, then verify atomic publication",
       "steps": [
         {
           "id": "reader",
@@ -778,18 +883,6 @@
           ]
         },
         {
-          "id": "publication",
-          "title": "Publish one validated generation using existing dataset and artifact types",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestInterruptedPublicationKeepsThePriorReadableGeneration$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "A partial or interrupted publish leaves the previous version readable. Two colliding source stems produce distinct artifacts and identical republishing preserves the prior generation.",
-          "depends_on": [
-            "intake/reader"
-          ]
-        },
-        {
           "id": "tools-media",
           "title": "Typed tools and ordered media parts",
           "verify": "go test ./internal/dataset -count=1 -run '^TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss$'",
@@ -800,12 +893,349 @@
           "depends_on": [
             "intake/reader"
           ]
+        },
+        {
+          "id": "publication",
+          "title": "Publish one validated generation using existing dataset and artifact types",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestInterruptedPublicationKeepsThePriorReadableGeneration$'",
+          "files": [
+            "internal/dataset"
+          ],
+          "rationale": "A partial or interrupted publish leaves the previous version readable. Two colliding source stems produce distinct artifacts and identical republishing preserves the prior generation.",
+          "depends_on": [
+            "intake/reader"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-close",
+      "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
+      "steps": [
+        {
+          "id": "measure",
+          "title": "Run the full Linux measurement and publish the Linux scorecard",
+          "verify": "go run ./cmd/validate -scorecard",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Compare with linux-rebaseline/measure under the same environment. Triage gaps and fix serving defects and unsupported bounds. Recheck repaired targets against the publication before close. Refresh affected evidence. Leave unrelated fixture conversion, tag review and residual audits independent. Use existing landing records to compare stage time, waits, first-pass rate and refusals. Verify retained regression coverage and net savings. Reuse only under matching identities and contracts.",
+          "depends_on": [
+            "landing-throughput/dispatch",
+            "landing-throughput/plan-only",
+            "landing-throughput/candidate-scope",
+            "measurement-integrity/progress",
+            "cell-credit-by-executed-code/do",
+            "selection-cleanup/do",
+            "exact-pins-by-environment/test-fallbacks",
+            "review-regressions/stream",
+            "review-regressions/sampler",
+            "review-regressions/tool-names",
+            "runtime-types-apart/do",
+            "explicit-directory-openers/do",
+            "one-diagnostic-tail/do",
+            "park-tests-consolidated/do",
+            "park-served-model/runner-release",
+            "draft-probe-release/do",
+            "store-pins/mixed",
+            "no-magic-numbers/derive-or-decide",
+            "scorecard-uncompared-inference-20261207t042856z/do",
+            "linux-rebaseline/measure",
+            "store-integrity/inline",
+            "store-integrity/backup",
+            "cuda-cleanup/streams",
+            "cuda-cleanup/media",
+            "no-magic-numbers/reference-bounds",
+            "no-magic-numbers/media-bounds",
+            "no-magic-numbers/serving-bounds",
+            "implicit-invariants/server",
+            "implicit-invariants/results"
+          ]
+        },
+        {
+          "id": "close",
+          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number that decides behaviour; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
+          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "SQA-779. Reconcile findings and coverage. Require every filed gap to clear at its original target, including newly published regressions. Report recurring costs from status and landing evidence, the largest avoidable delay, unknowns and size against 189885c1a and cleanup start. Verify remote ancestry of green checkpoints. Distinguish local master from the configured push destination (cmd/loop targets origin/main). Resolve a branch mismatch before any authorized publication.",
+          "depends_on": [
+            "linux-close/measure",
+            "scorecard-regressed-4f4c71f5d82471cf/do",
+            "scorecard-regressed-e1b6dd8ef99a22ad/do",
+            "scorecard-regressed-2af660c27dcb3d51/do",
+            "scorecard-regressed-d9a7ba3852c25253/do",
+            "scorecard-regressed-fb612229ac2031f5/do",
+            "scorecard-regressed-7a6124fa2df88a0c/do",
+            "scorecard-regressed-a6e51eccf48eac72/do",
+            "scorecard-regressed-dbb460b2b672d2ab/do",
+            "scorecard-regressed-e80f77f702781302/do",
+            "scorecard-regressed-2bcc4d785f84f473/do"
+          ]
+        },
+        {
+          "id": "tags-decision",
+          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags.",
+          "depends_on": [
+            "selection-cleanup/do",
+            "synthetic-plumbing/do"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-magic-numbers",
+      "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
+      "steps": [
+        {
+          "id": "definitions",
+          "title": "Recognize format definitions without exempting hand-picked behavior constants",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
+          "files": [
+            "internal/repoanalysis/deciding_numbers_test.go",
+            "internal/repoanalysis/deciding_numbers_rule_test.go"
+          ],
+          "rationale": "SQA-779. Reproduce the binaryschema byte-size and byte-order false positives. Compare fixing the census with moving definitions. Prove an arbitrary exported timeout and a copied threshold remain detectable alongside genuine format constants. Audit the tree-wide delta. Split a package only for a demonstrated benefit."
+        },
+        {
+          "id": "device-waits",
+          "title": "End expert and Strata waits on completion, device failure or cancellation",
+          "verify": "go test ./internal/cuda/executor -count=1 -run '^TestDoorbellWaitFollowsLaunchOutcome$'",
+          "files": [
+            "internal/cuda/executor"
+          ],
+          "rationale": "Replace doorbellPatience and strataRoundLayerTimeout with the existing launch and stream lifetime. Drive late success, a finished producer with no ring, cancellation and device failure through controlled events. Prove teardown cannot strand a worker. Retain real device parity separately.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "external-waits",
+          "title": "Tie socket and HTTP waits to request lifetime and declared external limits",
+          "verify": "go test ./cmd/comfy-reference -count=1 -run '^TestProgressEndsWithTheProducer$' \u0026\u0026 go test ./internal/hfhub -count=1 -run '^TestDownloadSameTargetSerializationAndWaitCancellation$' \u0026\u0026 go test ./cmd/server -count=1 -run '^TestServerTimeoutsUseDeclaredPolicy$'",
+          "files": [
+            "cmd/comfy-reference",
+            "internal/hfhub",
+            "cmd/server"
+          ],
+          "rationale": "Resolve socketWait from terminal history, stream completion or cancellation. Propagate caller budgets through hfhub instead of a copied requestTimeout. Record owner policy for externally exposed server read and idle limits. Keep bounded failure for lost peers. Use controlled peers and separate independent fixes if their proofs differ.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "recorded-costs",
+          "title": "Order unmeasured work by comparable records and preserve evaluation progress",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestBenchmarkDoesNotReuseUnknownExecution$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestScoringFixRunsNoCaseAgain$'",
+          "files": [
+            "cmd/validate",
+            "internal/evaluation"
+          ],
+          "rationale": "Replace the six-hour unmeasuredBenchmarkCost with matching recorded cost and deterministic handling of unknowns. Treat observedWait as a flush cadence. Derive it from the persistence contract or record the policy. Extend the existing resume check for interruption, final flush and unchanged work. Keep timing out of pass and failure decisions.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "delivery",
+          "title": "Measure pace over recorded work and end retries on existing stop conditions",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheFirstPassRateCountsAttemptsToEachLanding$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Use existing landing events to define deliveryWindow, paceWindow and idleGap. Separate paceDay as a unit from policy and check space estimates using the same history. Extend the existing attempt check with idle and empty intervals. Confirm loop caps have already yielded to progress and stop checks. Remove any surviving duplicate limit.",
+          "depends_on": [
+            "no-magic-numbers/definitions"
+          ]
+        },
+        {
+          "id": "derive-or-decide",
+          "title": "Enforce the origin of every production decision after resolving each class",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.",
+          "depends_on": [
+            "no-magic-numbers/definitions",
+            "no-magic-numbers/device-waits",
+            "no-magic-numbers/external-waits",
+            "no-magic-numbers/recorded-costs",
+            "no-magic-numbers/delivery"
+          ]
+        },
+        {
+          "id": "reference-bounds",
+          "title": "Derive reference and host math bounds from the operation and dtype",
+          "verify": "go test ./internal/tensor/reference -count=1 -run '^TestExecuteFusedGateUpMoEMatchesSeparate$' \u0026\u0026 go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$'",
+          "files": [
+            "internal/tensor/reference",
+            "internal/hostmath"
+          ],
+          "rationale": "Start with reductions and BF16 conversions. Extend existing reference comparisons to reject drift beyond the derived rounding bound. Keep exact operations exact. Reuse the derivation for identical operations. Pin reference spread only on the environment that measured it.",
+          "depends_on": [
+            "norm-rounding/do",
+            "exact-pins-by-environment/executor-pins"
+          ]
+        },
+        {
+          "id": "media-bounds",
+          "title": "Bind image and video parity bounds to their reference runs",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestMOSSVerifierFailsExactBoundaries$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestLiveEditReferenceParity$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "Use dtype and reduction geometry or measured spread from matched reference pins. Preserve ComfyUI and upstream checks. Extend the nearest comparison to catch stale pins and show the previously hidden relative L2 and MAE regressions remain detectable. Derive oversized Wan test inputs from the available budget.",
+          "depends_on": [
+            "norm-rounding/do",
+            "exact-pins-by-environment/executor-pins"
+          ]
+        },
+        {
+          "id": "serving-bounds",
+          "title": "Ground inference and scorecard verdicts in their numerical references",
+          "verify": "go test ./internal/inference -count=1 -run '^TestNegativeLogProbabilityIsStableAndRejectsInvalidData$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestNativeAndEulerParityRejectUnboundDrift$'",
+          "files": [
+            "internal/inference",
+            "cmd/validate"
+          ],
+          "rationale": "Resolve nativeBF16RelativeTolerance and eulerFixtureTolerance from the operation or matching reference spread. Cover each tolerance used for a Linux verdict. Reproduce an out-of-bound result, reject drift and refresh affected evidence. Never fit a bound to the candidate.",
+          "depends_on": [
+            "norm-rounding/do",
+            "exact-pins-by-environment/executor-pins"
+          ]
+        },
+        {
+          "id": "derived-tolerances",
+          "title": "Enforce tolerance provenance across the remaining tests",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryToleranceSaysWhereItComesFrom$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Reconcile the original 454 comparisons across 52 packages against the current census. Resolve residual families in their own scoped changes before enforcement. Require operation and dtype bounds, measured reference spread pinned to the numeric environment or a recorded owner decision. Replace unsupported thresholds with parity checks. Preserve rejection of loosened bounds and the original drift cases.",
+          "depends_on": [
+            "no-magic-numbers/reference-bounds",
+            "no-magic-numbers/media-bounds",
+            "no-magic-numbers/serving-bounds"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "implicit-invariants",
+      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
+      "steps": [
+        {
+          "id": "server",
+          "title": "Surface server failures at request and operation boundaries",
+          "verify": "go test ./internal/server -count=1 -run '^TestACompletionTheStoreDoesNotHoldFailsItsOperation$'",
+          "files": [
+            "internal/server",
+            "internal/repoanalysis/error_fallback_test.go"
+          ],
+          "rationale": "Start with the operation receipt. Distinguish allowed absence from failed reads, writes and cancellation. Reuse the boundary check for a real failure that previously looked successful. Resolve separate contracts in scoped changes. Add server to namedAreas only once the entire package is clean.",
+          "depends_on": [
+            "review-regressions/error-flow",
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "results",
+          "title": "Preserve inference and evaluation errors through result publication",
+          "verify": "go test ./internal/inference -count=1 -run '^TestKVCacheStateRejectsTruncationAndTrailingData$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestInstructionResumePublicationFailure$'",
+          "files": [
+            "internal/inference",
+            "internal/evaluation",
+            "internal/repoanalysis/error_fallback_test.go"
+          ],
+          "rationale": "Reject corrupt state and failed result publication at the first authoritative boundary. Name expected misses with errors.Is. Prove a failure earns no cache hit, score or resume credit. Extend the affected check for each hidden error and enable the existing rule for each cleared area.",
+          "depends_on": [
+            "review-regressions/error-flow",
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "rest-of-tree",
+          "title": "Finish the error census and enforce zero unnamed fallbacks across the tree",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "files": [
+            "internal/repoanalysis/error_fallback_test.go"
+          ],
+          "rationale": "Refresh the original 288-branch inventory against namedAreas. Skip already protected packages. File each remaining distinct failure at its owning boundary with exact scope and a reproducing check. Escalate any live serving or measurement defect to Linux close immediately. Enforce zero unreviewed fallbacks across all packages before retiring this row. A check of new lines alone is insufficient.",
+          "depends_on": [
+            "implicit-invariants/server",
+            "implicit-invariants/results"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "synthetic-plumbing",
+      "title": "Replace real-weight plumbing tests by domain and retain numerical and integration coverage",
+      "steps": [
+        {
+          "id": "server",
+          "title": "Exercise requests, cancellation and session ownership with tiny fixtures",
+          "verify": "go test ./internal/server -count=1 -run '^TestCancellationPropagates$'",
+          "files": [
+            "internal/server",
+            "internal/capabilityruntime",
+            "internal/servingtest",
+            "internal/overgodbtest"
+          ],
+          "rationale": "Find real-model request, routing, session and swap tests. Reuse the smallest existing local fixture and control cancellation by event. Extend the retained check to reproduce the original failure. Delete its redundant heavy copy in the same change. Keep distinct protocol, race and device boundary checks."
+        },
+        {
+          "id": "cache",
+          "title": "Exercise cache reuse, rollback and resume on deterministic host inputs",
+          "verify": "go test ./internal/inference -count=1 -run '^TestPromptCacheReuseAfterDecodeTokensHost$'",
+          "files": [
+            "internal/inference",
+            "internal/servingtest",
+            "internal/overgodbtest"
+          ],
+          "rationale": "Use tiny runners, fixed tokens and exact state transitions. Prove the retained path catches stale cache and cross-request reuse before removing duplicate plumbing checks. Keep real backend and numerical parity coverage."
+        },
+        {
+          "id": "media",
+          "title": "Exercise media routing, audio cancellation and checkpoint recovery without loading weights",
+          "verify": "go test ./internal/capabilityruntime -count=1 -run '^(TestAudioSessionBackpressureCancellationAndLeaseLifetime|TestAudioSessionFailurePreservesCheckpoint)$'",
+          "files": [
+            "internal/mediacapability",
+            "internal/capabilityruntime",
+            "internal/audioparity",
+            "internal/servingtest",
+            "internal/overgodbtest"
+          ],
+          "rationale": "Use bounded streams and explicit completion events. Keep the smallest failing case for lease release, cancellation and resume. Remove equivalent copies as each contract moves. Preserve fresh-process and real codec coverage where they exercise a distinct boundary."
+        },
+        {
+          "id": "do",
+          "title": "Account for every remaining real-weight test and enforce the numeric reference requirement",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Search all packages, including tagged tests. Resolve uncovered plumbing in its owning package before final enforcement. Real weights require an upstream, ComfyUI or parity pin comparison. Preserve distinct device, integration, race and failure checks on the smallest faithful inputs. Retire duplicates only with a surviving regression proof or an impossible state. Compare suite cost, scope and coverage with the original inventory.",
+          "depends_on": [
+            "synthetic-plumbing/server",
+            "synthetic-plumbing/cache",
+            "synthetic-plumbing/media"
+          ]
         }
       ]
     },
     {
       "id": "eligibility",
-      "title": "Fit and evaluation eligibility as a dataset property",
+      "title": "Establish fit and evaluation eligibility with first parity between exact and lexical filtering",
       "steps": [
         {
           "id": "exact-overlap",
@@ -1006,7 +1436,7 @@
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Bind only validated choices. If the robust arm is still running, keep the incumbent scale. A later scale change must repeat the affected paired checks, descriptor validation and downstream evidence before adoption. The normal Wan request executes its admitted precision and layout with compatible scratch by construction. Reuse that descriptor and allocation path for the next model.",
+          "rationale": "Bind only validated choices. If the robust arm is still running, keep the incumbent scale. A later scale change must repeat the affected paired checks, descriptor validation and downstream evidence before adoption. The normal Wan request executes its admitted precision and layout with compatible scratch by construction. Reuse that descriptor and allocation path for the next model. Compare whole clips and peak-device-memory. Drop superseded special cases once shared coverage and parity hold.",
           "depends_on": [
             "wan-integration/paired-clips"
           ]
@@ -1036,7 +1466,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Record exactly which prompt lengths, cache formats, masks and numerical policies gain from the shared method.",
+          "rationale": "Record exactly which prompt lengths, cache formats, masks and numerical policies gain from the shared method. Compare first-output, throughput and peak-device-memory on real requests. Prefer one shared implementation where it covers the same inputs. Keep a separate specialization only for a measured gain or required compatibility.",
           "depends_on": [
             "wan-integration/compile-binding"
           ]
@@ -1057,7 +1487,7 @@
     },
     {
       "id": "rewrite-export",
-      "title": "Phrase analysis, rewrites and the training exports",
+      "title": "Batch phrase analysis and both rewrites on shared fixtures, then qualify training exports offline and live",
       "steps": [
         {
           "id": "phrases",
@@ -1086,6 +1516,18 @@
           ]
         },
         {
+          "id": "system-prompts",
+          "title": "System-prompt rewrites, leakage bound and prompt selection",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$'",
+          "files": [
+            "internal/dataset"
+          ],
+          "rationale": "Golden m5 equal under replay; no improved prompt in a held-out, eval or paired context.",
+          "depends_on": [
+            "rewrite-export/deslop"
+          ]
+        },
+        {
           "id": "training-readers",
           "title": "All four exports through Overgo's own readers",
           "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
@@ -1098,18 +1540,6 @@
             "rewrite-export/deslop",
             "intake/publication",
             "eligibility/splits"
-          ]
-        },
-        {
-          "id": "system-prompts",
-          "title": "System-prompt rewrites, leakage bound and prompt selection",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Golden m5 equal under replay; no improved prompt in a held-out, eval or paired context.",
-          "depends_on": [
-            "rewrite-export/deslop"
           ]
         },
         {
@@ -1222,7 +1652,7 @@
     },
     {
       "id": "composition-admission",
-      "title": "Freeze the native baseline and admit the two pilot routes",
+      "title": "Freeze the native baseline and bind compatible pilot routes together when both checks are ready",
       "steps": [
         {
           "id": "freeze",
@@ -1231,7 +1661,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Resolve the published handoff/prove receipt and immutable split, suite, kernel and recipe identities before captures. Each pilot needs an admitted local target or a scoped decline. Bind a native MOSS baseline and paired controls.",
+          "rationale": "Bind the proven release, splits, suites, kernel identities, native MOSS and local teachers. Start with Qwen3.5-4B. Freeze prompts, seeds, budgets, protected families and separate sealed sets before fitting. Admit Qwen4-35B-A3B separately once its encoder qualifies. Each pilot requires a local target or a scoped decline. Recheck changed kernels or recipes before reusing evidence.",
           "depends_on": [
             "handoff/prove"
           ]
@@ -1292,12 +1722,14 @@
         },
         {
           "id": "solve",
-          "title": "Implement shared ridge and robust weighting and use the suitable constraints at each boundary",
-          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeAndResidualFitsRespectRankBasisAndCentering$'",
+          "title": "Fit ridge, robust and scaled Procrustes candidates against numerical references",
+          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeAndResidualFitsRespectRankBasisAndCentering$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProcrustesFitRespectsSupportedSpanAndScale$'",
           "files": [
-            "internal/composition"
+            "internal/composition",
+            "internal/optimizer",
+            "internal/hostoptimizer"
           ],
-          "rationale": "The shared capture and fitting path produces independently traceable bridge and weight candidates with reproducible solver settings and the required rank, centering and layout.",
+          "rationale": "Keep centering, scale, rank, protected spans and solver identity explicit. If repeated Procrustes SVD costs matter, compare existing Newton–Schulz kernels with thin SVD on real and weak or rank-deficient spectra. Check supported directions, held-out alignment, wall and memory. Require matched served quality before adoption. Fall back to SVD on uncertainty. Keep ridge and rank selection independent.",
           "depends_on": [
             "forward-fit/capture-path"
           ]
@@ -1337,6 +1769,160 @@
           "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights.",
           "depends_on": [
             "forward-fit/probe-sweep"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "planokeys-pilot",
+      "title": "Select and audit a frozen donor conditioning recipe",
+      "steps": [
+        {
+          "id": "capture",
+          "title": "Pair the Qwen3.5-4B control with native MOSS and freeze the capture protocol",
+          "verify": "go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Study https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming paired statistics, layer selection and UTF-8 span alignment. Capture encoders sequentially on identical fit prompts. Bind templates, token roles, special tokens, masks, positions and layer identities. Compare exact and cross-tokenizer alignment, report exclusions and reject ambiguous pairs. Reuse one immutable capture per admitted pairing or record a scoped decline.",
+          "depends_on": [
+            "forward-fit/capture-path"
+          ]
+        },
+        {
+          "id": "select",
+          "title": "Compare the bridge fits with native MOSS on matched requests",
+          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Compare native MOSS, the small donor control, shuffled matches, scaled Procrustes, ridge and robust fits on matched development families and seeds. Include reversed spatial relations and protected rare cases. Isolate layer and token alignment effects. Choose by generated-image task quality, retention, first-output and peak-device-memory including fallback. Activation similarity alone cannot qualify a bridge. Lock one recipe or record a decline.",
+          "depends_on": [
+            "forward-fit/solve",
+            "forward-fit/measure-path",
+            "planokeys-pilot/capture"
+          ]
+        },
+        {
+          "id": "fold-and-calibrate",
+          "title": "Compare legal bridge packaging and freeze request-level fallback",
+          "verify": "go test ./internal/composition -count=1 -run '^TestFoldedBridgeSealsRepresentationFallbackAndCost$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "The candidate, representation, fallback rule and resource bound are sealed for the final audit, or a complete terminal result is recorded.",
+          "depends_on": [
+            "planokeys-pilot/select"
+          ]
+        },
+        {
+          "id": "audit",
+          "title": "Judge the frozen control bridge against native MOSS once",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestFrozenBridgeAuditUsesFreshFamiliesAndNativeControls$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Compare the frozen serving recipe with native MOSS once on sealed families. Score both directions of matched relation swaps and preservation outside the edit. Include fallback, complete output quality, latency and memory. Record admitted, declined or inconclusive outcomes separately by donor and scope. A text bridge confers no vision or video claim. Keep activation separate.",
+          "depends_on": [
+            "planokeys-pilot/fold-and-calibrate"
+          ]
+        },
+        {
+          "id": "qwen4",
+          "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
+          "files": [
+            "internal/composition",
+            "internal/evaluation"
+          ],
+          "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
+          "depends_on": [
+            "qwen4/encoder",
+            "planokeys-pilot/audit"
+          ]
+        },
+        {
+          "id": "value-basis",
+          "title": "Find a compact native value space and test whether Qwen can predict it",
+          "verify": "go test ./internal/composition -count=1 -run '^TestValueBasisSeparatesNativeRetentionFromDonorRecovery$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Record which ranks preserved native behavior and which Qwen recovered, with an explicit diagnostic candidate or a scoped decline. The ordinary conditioning bridge can qualify independently.",
+          "depends_on": [
+            "planokeys-pilot/capture",
+            "forward-fit/solve",
+            "forward-fit/measure-path",
+            "forward-fit/tensor-interventions"
+          ]
+        },
+        {
+          "id": "compact-values",
+          "title": "Conditional on evidence. Measure whether the qualified value bridge reduces executed work",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestReloadedCompactValuesRetainQualityAndAccountForExecutedWork$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "A value bridge met the development margins and a cheaper representation is plausible on the admitted backend. Reuse the attention campaign's measured width and layout support. Report a compact serving gain only for a reloaded recipe that retains quality and improves a declared resource metric over its explicit form. Report its total cost against native and full-width donor serving. A useful value representation can stand even when the compact form has no serving advantage.",
+          "depends_on": [
+            "planokeys-pilot/value-basis"
+          ]
+        },
+        {
+          "id": "dataset-guided-fit",
+          "title": "Conditional on evidence. Tune an admitted PlanoKeys recipe toward a dataset-defined task",
+          "verify": "go test ./internal/composition -count=1 -run '^TestDatasetGuidedBridgeBindsFitViewsAndHeldOutVerdict$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "For one admitted bridge with a measured task gap and compatible local target, compare native MOSS, unchanged bridge and forward-only residual. If training is authorized, compare Muon adapter fitting from scratch and after analytical initialization at matched rank, data and total budget. Charge capture, solves, training and serving. Measure time to target, fresh task gains and protected losses. Preserve recipe, dataset and fit identities, including negative results.",
+          "depends_on": [
+            "planokeys-pilot/audit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weight-space-pilot",
+      "title": "Use one capture for compression and export, then audit the compiled same-base edit independently",
+      "steps": [
+        {
+          "id": "capture",
+          "title": "Record one exact projection input and teacher residual capture",
+          "verify": "go test ./internal/composition -count=1 -run '^TestWeightFitBindsProjectionInputsAndTeacherResidual$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "One local capture serves every weight fit for the chosen site.",
+          "depends_on": [
+            "forward-fit/capture-path"
+          ]
+        },
+        {
+          "id": "compress",
+          "title": "Compile one teacher residual at lower rank and verify the export",
+          "verify": "go test ./internal/composition -count=1 -run '^TestCompiledResidualPreservesBaseAndVerifiesExport$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "A lower-rank candidate or scoped decline is bound independently of the donor bridge outcome.",
+          "depends_on": [
+            "forward-fit/solve",
+            "forward-fit/tensor-interventions",
+            "weight-space-pilot/capture"
+          ]
+        },
+        {
+          "id": "audit",
+          "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Record the rank, quality and cost trade-off and whether a compiled edit earns a measured recipe.",
+          "depends_on": [
+            "forward-fit/measure-path",
+            "weight-space-pilot/compress"
           ]
         }
       ]
@@ -1389,7 +1975,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Demonstrate two qualified contextual choices for the same task, fallback after component loss, replayable execution and comparison to the best fixed recipe. Include the two-site MOSS intervention, localized image and Wan replays, protected losses and serving cost. Decide activation separately.",
+          "rationale": "Demonstrate two qualified contextual choices for the same task, fallback after component loss, replayable execution and comparison to the best fixed recipe. Include the two-site MOSS intervention, localized image and Wan replays, protected losses and serving cost. Decide activation separately. Include switching, load, fallback and memory costs. Keep the simpler fixed policy if routing earns no held-out benefit.",
           "depends_on": [
             "behavior-routing/invoke",
             "forward-fit/media-latent-inspection"
@@ -1398,141 +1984,38 @@
       ]
     },
     {
-      "id": "planokeys-pilot",
-      "title": "Select and audit a frozen donor conditioning recipe",
+      "id": "qwen4-serving",
+      "title": "Tune Qwen4 independently of the frozen encoder pilot and guard Flash Next",
       "steps": [
         {
-          "id": "capture",
-          "title": "Bind one completed donor and native encoder capture",
-          "verify": "go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
+          "id": "residency",
+          "title": "Measure resident and memory-constrained expert execution across prompt lengths",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ExpertPlacementPreservesBothModels$'",
           "files": [
-            "internal/composition"
+            "internal/inference",
+            "internal/modeldevice",
+            "internal/hostexpert",
+            "internal/cuda/executor",
+            "internal/scorecard"
           ],
-          "rationale": "One complete donor-native capture serves every bridge fit or this pilot has a scoped decline.",
+          "rationale": "Compare the untuned Qwen4 recipe with all experts resident where feasible and with bounded VRAM. Reuse Flash Next profiled placement, grouped products, prefetch, CPU overlap, arena lending and graph reuse where supported. Build a Qwen4 routing profile from development data. Alternate short and long contexts. Measure expert misses, transfers, first-output, throughput and memory. Keep only gains with retained quality and Flash Next parity. Requalify affected captures.",
           "depends_on": [
-            "forward-fit/capture-path"
+            "qwen4/inference"
           ]
         },
         {
-          "id": "select",
-          "title": "Compare the bridge fits with native MOSS on matched requests",
-          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$'",
+          "id": "mtp",
+          "title": "Verify multi-token prediction and long-context recovery against ordinary Qwen4 decode",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4DraftAndRollbackMatchOrdinaryDecode$'",
           "files": [
-            "internal/composition"
+            "internal/inference",
+            "internal/cuda/executor",
+            "internal/model",
+            "internal/scorecard"
           ],
-          "rationale": "A bridge and fit identity are locked for the next stage, or the swap study has a reasoned terminal result.",
+          "rationale": "Bind the matching MTP revision and derive draft geometry from the recipe. Compare accepted tokens, rejection and rollback, n-gram history, recurrent and KV state, prompt reuse and cancellation against ordinary decoding. Verify greedy parity and sampled distributions. Report observed context limits, acceptance, first-output, throughput and peak-device-memory. Keep ordinary decode available when unsupported or slower. Repeat Flash Next window checks.",
           "depends_on": [
-            "forward-fit/solve",
-            "forward-fit/measure-path",
-            "planokeys-pilot/capture"
-          ]
-        },
-        {
-          "id": "fold-and-calibrate",
-          "title": "Compare legal bridge packaging and freeze request-level fallback",
-          "verify": "go test ./internal/composition -count=1 -run '^TestFoldedBridgeSealsRepresentationFallbackAndCost$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "The candidate, representation, fallback rule and resource bound are sealed for the final audit, or a complete terminal result is recorded.",
-          "depends_on": [
-            "planokeys-pilot/select"
-          ]
-        },
-        {
-          "id": "audit",
-          "title": "Judge the final serving configuration against native MOSS once",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestFrozenBridgeAuditUsesFreshFamiliesAndNativeControls$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "A scoped admitted, declined or inconclusive recipe verdict is recorded. A qualified artifact is available for the existing activation decision.",
-          "depends_on": [
-            "planokeys-pilot/fold-and-calibrate"
-          ]
-        },
-        {
-          "id": "value-basis",
-          "title": "Find a compact native value space and test whether Qwen can predict it",
-          "verify": "go test ./internal/composition -count=1 -run '^TestValueBasisSeparatesNativeRetentionFromDonorRecovery$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Record which ranks preserved native behavior and which Qwen recovered, with an explicit diagnostic candidate or a scoped decline. The ordinary conditioning bridge can qualify independently.",
-          "depends_on": [
-            "planokeys-pilot/capture",
-            "forward-fit/solve",
-            "forward-fit/measure-path",
-            "forward-fit/tensor-interventions"
-          ]
-        },
-        {
-          "id": "compact-values",
-          "title": "Conditional on evidence. Measure whether the qualified value bridge reduces executed work",
-          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestReloadedCompactValuesRetainQualityAndAccountForExecutedWork$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "A value bridge met the development margins and a cheaper representation is plausible on the admitted backend. Reuse the attention campaign's measured width and layout support. Report a compact serving gain only for a reloaded recipe that retains quality and improves a declared resource metric over its explicit form. Report its total cost against native and full-width donor serving. A useful value representation can stand even when the compact form has no serving advantage.",
-          "depends_on": [
-            "planokeys-pilot/value-basis"
-          ]
-        },
-        {
-          "id": "dataset-guided-fit",
-          "title": "Conditional on evidence. Tune an admitted PlanoKeys recipe toward a dataset-defined task",
-          "verify": "go test ./internal/composition -count=1 -run '^TestDatasetGuidedBridgeBindsFitViewsAndHeldOutVerdict$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "An admitted bridge recipe and a released dataset supply a concrete target behavior and compatible local evidence. Start with one task and one fit boundary. Record a held-out task gain attributable to the compiled update, or a reasoned decline. Bind the winning recipe to its model pool entries, dataset views, capture and fit identities.",
-          "depends_on": [
-            "planokeys-pilot/audit"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "weight-space-pilot",
-      "title": "Prove a standalone same-base compiled edit under the shared workflow",
-      "steps": [
-        {
-          "id": "capture",
-          "title": "Record one exact projection input and teacher residual capture",
-          "verify": "go test ./internal/composition -count=1 -run '^TestWeightFitBindsProjectionInputsAndTeacherResidual$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "One local capture serves every weight fit for the chosen site.",
-          "depends_on": [
-            "forward-fit/capture-path"
-          ]
-        },
-        {
-          "id": "compress",
-          "title": "Compile one teacher residual at lower rank and verify the export",
-          "verify": "go test ./internal/composition -count=1 -run '^TestCompiledResidualPreservesBaseAndVerifiesExport$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "A lower-rank candidate or scoped decline is bound independently of the donor bridge outcome.",
-          "depends_on": [
-            "forward-fit/solve",
-            "forward-fit/tensor-interventions",
-            "weight-space-pilot/capture"
-          ]
-        },
-        {
-          "id": "audit",
-          "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Record the rank, quality and cost trade-off and whether a compiled edit earns a measured recipe.",
-          "depends_on": [
-            "forward-fit/measure-path",
-            "weight-space-pilot/compress"
+            "qwen4-serving/residency"
           ]
         }
       ]
@@ -1573,7 +2056,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Record the next justified composition experiment or close this branch. Send any qualified recipe to behavior-routing/qualify-options with its supporting evidence.",
+          "rationale": "Record the next justified composition experiment or close this branch. Send any qualified recipe to behavior-routing/qualify-options with its supporting evidence. Reuse the same recorded outcomes to identify redundant options. Remove duplicate execution paths after equivalence checks. Prefer the smallest recipe meeting the task and resource budget.",
           "depends_on": [
             "composition-follow-ons/concept-probe",
             "composition-follow-ons/combined-recipe"
@@ -1595,7 +2078,7 @@
     },
     {
       "id": "heldout-intake",
-      "title": "The held-out evaluations and training target the first Linux scorecard asked for (deferred from the cleanup campaign on 2026-12-10)",
+      "title": "Share setup for video generation and reconstruction, VQA and projection, forecast and tabular, speech and transcription. Keep each task’s gap verdict and training authorization separate",
       "steps": [
         {
           "id": "unscored-image-gen-20261210t062902z",
@@ -1606,7 +2089,6 @@
           ],
           "rationale": "- Krea-2-Turbo held-out-quality: no held-out evaluation for image-gen yet; proposed: TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image by a local vision-language model\n- MOSS-Image-SFT-797fa8e678b4f held-out-quality: no held-out evaluation for image-gen yet; proposed: TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image b...",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1619,7 +2101,6 @@
           ],
           "rationale": "- webssl-dino300m-full2b-224 held-out-quality: no held-out evaluation for image-embedding yet; proposed: Imagenette 160 px (fast.ai imagenette2-160, 100 MB) k-nearest-neighbour accuracy from the model's own embeddings",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1632,7 +2113,6 @@
           ],
           "rationale": "- Fractale-350M-base held-out-quality: no held-out evaluation for generation yet; proposed: WikiText-2 test (Salesforce/wikitext wikitext-2-raw-v1, 0.7 MB) perplexity, as a sequence-scoring suite",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1645,46 +2125,6 @@
           ],
           "rationale": "- LiveEdit held-out-quality: no held-out evaluation for this editor yet; proposed: held-out VidGen clips (on disk) changed by instruction, a local vision-language model asked whether each edited clip shows what it showed with the change made\n- Self-Forcing held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip ma...",
           "depends_on": [
-            "linux-rebaseline/measure",
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "unscored-vqa-20261210t062902z",
-          "title": "Define the held-out evaluation that measures vqa quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Hy-Embodied-RxBrain-1.0 held-out-quality: no held-out evaluation for vqa yet; proposed: the image caption-matching set the store already scores a projection on, then A-OKVQA validation (HuggingFaceM4/A-OKVQA, 60 MB) multiple-choice accuracy",
-          "depends_on": [
-            "linux-rebaseline/measure",
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "unscored-projection-20261210t062902z",
-          "title": "Define the held-out evaluation that measures projection quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-projection",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projection on\n- Qwen3.8-27B held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projectio...",
-          "depends_on": [
-            "linux-rebaseline/measure",
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "unscored-seq2seq-20261210t062902z",
-          "title": "Define the held-out evaluation that measures seq2seq quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- needle held-out-quality: no held-out evaluation for seq2seq yet; proposed: BFCL v3 simple (gorilla-llm/Berkeley-Function-Calling-Leaderboard, 0.3 MB) exact match of the parsed call",
-          "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1697,7 +2137,42 @@
           ],
           "rationale": "- ViTXL_n08 held-out-quality: no held-out evaluation for reconstruction yet; proposed: held-out VidGen-1M frames and clips (on disk) through the autoencoder and back: the mean squared error, in eight-bit levels, of what comes out against what went in\n- Wan2.1_VAE.pth held-out-quality: no held-out evaluation for reconstruction yet; proposed: held-out VidGen-1M frames and clips...",
           "depends_on": [
-            "linux-rebaseline/measure",
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "unscored-vqa-20261210t062902z",
+          "title": "Define the held-out evaluation that measures vqa quality",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Hy-Embodied-RxBrain-1.0 held-out-quality: no held-out evaluation for vqa yet; proposed: the image caption-matching set the store already scores a projection on, then A-OKVQA validation (HuggingFaceM4/A-OKVQA, 60 MB) multiple-choice accuracy",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "unscored-projection-20261210t062902z",
+          "title": "Define the held-out evaluation that measures projection quality",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-projection",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projection on\n- Qwen3.8-27B held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projectio...",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "unscored-seq2seq-20261210t062902z",
+          "title": "Define the held-out evaluation that measures seq2seq quality",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- needle held-out-quality: no held-out evaluation for seq2seq yet; proposed: BFCL v3 simple (gorilla-llm/Berkeley-Function-Calling-Leaderboard, 0.3 MB) exact match of the parsed call",
+          "depends_on": [
             "linux-close/close"
           ]
         },
@@ -1710,7 +2185,6 @@
           ],
           "rationale": "- timesfm-2.5-200m-transformers held-out-quality: no held-out evaluation for forecast yet; proposed: a forecast objective over ETTh1 (github.com/zhouhaoyi/ETDataset, 2.6 MB), its held-out windows judged by train -route seriesforecast\n- timesfm-3.0-pytorch held-out-quality: no held-out evaluation for forecast yet; proposed: a forecast objective over ETTh1 (github.com/zhouhaoyi...",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1723,7 +2197,6 @@
           ],
           "rationale": "- tabfm-1.0.0-pytorch held-out-quality: no held-out evaluation for tabular yet; proposed: a table-prediction objective over BeyondArena credit-g (TabArena/BeyondArena, 0.2 MB), its held-out rows judged by train -route tabular",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1736,7 +2209,6 @@
           ],
           "rationale": "- pocket-tts held-out-quality: no held-out evaluation for speech yet; proposed: LibriSpeech test-clean texts (on disk), synthesized then transcribed by a local speech recognizer: round-trip word error rate",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1749,7 +2221,6 @@
           ],
           "rationale": "- granite-speech-5.0-470m-turboctc held-out-quality: no held-out evaluation for transcription yet; proposed: LibriSpeech test-clean (on disk) word error rate, as evaluate's transcription report\n- nemotron-3.5-asr-streaming-0.6b held-out-quality: no held-out evaluation for transcription yet; proposed: LibriSpeech test-clean (on disk) word error rate, as evaluate's transcriptio...",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         },
@@ -1762,7 +2233,6 @@
           ],
           "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01",
           "depends_on": [
-            "linux-rebaseline/measure",
             "linux-close/close"
           ]
         }
@@ -1907,6 +2377,24 @@
             "compression-repair/quantized-projection",
             "compression-repair/pruned-block"
           ]
+        },
+        {
+          "id": "ngram-capacity",
+          "title": "Conditional on measured need. Compare Qwen4 n-gram compression, expansion and targeted enhancement",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4LexicalEditsPreserveHashIdentityAndProtectedTasks$'",
+          "files": [
+            "internal/evaluation",
+            "internal/model",
+            "internal/inference",
+            "internal/modelrecipe"
+          ],
+          "rationale": "Use held-out domain and rare-token contrasts to distinguish row usage, collisions and sensitivity. For measured storage pressure compare selective quantization with intact rows. For a reproducible gap test a reversible extension or fitted residual without remapping existing hashes. Isolate each change against the frozen parent before combining. Require a reloaded task or resource gain at protected quality, latency and memory limits. Retain the parent on failure.",
+          "depends_on": [
+            "qwen4/ngrams",
+            "qwen4/encoder",
+            "forward-fit/solve",
+            "forward-fit/measure-path"
+          ]
         }
       ]
     },
@@ -1935,7 +2423,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "After the required router is exercised, its receipts identify conditioning cost, repeated residency changes or poorly served prompt families on the bridge route. Record whether the extension improves on the deployed route and publish any adopted change under its own recipe and policy identities.",
+          "rationale": "Use served evidence of switching cost, excess residency or a missed task to try one additional qualified route. For Qwen4, compare a shared encoder with task-specific conditioning on matched requests. Admit a video bridge only with independent complete-clip motion, order and reference-swap tests. Measure switching cost, component loss, fallback and retention against the best fixed recipe. Bind any adoption to new policy and recipe identities.",
           "depends_on": [
             "behavior-routing/served-audit",
             "planokeys-pilot/audit"

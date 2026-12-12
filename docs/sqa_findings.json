@@ -55,7 +55,7 @@
     },
     {
       "actual": "master sits 3,674 commits ahead of origin/master solely on local disk, and linux-close/close only checks backup reachability at campaign close (34 steps away) with no interim checkpoint push or backup policy.",
-      "expected": "Owner's call: decide whether to enable an automated checkpoint push (to a private backup branch or origin/master after green all-lane re-test runs, consistent with skill.md:13 requiring owner authorization for pushes) instead of holding 3,674+ local-only commits on disk until linux-close/close. (The other two parts of the original SQA-779 -- separating Go dataset-port landings after linux-close/close and applying measured-payoff gates to no-magic-numbers/definitions and linux-close/tags-decision -- were resolved in 12707a6c4.)",
+      "expected": "Owner decision (2026-12-11): authorized to push master to GitHub occasionally at checkpoints (do not push most commits -- e.g., push after green all-lane re-tests, completed cycles, or periodic milestones) instead of holding 3,674+ local-only commits on disk until linux-close/close. Lead may push a checkpoint now and add lightweight checkpoint-push guidance so origin/master does not lag by thousands of commits. (The other two parts of the original SQA-779 -- separating Go dataset-port landings after linux-close/close and applying measured-payoff gates to no-magic-numbers/definitions and linux-close/tags-decision -- were resolved in 12707a6c4.)",
       "files": [
         "docs/plan.json"
       ],

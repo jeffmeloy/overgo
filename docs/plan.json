@@ -1469,7 +1469,7 @@
         {
           "id": "executor-pins",
           "title": "The executor's exact output pins (q1PinnedOutputs, moePinnedOutputs) live in the pin record keyed by the numeric environment, recorded where their parity with the host reference holds",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestPinReuseRequiresMatchingNumericalInputs$'",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$' \u0026\u0026 go test ./internal/mediatest -count=1 -run '^TestAMissingPinIsRecordedOnlyWhereParityHolds$'",
           "files": [
             "internal/adaptiveparity/video_edit_own_code_cuda_test.go",
             "internal/cuda/executor/executor_exact_pins_test.go",

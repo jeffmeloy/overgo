@@ -40,7 +40,8 @@
           "verify": "go test ./internal/servingtest -count=1 -run '^TestFixtureReusesShardClaimsWithoutSkippingVerification$' \u0026\u0026 go test ./internal/modeldevice -count=1 -run '^(TestLoaderRefusesATamperedByteAnywhere|TestLoaderVerifiesEverySplitShard)$'",
           "files": [
             "internal/servingtest/active_gguf.go",
-            "internal/servingtest/active_gguf_test.go"
+            "internal/servingtest/active_gguf_test.go",
+            "internal/repoanalysis/claimed_open_owner_test.go"
           ],
           "rationale": "Flash Next setup spent about 33 CPU seconds hashing in each of publication and resolution. Pass only matching staged shard claims to ResolveClaimedGGUF. Keep upload verification and VerifyClaims on host or fallback. Hash unknown inputs. No path-only trust or global cache. Use a small split fixture to count reads and reject replacement, reordered shards and tampering. Check setup wall separately from load-time on the next matched run."
         },
@@ -91,7 +92,7 @@
         {
           "id": "do",
           "title": "Serve /interactions and /agents/thread from one view per request, including every page, leaf, chain, alias, label and transcript. Check stored /interactions/messages against the same rule while preserving in-flight status. Measure page B/op and allocations. Remove redundant copies within the view first. File a DeepCopy fast path only for measured value-only types after copyRefusal, preserving isolation and nil versus empty values.",
-          "verify": "go test ./internal/server -count=1 -run '^(TestTheHistoryListAnswersWhileATurnCommits|TestTheAgentThreadAnswersWhileATurnCommits)$'",
+          "verify": "go test ./internal/server -count=1 -run '^(TestTheHistoryListAnswersWhileATurnCommits|TestTheAgentThreadAnswersWhileATurnCommits)$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestAHeadReadMapsItsAliasesOnce$'",
           "files": [
             "internal/overgodb",
             "internal/server/workspace_conversations.go",
@@ -164,6 +165,24 @@
             "history-list-one-head/do",
             "history-list-one-head/interleave"
           ]
+        }
+      ]
+    },
+    {
+      "id": "typed-read-copies",
+      "title": "A typed read copies nothing it just decoded, and DeepCopy plans each type's copy once",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Drop the clone of a freshly decoded document and visit only a type's reference fields. Report B/op and allocations of the history and thread pages before and after.",
+          "verify": "go test ./internal/artifact -count=1 -run '^(TestAParsedDocumentIsNotCloned|TestDeepCopyVisitsOnlyReferenceFields)$'",
+          "files": [
+            "internal/artifact/document_codec.go",
+            "internal/artifact/clone.go",
+            "internal/artifact/document_codec_test.go",
+            "internal/artifact/clone_test.go"
+          ],
+          "rationale": "Measured after history-list-one-head/do: DeepCopy is 29% of /interactions and 31% of /agents/thread allocated objects (runrecord.Interaction, the transcript); holdsReference walks reflect fields on every copy. Neither type is value-only as a whole, so a whole-type fast path never applies. parseCanonical clones a value it just decoded and nothing else holds: drop that clone. After copyRefusal, plan each type's reference fields once and skip value-only fields. Keep nil versus empty and isolation."
         }
       ]
     },
@@ -446,14 +465,17 @@
         {
           "id": "contract",
           "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe. Profile GGUF metadata reads while opening the shards. If cursor.bytes dominates, reuse fixed-width scratch. Borrow buffered bytes only until the next read. Preserve owned strings, bounds and short-read errors.",
-          "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$'",
+          "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$' \u0026\u0026 go test ./internal/gguf -count=1 -run '^TestParseAllocatesOnlyWhatItReturns$'",
           "files": [
             "internal/model",
             "internal/modelrecipe",
             "internal/tokenizer",
             "internal/gguf",
             "internal/hfconvert",
-            "internal/projector"
+            "internal/projector",
+            "cmd/gguf/pinned.go",
+            "cmd/gguf/main.go",
+            "cmd/gguf/main_test.go"
           ],
           "rationale": "Pin https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF at 3260a77d6f04ad2a5b227b1915b6a1d148140fad. Verify SHA-256, split metadata and tensor ownership for both Q8_0/ shards and mmproj-BF16.gguf. Bind embedded MTP, tokenizer and processor. Reject missing, mixed or incompatible components before allocation. Derive expert layout, residual streams and layer order from one immutable recipe for execution and capture. Check control, thinking, tool and image token IDs against the upstream reference."
         },

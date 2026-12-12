@@ -1,4 +1,4 @@
-package tokenizer
+package unicodenorm
 
 import (
 	"crypto/sha256"
@@ -56,7 +56,7 @@ func TestNFCUnicode16Conformance(t *testing.T) {
 			listed[scalars[0]] = true
 		}
 		for index, expected := range []string{columns[1], columns[1], columns[1], columns[3], columns[3]} {
-			if actual := NormalizeNFC(columns[index]); actual != expected {
+			if actual := NFC(columns[index]); actual != expected {
 				t.Fatalf("line %d column %d: NFC(%U)=%U want %U", lineNumber, index+1, []rune(columns[index]), []rune(actual), []rune(expected))
 			}
 		}
@@ -71,7 +71,7 @@ func TestNFCUnicode16Conformance(t *testing.T) {
 			continue
 		}
 		input := string(scalar)
-		if actual := NormalizeNFC(input); actual != input {
+		if actual := NFC(input); actual != input {
 			t.Fatalf("unlisted scalar %U changed to %U", scalar, []rune(actual))
 		}
 		unchanged++
@@ -92,7 +92,7 @@ func TestNFCBoundaryAndLongCombiningRun(t *testing.T) {
 		{"\xed\xa0\x80A\u0301", "\xed\xa0\x80\u00c1"},
 		{"e\x00\u0301", "e\x00\u0301"},
 	} {
-		if got := NormalizeNFC(example.input); got != example.expected {
+		if got := NFC(example.input); got != example.expected {
 			t.Fatalf("NFC(%q)=%q want %q", example.input, got, example.expected)
 		}
 	}
@@ -100,7 +100,7 @@ func TestNFCBoundaryAndLongCombiningRun(t *testing.T) {
 	const pairs = 32768
 	input := "A" + strings.Repeat("\u0301\u0327", pairs)
 	expected := "\u00c1" + strings.Repeat("\u0327", pairs) + strings.Repeat("\u0301", pairs-1)
-	if got := NormalizeNFC(input); got != expected || NormalizeNFC(got) != got {
+	if got := NFC(input); got != expected || NFC(got) != got {
 		t.Fatal("long alternating combining run lost ordering, composition or idempotence")
 	}
 }

@@ -202,7 +202,7 @@ func Crosswalk() []CrosswalkEntry {
 		{
 			Name: "canonical-text", Kind: CrosswalkContract, Section: "§1", Reference: "combine_sharegpt/canon.py canonical_text",
 			Owner:       toMake(artifactPackage, "RecordText: invalid UTF-8 refused, CRLF and a lone CR made LF, then NFC; ported beside its test in internal/artifact/record_identity_port_test.go (no command reads a reference record yet), it moves into production with intake/reader, its first command caller"),
-			Reuses:      []GoOwner{existing("internal/tokenizer", "NormalizeNFC", "NFC under Unicode 16, the reference's unidata_version; it keeps invalid bytes as boundaries, which RecordText refuses before it")},
+			Reuses:      []GoOwner{existing("internal/unicodenorm", "NFC", "NFC under Unicode 16, the reference's unidata_version; it keeps invalid bytes as boundaries, which RecordText refuses before it")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"})},
 			Unpinned:    "fixtures/spec/text_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest",
 		},

@@ -53,7 +53,7 @@ func main() {
 // Regenerate with: go run gen_nfd_table.go (requires golang.org/x/text).
 // Canonical (NFD, not NFKD) recursive per-rune decompositions. See nfd.go.
 
-package tokenizer
+package unicodenorm
 
 // nfdPacked holds %d space-terminated records, each a rune followed by its
 // fully-expanded recursive canonical decomposition. Hangul syllables are not

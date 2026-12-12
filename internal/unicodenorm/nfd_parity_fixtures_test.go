@@ -2,7 +2,7 @@
 // Reference outputs = strip(norm.NFD.String(s)) from golang.org/x/text.
 // Regenerate with: go run gen_nfd_parity_fixtures.go (requires x/text).
 
-package tokenizer
+package unicodenorm
 
 // nfdParityCases is a broad Unicode corpus with the golden strip(NFD(s)) result
 // computed by golang.org/x/text at generation time.

@@ -3,7 +3,7 @@
 // Generator for nfd_parity_fixtures_test.go. Uses golang.org/x/text to compute
 // the reference: strip(norm.NFD.String(s)) where strip removes category-M runes
 // (mirroring preprocessWPM's mark-stripping). The committed parity test then
-// checks strip(nfdString(s)) == these fixtures with NO x/text dependency.
+// checks strip(Decompose(s)) == these fixtures with NO x/text dependency.
 //
 //	go run gen_nfd_parity_fixtures.go   # writes nfd_parity_fixtures_test.go
 package main
@@ -79,7 +79,7 @@ func main() {
 // Reference outputs = strip(norm.NFD.String(s)) from golang.org/x/text.
 // Regenerate with: go run gen_nfd_parity_fixtures.go (requires x/text).
 
-package tokenizer
+package unicodenorm
 
 // nfdParityCases is a broad Unicode corpus with the golden strip(NFD(s)) result
 // computed by golang.org/x/text at generation time.

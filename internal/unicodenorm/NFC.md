@@ -1,6 +1,6 @@
 # Declared canonical normalization
 
-`NormalizeNFC` is the shared Unicode 16 canonical-composition owner. The HF BPE
+`NFC` is the shared Unicode 16 canonical-composition owner. The HF BPE
 encoder selects it only for a declared `{"type":"NFC"}` normalizer. Native GGUF
 profiles and legacy WPM accent stripping retain their existing behavior.
 
@@ -23,7 +23,7 @@ rebuilt in overgo's own code. The table is Unicode's data, copied verbatim; see
 Regenerate from the repository root:
 
 ```
-go run ./internal/tokenizer/gennfc/main.go -source /path/to/colibri/c/qwen38_nfc_tables.h
+go run ./internal/unicodenorm/gennfc/main.go -source /path/to/colibri/c/qwen38_nfc_tables.h
 ```
 
 The generator refuses a different source hash or a changed existing

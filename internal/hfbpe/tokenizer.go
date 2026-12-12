@@ -19,6 +19,7 @@ import (
 	"overgo/internal/binaryschema"
 	"overgo/internal/jsonfile"
 	"overgo/internal/tokenizer"
+	"overgo/internal/unicodenorm"
 )
 
 type Tokenizer struct {
@@ -145,7 +146,7 @@ func Load(dir string) (*Tokenizer, error) {
 		if declared && a.Normalized != nil && *a.Normalized {
 			content := a.Content
 			if t.normalizeNFC {
-				content = tokenizer.NormalizeNFC(content)
+				content = unicodenorm.NFC(content)
 			}
 			if t.normalizedSpecial == nil {
 				t.normalizedSpecial = map[string]int{}
@@ -440,7 +441,7 @@ type addedPart struct {
 func (t *Tokenizer) addedParts(text string, parseAdded bool) []addedPart {
 	if !parseAdded {
 		if t.normalizeNFC {
-			text = tokenizer.NormalizeNFC(text)
+			text = unicodenorm.NFC(text)
 		}
 		return []addedPart{{text: text}}
 	}
@@ -451,7 +452,7 @@ func (t *Tokenizer) addedParts(text string, parseAdded bool) []addedPart {
 			continue
 		}
 		if t.normalizeNFC {
-			raw = tokenizer.NormalizeNFC(raw)
+			raw = unicodenorm.NFC(raw)
 		}
 		for _, normalized := range splitAdded(raw, t.normalizedSpecials, t.normalizedSpecial) {
 			id, ok := t.normalizedSpecial[normalized]

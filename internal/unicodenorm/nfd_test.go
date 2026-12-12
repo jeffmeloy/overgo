@@ -1,4 +1,4 @@
-package tokenizer
+package unicodenorm
 
 import (
 	"crypto/sha256"
@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-// stripMarks mirrors preprocessWPM's category-M deletion (wpm.go).
+// stripMarks mirrors the tokenizer's category-M deletion in preprocessWPM (internal/tokenizer/wpm.go).
 func stripMarks(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -21,16 +21,16 @@ func stripMarks(s string) string {
 	return b.String()
 }
 
-// TestNFDParityStripAccents proves the stdlib nfdString, followed by the same
+// TestNFDParityStripAccents proves the stdlib Decompose, followed by the same
 // mark-stripping preprocessWPM performs, is byte-identical to
 // golang.org/x/text's norm.NFD followed by mark-stripping, over a broad Unicode
 // corpus. The x/text reference is snapshotted in nfd_parity_fixtures_test.go, so
 // this committed test needs no x/text at runtime.
 func TestNFDParityStripAccents(t *testing.T) {
 	for _, c := range nfdParityCases {
-		got := stripMarks(nfdString(c.in))
+		got := stripMarks(Decompose(c.in))
 		if got != c.want {
-			t.Errorf("strip(nfdString(%q)) = %q, x/text reference = %q", c.in, got, c.want)
+			t.Errorf("strip(Decompose(%q)) = %q, x/text reference = %q", c.in, got, c.want)
 		}
 	}
 	if len(nfdParityCases) < 500 {

@@ -57,7 +57,7 @@ func TestNoTextFormatIsReadByRegex(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{
 		"cmd/gen-iq-tables/main.go", "cmd/kernel-manifest/main.go", "internal/evaluation/ifeval_tokenizer_profile.go",
-		"internal/server/document_text.go", "internal/tokenizer/gennfc/main.go",
+		"internal/server/document_text.go", "internal/unicodenorm/gennfc/main.go",
 	} {
 		if regexOwners[path] != "" {
 			t.Errorf("%s reads a text format by regex", path)

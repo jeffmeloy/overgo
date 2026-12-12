@@ -527,22 +527,6 @@
       ]
     },
     {
-      "id": "nfc-leaf-package",
-      "title": "Unicode normalization lives in a leaf package the record identities can import",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Unicode normalization lives in a leaf package the record identities can import",
-          "verify": "go test -tags wholetree ./internal/inferencesurface -count=1 -run '^TestSurfaceInvariants$'",
-          "files": [
-            "internal/tokenizer",
-            "internal/artifact"
-          ],
-          "rationale": "Before intake/core moves bind/identity's port into production: internal/artifact would import internal/tokenizer for NormalizeNFC and bring gguf, quant and dtype into 34 importers' closures. Move nfc/nfd and their tables to a leaf package both import; no second copy."
-        }
-      ]
-    },
-    {
       "id": "intake",
       "title": "Read and normalize a bounded input once, then verify atomic publication",
       "steps": [

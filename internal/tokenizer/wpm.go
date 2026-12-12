@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+
+	"overgo/internal/unicodenorm"
 )
 
 func (v *Vocab) encodeWPM(text string) ([]TokenID, error) {
@@ -41,7 +43,7 @@ func (v *Vocab) encodeWPM(text string) ([]TokenID, error) {
 
 func (v *Vocab) preprocessWPM(text string) []string {
 	if v.StripAccents {
-		text = nfdString(text)
+		text = unicodenorm.Decompose(text)
 	}
 	words := make([]string, 0, len(text)/4+1)
 	var current strings.Builder

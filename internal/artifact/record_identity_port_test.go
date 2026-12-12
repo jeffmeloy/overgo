@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/textcheck"
-	"overgo/internal/tokenizer"
+	"overgo/internal/unicodenorm"
 )
 
 // The record identities of the dataset reference (combine_sharegpt, SPEC §1-§3: canon.py and split.py): canonical
@@ -30,13 +30,13 @@ import (
 // to record_identity.go with that caller, unchanged.
 
 // RecordText is the reference's canonical text (canon.py canonical_text): valid UTF-8, refused and never repaired
-// when it is not (an encoded surrogate included), CRLF and a lone CR made LF, then Unicode NFC (tokenizer.NormalizeNFC,
+// when it is not (an encoded surrogate included), CRLF and a lone CR made LF, then Unicode NFC (unicodenorm.NFC,
 // Unicode 16).
 func RecordText(text string) (string, error) {
 	if !utf8.ValidString(text) {
 		return "", fmt.Errorf("artifact: record text is invalid UTF-8 at byte %d", invalidUTF8At(text))
 	}
-	return tokenizer.NormalizeNFC(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")), nil
+	return unicodenorm.NFC(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")), nil
 }
 
 // invalidUTF8At is the byte offset of text's first invalid UTF-8 sequence.

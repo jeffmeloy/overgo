@@ -2,7 +2,7 @@
 // Colibri f028d26b422144ed4a69ad9aeaee2553ce0f9572, Unicode 16.0.0.
 // Source SHA256 ae7f710fc7169e7b4f8798124fda348fc829e73aa184d8820489b2e38b0de340. See NFC.md and ../../licenses.
 
-package tokenizer
+package unicodenorm
 
 // Additional recursive decompositions; nfdTable remains unchanged for WPM.
 var nfcDecompositionDelta = map[rune][]rune{

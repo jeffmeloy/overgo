@@ -111,7 +111,9 @@
           "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-uncompared-inference",
           "files": [
-            "docs/plan.json"
+            "internal/scorecard/path_comparisons.json",
+            "fixtures/prompt_ids/gemma-4-12B-it.json",
+            "fixtures/answer_log_probabilities/gemma-4-12B-it.json"
           ],
           "rationale": "- gemma-4-12B-it held-out-quality: no comparison of the path a request takes with a reference output is named for this reading, so a fault in that path would read as the model's score; name the test that makes the comparison in internal/scorecard/path_comparisons.json, write it where none exists, or record there why none is made and what would reopen it\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }

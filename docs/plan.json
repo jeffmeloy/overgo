@@ -95,16 +95,18 @@
         {
           "id": "slice",
           "title": "Freeze one authorized local task, native MOSS and the Qwen3.5-4B control before exploration",
-          "verify": "go test ./internal/composition -count=1 -run '^TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint$'",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint$'",
           "files": [
             "cmd/seam-align/main.go",
+            "docs/api_manifest.json",
             "docs/verification/test-data-origins.json",
-            "internal/composition/control_slice.go",
-            "internal/composition/control_slice_test.go",
-            "internal/composition/moss_control_slice.json",
-            "internal/composition/testdata/control_slice.json",
+            "internal/composition/held_out_residual.go",
             "internal/dataset/related_groups.go",
-            "internal/evaluation/reading_room.go"
+            "internal/evaluation/control_slice.go",
+            "internal/evaluation/control_slice_test.go",
+            "internal/evaluation/moss_control_slice.json",
+            "internal/evaluation/reading_room.go",
+            "internal/evaluation/testdata/control_slice.json"
           ],
           "rationale": "Use approved local cases and existing readers. Bind terms, source and recipe digests, kernels, prompts, seeds, relation swaps and protected cases. Group related cases and duplicates before splitting fit, development, fresh comparison and sealed audit families. Deny audit reads. Predeclare pool, fixed order, tie breaks, budgets, primary endpoint, uncertainty rule and retention margins. Decline on missing permissions, inputs or usable splits. No download, training or publication.",
           "depends_on": [
@@ -631,7 +633,8 @@
             "internal/trainingprogram/checkpoint.go",
             "internal/trainingworkflow/reward_sampler.go",
             "internal/trainingworkflow/trained_model.go",
-            "internal/trainingworkflow/workflow.go"
+            "internal/trainingworkflow/workflow.go",
+            "docs/api_manifest.json"
           ],
           "rationale": "A test import changed whether gguf.Open could read a model directory. Remove init registration from hfconvert. Supply directory and projector openers explicitly at construction. Cover a supplied and an absent opener at the GGUF boundary and remove fixtures that only vary package link order once that dependency is gone.",
           "depends_on": [

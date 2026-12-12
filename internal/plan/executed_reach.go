@@ -86,6 +86,30 @@ func (run CoveredRun) Close() {
 	}
 }
 
+// CommandReach is what one run of a command built covered executed (go build -cover -coverpkg of module), read from the
+// coverage folder its processes wrote their counters to (coveredChildren), with no test profile: the functions of the
+// checkout at root that ran in the command's top process and in every child of the module's code it named there, and
+// the machine it ran on; the caller names the commit and what the run cost. A run whose processes' counters do not
+// account for each of them (errChildUnread), one that started the module's code coverage cannot see (spawnStarters),
+// and one that names no function, as a top process killed before it wrote its counters leaves, is an error: what it
+// executed is not known, and its command is judged by everything it builds.
+func CommandReach(root, module, folder string) (ExecutedReach, error) {
+	children, profile, err := coveredChildren(root, folder, "")
+	if err != nil {
+		return ExecutedReach{Children: children}, err
+	}
+	executed, err := ExecutedFunctions(root, module, profile)
+	switch {
+	case err != nil:
+		return ExecutedReach{Children: children}, err
+	case slices.ContainsFunc(spawnStarters, func(starter string) bool { return slices.Contains(executed, starter) }):
+		return ExecutedReach{Children: children}, fmt.Errorf("%w: it started a process of the module's code that wrote none", errChildUnread)
+	case len(executed) == 0:
+		return ExecutedReach{Children: children}, errors.New("the run's coverage names no function of the module")
+	}
+	return ExecutedReach{Machine: MachineIdentity(), Functions: executed, Children: children}, nil
+}
+
 // coverArguments are a step's go test arguments that also write the coverage of the whole of module that its one test
 // executes to profile: the record of what a pass executed, which decides whether a change reruns it.
 func coverArguments(arguments []string, module, profile string) []string {

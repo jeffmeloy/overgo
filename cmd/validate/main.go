@@ -140,6 +140,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: moss-transformer, sensenova or vqa")
 	testLane := flags.Bool("tests", false, "run the hermetic test lane over the packages after the flags (default ./...), in -root, and over ./... the whole-tree tests too: a failed, unfinished or unclassified skipped test refuses it")
 	siblings := flags.String("set-aside-siblings", "", "comma-separated serving attempts a run set aside as measured beside other work: set aside with each, under the work its record names, the longer-prompt and warm observations its measurement published after it on the model it loaded, which a run before SQA-739 left live; refuses an attempt no such record names or whose observations are not found, and a repeat records nothing new")
+	replay := flags.Bool("replay-reach", false, "replay the cells' kept reaches against the trunk's history: for each cell whose last two measurements read what they executed and each trunk commit between them, whether its whole build and what it executed would each have chosen it, the cells and time saved against the covered runs' cost, and any cell left standing whose later reach executed changed code, which fails it; reads records alone and runs nothing")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
 	command := clioptions.Command{
 		Name:     "validate",
@@ -179,6 +180,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return answerLanesPassedAt(ctx, output, *root, *lanesPassed)
 	case *receipt:
 		return runReceipt(ctx, output, flags.Args())
+	case *replay:
+		return replayReach(ctx, output, *root)
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("validate: unexpected arguments %v", flags.Args())

@@ -19,9 +19,11 @@ import (
 // -run's tools once a cell and the loop's validate once a phase (SQA-756). The folder is made at the first build in the
 // temporary folder the build is given, its TMPDIR (landing.GateTemp.Environment), where go keeps the build's own files, and this
 // process's where the build names none: a session's that ends would take a binary its run still starts (SQA-647). The
-// zero value is ready to use.
+// zero value is ready to use, and builds as go run does. A run's covered builds are Binaries of their own whose Cover
+// names the packages each build counts the execution of (go build -cover -coverpkg), so a timed binary is never one.
 type Binaries struct {
-	mu sync.Mutex
+	Cover string
+	mu    sync.Mutex
 	// folder holds the run's binaries, empty until the first build.
 	folder string
 	built  map[string]built
@@ -69,7 +71,11 @@ func (binaries *Binaries) make(ctx context.Context, root string, env []string, b
 		return "", err
 	}
 	binary := filepath.Join(folder, artifact.ExecutableName(path.Base(pkg)))
-	if _, err := goOutputEnv(ctx, root, env, slices.Concat([]string{"build", "-o", binary}, build)...); err != nil {
+	arguments := []string{"build", "-o", binary}
+	if binaries.Cover != "" {
+		arguments = append(arguments, "-cover", "-coverpkg="+binaries.Cover)
+	}
+	if _, err := goOutputEnv(ctx, root, env, slices.Concat(arguments, build)...); err != nil {
 		return "", err
 	}
 	return binary, nil

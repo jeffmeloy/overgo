@@ -49,6 +49,18 @@ var contendedCodec = sync.OnceValue(func() artifact.DocumentCodec[contendedReadi
 // Failed attempts remain counted. All records are read and validated before
 // exclusions are published; replay uses the same immutable record identities.
 func SetAsideContended(ctx context.Context, store *overgodb.Store, attempts []artifact.ID, competing []string) (int, error) {
+	return setAsideAttempts(ctx, store, attempts, competing, false)
+}
+
+// SetAsideCaptured sets aside every attempt a covered run of a cell's command published, failed or not (cmd/validate's
+// capture of what the cell executes): its binary counted every block it ran, so no reading, failure or attempt count of
+// the cell is its.
+func SetAsideCaptured(ctx context.Context, store *overgodb.Store, attempts []artifact.ID) (int, error) {
+	return setAsideAttempts(ctx, store, attempts, []string{"a covered run reading what the cell executes"}, true)
+}
+
+// setAsideAttempts records each attempt as read beside competing, a failed one only where failed says so.
+func setAsideAttempts(ctx context.Context, store *overgodb.Store, attempts []artifact.ID, competing []string, failed bool) (int, error) {
 	if err := store.Refresh(ctx); err != nil {
 		return 0, err
 	}
@@ -58,7 +70,7 @@ func SetAsideContended(ctx context.Context, store *overgodb.Store, attempts []ar
 		if err != nil {
 			return 0, err
 		}
-		if observation.Outcome != runrecord.OutcomeSucceeded {
+		if observation.Outcome != runrecord.OutcomeSucceeded && !failed {
 			continue
 		}
 		reading, err := contendedCodec().New(contendedReading{Version: artifact.InitialDocumentVersion, Attempt: attempt, Competing: slices.Clone(competing)})

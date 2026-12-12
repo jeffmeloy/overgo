@@ -439,17 +439,21 @@ func failedFirst(cells []Selected, credit *cellCredit) ([]Selected, error) {
 	return append(first, rest...), nil
 }
 
-// cellCode names what a cell's command runs and reads in the checkout at root: the build identity of the binary its go
-// command builds, with its build tags and, for go test, its tests (gosource.BuildIdentity over commandBuild); every
-// repository file it reads, by its bytes (repositoryInputs); and the machine, which a cell's measurement depends on as
-// much as on its code. Each build and file is read once. The test verb and the tags had been dropped and relative
+// cellCode names what a cell's command runs and reads in the checkout at root: the code its go command runs, by the
+// commit a covered run of the cell said all it executed at while nothing it executed has changed since (codeReach, the
+// rule its choice reads too), or else by the build identity of the binary it builds, with its build tags and, for go
+// test, its tests (gosource.BuildIdentity over commandBuild); every repository file it reads, by its bytes
+// (repositoryInputs); and the machine, which a cell's measurement depends on as much as on its code. Each build and
+// file is read once. Keyed by its build alone, every cell's credit went with any landing in a package its binary links:
+// the re-baseline restarted whole after two one-test fixes (SQA-780). The test verb and the tags had been dropped and relative
 // inputs skipped, so an edited test, a tagged file, a changed corpus or oracle left a cell's pass credited (SQA-687).
 // What it reads of the data root is the credit's to hold (cellCredit.reads): the whole root's digest had been read
 // here, once a run, which a cell's own write left stale (SQA-757).
 func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation) (string, error) {
 	identities, files := map[string]string{}, map[string]string{}
-	// The machine is read once a run (SQA-690).
+	// The machine and the cells' reaches are read once a run (SQA-690).
 	machine := sync.OnceValue(plan.MachineIdentity)
+	reached := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
 	return func(cell ModelValidation) (string, error) {
 		_, args, _, err := cellCommand(cell, storeRoot)
 		if err != nil {
@@ -459,13 +463,18 @@ func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation)
 		if build == nil {
 			return "", fmt.Errorf("the command %q names no package whose code it runs", strings.Join(args, " "))
 		}
-		named := strings.Join(build, " ")
-		identity, read := identities[named]
-		if !read {
-			if identity, err = gosource.BuildIdentity(ctx, root, build...); err != nil {
+		code, err := reached()
+		if err != nil {
+			return "", err
+		}
+		identity, err := code.executed(cell, build)
+		if err != nil {
+			return "", err
+		}
+		if identity == "" {
+			if identity, err = buildIdentity(ctx, root, build, identities); err != nil {
 				return "", err
 			}
-			identities[named] = identity
 		}
 		inputs, err := repositoryInputs(root, cell, args, files)
 		if err != nil {
@@ -473,6 +482,20 @@ func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation)
 		}
 		return strings.Join([]string{identity, inputs, machine()}, " "), nil
 	}
+}
+
+// buildIdentity is the identity of the binary build makes in the checkout at root (gosource.BuildIdentity), read once a
+// run into identities.
+func buildIdentity(ctx context.Context, root string, build []string, identities map[string]string) (string, error) {
+	named := strings.Join(build, " ")
+	if identity, read := identities[named]; read {
+		return identity, nil
+	}
+	identity, err := gosource.BuildIdentity(ctx, root, build...)
+	if err == nil {
+		identities[named] = identity
+	}
+	return identity, err
 }
 
 // commandBuild is what go list is given to name the binary a go command's arguments build: its build tags, -test for go

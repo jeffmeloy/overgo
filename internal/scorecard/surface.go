@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/scorecard/metric"
 )
@@ -40,7 +41,7 @@ func SurfaceClosure(ctx context.Context, root string) (map[string]bool, error) {
 }
 
 // CommandClosure lists what the binary go builds for build, a go list's arguments, reads of the checkout at root: each
-// package it links, the files each compiles (gosource.Package.Compiled: its Go and assembly among them, and, where
+// package of the module root declares it links, by its directory under root, the files each compiles (gosource.Package.Compiled: its Go and assembly among them, and, where
 // build asks for a test binary (-test), the test files compiled into it), its sources the build's constraints leave
 // out, the files those embed and the patterns that named them. It is the one closure a cycle's trigger (SurfaceClosure) and a cell's reach
 // (cmd/validate reachedCells) both read, each through TouchesSurface, so a change the trigger counts inside a cell's
@@ -51,7 +52,7 @@ func CommandClosure(ctx context.Context, root string, build ...string) (map[stri
 	if err != nil {
 		return nil, fmt.Errorf("go list the cycle's commands: %w", err)
 	}
-	closure := map[string]bool{}
+	closure, module := map[string]bool{}, gomodule.Declared(root)+"/"
 	for _, pkg := range graph {
 		// A package compiled for a test binary is listed as "path [tested.test]", and the tested package's external
 		// tests as "tested_test [tested.test]", which stand in the tested package's directory.
@@ -59,7 +60,7 @@ func CommandClosure(ctx context.Context, root string, build ...string) (map[stri
 		if tested := strings.TrimSuffix(binary, testBinarySuffix); variant && imported == tested+testPackageSuffix {
 			imported = tested
 		}
-		inside, found := strings.CutPrefix(imported, "overgo/")
+		inside, found := strings.CutPrefix(imported, module)
 		if !found {
 			continue
 		}

@@ -35,27 +35,6 @@
       ]
     },
     {
-      "id": "cell-credit-by-executed-code",
-      "title": "A measured cell keeps its credit until code its own run executed changes, so a fix re-measures only the cells it reached",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A measured cell keeps its credit until code its own run executed changes, so a fix re-measures only the cells it reached",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestACellKeepsItsCreditWhenCodeItNeverRanChanges$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestACellsCreditFollowsWhatItRunsAndReads|TestCellCreditSurvivesAKilledRun|TestBenchmarkDoesNotReuseUnknownExecution)$'",
-          "files": [
-            "cmd/validate",
-            "internal/gosource",
-            "internal/landing"
-          ],
-          "rationale": "SQA-780. Narrow the command closure only with complete untimed reach across executed code, children, assembly, reads, recipe and environment. Keep timed binaries uninstrumented. Rerun failures and affected cells. Use full reach on uncertainty. Replay reader-only fixtures and real changes to host calibration, CUDA lifetime and store reads. Compare with full selection for zero misses. Deduplicate overlapping reruns and report net savings after capture.",
-          "depends_on": [
-            "selection-cleanup/real-children",
-            "linux-integrity/assembly"
-          ]
-        }
-      ]
-    },
-    {
       "id": "device-checks",
       "title": "Cut time spent waiting for the card and reloading compatible models during verification",
       "steps": [
@@ -2440,6 +2419,26 @@
       ],
       "asked": "2026-12-12",
       "owners_act": "budget"
+    },
+    {
+      "id": "load-time-targets-cold",
+      "question": "Seven load-time targets (needle, Un-0, Fractale, ViTXL, pocket-tts, timesfm, webssl bridge) were measured warm: until 793695fbd the measuring process hashed the weights just before the load clock, which left them in memory. Every reading since, the published Linux baseline included, is a cold load, and the pre-read that hid it is deleted (SQA-789). Accept the cold readings as the targets, or make load readings warm again by measurement order?",
+      "options": [
+        "Accept cold: re-reference the seven rows to the published Linux baseline and close them",
+        "Warm by order: run each cell's attempts back to back and re-baseline every load reading"
+      ],
+      "recommendation": "Accept cold: re-reference the seven rows to the published Linux baseline and close them",
+      "blocks": [
+        "scorecard-regressed-a6e51eccf48eac72",
+        "scorecard-regressed-d9a7ba3852c25253",
+        "scorecard-regressed-fb612229ac2031f5",
+        "scorecard-regressed-7a6124fa2df88a0c",
+        "scorecard-regressed-dbb460b2b672d2ab",
+        "scorecard-regressed-e80f77f702781302",
+        "scorecard-regressed-2bcc4d785f84f473"
+      ],
+      "asked": "2026-12-12",
+      "owners_act": "scope-change"
     }
   ]
 }

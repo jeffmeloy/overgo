@@ -1439,8 +1439,41 @@ func executedReach(changes func(base string) (codeChanges, error), kept string) 
 		}
 		// A pass whose changes since cannot be read holds nothing.
 		changed, err := changes(result.Commit)
-		return true, err == nil && reachStillHolds(reach, pkg, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
+		holds, elsewhere := holdsAcross(reach, pkg, changed)
+		return true, err == nil && holds, elsewhere
 	}, nil
+}
+
+// holdsAcross is the one judgment of a run's reach across changes, a lane test's of the package directory pkg
+// (executedReach) and a cycle cell's, of none (ExecutionHolds): whether nothing it executed changed (reachStillHolds), and
+// the changed paths what the run built decides, those outside any package and those that changed a package at its level.
+func holdsAcross(reach plan.TestReach, pkg string, changed codeChanges) (bool, []string) {
+	return reachStillHolds(reach, pkg, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
+}
+
+// ExecutionHolds judges a cycle cell's reach, what a covered run of its command executed (plan.CommandReach), by the rule
+// a lane test's is judged by (holdsAcross): whether it holds across what changed in the Go code of the checkout at root
+// from base to the commit at, its working tree where at is empty, and the changed paths the closure of the command's
+// build decides (built): every package-level change, an init, a variable computed as its package initializes, cgo,
+// assembly, a directive, an import that runs code as it initializes, and every path outside a package. A changed
+// constant, type, embedded or literal-named data file is read through the functions that use it, and a deleted or added
+// Go file as a changed one, as for a lane test. Changes that cannot be read are the error, and the caller runs the cell.
+// Each tree and base is read once.
+func ExecutionHolds(ctx context.Context, root string) func(at, base string, reach plan.TestReach) (holds bool, built []string, err error) {
+	trees := map[string]func(base string) (codeChanges, error){}
+	return func(at, base string, reach plan.TestReach) (bool, []string, error) {
+		changes, read := trees[at]
+		if !read {
+			changes = changesAt(newTreeAt(ctx, root, at))
+			trees[at] = changes
+		}
+		changed, err := changes(base)
+		if err != nil {
+			return false, nil, err
+		}
+		holds, built := holdsAcross(reach, "", changed)
+		return holds, built, nil
+	}
 }
 
 // changesAt reads the changes since each base in tree once (changesSince).

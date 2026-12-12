@@ -24,16 +24,18 @@ func recordTable[T comparable](values *[]T) func(value T) int {
 	}
 }
 
-// compactTable drops from a record's table values each value no entry names by the indices named reads of it, keeping
+// compactTable drops from a record's table values each value no entry of records names by the indices named reads of it, keeping
 // the rest in their order and each entry's indices into them, an entry that names none as it was; it says whether it
 // dropped any. The table of function keys had kept the functions of every deleted test's reach and of none, 349 of the
 // live 10,116 on 2026-12-10 (SQA-749), and the table of reads would keep every digest a path had before it changed.
-func compactTable[T, E any](values []T, entries map[string]E, named func(*E) *[]int) ([]T, bool) {
+func compactTable[T, E any](values []T, named func(*E) *[]int, records ...map[string]E) ([]T, bool) {
 	used := make([]bool, len(values))
-	for _, entry := range entries {
-		for _, index := range *named(&entry) {
-			if index >= 0 && index < len(used) {
-				used[index] = true
+	for _, entries := range records {
+		for _, entry := range entries {
+			for _, index := range *named(&entry) {
+				if index >= 0 && index < len(used) {
+					used[index] = true
+				}
 			}
 		}
 	}
@@ -47,19 +49,21 @@ func compactTable[T, E any](values []T, entries map[string]E, named func(*E) *[]
 			kept = append(kept, value)
 		}
 	}
-	for key, entry := range entries {
-		indices := named(&entry)
-		if *indices == nil {
-			continue
-		}
-		renumbered := make([]int, 0, len(*indices))
-		for _, index := range *indices {
-			if index >= 0 && index < len(used) {
-				renumbered = append(renumbered, moved[index])
+	for _, entries := range records {
+		for key, entry := range entries {
+			indices := named(&entry)
+			if *indices == nil {
+				continue
 			}
+			renumbered := make([]int, 0, len(*indices))
+			for _, index := range *indices {
+				if index >= 0 && index < len(used) {
+					renumbered = append(renumbered, moved[index])
+				}
+			}
+			*indices = renumbered
+			entries[key] = entry
 		}
-		*indices = renumbered
-		entries[key] = entry
 	}
 	return kept, true
 }

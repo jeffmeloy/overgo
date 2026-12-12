@@ -246,7 +246,7 @@ func RecordResults(root string, each map[string]TestResult, owed map[string]Lane
 	if lanes != nil {
 		maps.DeleteFunc(kept.Lanes, func(lane string, _ LaneOwed) bool { return !slices.Contains(lanes, lane) })
 	}
-	kept.Reads, _ = compactTable(kept.Reads, kept.Tests, func(entry *keptResult) *[]int { return &entry.Reads })
+	kept.Reads, _ = compactTable(kept.Reads, func(entry *keptResult) *[]int { return &entry.Reads }, kept.Tests)
 	path, err := processlock.TestResults.Place(root)
 	if err != nil {
 		return err

@@ -580,6 +580,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
 			continue
 		}
+		// A cell's covered run, after its measurement passed, holds no quiet machine: it is no measurement (captureReach).
+		capture := captureServing(output, root, storeRoot, name, args, environment)
 		environment = cellEnvironment(sel.Validation, environment)
 		acquireCell := func() ([]artifact.ID, error) {
 			// Each attempt notes what it reads of the data root's files, which the cell's ending is kept by.
@@ -628,7 +630,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if sel.Withheld != "" {
 			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
 		}
-		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, time.Now()) })
+		started := time.Now()
+		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
 		settle := func(err error) {
 			broke := record(subject, err)
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
@@ -637,6 +640,14 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			}
 			if err != nil && !broke {
 				return
+			}
+			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
+			// kept at all.
+			if !broke && credit.path != "" && captured(sel.ModelValidation) {
+				fmt.Fprintf(output, "validate -run: reading what %s executes, in a covered run no reading is taken from\n", subject)
+				if captureErr := captureReach(ctx, root, cellIdentity(sel.ModelValidation), commandBuild(args), time.Since(started), capture); captureErr != nil {
+					fmt.Fprintf(output, "validate -run: what %s executed is not read, so any change to what its command builds measures it again: %v\n", subject, captureErr)
+				}
 			}
 			if creditErr := credit.record(sel.ModelValidation, broke); creditErr != nil {
 				fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
@@ -660,7 +671,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		again = append(again, func() {
 			fmt.Fprintf(output, "validate -run again: %s, measured beside other work the first time\n", subject)
-			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, time.Now()) })
+			started = time.Now()
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
 			contended, err := measureTimed()
 			if contended && err == nil {
 				fmt.Fprintf(output, "validate -run: %s was measured beside other work both times, and the scorecard keeps the times it had\n", subject)

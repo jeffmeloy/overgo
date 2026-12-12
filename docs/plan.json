@@ -1336,7 +1336,7 @@
         {
           "id": "do",
           "title": "Every lane test that starts the module's code leaves a complete executed record",
-          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestEveryLaneSpawnerStartsItsChildrenCovered$'",
+          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^(TestEveryLaneSpawnerStartsItsChildrenCovered|TestABuiltChildsExecutedCodeOwesItsTest)$'",
           "files": [
             "internal/plan",
             "internal/processcontrol",

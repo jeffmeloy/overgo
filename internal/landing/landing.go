@@ -102,9 +102,11 @@ type landing struct {
 	// written are the paths the change itself wrote, before the format and fix stages rewrote any (undo).
 	written []string
 	// scope is what the commit may hold (commitScope), nil for the whole tree; scoped says it was read, left the changed
-	// paths it leaves out, and leftNamed that they were named (nameLeft).
+	// paths it leaves out, and leftNamed that they were named (nameLeft); widened are the paths a worktree's change wrote
+	// beyond its steps' lists, which the first step's list widens by (widen).
 	scope             []string
 	left              []string
+	widened           []string
 	scoped, leftNamed bool
 	// derived holds the bytes each generator derived in the candidate worktree (derive), staged directly into the
 	// candidate without writing into the live checkout before commit (SQA-563).
@@ -614,9 +616,7 @@ func (l *landing) shipSet(ctx context.Context) error {
 	if recapture {
 		entries = l.sinceFirst(entries)
 	}
-	if err := l.nameLeft(left); err != nil {
-		return err
-	}
+	l.nameLeft(left)
 	l.paths = nil
 	for _, entry := range entries {
 		l.paths = append(l.paths, entry.Path)
@@ -693,6 +693,7 @@ func (l *landing) capture(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	l.widen(changed)
 	held, left := l.held(changed)
 	if l.first != "" {
 		arguments = append(arguments, "--")
@@ -758,7 +759,7 @@ func (l *landing) row(ctx context.Context) error {
 		if before, err = plan.Parse(held); err != nil {
 			return err
 		}
-		l.changedTerms = termsChanged(before, document)
+		l.changedTerms = termsChanged(before, l.widenedTerms(document))
 		if err := l.landedAgain(ctx, before, document); err != nil {
 			return err
 		}

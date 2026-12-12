@@ -152,9 +152,7 @@ func TestWorktreeCandidateIsIntegratedOntoTheTrunk(t *testing.T) {
 // trunk, renamed one file of internal/p, deleted another and committed; the trunk moved on since, and its checkout
 // holds the lead's own uncommitted edits in that same directory, one to a tracked file and one new file. The landing
 // takes the change from its base whole, both paths of the rename and the deletion, onto the trunk's tip as the next
-// commit, and the trunk's checkout follows it with the lead's edits byte for byte as they were, still uncommitted. A
-// second candidate that also writes a file its step does not list is refused naming that file, the trunk unmoved: a
-// worktree's change is taken whole or not at all, never with a path of it left behind.
+// commit, and the trunk's checkout follows it with the lead's edits byte for byte as they were, still uncommitted.
 func TestCleanCandidateCommitsOnlyItsDiff(t *testing.T) {
 	t.Parallel()
 	const (
@@ -172,7 +170,7 @@ func TestCleanCandidateCommitsOnlyItsDiff(t *testing.T) {
 		return plan.Step{ID: id, Title: id, Verify: check, Files: []string{"internal/p"}}
 	}
 	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{{ID: "row", Title: "row", Steps: []plan.Step{
-		step("do", "test -f internal/p/new.go && test ! -e internal/p/old.go"), step("wide", "test -f internal/p/q.go")}}}})
+		step("do", "test -f internal/p/new.go && test ! -e internal/p/old.go")}}}})
 	base := fixture.git("rev-parse", "HEAD")
 	candidate := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "candidate")}
 	fixture.git("worktree", "add", "-q", "--detach", candidate.repo, base)
@@ -203,16 +201,84 @@ func TestCleanCandidateCommitsOnlyItsDiff(t *testing.T) {
 	if heldFile(fixture, "internal/p/kept.go") != lead || heldFile(fixture, "internal/p/stray.go") != stray || fixture.git("status", "--porcelain") != dirty {
 		t.Fatalf("the trunk's checkout holds %q uncommitted after the landing, want the lead's edits %q as they were", fixture.git("status", "--porcelain"), dirty)
 	}
+}
 
-	// A candidate that writes a file its step does not list is refused by that file's name.
+// TestCleanWorktreeWidensItsStepInOneCommit holds a worktree's change that writes past its step's list to landing in
+// one commit (SQA-791): from 2026-12-11 to 12 such a change was refused, and six landings each waited on a plan-only
+// commit of their own that listed the files first. A delegate's worktree, begun on the trunk, adds a file under the
+// directory its step lists and edits one in cmd/x, which the step does not list, and commits; the trunk's checkout
+// holds the lead's own uncommitted edits meanwhile, one in cmd/x and one at the root. The landing is the trunk's next
+// commit and the only one: it holds the change whole and the plan, records the step's list old and new in
+// Changed-Files, and the lead's edits stay in the checkout as they were. A worktree's step that lists no files lands
+// its change the same way, its list widened from none. The same change made in the trunk's own checkout, beside the
+// lead's edits, takes only what its step lists: the checkout is not one change, so nothing widens there.
+func TestCleanWorktreeWidensItsStepInOneCommit(t *testing.T) {
+	t.Parallel()
+	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "cmd/x/x.go": "package main\n\nfunc main() {}\n",
+		"internal/p/p.go": "// Package p is the fixture.\npackage p\n"})
+	fixture.git("branch", "-M", "trunk")
+	fixture.git("config", "core.autocrlf", "false")
+	step := func(id, check string, files ...string) plan.Step {
+		return plan.Step{ID: id, Title: id, Verify: check, Files: files}
+	}
+	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{{ID: "row", Title: "row", Steps: []plan.Step{
+		step("wide", "test -f internal/p/q.go", "internal/p"), step("open", "test -f internal/z/z.go"),
+		step("here", "test -f internal/p/r.go", "internal/p")}}}})
+	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
+	const edited = "package main\n\nfunc main() { println() }\n"
+
+	// The delegate's worktree commits a change beyond its step's list; the lead edits the trunk's checkout meanwhile.
+	before := fixture.git("rev-parse", "HEAD")
 	wide := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "wide")}
-	fixture.git("worktree", "add", "-q", "--detach", wide.repo, landed)
+	fixture.git("worktree", "add", "-q", "--detach", wide.repo, before)
 	wide.write("internal/p/q.go", "package p\n")
-	wide.write("cmd/x/x.go", "package main\n\nfunc main() { println() }\n")
+	wide.write("cmd/x/x.go", edited)
 	wide.git("add", "-A")
 	wide.git("commit", "-q", "-m", "a change beyond its step")
-	if _, err := Run(t.Context(), Options{Repo: wide.repo, Ref: "row/wide", Message: message, Log: io.Discard}); err == nil ||
-		!strings.Contains(err.Error(), "cmd/x/x.go") || fixture.git("rev-parse", "refs/heads/trunk") != landed {
-		t.Fatalf("a candidate writing a file beyond its step = %v with the trunk at %s, want it refused naming cmd/x/x.go and the trunk at %.12s", err, fixture.git("rev-parse", "refs/heads/trunk"), landed)
+	fixture.write("cmd/x/lead.go", "package main\n\nfunc lead() {}\n")
+	fixture.write("a.txt", "the lead's\n")
+	dirty := fixture.git("status", "--porcelain")
+	landed, err := Run(t.Context(), Options{Repo: wide.repo, Ref: "row/wide", Message: message, Log: io.Discard})
+	if err != nil || landed == "" || fixture.git("rev-parse", "refs/heads/trunk") != landed || fixture.git("rev-list", "--count", before+".."+landed) != "1" {
+		t.Fatalf("the worktree's change beyond its step = %q (%v), want it the one commit on the trunk past %.12s", landed, err, before)
+	}
+	want := []string{"cmd/x/x.go", "docs/plan.json", "internal/p/q.go"}
+	if changed := strings.Fields(fixture.git("diff-tree", "-r", "--name-only", before, landed)); !slices.Equal(changed, want) {
+		t.Fatalf("the landed commit changes %v, want %v: the change whole and the step's removal", changed, want)
+	}
+	if said := fixture.git("log", "-1", "--format=%B", landed); !strings.Contains(said, `Changed-Files: row/wide: "internal/p" -> "internal/p, cmd/x/x.go"`) {
+		t.Fatalf("the landed commit says\n%s\nwant the step's list recorded old and new in Changed-Files", said)
+	}
+	if heldFile(fixture, "cmd/x/x.go") != edited || fixture.git("status", "--porcelain") != dirty {
+		t.Fatalf("the trunk's checkout holds %q uncommitted after the landing, want the change followed and the lead's edits %q as they were", fixture.git("status", "--porcelain"), dirty)
+	}
+
+	// A worktree's step that lists no files takes the worktree's change, its list widened from none.
+	before = landed
+	open := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "open")}
+	fixture.git("worktree", "add", "-q", "--detach", open.repo, before)
+	open.write("internal/z/z.go", "// Package z is the fixture.\npackage z\n")
+	landed, err = Run(t.Context(), Options{Repo: open.repo, Ref: "row/open", Message: message, Log: io.Discard})
+	if err != nil || fixture.git("rev-list", "--count", before+".."+landed) != "1" ||
+		!strings.Contains(fixture.git("log", "-1", "--format=%B", landed), `Changed-Files: row/open: "none" -> "internal/z/z.go"`) {
+		t.Fatalf("a worktree's change under a step that lists no files = %q (%v), want it one commit with its list recorded", landed, err)
+	}
+
+	// The same kind of change in the trunk's own checkout, beside the lead's edits, takes only what its step lists.
+	before = landed
+	fixture.write("internal/p/r.go", "package p\n")
+	fixture.write("cmd/x/x.go", "package main\n\nfunc main() { println(1) }\n")
+	landed, err = Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/here", Message: message, Log: io.Discard})
+	if err != nil || fixture.git("rev-list", "--count", before+".."+landed) != "1" {
+		t.Fatalf("the trunk's checkout's change = %q (%v), want it one commit", landed, err)
+	}
+	if changed := strings.Fields(fixture.git("diff-tree", "-r", "--name-only", before, landed)); !slices.Equal(changed, []string{"docs/plan.json", "internal/p/r.go"}) {
+		t.Fatalf("the trunk's checkout's commit changes %v, want only its step's file and the plan: no unlisted edit taken", changed)
+	}
+	if said := fixture.git("log", "-1", "--format=%B", landed); strings.Contains(said, "Changed-Files") {
+		t.Fatalf("the trunk's checkout's commit says\n%s\nwant no list widened", said)
+	}
+	if heldFile(fixture, "cmd/x/lead.go") == "" || heldFile(fixture, "a.txt") != "the lead's\n" {
+		t.Fatal("the lead's edits left the trunk's checkout")
 	}
 }

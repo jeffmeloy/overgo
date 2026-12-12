@@ -21,9 +21,11 @@ import (
 // register a review left; what the repository's generators derive enters only as derive wrote it from the candidate, or
 // as a step that lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them.
 // Widening a step's files lands in the same commit with old and new recorded in Changed-Files (termsChanged), while the
-// step's verify check stays judged by HEAD's plan (SQA-611). Only a merge leaves the scope open to the whole tree; an
-// ordinary landing whose step names no files (and no run record) is refused so an omitted list never silently widens to
-// the checkout (SQA-562).
+// step's verify check stays judged by HEAD's plan (SQA-611); a worktree's change widens its first step's files to what
+// it wrote that way by itself (widen). Only a merge leaves the scope open to the whole tree; a landing in the trunk's
+// own checkout whose step names no files (and no run record) is refused so an omitted list never silently widens to the
+// checkout and another session's edits in it (SQA-562). A worktree's step that names none takes the worktree's change,
+// which is the one change it holds (widen).
 func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	named, err := rows(l.Ref)
 	if err != nil || len(l.merging) > 0 {
@@ -52,7 +54,7 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 		if len(files) == 0 && step.Record != "" {
 			files = []string{step.Record}
 		}
-		if len(files) == 0 {
+		if len(files) == 0 && l.onto == "" {
 			return nil, fmt.Errorf("land: %s/%s lists no files; an ordinary landing requires an explicit file list — set one before landing: go run ./cmd/plan -setfiles -files <paths> %s %s",
 				row.item, row.step, row.item, row.step)
 		}
@@ -101,25 +103,64 @@ func (l *landing) generated() (written []string) {
 	return written
 }
 
+// widen takes into a worktree's scope every path its change writes that the scope does not list, both sides of a
+// rename among them, and keeps them as the first named step's widening (widened), which the commit records as that
+// step's Changed-Files (row). A worktree brought up to the trunk (integrate) holds its own change alone, a delegate's,
+// taken from its base whole, so what it writes is the explicit list: a change left with a path of it outside the
+// commit had landed one side of a rename without the other (SQA-775), and one refused for it had its list committed
+// first in a plan-only commit of its own (SQA-791). The trunk's own checkout holds other sessions' edits beside the
+// change, and its scope stays the list (nameLeft). A generator's file is derive's (held), and the plan and the
+// review's files are every landing's (reviewerFiles).
+func (l *landing) widen(changed []repoanalysis.DirtyPath) {
+	if l.onto == "" || l.scope == nil {
+		return
+	}
+	generated := l.generated()
+	for _, entry := range changed {
+		for _, name := range []string{entry.Path, entry.OriginalPath} {
+			if name == "" || plan.Lists(l.scope, name) || slices.Contains(generated, name) {
+				continue
+			}
+			l.scope = append(l.scope, name)
+			l.widened = append(l.widened, name)
+		}
+	}
+}
+
+// widenedTerms is the plan the candidate carries with its first named step's files widened by what a worktree's
+// change wrote beyond them (widen): the terms the commit is scoped by, which termsChanged sets beside HEAD's in
+// Changed-Files. Only the files widen; the step's check is not touched. The step leaves the plan with the commit, so
+// the record is the trailer, and the plan the trunk's checkout follows is the candidate's as it was written.
+func (l *landing) widenedTerms(document plan.Plan) plan.Plan {
+	named, err := rows(l.Ref)
+	if err != nil || len(named) == 0 || len(l.widened) == 0 {
+		return document
+	}
+	document.Items = slices.Clone(document.Items)
+	for at, item := range document.Items {
+		index := slices.IndexFunc(item.Steps, func(step plan.Step) bool { return step.ID == named[0].step })
+		if item.ID != named[0].item || index < 0 {
+			continue
+		}
+		item.Steps = slices.Clone(item.Steps)
+		item.Steps[index].Files = slices.Concat(item.Steps[index].Files, l.widened)
+		document.Items[at] = item
+	}
+	return document
+}
+
 // nameLeft says, once, which changed paths a landing leaves as they stand outside its commit, and keeps the latest for
 // a refusal to name (leftOut) and the commit to file (fileLeftOut). A generator's file is none of them: derive writes it
 // from the candidate, and it had been named left out, with a plan -setfiles hint for a file the step already listed
-// (linux-truth, 2026-12-09). A worktree brought up to the trunk holds its own change alone, a delegate's, taken from
-// its base whole (integrate), so a path of it the scope does not list is refused by name, where the trunk's own
-// checkout leaves another session's edit outside the commit: left out, one side of a rename had landed without the
-// other (SQA-775).
-func (l *landing) nameLeft(left []string) error {
+// (linux-truth, 2026-12-09). A worktree's change leaves nothing out (widen); the trunk's own checkout leaves another
+// session's edit outside the commit.
+func (l *landing) nameLeft(left []string) {
 	generated := l.generated()
 	l.left = slices.DeleteFunc(slices.Clone(left), func(path string) bool { return slices.Contains(generated, path) })
-	if len(l.left) > 0 && l.onto != "" {
-		return fmt.Errorf("land: this worktree's change writes %s, which %s does not list; a worktree's change lands whole, so list them (go run ./cmd/plan -setfiles) or take them out of it",
-			strings.Join(l.left, ", "), l.Ref)
-	}
 	if len(l.left) > 0 && !l.leftNamed {
 		fmt.Fprintf(l.Log, "land: left as it stands, outside the commit, since %s lists none of it: %s\n", l.Ref, strings.Join(l.left, ", "))
 		l.leftNamed = true
 	}
-	return nil
 }
 
 // leftOut is what a refused landing adds when its commit left changed paths out, since a check that fails on a path the

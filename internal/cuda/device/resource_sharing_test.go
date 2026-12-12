@@ -16,10 +16,13 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
-	"overgo/internal/testprocess"
 )
 
 const contextAdmissionProbeEnvironment = "OVERGO_TEST_CONTEXT_ADMISSION"
+
+// contextAdmissionDeath is the status a consumer told to die exits with, its context open and its bytes held: no test
+// process ends with it otherwise (a failed test binary exits 1, a panicking one 2).
+const contextAdmissionDeath = 3
 
 // TestCUDAContextSharedAdmission holds the card's turn as a landing holds it for its lanes (card-handover/lane-turn), and
 // runs CUDA processes that ride on its place: two hold contexts side by side, each allocating, executing and counting
@@ -86,12 +89,16 @@ func TestCUDAContextSharedAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(outputOne, "checked")
-	// The first's death leaves the second working.
-	_ = inputOne.Close()
-	testcheck.NoError(t, one.Terminate())
-	if receipt, _ := one.Wait(t.Context()); receipt.ExitCode == 0 {
-		t.Fatal("CUDA consumer death was not injected")
+	// The first's death leaves the second working: told to die, it exits where it stands, its context open and its
+	// bytes held. It ends by its own hand because a covered test binary writes its counters only as it exits, and one
+	// that is killed leaves none, so its test's executed record would never be complete.
+	if _, err := io.WriteString(inputOne, "die\n"); err != nil {
+		t.Fatal(err)
 	}
+	if receipt, err := one.Wait(t.Context()); err != nil || receipt.ExitCode != contextAdmissionDeath {
+		t.Fatalf("CUDA consumer death was not injected: it ended %d: %v", receipt.ExitCode, err)
+	}
+	_ = inputOne.Close()
 	if _, err := io.WriteString(inputTwo, "check\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -176,9 +183,9 @@ func runContextAdmissionConsumer(t *testing.T, role string) {
 		switch input.Text() {
 		case "check":
 			check()
-			// The parent may kill this process once it reads the line, which leaves no counters as it dies.
-			testcheck.NoError(t, testprocess.WriteCoverage())
 			fmt.Println("checked")
+		case "die":
+			os.Exit(contextAdmissionDeath)
 		case "release":
 			testcheck.NoError(t, worker.Do(t.Context(), func(state *State) error { return state.Driver.MemFree(pointer) }))
 			testcheck.NoError(t, worker.Close())

@@ -153,7 +153,7 @@ func sharedExpertBindings(
 	}
 	if policy == sharedExpertCatalogGated {
 		requirements = append(requirements,
-			requiredTensorPointer("ffn_gate_inp_shexp.weight", &layer.FeedForwardSharedRouter, width),
+			requiredTensorPointerShapes("ffn_gate_inp_shexp.weight", &layer.FeedForwardSharedRouter, []uint64{width}, []uint64{width, tensor.SingletonExtent}),
 		)
 	}
 	return requirements

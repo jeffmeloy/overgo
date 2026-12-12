@@ -30,6 +30,12 @@ Lightweight, pragmatic roadmap for building an automated **Book -> Video** studi
 - Upgraded `bookstudio` with multi-chapter manuscript splitting (`SplitBookChapters`), audio-ducked FFmpeg background music mixing, and one-command Colab tarball packaging (`scripts/pack_colab_tarball.sh`).
 - **Next:** Run a live Colab L4 chapter (Wan 2.1 native and/or MiniMax H3 worker) and port the H3 DiT/VAE CUDA kernels into `internal/latentvideo/h3` using `lowvram.BlockStreamer` + `ApplyLowRankAdd`.
 
-### M4 — Polish & Clean Upstream Merge into Overgo `master`
+### M4 — Live Colab L4 Proof, Clean-Room Drama 3 Quantized Audio & Low-VRAM MoE/DiT Scaling (Verified on Live L4)
+- Rebuilt all 6 Overgo CUDA PTX kernels for Colab CUDA 13.0 (`overgo-cuda-smoke` verified `[11 22 33 44]`) and verified real pinned-memory CUDA H2D streaming (`11.48 GB/s` on Colab L4, `12.46 GB/s` on RTX 4090 D).
+- Verified live GPU *The Monkey's Paw* pipeline on Colab L4 (`Qwen2.5-1.5B-Instruct` live screen plan via `overgo-swap` on `:8085` -> real FFmpeg H.264/AAC `master_cut.mp4` + `.srt` + 2× Lanczos upscale).
+- Built clean-room **Drama 3 quantized GGUF** recipe components (`internal/bookstudio/drama3`: zero fish-speech code copied) — verified live on Colab L4 against real 10.2 GB `LattifAI/Drama-3-GGUF` (`drama3-2bpw-k192.gguf` + `mmproj-drama3-q4_k.gguf`), decoding 13-layer Codebook-MTP (686 ms / 4 frames) + ModifiedDAC 44.1 kHz vocoder (7.05 s / 4 frames CPU parallelized) -> playable 44.1 kHz WAV.
+- Built VRAM-bounded **LRU MoE Expert Cache** (`internal/bookstudio/lowvram/moe_cache.go`) scaling 35B MoE Drama 3 & 14B–20B DiTs from 8 GB up to 24–80 GB VRAM, plus official `Wan2.1-T2V-1.3B` & Drama 3 `ffn_gate_inp_shexp.weight` `[width, 1]` intake support.
+
+### M5 — Clean Upstream Merge into Overgo `master`
 - Rebase/sync cleanly with `upstream-local/master`.
-- Expose `bookstudio` as a first-class workspace/binary in Overgo and contribute the reusable low-VRAM block-streaming & tiled-VAE primitives to `internal/latentvideo`.
+- Contribute reusable low-VRAM block-streaming, LRU MoE caching, tiled-VAE, and Drama 3 Codebook-MTP / ModifiedDAC CUDA primitives to Overgo `master`.

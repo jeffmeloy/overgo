@@ -23,6 +23,7 @@ import (
 	"overgo/internal/hfconvert"
 	"overgo/internal/hfrepo"
 	"overgo/internal/inference"
+	"overgo/internal/latentvideo"
 	"overgo/internal/mediacapability"
 	"overgo/internal/model"
 	"overgo/internal/modelintake"
@@ -76,6 +77,12 @@ func ModelFiles(path, explicitProjector string) (model, projectorPath string, er
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return "", "", err
 			}
+		}
+		if latentvideo.IsWanOfficial(path) {
+			if strings.TrimSpace(explicitProjector) != "" {
+				return "", "", errors.New("library: official Wan directory import does not accept a separate projector")
+			}
+			return path, "", nil
 		}
 		if candidates, err = filepath.Glob(filepath.Join(path, "*.gguf")); err != nil {
 			return "", "", err

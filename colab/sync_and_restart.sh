@@ -29,6 +29,13 @@ echo "Rebuilding overgo-bookstudio & overgo-bookstudio-bench..."
 export CGO_ENABLED=1
 go build -o bin/overgo-bookstudio ./cmd/bookstudio
 go build -o bin/overgo-bookstudio-bench ./cmd/bookstudio-bench
+if [ "${REBUILD_OVERGO:-0}" = "1" ]; then
+  echo "Rebuilding overgo-swap & overgo-server (with cached Colab PTX overlay)..."
+  go build -o bin/overgo-swap ./cmd/swap
+  go build -o bin/overgo-server ./cmd/server
+  pkill -f "bin/overgo-swap " 2>/dev/null || true
+  sleep 0.4
+fi
 
 # Seed OvergoDB architecture profile catalog on fresh Colab NVMe stores before overgo-swap opens it.
 if ! curl -fsSI "http://${OVERGO_SWAP_ADDR:-127.0.0.1:8085}/health" 2>/dev/null | grep -qi "X-Overgo-Swap-Proxy"; then

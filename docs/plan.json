@@ -22,10 +22,24 @@
         {
           "id": "do",
           "title": "The lane's idle verdict counts the activity stream while the server holds an unsent event or a reconnect lacks its snapshot",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/webuilane -count=1 -run '^TestAWaitOnAStreamedEventOutlastsASlowServer$'",
+          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/webuilane -count=1 -run '^TestWebUIBrowserAWaitOnAStreamedEventOutlastsASlowServer$'",
           "files": [
-            "internal/webuilane",
-            "internal/server"
+            "internal/apimanifest/held_open.go",
+            "internal/server/agent_session_recovery_test.go",
+            "internal/server/dataset_drafting_test.go",
+            "internal/server/event_hub.go",
+            "internal/server/event_hub_test.go",
+            "internal/server/held_stream_account_test.go",
+            "internal/server/inventory_change_test.go",
+            "internal/server/request_monitor_events_test.go",
+            "internal/server/runtime_activity.go",
+            "internal/server/runtime_serving_test.go",
+            "internal/server/training_progress_test.go",
+            "internal/server/training_samples_live_test.go",
+            "internal/server/webui_browser_acceptance_test.go",
+            "internal/webuilane/browser.go",
+            "internal/webuilane/held_stream_test.go",
+            "internal/webuilane/idle.go"
           ],
           "rationale": "On the clean trunk (14db93aa2 and before) under load the browser lane failed 1 run in 4, a different test each time (ServingStream, TaskEffort, VideoComparesTwoClips), each 'the page is idle and the predicate does not hold'. idle.go leaves /runtime/activity/stream uncounted, so a wait on a pushed event ends when the server is slow to push. Reproduce with a delayed push, then count the stream until it has delivered what the server published. No timeout."
         }
@@ -48,6 +62,21 @@
             "internal/runrecord/verify_command.go"
           ],
           "rationale": "exact-pins-by-environment/executor-pins named a -tags=cudatest test. plan.OnTheCard knows modeltest and integration only (runrecord.CycleTags), so the landing ran the check off the card, where the test refuses to reach it, and -setverify had accepted it: one refused landing. Give a cudatest check the card as a cycle-tag check gets it, or refuse it at -setverify with the reason."
+        }
+      ]
+    },
+    {
+      "id": "interaction-listed-once-shown",
+      "title": "An interaction the page shows committed is listed by the next read of the interactions",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Find where a read of /interactions can miss a turn whose response has completed, reproduce it with a held step, and close it at the source",
+          "verify": "go test ./internal/server -count=1 -run '^TestAnInteractionIsListedOnceItsResponseCompletes$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "Stress of browser-idle-follows-the-stream (ten browser-lane runs beside go test ./..., load 67 to 106): TestWebUIBrowserFrontSurfaces failed once at webui_browser_front_surfaces_test.go:73, the Go-side GET of /interactions answering empty after the page showed the committed turn. Not an idle verdict and not the stream. The server publishes the interaction record before it writes response.completed, so the miss is elsewhere: find it, reproduce with a channel, no sleep."
         }
       ]
     },
@@ -1622,7 +1651,6 @@
             "internal/artifact/record_identity_test.go",
             "internal/audioparity/audio_recovery_test.go",
             "internal/dataset/crosswalk_map_test.go",
-            "internal/inference/prompt_cache_generation_test.go",
             "internal/inference/runner_integration_test.go",
             "internal/repoanalysis/real_weight_tests_test.go"
           ],

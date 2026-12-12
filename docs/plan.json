@@ -40,9 +40,12 @@
           "title": "One rule says which build tags give a step's check the card, and -setverify refuses a check the landing would run off it",
           "verify": "go test ./internal/plan -count=1 -run '^TestACheckBuiltForTheDeviceIsOnTheCardOrRefused$'",
           "files": [
-            "internal/plan",
-            "internal/runrecord",
-            "cmd/plan"
+            "internal/landing/lanes.go",
+            "internal/landing/spent.go",
+            "internal/plan/card.go",
+            "internal/plan/card_tags_test.go",
+            "internal/planverify/verify.go",
+            "internal/runrecord/verify_command.go"
           ],
           "rationale": "exact-pins-by-environment/executor-pins named a -tags=cudatest test. plan.OnTheCard knows modeltest and integration only (runrecord.CycleTags), so the landing ran the check off the card, where the test refuses to reach it, and -setverify had accepted it: one refused landing. Give a cudatest check the card as a cycle-tag check gets it, or refuse it at -setverify with the reason."
         }
@@ -492,10 +495,34 @@
           "title": "The RMS-norm and group-norm kernels (and any other reduction the manifest finds) name the rounding of every step, written to the rounding each compiles to today (SASS identical), and the kernel manifest's rule covers them as it covers layer norm",
           "verify": "go test ./cmd/kernel-manifest -count=1 -run '^TestANormRowNamesItsRounding$'",
           "files": [
-            "kernels/cuda",
-            "internal/cuda/kernel",
+            "cmd/kernel-manifest/main.go",
+            "cmd/kernel-manifest/main_test.go",
+            "internal/cuda/kernel/manifest_generated.go",
+            "internal/cuda/kernel/ops_f32.ptx",
+            "internal/cuda/kernel/sm80/ops_f32.ptx",
+            "internal/cuda/kernel/sm80/strata_native.ptx",
+            "internal/cuda/kernel/sm80/strata_qsa.ptx",
+            "internal/cuda/kernel/strata_native.ptx",
+            "internal/cuda/kernel/strata_qsa.ptx",
+            "kernels/cuda/ops_f32_activations.cuh",
+            "kernels/cuda/ops_f32_common.cuh",
+            "kernels/cuda/ops_f32.cu",
+            "kernels/cuda/ops_f32_int8_product.cuh",
+            "kernels/cuda/ops_f32_norms.cuh",
+            "kernels/cuda/ops_f32_tail.cuh",
+            "kernels/cuda/ops_f32_unary.cuh",
+            "kernels/cuda/ops_f32_vae.cuh",
+            "kernels/cuda/ops_f32_vision.cuh",
+            "kernels/cuda/rounding.cuh",
+            "kernels/cuda/strata_fused_gr.cuh",
+            "kernels/cuda/strata_gdn.cuh",
+            "kernels/cuda/strata_native.cu",
+            "kernels/cuda/strata_native_ple.cuh",
+            "kernels/cuda/strata_native_qsa.cuh",
+            "kernels/cuda/strata_prompt_gr.cuh",
+            "kernels/cuda/strata_qsa.cu",
             "kernels/manifest.json",
-            "cmd/kernel-manifest"
+            "docs/verification/exact-pins.json"
           ],
           "rationale": "Found with ocr-determinism (b59976308): the RMS-norm kernels, and possibly group norm, leave variance and epsilon to the driver's compiler, which chose a fused form for layer_norm_modulate's register path and moved Unlimited-OCR's projection and five Wan pins. Written to their current compiled rounding, verified by SASS identity, nothing moves now and no later rewrite can move them unseen.",
           "depends_on": [

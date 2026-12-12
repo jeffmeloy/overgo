@@ -171,7 +171,7 @@ func runLanesDue(ctx context.Context, trunk processlock.Trunk, output io.Writer,
 	if err = errors.Join(err, lock.Close()); err != nil {
 		return err
 	}
-	return laterDue(trunk, output, next)
+	return laterDue(ctx, trunk, output, next)
 }
 
 // lanesHow is how a run of the lanes that returned runErr ended (lanesRun.How): passed, yielded, ended by a signal
@@ -190,8 +190,14 @@ func lanesHow(runErr error) string {
 }
 
 // laterDue starts the runner (next) for a commit named due that no run began: a close that named its commit while the
-// lanes were held left its run to it. Nothing is due where no close named one.
-func laterDue(trunk processlock.Trunk, output io.Writer, next func() error) error {
+// lanes were held left its run to it. Nothing is due where no close named one, and nothing starts once ctx, the run's,
+// has ended: the commit stays due for the runner the next close starts (SQA-801: the runner SIGTERM stopped at 11:48:32
+// on 2026-12-12 began building the next under its ended context, and said only that the build failed).
+func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, next func() error) error {
+	if ended := context.Cause(ctx); ended != nil {
+		fmt.Fprintf(output, "loop: no later run starts, as this one was stopped: %v\n", ended)
+		return nil
+	}
 	switch due, began, err := lanesRecords(trunk); {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
@@ -233,7 +239,7 @@ func holdingTheLanes(ctx context.Context, trunk processlock.Trunk, output io.Wri
 	if ended := context.Cause(ctx); ended != nil {
 		return errors.Join(ended, lock.Close())
 	}
-	return errors.Join(work(), lock.Close(), laterDue(trunk, output, next))
+	return errors.Join(work(), lock.Close(), laterDue(ctx, trunk, output, next))
 }
 
 // lanesRecords reads the commit due and the run that last completed one (lanesRun.completed), none where the last run

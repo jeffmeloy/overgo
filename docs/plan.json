@@ -16,26 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "interrupted-run-is-unfinished",
-      "title": "SQA-801. A lane test, cell or repeat that a signal or a cancellation interrupts is unfinished: it records no failure and wipes no reach",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Cancellation and signals count as unfinished through the whole class: lane tests, cells, repeats, credit and the later-due run",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestAnInterruptedLaneTestRecordsNoFailure|TestAnInterruptedCellRecordsNoFailure|TestACanceledLanesRunStartsNoLaterRun)$'",
-          "files": [
-            "cmd/validate/run.go",
-            "cmd/validate/test_steps.go",
-            "cmd/validate/lane_failure_test.go",
-            "cmd/validate/own_run_test.go",
-            "cmd/loop/lanes_on_close.go",
-            "cmd/loop/lanes_run_test.go"
-          ],
-          "rationale": "SQA-801. SIGTERM after go test -json start/run marked the UMT5 test and models lane failed and erased reach. Stop before answered, results or reach. Yield the lane, leave cells and repeats due and skip both laterDue calls on cancellation. In existing host tests check test_passes, test_reach, measurement_run and cycle_credit. Preserve prior reach, genuine failures and completed work. Resume any outstanding UMT5 check through the due lane. Never edit records to clear red."
-        }
-      ]
-    },
-    {
       "id": "strata-output-repeatable",
       "title": "The Strata round gives the same tokens for the same request whatever the timing",
       "steps": [

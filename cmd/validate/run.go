@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"overgo/internal/artifact"
@@ -215,6 +217,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 	}()
 	ctx = context.WithValue(ctx, runToolsKey{}, &tools)
+	// The run's work ends as the run is stopped, once the moment it was stopped is kept, so every site tells a verdict
+	// its work reached from one the stop caused (stoppable, SQA-801).
+	ctx, release := stoppable(ctx)
+	defer release()
 	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
 		if scratch := store.DataRoots().Scratch(); scratch != "" {
 			cleanStaleScratch(scratch)
@@ -359,6 +365,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	var yielded, failedFast string
 	for _, lane := range lanes {
 		suite := lane.suite
+		// A lane after the run's stop does not run and stays due, its tests' results and reaches as they were (SQA-801).
+		if _, halted := interrupted(ctx); halted != nil {
+			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: %v\n", suite.Name, halted)
+			record("cycle lane "+suite.Name, halted)
+			continue
+		}
 		if yielded != "" {
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Name, yielded)
 			continue
@@ -416,6 +428,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
+				// A run stopped runs no test more: this step and the rest stay due, the lane unfinished (SQA-801).
+				if _, halted := interrupted(ctx); halted != nil {
+					flush()
+					return stop(index, halted)
+				}
 				// Before each test the run yields to a newer commit due, the tests so far kept: it had asked only as it
 				// turned to another package, and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
 				if yielded == "" && selected.Yields != nil {
@@ -438,22 +455,35 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				options, ended := watchedRun(ctx, output)
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
 					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options})
-				report := tested.Report
-				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) && ctx.Err() == nil {
+				report, ran := tested.Report, err
+				// A step the run's stop ended is unfinished, whatever go test said after the stop (judged, SQA-801): the
+				// stop's SIGTERM at 11:48:32 on 2026-12-12 had kept TestUMT5EncodesOnTheCardAsTheHostDoes and the models
+				// lane failed at d32c1f5f6 with a reach naming the machine alone, and turned the trunk red.
+				err = judged(ctx, err)
+				halted := unfinished(err)
+				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 					ended(report, err)
 				}
 				verdicts[index] = err
-				if err != nil && len(report.Executions) == 0 && len(report.TestCosts()) == 0 {
+				if err != nil && !halted && len(report.Executions) == 0 && len(report.TestCosts()) == 0 {
 					fmt.Fprintf(output, "validate -run: cycle lane %s stops: go test reported nothing, so no test is failed for it: %v\n", suite.Name, err)
 					return stop(index, fmt.Errorf("%w: %w", errNoEvents, err))
 				}
-				answered[index] = true
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
-				// report of its own, as a process its tree's bound ends writes none (lanes-record).
+				// report of its own, as a process its tree's bound ends writes none (lanes-record). Of a step the stop
+				// ended, only what ended by its own verdict before the stop is kept, a failure among it (failedBefore);
+				// its own test unreported stays due, its earlier result and reach as they were.
 				passed, broke, inapplicable := plan.ReportResults(report)
-				if step.test != "" && err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
+				switch {
+				case halted:
+					broke = failedBefore(ctx, report, broke)
+				case step.test != "" && err != nil && !errors.Is(err, testevidence.ErrInapplicable):
 					broke = append(broke, testKey(step.path, step.test))
 				}
+				// The step's one test answered where a result of its own is kept, as its package names it.
+				answered[index] = !halted || step.test != "" && slices.ContainsFunc(slices.Concat(passed, broke, inapplicable), func(key string) bool {
+					return strings.HasSuffix(key, " "+step.test)
+				})
 				wall := stepWall(report, step)
 				if tested.ReadsErr != nil {
 					fmt.Fprintf(output, "validate -run: what %s read of the data is not kept, so its pass is held by the whole data root: %v\n", step.test, tested.ReadsErr)
@@ -466,8 +496,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// machine it ran on alone (landing.LaneTestRun.KeptReach, SQA-769). A step go test reported nothing of
 				// returned above with no result, and keeps no reach either: its profile is empty, which had read as a test
 				// that executed nothing (SQA-678).
-				if step.test != "" {
-					reaches.keep(step.path, step.test, tested, err)
+				if step.test != "" && answered[index] {
+					reaches.keep(step.path, step.test, tested, ran)
+				}
+				if halted {
+					flush()
+					fmt.Fprintf(output, "validate -run: cycle lane %s stops unfinished at %s: %v\n", suite.Name, cmp.Or(step.test, step.path), err)
+					return stop(index, err)
 				}
 				// A package's results and reaches are written as it ends, each record once: they had been rewritten whole
 				// after each test, 11.4 MB a test, 26.6% of the cuda lane's time at 1168e7186 (SQA-711). Between its tests
@@ -507,7 +542,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				return selected.SharesMachine("the cycle lane "+suite.Name, func() error { return card(work) })
 			}
 		}
-		err := runSteps(outer, runs)
+		// A turn of the card or the quiet machine that the run's stop ended is unfinished, as a step it ended is.
+		err := judged(ctx, runSteps(outer, runs))
 		if selected.Standing != nil {
 			owe(map[string]plan.LaneOwed{suite.Name: lane.owes(owedBefore, steps, answered, verdicts)})
 		}
@@ -571,6 +607,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	var again []func()
 	var young []youngCell
 	for index, sel := range cells {
+		// A run stopped measures no cell more: the rest stay due, neither failed nor credited (SQA-801).
+		if _, halted := interrupted(ctx); halted != nil {
+			record(fmt.Sprintf("%d cell(s) not measured", len(cells)-index), halted)
+			break
+		}
 		name, args, environment, err := cellCommand(sel.ModelValidation, storeRoot)
 		if err != nil {
 			unbound = append(unbound, fmt.Sprintf("%s %s: %v", displayName(sel.ModelValidation), sel.Validation, err))
@@ -629,8 +670,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		started := time.Now()
 		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
+		// A cell the run's stop ended stays due: it is not failed, credited or ended (judged, SQA-801).
 		settle := func(err error) {
+			err = judged(ctx, err)
 			broke := record(subject, err)
+			if unfinished(err) {
+				return
+			}
 			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
 			// kept at all, and the cell is the run's current one until its covered run ends: its progress had ended as its
 			// measurement did, and loop -status said nothing measured while the card ran the covered run (SQA-793).
@@ -682,13 +728,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		})
 	}
 	for _, measureAgain := range again {
+		if _, halted := interrupted(ctx); halted != nil {
+			record("the cells measured beside other work, not measured again", halted)
+			break
+		}
 		measureAgain()
 	}
-	if err := measureYoung(ctx, output, store, young, record); err != nil {
-		failed = append(failed, fmt.Sprintf("the timed cells were not measured again: %v", err))
+	if err := judged(ctx, measureYoung(ctx, output, store, young, record)); err != nil {
+		record("the timed cells were not measured again", err)
 	}
-	if err := markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf)); err != nil {
-		failed = append(failed, fmt.Sprintf("a trained model's one measurement was not recorded: %v", err))
+	if err := judged(ctx, markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf))); err != nil {
+		record("a trained model's one measurement was not recorded", err)
 	}
 	var problems []string
 	if len(failed) > 0 {
@@ -994,7 +1044,10 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 			attempts := plan.RepeatAttempts{Held: holds.Held, RunNeeds: holds.RunNeeds, Readings: holds.Readings, ReadingsNeed: holds.ReadingsNeed}
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Again(cell.subject, time.Now(), pass, attempts) })
 			contended, err := cell.measure()
-			switch {
+			switch err = judged(ctx, err); {
+			case unfinished(err):
+				// A measuring again the run's stop ended leaves its cell and the rest owed, none failed or ended (SQA-801).
+				return err
 			case err != nil:
 				ended(cell.subject, err)
 				continue
@@ -1033,15 +1086,25 @@ var errMeasuredBesideWork = errors.New("measured beside other work both times, t
 
 // watchedRun is how a go test run of the lanes or the cells, under ctx, is watched on output: each test named as it
 // starts and each long test's wall reported, one that fails reported, and recorded in the run this is a phase of, as it
-// fails (laneWatch); and, called once a run failed, what it left without a result and its diagnostics.
+// fails (laneWatch); and, called once a run failed, what it left without a result and its diagnostics. A failure go test
+// reports once the run is stopped, and a test the stop left without a result, are the stop's and no test's: each is
+// said and none recorded failed (interrupted, SQA-801).
 func watchedRun(ctx context.Context, output io.Writer) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
 	watch := newLaneWatch(ctx, output)
 	options := testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
 		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		watch.ran(done)
-	}, Tests: watch.observe}
+	}, Tests: func(progress testevidence.TestProgress) {
+		if _, halted := interrupted(ctx); halted != nil && progress.Action == "fail" {
+			fmt.Fprintf(output, "validate -run: %s %s ended by the run's stop, which is no failure of its own: %v\n", progress.Package, progress.Test, halted)
+			return
+		}
+		watch.observe(progress)
+	}}
 	return options, func(report testevidence.GoTestReport, err error) {
-		watch.ended(err)
+		if _, halted := interrupted(ctx); halted == nil {
+			watch.ended(err)
+		}
 		for _, diagnostic := range report.Diagnostics {
 			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
 		}
@@ -1091,10 +1154,85 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	}
 	options, ended := watchedRun(ctx, output)
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: name, Args: testArgs, Dir: root, Env: testEnvironment(environment)}, options)
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		ended(report, err)
 	}
 	return report, errors.Join(err, testevidence.RequiredPass(report, invocation.Packages, selected))
+}
+
+// runStop is how the run under a context stoppable gave was stopped: when, and why (a signal, processcontrol.SignalError,
+// or a cancellation).
+type runStop struct {
+	at    time.Time
+	cause error
+}
+
+// runStopKey is the key a run's context keeps where its stop is kept under (stoppable).
+type runStopKey struct{}
+
+// stoppable is parent for a run's work: it ends as parent ends, but only once the moment and cause of parent's end are
+// kept under it (runStop), so every process the stop ends is ended after that moment, and every verdict the stop causes
+// is reached after it (interrupted, judged, failedBefore). release lets parent go.
+func stoppable(parent context.Context) (ctx context.Context, release func()) {
+	kept := new(atomic.Pointer[runStop])
+	ctx, cancel := context.WithCancelCause(context.WithValue(context.WithoutCancel(parent), runStopKey{}, kept))
+	unwatch := context.AfterFunc(parent, func() {
+		cause := context.Cause(parent)
+		kept.Store(&runStop{at: time.Now(), cause: cause})
+		cancel(cause)
+	})
+	return ctx, func() {
+		unwatch()
+		cancel(nil)
+	}
+}
+
+// interrupted is when the run under ctx was stopped and why, wrapped in errInterrupted, the one home every site of the
+// run asks (SQA-801); nil while it runs. Under a context no run keeps (stoppable), one that ended was stopped at a moment
+// not known, so before every verdict asked of it.
+func interrupted(ctx context.Context) (time.Time, error) {
+	kept, keeps := ctx.Value(runStopKey{}).(*atomic.Pointer[runStop])
+	if keeps {
+		if stop := kept.Load(); stop != nil {
+			return stop.at, fmt.Errorf("%w: %w", errInterrupted, stop.cause)
+		}
+		return time.Time{}, nil
+	}
+	if ctx.Err() != nil {
+		return time.Time{}, fmt.Errorf("%w: %w", errInterrupted, context.Cause(ctx))
+	}
+	return time.Time{}, nil
+}
+
+// judged is err, the verdict of work under ctx that has just returned it, as the run takes it: unfinished where the run
+// was stopped by then (interrupted), as a process the stop ended answers whatever it answers, and err itself otherwise.
+// The run's own stop is told from a test's own death by the run's context alone: a test that crashes by its own signal
+// (SIGSEGV, SIGABRT), or ends at a timeout of its own, ends while the run runs, and stays a failure.
+func judged(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, halted := interrupted(ctx); halted != nil {
+		return fmt.Errorf("%w; it ended: %v", halted, err)
+	}
+	return err
+}
+
+// failedBefore are those of broke, tests a step's go test reported failed, whose failure it reported before the run
+// under ctx was stopped (interrupted): test2json reports a test whose binary the stop ended as failed, which is the
+// stop's verdict, not the test's, and a failure reported with no time is no verdict either.
+func failedBefore(ctx context.Context, report testevidence.GoTestReport, broke []string) []string {
+	stopped, _ := interrupted(ctx)
+	ended := map[string]time.Time{}
+	for _, test := range report.TestCosts() {
+		if at, err := time.Parse(time.RFC3339Nano, test.End); err == nil && test.Action == "fail" {
+			ended[plan.PassedTest(test.Package, test.Name)] = at
+		}
+	}
+	return slices.DeleteFunc(broke, func(key string) bool {
+		at, reported := ended[key]
+		return !reported || !at.Before(stopped)
+	})
 }
 
 // errNoMoreSteps is what a step of runSteps answers when the steps after it are not to run: a run of the lanes that

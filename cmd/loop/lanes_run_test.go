@@ -112,3 +112,39 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 		t.Fatalf("status after the re-test passed at the commit due says\n%s\nwant nothing owed", said.String())
 	}
 }
+
+// TestACanceledLanesRunStartsNoLaterRun holds a run of the lanes, and a measurement holding them, that a signal stops to
+// starting no runner for a commit a close named due meanwhile (SQA-801): the commit stays due, for the runner the next
+// close starts. The runner SIGTERM stopped at 11:48:32 on 2026-12-12 began building the next under its ended context.
+func TestACanceledLanesRunStartsNoLaterRun(t *testing.T) {
+	t.Parallel()
+	root, commitPlan := closingFixture(t, "")
+	commitPlan("kept", "other")
+	first := commitPlan("kept")
+	later := commitPlan("kept", "later")
+	trunk := trunkAt(t, root)
+	started := 0
+	next := func() error { started++; return nil }
+	testcheck.Must(lanesAfterLanding(trunk, "kept/do", first, func() error { return nil }))(t)
+	// stopped is work a signal stops once a close has named later due beside it.
+	stopped := func(ctx context.Context, stop context.CancelCauseFunc) error {
+		testcheck.Must(lanesAfterLanding(trunk, "later/do", later, next))(t)
+		stop(processcontrol.SignalError{Signal: syscall.SIGTERM})
+		return context.Cause(ctx)
+	}
+	ctx, stop := context.WithCancelCause(t.Context())
+	defer stop(nil)
+	var said bytes.Buffer
+	testcheck.NoError(t, runLanesDue(ctx, trunk, &said, func(string) error { return stopped(ctx, stop) }, next))
+	if run, found, err := lastLanesRun(trunk); started != 0 || err != nil || !found || run.Commit != first || run.How != endedWithoutVerdict+": terminated" {
+		t.Fatalf("a run stopped by SIGTERM started %d runners and is recorded as %+v (%v); want none started, its run ended without a verdict\n%s", started, run, err, said.String())
+	}
+	measuring, stopMeasuring := context.WithCancelCause(t.Context())
+	defer stopMeasuring(nil)
+	if err := holdingTheLanes(measuring, trunk, &said, func() error { return stopped(measuring, stopMeasuring) }, next); started != 0 || err == nil {
+		t.Fatalf("a measurement stopped by SIGTERM ended %v and started %d runners; want its stop and none started\n%s", err, started, said.String())
+	}
+	if due, _, err := lanesRecords(trunk); err != nil || due.Commit != later {
+		t.Fatalf("the commit due after the stops is %+v (%v); want %.12s, still due", due, err, later)
+	}
+}

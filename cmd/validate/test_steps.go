@@ -147,9 +147,16 @@ var errNoEvents = errors.New("go test reported no package and no test")
 // lane finished, unlike unfinished's: a lane that failed is failed, never yielded.
 var errStoppedAfterFailure = errors.New("not run: the lane stopped at its first failing test")
 
-// unfinished is whether verdict leaves its step neither passed nor failed: yielded, or a go test that reported nothing.
+// errInterrupted is the verdict of work the run's own stop ended, a signal (processcontrol.SignalError) or a cancellation
+// of its context (interrupted): it neither passes nor fails, keeps no result and no reach, takes no credit, and stays
+// due, its lane unfinished as a yielded one is (SQA-801: SIGTERM to the re-test at 11:48:32 on 2026-12-12 kept a test
+// and its lane failed, wiped the test's reach and turned the trunk red).
+var errInterrupted = errors.New("interrupted by the run's stop before its verdict")
+
+// unfinished is whether verdict leaves its step neither passed nor failed: yielded, a go test that reported nothing, or
+// interrupted by the run's stop.
 func unfinished(verdict error) bool {
-	return errors.Is(verdict, errYielded) || errors.Is(verdict, errNoEvents)
+	return errors.Is(verdict, errYielded) || errors.Is(verdict, errNoEvents) || errors.Is(verdict, errInterrupted)
 }
 
 // errNotRun is the verdict of a lane's step before it runs, which a step whose turn was never taken keeps (runSteps

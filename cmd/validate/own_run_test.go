@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -624,6 +626,108 @@ func TestCellProgressSurvivesResumeAndRepeats(t *testing.T) {
 		}
 		if got := progressOf(t, record); got.Done != 4 || got.Total != 4 || got.Failed != 2 || got.Current != "" {
 			t.Errorf("the repeats ended recording %+v, want 4 of 4 ended, the failed and the stalled repeat counted, none measuring", got)
+		}
+	})
+}
+
+// TestAnInterruptedCellRecordsNoFailure holds the cells and their repeats to SQA-801: a cell whose measuring the run's
+// stop ends, as SIGTERM ends a measuring process once it runs, is no failure: the run record names none for it, the
+// cycle's credit keeps neither a failure nor a pass of it, so it stays due, its progress counts it neither ended nor
+// failed, and no cell after it is measured; a cell that failed before the stop keeps its failure in both. A measuring
+// again the stop ends leaves its cell young and owed: it is not counted among its model's, nor failed.
+func TestAnInterruptedCellRecordsNoFailure(t *testing.T) {
+	t.Parallel()
+	// running writes a run record whose cells phase runs, as the loop begins one, and returns its path.
+	running := func(t *testing.T, progress *plan.CellProgress) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "run.json")
+		began := time.Now()
+		phase := plan.MeasurementPhase{Name: "cells", Started: began}
+		phase.Cells = progress
+		testcheck.NoError(t, jsonfile.Write(path, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{phase}}, clioptions.PrivateFileMode))
+		return path
+	}
+	kept := func(t *testing.T, path string) plan.MeasurementPhase {
+		t.Helper()
+		var run plan.MeasurementRun
+		testcheck.NoError(t, jsonfile.Decode(path, &run))
+		return run.Phases[0]
+	}
+	// stopped is what a measuring process the run's stop ended answers: it ends once the run's context has, and fails.
+	stopped := func(ctx context.Context, stop context.CancelCauseFunc) error {
+		stop(processcontrol.SignalError{Signal: syscall.SIGTERM})
+		<-ctx.Done()
+		return errors.New("signal: terminated")
+	}
+	t.Run("cells", func(t *testing.T) {
+		t.Parallel()
+		cell := func(name string) Selected {
+			return Selected{ModelValidation: ModelValidation{Model: testutil.ArtifactID(t, artifact.KindModel, "stopped-"+name), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "stopped-"+name),
+				ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Location: "C:/models/" + name + ".gguf"}}
+		}
+		cells := []Selected{cell("failing"), cell("stopped"), cell("after")}
+		root := recipeModule(t)
+		credit, record := filepath.Join(t.TempDir(), "credit.json"), running(t, nil)
+		ctx, stop := context.WithCancelCause(withRecords(t.Context(), runRecords{record: record, credit: credit}))
+		defer stop(nil)
+		failure := errors.New("the model did not load")
+		var measured []string
+		measure := func(ctx context.Context, _ io.Writer, _ func() error) (landing.Reading, error) {
+			measured = append(measured, cells[len(measured)].ModelName)
+			if len(measured) == 1 {
+				return landing.Reading{}, failure
+			}
+			return landing.Reading{}, stopped(ctx, stop)
+		}
+		var said bytes.Buffer
+		err := executeMeasured(ctx, &said, root, "C:/stores/selected", nil, Plan{Run: cells}, scopeCells, measure)
+		if !slices.Equal(measured, []string{"failing", "stopped"}) {
+			t.Errorf("the run measured %v; want the failing cell, the stopped one, and none after the stop\n%s", measured, said.String())
+		}
+		if err == nil || strings.Contains(err.Error(), "stopped "+servingValidation) {
+			t.Errorf("the stopped run ended %v; want the failing cell's failure alone", err)
+		}
+		phase := kept(t, record)
+		if len(phase.Failed) != 1 || !strings.Contains(phase.Failed[0], "failing") {
+			t.Errorf("the run record names %v failed; want the cell that failed before the stop alone\n%s", phase.Failed, said.String())
+		}
+		if progress := phase.Cells; progress == nil || progress.Done != 1 || progress.Failed != 1 || progress.Current != "" {
+			t.Errorf("the cells' progress is %+v; want the failing cell ended and failed, the stopped one neither, none measuring", progress)
+		}
+		read := testcheck.Must(cycleCellCredit(withRecords(t.Context(), runRecords{credit: credit}), root, "C:/stores/selected"))(t)
+		for _, want := range []struct {
+			cell           Selected
+			passed, failed bool
+		}{{cells[0], false, true}, {cells[1], false, false}, {cells[2], false, false}} {
+			passed, failed, err := read.standing(want.cell.ModelValidation)
+			if err != nil || passed != want.passed || failed != want.failed {
+				t.Errorf("the credit keeps %s passed %t, failed %t (%v); want passed %t, failed %t", want.cell.ModelName, passed, failed, err, want.passed, want.failed)
+			}
+		}
+	})
+	t.Run("repeats", func(t *testing.T) {
+		t.Parallel()
+		store, recipes, attempt := youngStore(t, "stopped-repeat", []string{"stopped"})
+		attempt("stopped", strings.Repeat("c", 40), loaded)
+		record := running(t, &plan.CellProgress{Total: 1, Done: 1})
+		ctx, stop := context.WithCancelCause(withRecords(t.Context(), runRecords{record: record}))
+		defer stop(nil)
+		acquired := false
+		cells := []youngCell{{subject: "stopped", recipe: recipes["stopped"], acquired: func() { acquired = true }, measure: func() (bool, error) {
+			return false, stopped(ctx, stop)
+		}}}
+		var broke []error
+		err := measureYoung(ctx, io.Discard, store, cells, func(_ string, err error) bool {
+			if !unfinished(err) {
+				broke = append(broke, err)
+			}
+			return !unfinished(err)
+		})
+		if acquired || len(broke) > 0 || !errors.As(err, new(processcontrol.SignalError)) {
+			t.Errorf("a repeat the stop ended counted its cell acquired %t, failed it with %v, and ended %v; want it owed, failed by nothing, the repeats ended by the stop", acquired, broke, err)
+		}
+		if progress := kept(t, record).Cells; progress.Failed != 0 || progress.Done != 1 {
+			t.Errorf("the repeats' progress is %+v; want the stopped repeat counted neither ended nor failed", progress)
 		}
 	})
 }

@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -13,6 +19,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -170,4 +177,168 @@ func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	if !slices.Equal(kept.Phases[0].Failed, []string{"lanefixture/ended TestEndsItsRun"}) {
 		t.Fatalf("the run record's lanes phase = %+v, want the ended test failed", kept.Phases[0])
 	}
+}
+
+// stopOn is the output of a run that stops the run (stop, with the cause SIGTERM gives a run, processcontrol.SignalError)
+// once the run has said needle, as the lead's SIGTERM stopped the re-test once go test had said
+// TestUMT5EncodesOnTheCardAsTheHostDoes runs (SQA-801); it keeps all the run said.
+type stopOn struct {
+	mu     sync.Mutex
+	said   strings.Builder
+	needle string
+	stop   context.CancelCauseFunc
+}
+
+// Write keeps what the run says and stops the run once it has said the needle.
+func (output *stopOn) Write(said []byte) (int, error) {
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	output.said.Write(said)
+	if strings.Contains(output.said.String(), output.needle) {
+		output.stop(processcontrol.SignalError{Signal: syscall.SIGTERM})
+	}
+	return len(said), nil
+}
+
+// TestAnInterruptedLaneTestRecordsNoFailure holds the re-test's lanes to SQA-801: a run stopped by SIGTERM while a lane
+// test runs, after go test has said it runs, keeps that test unfinished: its earlier result and reach stay as they were,
+// nothing is recorded failed in the results or the run record, its lane is kept yielded, and no lane after it runs, while
+// the test that passed before the stop keeps its pass and its reach. A test that failed by its own assertion before the
+// stop, and one whose binary its own signal ended while the run ran, stay failures. A pass at the next run replaces the
+// failure such a stop had kept, with what the test executed.
+func TestAnInterruptedLaneTestRecordsNoFailure(t *testing.T) {
+	t.Parallel()
+	// lanes runs a lane models over ./alpha and a lane later over ./gamma in a fixture whose alpha tests are tests, with
+	// results and reaches seeded before, under a run record, stopping the run once its output says stopAt (none: never),
+	// and returns the run's error, its output, the run record, and the results and reaches kept after.
+	type ran struct {
+		err      error
+		said     string
+		run      plan.MeasurementRun
+		head     string
+		results  map[string]plan.TestResult
+		reaches  map[string]plan.TestReach
+		previous string
+	}
+	lanes := func(t *testing.T, tests string, seed func(trunk processlock.Trunk, previous string), stopAt string) ran {
+		t.Helper()
+		root, previous := fixtureRepository(t)
+		write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
+		write("go.mod", "module lanefixture\n\ngo 1.26\n")
+		write("alpha/alpha.go", "package alpha\n\n// Value is the code the fixture's tests execute.\nfunc Value() int { return 4 }\n")
+		write("alpha/alpha_test.go", "package alpha\n\nimport (\n\t\"os\"\n\t\"syscall\"\n\t\"testing\"\n\t\"time\"\n)\n\n"+
+			"var _, _, _ = os.Getpid, syscall.Kill, time.Sleep\n\n"+tests)
+		write("gamma/gamma_test.go", "package gamma\n\nimport \"testing\"\n\nfunc TestLaterLane(t *testing.T) {}\n")
+		testcheck.Must(processlock.StateIgnore.Place(root))(t)
+		trunk := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+		seed(trunk, previous)
+		record := filepath.Join(t.TempDir(), "measurement_run.json")
+		started := time.Now()
+		testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started,
+			Phases: []plan.MeasurementPhase{{Name: "lanes", Started: started}}}, clioptions.PrivateFileMode))
+		head := commitFixture(t, root, "the fixture's packages")
+		ctx, stop := context.WithCancelCause(withRecords(t.Context(), runRecords{record: record}))
+		defer stop(nil)
+		output := &stopOn{needle: cmp.Or(stopAt, "\x00never"), stop: stop}
+		suites := Plan{LanesKept: trunk, Suites: []landing.CycleLane{
+			{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./alpha"}},
+			{Name: "later", Command: []string{"test", "-count=1"}, Packages: []string{"./gamma"}},
+		}}
+		err := executeRun(ctx, output, root, "C:/stores/selected", nil, suites, scopeLanes)
+		output.mu.Lock()
+		got := ran{err: err, said: output.said.String(), head: head, previous: previous}
+		output.mu.Unlock()
+		testcheck.NoError(t, jsonfile.Decode(record, &got.run))
+		got.results = testcheck.Must(plan.ReadTestResults(trunk))(t)
+		got.reaches = testcheck.Must(plan.ReadTestReach(trunk))(t)
+		return got
+	}
+	// Results are kept by the package go test names, and reaches as the run's steps name it (testKey).
+	const (
+		earlier = "lanefixture/alpha TestEarlierPasses"
+		blocks  = "lanefixture/alpha TestStoppedWhileItRuns"
+	)
+	earlierReach, blocksReach := testKey("./alpha", "TestEarlierPasses"), testKey("./alpha", "TestStoppedWhileItRuns")
+	seeded := "alpha/alpha.go Value"
+	machine := plan.MachineIdentity()
+	executed := func(reach plan.TestReach) []string { return slices.Collect(reach.Functions()) }
+
+	t.Run("stopped while a test runs", func(t *testing.T) {
+		t.Parallel()
+		// What the test executed and how it ended at the commit before: a pass, which the stop must leave as it was.
+		passedBefore := time.Now().Add(-time.Hour).Round(0)
+		got := lanes(t, "func TestEarlierPasses(t *testing.T) { _ = Value() }\n\nfunc TestStoppedWhileItRuns(t *testing.T) { time.Sleep(time.Hour) }\n",
+			func(trunk processlock.Trunk, previous string) {
+				testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{blocks: {Commit: previous, Lane: "models", Ended: passedBefore}}))
+				testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{blocksReach: {Commit: previous, Machine: machine, Functions: []string{seeded}}}))
+			}, "run\tlanefixture/alpha\tTestStoppedWhileItRuns")
+		if !errors.Is(got.err, processcontrol.ErrIncompleteRun) || errors.Is(got.err, errStoppedAfterFailure) || strings.Contains(fmt.Sprint(got.err), "failed") {
+			t.Errorf("the stopped run ended %v; want it incomplete, naming no failure\n%s", got.err, got.said)
+		}
+		for key, result := range got.results {
+			if result.Failed {
+				t.Errorf("%s is kept failed after the stop: %+v", key, result)
+			}
+		}
+		if blocked := got.results[blocks]; blocked.Failed || blocked.Commit != got.previous || !blocked.Ended.Equal(passedBefore) {
+			t.Errorf("the test the stop interrupted is kept as %+v; want its pass at %.12s as it was", blocked, got.previous)
+		}
+		if reach := got.reaches[blocksReach]; reach.Commit != got.previous || !slices.Equal(executed(reach), []string{seeded}) {
+			t.Errorf("the interrupted test's reach is %+v naming %v; want the reach kept at %.12s naming %s", reach, executed(reach), got.previous, seeded)
+		}
+		if pass := got.results[earlier]; pass.Failed || pass.Commit != got.head {
+			t.Errorf("the test that passed before the stop is kept as %+v; want its pass at %.12s", pass, got.head)
+		}
+		if reach := got.reaches[earlierReach]; reach.Commit != got.head || len(executed(reach)) == 0 {
+			t.Errorf("the test that passed before the stop kept the reach %+v; want what it executed at %.12s", reach, got.head)
+		}
+		if lane := got.results[plan.LaneTest("models")]; lane.Failed || !lane.Yielded {
+			t.Errorf("the stopped lane is kept as %+v; want it yielded, not failed", lane)
+		}
+		if lane, found := got.results[plan.LaneTest("later")]; found || strings.Contains(got.said, "run\tlanefixture/gamma") {
+			t.Errorf("the lane after the stop ran, kept as %+v:\n%s", lane, got.said)
+		}
+		if failed := got.run.Phases[0].Failed; len(failed) != 0 {
+			t.Errorf("the run record names %v failed; want none\n%s", failed, got.said)
+		}
+	})
+	t.Run("a failure before the stop", func(t *testing.T) {
+		t.Parallel()
+		// The run is stopped as go test says the test failed: the test failed by its own assertion first.
+		got := lanes(t, "func TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n", func(processlock.Trunk, string) {}, "fail\tlanefixture/alpha\tTestFails")
+		if fail := got.results["lanefixture/alpha TestFails"]; !fail.Failed || fail.Commit != got.head {
+			t.Errorf("the test that failed before the stop is kept as %+v; want it failed at %.12s\n%s", fail, got.head, got.said)
+		}
+		if !slices.Equal(got.run.Phases[0].Failed, []string{"lanefixture/alpha TestFails"}) {
+			t.Errorf("the run record names %v failed; want the test that failed before the stop", got.run.Phases[0].Failed)
+		}
+	})
+	t.Run("a test ended by its own signal", func(t *testing.T) {
+		t.Parallel()
+		// No stop: the test's binary ends by a signal it sends itself, while the run runs.
+		got := lanes(t, "func TestAborts(t *testing.T) { _ = syscall.Kill(os.Getpid(), syscall.SIGABRT); time.Sleep(time.Hour) }\n", func(processlock.Trunk, string) {}, "")
+		if fail := got.results["lanefixture/alpha TestAborts"]; !fail.Failed || fail.Commit != got.head {
+			t.Errorf("the test its own SIGABRT ended is kept as %+v; want it failed at %.12s\n%s", fail, got.head, got.said)
+		}
+		if lane := got.results[plan.LaneTest("models")]; !lane.Failed || lane.Yielded {
+			t.Errorf("the lane of the test its own signal ended is kept as %+v; want it failed", lane)
+		}
+		if !slices.Equal(got.run.Phases[0].Failed, []string{"lanefixture/alpha TestAborts"}) {
+			t.Errorf("the run record names %v failed; want the test its own signal ended", got.run.Phases[0].Failed)
+		}
+	})
+	t.Run("a pass replaces a stop's failure", func(t *testing.T) {
+		t.Parallel()
+		// The record the stop at 11:48:32 left: the test failed, with a reach naming the machine alone.
+		got := lanes(t, "func TestStoppedWhileItRuns(t *testing.T) { _ = Value() }\n", func(trunk processlock.Trunk, previous string) {
+			testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{blocks: {Commit: previous, Lane: "models", Failed: true, Ended: time.Now()}}))
+			testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{blocksReach: {Commit: previous, Machine: machine}}))
+		}, "")
+		if pass := got.results[blocks]; pass.Failed || pass.Commit != got.head {
+			t.Errorf("the test that passed is kept as %+v; want its pass at %.12s\n%s", pass, got.head, got.said)
+		}
+		if reach := got.reaches[blocksReach]; reach.Commit != got.head || !slices.Contains(executed(reach), seeded) {
+			t.Errorf("the test that passed kept the reach %+v naming %v; want what it executed at %.12s", reach, executed(reach), got.head)
+		}
+	})
 }

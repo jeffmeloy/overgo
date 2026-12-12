@@ -177,6 +177,7 @@ function collectConfig(base) {
     video_model: document.getElementById('cfg-video-model').value.trim() || base.video_model,
     edit_model: document.getElementById('cfg-edit-model').value.trim() || base.edit_model,
     dry_run: document.getElementById('cfg-dry-run').checked,
+    hybrid_fallback: document.getElementById('cfg-hybrid-fallback').checked,
     use_speed_lora: document.getElementById('cfg-speed-lora').checked,
     normalize_audio: document.getElementById('cfg-loudnorm').checked,
     burn_subtitles: document.getElementById('cfg-burn-srt').checked,
@@ -269,6 +270,7 @@ function syncConfigForm(cfg) {
   document.getElementById('cfg-video-model').value = cfg.video_model || '';
   document.getElementById('cfg-edit-model').value = cfg.edit_model || '';
   document.getElementById('cfg-dry-run').checked = !!cfg.dry_run;
+  document.getElementById('cfg-hybrid-fallback').checked = !!cfg.hybrid_fallback;
   document.getElementById('cfg-speed-lora').checked = !!cfg.use_speed_lora;
   document.getElementById('cfg-loudnorm').checked = !!cfg.normalize_audio;
   document.getElementById('cfg-burn-srt').checked = !!cfg.burn_subtitles;

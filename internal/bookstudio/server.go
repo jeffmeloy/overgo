@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/bookstudio/drama3"
 	"overgo/internal/bookstudio/h3"
 	"overgo/internal/bookstudio/lowvram"
 )
@@ -57,6 +58,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/h3/inspect", s.handleH3Inspect)
 	s.mux.HandleFunc("GET /api/h3/scan", s.handleH3Scan)
 	s.mux.HandleFunc("GET /api/h3/worker-ping", s.handleH3WorkerPing)
+	s.mux.HandleFunc("GET /api/drama3/profile", s.handleDrama3Profile)
+	s.mux.HandleFunc("GET /api/drama3/inspect", s.handleDrama3Inspect)
 	s.mux.HandleFunc("POST /api/vram-plan", s.handleVRAMPlan)
 	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
@@ -103,6 +106,37 @@ func (s *Server) handleOvergoProbe(w http.ResponseWriter, r *http.Request) {
 	apiKey := r.URL.Query().Get("key")
 	client := NewOvergoClient()
 	writeJSON(w, http.StatusOK, client.Probe(r.Context(), targetURL, apiKey))
+}
+
+func (s *Server) handleDrama3Profile(w http.ResponseWriter, r *http.Request) {
+	vramGB := s.defaultCfg.VRAMBudgetGB
+	if raw := strings.TrimSpace(r.URL.Query().Get("vram_gb")); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && parsed > 0 {
+			vramGB = parsed
+		}
+	}
+	prof := drama3.SelectQuantProfile(vramGB)
+	expertMiB := (prof.BackboneGB * 0.80 * 1024.0) / float64(40*prof.Experts)
+	scaling := lowvram.DeriveMoEScalingPlan(vramGB, prof.MMProjGB+prof.BackboneGB*0.20, 40, prof.Experts, expertMiB, 11.48)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profile":     prof,
+		"moe_scaling": scaling,
+	})
+}
+
+func (s *Server) handleDrama3Inspect(w http.ResponseWriter, r *http.Request) {
+	back := strings.TrimSpace(r.URL.Query().Get("backbone"))
+	mm := strings.TrimSpace(r.URL.Query().Get("mmproj"))
+	if back == "" && mm == "" {
+		writeErr(w, http.StatusBadRequest, "backbone or mmproj query parameter is required")
+		return
+	}
+	rep, err := drama3.InspectGGUF(back, mm)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
 }
 
 func (s *Server) handleH3Inspect(w http.ResponseWriter, r *http.Request) {

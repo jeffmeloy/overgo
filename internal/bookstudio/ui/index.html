@@ -86,7 +86,11 @@
             <label class="field"><span>LLM (Screen Plan)</span><input id="cfg-llm-model" type="text" list="overgo-models-list" /></label>
             <label class="field"><span>Image (Asset Cards)</span><input id="cfg-image-model" type="text" list="overgo-models-list" /></label>
             <label class="field"><span>VLM (Consistency QA)</span><input id="cfg-vlm-model" type="text" list="overgo-models-list" /></label>
-            <label class="field"><span>TTS (Dialog Audio)</span><input id="cfg-tts-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>TTS (Dialog Audio)</span><input id="cfg-tts-model" type="text" list="tts-models-list" placeholder="pocket-tts or drama-3" /></label>
+            <datalist id="tts-models-list">
+              <option value="pocket-tts"></option>
+              <option value="drama-3"></option>
+            </datalist>
             <label class="field"><span>Video Model</span><input id="cfg-video-model" type="text" list="overgo-models-list" /></label>
             <label class="field"><span>Edit Model</span><input id="cfg-edit-model" type="text" list="overgo-models-list" /></label>
             <label class="field"><span>MiniMax H3 Worker URL (optional ComfyUI)</span><input id="cfg-comfy-url" type="text" placeholder="http://127.0.0.1:8188" /></label>
@@ -98,6 +102,7 @@
 
         <div class="toggles">
           <label class="check"><input id="cfg-dry-run" type="checkbox" checked /> Dry-Run (synthetic zero-GPU test)</label>
+          <label class="check"><input id="cfg-hybrid-fallback" type="checkbox" /> Hybrid Live Mode (use live GPU models where registered)</label>
           <label class="check"><input id="cfg-speed-lora" type="checkbox" checked /> Pika H3 Flex Speed LoRA (6-step LCM)</label>
           <label class="check"><input id="cfg-loudnorm" type="checkbox" /> Normalize Dialog Loudness (loudnorm)</label>
           <label class="check"><input id="cfg-burn-srt" type="checkbox" /> Burn SRT Subtitles into Master MP4</label>

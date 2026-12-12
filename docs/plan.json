@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. For each deterministic boundary identify the defensive branches, fixtures and duplicate runs it replaces. Remove them with the change once an invalid state is unrepresentable or the retained check catches the failure. Preserve distinct integration coverage. For load-time-targets-cold, check all seven named loads together before revising any target. Preserve old evidence and unrelated targets. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Run reliability, capability and adaptation work independently through this plan. Use proven fixture readers for test selection and executed code for cell credit. Rank test changes by observed rerun count times avoidable seconds per run. Use existing landing and lane records, count overlaps once and report wall time and GPU reservation time separately. Move CPU-only work off the card using existing host tests. Keep only measured savings with unchanged coverage. Separate calibration from arithmetic, storage access from content interpretation and device lifetime from execution where actual reruns justify the split. Keep dataset parity and qwen4/contract independent on the host. During card holds prioritize offline dataset parity, recorded captures and CPU fits. Serialize live runs on one card and respect quiet periods. Keep Linux measurement independent of experiments. Group first-output and load-time investigations by metric, batch only proved common fixes, retain every target and verifier except verified changes under load-time-targets-cold and reuse one matching measurement. Combine ready steps when they share a reversible change. Keep the full production constant census, tree-wide error enforcement and test migration mandatory outside Linux certification. Escalate any defect affecting Linux evidence before close. Use the pinned combine_sharegpt reference and existing readers, runners, receipts and scorecard. Limit the control study to local unpublished MOSS-Image-SFT and the verified serving Qwen3.5-4B on TIFA v1.0 under recorded terms. Explore on cached fit and development data. Compare GPU seconds to the fixed order's image quality on unseen families. Cap each search at one measured fixed-order pass. Quality at equal cost is secondary. Keep all exploratory results out of qualification, serving and scorecard credit. Qualify on the proven handoff and final kernels, invalidate changed evidence and audit the frozen candidate once. For promotion check affected cells and require a current full campaign scorecard covering the candidate. File a measurement row when needed. Retain conservative reach on incomplete evidence. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
+  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. For each deterministic boundary identify the defensive branches, fixtures and duplicate runs it replaces. Remove them with the change once an invalid state is unrepresentable or the retained check catches the failure. Preserve distinct integration coverage. Batch the seven approved load-time-targets-cold comparisons first. Then verify all three Un-0 first outputs in one matched run after 042fdc984. Triage the other four first-output and three load-time rows by stage. Require independent evidence for each and never extend the seven approvals. Preserve history and unrelated targets. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Run reliability, capability and adaptation work independently through this plan. Use proven fixture readers for test selection and executed code for cell credit. Rank test changes by observed rerun count times avoidable seconds per run. Use existing landing and lane records, count overlaps once and report wall time and GPU reservation time separately. Move CPU-only work off the card using existing host tests. Keep only measured savings with unchanged coverage. Separate calibration from arithmetic, storage access from content interpretation and device lifetime from execution where actual reruns justify the split. Keep dataset parity and qwen4/contract independent on the host. During card holds prioritize offline dataset parity, recorded captures and CPU fits. Serialize live runs on one card and respect quiet periods. Keep Linux measurement independent of experiments. Group first-output and load-time investigations by metric, batch only proved common fixes, retain every target and verifier except verified changes under load-time-targets-cold and reuse one matching measurement. Use one ordered landing for compatible ready steps with separate checks. Reuse shared setup across eligibility, panels, handoff, composition admission and related held-out tasks. On a staging quota recurrence, confirm gate scratch resolves under OVERGO_DATA_ROOT and isolate the failing path before changing copies. Keep fixture writes isolated. Keep the full production constant census, tree-wide error enforcement and test migration mandatory outside Linux certification. Escalate any defect affecting Linux evidence before close. Use the pinned combine_sharegpt reference and existing readers, runners, receipts and scorecard. Limit the control study to local unpublished MOSS-Image-SFT and the verified serving Qwen3.5-4B on TIFA v1.0 under recorded terms. Explore on cached fit and development data. Compare GPU seconds to the fixed order's image quality on unseen families. Cap each search at one measured fixed-order pass. Quality at equal cost is secondary. Keep all exploratory results out of qualification, serving and scorecard credit. Qualify on the proven handoff and final kernels, invalidate changed evidence and audit the frozen candidate once. For promotion check affected cells and require a current full campaign scorecard covering the candidate. File a measurement row when needed. Retain conservative reach on incomplete evidence. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -15,6 +15,32 @@
   ],
   "lane": "master-lead",
   "items": [
+    {
+      "id": "exact-pin-verification",
+      "title": "Check committed numerical pins without changing the checkout (SQA-798)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Fail verification on missing, stale or changed pins and make recording explicit",
+          "verify": "go test ./internal/mediatest -count=1 -run '^TestExactPinVerificationNeverWrites$'",
+          "files": [
+            "internal/adaptiveparity/video_edit_own_code_cuda_test.go",
+            "internal/clioptions/command.go",
+            "internal/cuda/executor/executor_exact_pins_test.go",
+            "internal/latentimage/encoder_decode_model_test.go",
+            "internal/latentvideo/frozen_generation_cuda_test.go",
+            "internal/mediatest/exact_pins.go",
+            "internal/mediatest/exact_pins_test.go",
+            "internal/sensenovarecipe/generation_leadership_cuda_test.go",
+            "internal/sensenovarecipe/runtime_cuda_test.go",
+            "docs/verification/exact-pins.json",
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-798. Make HoldExactPin and CheckExactPin read-only by default for every caller. Even with passing parity, missing or stale inputs must fail with a recording command and leave bytes unchanged. Reject drift for matching inputs. Permit explicit local recording only after independent parity. Keep it out of automated checks even through inherited settings. Extend existing tests. Audit affected pins and recheck committed inputs in a clean checkout before trusting earlier passes."
+        }
+      ]
+    },
     {
       "id": "interaction-listed-once-shown",
       "title": "An interaction the page shows committed is listed by the next read of the interactions",
@@ -44,6 +70,51 @@
             "internal/landing/data_reads_test.go"
           ],
           "rationale": "Replay the same 300 commits to d4e5ee82c. Three fixture edits owed 1,928 model runs (11.8 h estimated) through unmeasured archives and storepolicy's computed reads of docs/verification/test-data-origins.json. Include direct, transitive and unbound readers. Retain package reach where readers cannot be bounded. Compare selected tests, misses and estimated time against current HEAD after c0d9744e3. Reject new misses and distinguish avoided obligations from measured wall savings."
+        }
+      ]
+    },
+    {
+      "id": "selection-cleanup",
+      "title": "Reduce re-tests using complete execution records and retain conservative selection for unknowns",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestJudgesEveryTestByWhatItExecuted$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan",
+            "internal/processcontrol"
+          ],
+          "rationale": "Replay fixtures, children, calibration, CUDA workers, store reads and method-set changes against full selection. Count distinct tests, misses and net time including instrumentation. Resolve known misses first. Require complete lane and child records and zero misses before retiring broad selection for covered inputs. Fall back for missing, stale or incomplete code, data or machine evidence. Isolate unexplained reruns with a reproducer.",
+          "depends_on": [
+            "selection-cleanup/real-children",
+            "linux-integrity/assembly",
+            "fixture-reach/do"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strata-wait-cost",
+      "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Profile first draft, round and MoE waits and keep only proven Flash-Next decode gains",
+          "verify": "go test ./internal/cuda/executor ./internal/cuda/device -count=1 -run '^(TestStrataWaitQueryCost|TestWorkerHandoffCost)$'",
+          "files": [
+            "internal/cuda/device/worker.go",
+            "internal/cuda/device/worker_test.go",
+            "internal/cuda/executor/moe_doorbell.go",
+            "internal/cuda/executor/ring_wait.go",
+            "internal/cuda/executor/ring_wait_test.go",
+            "internal/cuda/executor/strata_drafter_run.go",
+            "internal/cuda/executor/strata_round_run.go",
+            "internal/inference/strata_round_generate.go"
+          ],
+          "rationale": "SQA-799. Measure queries, allocations, CPU and blocked handoffs per token first. Test bounded query backoff apart from cancellation, a serialized reusable handoff and scoped spin before first draft only where costly. Preserve initial flush, wrap, completion, error, cleanup and cancellation latency. Compare matched Flash-Next output, latency, throughput and peak memory. Extend existing host checks. Keep only measured gains or record no change with evidence."
         }
       ]
     },
@@ -97,46 +168,6 @@
       ]
     },
     {
-      "id": "control-study",
-      "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
-      "steps": [
-        {
-          "id": "bind",
-          "title": "Bind local MOSS-Image-SFT, serving Qwen3.5-4B and TIFA v1.0 to the approved study protocol",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestControlSliceBindsApprovedLocalInputsAndSearchLimits$'",
-          "files": [
-            "internal/evaluation/moss_control_slice.json",
-            "internal/evaluation/control_slice.go",
-            "internal/evaluation/control_slice_test.go"
-          ],
-          "rationale": "Local unpublished evaluation only. Verify full 731de849 model and recipe lineage before recording its licence. Never copy the 958c4e9e edge by name. Record model and TIFA source digests, applicable terms and permits. Bind kernels, seeds, disjoint families, protected cases and sealed audit. Declare GPU seconds to matched quality primary. Freeze the one-pass cap rule and uncertainty test. Require measured fixed-order receipts for a live comparison. Decline missing evidence."
-        },
-        {
-          "id": "compare",
-          "title": "Compare GPU seconds to the fixed order's image quality on unseen families",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "files": [
-            "internal/evaluation",
-            "internal/composition"
-          ],
-          "rationale": "Freeze order from first-round receipts including failures. Pair MOSS renders on fresh families with identical pool, seeds, cache and stop rule. Cap each search at one measured fixed-order pass in GPU seconds including capture, fits and evaluation. Missing the quality target by the cap is a loss. Require lower cost with retention and confidence. Keep fixed order on loss or doubt. Report quality at fixed cost, CPU and wall time, peak memory and human input. Decline missing inputs.",
-          "depends_on": [
-            "planokeys-pilot/select",
-            "cell-credit-by-executed-code/do",
-            "linux-integrity/feedback",
-            "linux-integrity/scratch",
-            "cuda-cleanup/media",
-            "draft-probe-release/do",
-            "no-magic-numbers/device-waits",
-            "implicit-invariants/results",
-            "review-regressions/sampler",
-            "review-regressions/output-exclusions",
-            "control-study/bind"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -147,92 +178,94 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "Record all four ComfyUI 0.46.0 references on Linux before speed comparisons. Trace actual tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Use matching 832 × 480, 81-frame, 50-step inputs. Separate self and cross attention, preparation, transfers and kernel cost. Preserve matched Q/K/V for all arms. Reserve the card for live runs. Rebind changed inputs before comparing kernels.",
+          "rationale": "Profile independently of numerical approval. Record all four ComfyUI 0.46.0 Linux references on the reserved card at 832 × 480, 81 frames and 50 steps. Trace actual tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Separate self and cross attention, preparation, transfers and kernels. Preserve matched Q/K/V and kernel identities. Recheck changed inputs before comparison. Timings alone cannot qualify a candidate.",
           "depends_on": [
             "cuda-cleanup/media",
             "linux-integrity/scratch",
-            "cell-credit-by-executed-code/do",
-            "no-magic-numbers/media-bounds"
+            "cell-credit-by-executed-code/do"
           ]
         }
       ]
     },
     {
-      "id": "qwen4",
-      "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
+      "id": "linux-close",
+      "title": "Verify media, reference and serving bounds first, reconcile each gap and publish the full Linux comparison",
       "steps": [
         {
-          "id": "contract",
-          "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe",
-          "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$'",
+          "id": "measure",
+          "title": "Run the full Linux measurement and publish the Linux scorecard",
+          "verify": "go run ./cmd/validate -scorecard",
           "files": [
-            "internal/model",
-            "internal/modelrecipe",
-            "internal/tokenizer",
-            "internal/gguf",
-            "internal/hfconvert",
-            "internal/projector"
+            "docs/plan.json"
           ],
-          "rationale": "Pin https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF at 3260a77d6f04ad2a5b227b1915b6a1d148140fad. Verify SHA-256, split metadata and tensor ownership for both Q8_0/ shards and mmproj-BF16.gguf. Bind embedded MTP, tokenizer and processor. Reject missing, mixed or incompatible components before allocation. Derive expert layout, residual streams and layer order from one immutable recipe for execution and capture. Check control, thinking, tool and image token IDs against the upstream reference.",
+          "rationale": "Before the cycle, batch the seven load-time-targets-cold checks against linux-rebaseline/measure. Match model, recipe, inputs, environment, repeats and load boundary. Verify removal of pre-read alone explains each shift. Unprimed does not guarantee cold pages. Record both targets and sources, update and verify each supported row only. Keep every other gap and check. Publish all cells and recheck performance, memory, numerics and evidence integrity. Report waits, refusals, coverage and net savings.",
           "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
-          "id": "ngrams",
-          "title": "Read the bundled Engram table on demand and match reference bigram and trigram lookup",
-          "verify": "go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modeldevice",
-            "internal/gguf",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Map per_layer_token_embd.weight from Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf once on the host. Reuse Flash Next row access and history. Compare hashes, offsets, per-head IDs, rows and injected activations to reference traces across shard edges, collisions, padding, image and sequence boundaries, chunked prefill, reuse and rollback. Reject stale history or table identity. Measure cold and warm reads, host memory and peak-device-memory separately from experts.",
-          "depends_on": [
-            "qwen4/contract",
+            "no-magic-numbers/media-bounds",
+            "no-magic-numbers/reference-bounds",
+            "no-magic-numbers/serving-bounds",
+            "scorecard-uncompared-inference-20261207t042856z/do",
+            "scorecard-regressed-d9a7ba3852c25253/do",
+            "scorecard-regressed-fb612229ac2031f5/do",
+            "scorecard-regressed-7a6124fa2df88a0c/do",
+            "scorecard-regressed-a6e51eccf48eac72/do",
+            "scorecard-regressed-dbb460b2b672d2ab/do",
+            "scorecard-regressed-e80f77f702781302/do",
+            "scorecard-regressed-2bcc4d785f84f473/do",
+            "scorecard-regressed-4f4c71f5d82471cf/do",
+            "scorecard-regressed-e1b6dd8ef99a22ad/do",
+            "scorecard-regressed-2af660c27dcb3d51/do",
+            "scorecard-regressed-081dfaaf34e1c67a/do",
+            "scorecard-regressed-255b61214e7f9bda/do",
+            "scorecard-regressed-32302de5df125913/do",
+            "scorecard-regressed-59d564ead45b5f58/do",
+            "scorecard-regressed-7c1f81e862bd12f9/do",
+            "scorecard-regressed-c24f1dc88d442313/do",
+            "scorecard-regressed-ff9470d1916d140b/do",
             "linux-integrity/feedback",
-            "linux-integrity/assembly"
+            "linux-integrity/scratch",
+            "cell-credit-by-executed-code/do",
+            "review-regressions/stream",
+            "review-regressions/sampler",
+            "review-regressions/tool-names",
+            "review-regressions/output-exclusions",
+            "explicit-directory-openers/do",
+            "park-served-model/runner-release",
+            "draft-probe-release/do",
+            "linux-rebaseline/measure",
+            "store-integrity/inline",
+            "store-integrity/backup",
+            "cuda-cleanup/streams",
+            "cuda-cleanup/media",
+            "implicit-invariants/server",
+            "implicit-invariants/results",
+            "no-magic-numbers/device-waits",
+            "no-magic-numbers/recorded-costs",
+            "no-magic-numbers/external-waits"
           ]
         },
         {
-          "id": "inference",
-          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
+          "id": "close",
+          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number deciding Linux serving, measurement or acceptance; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
+          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
           "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modeldevice",
-            "internal/tensor",
-            "internal/cuda/executor",
-            "internal/projector",
-            "internal/vqaserve",
-            "internal/modelrecipe",
-            "internal/scorecard",
-            "cmd/validate",
-            "docs/verification"
+            "docs/plan.json"
           ],
-          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
+          "rationale": "SQA-779. Reconcile findings and coverage. Require every filed gap to clear at its original target, including newly published regressions. Report recurring costs from status and landing evidence, the largest avoidable delay, unknowns and size against 189885c1a and cleanup start. Verify remote ancestry of green checkpoints. Distinguish local master from the configured push destination (cmd/loop targets origin/main). Resolve a branch mismatch before any authorized publication.",
           "depends_on": [
-            "qwen4/ngrams",
-            "linux-close/close"
+            "linux-close/measure"
           ]
         },
         {
-          "id": "encoder",
-          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
-          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
+          "id": "tags-decision",
+          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
           "files": [
-            "internal/representation",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/projector",
-            "internal/cuda/executor"
+            "internal/repoanalysis"
           ],
-          "rationale": "Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency.",
+          "rationale": "SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags.",
           "depends_on": [
-            "qwen4/inference"
+            "selection-cleanup/do",
+            "synthetic-plumbing/do"
           ]
         }
       ]
@@ -255,120 +288,6 @@
             "review-regressions/sampler",
             "linux-integrity/feedback"
           ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-4f4c71f5d82471cf",
-      "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-4f4c71f5d82471cf -target 93.03873200000018",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 53.323028 to 408.786868 (+355.46384, +666.6%, allowed 39.715704; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-e1b6dd8ef99a22ad",
-      "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 59.810595 to 422.767927 (+362.957332, +606.8%, allowed 7.596468; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-2af660c27dcb3d51",
-      "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 93.55533599999995",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 62.340968 to 421.055549 (+358.714581, +575.4%, allowed 31.214368; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-081dfaaf34e1c67a",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 58009.7972 to 64945.202 (+6935.40479, +12.0%, allowed 5322.89243; serving time to the whole output, at the size a person asks for, the median of its run's...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-255b61214e7f9bda",
-      "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-255b61214e7f9bda -target 3495.043034000001",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- ViTXL_n08 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 3141.36199 to 3508.95532 (+367.593322, +11.7%, allowed 353.68104; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-32302de5df125913",
-      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 125150.974 to 132867.177 (+7716.20329, +6.2%, allowed 4429.14183; serving time to the whole output, at the size a person asks for, t...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-59d564ead45b5f58",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 15938.401498999994",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 14191.9037 to 15980.2265 (+1788.32281, +12.6%, allowed 1746.49783; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     },
@@ -499,6 +418,120 @@
       ]
     },
     {
+      "id": "scorecard-regressed-4f4c71f5d82471cf",
+      "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-4f4c71f5d82471cf -target 93.03873200000018",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 53.323028 to 408.786868 (+355.46384, +666.6%, allowed 39.715704; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json. Batch all three Un-0 cells after 042fdc984. Keep each target.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-e1b6dd8ef99a22ad",
+      "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 59.810595 to 422.767927 (+362.957332, +606.8%, allowed 7.596468; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json. Batch all three Un-0 cells after 042fdc984. Keep each target.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-2af660c27dcb3d51",
+      "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 93.55533599999995",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 62.340968 to 421.055549 (+358.714581, +575.4%, allowed 31.214368; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json. Batch all three Un-0 cells after 042fdc984. Keep each target.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-081dfaaf34e1c67a",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 58009.7972 to 64945.202 (+6935.40479, +12.0%, allowed 5322.89243; serving time to the whole output, at the size a person asks for, the median of its run's...\nScorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-255b61214e7f9bda",
+      "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-255b61214e7f9bda -target 3495.043034000001",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- ViTXL_n08 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 3141.36199 to 3508.95532 (+367.593322, +11.7%, allowed 353.68104; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-32302de5df125913",
+      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 125150.974 to 132867.177 (+7716.20329, +6.2%, allowed 4429.14183; serving time to the whole output, at the size a person asks for, t...\nScorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-59d564ead45b5f58",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 15938.401498999994",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 14191.9037 to 15980.2265 (+1788.32281, +12.6%, allowed 1746.49783; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
+        }
+      ]
+    },
+    {
       "id": "scorecard-regressed-7c1f81e862bd12f9",
       "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
       "steps": [
@@ -509,7 +542,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
         }
       ]
     },
@@ -524,7 +557,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
         }
       ]
     },
@@ -539,7 +572,127 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
+        }
+      ]
+    },
+    {
+      "id": "control-study",
+      "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
+      "steps": [
+        {
+          "id": "bind",
+          "title": "Bind local MOSS-Image-SFT, serving Qwen3.5-4B and TIFA v1.0 to the approved study protocol",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestControlSliceBindsApprovedLocalInputsAndSearchLimits$'",
+          "files": [
+            "internal/evaluation/moss_control_slice.json",
+            "internal/evaluation/control_slice.go",
+            "internal/evaluation/control_slice_test.go"
+          ],
+          "rationale": "Local unpublished evaluation only. Verify full 731de849 model and recipe lineage before recording its licence. Never copy the 958c4e9e edge by name. Record model and TIFA source digests, applicable terms and permits. Bind kernels, seeds, disjoint families, protected cases and sealed audit. Declare GPU seconds to matched quality primary. Freeze the one-pass cap rule and uncertainty test. Require measured fixed-order receipts for a live comparison. Decline missing evidence."
+        },
+        {
+          "id": "compare",
+          "title": "Compare GPU seconds to the fixed order's image quality on unseen families",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "files": [
+            "internal/evaluation",
+            "internal/composition"
+          ],
+          "rationale": "Require valid permits and bound protocol before live capture. Charge sequential captures on identical fit prompts, fits and evaluation to each search. Cap GPU seconds at one measured fixed-order pass. Freeze order from first-round receipts including failures. Pair fresh MOSS families, pool, seeds, cache and stop rule. Require cheaper matched quality with retention and confidence. On miss or doubt keep fixed order. Report fixed-cost quality, CPU, wall, peak memory and human input. Decline missing inputs.",
+          "depends_on": [
+            "planokeys-pilot/select",
+            "cell-credit-by-executed-code/do",
+            "linux-integrity/feedback",
+            "linux-integrity/scratch",
+            "cuda-cleanup/media",
+            "draft-probe-release/do",
+            "no-magic-numbers/device-waits",
+            "implicit-invariants/results",
+            "review-regressions/sampler",
+            "review-regressions/output-exclusions",
+            "control-study/bind"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen4",
+      "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
+      "steps": [
+        {
+          "id": "contract",
+          "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe",
+          "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$'",
+          "files": [
+            "internal/model",
+            "internal/modelrecipe",
+            "internal/tokenizer",
+            "internal/gguf",
+            "internal/hfconvert",
+            "internal/projector"
+          ],
+          "rationale": "Pin https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF at 3260a77d6f04ad2a5b227b1915b6a1d148140fad. Verify SHA-256, split metadata and tensor ownership for both Q8_0/ shards and mmproj-BF16.gguf. Bind embedded MTP, tokenizer and processor. Reject missing, mixed or incompatible components before allocation. Derive expert layout, residual streams and layer order from one immutable recipe for execution and capture. Check control, thinking, tool and image token IDs against the upstream reference.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
+        },
+        {
+          "id": "ngrams",
+          "title": "Read the bundled Engram table on demand and match reference bigram and trigram lookup",
+          "verify": "go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "internal/gguf",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Map per_layer_token_embd.weight from Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf once on the host. Reuse Flash Next row access and history. Compare hashes, offsets, per-head IDs, rows and injected activations to reference traces across shard edges, collisions, padding, image and sequence boundaries, chunked prefill, reuse and rollback. Reject stale history or table identity. Measure cold and warm reads, host memory and peak-device-memory separately from experts.",
+          "depends_on": [
+            "qwen4/contract",
+            "linux-integrity/feedback",
+            "linux-integrity/assembly"
+          ]
+        },
+        {
+          "id": "inference",
+          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "internal/tensor",
+            "internal/cuda/executor",
+            "internal/projector",
+            "internal/vqaserve",
+            "internal/modelrecipe",
+            "internal/scorecard",
+            "cmd/validate",
+            "docs/verification"
+          ],
+          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
+          "depends_on": [
+            "qwen4/ngrams",
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "encoder",
+          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
+          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
+          "files": [
+            "internal/representation",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/projector",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency.",
+          "depends_on": [
+            "qwen4/inference"
+          ]
         }
       ]
     },
@@ -563,7 +716,7 @@
     },
     {
       "id": "eligibility",
-      "title": "Establish fit and evaluation eligibility with first parity between exact and lexical filtering",
+      "title": "Build lexical and vector evidence in parallel with import parity, then check release isolation",
       "steps": [
         {
           "id": "first-parity",
@@ -587,9 +740,10 @@
           "files": [
             "internal/dataset"
           ],
-          "rationale": "Counts and scores equal to golden m2; an added source updates the tables to the same values as a rebuild.",
+          "rationale": "Counts and scores equal to golden m2; an added source updates the tables to the same values as a rebuild. Use cleaned exact-filtered fixtures with pinned reference identities. The SFT reader proof joins before splits.",
           "depends_on": [
-            "eligibility/first-parity"
+            "intake/publication",
+            "eligibility/exact-overlap"
           ]
         },
         {
@@ -599,10 +753,11 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Pinned vector and nearest-neighbor evidence resolves under its identity. Vector spaces cannot mix after changing the document template, model, dimension or numerical policy.",
+          "rationale": "Pinned vector and nearest-neighbor evidence resolves under its identity. Vector spaces cannot mix after changing the document template, model, dimension or numerical policy. Validate vector identity on pinned inputs independently of SFT. Recheck affected evidence on any change to admitted records or pins.",
           "depends_on": [
             "bind/model-calls",
-            "eligibility/first-parity"
+            "intake/publication",
+            "eligibility/exact-overlap"
           ]
         },
         {
@@ -612,7 +767,7 @@
           "files": [
             "internal/dataset"
           ],
-          "rationale": "Reference candidate pairs, verdicts, text clusters and withheld bridges match M2 and the stage entries. The live link policy records its calibration population or fallback.",
+          "rationale": "Reference candidate pairs, verdicts, text clusters and withheld bridges match M2 and the stage entries. The live link policy records its calibration population or fallback. Batch with media links and splits when their inputs are ready together. Keep separate cluster, bridge and leakage checks.",
           "depends_on": [
             "eligibility/embeddings",
             "eligibility/lexical",
@@ -643,7 +798,8 @@
           "depends_on": [
             "eligibility/near-duplicates",
             "eligibility/exact-overlap",
-            "eligibility/media-links"
+            "eligibility/media-links",
+            "eligibility/first-parity"
           ]
         },
         {
@@ -655,10 +811,9 @@
             "internal/projector",
             "internal/inference"
           ],
-          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope.",
+          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in rewrite-export/live-qualification before release.",
           "depends_on": [
-            "bind/crosswalk",
-            "wan-integration/compile-binding"
+            "bind/crosswalk"
           ]
         }
       ]
@@ -737,11 +892,12 @@
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Test survivors and the incumbent against matched clips, including the robust arm only after wan-experiments/robust-quantization qualifies it. Preserve the 22 dB mean-frame floor. Record actual dispatch, elapsed time, failure rate and peak memory. Require matching held-out evidence for a wider claim. A negative screen can retain the incumbent.",
+          "rationale": "Test survivors and the incumbent against matched clips, including the robust arm only after wan-experiments/robust-quantization qualifies it. Preserve the 22 dB mean-frame floor. Record actual dispatch, elapsed time, failure rate and peak memory. Require matching held-out evidence for a wider claim. A negative screen can retain the incumbent. Revalidate affected baselines after changes to kernels or pins. Apply the same bounds to any later robust scale.",
           "depends_on": [
             "wan-experiments/packing",
             "wan-experiments/ada-scheduling",
-            "wan-experiments/sage2-plus-plus"
+            "wan-experiments/sage2-plus-plus",
+            "no-magic-numbers/media-bounds"
           ]
         },
         {
@@ -842,7 +998,7 @@
           "files": [
             "internal/runrecord"
           ],
-          "rationale": "Every required capability has matched fixture evidence or an explicitly reviewed scope limit. A missing recording or undeclared difference is surfaced by its owning boundary.",
+          "rationale": "Every required capability has matched fixture evidence or an explicitly reviewed scope limit. A missing recording or undeclared difference is surfaced by its owning boundary. Reuse the same frozen population for all three panels. Keep all panel verdicts and release checks distinct.",
           "depends_on": [
             "rewrite-export/training-readers",
             "rewrite-export/rewrites",
@@ -873,7 +1029,7 @@
     },
     {
       "id": "panels",
-      "title": "Reusable analysis, retrieval and panel construction",
+      "title": "Land retrieval, media and evaluation panels together on one frozen population when ready, verifying all three independently",
       "steps": [
         {
           "id": "retrieval",
@@ -882,7 +1038,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "On the pinned population, selections and hit rates match. With fixed queries and admitted members, adding a close vector or a rare term solely to a sealed family leaves the development ranking and scores unchanged.",
+          "rationale": "On the pinned population, selections and hit rates match. With fixed queries and admitted members, adding a close vector or a rare term solely to a sealed family leaves the development ranking and scores unchanged. Reuse one admitted view and shared preparation across panels. Batch ready rows in one landing and preserve per-panel checks.",
           "depends_on": [
             "eligibility/splits"
           ]
@@ -916,7 +1072,7 @@
     },
     {
       "id": "handoff",
-      "title": "Release the dataset handoff to PlanoKeys and weight-space work",
+      "title": "Seal and prove the handoff in one ordered landing, publishing only after both consumer checks",
       "steps": [
         {
           "id": "release",
@@ -925,7 +1081,7 @@
           "files": [
             "internal/dataset"
           ],
-          "rationale": "Candidate artifacts resolve by ID with complete source and membership evidence. Cases needed by composition-admission/freeze are available through their declared roles.",
+          "rationale": "Candidate artifacts resolve by ID with complete source and membership evidence. Cases needed by composition-admission/freeze are available through their declared roles. Batch release and prove together. Keep the candidate private until both normal consumers pass and sealed access is denied. Leave the alias untouched on failure.",
           "depends_on": [
             "rewrite-export/live-qualification"
           ]
@@ -967,7 +1123,7 @@
           "files": [
             "internal/modelrecipe"
           ],
-          "rationale": "Both candidate types have a normal serving entry and exact provenance. Incompatible seams or edit sites are rejected at admission.",
+          "rationale": "Both candidate types have a normal serving entry and exact provenance. Incompatible seams or edit sites are rejected at admission. Batch with freeze when both are ready. Keep both checks and reject changes to the frozen handoff, kernels or policy before route admission.",
           "depends_on": [
             "composition-admission/freeze"
           ]
@@ -1036,12 +1192,12 @@
       "steps": [
         {
           "id": "capture",
-          "title": "Bind the Qwen3.5-4B and native MOSS pair for replay and live capture",
+          "title": "Bind recorded Qwen3.5-4B and native MOSS pairs for offline replay only",
           "verify": "go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
           "files": [
             "internal/composition"
           ],
-          "rationale": "Use https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer choice and UTF-8 alignment. Replay offline. For live work require control-study/bind and charge sequential captures on identical fit prompts to the search. Bind templates, token roles, special tokens, masks, positions and layers. Compare exact and cross-tokenizer spans, report exclusions and reject ambiguity. Reuse one immutable capture per pair or decline.",
+          "rationale": "Use https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer choice and UTF-8 alignment. Use approved recordings or fixtures only. Live capture belongs to control-study/compare after binding. Bind templates, token roles, special tokens, masks, positions and layers. Compare exact and cross-tokenizer spans, report exclusions and reject ambiguity. Reuse one immutable capture per pair or decline.",
           "depends_on": [
             "forward-fit/capture-path"
           ]
@@ -1268,29 +1424,6 @@
       ]
     },
     {
-      "id": "selection-cleanup",
-      "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestJudgesEveryTestByWhatItExecuted$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan",
-            "internal/processcontrol"
-          ],
-          "rationale": "Compare full and executed selection on real changes to fixtures, children, calibration, CUDA workers and store reads. Count unique affected tests and elapsed time net of instrumentation. Keep conservative reach for missing inputs, data or environment evidence. Require complete coverage and zero misses before retiring broad selection. For unexplained reruns, isolate the smallest shared boundary with a reproducer before any refactor. Preserve every genuine dependency.",
-          "depends_on": [
-            "selection-cleanup/real-children",
-            "linux-integrity/assembly",
-            "fixture-reach/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "runtime-types-apart",
       "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
       "steps": [
@@ -1349,92 +1482,54 @@
       ]
     },
     {
-      "id": "linux-close",
-      "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
-      "steps": [
-        {
-          "id": "measure",
-          "title": "Run the full Linux measurement and publish the Linux scorecard",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Before the cycle, batch the seven load-time-targets-cold checks against linux-rebaseline/measure. Match model, recipe, inputs, environment, repeats and load boundary. Verify removal of pre-read alone explains each shift. Unprimed does not guarantee cold pages. Record both targets and sources, update and verify each supported row only. Keep every other gap and check. Publish all cells and recheck performance, memory, numerics and evidence integrity. Report waits, refusals, coverage and net savings.",
-          "depends_on": [
-            "linux-integrity/feedback",
-            "linux-integrity/scratch",
-            "cell-credit-by-executed-code/do",
-            "review-regressions/stream",
-            "review-regressions/sampler",
-            "review-regressions/tool-names",
-            "review-regressions/output-exclusions",
-            "explicit-directory-openers/do",
-            "park-served-model/runner-release",
-            "draft-probe-release/do",
-            "scorecard-uncompared-inference-20261207t042856z/do",
-            "linux-rebaseline/measure",
-            "store-integrity/inline",
-            "store-integrity/backup",
-            "cuda-cleanup/streams",
-            "cuda-cleanup/media",
-            "no-magic-numbers/reference-bounds",
-            "no-magic-numbers/media-bounds",
-            "no-magic-numbers/serving-bounds",
-            "implicit-invariants/server",
-            "implicit-invariants/results",
-            "no-magic-numbers/device-waits",
-            "no-magic-numbers/recorded-costs",
-            "no-magic-numbers/external-waits",
-            "scorecard-regressed-4f4c71f5d82471cf/do",
-            "scorecard-regressed-e1b6dd8ef99a22ad/do",
-            "scorecard-regressed-2af660c27dcb3d51/do",
-            "scorecard-regressed-081dfaaf34e1c67a/do",
-            "scorecard-regressed-255b61214e7f9bda/do",
-            "scorecard-regressed-32302de5df125913/do",
-            "scorecard-regressed-59d564ead45b5f58/do",
-            "scorecard-regressed-d9a7ba3852c25253/do",
-            "scorecard-regressed-fb612229ac2031f5/do",
-            "scorecard-regressed-7a6124fa2df88a0c/do",
-            "scorecard-regressed-a6e51eccf48eac72/do",
-            "scorecard-regressed-dbb460b2b672d2ab/do",
-            "scorecard-regressed-e80f77f702781302/do",
-            "scorecard-regressed-2bcc4d785f84f473/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do",
-            "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do"
-          ]
-        },
-        {
-          "id": "close",
-          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number deciding Linux serving, measurement or acceptance; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
-          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "SQA-779. Reconcile findings and coverage. Require every filed gap to clear at its original target, including newly published regressions. Report recurring costs from status and landing evidence, the largest avoidable delay, unknowns and size against 189885c1a and cleanup start. Verify remote ancestry of green checkpoints. Distinguish local master from the configured push destination (cmd/loop targets origin/main). Resolve a branch mismatch before any authorized publication.",
-          "depends_on": [
-            "linux-close/measure"
-          ]
-        },
-        {
-          "id": "tags-decision",
-          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags.",
-          "depends_on": [
-            "selection-cleanup/do",
-            "synthetic-plumbing/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "no-magic-numbers",
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
+        {
+          "id": "media-bounds",
+          "title": "Bind image and video parity bounds to their reference runs",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestMOSSVerifierFailsExactBoundaries$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestLiveEditReferenceParity$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "Use dtype and reduction geometry or measured spread from matched reference pins. Preserve ComfyUI and upstream checks. Extend the nearest comparison to catch stale pins and show the previously hidden relative L2 and MAE regressions remain detectable. Derive oversized Wan test inputs from the available budget. Check the committed pins in read-only mode before admitting Wan results. Refresh affected evidence after rounding changes.",
+          "depends_on": [
+            "norm-rounding/do",
+            "exact-pins-by-environment/executor-pins",
+            "exact-pin-verification/do"
+          ]
+        },
+        {
+          "id": "reference-bounds",
+          "title": "Derive reference and host math bounds from the operation and dtype",
+          "verify": "go test ./internal/tensor/reference -count=1 -run '^TestExecuteFusedGateUpMoEMatchesSeparate$' \u0026\u0026 go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$'",
+          "files": [
+            "internal/tensor/reference",
+            "internal/hostmath"
+          ],
+          "rationale": "Start with reductions and BF16 conversions. Extend existing reference comparisons to reject drift beyond the derived rounding bound. Keep exact operations exact. Reuse the derivation for identical operations. Pin reference spread only on the environment that measured it.",
+          "depends_on": [
+            "norm-rounding/do",
+            "exact-pins-by-environment/executor-pins",
+            "exact-pin-verification/do"
+          ]
+        },
+        {
+          "id": "serving-bounds",
+          "title": "Ground inference and scorecard verdicts in their numerical references",
+          "verify": "go test ./internal/inference -count=1 -run '^TestNegativeLogProbabilityIsStableAndRejectsInvalidData$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestNativeAndEulerParityRejectUnboundDrift$'",
+          "files": [
+            "internal/inference",
+            "cmd/validate"
+          ],
+          "rationale": "Resolve nativeBF16RelativeTolerance and eulerFixtureTolerance from the operation or matching reference spread. Cover each tolerance used for a Linux verdict. Reproduce an out-of-bound result, reject drift and refresh affected evidence. Never fit a bound to the candidate.",
+          "depends_on": [
+            "norm-rounding/do",
+            "exact-pins-by-environment/executor-pins",
+            "exact-pin-verification/do"
+          ]
+        },
         {
           "id": "delivery",
           "title": "Measure pace over recorded work and end retries on existing stop conditions",
@@ -1462,48 +1557,6 @@
             "no-magic-numbers/external-waits",
             "no-magic-numbers/recorded-costs",
             "no-magic-numbers/delivery"
-          ]
-        },
-        {
-          "id": "reference-bounds",
-          "title": "Derive reference and host math bounds from the operation and dtype",
-          "verify": "go test ./internal/tensor/reference -count=1 -run '^TestExecuteFusedGateUpMoEMatchesSeparate$' \u0026\u0026 go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$'",
-          "files": [
-            "internal/tensor/reference",
-            "internal/hostmath"
-          ],
-          "rationale": "Start with reductions and BF16 conversions. Extend existing reference comparisons to reject drift beyond the derived rounding bound. Keep exact operations exact. Reuse the derivation for identical operations. Pin reference spread only on the environment that measured it.",
-          "depends_on": [
-            "norm-rounding/do",
-            "exact-pins-by-environment/executor-pins"
-          ]
-        },
-        {
-          "id": "media-bounds",
-          "title": "Bind image and video parity bounds to their reference runs",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestMOSSVerifierFailsExactBoundaries$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestLiveEditReferenceParity$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "Use dtype and reduction geometry or measured spread from matched reference pins. Preserve ComfyUI and upstream checks. Extend the nearest comparison to catch stale pins and show the previously hidden relative L2 and MAE regressions remain detectable. Derive oversized Wan test inputs from the available budget.",
-          "depends_on": [
-            "norm-rounding/do",
-            "exact-pins-by-environment/executor-pins"
-          ]
-        },
-        {
-          "id": "serving-bounds",
-          "title": "Ground inference and scorecard verdicts in their numerical references",
-          "verify": "go test ./internal/inference -count=1 -run '^TestNegativeLogProbabilityIsStableAndRejectsInvalidData$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestNativeAndEulerParityRejectUnboundDrift$'",
-          "files": [
-            "internal/inference",
-            "cmd/validate"
-          ],
-          "rationale": "Resolve nativeBF16RelativeTolerance and eulerFixtureTolerance from the operation or matching reference spread. Cover each tolerance used for a Linux verdict. Reproduce an out-of-bound result, reject drift and refresh affected evidence. Never fit a bound to the candidate.",
-          "depends_on": [
-            "norm-rounding/do",
-            "exact-pins-by-environment/executor-pins"
           ]
         },
         {
@@ -1654,7 +1707,7 @@
     },
     {
       "id": "heldout-intake",
-      "title": "Share VidGen-1M inputs for video generation and reconstruction, LibriSpeech for speech and transcription, caption pairs for VQA and projection, and the training harness for forecast and tabular. Batch shared setup while retaining one gap check per task and separate training authorization",
+      "title": "Batch compatible runs and landings by shared inputs or harness. Reuse VidGen-1M for video and reconstruction, LibriSpeech for speech and transcription, caption pairs for VQA and projection, and route setup for forecast and tabular. Keep each task verifier and separate training authorization.",
       "steps": [
         {
           "id": "unscored-image-gen-20261210t062902z",

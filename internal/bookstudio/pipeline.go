@@ -1116,7 +1116,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			}
 		}
 	}
-	if sh.BlockingPasses != nil && sh.BlockingPasses.ShadedPath != "" {
+	if sh.BlockingPasses != nil && sh.BlockingPasses.ShadedPath != "" && p.Config.VideoEngine != EngineMiniMaxH3Ref2VA {
 		picSlot++
 		bindings = append(bindings, director.ReferenceBinding{
 			Picture:        picSlot,

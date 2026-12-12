@@ -1340,8 +1340,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 
-	// Collect visual reference files in exact <Picture 1..N> order:
-	// [Optional Previous Shot Final Frame for continuous flow] -> Character Face Cards -> Scene Location Card -> 3D Blocking.
+	// Collect photorealistic visual reference files in exact <Picture 1..N> order matching
+	// DirectorPrompt bindings: Character Face Cards -> Scene Location Card -> [Optional Closing Frame of previous shot].
 	var refPaths []string
 	addRef := func(rel string) {
 		rel = strings.TrimSpace(rel)
@@ -1351,12 +1351,6 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		abs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
 		if _, err := os.Stat(abs); err == nil {
 			refPaths = append(refPaths, abs)
-		}
-	}
-	if parentLastFrameRel != "" {
-		addRef(parentLastFrameRel)
-		if len(refPaths) == 1 && !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
-			prompt = "CONTINUITY ANCHOR: Picture 1 is the exact closing frame of the previous shot; begin seamlessly from Picture 1 preserving lighting, wardrobe, and camera momentum.\n" + prompt
 		}
 	}
 	byID := map[string]CharacterCard{}
@@ -1373,6 +1367,16 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			if loc.ID == sc.LocationID {
 				addRef(loc.ImagePath)
 				break
+			}
+		}
+	}
+	if parentLastFrameRel != "" {
+		before := len(refPaths)
+		addRef(parentLastFrameRel)
+		if len(refPaths) > before {
+			slot := len(refPaths)
+			if !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
+				prompt = fmt.Sprintf("CONTINUITY ANCHOR: <Picture %d> is the exact closing frame of the previous shot; begin seamlessly from <Picture %d> preserving lighting, wardrobe, and camera momentum.\n", slot, slot) + prompt
 			}
 		}
 	}

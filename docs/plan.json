@@ -16,31 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "strata-placement-untimed",
-      "title": "Strata expert placement follows committed tokens alone, never a timed probe or a wall-clock window (SQA-803)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "SQA-803. Remove the link probe and wall-clock adaptation from Strata expert placement. Fix the PCIe share from the tuning table and adapt on committed tokens only.",
-          "verify": "go test ./internal/inference -count=1 -run '^(TestStrataAdaptFollowsCommittedTokensAlone|TestStrataTierShareIsFixed)$'",
-          "files": [
-            "internal/cuda/driver/driver_cuda.go",
-            "internal/cuda/executor/strata_link_probe.go",
-            "internal/inference/strata_round.go",
-            "internal/inference/strata_round_generate.go",
-            "internal/inference/strata_round_plan_test.go",
-            "internal/inference/strata_round_pool.go",
-            "internal/inference/strata_round_ready_model_test.go",
-            "internal/inference/strata_round_tier.go",
-            "internal/repoanalysis/tuning_table_test.go",
-            "internal/strataspec/draft_policy.go",
-            "internal/inference/strata_round_model_test.go"
-          ],
-          "rationale": "ProbeLinkGBps scales the PCIe share by a timed 1.28 GB copy and falls back silently on four CUDA errors. strataAdapt fires every four windows whose sizes follow time.Since, over usage that counts rejected drafts. Delete the probe and TimeCopiesHtoD. Count usage and adapt at a fixed committed-token cadence. Prove on host that different window splits and rejected drafts give identical usage, swap sets and share. Sweep inference and executor for other timed placement."
-        }
-      ]
-    },
-    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [

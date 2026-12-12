@@ -8,10 +8,12 @@ const (
 	tuningHost      = "internal/hostexpert/"
 )
 
-// The bases the table's rows share: the reference engine's source and a launch's occupancy.
+// The bases the table's rows share: the reference engine's source, a launch's occupancy, and this machine's link as its
+// loads measured it.
 const (
 	strataSource    = "Strata's at 296b59d2, tuned on its author's cards: "
 	launchOccupancy = "a block's parallelism against the card's occupancy"
+	measuredLink    = "measured here over loads: the link 13.1 to 13.4 GB/s"
 )
 
 // tuningTable is every tuning value of the tuning packages (tuningValue): what it trades and what set it, or what
@@ -68,7 +70,7 @@ var tuningTable = []tuningValue{
 		trades: "the reference top-k's pass against the wide kernel's", basis: strataSource + "qsa_select.cu's kWideMinBlocks"},
 	{file: tuningExecutor + "moe_host.go", name: "hostExpertSlotsMost",
 		trades: "an expert computed by the CPU where it lies against its copy to the card, and the staging the CPU's outputs reserve",
-		basis:  "measured here over loads: the link 13.1 to 13.4 GB/s and the CPU 25 to 42 us a call and 10 a slot, Flash-Next's 2.33 MB experts crossing over at 13 to 15 slots"},
+		basis:  measuredLink + " and the CPU 25 to 42 us a call and 10 a slot, Flash-Next's 2.33 MB experts crossing over at 13 to 15 slots"},
 	{file: tuningExecutor + "moe_matrix.go", name: "moeCopyBytes",
 		trades: "the copies a group's staging takes at once against the card memory it holds",
 		basis:  "measured here: the kernels' own reads of host memory ran at 9 to 33 GB/s, a copy at the link's rate"},
@@ -87,13 +89,6 @@ var tuningTable = []tuningValue{
 	{file: tuningExecutor + "moe_matrix.go", name: "moeLaunchActivationBytes",
 		trades: "the activations L2 keeps between a launch's hidden and down products against the launches a layer takes",
 		basis:  "measured here: launches of about 170 MB took the down products 3.2 ms a thousand tiles, of about 17 MB 1.9"},
-	{file: tuningExecutor + "strata_link_probe.go", name: "strataProbeBytes",
-		trades: "the probe's time at load against its noise", basis: strataSource + "probe_pcie_h2d_gbps's copy"},
-	{file: tuningExecutor + "strata_link_probe.go", name: "strataProbeBursts",
-		trades: "the probe's time at load against its noise", basis: strataSource + "probe_pcie_h2d_gbps's bursts"},
-	{file: tuningExecutor + "strata_link_probe.go", name: "strataProbeFloorMS", fixed: "the shortest burst read as a rate, a timer's floor"},
-	{file: tuningExecutor + "strata_link_probe.go", name: "strataMillisecond", fixed: "a unit"},
-	{file: tuningExecutor + "strata_link_probe.go", name: "strataGB", fixed: "a unit"},
 	{file: tuningExecutor + "strata_drafter_prompt_kv.go", name: "strataDraftBatchRows",
 		trades: "the batched pass's card memory against its launches over a chunk",
 		basis:  "measured here: 8,192 prompt rows in 12.3 ms at 256 a batch (36 MB) and 9.7 ms at 1,024 (142 MB), 153 ms six rows a launch"},
@@ -141,8 +136,13 @@ var tuningTable = []tuningValue{
 	{file: tuningInference + "strata_draft_round.go", name: "strataDraftMinP",
 		trades: "drafts a chain ends early against windows spent verifying unlikely ones", basis: strataSource + "--spec-min-p 0.5"},
 	{file: tuningInference + "strata_draft_round.go", name: "strataDraftWindowLead", fixed: "the cells past the window a prompt's prefill still writes (load's first_needed)"},
-	{file: tuningInference + "strata_round.go", name: "strataRoundPCIeShare",
+	{file: tuningInference + "strata_round.go", name: "strataRoundNativeShare",
 		trades: "the misses the link copies against those the CPU computes", basis: strataSource + "generate.cpp's pcie_frac 0.55, which PcieAuto refines"},
+	{file: tuningInference + "strata_round.go", name: "strataPCIeLinkFull",
+		trades: "the misses the link copies against those the CPU computes", basis: strataSource + "pcie_frac_for_gbps's 20 GB/s"},
+	{file: tuningInference + "strata_round.go", name: "strataRoundLinkGBps",
+		trades: "the misses the link copies against those the CPU computes, fixed where a probe at each open moved them",
+		basis:  measuredLink + ", its middle: a share of 93/256 of a token's misses, as at either end"},
 	{file: tuningInference + "strata_round_generate.go", name: "strataSamplerList", fixed: "kSelMax, the top-k list Strata's sampler kernel holds"},
 	{file: tuningDevice + "expert_residency.go", name: "expertFillHeadroomBytes",
 		trades: "the experts held off the card against an allocation outside the reservation hook failing",

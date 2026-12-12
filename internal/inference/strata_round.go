@@ -32,12 +32,9 @@ type strataRound struct {
 	// drafter is the round's draft layer over the runner's pack, drafterCells the cells its K/V holds.
 	drafter      *executor.StrataDrafter
 	drafterCells int64
-	// The adaptive tier (strata_round_tier.go): every expert's routes over the decode, whether swaps' copies are in
-	// flight, the decode windows so far, and the PCIe share the link's probe set.
-	usage    []float32
+	// The adaptive tier (strata_round_tier.go), and whether its swaps' copies are in flight.
+	tier     *strataTier
 	swapping bool
-	windows  int64
-	share    float64
 	// promptLast holds the last prompt row read's streams (at promptLastBase), whose cell the first draft catches up.
 	promptLast     *executor.DeviceBuffer
 	promptLastBase driver.DevicePtr
@@ -106,24 +103,11 @@ func (r *Runner) strataRoundConversions() (bf16, f16 []gguf.TensorInfo, err erro
 }
 
 // readyStrataRound makes at the runner's open what a round request otherwise made on the first: the round's stores, its
-// converted weights read from the file and its CPU pool, and the tier's link probe, as Strata's start-up does;
-// Flash-Next's first request after load had spent 0.43 s reading the converted weights and 0.21 s probing the link. The
-// drafter stays the first drafting request's: made at open, after the load filled the card with experts, its cells
+// converted weights read from the file and its CPU pool, as Strata's start-up does; Flash-Next's first request after
+// load had spent 0.43 s reading the converted weights. The drafter stays the first drafting request's: made at open, after the load filled the card with experts, its cells
 // took memory a prompt read then took back from them.
 func (r heldRunner) readyStrataRound(ctx context.Context) error {
-	round, err := r.openStrataRound(ctx)
-	if err != nil {
-		return err
-	}
-	blobs := make([]modeldevice.ExpertBlobLayer, 0, r.spec.BlockCount)
-	for layer := range int(r.spec.BlockCount) {
-		blob, found := r.rawWeights.ExpertBlobLayer(layer)
-		if !found {
-			return fmt.Errorf("strata round: layer %d's experts are not one blob", layer)
-		}
-		blobs = append(blobs, blob)
-	}
-	if err := r.openStrataTier(ctx, round, blobs); err != nil {
+	if _, err := r.openStrataRound(ctx); err != nil {
 		return err
 	}
 	return r.readyQSASession(ctx)
@@ -391,22 +375,17 @@ func (r heldRunner) beginStrataRound(ctx context.Context, past *deviceKVCache, f
 	if err := r.strataRoundPrefetch(ctx, round, []int32{first}); err != nil {
 		return nil, err
 	}
-	if err := r.openStrataTier(ctx, round, blobs); err != nil {
-		return nil, err
+	if round.tier == nil {
+		round.tier = newStrataTier(blobs)
 	}
 	if err := r.strataRefill(ctx, round); err != nil {
 		return nil, err
 	}
-	share := round.share
-	if r.strataTestShare != nil {
-		// a check fixes the share, however the tier was opened
-		share = *r.strataTestShare
-	}
-	if round.pool, err = newStrataRoundPool(blobs, round.cpu, strataRoundPCIeNum(share), lexical); err != nil {
+	if round.pool, err = newStrataRoundPool(blobs, round.cpu, r.strataPCIeNum(), lexical); err != nil {
 		return nil, err
 	}
 	// the prompt's windows are not the decode's
-	round.pool.usage = round.usage
+	round.pool.tier = round.tier
 	history, err := r.strataRoundConvolution(ctx, past)
 	if err != nil {
 		return nil, err
@@ -417,11 +396,30 @@ func (r heldRunner) beginStrataRound(ctx context.Context, past *deviceKVCache, f
 	return round, nil
 }
 
-// strataRoundPCIeShare is the PCIe share of the misses Strata starts a native pack at on a link of 20 GB/s or more
-// (generate.cpp: pcie_frac 0.55), in proportion below. Strata's PcieAuto then refines it from the CPU pool's speed in
-// the first decode windows; the round keeps it, since a share read from a clock moved where each miss is computed, and
-// so the greedy text, with the machine's load.
-const strataRoundPCIeShare = 0.55
+// strataRoundNativeShare is the PCIe share of the misses Strata starts a native pack at on a link of
+// strataPCIeLinkFull or more (generate.cpp: pcie_frac 0.55), in proportion below (pcie_frac_for_gbps).
+const strataRoundNativeShare = 0.55
+
+// strataPCIeLinkFull is the link, in GB/s, from which Strata's native pack takes its whole share (pcie_frac_for_gbps).
+const strataPCIeLinkFull = 20.0
+
+// strataRoundLinkGBps is this machine's host-to-card link, in GB/s, the middle of what its loads measured.
+const strataRoundLinkGBps = 13.25
+
+// strataRoundPCIeShare is the round's PCIe share of a token's misses: Strata's native share at the link this machine
+// measured, below strataPCIeLinkFull. It is fixed, never read from a clock: Strata probes the link at start-up and
+// PcieAuto refines the share from the CPU pool's speed, and a share read from a timed copy (a probe of 1.28 GB copied
+// over the link at each open, its failures read as 0.55) moved where each miss is computed, and so the greedy text,
+// with the bus's load (strata-placement-untimed).
+const strataRoundPCIeShare = strataRoundNativeShare * strataRoundLinkGBps / strataPCIeLinkFull
+
+// strataPCIeNum is the round's PCIe share in 256ths: strataRoundPCIeShare, or the share a check fixes.
+func (r heldRunner) strataPCIeNum() int {
+	if r.strataTestShare != nil {
+		return strataRoundPCIeNum(*r.strataTestShare)
+	}
+	return strataRoundPCIeNum(strataRoundPCIeShare)
+}
 
 // strataRoundPCIeNum is pcie_frac's 256ths, rounded (drive.d.pcie_num).
 func strataRoundPCIeNum(share float64) int {

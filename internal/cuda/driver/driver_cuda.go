@@ -126,7 +126,6 @@ type Library struct {
 	cuEventCreate        *dynlib.Proc
 	cuEventDestroy       *dynlib.Proc
 	cuEventRecord        *dynlib.Proc
-	cuEventElapsedTime   *dynlib.Proc
 	cuMemAlloc           *dynlib.Proc
 	cuMemFree            *dynlib.Proc
 	cuMemGetInfo         *dynlib.Proc
@@ -197,7 +196,6 @@ func Open() (*Library, error) {
 		{"cuEventCreate", &lib.cuEventCreate},
 		{"cuEventDestroy_v2", &lib.cuEventDestroy},
 		{"cuEventRecord", &lib.cuEventRecord},
-		{"cuEventElapsedTime", &lib.cuEventElapsedTime},
 		{"cuMemAlloc_v2", &lib.cuMemAlloc},
 		{"cuMemFree_v2", &lib.cuMemFree},
 		{"cuMemGetInfo_v2", &lib.cuMemGetInfo},
@@ -640,50 +638,6 @@ func (l *Library) RecordEvent(stream Stream) (Event, error) {
 // WaitEvent makes the work waiter takes from now on wait for the mark RecordEvent made, and releases the mark.
 func (l *Library) WaitEvent(waiter Stream, event Event) error {
 	return errors.Join(l.call(l.cuStreamWaitEvent, uintptr(waiter), uintptr(event), 0), l.ReleaseEvent(event))
-}
-
-// TimeCopiesHtoD copies source to destination bursts times back to back on stream, a timing event between each two, and
-// answers each copy's milliseconds as the events measured them.
-func (l *Library) TimeCopiesHtoD(destination DevicePtr, source []byte, bursts int, stream Stream) ([]float32, error) {
-	events := make([]uintptr, bursts+1)
-	var errs []error
-	for index := range events {
-		result := l.cuEventCreate.Call(uintptr(unsafe.Pointer(&events[index])), 0)
-		if err := l.result("cuEventCreate", result); err != nil {
-			errs = append(errs, err)
-			events = events[:index]
-			break
-		}
-	}
-	defer func() {
-		for _, event := range events {
-			_ = l.call(l.cuEventDestroy, event)
-		}
-	}()
-	if len(errs) != 0 {
-		return nil, errors.Join(errs...)
-	}
-	if err := l.call(l.cuEventRecord, events[0], uintptr(stream)); err != nil {
-		return nil, err
-	}
-	for burst := range bursts {
-		if err := l.MemcpyHtoDAsync(destination, source, stream); err != nil {
-			return nil, err
-		}
-		if err := l.call(l.cuEventRecord, events[burst+1], uintptr(stream)); err != nil {
-			return nil, err
-		}
-	}
-	if err := l.StreamSynchronize(stream); err != nil {
-		return nil, err
-	}
-	times := make([]float32, bursts)
-	for burst := range bursts {
-		if err := l.call(l.cuEventElapsedTime, uintptr(unsafe.Pointer(&times[burst])), events[burst], events[burst+1]); err != nil {
-			return nil, err
-		}
-	}
-	return times, nil
 }
 
 // ReleaseEvent releases a mark RecordEvent made that no stream will wait for.

@@ -38,8 +38,8 @@ type strataRoundPool struct {
 	// first and last are each expert's first and last entry of the kind being grouped, -1 between groups.
 	first, last []int32
 	parts       [][]byte
-	// usage counts each expert's routes, [layer][expert], for the adaptive tier (drive.d.usage), nil where it is off.
-	usage []float32
+	// tier is the adaptive tier, which counts the committed tokens' routes (strataTier), nil where it is off.
+	tier *strataTier
 }
 
 // strataPoolLayer is a routed layer's experts as the pool reads them (modeldevice.ExpertBlobLayer): their count, each
@@ -114,12 +114,8 @@ func (p *strataRoundPool) ServeLayer(layer int, x []float32, ids []int32, tokens
 	}
 	blobs := p.layers[layer]
 	experts := int32(blobs.Experts())
-	if p.usage != nil {
-		for _, e := range ids[:n] {
-			if e >= 0 && e < experts {
-				p.usage[layer*int(experts)+int(e)]++
-			}
-		}
+	if p.tier != nil {
+		p.tier.route(layer, ids[:n])
 	}
 	// Each entry's kind and blob, a token at a time: its card experts the card's, the last m of its misses in routing
 	// order the PCIe share's, the rest - and an id out of range, which the CPU share refuses - the CPU's.

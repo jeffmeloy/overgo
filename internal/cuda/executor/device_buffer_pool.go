@@ -196,6 +196,58 @@ func (p *deviceBufferPool) release(state *device.State, leases ...deviceBufferLe
 	return p.trim(state, 0)
 }
 
+// executionLeases are the pool buffers one execution holds, and whether work it queued may still use them.
+type executionLeases struct {
+	retained, input, auxiliary []deviceBufferLease
+	// pending: the run may have queued device work, which reads or writes these leases; set before its first
+	// asynchronous call, cleared by the run's own wait.
+	pending bool
+	// handedOff: the retained leases went to the run's result, whose release returns them.
+	handedOff bool
+}
+
+// streamSynchronizer is the host's wait for a stream (driver.Library).
+type streamSynchronizer interface {
+	StreamSynchronize(driver.Stream) error
+}
+
+// leaseReleaser returns leases to the pool (deviceBufferPool), where an acquire reuses them and a trim frees them.
+type leaseReleaser interface {
+	release(*device.State, ...deviceBufferLease) error
+}
+
+// finishExecution is every execution exit's one cleanup. Work the run may have queued is waited for, on the compute
+// stream and on the MoE read stream (zero where the run has none), before any lease goes back to the pool: a lease
+// released first was reused or freed under kernels and copies still using it. A wait that fails leaves the leases
+// out of the pool, quarantined in its allocations until close, as the device may still use them. The retained leases
+// stay with a result that took them. A successful run has waited already (pending is clear), so it waits for nothing
+// here. err comes back joined with every failure.
+func finishExecution(
+	state *device.State,
+	streams streamSynchronizer,
+	pool leaseReleaser,
+	compute, read driver.Stream,
+	run *executionLeases,
+	err error,
+) error {
+	if run.pending {
+		drainErr := streams.StreamSynchronize(compute)
+		if read != 0 {
+			drainErr = errors.Join(drainErr, streams.StreamSynchronize(read))
+		}
+		if drainErr != nil {
+			return errors.Join(err, drainErr)
+		}
+		run.pending = false
+	}
+	err = errors.Join(err, pool.release(state, run.auxiliary...))
+	err = errors.Join(err, pool.release(state, run.input...))
+	if run.handedOff && err == nil {
+		return nil
+	}
+	return errors.Join(err, pool.release(state, run.retained...))
+}
+
 func (p *deviceBufferPool) close(state *device.State) error {
 	var errs []error
 	for _, lease := range p.allocations {

@@ -2382,11 +2382,14 @@ func execute(
 	if plan.ArenaSize > 0 && arena == 0 {
 		return nil, errors.New("CUDA executor arena is unavailable")
 	}
-	submitted := false
+	// Every exit, from here on, waits for the work the run queued before its leases go back to the pool.
+	run := executionLeases{retained: make([]deviceBufferLease, 0, 1)}
 	defer func() {
-		if submitted {
-			err = errors.Join(err, state.Driver.StreamSynchronize(state.Stream))
+		var read driver.Stream
+		if blas != nil {
+			read = blas.moeReadStream
 		}
+		err = finishExecution(state, state.Driver, buffers, state.Stream, read, &run, err)
 	}()
 
 	pointers := newGraphPointerTable(compiled, &scratch.pointers)
@@ -2411,7 +2414,6 @@ func execute(
 		return len(targetValues) == 0 || targetValues[index].Pointer == 0
 	}
 	retainedValues := make([]DeviceValue, len(outputs))
-	retainedLeases := make([]deviceBufferLease, 0, 1)
 	for index, target := range targetValues {
 		if target.Pointer == 0 {
 			continue
@@ -2446,24 +2448,9 @@ func execute(
 			return nil, err
 		}
 		retainedBase = lease.pointer
-		retainedLeases = append(retainedLeases, lease)
+		run.retained = append(run.retained, lease)
 	}
-	retained := false
-	defer func() {
-		if retained && err == nil {
-			return
-		}
-		err = errors.Join(err, buffers.release(state, retainedLeases...))
-	}()
-	inputLeases := make([]deviceBufferLease, 0)
-	defer func() {
-		err = errors.Join(err, buffers.release(state, inputLeases...))
-	}()
 	attributePointers := prepareAttributePointers(&scratch.attributePointers, len(compiled.order))
-	auxiliaryLeases := make([]deviceBufferLease, 0)
-	defer func() {
-		err = errors.Join(err, buffers.release(state, auxiliaryLeases...))
-	}()
 	// The runtime attribute words and the host feeds reach the device in one lease and one copy a run.
 	//   - the words come first, and each part starts at an allocation boundary, so a kernel reads it as aligned as its own allocation
 	var staged []stagedHostBytes
@@ -2577,11 +2564,12 @@ func execute(
 			if err != nil {
 				return nil, err
 			}
-			inputLeases = append(inputLeases, lease)
+			run.input = append(run.input, lease)
 			pointer = lease.pointer
 		}
 		pointers.set(node, pointer)
 		if value.Storage == reference.ValueImplicitZero {
+			run.pending = true
 			if err := state.Driver.MemsetD32Async(
 				pointer,
 				0,
@@ -2590,7 +2578,6 @@ func execute(
 			); err != nil {
 				return nil, err
 			}
-			submitted = true
 		} else if value.Storage == reference.ValueMaterialized {
 			if err := state.Driver.MemcpyHtoD(pointer, driver.Bytes(value.Data)); err != nil {
 				return nil, err
@@ -2624,7 +2611,7 @@ func execute(
 			if err != nil {
 				return nil, err
 			}
-			auxiliaryLeases = append(auxiliaryLeases, lease)
+			run.auxiliary = append(run.auxiliary, lease)
 		}
 		host := make([]byte, total)
 		for _, part := range staged {
@@ -2786,7 +2773,6 @@ func execute(
 				if err != nil {
 					return fmt.Errorf("launch tensor %d (%s): %w", node.ID, label, err)
 				}
-				submitted = true
 				continue
 			}
 			attributes := node.Attrs
@@ -2796,7 +2782,6 @@ func execute(
 			if err := frame.launcher(state, functions, blas, q8Input, node, attributes, operands); err != nil {
 				return fmt.Errorf("launch tensor %d (%s): %w", node.ID, node.Op, err)
 			}
-			submitted = true
 		}
 		return nil
 	}
@@ -2821,6 +2806,9 @@ func execute(
 	frame := scratch.replayFrame
 	replayed := false
 	var ringBase uint32
+	// A launch that fails may have queued work before it, as the MoE host gather queues its read: from here every exit
+	// waits.
+	run.pending = true
 	if capturing {
 		if exec, ok := execCache.match(compiled, frame); ok {
 			if doorbell != nil {
@@ -2829,7 +2817,6 @@ func execute(
 			if err := state.Driver.GraphLaunch(exec, state.Stream); err != nil {
 				return nil, err
 			}
-			submitted = true
 			replayed = true
 		}
 	}
@@ -2905,18 +2892,18 @@ func execute(
 	if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
 		return nil, errors.Join(serveErr, err)
 	}
+	run.pending = false
 	if rings {
 		serveErr = errors.Join(serveErr, doorbell.failure())
 	}
 	if serveErr != nil {
 		return nil, serveErr
 	}
-	submitted = false
 	if retainOutputs {
-		retained = true
+		run.handedOff = true
 		return &executionResult{
 			values: retainedValues,
-			leases: retainedLeases,
+			leases: run.retained,
 			read:   takeReadBack(readBack, scratch.readBack, len(outputs)),
 		}, nil
 	}

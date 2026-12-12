@@ -101,18 +101,6 @@
       "title": "Restore safe device ownership after errors and cancellation",
       "steps": [
         {
-          "id": "streams",
-          "title": "Drain submitted work before recycling any affected device buffer",
-          "verify": "go test ./internal/cuda/executor -count=1 -run '^TestFailedExecutionDrainsStreamsBeforeLeaseReuse$'",
-          "files": [
-            "internal/cuda/executor"
-          ],
-          "rationale": "SQA-782. Give one cleanup path ownership of draining submitted work before releasing auxiliary, input and retained leases. On failed sync quarantine outstanding buffers. Use one stub-driver trace to inject errors and cancellation after submission and MoE host gather. Assert main and moeReadStream completion before trim, reuse or MemFree. Preserve both errors and avoid extra sync on success.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "media",
           "title": "Release image and video resources even after cancellation or partial construction",
           "verify": "go test ./internal/latentimage -count=1 -run '^TestCancelledImageCleanupReturnsToBaseline$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestVideoCleanupSurvivesCancellationAndPartialConstruction$'",

@@ -44,6 +44,24 @@
       ]
     },
     {
+      "id": "retest-no-lane-starves",
+      "title": "A re-test moved by a landing takes up the lane that has waited longest, so no lane goes unjudged while landings continue",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The re-test orders its lanes by how long each has waited for a verdict, read from its records",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "Every code landing moves the re-test and it starts again at the cuda lane. On 2026-12-12 from 02:54 to 04:50 it started 15 times: the models lane was reached once, models-host and model-journey never, and the run has not finished at any commit, so a red in a later lane stands unseen. Order by the records (which lane's owed tests have waited longest), no interval; finished tests keep their passes."
+        }
+      ]
+    },
+    {
       "id": "type-change-reach",
       "title": "A type's change owes the tests that could see it, not every test that executed a function naming a type that names it",
       "steps": [

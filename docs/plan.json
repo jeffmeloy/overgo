@@ -24,7 +24,10 @@
           "title": "Keep a verified metadata-only landing out of the quiet-machine wait",
           "verify": "go test -count=1 ./internal/landing -run '^(TestMetadataOnlyLandingWhileMeasuring|TestATimedMeasurementAndALandingNeverRunTogether|TestPlanOnlyLandingNeedsNoPlaceholderStep)$'",
           "files": [
+            "cmd/gate/land.go",
             "internal/landing/landing.go",
+            "internal/landing/preflight_holders.go",
+            "internal/landing/preflight_holders_test.go",
             "internal/landing/quiet_test.go",
             "internal/landing/scope_test.go"
           ],
@@ -37,6 +40,7 @@
           "files": [
             "internal/landing/turn.go",
             "internal/landing/scope.go",
+            "internal/landing/landing.go",
             "internal/landing/integrate_test.go",
             "internal/landing/scope_test.go"
           ],

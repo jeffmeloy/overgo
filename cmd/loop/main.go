@@ -132,9 +132,14 @@ func run(args []string) error {
 			return err
 		}
 		sweepGateTemp(os.Stdout)
+		// The runner's starter named the gate's folder its temporary folder, so the runner holds it for its run (SQA-788).
+		gateTemp, err := landing.HoldGateTemp(nil)
+		if err != nil {
+			return err
+		}
 		// A signal asks validate to end and waits while it keeps what it ran, and the run records that the signal ended
 		// it (SQA-723).
-		return runLanesDue(signalled, loopWorktree, os.Stdout, func(checkout string) error {
+		ran := runLanesDue(signalled, loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
 			due, err := filepath.Abs(processlock.LanesDue.Path(loopWorktree))
 			if err != nil {
@@ -146,6 +151,7 @@ func run(args []string) error {
 				processcontrol.BackgroundEnvironment + "=" + landing.AttemptTurnsOf(loopWorktree)}, "-run", "-lanes", "-reached")
 			return errors.Join(ran, context.Cause(signalled))
 		}, func() error { return startLanesRunner(signalled) })
+		return errors.Join(ran, gateTemp.Release())
 	}
 	if *pushCommit != "" {
 		commit, err := pushNamed(signalled, loopWorktree, *pushCommit, pushRemote, *confirmPush, os.Getenv(plan.AutomationWorkerEnvironment) != "")

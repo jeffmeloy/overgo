@@ -36,41 +36,6 @@
           "rationale": "SQA-786. Decide once per append before packing or replay. Require a live selection matching the single token in every sequence. Preserve prompt and projected rows without mutating shared cache state. With a host stub compare embeddings, n-gram inputs and resulting cache against explicit lookup for cached and recurrent one-token tails, StepGreedy, one mismatched packed member and an override. Retain matching F32 and Q8_0 decode feedback and exact cache hits."
         },
         {
-          "id": "undo-clock",
-          "title": "The undo clock's test waits for the landing's word with no bound of its own",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnUndoRunThatOutlastsTwiceItsPassingWallIsSaid$'",
-          "files": [
-            "internal/landing/undo_overrun_test.go"
-          ],
-          "rationale": "The test bounded its wait for the landing's word at ten times the check's passing wall, a hand-picked number: 2.1 s ran out on a loaded machine while the undo run's tree was still being made, and refused linux-integrity/scratch (2026-12-11). The landing cannot end before the test makes the file, so the word is all there is to wait for; a gate that says nothing holds the test to the suite's timeout. Delete the bound and the clock that fed it."
-        },
-        {
-          "id": "scratch",
-          "title": "Keep cached tools and landing scratch alive between child processes",
-          "verify": "go test ./internal/landing -count=1 -run '^TestGateSweepPreservesLiveScratch$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestEachToolIsBuiltOncePerRun$'",
-          "files": [
-            "cmd/loop/improve.go",
-            "cmd/loop/land.go",
-            "cmd/loop/lanes_on_close.go",
-            "cmd/loop/lanes_run.go",
-            "cmd/loop/main.go",
-            "cmd/loop/tool_environment_test.go",
-            "cmd/loop/validate_builds_test.go",
-            "internal/gosource/binaries.go",
-            "internal/landing/driver_identity_test.go",
-            "internal/landing/gate_temp.go",
-            "internal/landing/gate_temp_empty_test.go",
-            "internal/landing/gate_temp_test.go",
-            "internal/landing/host_lanes_test.go",
-            "internal/landing/landing.go",
-            "internal/landing/lanes.go",
-            "internal/landing/run_like_landing.go",
-            "internal/processlock/lock_unix.go",
-            "internal/repoanalysis/lock_resources_test.go"
-          ],
-          "rationale": "SQA-788. Replace the /proc TMPDIR scan with processlock ownership covering creation through release, including child use. Sweep only known abandoned entries under a nonblocking lock. Leave uncertain ownership alone. In an isolated gate directory sweep between phases with no child running. Reuse the same validate binary and landing scratch, then reclaim an orphan after owner exit. Preserve the published 0d367fde956a baseline. Retry only outstanding fill work on matching inputs."
-        },
-        {
           "id": "assembly",
           "title": "Count compiled assembly in execution identities, scorecard reach and landing undo",
           "verify": "go test ./internal/inferencesurface -count=1 -run '^TestAssemblyChangesExecutionIdentity$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestAssemblyMovesTheSurface$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestAssemblyReachesLinkedCells$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestUndoRestoresAssembly$'",

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/landing"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +19,9 @@ import (
 // cycle checkout and starts that binary for each of its validate runs, the dry run, the preflight, the lanes, the
 // cells, the publication and the fill, where each had counted the checkout's identities and built and linked validate
 // again; the binary goes as the run ends. Each build goes to a folder of its own, so the binaries the runs ran count the
-// builds.
+// builds. The run holds the gate's folder its binary is in from its first validate to its end: a sweep between its
+// publication and its fill, when the run starts no process, empties nothing, where the cycle of 2026-12-11's fill
+// found its validate removed by one (SQA-788).
 func TestEachToolIsBuiltOncePerRun(t *testing.T) {
 	t.Parallel()
 	repository, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran.log")
@@ -60,6 +64,9 @@ func main() {
 
 	run := &runRecorder{root: repository}
 	testcheck.NoError(t, measureScorecard(t.Context(), checkout, store, nil, run, repository, validateTo, onTheHost))
+	if dir, removed, err := landing.SweepGateTemp([]string{dataroot.Env + "=" + filepath.Dir(store)}); removed != 0 || err != nil {
+		t.Fatalf("between the run's publication and its fill, a sweep removed %d entries from %s (%v); want none", removed, dir, err)
+	}
 	testcheck.NoError(t, fillCycle(t.Context(), checkout, store, run, validateTo))
 	run.end()
 

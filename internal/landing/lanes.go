@@ -409,17 +409,13 @@ func lanesOf(ctx context.Context, repo string) ([]lane, error) {
 	return found, nil
 }
 
-// laneEnvironment is the environment a lane's command runs in: the gate's own stable test environment, what the lane
+// laneEnvironment is the environment a lane's command runs in: the gate's own stable test environment in gateTemp, what the lane
 // adds, the CUDA driver the host runs, and keys, the settings read once a landing that key cached passes on what go
 // test's cache does not see (the tree's commands' identity). The external data's digest had been one, which no test
 // read since the lanes' tests that read the data run with -count=1, and it walked the whole data root at every landing
 // (SQA-744).
-func laneEnvironment(candidate lane, keys ...string) ([]string, error) {
-	base, err := stableTestEnvironment(nil)
-	if err != nil {
-		return nil, err
-	}
-	return append(append(append(base, candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity()), keys...), nil
+func laneEnvironment(gateTemp GateTemp, candidate lane, keys ...string) []string {
+	return append(append(append(stableTestEnvironment(gateTemp, nil), candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity()), keys...)
 }
 
 // CycleLane is one lane the re-test runs, a set of packages run test by test: its name, the go command it runs a test
@@ -850,15 +846,16 @@ func (l *landing) lanes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	entries, err := l.runLanes(ctx, reached, func(ctx context.Context, candidate lane) (laneRun, error) {
+	entries, err := l.runLanes(ctx, reached, func(ctx context.Context, candidate lane) (_ laneRun, err error) {
 		item := byName[candidate.name]
 		ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
 		fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
-		environment, err := laneEnvironment(candidate, keys...)
+		gateTemp, err := HoldGateTemp(nil)
 		if err != nil {
 			return laneRun{}, err
 		}
-		return l.laneRun(ctx, candidate, environment, ordered, item.pkgTests)
+		defer func() { err = errors.Join(err, gateTemp.Release()) }()
+		return l.laneRun(ctx, candidate, laneEnvironment(gateTemp, candidate, keys...), ordered, item.pkgTests)
 	})
 	if err != nil {
 		return err

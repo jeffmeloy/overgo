@@ -137,11 +137,12 @@ func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, 
 		}
 		w.configured, w.read = configured, true
 	}
-	environment, err := toolEnvironment(os.Environ(), w.configured)
+	gateTemp, environment, err := toolEnvironment(os.Environ(), w.configured)
 	if err != nil {
 		return err.Error(), err
 	}
 	err = runToolEnv(w.ctx, append(environment, clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
+	err = errors.Join(err, gateTemp.Release())
 	if err == nil {
 		return "", nil
 	}
@@ -404,10 +405,16 @@ func configuredEnvironment() (map[string]string, error) {
 }
 
 // toolEnvironment is the environment the gate a landing runs and the detached lanes runner are given: the landing's
-// (landingEnvironment), with their temporary folders in the gate's (landing.ToolTempEnvironment), since the runner
-// outlives the session that starts it and a session's folder ends with the session (SQA-647).
-func toolEnvironment(environ []string, configured map[string]string) ([]string, error) {
-	return landing.ToolTempEnvironment(landingEnvironment(environ, configured))
+// (landingEnvironment), with their temporary folders in the gate's, held until the caller releases it
+// (landing.HoldGateTemp), since the runner outlives the session that starts it and a session's folder ends with the
+// session (SQA-647).
+func toolEnvironment(environ []string, configured map[string]string) (landing.GateTemp, []string, error) {
+	base := landingEnvironment(environ, configured)
+	gateTemp, err := landing.HoldGateTemp(base)
+	if err != nil {
+		return landing.GateTemp{}, nil, err
+	}
+	return gateTemp, gateTemp.Environment(base), nil
 }
 
 // landingEnvironment is the environment a landing's tools run in, from environ, the session's: each setting configured

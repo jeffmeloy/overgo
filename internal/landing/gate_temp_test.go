@@ -19,7 +19,9 @@ func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 	base := []string{dataroot.Env + "=" + root, "TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session, "PATH=" + os.Getenv("PATH")}
 	want := filepath.Join(root, "scratch", "overgo-gate-tmp")
 	for range 2 {
-		environment := testcheck.Must(stableTestEnvironment(base))(t)
+		gateTemp := testcheck.Must(HoldGateTemp(base))(t)
+		environment := stableTestEnvironment(gateTemp, base)
+		testcheck.NoError(t, gateTemp.Release())
 		for _, name := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
 			if got := envLookup(environment, name); got != want {
 				t.Fatalf("%s = %q, want the data root's %q", name, got, want)
@@ -34,7 +36,7 @@ func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 	if info, err := os.Stat(want); err != nil || !info.IsDir() {
 		t.Fatalf("the gate's temporary folder %s was not made: %v", want, err)
 	}
-	if _, err := stableTestEnvironment([]string{"TMPDIR=" + session}); err == nil || !strings.Contains(err.Error(), dataroot.Env) {
+	if _, err := HoldGateTemp([]string{"TMPDIR=" + session}); err == nil || !strings.Contains(err.Error(), dataroot.Env) {
 		t.Fatalf("a session naming no data root was given a temporary folder: %v", err)
 	}
 }

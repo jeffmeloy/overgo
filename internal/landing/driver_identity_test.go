@@ -18,8 +18,10 @@ import (
 func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 	t.Parallel()
 	identity := driver.IdentityEnvironment + "=" + driver.LibraryIdentity()
+	gateTemp := testcheck.Must(HoldGateTemp(nil))(t)
+	t.Cleanup(func() { testcheck.NoError(t, gateTemp.Release()) })
 	for _, candidate := range hostLanes() {
-		env := testcheck.Must(laneEnvironment(candidate))(t)
+		env := laneEnvironment(gateTemp, candidate)
 		if !slices.Contains(env, identity) {
 			t.Errorf("the %s lane runs without %s", candidate.name, identity)
 		}

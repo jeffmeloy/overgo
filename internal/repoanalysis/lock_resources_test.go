@@ -31,6 +31,7 @@ var lockResources = map[string]string{
 	"lanes.lock":                          "the lanes checkout a closing commit's lanes run in, and the commit they last began at",
 	"internal/hfhub/download.go:.lock":    "one file a download writes",
 	"internal/landing/candidate.go:.lock": "one worktree a landing's stages read its candidate in",
+	"internal/landing/gate_temp.go:.lock": "a data root's gate temporary folder: held shared by its users, exclusive by its sweep",
 	"internal/overgodb/backup.go:.lock":   "a store backup's destination",
 	"internal/overgodb/store.go:.lock":    "one store's journal, segments and checkpoints",
 	".res.lock":                           "a Unix machine-wide shared/exclusive resource lock by name",

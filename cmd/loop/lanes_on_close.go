@@ -83,7 +83,7 @@ func lanesAfterLanding(root, reference, commit string, start func() error) (stri
 // (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
 // process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the lanes log.
 // The build runs under ctx, the run's: a run a signal ended starts no runner after it (SQA-736).
-func startLanesRunner(ctx context.Context) error {
+func startLanesRunner(ctx context.Context) (err error) {
 	trunk, err := filepath.Abs(loopWorktree)
 	if err != nil {
 		return err
@@ -119,10 +119,12 @@ func startLanesRunner(ctx context.Context) error {
 	}
 	// The runner outlives the session that starts it, so it keeps its files in the gate's temporary folder and not
 	// in the session's, which ends with the session: the runner at dce1fd7a1 died when it did (SQA-647).
-	environment, err := toolEnvironment(os.Environ(), configured)
+	// The runner holds the folder for its own run once it starts (-lanes-due); this process holds it until then.
+	gateTemp, environment, err := toolEnvironment(os.Environ(), configured)
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, gateTemp.Release()) }()
 	// The runner says what it runs and how each run ended in the lanes log.
 	log, err := os.OpenFile(processlock.LanesLog.Path(trunk), os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
 	if err != nil {

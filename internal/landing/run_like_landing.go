@@ -47,22 +47,17 @@ type RunLikeReport struct {
 // OVERGO_CUDA_TEST=1 when opts.Card is true) without -failfast, recording every
 // top-level pass and failure in test_passes.json, held to the data as its
 // build tags say (plan.DataHeld) (tools-not-hands/run-like-a-landing).
-func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, error) {
+func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, err error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
 		return RunLikeReport{}, err
 	}
-	env, err := stableTestEnvironment(nil)
+	gateTemp, err := HoldGateTemp(nil)
 	if err != nil {
 		return RunLikeReport{}, err
 	}
-	tempDir := ""
-	for _, entry := range env {
-		if value, ok := strings.CutPrefix(entry, "TMPDIR="); ok {
-			tempDir = value
-			break
-		}
-	}
+	defer func() { err = errors.Join(err, gateTemp.Release()) }()
+	env, tempDir := stableTestEnvironment(gateTemp, nil), gateTemp.Dir()
 	// The data a run's results are held to is read as it starts, and none for a run built without the cycle's tags.
 	reads, digest, err := plan.DataHeld(opts.Tags, plan.CurrentDataDigest)
 	if err != nil {

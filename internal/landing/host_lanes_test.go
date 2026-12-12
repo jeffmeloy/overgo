@@ -22,8 +22,10 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	t.Parallel()
 	const name = "overgo-test-landing-card-turn"
 	ctx := atLaneTurn(t.Context(), name)
+	gateTemp := testcheck.Must(HoldGateTemp(nil))(t)
+	t.Cleanup(func() { testcheck.NoError(t, gateTemp.Release()) })
 	rides := func() bool {
-		return slices.ContainsFunc(testcheck.Must(laneEnvironment(lane{}))(t), func(variable string) bool {
+		return slices.ContainsFunc(laneEnvironment(gateTemp, lane{}), func(variable string) bool {
 			return strings.HasPrefix(variable, envsetting.TurnEnvironment+"=") && strings.Contains(variable, name)
 		})
 	}

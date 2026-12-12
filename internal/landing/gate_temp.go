@@ -1,73 +1,116 @@
 package landing
 
 import (
-	"bytes"
 	"errors"
-	"io/fs"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"syscall"
+	"strings"
+
+	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
+	"overgo/internal/processlock"
 )
 
-// processes is where the machine lists its processes, each a directory named by its id holding its environment.
-const processes = "/proc"
+// gateTempName is the folder, in the data root's scratch, that the gate's tests and the processes the loop starts keep
+// their temporary files in (HoldGateTemp).
+const gateTempName = "overgo-gate-tmp"
 
-// GateTempUsers are the processes but self whose environment names dir as their temporary folder (TMPDIR), read from
-// the machine's process list; a machine whose list cannot be read says so, and the folder is then left as it is.
-func GateTempUsers(dir string, self int) ([]int, error) {
-	entries, err := os.ReadDir(processes)
-	if err != nil {
-		return nil, err
-	}
-	naming := []byte("TMPDIR=" + dir)
-	var users []int
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil || pid == self {
-			continue
-		}
-		// A process another user runs, or one that ended as it was read, is not one of the gate's.
-		// A process that ended as it was read says it is gone (ESRCH) or absent; another user's is not readable.
-		environment, err := os.ReadFile(filepath.Join(processes, entry.Name(), "environ"))
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) || errors.Is(err, fs.ErrPermission) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		for variable := range bytes.SplitSeq(environment, []byte{0}) {
-			if bytes.Equal(variable, naming) {
-				users = append(users, pid)
-				break
-			}
-		}
-	}
-	return users, nil
+// GateTemp is the gate's folder held in use: its path, given only with the lock that keeps SweepGateTemp from emptying
+// it, held shared until Release. Every process that keeps files there or hands the folder to the processes it starts
+// holds it for as long as it does, so a sweep sees every live owner by the lock alone: the processes a measurement run
+// or a landing starts name the folder, but the run between two phases, and a landing between two stages, starts none,
+// and a sweep that read the users from the processes naming the folder (SQA-788) emptied the cycle of 2026-12-11's
+// validate build between its publication and its fill. The kernel drops a process's lock as it ends, so a killed owner
+// leaves no state behind.
+type GateTemp struct {
+	dir  string
+	lock *processlock.Lock
 }
 
-// EmptyGateTemp removes what the gate's folder dir holds when no process but self runs with it as its temporary folder
-// (users), and says how many entries went: a test stopped mid-run, a landing killed or a go command ended by a signal
-// leaves its folders there, where no session's own cleanup reaches (4.8 GB in 1,062 entries in the four hours after
-// 67027ca6c moved the folder onto the data volume; working-folders-in-data-root). Where the users cannot be read,
-// nothing is removed.
-func EmptyGateTemp(dir string, self int, users func(dir string, self int) ([]int, error)) (int, error) {
-	live, err := users(dir, self)
-	if err != nil || len(live) > 0 {
-		return 0, err
+// HoldGateTemp holds the one folder the gate's tests and the processes the loop starts keep their temporary files in,
+// made if absent, waiting while a sweep empties it: gateTempName in the scratch of the data root base names (this
+// process's environment where nil), on the data root's filesystem, so a test's hard link from the data root crosses
+// no device, and at one path, since Go's test cache records the TMPDIR a test reads and replays a package only when it
+// is unchanged (SQA-613). A base naming no data root stops the caller.
+func HoldGateTemp(base []string) (GateTemp, error) {
+	dir, err := gateTempDir(base)
+	if err != nil {
+		return GateTemp{}, err
 	}
+	lock, err := processlock.AcquireShared(gateTempLock(dir), clioptions.PrivateFileMode)
+	if err != nil {
+		return GateTemp{}, fmt.Errorf("land: the gate's temporary folder %s cannot be held: %w", dir, err)
+	}
+	return GateTemp{dir: dir, lock: lock}, nil
+}
+
+// Dir is the held folder's path.
+func (held GateTemp) Dir() string { return held.dir }
+
+// Environment returns base (this process's environment where nil) with TMPDIR, GOTMPDIR, TEMP and TMP naming the held
+// folder: the environment of every test, runner, worker and tool the loop starts, so none keeps its files in the
+// temporary folder of the session that started it, which a session that ends removes (SQA-647).
+func (held GateTemp) Environment(base []string) []string {
+	if base == nil {
+		base = os.Environ()
+	}
+	return withSettings(base, [][2]string{{"TMPDIR", held.dir}, {"GOTMPDIR", held.dir}, {"TEMP", held.dir}, {"TMP", held.dir}})
+}
+
+// Release gives the folder up; repeated calls, and a GateTemp never held, are safe.
+func (held GateTemp) Release() error { return held.lock.Close() }
+
+// SweepGateTemp empties the gate's folder of the data root base names where no process holds it (HoldGateTemp), and
+// says where it is and how many entries went: a test stopped mid-run, a landing killed or a go command ended by a
+// signal leaves its folders there, where no session's own cleanup reaches (4.8 GB in 1,062 entries in the four hours
+// after 67027ca6c moved the folder onto the data volume; working-folders-in-data-root). Where a process holds the
+// folder, nothing is removed; one that comes to hold it while the sweep runs waits for the sweep.
+func SweepGateTemp(base []string) (dir string, removed int, err error) {
+	if dir, err = gateTempDir(base); err != nil {
+		return "", 0, err
+	}
+	lock, err := processlock.Acquire(gateTempLock(dir), clioptions.PrivateFileMode)
+	if errors.Is(err, processlock.ErrBusy) {
+		return dir, 0, nil
+	}
+	if err != nil {
+		return dir, 0, err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, err
+		return dir, 0, err
 	}
-	var failed error
-	removed := 0
 	for _, entry := range entries {
-		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
-			failed = errors.Join(failed, err)
+		if removeErr := os.RemoveAll(filepath.Join(dir, entry.Name())); removeErr != nil {
+			err = errors.Join(err, removeErr)
 			continue
 		}
 		removed++
 	}
-	return removed, failed
+	return dir, removed, err
+}
+
+// gateTempLock is the lock of the gate's folder dir: beside it, since a sweep removes what is inside.
+func gateTempLock(dir string) string { return dir + ".lock" }
+
+// gateTempDir is the gate's folder in the data root base names, made if absent (HoldGateTemp).
+func gateTempDir(base []string) (string, error) {
+	if base == nil {
+		base = os.Environ()
+	}
+	root := strings.TrimSpace(envLookup(base, dataroot.Env))
+	if root == "" {
+		return "", fmt.Errorf("land: %s is unset, so there is no data root to keep the gate's temporary folder in; set it to the data root", dataroot.Env)
+	}
+	// An untagged test may not make the gate's folder in the live data root (dataroot.Admit, SQA-725).
+	if err := dataroot.Admit(root); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(dataroot.ForBase(root).Scratch(), gateTempName)
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return "", fmt.Errorf("land: the gate's temporary folder %s cannot be made in the data root: %w", dir, err)
+	}
+	return dir, nil
 }

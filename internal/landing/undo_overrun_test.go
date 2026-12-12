@@ -7,34 +7,23 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
 
-// reportWait is how many times the check's run with the change the test waits for the landing's word.
-const reportWait = 10
-
-// overrunLog is a landing's log that keeps what it is told, from the stages and from the undo run's clock alike: it
-// says once when the check has passed with the change, with the wall from its stage's start, and once when the undo
-// run is said to outlast twice its run with the change.
+// overrunLog is a landing's log that keeps what it is told and says once when the undo run is said to outlast twice
+// its run with the change.
 type overrunLog struct {
-	mu           sync.Mutex
-	said         strings.Builder
-	verifying    time.Time
-	wall         time.Duration
-	passed, told chan struct{}
-	pass, tell   func()
+	mu   sync.Mutex
+	said strings.Builder
+	told chan struct{}
+	tell func()
 }
 
 // newOverrunLog is an overrunLog that has said nothing.
 func newOverrunLog() *overrunLog {
-	o := &overrunLog{passed: make(chan struct{}), told: make(chan struct{})}
-	o.pass = sync.OnceFunc(func() {
-		o.wall = time.Since(o.verifying)
-		close(o.passed)
-	})
+	o := &overrunLog{told: make(chan struct{})}
 	o.tell = sync.OnceFunc(func() { close(o.told) })
 	return o
 }
@@ -42,23 +31,10 @@ func newOverrunLog() *overrunLog {
 func (o *overrunLog) Write(p []byte) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	line := string(p)
-	switch {
-	case strings.HasPrefix(line, "land: stage ") && strings.HasSuffix(strings.TrimSpace(line), ": verify"):
-		o.verifying = time.Now()
-	case strings.HasPrefix(line, "verify: pass") && !o.verifying.IsZero():
-		o.pass()
-	case strings.Contains(line, "it may wait on what only the change sends"):
+	if strings.Contains(string(p), "it may wait on what only the change sends") {
 		o.tell()
 	}
 	return o.said.Write(p)
-}
-
-// passedWall is the wall from the verify stage's start to the check's pass with the change.
-func (o *overrunLog) passedWall() time.Duration {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.wall
 }
 
 func (o *overrunLog) String() string {
@@ -96,21 +72,14 @@ func TestAnUndoRunThatOutlastsTwiceItsPassingWallIsSaid(t *testing.T) {
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	}()
-	// The test waits for the landing's word as long as ten times the check's run with the change: a gate that says
-	// nothing fails here, its run ended with the test's context, where it would wait for ever.
-	passed, due := log.passed, (<-chan time.Time)(nil)
-	for told := false; !told; {
-		select {
-		case <-passed:
-			passed, due = nil, time.After(reportWait*log.passedWall())
-		case <-due:
-			t.Fatalf("the landing did not say its undo run outlasted twice its run with the change within ten times that run, %s:\n%s",
-				reportWait*log.passedWall(), log.String())
-		case <-log.told:
-			told = true
-		case err := <-landed:
-			t.Fatalf("the landing ended %v before saying its undo run outlasted twice its run with the change:\n%s", err, log.String())
-		}
+	// The landing cannot end before the test makes the file, so its word is all there is to wait for. No clock of the
+	// test's bounds the wait: ten times the check's run with the change, 2.1 s, ran out on 2026-12-11 while a loaded
+	// machine was still making the undo run's tree, and refused linux-integrity/scratch. A gate that says nothing
+	// holds the test until the suite's own timeout names it.
+	select {
+	case <-log.told:
+	case err := <-landed:
+		t.Fatalf("the landing ended %v before saying its undo run outlasted twice its run with the change:\n%s", err, log.String())
 	}
 	if said := log.String(); !strings.Contains(said, "twice the") || !strings.Contains(said, "undone-0") {
 		t.Errorf("the landing said its undo run outlasted its bound without the bound or the tree it runs in:\n%s", said)

@@ -17,7 +17,7 @@ import (
 // run's own, which Remove takes with them: the run starts a command's binary as many times as it needs, where a go run
 // or a build of its own for each start had loaded the module, hashed its sources and linked the command again, a validate
 // -run's tools once a cell and the loop's validate once a phase (SQA-756). The folder is made at the first build in the
-// temporary folder the build is given, its TMPDIR (landing.WithToolTemp), where go keeps the build's own files, and this
+// temporary folder the build is given, its TMPDIR (landing.GateTemp.Environment), where go keeps the build's own files, and this
 // process's where the build names none: a session's that ends would take a binary its run still starts (SQA-647). The
 // zero value is ready to use.
 type Binaries struct {

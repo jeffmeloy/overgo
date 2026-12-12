@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/landing"
 	"overgo/internal/testcheck"
 )
 
@@ -20,9 +19,11 @@ func TestADetachedRunnerOutlivesItsStartersTemporaryFolder(t *testing.T) {
 	session := filepath.Join(t.TempDir(), "run-session")
 	testcheck.NoError(t, os.MkdirAll(session, 0o755))
 	environ := []string{"TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session}
-	environment := testcheck.Must(toolEnvironment(environ, map[string]string{dataroot.Env: root}))(t)
+	gateTemp, environment, err := toolEnvironment(environ, map[string]string{dataroot.Env: root})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.NoError(t, gateTemp.Release()) })
 	testcheck.NoError(t, os.RemoveAll(session))
-	want := filepath.Join(dataroot.ForBase(root).Scratch(), landing.GateTempName)
+	want := filepath.Join(dataroot.ForBase(root).Scratch(), "overgo-gate-tmp")
 	for _, name := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
 		value := ""
 		for _, entry := range environment {
@@ -37,7 +38,7 @@ func TestADetachedRunnerOutlivesItsStartersTemporaryFolder(t *testing.T) {
 			t.Fatalf("%s's folder %s went with the session's: %v", name, value, err)
 		}
 	}
-	if _, err := toolEnvironment(environ, nil); err == nil {
+	if _, _, err := toolEnvironment(environ, nil); err == nil {
 		t.Fatal("a session and configuration naming no data root were given a temporary folder")
 	}
 }

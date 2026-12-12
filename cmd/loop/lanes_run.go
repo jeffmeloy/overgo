@@ -121,16 +121,13 @@ func sayLastLanesRun(root string, output io.Writer) {
 	}
 }
 
-// sweepGateTemp empties the gate's folder of what work that runs no more left there, where no process but this one
-// runs with it as its temporary folder (landing.EmptyGateTemp), and says what it did; a landing and a lanes runner do
-// it as they start, so nothing a stopped test or killed landing left there piles up (working-folders-in-data-root).
+// sweepGateTemp empties the gate's folder of what work that runs no more left there, where no process holds it
+// (landing.SweepGateTemp), and says what it did; a landing and a lanes runner do it as they start, before they hold the
+// folder themselves, so nothing a stopped test or killed landing left there piles up (working-folders-in-data-root).
 func sweepGateTemp(output io.Writer) {
-	dir, err := landing.GateTempDir(nil)
-	if err == nil {
-		var removed int
-		if removed, err = landing.EmptyGateTemp(dir, os.Getpid(), landing.GateTempUsers); removed > 0 {
-			fmt.Fprintf(output, "loop: emptied %d entries no running process uses from %s\n", removed, dir)
-		}
+	dir, removed, err := landing.SweepGateTemp(nil)
+	if removed > 0 {
+		fmt.Fprintf(output, "loop: emptied %d entries no running process holds from %s\n", removed, dir)
 	}
 	if err != nil {
 		fmt.Fprintf(output, "loop: the gate's folder was not emptied: %v\n", err)

@@ -857,15 +857,14 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	// The built binary and every build and test it starts keep their files in the gate's temporary folder, not in the
 	// session's, which a session that ends takes with it: the runner at dce1fd7a1 lost its own binary's folder (SQA-647).
 	env := slices.Concat(dataroot.EnvWith(loopEnvironment(), filepath.Dir(store)), environment)
-	gateTemp, err := landing.GateTempDir(env)
-	if err != nil {
-		return err
-	}
-	env = landing.WithToolTemp(env, gateTemp)
 	builds, held := ctx.Value(validateBuildsKey{}).(*validateBuilds)
 	if !held {
 		builds = &validateBuilds{}
 		defer func() { err = errors.Join(err, builds.remove()) }()
+	}
+	env, err = builds.hold(env)
+	if err != nil {
+		return err
 	}
 	binary, err := builds.binary(ctx, checkout, env)
 	if err != nil {
@@ -883,6 +882,24 @@ type validateBuilds struct {
 	binaries gosource.Binaries
 	// built is the binary of each checkout at its commit.
 	built map[string]string
+	// gateTemp is the gate's folder the binaries are kept in, held from the run's first validate until remove: between
+	// two phases the run starts no process that names the folder, and the sweep of a runner the cycle of 2026-12-11
+	// started as it let the lanes go emptied it between publication and fill, so the fill found no validate (SQA-788).
+	gateTemp landing.GateTemp
+}
+
+// hold is env with the temporary folders of the run's builds and every process it starts in the gate's, held from the
+// first ask until remove (landing.HoldGateTemp). A run keeps one data root, so the folder of its first ask is the
+// folder of every later one.
+func (builds *validateBuilds) hold(env []string) ([]string, error) {
+	if builds.gateTemp.Dir() == "" {
+		gateTemp, err := landing.HoldGateTemp(env)
+		if err != nil {
+			return nil, err
+		}
+		builds.gateTemp = gateTemp
+	}
+	return builds.gateTemp.Environment(env), nil
 }
 
 // validateBuildsKey is the key a measurement run's context keeps its validate builds under (runRecorder.validating).
@@ -918,10 +935,12 @@ func (builds *validateBuilds) binary(ctx context.Context, checkout string, env [
 	return binary, nil
 }
 
-// remove removes what the run built.
+// remove removes what the run built and gives up the gate's folder.
 func (builds *validateBuilds) remove() error {
 	builds.built = nil
-	return builds.binaries.Remove()
+	err := errors.Join(builds.binaries.Remove(), builds.gateTemp.Release())
+	builds.gateTemp = landing.GateTemp{}
+	return err
 }
 
 // runValidate runs a built validate as command says and, where it exits nonzero, says why. Its first line is the exit

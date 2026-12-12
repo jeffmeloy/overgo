@@ -96,7 +96,7 @@ out = subprocess.check_output(["nvcc", "--version"], text=True)
 m = re.search(r"release\s+([0-9.]+),\s+V([0-9.]+)", out)
 if m:
     doc = json.load(open("kernels/manifest.json"))
-    doc["cuda_toolkit"] = m.group(1)
+    doc["cudaToolkit"] = m.group(1)
     doc["nvcc"] = m.group(2)
     with open("kernels/manifest.json", "w") as f:
         json.dump(doc, f, indent=2)
@@ -110,6 +110,7 @@ PY
       go build -o bin/overgo-recipe ./cmd/recipe
       echo -n "Rebuilt cuda-smoke output: "
       ./bin/overgo-cuda-smoke
+      tar -cf /content/.colab_ptx_overlay.tar kernels/manifest.json internal/cuda/kernel/*.ptx internal/cuda/executor/ 2>/dev/null || true
     fi
   else
     echo "cuda-smoke output: $SMOKE_OUT"

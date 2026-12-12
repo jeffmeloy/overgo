@@ -10,6 +10,9 @@ export PATH="/usr/local/go/bin:$PATH"
 cd "$WORKDIR"
 git fetch origin "$BRANCH"
 git reset --hard "origin/$BRANCH"
+if [ -f /content/.colab_ptx_overlay.tar ]; then
+  tar -xf /content/.colab_ptx_overlay.tar -C "$WORKDIR"
+fi
 
 echo "Rebuilding overgo-bookstudio & overgo-bookstudio-bench..."
 export CGO_ENABLED=1

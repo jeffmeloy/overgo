@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,7 +33,7 @@ import (
 // m1Archive holds golden m1 of the pinned dataset reference (combine_sharegpt at
 // 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827, per
 // docs/verification/test-data-origins.json): its SFT export (the manifest and the ShareGPT shards of the three
-// partitions) and the dump's conversation and message tables. m1Pinned names each member read and its SHA-256 there.
+// partitions) and the dump's conversation table. m1Pinned names each member read and its SHA-256 there.
 const m1Archive = "internal/artifact/testdata/combine_sharegpt_identity.tar.gz"
 
 var m1Pinned = map[string]string{
@@ -43,20 +42,15 @@ var m1Pinned = map[string]string{
 	"fixtures/golden/m1/export/sharegpt/validation.jsonl": "ce01b9717bcc0c8434aec47a538943ecd64d57df17233d5122c8725993d42cb6",
 	"fixtures/golden/m1/export/sharegpt/test.jsonl":       "63364522458685766529e4b76df1e97750dca3928bffa8db31a09df679b73447",
 	"fixtures/golden/m1/dump/conversation.jsonl":          "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27",
-	"fixtures/golden/m1/dump/message.jsonl":               "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4",
 }
 
 // m1Partitions are the partitions golden m1 exports, in the order the test imports them.
 var m1Partitions = []string{"train", "validation", "test"}
 
-// m1Manifest is what the test reads of golden m1's export manifest: its counts, its exclusions by source and reason,
-// each source's use, and each exported shard's record count.
+// m1Manifest is what the test reads of golden m1's export manifest: its counts, each source's use, and each exported
+// shard's record count.
 type m1Manifest struct {
-	Counts   struct{ Excluded, Exported, In int }
-	Excluded []struct {
-		Count          int
-		Reason, Source string
-	}
+	Counts  struct{ Exported, In int }
 	Sources map[string]struct{ Use string }
 	Files   map[string]struct{ Records int }
 }
@@ -201,8 +195,9 @@ func (run preparer) prepare(t *testing.T, ctx context.Context, source artifact.I
 //   - Admitted IDs: each partition's import holds the export's rows in order, each file read back to its row's
 //     identity, and those identities are the clean hashes of exactly the conversations m1 exports: 212 distinct
 //     conversations of the 266 it counts in, each primarily from a source m1 uses to train.
-//   - Exclusions: the 54 conversations m1 counts in and the import does not hold are the manifest's exclusions by
-//     source and reason (the eval source's, those holding a tool or media turn, the rest overlapping evaluation).
+//   - Exclusions: m1's 54 conversations counted in and not exported are the manifest's exclusions by source and
+//     reason; internal/dataset TestRawM1SourcesReachTheAdmittedRowsWithReasons holds them, from the raw sources
+//     through the same importer, and this test holds the 266 and 212.
 //   - Source occurrences and inventory: every imported training file is the source of one SFT record or a skip,
 //     each record's sources are m1 conversations by primary source and position, and each record is the one the
 //     materializer opens by its identity, trained on exactly when the split admits it to training.
@@ -225,17 +220,6 @@ func TestImportedSFTInventoryMatchesTheAdmittedM1Rows(t *testing.T) {
 	var manifest m1Manifest
 	testcheck.NoError(t, json.Unmarshal(m1["fixtures/golden/m1/export/manifest.json"], &manifest))
 	conversations := m1Rows[m1Conversation](t, m1["fixtures/golden/m1/dump/conversation.jsonl"])
-	kinds := map[string]map[string]bool{}
-	for _, message := range m1Rows[struct {
-		ConvID string `json:"conv_id"`
-		Kind   string
-	}](t, m1["fixtures/golden/m1/dump/message.jsonl"]) {
-		if kinds[message.ConvID] == nil {
-			kinds[message.ConvID] = map[string]bool{}
-		}
-		kinds[message.ConvID][message.Kind] = true
-	}
-
 	roots, store := overgodbtest.DataRoot(t)
 	sources := t.TempDir()
 	vocabulary := t.TempDir()
@@ -255,9 +239,9 @@ func TestImportedSFTInventoryMatchesTheAdmittedM1Rows(t *testing.T) {
 	importedFiles := map[string]string{} // an imported training file's name: its row's identity
 	admitted := map[string]string{}      // a row's identity: its partition
 	for _, partition := range m1Partitions {
-		registered, formats, err := dataset.ImportCommonFormat(ctx, store, "m1-"+partition, shard(partition), roots.Datasets)
-		if err != nil || !registered.Changed || !slices.Equal(formats, []string{"sharegpt"}) {
-			t.Fatalf("importing m1's %s partition: %+v, formats %v, %v", partition, registered, formats, err)
+		registered, read, err := dataset.ImportCommonFormat(ctx, store, "m1-"+partition, shard(partition), roots.Datasets)
+		if err != nil || !registered.Changed || !slices.Equal(read.Formats, []string{"sharegpt"}) || len(read.Excluded) != 0 {
+			t.Fatalf("importing m1's %s partition: %+v, read %+v, %v", partition, registered, read, err)
 		}
 		imported[partition] = registered
 		rows := readerIdentities(t, m1["fixtures/golden/m1/export/sharegpt/"+partition+".jsonl"])
@@ -298,27 +282,6 @@ func TestImportedSFTInventoryMatchesTheAdmittedM1Rows(t *testing.T) {
 		} else if manifest.Sources[conversation.PrimarySource].Use != conversationTrain {
 			t.Errorf("imported row %s is m1's conversation %s, primarily from %s, which m1 does not train on", identity, conversation.ID, conversation.PrimarySource)
 		}
-	}
-
-	// Exclusions: the conversations m1 counts in that the import does not hold, by source and reason.
-	excluded, wantExcluded := map[string]int{}, map[string]int{}
-	for _, entry := range manifest.Excluded {
-		wantExcluded[entry.Source+": "+entry.Reason] += entry.Count
-	}
-	for hash, conversation := range counted {
-		if _, held := admitted[hash]; held {
-			continue
-		}
-		reason := "overlaps-eval"
-		if manifest.Sources[conversation.PrimarySource].Use == "eval" {
-			reason = "eval-source"
-		} else if len(kinds[conversation.ID]) != 1 || !kinds[conversation.ID]["text"] {
-			reason = "unsupported-kind"
-		}
-		excluded[conversation.PrimarySource+": "+reason]++
-	}
-	if !maps.Equal(excluded, wantExcluded) || len(counted)-len(admitted) != manifest.Counts.Excluded {
-		t.Errorf("the conversations m1 counts in and the import lacks are %v, its manifest excludes %v", excluded, wantExcluded)
 	}
 
 	// Source occurrences and the derived inventory of the training partition.

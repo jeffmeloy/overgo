@@ -219,6 +219,13 @@
       "recorded": "the file's bytes unchanged; its test holds them to the pin's inventory digest"
     },
     {
+      "path": "internal/dataset/testdata/combine_sharegpt_m1_manifest.json",
+      "obtained": [
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/export/manifest.json, sha256 05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"
+      ],
+      "recorded": "the file's bytes unchanged; its test holds them to the pin's inventory digest"
+    },
+    {
       "path": "internal/trainingworkflow/testdata/reference_exports/pairs.jsonl",
       "obtained": [
         "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m6/export-pairs/pairs/train.jsonl, sha256 9b45d6533193cb5badece32401cc01e337ec220c4937bb499250e2920be93764, line 1",

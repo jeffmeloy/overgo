@@ -455,25 +455,6 @@
       ]
     },
     {
-      "id": "m1-raw-import",
-      "title": "M1's raw sources reach its admitted rows through production stages",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Decide raw M1 parity from the pinned crosswalk. Use one production path for per-record imports, exclusions and original partitions.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestRawM1SourcesReachTheAdmittedRowsWithReasons$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestImportedSFTInventoryMatchesTheAdmittedM1Rows$'",
-          "files": [
-            "internal/dataset",
-            "internal/trainingworkflow/conversation_sft.go",
-            "internal/trainingworkflow/m1_parity_test.go",
-            "internal/server/library_workspace.go",
-            "docs/verification/test-data-origins.json"
-          ],
-          "rationale": "Note: c6c0589f5 proved only the exported rows. Start with ImportCommonFormat, conversationSplit and the pinned reader. Handle legacy_combine and quarantine a malformed record without losing its file. Reuse ranking, cleaning, tools, exact and eval overlap logic from reference_*_port_test.go and remove duplicate ports. Match reasons by source and the M1 partitions. If the contract ends at exports, document that limit and retire this row without claiming raw parity."
-        }
-      ]
-    },
-    {
       "id": "eligibility",
       "title": "Develop lexical, vector and media parity independently on pinned inputs before assigning roles",
       "steps": [

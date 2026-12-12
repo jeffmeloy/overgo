@@ -245,7 +245,7 @@ func (source ReferenceSource) read(value any) (ReferenceRecord, error) {
 	if convention == nil {
 		convention = conventionByAnchor(object)
 		if convention == nil {
-			return ReferenceRecord{}, quarantined("no-convention", "the record is none of alpaca {instruction, output}, ShareGPT {conversations} or OpenAI {messages}")
+			return ReferenceRecord{}, quarantined("no-convention", "the record is none of alpaca {instruction, output}, ShareGPT {conversations}, old combine {conversation} or OpenAI {messages}")
 		}
 	}
 	roles := convention.Roles
@@ -290,8 +290,8 @@ func (source ReferenceSource) read(value any) (ReferenceRecord, error) {
 	return mapped, nil
 }
 
-// conventionByAnchor is the convention whose anchor the record holds: a message list, ShareGPT conversations, or
-// alpaca's instruction and output.
+// conventionByAnchor is the convention whose anchor the record holds: a message list, ShareGPT conversations, the
+// old combine_sharegpt output's conversation, or alpaca's instruction and output.
 func conventionByAnchor(record map[string]any) *ReferenceConvention {
 	_, instruction := record["instruction"]
 	_, output := record["output"]
@@ -300,6 +300,8 @@ func conventionByAnchor(record map[string]any) *ReferenceConvention {
 		return &ConventionOpenAIMessages
 	case record["conversations"] != nil:
 		return &ConventionShareGPT
+	case record["conversation"] != nil:
+		return &ConventionLegacyCombine
 	case instruction && output:
 		return &ConventionAlpaca
 	}

@@ -200,7 +200,7 @@ func libraryRegisterRoute(response http.ResponseWriter, request *http.Request, r
 		// A demo's name imports the set the server carries under that name; a file path
 		// imports a common chat format; a directory registers as it stands.
 		var registered dataset.RegisteredDataset
-		var formats []string
+		var imported dataset.CommonFormatImport
 		var err error
 		switch source, demo := strings.TrimSpace(body.Path), strings.TrimSpace(body.Demo); {
 		case source+demo != "" && intake.DatasetRoot == "":
@@ -220,7 +220,7 @@ func libraryRegisterRoute(response http.ResponseWriter, request *http.Request, r
 			// ends with it listed, also on a store that lists it no longer.
 			fallthrough
 		case source != "":
-			registered, formats, err = dataset.ImportCommonFormat(request.Context(), repository, body.Name, source, intake.DatasetRoot)
+			registered, imported, err = dataset.ImportCommonFormat(request.Context(), repository, body.Name, source, intake.DatasetRoot)
 		default:
 			registered, err = dataset.RegisterDirectoryDatasetAs(request.Context(), repository, strings.TrimSpace(body.Name), strings.TrimSpace(body.Directory), body.Modality)
 		}
@@ -230,7 +230,7 @@ func libraryRegisterRoute(response http.ResponseWriter, request *http.Request, r
 		}
 		writeJSON(response, http.StatusOK, map[string]any{
 			"kind": body.Kind, "name": body.Name, "dataset": registered.Dataset, "commit": registered.Commit,
-			"files": registered.Files, "bytes": registered.Bytes, "changed": registered.Changed, "formats": formats,
+			"files": registered.Files, "bytes": registered.Bytes, "changed": registered.Changed, "formats": imported.Formats, "excluded": imported.Excluded,
 		})
 	case "provider":
 		declare := intake.DeclareProvider

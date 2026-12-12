@@ -102,7 +102,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 			return LaneTestRun{ReachErr: err}, err
 		}
 	}
-	binary, built, err := binaryRun(ctx, test.Root, test.Module, test.Scratch, testLog, covered.Arguments, test.Environment)
+	binary, built, err := binaryRun(ctx, test.Root, test.Module, test.Scratch, testLog, covered.Folder(), covered.Arguments, test.Environment)
 	if err != nil {
 		return LaneTestRun{ReachErr: err}, err
 	}
@@ -144,8 +144,9 @@ func logReads(test LaneTest, ran LaneTestRun, testLog string) (map[string]string
 		return nil, err
 	}
 	// A test that starts a process keeps no reads: what its processes read is in no log, so its pass is held by the
-	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone).
-	if test.Spawns || ran.Reach.Spawns || ran.ReachErr != nil && plan.TestSpawns(test.Root, test.Package, test.Test) {
+	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone); a child whose
+	// code its reach holds is such a process.
+	if test.Spawns || ran.Reach.Spawns || ran.Reach.Children > 0 || ran.ReachErr != nil && plan.TestSpawns(test.Root, test.Package, test.Test) {
 		return nil, nil
 	}
 	// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.

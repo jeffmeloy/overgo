@@ -39,13 +39,14 @@ func GoVerb(args []string) (string, bool) {
 func GoVerbRunsCode(verb string) bool { return slices.Contains(goVerbsRunningCode, verb) }
 
 // runsModuleCode says a process a command starts runs this module's own Go code, which the starting process's coverage
-// cannot see: go run, go test or go generate, the running binary run again, or a binary whose build names the same main
-// module. git, ffmpeg, a browser and go's other verbs run none of it, and a test that starts only those keeps its
-// executed reach (SQA-691: each had been read as spawning, its reach discarded and the test rerun at every commit).
-func runsModuleCode(path, directory string, args []string) bool {
+// cannot see unless the child writes its own (coveredChild): go run, go test or go generate, the running binary run
+// again (self), or a binary whose build names the same main module. git, ffmpeg, a browser and go's other verbs run none
+// of it, and a test that starts only those keeps its executed reach (SQA-691: each had been read as spawning, its reach
+// discarded and the test rerun at every commit).
+func runsModuleCode(path, directory string, args []string) (runs, self bool) {
 	if filepath.Base(path) == "go" {
 		verb, named := GoVerb(args)
-		return named && GoVerbRunsCode(verb)
+		return named && GoVerbRunsCode(verb), false
 	}
 	// A relative path with a separator is the command's directory's, as exec reads it.
 	if !filepath.IsAbs(path) && strings.ContainsRune(path, filepath.Separator) && directory != "" {
@@ -53,19 +54,20 @@ func runsModuleCode(path, directory string, args []string) bool {
 	}
 	resolved, lookErr := exec.LookPath(path)
 	started, startedErr := os.Stat(resolved)
-	self, selfErr := os.Executable()
-	running, runningErr := os.Stat(self)
-	if lookErr == nil && startedErr == nil && selfErr == nil && runningErr == nil && os.SameFile(started, running) {
-		return true
+	running, selfErr := os.Executable()
+	runningInfo, runningErr := os.Stat(running)
+	if lookErr == nil && startedErr == nil && selfErr == nil && runningErr == nil && os.SameFile(started, runningInfo) {
+		return true, true
 	}
 	// A file go wrote is read for the module it was built from; one it did not write is no module's.
 	child, readErr := buildinfo.ReadFile(resolved)
 	own, known := debug.ReadBuildInfo()
-	return lookErr == nil && readErr == nil && known && child.Main.Path != "" && child.Main.Path == own.Main.Path
+	return lookErr == nil && readErr == nil && known && child.Main.Path != "" && child.Main.Path == own.Main.Path, false
 }
 
-// moduleChild is the command that starts a process running the module's own code (runsModuleCode), apart from every
-// other command, so a coverage profile names it when, and only when, its process started one (plan's spawnStarters).
+// moduleChild is the command that starts a process running the module's own code (runsModuleCode) that writes no
+// coverage of its own to the run's folder (coveredChild), apart from every other command, so a coverage profile names it
+// when, and only when, its process started one (plan's spawnStarters).
 func moduleChild(path string, args ...string) *exec.Cmd { return exec.Command(path, args...) }
 
 // treeRead says what of the module a go command started with args in directory loads: whole where it loads packages of
@@ -158,20 +160,31 @@ func within(directory, named string) string {
 	return filepath.Join(directory, named)
 }
 
-// commandFor is the command that starts path with args in directory: moduleChild where the process runs the module's
-// own code. A go command that loads the module's packages reads the tree's identity the gate gives the tests it runs
-// (envsetting.TreeIdentity), so go test's cache keys the pass of a test that starts one, through any helper, on the
-// tree the child read: it keys a pass on the test binary and the files the test opens, not on what a child built or
-// listed (SQA-692: go list guards and a command a test reached through a helper replayed passes over broken code).
-func commandFor(path, directory string, args []string) *exec.Cmd {
+// commandFor is the command that starts path with args in directory, and the coverage folder of the run it is part of
+// where the process is one of the module's code that its starter names there (coveredChild; named says the starter can):
+// a child of the running binary under such a folder writes its coverage there, and every other process that runs the
+// module's own code is moduleChild. A go command that loads the module's packages reads the tree's identity the gate
+// gives the tests it runs (envsetting.TreeIdentity), so go test's cache keys the pass of a test that starts one, through
+// any helper, on the tree the child read: it keys a pass on the test binary and the files the test opens, not on what a
+// child built or listed (SQA-692: go list guards and a command a test reached through a helper replayed passes over
+// broken code).
+func commandFor(path, directory string, args []string, named bool) (*exec.Cmd, string) {
 	switch whole, own := treeRead(path, directory, args); {
 	case whole:
 		_ = envsetting.Neutral(envsetting.TreeIdentity, "keys a test that starts go on the module's packages on the tree, which go test's cache does not see")
 	case own != "":
 		ownPackageFiles(own)
 	}
-	if runsModuleCode(path, directory, args) {
-		return moduleChild(path, args...)
+	runs, self := runsModuleCode(path, directory, args)
+	folder := ""
+	if runs && named {
+		folder = coverFolder()
 	}
-	return exec.Command(path, args...)
+	switch {
+	case runs && (!self || folder == ""):
+		return moduleChild(path, args...), folder
+	case runs:
+		args = coveredArguments(args, folder)
+	}
+	return exec.Command(path, args...), folder
 }

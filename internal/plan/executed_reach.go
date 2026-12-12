@@ -25,35 +25,41 @@ import (
 
 // CoveredRun is one lane test's go test run with what its pass keeps of what it executed (retries-keep-passes), the one
 // way the gate's lanes and the re-test run a test alone: Arguments write the coverage of the whole of the module to a
-// profile Reach reads, except for a test that starts a process, by its own source (TestSpawns) or by the reach its last
-// pass kept, whose process's code its profile cannot hold. That test runs without coverage, whose counters, written by
-// every block on every worker, slowed parallel code tenfold, and its reach says it spawns, which its package reach then
-// judges (SQA-677: 76 spawning tests ran instrumented and their profiles were thrown away, 19.2 min on five cmd/evaluate
-// tests at b5158e298).
+// profile Reach reads, in a folder of the run's own (Folder), where a run of its test binary also has every process of
+// the module's code it starts through processcontrol, the binary run again among them, write its coverage and be named
+// (coveredChildren), so the reach holds what its children executed. A test that starts a process some other way, by its
+// own source (TestSpawns), or by the reach its last pass kept, runs without coverage, whose counters, written by every
+// block on every worker, slowed parallel code tenfold, and its reach says it spawns, which its package reach then judges
+// (SQA-677: 76 spawning tests ran instrumented and their profiles were thrown away, 19.2 min on five cmd/evaluate tests
+// at b5158e298).
 type CoveredRun struct {
-	Arguments                        []string
-	root, module, pkg, test, profile string
-	spawns                           bool
+	Arguments                                []string
+	root, module, pkg, test, folder, profile string
+	spawns                                   bool
 }
 
 // NewCoveredRun is the run of the one test the step's arguments, its package last, name in the checkout at root of
-// module, its profile made in scratch (the system's temporary folder where empty); spawned says the test's last kept
-// reach started a process.
+// module, its coverage kept in a folder made in scratch (the system's temporary folder where empty); spawned says the
+// test's last kept reach started a process.
 func NewCoveredRun(root, module, scratch string, arguments []string, pkg, test string, spawned bool) CoveredRun {
 	run := CoveredRun{Arguments: arguments, root: root, module: module, pkg: pkg, test: test}
 	if run.spawns = spawned || TestSpawns(root, pkg, test); run.spawns || module == "" {
 		return run
 	}
-	if made, err := os.CreateTemp(scratch, "overgo-cover-*.out"); err == nil {
-		run.profile = made.Name()
-		_ = made.Close()
+	if folder, err := os.MkdirTemp(scratch, "overgo-cover-*"); err == nil {
+		run.folder, run.profile = folder, filepath.Join(folder, "profile.out")
 		run.Arguments = coverArguments(arguments, module, run.profile)
 	}
 	return run
 }
 
-// Reach is what the run's pass executed: the functions its profile names, or, for a test that starts a process, that
-// it spawns, with no functions its coverage could not see.
+// Folder is the run's coverage folder, which a run of its test binary is handed (-test.gocoverdir and
+// processcontrol.CoverFolderEnvironment); none for a run without coverage.
+func (run CoveredRun) Folder() string { return run.folder }
+
+// Reach is what the run's pass executed: the functions its profile names, with its children's where it started any
+// (coveredChildren); or, for a test that starts a process whose code its coverage cannot see, that it spawns, with no
+// functions, which its package reach then judges.
 func (run CoveredRun) Reach() (ExecutedReach, error) {
 	switch {
 	case run.spawns:
@@ -61,13 +67,22 @@ func (run CoveredRun) Reach() (ExecutedReach, error) {
 	case run.profile == "":
 		return ExecutedReach{}, errors.New("the run wrote no coverage profile")
 	}
-	return passReach(run.root, run.module, run.pkg, run.test, run.profile)
+	children, profile, err := coveredChildren(run.root, run.folder, run.profile)
+	switch {
+	case errors.Is(err, errChildUnread):
+		return ExecutedReach{Machine: MachineIdentity(), Spawns: true, Children: children}, nil
+	case err != nil:
+		return ExecutedReach{Children: children}, err
+	}
+	reach, err := passReach(run.root, run.module, run.pkg, run.test, profile)
+	reach.Children = children
+	return reach, err
 }
 
-// Close removes the run's profile.
+// Close removes the run's coverage.
 func (run CoveredRun) Close() {
-	if run.profile != "" {
-		_ = os.Remove(run.profile)
+	if run.folder != "" {
+		_ = os.RemoveAll(run.folder)
 	}
 }
 
@@ -78,10 +93,11 @@ func coverArguments(arguments []string, module, profile string) []string {
 	return slices.Concat(arguments[:pkg], []string{"-coverpkg=" + module + "/...", "-coverprofile=" + profile}, arguments[pkg:])
 }
 
-// spawnStarters are the functions a process the module starts goes through when it runs the module's own Go code
-// (processcontrol's moduleChild): a pass that executed one started a process whose code its coverage cannot see. A
-// process that runs other code, git, ffmpeg or a browser, goes through none, and its starter's reach stands (SQA-691:
-// every process the module started had been counted, so 40 tests that started only git or ffmpeg lost their reach).
+// spawnStarters are the functions a process the module starts goes through when it runs the module's own Go code and
+// writes no coverage to the run's folder (processcontrol's moduleChild): a pass that executed one started a process whose
+// code its coverage cannot see. A process that runs other code, git, ffmpeg or a browser, goes through none, and its
+// starter's reach stands (SQA-691: every process the module started had been counted, so 40 tests that started only git
+// or ffmpeg lost their reach); nor does a child of the test's binary under the run's folder (CoveredRun).
 var spawnStarters = []string{"internal/processcontrol/module_child.go moduleChild"}
 
 // ExecutedFunctions are the functions of the checkout at root, of module, a coverage profile says ran, each keyed by its

@@ -77,11 +77,13 @@ func ReadTestReach(root string) (map[string]TestReach, error) {
 const spawnsByModuleCode = 1
 
 // ExecutedReach is a test's reach as its pass reports it, to be kept (RecordTestReaches): TestReach with its functions
-// named.
+// named, and how many processes of the module's code its run started under its coverage folder (CoveredRun), whose
+// reads no test log holds; the record keeps no count of them.
 type ExecutedReach struct {
 	Commit, Machine string
 	Spawns          bool
 	Functions       []string
+	Children        int
 }
 
 // RecordTestReaches keeps each reach as what its test's last pass executed at root, in one reading and one writing of

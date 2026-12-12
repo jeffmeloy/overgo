@@ -13,8 +13,6 @@ import (
 	"syscall"
 )
 
-const unixCardFileMode = 0o600
-
 func unixRefusalPath(name string, holder uint32) (string, error) {
 	return unixLockPath(name, unixRefusedToken+strconv.FormatUint(uint64(holder), 10))
 }
@@ -49,7 +47,7 @@ func sayRefused(name string, holder uint32) {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(path, []byte("1"), unixCardFileMode)
+	_ = os.WriteFile(path, []byte("1"), privateFileMode)
 }
 
 type unixPartsHolder struct {

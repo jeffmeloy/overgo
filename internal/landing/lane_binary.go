@@ -31,8 +31,8 @@ var laneBinaries sync.Map
 // which checked and linked the package's binary again, 2.1 to 2.6 s of a browser test that runs in 0.6 s (SQA-717). The
 // binary is kept in the run's scratch, which goes with the run, and the runs of one scratch share it. It answers false
 // where no scratch is given, an argument is none it knows, or the run is not read as events, and go test runs the test
-// itself.
-func binaryRun(ctx context.Context, root, module, scratch, testLog string, arguments, environment []string) (processcontrol.Command, bool, error) {
+// itself. coverage is the run's coverage folder, none for a run without coverage.
+func binaryRun(ctx context.Context, root, module, scratch, testLog, coverage string, arguments, environment []string) (processcontrol.Command, bool, error) {
 	if module == "" || scratch == "" || len(arguments) < 2 || arguments[0] != "test" {
 		return processcontrol.Command{}, false, nil
 	}
@@ -75,18 +75,15 @@ func binaryRun(ctx context.Context, root, module, scratch, testLog string, argum
 	if testLog != "" {
 		args = append(args, "-test.testlogfile="+testLog)
 	}
-	// A covered binary a test starts again (os.Args[0]) writes its coverage where GOCOVERDIR says, and without one says
-	// on its standard error that it wrote none, which a test reading its child's output took for the child's own last
-	// line (TestTrainingCommandRunsAWorkbenchRewardRun failed the Linux baseline's lanes, 2026-12-09). Each run has a
-	// folder of its own in the scratch, which goes with the run.
-	coverage, err := os.MkdirTemp(scratch, "covdata-")
-	if err != nil {
-		return processcontrol.Command{}, false, err
+	// A covered run hands its binary the run's coverage folder (plan.CoveredRun.Folder): its own counters go there, and
+	// so do those of every process of the module's code it starts through processcontrol, which names each there.
+	if coverage != "" {
+		args = append(args, "-test.gocoverdir="+coverage)
+		if environment == nil {
+			environment = os.Environ()
+		}
+		environment = append(slices.Clone(environment), processcontrol.CoverFolderEnvironment+"="+coverage, "GOCOVERDIR="+coverage)
 	}
-	if environment == nil {
-		environment = os.Environ()
-	}
-	environment = append(slices.Clone(environment), "GOCOVERDIR="+coverage)
 	return processcontrol.Command{Path: "go", Args: args, Dir: filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./"))), Env: environment}, true, nil
 }
 

@@ -346,9 +346,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
-	// The run's lane tests keep their test binaries, some hundreds of MB each, and profiles in a scratch of the run's
-	// own, which goes with it (landing.LaneTest's Scratch).
-	laneScratch, err := os.MkdirTemp("", "overgo-validate-lanes-")
+	// The run's lane tests keep their test binaries, some hundreds of MB each, and coverage in a scratch of the run's
+	// own, which goes with it (landing.LaneTest's Scratch), and which no sweep of the gate's folder empties while it
+	// stands (landing.HoldOwnTemp).
+	temp, err := landing.HoldOwnTemp()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = temp.Release() }()
+	laneScratch, err := os.MkdirTemp(temp.Dir(), "overgo-validate-lanes-")
 	if err != nil {
 		return err
 	}

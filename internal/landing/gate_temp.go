@@ -45,6 +45,26 @@ func HoldGateTemp(base []string) (GateTemp, error) {
 	return GateTemp{dir: dir, lock: lock}, nil
 }
 
+// HoldOwnTemp holds the gate's folder where this process's temporary folder (os.TempDir) lies in it, as a run that
+// keeps its files there, its lane tests' binaries and coverage among them, must for as long as it does (GateTemp):
+// validate -run started by hand with the folder its TMPDIR, held by no landing, runner or measurement run, had its lane
+// scratch open to a sweep between a test's pass and the reading of its coverage (SQA-788). Elsewhere it holds nothing.
+// Dir is the temporary folder either way.
+func HoldOwnTemp() (GateTemp, error) {
+	temp := os.TempDir()
+	root := strings.TrimSpace(os.Getenv(dataroot.Env))
+	if root == "" {
+		return GateTemp{dir: temp}, nil
+	}
+	relative, err := filepath.Rel(filepath.Join(dataroot.ForBase(root).Scratch(), gateTempName), temp)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return GateTemp{dir: temp}, nil
+	}
+	held, err := HoldGateTemp(nil)
+	held.dir = temp
+	return held, err
+}
+
 // Dir is the held folder's path.
 func (held GateTemp) Dir() string { return held.dir }
 

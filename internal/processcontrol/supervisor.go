@@ -96,7 +96,7 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if err := inheritedResources(); err != nil {
 		return nil, fmt.Errorf("processcontrol: inherited physical resources: %w", err)
 	}
-	run := commandFor(command.Path, command.Dir, command.Args)
+	run, folder := commandFor(command.Path, command.Dir, command.Args, true)
 	run.Dir = command.Dir
 	run.Env = command.Env
 	run.Stdin = command.Stdin
@@ -144,9 +144,15 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 		return nil, fmt.Errorf("processcontrol: start %s: %w", command.Path, err)
 	}
 	run.Env = resourceEnvironment(run.Environ())
+	if folder != "" {
+		coveredChild(run, folder)
+	}
 	if err := run.Start(); err != nil {
 		closeShared()
 		return nil, fmt.Errorf("processcontrol: start %s: %w", command.Path, err)
+	}
+	if folder != "" {
+		nameStarted(folder, run.Process.Pid)
 	}
 	if sharedWrite != nil {
 		_ = sharedWrite.Close()
@@ -343,7 +349,9 @@ func StartDetached(command Command) (int, error) {
 			return 0, errors.New("processcontrol: a detached process writes to files alone")
 		}
 	}
-	child := commandFor(command.Path, command.Dir, command.Args)
+	// A detached process is started by another (detach), whose id is not the process's, and may outlive the run: it is
+	// named in no coverage folder, and one of the module's code is moduleChild, which its starter's coverage names.
+	child, _ := commandFor(command.Path, command.Dir, command.Args, false)
 	child.Dir, child.Env, child.Stdout, child.Stderr = command.Dir, detachedEnvironment(command.Env), command.Stdout, command.Stderr
 	if err := detach(child); err != nil {
 		return 0, err

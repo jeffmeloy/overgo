@@ -48,3 +48,33 @@ func TestGateSweepPreservesLiveScratch(t *testing.T) {
 		t.Fatalf("the emptied folder holds %v", left)
 	}
 }
+
+// TestAHandStartedRunHoldsTheGateFolderItsTempLiesIn holds a run started by hand, held by no landing, lanes runner or
+// measurement run, to the lock of the gate's folder where its temporary folder lies in it, so the lane scratch it keeps
+// there, its tests' binaries and coverage folders, outlasts a sweep from a test's pass to the reading of its coverage
+// (SQA-788: a sweep emptied the folder under a running re-test, whose coverage report then could not be written); and
+// one whose temporary folder lies elsewhere holds nothing.
+func TestAHandStartedRunHoldsTheGateFolderItsTempLiesIn(t *testing.T) {
+	data := t.TempDir()
+	base := []string{dataroot.Env + "=" + data}
+	t.Setenv(dataroot.Env, data)
+	gate := testcheck.Must(HoldGateTemp(base))(t)
+	dir := gate.Dir()
+	testcheck.NoError(t, gate.Release())
+	t.Setenv("TMPDIR", dir)
+	held := testcheck.Must(HoldOwnTemp())(t)
+	coverage := testcheck.Must(os.MkdirTemp(held.Dir(), "overgo-cover-*"))(t)
+	if _, removed, err := SweepGateTemp(base); removed != 0 || err != nil {
+		t.Fatalf("a sweep beside a run whose temporary folder is the gate's removed %d entries (%v); want none", removed, err)
+	}
+	if _, err := os.Stat(coverage); err != nil {
+		t.Fatalf("the run's coverage folder went under its run: %v", err)
+	}
+	testcheck.NoError(t, held.Release())
+	t.Setenv("TMPDIR", t.TempDir())
+	elsewhere := testcheck.Must(HoldOwnTemp())(t)
+	defer func() { _ = elsewhere.Release() }()
+	if _, removed, err := SweepGateTemp(base); removed != 1 || err != nil {
+		t.Fatalf("a sweep beside a run whose temporary folder lies elsewhere removed %d entries (%v); want the one left", removed, err)
+	}
+}

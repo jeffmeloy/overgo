@@ -16,6 +16,30 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "strata-placement-untimed",
+      "title": "Strata expert placement follows committed tokens alone, never a timed probe or a wall-clock window (SQA-803)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "SQA-803. Remove the link probe and wall-clock adaptation from Strata expert placement. Fix the PCIe share from the tuning table and adapt on committed tokens only.",
+          "verify": "go test ./internal/inference -count=1 -run '^(TestStrataAdaptFollowsCommittedTokensAlone|TestStrataTierShareIsFixed)$'",
+          "files": [
+            "internal/cuda/driver/driver_cuda.go",
+            "internal/cuda/executor/strata_link_probe.go",
+            "internal/inference/strata_round.go",
+            "internal/inference/strata_round_generate.go",
+            "internal/inference/strata_round_plan_test.go",
+            "internal/inference/strata_round_pool.go",
+            "internal/inference/strata_round_ready_model_test.go",
+            "internal/inference/strata_round_tier.go",
+            "internal/repoanalysis/tuning_table_test.go",
+            "internal/strataspec/draft_policy.go"
+          ],
+          "rationale": "ProbeLinkGBps scales the PCIe share by a timed 1.28 GB copy and falls back silently on four CUDA errors. strataAdapt fires every four windows whose sizes follow time.Since, over usage that counts rejected drafts. Delete the probe and TimeCopiesHtoD. Count usage and adapt at a fixed committed-token cadence. Prove on host that different window splits and rejected drafts give identical usage, swap sets and share. Sweep inference and executor for other timed placement."
+        }
+      ]
+    },
+    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -51,6 +75,28 @@
             "internal/scorecard"
           ],
           "rationale": "Reserve the card for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind machine, kernels, masks and matched Q/K/V. Trace tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse sampled captures across lengths, heads and stages. Separate fit and held-out clips before tuning. Check records on host. Refresh changed inputs and require parity."
+        }
+      ]
+    },
+    {
+      "id": "land-from-ref",
+      "title": "A landing takes a clean delegate ref and records its files in the same commit (SQA-804)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "SQA-804. Land a clean delegate branch or worktree ref directly and record widened files in the same commit. Stop asking gap rows for plan -setfiles before edits.",
+          "verify": "go test ./internal/landing -count=1 -run '^(TestALandingTakesACleanRefDirectly|TestWideningAStepsFilesLandsInTheSameCommit)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestGapRowsDoNotAskForSetfiles$'",
+          "files": [
+            "cmd/loop/improve.go",
+            "cmd/loop/improve_test.go",
+            "cmd/loop/land.go",
+            "cmd/loop/main.go",
+            "internal/landing/integrate_test.go",
+            "internal/landing/scope.go",
+            "internal/landing/scope_test.go",
+            "internal/landing/turn.go"
+          ],
+          "rationale": "63 of 123 commits in 24 hours were plan-only, 18 of them only a files list: landings run in the trunk checkout, where widening is off and -land takes no ref. Reuse integrate and widen so one commit carries the change and its Changed-Files. Keep the rule that a changed verify lands before its step unless the gate can judge the new check from the ref with the trunk's own build. Recurring files-only plan commits mean the class is open."
         }
       ]
     },

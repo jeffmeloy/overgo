@@ -10,6 +10,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/landing"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
@@ -98,7 +99,7 @@ type Plan struct {
 	// LanesKept is the checkout whose state keeps each lane test's result (plan.RecordEachTestResult): the trunk's for a
 	// run of the lanes, none for a plan that keeps nothing, as a test's fixture lanes keep nothing: run through the
 	// runner, they had written their seven lanes into the trunk's record and the status printed them (lane-record/do).
-	LanesKept string `json:"-"`
+	LanesKept processlock.Trunk `json:"-"`
 	// HoldsCard runs a lane on the card in the card's turn for the purpose it names (landing.ShareLaneTurn), so the
 	// lane's tests ride the run's place and a render beside it gives the card up once for the lane, where each test
 	// had waited out a picture; the place is a share where the machine marks the card as shared, and a step one of
@@ -206,7 +207,7 @@ func (plan Plan) OnlyTrained() Plan {
 
 // cycleSuites lists the improvement cycle's lanes of the run under ctx under root that have a package to run
 // (landing.RetestLanes): a lane that found none is listed for status and -lanes-passed-at alone.
-func cycleSuites(ctx context.Context, root, kept string) ([]landing.CycleLane, error) {
+func cycleSuites(ctx context.Context, root string) ([]landing.CycleLane, error) {
 	lanes, err := landing.RetestLanes(ctx, root)
 	return slices.DeleteFunc(lanes, func(lane landing.CycleLane) bool { return len(lane.Packages) == 0 }), err
 }

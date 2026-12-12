@@ -37,15 +37,15 @@ func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 	head := git("rev-parse", "HEAD")
 	keyed, kept := plan.PassedTest("fixture/p", "TestReads"), plan.PassedTest("fixture/p", "TestKept")
 	digest := testcheck.Must(plan.CurrentDataDigest())(t)
-	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{
 		keyed: {Commit: head, Lane: "models", DataDigest: digest, Ended: time.Now(), Reads: map[string]string{read: plan.DataReadDigest(read)}},
 		kept:  {Commit: head, Lane: "models", DataDigest: digest, Ended: time.Now()},
 	}))
 	reach := plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"p/p.go Do"}}
-	testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{keyed: reach, kept: reach}))
+	testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), map[string]plan.ExecutedReach{keyed: reach, kept: reach}))
 	holds := func(key string) bool {
 		t.Helper()
-		standing := testcheck.Must(StandingResults(t.Context(), root, root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
+		standing := testcheck.Must(StandingResults(t.Context(), root, trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
 		held, _ := standing("models", "./p", key)
 		return held
 	}
@@ -121,7 +121,7 @@ func TestAPassBarredFromDataReadsNone(t *testing.T) {
 	host, browser := plan.PassedTest("fixture/internal/p", "TestHost"), plan.PassedTest("fixture/internal/p", "TestWebUIBrowserPage")
 	readsNone := func(stage, key string) {
 		t.Helper()
-		result, kept := testcheck.Must(plan.ReadTestResults(fixture.repo))(t)[key]
+		result, kept := testcheck.Must(plan.ReadTestResults(trunkAt(t, fixture.repo)))(t)[key]
 		if !kept || result.Reads == nil || len(result.Reads) != 0 || result.DataDigest != "" {
 			t.Errorf("%s kept %s as %+v; want empty reads and no digest of the data root", stage, key, result)
 		}
@@ -129,7 +129,7 @@ func TestAPassBarredFromDataReadsNone(t *testing.T) {
 	readsNone("the gate", host)
 	readsNone("the gate's web UI lane", browser)
 	testcheck.WriteTextFile(t, filepath.Join(data, "references", "wan"), "frame.png", "a new reference")
-	standing := testcheck.Must(StandingResults(ctx, fixture.repo, fixture.repo, testcheck.Must(plan.ReadTestResults(fixture.repo))(t)))(t)
+	standing := testcheck.Must(StandingResults(ctx, fixture.repo, trunkAt(t, fixture.repo), testcheck.Must(plan.ReadTestResults(trunkAt(t, fixture.repo)))(t)))(t)
 	for lane, key := range map[string]string{"": host, "webui": browser} {
 		if held, _ := standing(lane, "./internal/p", key); !held {
 			t.Errorf("%s is owed a rerun once a file was written under the data root it cannot read", key)
@@ -177,11 +177,11 @@ func TestAStatOnlyDirectoryHoldsByExistence(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 	head, key := git("rev-parse", "HEAD"), plan.PassedTest("fixture/p", "TestReads")
 	reads := testcheck.Must(dataReads(data, t.TempDir(), testLog))(t)
-	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{key: {Commit: head, Lane: "models", Ended: time.Now(), Reads: reads}}))
-	testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key: {Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"p/p.go Do"}}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{key: {Commit: head, Lane: "models", Ended: time.Now(), Reads: reads}}))
+	testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), map[string]plan.ExecutedReach{key: {Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"p/p.go Do"}}}))
 	holds := func() bool {
 		t.Helper()
-		standing := testcheck.Must(StandingResults(t.Context(), root, root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
+		standing := testcheck.Must(StandingResults(t.Context(), root, trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
 		held, _ := standing("models", "./p", key)
 		return held
 	}

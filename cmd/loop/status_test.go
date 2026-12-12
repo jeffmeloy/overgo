@@ -98,4 +98,24 @@ func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
 	if want := "re-test at c7d16c8438c6: stopped incomplete (yielded): exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\n"; !strings.Contains(said.String(), want) {
 		t.Fatalf("status after a re-test yielded says\n%s\nwant %q", said.String(), want)
 	}
+
+	// From a linked worktree status reads and keeps the trunk's lanes and failures (SQA-796): it had read the worktree's
+	// own records, which kept none, and written their empty standings and no failure over the trunk's status.json.
+	t.Run("from a linked worktree it keeps the trunk's lane standings and failures", func(t *testing.T) {
+		t.Setenv("OVERGO_DATA_ROOT", "")
+		repository, key := redTrunk(t)
+		head := gitFixture(t, repository, "rev-parse", "HEAD")
+		testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, repository), map[string]plan.TestResult{plan.LaneTest("models"): {Commit: head, Ended: time.Now()}}))
+		linked := filepath.Join(t.TempDir(), "linked")
+		gitFixture(t, repository, "worktree", "add", "-q", "--detach", linked, "HEAD")
+		t.Chdir(linked)
+		said.Reset()
+		testcheck.NoError(t, writeStatus(t.Context(), linked, trunkAt(t, linked), &said))
+		var status workStatus
+		testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(trunkAt(t, repository)), &status))
+		models := slices.IndexFunc(status.Lanes, func(standing laneStanding) bool { return standing.Lane == "models" })
+		if models < 0 || status.Lanes[models].LastPassed != head || !slices.Equal(status.Failing, []string{key}) {
+			t.Fatalf("status from a linked worktree kept lanes %+v and failing %v in the trunk's status.json; want the models lane's pass at %.12s and %s failing", status.Lanes, status.Failing, head, key)
+		}
+	})
 }

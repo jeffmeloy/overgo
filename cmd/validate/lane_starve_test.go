@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -19,23 +20,70 @@ import (
 // pass is the oldest, then the host lane, then the cuda lane until none of its passes from before is left, one test a
 // run, then the journey and host lanes again, the cuda lane after them. Ordered by an edit and the walls per test, the
 // cuda lane, edited at each landing, went first at all 15 landings of 2026-12-12 02:54 to 04:50, and model-journey was
-// never reached.
+// never reached. A lane owing a test that last failed goes ahead of the older passes, and the passing lanes rotate by
+// their oldest pass after it (SQA-797): the one order had lost the failed-first rule (SQA-720), and a fix in cuda waited
+// behind hours of models' older passes.
 func TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst(t *testing.T) {
 	t.Parallel()
+	t.Run("passing lanes rotate by their oldest owed pass", func(t *testing.T) {
+		t.Parallel()
+		lanes := movedReTestFixture(t)
+		lanes.run(t, false, false)
+		want := append([]string{"journey", "host"}, slices.Repeat([]string{"cuda"}, len(lanes.gpuTests))...)
+		want = append(want, "journey", "host", "cuda")
+		for index, lane := range want {
+			lanes.land(t, true)
+			lanes.wantMovedRun(t, fmt.Sprintf("run %d of %d", index+1, len(want)), lane)
+		}
+	})
+	t.Run("a lane owing a test that last failed goes ahead of older passes", func(t *testing.T) {
+		t.Parallel()
+		lanes := movedReTestFixture(t)
+		lanes.run(t, false, false)
+		// The cuda lane alone owes at the next commit, which breaks one of its tests: the run fails it, and its last
+		// pass is newer than the journey and host lanes' passes.
+		lanes.breaks = true
+		lanes.land(t, false)
+		lanes.run(t, false, true)
+		// The fix moves the core package too: every lane owes, the journey and host lanes' passes the oldest, and the
+		// cuda lane's failed test is judged first; once it passes, the passing lanes take their turns oldest first.
+		lanes.breaks = false
+		for index, lane := range []string{"cuda", "journey", "host"} {
+			lanes.land(t, true)
+			lanes.wantMovedRun(t, fmt.Sprintf("run %d after the fix", index+1), lane)
+		}
+	})
+}
+
+// movedReTest is the fixture of TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst: a repository holding a journey
+// and a host lane that execute its core package and a cuda lane of its own package, the record of their results, and
+// how many landings it took; a landing while breaks holds fails the cuda lane's first test.
+type movedReTest struct {
+	root, head string
+	kept       processlock.Trunk
+	gpuTests   []string
+	suites     []landing.CycleLane
+	landings   int
+	breaks     bool
+}
+
+// movedReTestFixture writes and commits the fixture's lanes, every test passing.
+func movedReTestFixture(t *testing.T) *movedReTest {
+	t.Helper()
 	root, _ := fixtureRepository(t)
-	var gpuTests []string
+	lanes := &movedReTest{root: root, kept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)}
 	for index := range 6 {
-		gpuTests = append(gpuTests, fmt.Sprintf("TestKernel%d", index))
-	}
-	value := func(pkg string, value int) string {
-		return fmt.Sprintf("// Package %s is a fixture.\npackage %s\n\n// Value is the fixture's value.\nfunc Value() int { return %d }\n", pkg, pkg, value)
+		lanes.gpuTests = append(lanes.gpuTests, fmt.Sprintf("TestKernel%d", index))
 	}
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, root, "core/core.go", value("core", 0))
-	testcheck.WriteTextFile(t, root, "gpu/gpu.go", value("gpu", 0))
+	lanes.write(t, 0, true)
 	gpuSource := "package gpu\n\nimport \"testing\"\n"
-	for _, test := range gpuTests {
-		gpuSource += "\nfunc " + test + "(t *testing.T) { _ = Value() }\n"
+	for index, test := range lanes.gpuTests {
+		body := "_ = Value()"
+		if index == 0 {
+			body = "if Broken {\n\t\tt.Fatal(\"broken\")\n\t}\n\t" + body
+		}
+		gpuSource += "\nfunc " + test + "(t *testing.T) {\n\t" + body + "\n}\n"
 	}
 	testcheck.WriteTextFile(t, root, "gpu/gpu_test.go", gpuSource)
 	reader := func(pkg string) string {
@@ -45,45 +93,63 @@ func TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst(t *testing.T) {
 		testcheck.WriteTextFile(t, root, pkg+"/"+pkg+".go", reader(pkg))
 		testcheck.WriteTextFile(t, root, pkg+"/"+pkg+"_test.go", "package "+pkg+"\n\nimport \"testing\"\n\nfunc TestReads(t *testing.T) { _ = Value() }\n")
 	}
-	head := commitFixture(t, root, "the fixture's lanes")
-	kept := t.TempDir()
-	suites := []landing.CycleLane{
+	lanes.head = commitFixture(t, root, "the fixture's lanes")
+	lanes.suites = []landing.CycleLane{
 		{Name: "journey", Command: []string{"test", "-count=1"}, Packages: []string{"./journey"}},
 		{Name: "host", Command: []string{"test", "-count=1"}, Packages: []string{"./host"}},
 		{Name: "cuda", Command: []string{"test", "-count=1"}, Packages: []string{"./gpu"}},
 	}
-	// run runs the re-test at head, the root's HEAD, a newer commit due before each test after the first when moved,
-	// and answers the lanes a test of which it ran.
-	run := func(head string, moved bool) []string {
-		t.Helper()
-		lanes := Plan{Suites: suites, LanesKept: kept, Standing: testcheck.Must(reachedStanding(t.Context(), root, kept))(t)}
-		if moved {
-			asked := 0
-			lanes.Yields = func() (string, bool) { asked++; return "the next landing", asked > 1 }
-		}
-		var out bytes.Buffer
-		if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil && !moved {
-			t.Fatalf("the first run of the lanes ended %v\n%s", err, out.String())
-		}
-		var reached []string
-		for _, result := range testcheck.Must(plan.ReadTestResults(kept))(t) {
-			if result.Commit == head && result.Lane != "" && !slices.Contains(reached, result.Lane) {
-				reached = append(reached, result.Lane)
-			}
-		}
-		slices.Sort(reached)
-		return reached
+	return lanes
+}
+
+// write writes the cuda lane's package at value, broken while breaks holds, and the core package at value where core.
+func (lanes *movedReTest) write(t *testing.T, value int, core bool) {
+	t.Helper()
+	source := func(pkg string, extra string) string {
+		return fmt.Sprintf("// Package %s is a fixture.\npackage %s\n\n// Value is the fixture's value.\nfunc Value() int { return %d }\n%s", pkg, pkg, value, extra)
 	}
-	run(head, false)
-	want := append([]string{"journey", "host"}, slices.Repeat([]string{"cuda"}, len(gpuTests))...)
-	want = append(want, "journey", "host", "cuda")
-	for index, lane := range want {
-		testcheck.WriteTextFile(t, root, "gpu/gpu.go", value("gpu", index+1))
-		testcheck.WriteTextFile(t, root, "core/core.go", value("core", index+1))
-		head = commitFixture(t, root, fmt.Sprintf("landing %d changes the cuda lane's package and the core package", index+1))
-		if reached := run(head, true); !slices.Equal(reached, []string{lane}) {
-			t.Fatalf("run %d of %d, moved by a landing during its first test, ran tests of %v; want the %s lane's alone, its owed tests waiting longest\nowed: %+v",
-				index+1, len(want), reached, lane, testcheck.Must(plan.ReadLanesOwed(kept))(t))
+	testcheck.WriteTextFile(t, lanes.root, "gpu/gpu.go", source("gpu", fmt.Sprintf("\n// Broken fails the first kernel test.\nconst Broken = %t\n", lanes.breaks)))
+	if core {
+		testcheck.WriteTextFile(t, lanes.root, "core/core.go", source("core", ""))
+	}
+}
+
+// land commits a landing that changes the cuda lane's package, and the core package where core.
+func (lanes *movedReTest) land(t *testing.T, core bool) {
+	t.Helper()
+	lanes.landings++
+	lanes.write(t, lanes.landings, core)
+	lanes.head = commitFixture(t, lanes.root, fmt.Sprintf("landing %d changes the cuda lane's package", lanes.landings))
+}
+
+// run runs the re-test at head, a newer commit due before each test after the first when moved, a failure expected
+// where fails, and answers the lanes a test of which it ran.
+func (lanes *movedReTest) run(t *testing.T, moved, fails bool) []string {
+	t.Helper()
+	selected := Plan{Suites: lanes.suites, LanesKept: lanes.kept, Standing: testcheck.Must(reachedStanding(t.Context(), lanes.root, lanes.kept))(t)}
+	if moved {
+		asked := 0
+		selected.Yields = func() (string, bool) { asked++; return "the next landing", asked > 1 }
+	}
+	var out bytes.Buffer
+	if err := executeRun(t.Context(), &out, lanes.root, "C:/stores/selected", nil, selected, scopeLanes); (err != nil) != fails && !moved {
+		t.Fatalf("the unmoved run of the lanes ended %v, want a failure %t\n%s", err, fails, out.String())
+	}
+	var reached []string
+	for _, result := range testcheck.Must(plan.ReadTestResults(lanes.kept))(t) {
+		if result.Commit == lanes.head && result.Lane != "" && !slices.Contains(reached, result.Lane) {
+			reached = append(reached, result.Lane)
 		}
+	}
+	slices.Sort(reached)
+	return reached
+}
+
+// wantMovedRun runs the re-test moved by a landing during its first test and wants it to have run the lane's alone.
+func (lanes *movedReTest) wantMovedRun(t *testing.T, said, lane string) {
+	t.Helper()
+	if reached := lanes.run(t, true, false); !slices.Equal(reached, []string{lane}) {
+		t.Fatalf("%s, moved by a landing during its first test, ran tests of %v; want the %s lane's alone\nowed: %+v",
+			said, reached, lane, testcheck.Must(plan.ReadLanesOwed(lanes.kept))(t))
 	}
 }

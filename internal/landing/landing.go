@@ -468,21 +468,21 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
-		if kept := l.recordPasses(ctx, l.home.Checkout(), landed); kept != nil {
+		if kept := l.recordPasses(ctx, landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: the passes of %s's tests are not kept: %v\n", l.Ref, kept)
 		}
-		if kept := l.recordReaches(l.home.Checkout(), landed); kept != nil {
+		if kept := l.recordReaches(landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
 		}
 	}
 	return landed, err
 }
 
-// recordPasses records, at root, each test the stages passed as passing at landed, the commit the change landed as, held
-// to the data as its run's build tags say (plan.DataHeld): the gate builds none with the cycle's tags, so none reads the
+// recordPasses records, in the trunk's record, each test the stages passed as passing at landed, the commit the change
+// landed as, held to the data as its run's build tags say (plan.DataHeld): the gate builds none with the cycle's tags, so none reads the
 // data root, and the whole root's digest, read for a run that does, is read for none (SQA-744). The record drops the
 // tests the landed checkout no longer holds and the lanes the re-test no longer runs (RetestLaneNames, SQA-749).
-func (l *landing) recordPasses(ctx context.Context, root, landed string) error {
+func (l *landing) recordPasses(ctx context.Context, landed string) error {
 	digest, ended := sync.OnceValues(plan.CurrentDataDigest), time.Now()
 	each := map[string]plan.TestResult{}
 	for tags, tests := range l.passed {
@@ -494,7 +494,7 @@ func (l *landing) recordPasses(ctx context.Context, root, landed string) error {
 			each[test] = plan.TestResult{Commit: landed, DataDigest: data, Reads: reads, Ended: ended}
 		}
 	}
-	return plan.RecordEachTestResult(root, each, RetestLaneNames(ctx)...)
+	return plan.RecordEachTestResult(l.home, each, RetestLaneNames(ctx)...)
 }
 
 // keepPassed keeps the tests a run built with tags passed (passed).

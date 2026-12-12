@@ -461,10 +461,54 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 // run while a test fails on the trunk, and the plan's dispatch names that test, both by the one rule a kept result is
 // judged by (landing.FailingTests); once a fix changes what the failure ran, the run goes on and the dispatch names
 // nothing. The refusal and the dispatch had read the raw records, refusing the run and naming the test after the fix.
+// From a linked worktree both read the trunk's records (SQA-796): they had read the worktree's own, which kept none, so
+// a cycle started there measured a red trunk and dispatch named no failure.
 func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
 	// Serial: the one rule reads the data root, none here.
 	t.Setenv("OVERGO_DATA_ROOT", "")
-	repository := t.TempDir()
+	repository, key := redTrunk(t)
+	dryRun := errors.New("the dry run started")
+	measureFrom := func(checkout string) error {
+		return measureScorecard(t.Context(), checkout, filepath.Join(t.TempDir(), "store"), nil, nil, trunkAt(t, checkout), func(context.Context, io.Writer, string, string, []string, ...string) error {
+			return dryRun
+		}, onTheHost)
+	}
+	dispatchedFrom := func(checkout string) []string {
+		return testcheck.Must(plan.ResolveDispatch(t.Context(), checkout, plan.DispatchRequest{}, landing.FailingTests))(t).FailedTests
+	}
+	measure, dispatched := func() error { return measureFrom(repository) }, func() []string { return dispatchedFrom(repository) }
+	if err := measure(); err == nil || errors.Is(err, dryRun) || !strings.Contains(err.Error(), "failed lane tests remain on record: "+key) {
+		t.Errorf("a run while %s fails ended with %v; want it refused before the dry run, naming the test", key, err)
+	}
+	if failed := dispatched(); !slices.Equal(failed, []string{key}) {
+		t.Errorf("the dispatch names %v failing; want %s", failed, key)
+	}
+	t.Run("from a linked worktree the red trunk refuses the cycle", func(t *testing.T) {
+		linked := filepath.Join(t.TempDir(), "linked")
+		gitFixture(t, repository, "worktree", "add", "-q", "--detach", linked, "HEAD")
+		if err := measureFrom(linked); err == nil || errors.Is(err, dryRun) || !strings.Contains(err.Error(), "failed lane tests remain on record: "+key) {
+			t.Errorf("a run from a linked worktree while %s fails on the trunk ended with %v; want it refused before the dry run, naming the test", key, err)
+		}
+		if failed := dispatchedFrom(linked); !slices.Equal(failed, []string{key}) {
+			t.Errorf("the dispatch from a linked worktree names %v failing; want the trunk's %s", failed, key)
+		}
+	})
+	testcheck.WriteTextFile(t, repository, "internal/pkg/p.go", "package pkg\n\n// F returns a value.\nfunc F() int { return 2 }\n")
+	gitFixture(t, repository, "commit", "-q", "-am", "fixed")
+	if err := measure(); !errors.Is(err, dryRun) {
+		t.Errorf("a run after the fix ended with %v; want it to go on to its dry run", err)
+	}
+	if failed := dispatched(); len(failed) != 0 {
+		t.Errorf("after the fix the dispatch names %v failing; want none", failed)
+	}
+}
+
+// redTrunk is a repository whose trunk keeps a failure of its one test at its HEAD, which the one rule reads as failing
+// (landing.FailingTests), and the key the failure is kept under; its process state is ignored, so a linked worktree of
+// it starts with none of its own.
+func redTrunk(t *testing.T) (repository, key string) {
+	t.Helper()
+	repository = t.TempDir()
 	files := map[string]string{
 		"go.mod":                 "module overgo\n\ngo 1.26\n",
 		"internal/pkg/p.go":      "package pkg\n\n// F returns a value.\nfunc F() int { return 1 }\n",
@@ -478,31 +522,9 @@ func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
 	gitFixture(t, repository, "init", "-q", "-b", "master")
 	gitFixture(t, repository, "add", "-A")
 	gitFixture(t, repository, "commit", "-q", "-m", "failed")
-	key := plan.PassedTest("overgo/internal/pkg", "TestStaleFail")
-	testcheck.NoError(t, plan.RecordEachTestResult(repository, map[string]plan.TestResult{key: plan.TestResult{Commit: gitFixture(t, repository, "rev-parse", "HEAD"), Failed: true, Ended: time.Now()}}))
-	dryRun := errors.New("the dry run started")
-	measure := func() error {
-		return measureScorecard(t.Context(), repository, filepath.Join(t.TempDir(), "store"), nil, nil, repository, func(context.Context, io.Writer, string, string, []string, ...string) error {
-			return dryRun
-		}, onTheHost)
-	}
-	dispatched := func() []string {
-		return testcheck.Must(plan.ResolveDispatch(t.Context(), repository, plan.DispatchRequest{}, landing.FailingTests))(t).FailedTests
-	}
-	if err := measure(); err == nil || errors.Is(err, dryRun) || !strings.Contains(err.Error(), "failed lane tests remain on record: "+key) {
-		t.Errorf("a run while %s fails ended with %v; want it refused before the dry run, naming the test", key, err)
-	}
-	if failed := dispatched(); !slices.Equal(failed, []string{key}) {
-		t.Errorf("the dispatch names %v failing; want %s", failed, key)
-	}
-	testcheck.WriteTextFile(t, repository, "internal/pkg/p.go", "package pkg\n\n// F returns a value.\nfunc F() int { return 2 }\n")
-	gitFixture(t, repository, "commit", "-q", "-am", "fixed")
-	if err := measure(); !errors.Is(err, dryRun) {
-		t.Errorf("a run after the fix ended with %v; want it to go on to its dry run", err)
-	}
-	if failed := dispatched(); len(failed) != 0 {
-		t.Errorf("after the fix the dispatch names %v failing; want none", failed)
-	}
+	key = plan.PassedTest("overgo/internal/pkg", "TestStaleFail")
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, repository), map[string]plan.TestResult{key: plan.TestResult{Commit: gitFixture(t, repository, "rev-parse", "HEAD"), Failed: true, Ended: time.Now()}}))
+	return repository, key
 }
 
 // TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets holds SQA-693's first half: a run takes the lanes before it
@@ -574,7 +596,7 @@ func TestOnlyTheTimedCellsHoldTheCard(t *testing.T) {
 		_, err := io.WriteString(output, `{"run":[],"background":[]}`)
 		return err
 	}
-	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, nil, repository, start, turn))
+	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, nil, trunkAt(t, repository), start, turn))
 	want := map[string]bool{"the dry run": false, "-run -preflight": false, "-run -lanes -reached": false, "-run -cells -reached": true, "-scorecard -publish": false}
 	if !maps.Equal(held, want) {
 		t.Errorf("the runs held the card %v; want only the cells: %v", held, want)

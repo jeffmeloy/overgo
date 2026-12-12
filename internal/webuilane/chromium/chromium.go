@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/processcontrol"
@@ -24,41 +23,13 @@ import (
 // browser. A test run alone, without it, starts a browser of its own.
 const HandedEnvironment = "OVERGO_WEBUI_BROWSER"
 
-// outputTailBytes bounds how much of what the browser writes is kept.
-const outputTailBytes = 8 * 1024
-
-// output keeps the newest bytes the browser writes to its stdout and stderr behind a mutex, so a failed browser wait
-// can show codec, GPU or renderer diagnostics without racing the child's output pipes.
-type output struct {
-	mu   sync.Mutex
-	data []byte
-}
-
-// Write appends p to the bounded tail of the browser's output.
-func (o *output) Write(p []byte) (int, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.data = append(o.data, p...)
-	if len(o.data) > outputTailBytes {
-		o.data = append(o.data[:0], o.data[len(o.data)-outputTailBytes:]...)
-	}
-	return len(p), nil
-}
-
-// String is the trimmed newest tail of the browser's output.
-func (o *output) String() string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return strings.TrimSpace(string(o.data))
-}
-
 // Process is one headless Chromium, driven through its browser-wide DevTools endpoint.
 type Process struct {
 	supervised *processcontrol.Supervised
 	wait       context.Context
 	profile    string
 	endpoint   string
-	output     *output
+	output     *processcontrol.TailWriter
 }
 
 // Find resolves an explicit path or an installed Chromium browser.
@@ -116,7 +87,7 @@ func Start(ctx context.Context, executable string) (*Process, error) {
 	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), preferences, clioptions.PrivateFileMode); err != nil {
 		return nil, errors.Join(err, RemoveTemporary(profile))
 	}
-	written := &output{}
+	written := new(processcontrol.TailWriter)
 	// The browser announces its debugging endpoint on its own output; the
 	// announcement, not a poll of the profile directory, is the signal.
 	announced := processcontrol.WatchLine(written, devToolsAnnouncement)
@@ -133,7 +104,7 @@ func Start(ctx context.Context, executable string) (*Process, error) {
 	process := &Process{supervised: supervised, wait: ctx, profile: profile, output: written}
 	process.endpoint, err = waitEndpoint(ctx, announced, supervised)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("webui lane: browser debugging endpoint: %w: %s", err, written.String()), process.Close())
+		return nil, errors.Join(fmt.Errorf("webui lane: browser debugging endpoint: %w: %s", err, strings.TrimSpace(written.Tail())), process.Close())
 	}
 	return process, nil
 }
@@ -156,7 +127,7 @@ func (process *Process) Endpoint() string { return process.endpoint }
 func (process *Process) Environment() string { return HandedEnvironment + "=" + process.Endpoint() }
 
 // Output is the newest of what the browser wrote: codec, GPU or renderer diagnostics, for a failed run to show.
-func (process *Process) Output() string { return process.output.String() }
+func (process *Process) Output() string { return strings.TrimSpace(process.output.Tail()) }
 
 // Close ends the browser and removes only its verified temporary profile; a second close does nothing.
 func (process *Process) Close() error {

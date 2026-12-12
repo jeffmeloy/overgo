@@ -19,6 +19,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/model"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testevidence"
 )
 
@@ -136,11 +137,11 @@ func claimStandings(ctx context.Context, output io.Writer, root string) error {
 	if err != nil {
 		return err
 	}
-	trunk, err := gitauthority.TrunkCheckout(ctx, root)
+	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err
 	}
-	passes, err := plan.ReadTestResults(cmp.Or(trunk, root))
+	passes, err := plan.ReadTestResults(trunk)
 	if err != nil {
 		return err
 	}

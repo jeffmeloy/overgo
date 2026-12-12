@@ -22,6 +22,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
 
@@ -128,7 +129,7 @@ func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, 
 	_ = os.Remove(errorFile)
 	// A failed run's file is read below and is then nobody's: it does not outlive the run.
 	defer os.Remove(errorFile)
-	progress := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
+	progress := new(processcontrol.TailWriter)
 	// The configuration is read once, at the first tool, the checker's build, before any check: one that cannot be read
 	// refuses the landing there, where it was read as none at each tool and the landing went on without what it names
 	// (SQA-380).

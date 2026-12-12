@@ -20,6 +20,7 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/mediatest"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -27,35 +28,15 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// moePinnedOutputs: SHA-256 of each case's output bytes as the single-block
-// routed-expert kernel at d993c2b10 produced them on the compute-capability
-// 8.9 device. The routed-expert kernels keep every sum's order, so the bits
-// hold; a case whose bits move has changed what an MoE model computes.
-var moePinnedOutputs = map[string]string{
-	"ocr":                  "9253e13814f673bce32b8bd0cbf98c34bcf3468f878d9576362f2000b6d259f2",
-	"normalized-scaled":    "640ea20b02c7661d9652975cd2edc2af866d3baaa856172b434295b815c12749",
-	"sigmoid-fused-biased": "45d83c6d13ad937bc48f0d610a381002eec7670beb805c83b55aeb972ff4f2d5",
-	"selected-clamped":     "bfa6d790cc1f1ae664718c651a0efa865922f091e12b3274be2fb81d92186a32",
-	"openai":               "4cc7a250477280ae72ea113dc262d2e0edd52bb061f86f1e63f6643e54463cbb",
-	"grouped-relu-squared": "f2448f5f3fe386cce4e82486ab3e1c14ec2efbe8cde7010947fb7b7299173680",
-	"gelu":                 "51c6670faa75e6c294ac195c72d092d8bfe1f3b74305e614c2cce4b2e4293430",
-	"relu":                 "354125a8456ac723740d45746522ae7244b90b0940e7069ba0378760949fa835",
-	"ungated":              "39402f6fb65ba43a17ec952c92ee4f9865db08da2052ad048815533938a08336",
-	"many-experts":         "631b08ca5de2a032145799cf8cb391508e26e855bdadc311ea2ff0034a229527",
-	"token-groups":         "8bd27bb1dec8dabefb79dc85c263d2e650b81b43c812e19ff1e7f4ac4ba8d7cb",
-	"q8_0":                 "dae2e73fd8c5dab0a7bc6a2162bc5519064ccb6ab2d90c94cf956b2e83a073a8",
-	"q4_0":                 "60edb9a269683abdef966b9ee10641270672792a44999cebb83d3bdd0edfe518",
-	"q4_K":                 "a9cc720814154ede1118c99e0d80b83f78ecfef1fce2f698ca9a922afde13232",
-	"iq4_xs":               "d0875e8f5f01b2f74882ff1420976e728f13741cac8a0e5e11b3aa88ad46dcfc",
-	"tq2_0":                "3dfd1b21c7b4960d90c66634699a27b12fe4bd18023429059566f803f809a120",
-	"mxfp4":                "a4e2408298fa943bedca343e29a2a352fb4aa04e35ed26bc4501dd0bb60ca7b1",
-	"q1_0":                 "aae0a71f90ec9cc301dfc136aa71f7fe1d7059a3512d0ee507657df67aa9827c",
-}
-
 // TestExecutorMoEOutputBitsArePinned runs each case's node with its expert
-// banks at every storage the case admits and holds the output to the pinned
-// bits: F32 banks reproduce the single-block kernel, and BF16 banks, widened
-// per element on the device, reproduce the F32 banks.
+// banks at every storage the case admits: BF16 banks, widened per element on
+// the device, reproduce the F32 banks, and indexed banks the direct ones. The
+// F32 banks' output of a case with a host reference is held to its exact pin
+// on the card's numeric environment (mediatest.HoldExactPin), recorded where it
+// holds to that reference. The routed-expert kernels keep every sum's order, so
+// the bits hold; a case whose bits move from the same numerical inputs has
+// changed what an MoE model computes. A case the host cannot reference, the
+// real geometry or quantized banks, has no pin: none is recorded without parity.
 func TestExecutorMoEOutputBitsArePinned(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	for _, pinned := range moePinnedCases {
@@ -75,9 +56,6 @@ func TestExecutorMoEOutputBitsArePinned(t *testing.T) {
 				}
 				digest := sha256.Sum256(driver.Bytes(got))
 				outputs[bankType] = hex.EncodeToString(digest[:])
-				if pinned.banks == [3]dtype.Type{} && outputs[bankType] != moePinnedOutputs[pinned.name] {
-					t.Errorf("%s banks: output %s, pinned %q", bankType, outputs[bankType], moePinnedOutputs[pinned.name])
-				}
 				if outputs[bankType] != outputs[bankTypes[0]] {
 					t.Errorf("%s banks: output %s, %s banks %s", bankType, outputs[bankType], bankTypes[0], outputs[bankTypes[0]])
 				}
@@ -85,6 +63,9 @@ func TestExecutorMoEOutputBitsArePinned(t *testing.T) {
 					compare(t, got, want, accuracyModel)
 				} else if pinned.banks != [3]dtype.Type{} {
 					t.Fatal("mixed banks require the dequantized arithmetic reference")
+				}
+				if pinned.banks == [3]dtype.Type{} && want != nil {
+					pinned.pin(t, cuda, got, want).hold(t)
 				}
 			}
 		})
@@ -272,6 +253,26 @@ func (c moePinnedCase) run(t *testing.T, cuda *Executor, bankType dtype.Type) (g
 	expected, err := reference.Execute([]*tensor.Tensor{output}, host)
 	testcheck.NoError(t, err)
 	return result[output].Data, expected[output].Data
+}
+
+// pin is the exact pin of got, the case's output on F32 banks, with its parity
+// with want, the host reference of the same banks, which compare has held it
+// to: its input is every feed and bank the case prepares, by name.
+func (c moePinnedCase) pin(t *testing.T, cuda *Executor, got, want []float32) executorPin {
+	t.Helper()
+	_, host, _, banks := c.prepare(t, cuda, dtype.F32)
+	maps.Copy(host, banks)
+	nodes := slices.SortedFunc(maps.Keys(host), func(left, right *tensor.Tensor) int { return cmp.Compare(left.Name, right.Name) })
+	var input [][]byte
+	for _, node := range nodes {
+		input = append(input, []byte(fmt.Sprintf("%s %v;", node.Name, node.Shape)), driver.Bytes(host[node].Data))
+	}
+	difference, at := maxAbsDifference(t, got, want)
+	return newExecutorPin(t, got, fmt.Sprintf("%+v", c), driver.Bytes(want), mediatest.Parity{
+		Reference: "the host reference (reference.Execute) of the F32 banks",
+		Gap:       fmt.Sprintf("value[%d] differs by %g, within accuracyModel", at, difference),
+		Holds:     !t.Failed(),
+	}, input...)
 }
 
 func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type) (*tensor.Tensor, map[*tensor.Tensor]reference.Value, map[*tensor.Tensor]driver.DevicePtr, map[*tensor.Tensor]reference.Value) {

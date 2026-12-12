@@ -36,7 +36,8 @@ func (entry StateEntry) Place(root string, suffix ...string) (string, error) {
 // no caller keeps one in a linked worktree it happens to stand in (SQA-792: landings from linked worktrees kept their
 // records, locks and helper worktrees in each worktree, apart from the trunk's, and started a second lanes runner;
 // SQA-795: dispatch from a linked worktree read no measurement run the trunk's cycle kept, and a cycle started there
-// took a lock and a checkout of its own).
+// took a lock and a checkout of its own; SQA-796: from a linked worktree, dispatch, the cycle's refusal and status read
+// no test result or reach the trunk kept, and status wrote empty lane standings over the trunk's).
 type TrunkEntry StateEntry
 
 // Name is the entry's name in the state directory; a prefix's entry is named by what follows the prefix.
@@ -100,9 +101,9 @@ var (
 	// MeasurementRun is the record a measurement run keeps of itself (internal/plan).
 	MeasurementRun = TrunkEntry{name: "measurement_run.json"}
 	// TestResults is each test's last result (internal/plan).
-	TestResults = StateEntry{name: "test_passes.json"}
+	TestResults = TrunkEntry{name: "test_passes.json"}
 	// TestReach is what each test's last run executed (internal/plan).
-	TestReach = StateEntry{name: "test_reach.json"}
+	TestReach = TrunkEntry{name: "test_reach.json"}
 
 	// LoopConfig is the machine's loop configuration (cmd/loop).
 	LoopConfig = TrunkEntry{name: "loop.json"}
@@ -155,8 +156,6 @@ var keptEntries = []StateEntry{
 	StopRecord,
 	StopLock,
 	StopRequest,
-	TestResults,
-	TestReach,
 	SessionState,
 	WorktreeHolder,
 	Implementers,
@@ -173,6 +172,8 @@ var keptTrunkEntries = []TrunkEntry{
 	PlanAside,
 	TestOutput,
 	MeasurementRun,
+	TestResults,
+	TestReach,
 	LoopConfig,
 	Cycle,
 	CycleLock,

@@ -15,6 +15,7 @@ import (
 	"overgo/internal/gosource"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testevidence"
 )
 
@@ -32,8 +33,8 @@ func testKey(pkg, test string) string {
 
 // orderKept orders items using the test results kept at kept, returning items
 // unchanged when kept is empty or there is at most one item.
-func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.TestResult) []T) ([]T, error) {
-	if kept == "" || len(items) <= 1 {
+func orderKept[T any](items []T, kept processlock.Trunk, order func([]T, map[string]plan.TestResult) []T) ([]T, error) {
+	if kept.Checkout() == "" || len(items) <= 1 {
 		return items, nil
 	}
 	results, err := plan.ReadTestResults(kept)
@@ -53,7 +54,8 @@ type dueLane struct {
 }
 
 // owes is what the lane owes as the run read it (plan.LaneOwed): its steps of all the tests it holds, those a standing
-// pass leaves out and those a standing failure leaves out, and the oldest pass a test it owes kept in results; less, of
+// pass leaves out and those a standing failure leaves out, those it owes whose last result in results failed, and the
+// oldest pass a test it owes kept in results; less, of
 // steps as it ordered them, those whose test's outcome the run kept (answered): a pass or a declared inapplicability
 // pays the step, and a failure stands in its place.
 func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, answered []bool, verdicts []error) plan.LaneOwed {
@@ -73,7 +75,11 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 			continue
 		}
 		owed.Owed++
-		if pass := stepResult(step, results).LastPassed(); pass.Commit != "" && (owed.OldestPass.Commit == "" || pass.Ended.Before(owed.OldestPass.Ended)) {
+		result := stepResult(step, results)
+		if result.Failed {
+			owed.FailedDue++
+		}
+		if pass := result.LastPassed(); pass.Commit != "" && (owed.OldestPass.Commit == "" || pass.Ended.Before(owed.OldestPass.Ended)) {
 			owed.OldestPass = pass
 		}
 	}
@@ -83,9 +89,10 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 // orderLanesWaitedLongestFirst orders the cycle's lanes as the re-test takes them up (plan.CompareWaited), by what each
 // owes as results keep it (dueLane.owes), declaration order on ties. A run that yields loses no finished work: a test it
 // passed stays current at the next commit wherever that commit reaches nothing it executed (landing.StandingResults), so
-// the next run takes up a lane where the last left it while its owed tests remain the oldest. Ordered first by a failed
-// due test, then by a due test as near as an edit, then by the walls per due test, the cheapest lane that any landing
-// reached went first at every landing and the dearer lanes behind it went unjudged (SQA-763, retest-no-lane-starves).
+// the next run takes up a lane where the last left it while its owed tests remain the oldest, a lane owing a test that
+// last failed ahead of them, so a fix is judged first (SQA-720, SQA-797). Ordered after that by a due test as near as an
+// edit, then by the walls per due test, the cheapest lane that any landing reached went first at every landing and the
+// dearer lanes behind it went unjudged (SQA-763, retest-no-lane-starves).
 func orderLanesWaitedLongestFirst(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
 	owed := make(map[string]plan.LaneOwed, len(lanes))
 	for _, lane := range lanes {
@@ -274,7 +281,7 @@ func moduleImports(ctx context.Context, root string) (map[string][]string, error
 // failing again at the inputs it failed at. What the landings put off is owed so, by the same rule, recorded nowhere
 // else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650), a pass at any commit but HEAD had not
 // counted (SQA-668), and a put-off lane had been read from a record the gate never wrote (SQA-680).
-func reachedStanding(ctx context.Context, root, kept string) (func(lane, pkg, test string) (holds, failed bool), error) {
+func reachedStanding(ctx context.Context, root string, kept processlock.Trunk) (func(lane, pkg, test string) (holds, failed bool), error) {
 	results, err := plan.ReadTestResults(kept)
 	if err != nil {
 		return nil, err

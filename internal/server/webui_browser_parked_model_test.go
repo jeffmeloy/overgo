@@ -17,7 +17,7 @@ import (
 func TestWebUIBrowserShowsTheParkedModel(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the parked model leg uses Chromium through cmd/webui-lane")
-	generator := &parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}
+	generator := newParkingGenerator()
 	fixture := newResidentFitFixture(t, generator)
 	started, through := make(chan struct{}), make(chan struct{})
 	fixture.workspace.during = func(ctx context.Context) error {

@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -36,7 +37,7 @@ func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
 	asked := 0
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}, Environment: []string{"GOTMPDIR=" + work}}},
-		LanesKept: t.TempDir(),
+		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
 		Yields: func() (string, bool) {
 			if asked++; asked == 2 {
 				testcheck.NoError(t, os.RemoveAll(work))

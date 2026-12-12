@@ -42,8 +42,9 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
 	kept := t.TempDir()
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
 	suites := Plan{
-		LanesKept: kept,
+		LanesKept: trunk,
 		Suites: []landing.CycleLane{
 			{
 				Name:    "models",
@@ -71,7 +72,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	if !strings.Contains(reported, "cycle lane later does not run: stopped at first failing test") {
 		t.Fatalf("later lane was not reported stopped on earlier failure:\n%s", reported)
 	}
-	results := testcheck.Must(plan.ReadTestResults(kept))(t)
+	results := testcheck.Must(plan.ReadTestResults(trunk))(t)
 	if pass := results["lanefixture/alpha TestEarlierPasses"]; pass.Commit != head || pass.Failed {
 		t.Fatalf("earlier pass was not preserved: %+v", results)
 	}
@@ -104,7 +105,8 @@ func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
 	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestInTheNextPackage(t *testing.T) {}\n")
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	kept := t.TempDir()
-	lanes := Plan{LanesKept: kept, Suites: []landing.CycleLane{
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
+	lanes := Plan{LanesKept: trunk, Suites: []landing.CycleLane{
 		{Name: "models", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./alpha", "./beta"}},
 	}}
 	var output bytes.Buffer
@@ -122,7 +124,7 @@ func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
 	if !strings.Contains(reported, "cycle lane models stops at its first failing test TestFails; 2 of its tests after it do not run") {
 		t.Fatalf("the lane did not say what its failure left unrun:\n%s", reported)
 	}
-	results := testcheck.Must(plan.ReadTestResults(kept))(t)
+	results := testcheck.Must(plan.ReadTestResults(trunk))(t)
 	if lane := results[plan.LaneTest("models")]; !lane.Failed || lane.Yielded {
 		t.Fatalf("the lane is kept as %+v; want it failed, not yielded", lane)
 	}

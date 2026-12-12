@@ -62,8 +62,8 @@ func placeIgnoreRule(directory, ignore string) error {
 }
 
 // Trunk is the trunk's checkout of a repository (gitauthority.TrunkCheckout), the one home of what its landings, lanes
-// and loop keep (TrunkEntry). Only TrunkOf makes one, so a path of such state is never built from the directory a
-// process happens to stand in.
+// and loop keep (TrunkEntry). Only TrunkOf and RepositoryTrunkOf make one, so a path of such state is never built from
+// the directory a process happens to stand in.
 type Trunk struct{ checkout string }
 
 // TrunkOf resolves the trunk's checkout of the repository root is a checkout of; outside a repository, root is its own.
@@ -73,6 +73,18 @@ func TrunkOf(ctx context.Context, root string) (Trunk, error) {
 		return Trunk{}, err
 	}
 	checkout, err = filepath.Abs(cmp.Or(checkout, root))
+	return Trunk{checkout: checkout}, err
+}
+
+// RepositoryTrunkOf resolves the trunk's checkout of the repository root is a checkout of, as TrunkOf does, and none
+// outside a repository: the zero Trunk, whose Checkout is empty, for a run that keeps no record of its tests there, as
+// a validate run outside one keeps none.
+func RepositoryTrunkOf(ctx context.Context, root string) (Trunk, error) {
+	checkout, err := gitauthority.TrunkCheckout(ctx, root)
+	if err != nil || checkout == "" {
+		return Trunk{}, err
+	}
+	checkout, err = filepath.Abs(checkout)
 	return Trunk{checkout: checkout}, err
 }
 

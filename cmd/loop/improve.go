@@ -269,7 +269,7 @@ func improvementFor(ctx context.Context, trunk processlock.Trunk, store string) 
 	return improvement{
 		ctx: ctx, watch: true, root: loopWorktree, trunk: trunk, plan: plan.Path, store: store, run: run,
 		measure: func(checkout string, published func() error) error {
-			return measureScorecard(ctx, checkout, store, published, run, loopWorktree, validateTo, cardTurn(ctx))
+			return measureScorecard(ctx, checkout, store, published, run, trunk, validateTo, cardTurn(ctx))
 		},
 		fill: func(checkout string) error {
 			return cardTurn(ctx)(func() error { return fillCycle(ctx, checkout, store, run, validateTo) })
@@ -689,12 +689,12 @@ func obligationsDigest(plan []byte) (string, error) {
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 
 // measureScorecard runs the cycle's phases in checkout into store (measureCyclePhases), keyed by the commit, the store
-// and the dry run's obligations, and refused while a test fails on the trunk at root (failedLanesRefusal). The timed
+// and the dry run's obligations, and refused while a test fails on the trunk (failedLanesRefusal). The timed
 // cells phase alone runs in turn, which holds the card's whole turn where the loop runs it (cardTurn). The dry run and
 // every phase start the one validate the run built (runRecorder.validating).
-func measureScorecard(ctx context.Context, checkout, store string, published func() error, run *runRecorder, root string, start validateStart, turn func(work func() error) error) error {
+func measureScorecard(ctx context.Context, checkout, store string, published func() error, run *runRecorder, trunk processlock.Trunk, start validateStart, turn func(work func() error) error) error {
 	ctx = run.validating(ctx)
-	if err := failedLanesRefusal(ctx, root); err != nil {
+	if err := failedLanesRefusal(ctx, trunk); err != nil {
 		return err
 	}
 	head, err := gitauthority.Query(ctx, checkout, "rev-parse", "HEAD")
@@ -822,11 +822,11 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 	return errors.Join(failed...)
 }
 
-// failedLanesRefusal stops a measurement run before its dry run and preflight while a test fails on the trunk at root
-// (landing.FailingTests), read once the run holds the lanes (SQA-633). It had read the raw records, refusing a run after
-// a fix to a failure the trunk no longer read as failing (SQA-694).
-func failedLanesRefusal(ctx context.Context, root string) error {
-	failed, err := landing.FailingTests(ctx, root)
+// failedLanesRefusal stops a measurement run before its dry run and preflight while a test fails on the trunk
+// (landing.FailingTests), read once the run holds the lanes (SQA-633), whichever worktree started the cycle (SQA-796).
+// It had read the raw records, refusing a run after a fix to a failure the trunk no longer read as failing (SQA-694).
+func failedLanesRefusal(ctx context.Context, trunk processlock.Trunk) error {
+	failed, err := landing.FailingTests(ctx, trunk)
 	if err != nil {
 		return err
 	}
@@ -971,7 +971,7 @@ func runValidate(ctx context.Context, command processcontrol.Command) (err error
 		}
 		command.Env = append(slices.Clone(command.Env), clioptions.ErrorFileEnvironment+"="+errorFile)
 	}
-	said, complained := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes), clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
+	said, complained := new(processcontrol.TailWriter), new(processcontrol.TailWriter)
 	command.Stdout, command.Stderr = io.MultiWriter(command.Stdout, said), io.MultiWriter(command.Stderr, complained)
 	receipt, err := processcontrol.Run(ctx, command)
 	if err == nil && receipt.ExitCode != 0 {

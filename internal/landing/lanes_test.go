@@ -399,9 +399,9 @@ func TestNoTestBelongsToTwoLanes(t *testing.T) {
 	// lane runs it.
 	key := plan.PassedTest("fixture/internal/audio", "TestModelJourneyMicrophone")
 	results := map[string]plan.TestResult{key: {Commit: base, Lane: "models-host", Inapplicable: true, Reads: map[string]string{}, Ended: time.Now()}}
-	testcheck.NoError(t, plan.RecordTestReaches(repo, map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity()}}))
-	current := testcheck.Must(CurrentTestsAt(t.Context(), repo, "", repo, results))(t)
-	standing := testcheck.Must(StandingResults(t.Context(), repo, repo, results))(t)
+	testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, repo), map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity()}}))
+	current := testcheck.Must(CurrentTestsAt(t.Context(), repo, "", trunkAt(t, repo), results))(t)
+	standing := testcheck.Must(StandingResults(t.Context(), repo, trunkAt(t, repo), results))(t)
 	if !current("models-host", "./internal/audio", key) {
 		t.Error("an inapplicability its own lane kept, nothing changed since, is not current for that lane")
 	}

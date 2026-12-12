@@ -92,14 +92,15 @@ func TestCalled(t *testing.T)    { start(t) }
 func TestASpawningReadUnderTheOldRuleIsNotKnown(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	path := testcheck.Must(processlock.TestReach.Place(root))(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	path := testcheck.Must(processlock.TestReach.Place(trunk))(t)
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	testcheck.NoError(t, os.WriteFile(path, []byte(`{"functions": ["internal/x/x.go F"], "tests": {
 		"old-spawning": {"commit": "a", "machine": "m", "spawns": true},
 		"old-executing": {"commit": "a", "machine": "m", "executed": [0]},
 		"module-code-spawning": {"commit": "a", "machine": "m", "spawns": true, "spawns_read": 1},
 		"new-spawning": {"commit": "a", "machine": "m", "spawns": true, "spawns_read": `+strconv.Itoa(spawnsUncovered)+`}}}`), 0o600))
-	kept := testcheck.Must(ReadTestReach(root))(t)
+	kept := testcheck.Must(ReadTestReach(trunk))(t)
 	for _, old := range []string{"old-spawning", "module-code-spawning"} {
 		if _, known := kept[old]; known {
 			t.Errorf("%s, a spawning read under an earlier rule, is still known", old)

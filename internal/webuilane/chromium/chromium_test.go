@@ -28,18 +28,6 @@ func TestExternalProcessLifecycle(t *testing.T) {
 	}
 }
 
-// TestTheBrowsersOutputKeepsItsNewestTail holds what a browser wrote to its newest bytes, bounded, so the diagnostics a
-// stall writes last are what a failed wait or run shows.
-func TestTheBrowsersOutputKeepsItsNewestTail(t *testing.T) {
-	t.Parallel()
-	written := &output{}
-	_, _ = written.Write([]byte(strings.Repeat("x", outputTailBytes+128)))
-	_, _ = written.Write([]byte("\nERROR:media_recorder_encoder: h264 flush stalled\n"))
-	if kept := written.String(); len(kept) > outputTailBytes || !strings.HasSuffix(kept, "h264 flush stalled") {
-		t.Fatalf("the browser's output kept %d bytes ending %q; want at most %d, ending on the newest line", len(kept), kept[max(len(kept)-40, 0):], outputTailBytes)
-	}
-}
-
 // TestABrowserEndsWithItsProfile starts a browser as the lane does and ends it: its endpoint is a browser-wide DevTools
 // address, its close ends its process and removes its temporary profile, and a second close does nothing.
 func TestABrowserEndsWithItsProfile(t *testing.T) {

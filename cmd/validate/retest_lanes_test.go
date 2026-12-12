@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -21,8 +22,8 @@ import (
 func TestTheReTestRunsWhatNoLandingRan(t *testing.T) {
 	t.Parallel()
 	root, kept := retestFixture(t)
-	standing, steps := testcheck.Must(reachedStanding(t.Context(), root, kept))(t), map[string][]string{}
-	for _, lane := range testcheck.Must(cycleSuites(t.Context(), root, kept))(t) {
+	standing, steps := testcheck.Must(reachedStanding(t.Context(), root, testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)))(t), map[string][]string{}
+	for _, lane := range testcheck.Must(cycleSuites(t.Context(), root))(t) {
 		laneSteps, _, _ := testSteps(root, lane, func(pkg, test string) (bool, bool) { return standing(lane.Name, pkg, test) })
 		for _, step := range laneSteps {
 			steps[lane.Name] = append(steps[lane.Name], step.path+" "+step.test)
@@ -41,12 +42,13 @@ func TestTheReTestRunsWhatNoLandingRan(t *testing.T) {
 func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	t.Parallel()
 	root, kept := retestFixture(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
 	head := strings.TrimSpace(string(testcheck.Must(gitauthority.Query(t.Context(), root, "rev-parse", "HEAD"))(t)))
 	failure := plan.TestResult{Commit: head, Lane: "cuda", DataDigest: testcheck.Must(plan.CurrentDataDigest())(t), Failed: true, Ended: time.Now()}
-	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{testKey("./internal/card", "TestPutOff"): failure}))
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{testKey("./internal/card", "TestPutOff"): failure}))
 	run := func() (string, error) {
-		lanes := Plan{LanesKept: kept, Standing: testcheck.Must(reachedStanding(t.Context(), root, kept))(t)}
-		for _, lane := range testcheck.Must(cycleSuites(t.Context(), root, kept))(t) {
+		lanes := Plan{LanesKept: trunk, Standing: testcheck.Must(reachedStanding(t.Context(), root, trunk))(t)}
+		for _, lane := range testcheck.Must(cycleSuites(t.Context(), root))(t) {
 			if lane.Name == "cuda" {
 				lanes.Suites = append(lanes.Suites, lane)
 			}
@@ -57,15 +59,15 @@ func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	}
 	said, err := run()
 	if err == nil || !strings.Contains(err.Error(), "TestPutOff") || !strings.Contains(err.Error(), errStandingFailure.Error()) ||
-		!testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")].Ended.Equal(failure.Ended) {
+		!testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")].Ended.Equal(failure.Ended) {
 		t.Fatalf("a run whose one owed test failed at inputs nothing changed since ended %v, keeping %+v; want it failed naming the test, not run\n%s",
-			err, testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")], said)
+			err, testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")], said)
 	}
 	testcheck.WriteTextFile(t, root, "internal/card/card.go", "package card\n\n// Value is the card's value.\nfunc Value() int { return 2 }\n")
 	commitFixture(t, root, "the card's value changes")
-	if said, err := run(); err != nil || testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")].Failed {
+	if said, err := run(); err != nil || testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")].Failed {
 		t.Fatalf("a run after the code the failed test runs changed ended %v, keeping %+v; want it run and passing\n%s",
-			err, testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")], said)
+			err, testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")], said)
 	}
 }
 
@@ -80,6 +82,6 @@ func retestFixture(t *testing.T) (root, kept string) {
 		"func TestRan(t *testing.T) { _ = Value() }\n\nfunc TestPutOff(t *testing.T) { _ = Value() }\n")
 	head := commitFixture(t, root, "the fixture's packages")
 	kept = t.TempDir()
-	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{testKey("./internal/card", "TestRan"): plan.TestResult{Commit: head, DataDigest: testcheck.Must(plan.CurrentDataDigest())(t)}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t), map[string]plan.TestResult{testKey("./internal/card", "TestRan"): plan.TestResult{Commit: head, DataDigest: testcheck.Must(plan.CurrentDataDigest())(t)}}))
 	return root, kept
 }

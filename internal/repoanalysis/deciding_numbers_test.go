@@ -90,7 +90,7 @@ type decidingNumber struct {
 // numberReading is what the census reads of an expression a place takes: whether an input reaches it (a parameter, a
 // field, a flag, a call's result, as a measured value read from its record and an owner's decision read from theirs
 // do), whether a definition fixes part of it (zero, iota, a constant of the language, the OS or a protocol, the
-// compiler's sizes) or a definitions package's count does, whether a time unit or a float takes part, and where each
+// compiler's sizes) or a format's count does (formatCount), whether a time unit or a float takes part, and where each
 // number the source fixes without provenance is written.
 type numberReading struct {
 	input, definition, count, unit, float bool
@@ -153,6 +153,9 @@ type numberCensus struct {
 	// definitions are the module's definitions packages: a package whose code declares constants and nothing but
 	// constants and their types.
 	definitions map[string]bool
+	// layouts are the package-level constants, by directory and name, that the module's code lays memory out by: an
+	// array type's length, a width the format it stores fixes.
+	layouts map[string]bool
 	// specValues gives every constant spec its expressions, a spec without values repeating the one above it.
 	specValues map[*ast.ValueSpec][]ast.Expr
 	// mutated are the variables assigned, stepped or lent after their declaration: inputs wherever they are read.
@@ -185,7 +188,7 @@ var liveDecidingNumbers = sync.OnceValues(func() ([]decidingNumber, error) {
 // does not say, in the snapshot's Go files outside testdata, module naming the module the files' imports belong to.
 func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumber, error) {
 	census := &numberCensus{
-		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{},
+		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{}, layouts: map[string]bool{},
 		specValues: map[*ast.ValueSpec][]ast.Expr{}, mutated: map[*ast.Object]bool{}, following: map[ast.Node]bool{},
 	}
 	var files []*censusFile
@@ -224,7 +227,8 @@ func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumbe
 }
 
 // index records a file's package-level names, its constant specs' expressions, the variables it changes after their
-// declaration, and the kinds of declaration its package's code (its files outside tests) makes.
+// declaration, the constants its code (outside tests) lays an array out by, and the kinds of declaration its package's
+// code makes.
 func (census *numberCensus) index(file *censusFile, declares map[string]map[token.Token]bool) {
 	names := census.packages[file.dir]
 	if names == nil {
@@ -253,6 +257,10 @@ func (census *numberCensus) index(file *censusFile, declares map[string]map[toke
 		case *ast.AssignStmt:
 			for _, target := range typed.Lhs {
 				mutate(target, typed)
+			}
+		case *ast.ArrayType:
+			if !file.test {
+				census.layOut(file, typed.Len)
 			}
 		case *ast.IncDecStmt:
 			mutate(typed.X, nil)
@@ -302,6 +310,31 @@ func (census *numberCensus) index(file *censusFile, declares map[string]map[toke
 			}
 		}
 	}
+}
+
+// layOut records the package-level constant an array's length names, by where it is declared: the file's package, or
+// a package of the module it imports. A length computed from it, or a constant local to a function, is no layout.
+func (census *numberCensus) layOut(file *censusFile, length ast.Expr) {
+	switch typed := ast.Unparen(length).(type) {
+	case *ast.Ident:
+		if typed.Obj == nil || typed.Obj.Kind == ast.Con && file.syntax.Scope.Lookup(typed.Name) == typed.Obj {
+			census.layouts[layoutKey(file.dir, typed.Name)] = true
+		}
+	case *ast.SelectorExpr:
+		if pkg, isIdent := typed.X.(*ast.Ident); isIdent && pkg.Obj == nil {
+			if dir, inModule := census.moduleDir(file.imports[pkg.Name]); inModule {
+				census.layouts[layoutKey(dir, typed.Sel.Name)] = true
+			}
+		}
+	}
+}
+
+func layoutKey(dir, name string) string { return dir + "." + name }
+
+// formatCount says a package-level constant of dir is a format's count: its package is a definitions package, or the
+// module's code lays an array out by it.
+func (census *numberCensus) formatCount(dir, name string) bool {
+	return census.definitions[dir] || census.layouts[layoutKey(dir, name)]
 }
 
 // read is the provenance of expression as file writes it, following names to where their numbers are written.
@@ -499,7 +532,7 @@ func (census *numberCensus) readIdent(file *censusFile, ident *ast.Ident) number
 	case *ast.ValueSpec:
 		values := decl.Values
 		if ident.Obj.Kind == ast.Con {
-			if census.definitions[file.dir] && !file.test {
+			if !file.test && file.syntax.Scope.Lookup(ident.Name) == ident.Obj && census.formatCount(file.dir, ident.Name) {
 				return numberReading{count: true}
 			}
 			values = census.specValues[decl]
@@ -525,7 +558,7 @@ func (census *numberCensus) readIdent(file *censusFile, ident *ast.Ident) number
 	return numberReading{input: true}
 }
 
-// readName reads a package-level constant or variable of the module's package in dir: a definitions package's constant
+// readName reads a package-level constant or variable of the module's package in dir: a format's constant (formatCount)
 // is its count, and any other is what it was given; a variable declared without a value, a function and a type are
 // inputs.
 func (census *numberCensus) readName(dir, name string) numberReading {
@@ -533,7 +566,7 @@ func (census *numberCensus) readName(dir, name string) numberReading {
 	switch {
 	case !known || named.function != nil || named.typeName:
 		return numberReading{input: true}
-	case named.constant && census.definitions[dir] && !named.file.test:
+	case named.constant && !named.file.test && census.formatCount(dir, name):
 		return numberReading{count: true}
 	case named.value == nil:
 		return numberReading{input: true}

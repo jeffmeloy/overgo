@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -109,7 +110,7 @@ func TestRunsAfterWaiter(t *testing.T) {}
 			Name:    "models",
 			Command: []string{"test", "-count=1"}, Packages: []string{"./slow", "./fast"}, Environment: []string{"OVERGO_CUDA_TEST=1"},
 		}},
-		LanesKept: t.TempDir(),
+		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
 		HoldsCard: func(purpose string, work func() error) error {
 			release, err := processcontrol.TakeTurn(turnName, purpose, io.Discard)
 			if err != nil {

@@ -76,7 +76,7 @@ type mp4Encoder struct {
 	wait                                context.Context
 	input                               io.WriteCloser
 	output                              bytes.Buffer
-	errors                              media.DiagnosticBuffer
+	errors                              processcontrol.TailWriter
 	raw, prior                          []byte
 	pixels                              PixelRange
 	fps, height, width, frames, changed int
@@ -276,7 +276,7 @@ func (s *mp4Encoder) write(index, height, width int, yuv bool, fill func(raw []b
 		}
 	}
 	if _, err := s.input.Write(s.raw); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(s.errors.String()))
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(s.errors.Tail()))
 	}
 	if s.prior == nil {
 		s.prior = make([]byte, len(s.raw))
@@ -297,7 +297,7 @@ func (s *mp4Encoder) Finish() (EncodedVideo, error) {
 	receipt, err := s.supervised.Wait(s.wait)
 	s.supervised = nil
 	if err != nil || receipt.ExitCode != 0 {
-		return EncodedVideo{}, fmt.Errorf("latent video: FFmpeg exit %d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(s.errors.String()))
+		return EncodedVideo{}, fmt.Errorf("latent video: FFmpeg exit %d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(s.errors.Tail()))
 	}
 	return EncodedVideo{
 		Data: s.output.Bytes(), MediaType: media.MP4MediaType, Frames: s.frames, Channels: media.RGBChannels,

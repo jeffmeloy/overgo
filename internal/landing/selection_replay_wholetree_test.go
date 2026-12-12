@@ -79,8 +79,8 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 	t.Helper()
 	ctx := t.Context()
 	records := cmp.Or(*reachRecords, repo)
-	results := testcheck.Must(plan.ReadTestResults(records))(t)
-	reaches := testcheck.Must(plan.ReadTestReach(records))(t)
+	results := testcheck.Must(plan.ReadTestResults(trunkAt(t, records)))(t)
+	reaches := testcheck.Must(plan.ReadTestReach(trunkAt(t, records)))(t)
 	module := gomodule.Declared(repo)
 	discovered := testcheck.Must(discover(repo, readers, lanes...))(t)
 	// reachedAlone caches the reach of one path, by lane, which attributes a test to the paths that pulled it in.

@@ -12,8 +12,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestAMissingPinIsRecordedOnlyWhereParityHolds holds checkExactPin, on a record of its own and on invented numeric
-// environments:
+// TestAMissingPinIsRecordedOnlyWhereParityHolds holds CheckExactPin, on a record of its own and on invented numeric
+// environments, for an output of the numerical inputs its pin was recorded from:
 //   - an output on the environment its pin holds for passes where it hashes as the pin, records nothing, and fails
 //     where it hashes otherwise, naming both digests and its parity, the record left as it was
 //   - an output on an environment the record holds no pin for is compared with its reference: where that parity
@@ -24,8 +24,12 @@ func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	recorded := devicelibraries.NumericEnvironment{CuBLASLtVersion: 130800, GPUArch: "sm_89", SMCount: 114}
+	on := func(environment devicelibraries.NumericEnvironment) devicelibraries.Libraries {
+		return devicelibraries.Libraries{Driver: "NVIDIA 580.1", CUDA: 13040, Numeric: []devicelibraries.NumericEnvironment{environment}}
+	}
+	inputs := NumericalInputs{Kernels: "kernels", Policy: "exact", Reference: "reference", Input: "input"}
 	pinned := ExactPin{Case: "package/TestPicture/case-1", Environment: recorded.Key(), SHA256: strings.Repeat("a", 64),
-		Reference: "the accepted picture", Gap: "none", RecordedBy: "TestPicture/case-1"}
+		Inputs: inputs.identity(on(recorded)), Reference: "the accepted picture", Gap: "none", RecordedBy: "TestPicture/case-1"}
 	record := filepath.Join(root, filepath.FromSlash(ExactPinsPath))
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(record), 0o700))
 	testcheck.NoError(t, os.WriteFile(record, testcheck.Must(json.Marshal(ExactPins{Pins: []ExactPin{pinned}}))(t), 0o644))
@@ -41,11 +45,11 @@ func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 	parts := func() Parity { return Parity{Reference: "upstream's picture", Gap: "max abs 0.4, outside 0.01"} }
 
 	before := testcheck.Must(os.ReadFile(record))(t)
-	if wrote, err := checkExactPin(root, recorded, pinned.Case, pinned.SHA256, "TestPicture/case-1", parts); wrote || err != nil {
+	if wrote, err := CheckExactPin(root, on(recorded), pinned.Case, pinned.SHA256, inputs, "TestPicture/case-1", parts); wrote || err != nil {
 		t.Errorf("an output that hashes as its pin wrote %v and failed with %v", wrote, err)
 	}
 	changed := strings.Repeat("b", 64)
-	wrote, err := checkExactPin(root, recorded, pinned.Case, changed, "TestPicture/case-1", holds)
+	wrote, err := CheckExactPin(root, on(recorded), pinned.Case, changed, inputs, "TestPicture/case-1", holds)
 	if wrote || err == nil || !strings.Contains(err.Error(), changed) || !strings.Contains(err.Error(), pinned.SHA256) || !strings.Contains(err.Error(), "max abs 0.002") {
 		t.Errorf("an output that hashes otherwise than its pin wrote %v and failed with %v; want a failure naming both digests and its parity", wrote, err)
 	}
@@ -60,18 +64,18 @@ func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 		{"parity that does not hold", parts, "max abs 0.4, outside 0.01"},
 		{"no reference", NoReference, "no reference"},
 	} {
-		wrote, err := checkExactPin(root, unpinned, pinned.Case, changed, "TestPicture/case-1", row.parity)
+		wrote, err := CheckExactPin(root, on(unpinned), pinned.Case, changed, inputs, "TestPicture/case-1", row.parity)
 		if wrote || err == nil || !strings.Contains(err.Error(), row.want) || !strings.Contains(err.Error(), unpinned.Key()) {
 			t.Errorf("an output with %s on an environment with no pin wrote %v and failed with %v; want a failure naming %q and %s", row.rule, wrote, err, row.want, unpinned.Key())
 		}
 		unchanged(row.rule, before)
 	}
 
-	if wrote, err := checkExactPin(root, unpinned, pinned.Case, changed, "TestPicture/case-1", holds); !wrote || err != nil {
+	if wrote, err := CheckExactPin(root, on(unpinned), pinned.Case, changed, inputs, "TestPicture/case-1", holds); !wrote || err != nil {
 		t.Fatalf("an output whose parity holds on an environment with no pin wrote %v and failed with %v; want its pin recorded", wrote, err)
 	}
 	pins := testcheck.Must(ReadExactPins(root))(t)
-	want := ExactPin{Case: pinned.Case, Environment: unpinned.Key(), SHA256: changed, Reference: "upstream's picture", Gap: "max abs 0.002, within 0.01", RecordedBy: "TestPicture/case-1"}
+	want := ExactPin{Case: pinned.Case, Environment: unpinned.Key(), SHA256: changed, Inputs: inputs.identity(on(unpinned)), Reference: "upstream's picture", Gap: "max abs 0.002, within 0.01", RecordedBy: "TestPicture/case-1"}
 	if got, found := pins.Lookup(pinned.Case, unpinned); !found || got != want || len(pins.Pins) != 2 {
 		t.Errorf("the record holds %+v; want the pin it had and %+v", pins.Pins, want)
 	}
@@ -79,10 +83,10 @@ func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 		t.Errorf("recording a pin on %s left %+v on %s; want %+v", unpinned.Key(), kept, recorded.Key(), pinned)
 	}
 	before = testcheck.Must(os.ReadFile(record))(t)
-	if wrote, err := checkExactPin(root, unpinned, pinned.Case, changed, "TestPicture/case-1", parts); wrote || err != nil {
+	if wrote, err := CheckExactPin(root, on(unpinned), pinned.Case, changed, inputs, "TestPicture/case-1", parts); wrote || err != nil {
 		t.Errorf("the next run of the recorded output wrote %v and failed with %v; want it held to its pin", wrote, err)
 	}
-	if wrote, err := checkExactPin(root, unpinned, pinned.Case, pinned.SHA256, "TestPicture/case-1", holds); wrote || err == nil {
+	if wrote, err := CheckExactPin(root, on(unpinned), pinned.Case, pinned.SHA256, inputs, "TestPicture/case-1", holds); wrote || err == nil {
 		t.Errorf("an output that changed from the pin just recorded wrote %v and failed with %v; want it refused, the pin unreplaced", wrote, err)
 	}
 	unchanged("a run after the pin was recorded", before)

@@ -11,6 +11,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -31,7 +32,7 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 	asked := 0
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}}},
-		LanesKept: t.TempDir(),
+		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
 		Yields: func() (string, bool) {
 			asked++
 			return "newer", asked > 1
@@ -74,7 +75,7 @@ func TestARunYieldsBetweenTests(t *testing.T) {
 	asked := 0
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
-		LanesKept: t.TempDir(),
+		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
 		Yields: func() (string, bool) {
 			asked++
 			return "newer", asked > 1

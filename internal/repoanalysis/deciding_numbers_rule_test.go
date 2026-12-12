@@ -85,8 +85,31 @@ func Declared(ctx context.Context, budget time.Duration, o options) {
 
 // numberFixture is a module whose places each hold a number of one provenance, a line holding one without saying
 // where it comes from marked "// want <place>". internal/extent declares only constants, a definitions package, and
-// internal/layout declares a function beside its constants.
+// internal/layout declares a function beside its constants. internal/wire declares a format's width beside an exported
+// timeout, threshold and retry count: its code lays an array out by the width alone, so only the width is a definition,
+// and neither its tests' arrays, an array a sum of a constant lays out nor a constant local to a function makes one.
 var numberFixture = map[string]string{
+	"internal/wire/wire.go": `package wire
+
+import "time"
+
+const (
+	HeaderBytes = 8
+	Timeout     = 30 * time.Second
+	MatchFloor  = 0.8
+	Retries     = 4
+)
+
+type header [HeaderBytes]byte
+
+type ring [Retries + 1]int
+
+func Header() header { return header{} }
+`,
+	"internal/wire/wire_test.go": `package wire
+
+var laidOutByATest [Retries]byte
+`,
 	"internal/extent/extent.go": `package extent
 
 const Triple = 3
@@ -120,9 +143,12 @@ import (
 
 	"overgo/internal/extent"
 	"overgo/internal/layout"
+	"overgo/internal/wire"
 )
 
 const patience = 2 * time.Second
+
+const copiedFloor = wire.MatchFloor
 
 const maxAttempts = 5
 
@@ -237,6 +263,27 @@ func otherPlaces(ctx context.Context, start time.Time, budget time.Duration, r r
 	_ = score > 1.0
 	_ = score > math.SmallestNonzeroFloat64
 	_ = score > 0
+	for range wire.HeaderBytes {
+		if try() {
+			break
+		}
+	}
+	for range wire.Retries { // want cap
+		if try() {
+			break
+		}
+	}
+	const local = 6
+	var buffer [local]byte
+	for range local { // want cap
+		if try() {
+			break
+		}
+	}
+	_ = buffer
+	time.Sleep(wire.Timeout)     // want timer
+	_ = score > wire.MatchFloor  // want threshold
+	_ = score > copiedFloor      // want threshold
 }
 `,
 	"internal/probe/places_test.go": `package probe
@@ -281,7 +328,8 @@ func TestPlaces(t *testing.T) {
 // is written (decidingNumbers): derived from an input (a parameter, a field, a flag, a computation over them), read
 // from a record by the function that reads it (a measurement's or an owner's decision), or fixed by a definition
 // (zero, iota, a constant of the language, the OS or a protocol, the compiler's sizes, a count a package of constants
-// alone declares). A timer, an elapsed duration's bound, a window, any other duration production code sets, a loop's
+// alone declares, a width the module's code lays an array out by). A format's width stands beside an exported timeout,
+// threshold and retry count, and a copy of the threshold, which stay without provenance. A timer, an elapsed duration's bound, a window, any other duration production code sets, a loop's
 // cap, a numeric flag's default, a float threshold and a test's tolerance count; the whole tree's count of each is
 // logged, falling as each class is derived or decided, and a change that adds one, or changes the number an old one
 // reads, is refused. The fixture pins each place and each provenance, and a change it adds is refused at the place and
@@ -363,6 +411,6 @@ func numberRefusal(number decidingNumber) string {
 	for index, site := range number.written {
 		written[index] = fmt.Sprintf("%s:%d", site.file, site.line)
 	}
-	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s): %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, or a count a package of constants alone declares)",
+	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s): %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, a count a package of constants alone declares, or a width the code lays an array out by)",
 		number.file, number.line, number.class, number.function, strings.Join(written, ", "), numberCures[number.class])
 }

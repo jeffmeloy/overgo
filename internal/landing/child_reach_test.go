@@ -84,12 +84,12 @@ func TestAChildsExecutedCodeOwesItsTest(t *testing.T) {
 	if killed := reaches[key("TestChildKilled")]; !killed.Spawns || len(killed.Functions) != 0 {
 		t.Errorf("the test whose child was killed kept %+v; want a reach that says it spawns and names no function", killed)
 	}
-	testcheck.NoError(t, plan.RecordTestReaches(root, reaches))
+	testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), reaches))
 	results := map[string]plan.TestResult{}
 	for test := range reaches {
 		results[test] = plan.TestResult{Commit: base, Lane: "cuda", DataDigest: testcheck.Must(plan.CurrentDataDigest())(t), Ended: time.Now()}
 	}
-	testcheck.NoError(t, plan.RecordEachTestResult(root, results))
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), results))
 	for _, row := range []struct {
 		name, from, to string
 		owed           []string
@@ -100,7 +100,7 @@ func TestAChildsExecutedCodeOwesItsTest(t *testing.T) {
 		{"code no process executed", "return 4", "return 4 + 0", []string{"TestChildKilled"}},
 	} {
 		testcheck.WriteTextFile(t, root, childWork, strings.Replace(childCode, row.from, row.to, 1))
-		current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
+		current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
 		var owed []string
 		for _, test := range []string{"TestChildKilled", "TestStartsItself"} {
 			if !current("cuda", "./internal/work", key(test)) {

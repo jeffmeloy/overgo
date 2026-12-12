@@ -35,14 +35,11 @@ import (
 // with a device trainer that steps the optimizer once for each group that
 // has a weight, on no gradient.
 type rewardTrainer struct {
-	mu       sync.Mutex
-	requests []trainingworkflow.Request
+	requests testcheck.Record[trainingworkflow.Request]
 }
 
 func (trainer *rewardTrainer) run(ctx context.Context, request trainingworkflow.Request) (trainingworkflow.Result, error) {
-	trainer.mu.Lock()
-	trainer.requests = append(trainer.requests, request)
-	trainer.mu.Unlock()
+	trainer.requests.Add(request)
 	request.Device = func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
 		update, err := model.NewDenseUpdate(learningRate, momentum, resume)
 		if err != nil {
@@ -61,13 +58,6 @@ func (trainer *rewardTrainer) run(ctx context.Context, request trainingworkflow.
 		return losses, skipped, update.Snapshot(), nil
 	}
 	return trainingworkflow.Execute(ctx, request)
-}
-
-// handed is the requests the trainer has been handed so far.
-func (trainer *rewardTrainer) handed() []trainingworkflow.Request {
-	trainer.mu.Lock()
-	defer trainer.mu.Unlock()
-	return slices.Clone(trainer.requests)
 }
 
 // metricReporter keeps the name of each metric a run reports.
@@ -248,7 +238,7 @@ func TestTrainingWorkspaceTrainsRewardsInTheTrainingCommand(t *testing.T) {
 	if err != nil || completion.Run.Kind() != artifact.KindRun || len(completion.Outputs) != 3 {
 		t.Fatalf("completion=%+v err=%v, want a run with a checkpoint, a trace and a decision", completion, err)
 	}
-	handed, output := trainer.handed(), filepath.Join(fixture.roots.Checkpoints, "trained")
+	handed, output := trainer.requests.Items(), filepath.Join(fixture.roots.Checkpoints, "trained")
 	if len(handed) != 1 || handed[0].Recipe != fixture.definition.ID || handed[0].ModelDirectory != fixture.policyPath ||
 		handed[0].DatasetPath != fixture.datasetPath || handed[0].OutputDirectory != output || handed[0].Steps != 1 || handed[0].Host {
 		t.Fatalf("the run was handed over as %+v; want one request for recipe %s over %s and %s to %s, of one step, not held to the host",
@@ -372,15 +362,15 @@ func TestRewardRunIsWeighedBesideTheServedModel(t *testing.T) {
 			t.Fatalf("the refusal does not name the %s %d: %s", name, bytes, body)
 		}
 	}
-	if handed := trainer.handed(); len(handed) != 0 {
+	if handed := trainer.requests.Items(); len(handed) != 0 {
 		t.Fatalf("a refused run was handed to the trainer: %+v", handed)
 	}
 	memory := testDeviceMemory()
 	memory.FreeBytes = 20 * gibibyte
 	generator.set(memory)
-	if code, body, status := submit(handler, fixture, "trained"); code != http.StatusAccepted || status.State != operation.StateCompleted || len(trainer.handed()) != 1 {
+	if code, body, status := submit(handler, fixture, "trained"); code != http.StatusAccepted || status.State != operation.StateCompleted || len(trainer.requests.Items()) != 1 {
 		t.Fatalf("the same run at 20 GiB free: status=%d body=%s, operation %+v, %d runs handed to the trainer; want it accepted, handed over once and completed",
-			code, body, status, len(trainer.handed()))
+			code, body, status, len(trainer.requests.Items()))
 	}
 
 	without := newRewardFixture(t, nil)

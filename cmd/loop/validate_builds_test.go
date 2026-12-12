@@ -63,7 +63,7 @@ func main() {
 	testcheck.NoError(t, os.MkdirAll(store, 0o700))
 
 	run := &runRecorder{trunk: trunkAt(t, repository)}
-	testcheck.NoError(t, measureScorecard(t.Context(), checkout, store, nil, run, repository, validateTo, onTheHost))
+	testcheck.NoError(t, measureScorecard(t.Context(), checkout, store, nil, run, trunkAt(t, repository), validateTo, onTheHost))
 	if dir, removed, err := landing.SweepGateTemp([]string{dataroot.Env + "=" + filepath.Dir(store)}); removed != 0 || err != nil {
 		t.Fatalf("between the run's publication and its fill, a sweep removed %d entries from %s (%v); want none", removed, dir, err)
 	}

@@ -58,11 +58,11 @@ type testReaches struct {
 	Cells     map[string]TestReach `json:"cells,omitempty"`
 }
 
-// readReaches reads the record kept at root, each reach naming its functions from the record's table
+// readReaches reads the record the trunk keeps, each reach naming its functions from the record's table
 // (TestReach.Functions).
-func readReaches(root string) (testReaches, error) {
+func readReaches(trunk processlock.Trunk) (testReaches, error) {
 	var kept testReaches
-	if _, err := jsonfile.DecodeKept(processlock.TestReach.Path(root), &kept); err != nil {
+	if _, err := jsonfile.DecodeKept(processlock.TestReach.Path(trunk), &kept); err != nil {
 		return testReaches{}, err
 	}
 	for _, reaches := range []map[string]TestReach{kept.Tests, kept.Cells} {
@@ -74,13 +74,13 @@ func readReaches(root string) (testReaches, error) {
 	return kept, nil
 }
 
-// ReadTestReach reads the reach of each test kept at root, by PassedTest, naming its executed functions from the
+// ReadTestReach reads the reach of each test the trunk keeps, by PassedTest, naming its executed functions from the
 // record's table (TestReach.Functions); none where nothing is kept, and an error where the record cannot be read
 // (jsonfile.DecodeKept). What a test's last run executed decides whether a change reruns it (retries-keep-passes): a
 // test reruns when a function it executed changed, not when a file it merely imports did (owner, 2026-12-06: a touch is
 // no reason to rerun a long model test).
-func ReadTestReach(root string) (map[string]TestReach, error) {
-	kept, err := readReaches(root)
+func ReadTestReach(trunk processlock.Trunk) (map[string]TestReach, error) {
+	kept, err := readReaches(trunk)
 	if err != nil {
 		return nil, err
 	}
@@ -115,11 +115,11 @@ type ExecutedReach struct {
 	Measured, Capture time.Duration
 }
 
-// RecordTestReaches keeps each reach as what its test's last pass executed at root, in one writing of the record
+// RecordTestReaches keeps each reach as what its test's last pass executed in the trunk's record, in one writing of the record
 // (keepReaches), except over a reach kept at a commit its reach's descends from, on the same machine (ancestorOf).
-func RecordTestReaches(root string, reaches map[string]ExecutedReach) error {
-	ancestor := ancestorOf(root)
-	return keepReaches(root, func(kept *testReaches, function func(string) int) (changed bool) {
+func RecordTestReaches(trunk processlock.Trunk, reaches map[string]ExecutedReach) error {
+	ancestor := ancestorOf(trunk.Checkout())
+	return keepReaches(trunk, func(kept *testReaches, function func(string) int) (changed bool) {
 		for _, test := range slices.Sorted(maps.Keys(reaches)) {
 			reach := reaches[test]
 			if recorded, known := kept.Tests[test]; known && recorded.SpawnsRead == spawnsUncovered && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
@@ -142,20 +142,20 @@ func keptReach(reach ExecutedReach, function func(string) int) TestReach {
 		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs}
 }
 
-// keepReaches changes the record kept at root as change says, in one reading and one writing of it under the state
+// keepReaches changes the record the trunk keeps as change says, in one reading and one writing of it under the state
 // directory's lock, as test results are kept (RecordEachTestResult): a landing's lane tests had each read and written the
-// whole record, about 50 ms a test on a 7.9 MB record (SQA-690). The record it writes holds no test the checkout at root
+// whole record, about 50 ms a test on a 7.9 MB record (SQA-690). The record it writes holds no test the trunk's checkout
 // no longer holds (pruneRecords), and no function no reach it holds executed (compactTable).
-func keepReaches(root string, change func(kept *testReaches, function func(string) int) bool) (err error) {
-	lock, err := authoritylock.AcquireContext(context.Background(), root)
+func keepReaches(trunk processlock.Trunk, change func(kept *testReaches, function func(string) int) bool) (err error) {
+	path, err := processlock.TestReach.Place(trunk)
+	if err != nil {
+		return err
+	}
+	lock, err := authoritylock.AcquireContext(context.Background(), trunk.Checkout())
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	path, err := processlock.TestReach.Place(root)
-	if err != nil {
-		return err
-	}
 	var kept testReaches
 	if _, err := jsonfile.DecodeKept(path, &kept); err != nil {
 		return err
@@ -164,7 +164,7 @@ func keepReaches(root string, change func(kept *testReaches, function func(strin
 		kept.Tests = map[string]TestReach{}
 	}
 	changed := change(&kept, recordTable(&kept.Functions))
-	pruned := pruneRecords(root, nil, kept.Tests)
+	pruned := pruneRecords(trunk.Checkout(), nil, kept.Tests)
 	functions, compacted := compactTable(kept.Functions, func(reach *TestReach) *[]int { return &reach.Executed }, kept.Tests, kept.Cells)
 	if kept.Functions = functions; !changed && !pruned && !compacted {
 		return nil
@@ -177,8 +177,8 @@ func keepReaches(root string, change func(kept *testReaches, function func(strin
 // commit and on the machine it was measured at, or, where that run did not say all it executed, a reach that Spawns
 // and names no function, which no change is judged by. The newer decides the cell's credit and choice; the two together
 // are what a replay judges, the newer saying what the code between them that the older let stand executed.
-func CellReach(root string) (map[string][]TestReach, error) {
-	kept, err := readReaches(root)
+func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
+	kept, err := readReaches(trunk)
 	if err != nil {
 		return nil, err
 	}
@@ -197,10 +197,10 @@ func CellReach(root string) (map[string][]TestReach, error) {
 // earlierReach ends the key the record keeps a cell's earlier reach under (CellReach).
 const earlierReach = " earlier"
 
-// RecordCellReach keeps reach as what the measurement of the cell named by identity at root executed, the reach it kept
-// before as its earlier.
-func RecordCellReach(root, identity string, reach ExecutedReach) error {
-	return keepReaches(root, func(kept *testReaches, function func(string) int) bool {
+// RecordCellReach keeps reach as what the measurement of the cell named by identity executed, in the trunk's record, the
+// reach it kept before as its earlier.
+func RecordCellReach(trunk processlock.Trunk, identity string, reach ExecutedReach) error {
+	return keepReaches(trunk, func(kept *testReaches, function func(string) int) bool {
 		if kept.Cells == nil {
 			kept.Cells = map[string]TestReach{}
 		}

@@ -77,7 +77,7 @@ func ExecuteInCommand(ctx context.Context, command, store string, request Reques
 	}
 	// Both of the child's streams go to one writer: the tail a failure is
 	// reported with and, when the request has one, its progress.
-	tail := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
+	tail := new(processcontrol.TailWriter)
 	output := io.Writer(tail)
 	if request.Progress != nil {
 		output = io.MultiWriter(tail, request.Progress)

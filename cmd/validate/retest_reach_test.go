@@ -20,6 +20,7 @@ import (
 func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
 	git := func(args ...string) string {
 		return runTestGit(t, root, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
 	}
@@ -33,11 +34,11 @@ func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	const pkg = "./internal/p"
 	before, now := testKey(pkg, "TestMarkedBefore"), testKey(pkg, "TestMarkedNow")
 	// The record as the rule before 33483b0e8 wrote it: a child of the module's code, its binary's own among them, spawned.
-	path := testcheck.Must(processlock.TestReach.Place(root))(t)
+	path := testcheck.Must(processlock.TestReach.Place(trunk))(t)
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	testcheck.NoError(t, os.WriteFile(path, []byte(`{"functions": [], "tests": {"`+before+`": {"commit": "`+head+`", "machine": "m", "spawns": true, "spawns_read": 1}}}`), 0o600))
-	testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{now: {Commit: head, Machine: "m", Spawns: true}}))
-	reaches := testcheck.Must(reachKeeper(t.Context(), io.Discard, root, root, true))(t)
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{now: {Commit: head, Machine: "m", Spawns: true}}))
+	reaches := testcheck.Must(reachKeeper(t.Context(), io.Discard, root, trunk, true))(t)
 	if plan.StillSpawns(root, pkg, reaches.known[before]) {
 		t.Errorf("%s, marked spawning by the rule before its binary's children were covered, runs again without coverage, so what it executes is never read", before)
 	}

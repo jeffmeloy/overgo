@@ -17,6 +17,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/scorecard"
 )
 
@@ -79,8 +80,8 @@ func reachInputs(root string, cell ModelValidation, args []string) (string, erro
 // executed keep a reach that names nothing, so a cell's newest reach is never one of an earlier measurement than its
 // last whose executed code or inputs have since moved (captureCell).
 func captureReach(ctx context.Context, root, identity string, build []string, inputs string, measured time.Duration, attempt func(ctx context.Context, environment []string) error) (err error) {
-	kept, err := gitauthority.TrunkCheckout(ctx, root)
-	if err != nil || kept == "" {
+	kept, err := processlock.RepositoryTrunkOf(ctx, root)
+	if err != nil || kept.Checkout() == "" {
 		return err
 	}
 	reach := plan.ExecutedReach{Spawns: true, Build: strings.Join(build, " "), Inputs: inputs, Measured: measured}
@@ -135,7 +136,7 @@ func captureServing(output io.Writer, root, storeRoot, name string, args, enviro
 // closures are read in the checkout as it is, and a change to what a cell's command reads of the checkout, which both
 // rules choose by alike, is not replayed.
 func replayReach(ctx context.Context, output io.Writer, root string) error {
-	kept, err := gitauthority.TrunkCheckout(ctx, root)
+	kept, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err
 	}

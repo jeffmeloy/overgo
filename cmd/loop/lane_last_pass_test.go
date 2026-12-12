@@ -26,10 +26,10 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 	commitPlan("kept")
 	now := time.Now()
 	passed, yielded, read, oldest := now.Add(-2*time.Hour), now.Add(-10*time.Minute), now.Add(-time.Hour), now.Add(-24*time.Hour)
-	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("cuda"): {Commit: "passedwhole0", Ended: passed}}))
-	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.LaneTest("cuda"): {Commit: "yieldedthere", Yielded: true, Ended: yielded}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{plan.LaneTest("cuda"): {Commit: "passedwhole0", Ended: passed}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{plan.LaneTest("cuda"): {Commit: "yieldedthere", Yielded: true, Ended: yielded}}))
 	// What the re-test read the lane owes, as it keeps it beside the results.
-	path := processlock.TestResults.Path(root)
+	path := processlock.TestResults.Path(trunkAt(t, root))
 	var record map[string]any
 	testcheck.NoError(t, jsonfile.Decode(path, &record))
 	record["lanes"] = map[string]any{"cuda": map[string]any{"commit": "yieldedthere", "read": read, "owed": 472, "tests": 494,

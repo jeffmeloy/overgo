@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -26,7 +27,7 @@ func TestTheMatrixReadsEachClaimTestsLastPass(t *testing.T) {
 		{ID: "other", EvidenceTier: tierContract, Summary: "Other works.", Evidence: []evidence{source, other}},
 	}, testModels())
 	passed := commitFixture(t, root, "claims")
-	testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{plan.PassedTest("overgo/feature", "TestFeature"): plan.TestResult{Commit: passed, Ended: time.Now()}}))
+	testcheck.NoError(t, plan.RecordEachTestResult(testcheck.Must(processlock.TrunkOf(t.Context(), root))(t), map[string]plan.TestResult{plan.PassedTest("overgo/feature", "TestFeature"): plan.TestResult{Commit: passed, Ended: time.Now()}}))
 	standing := func() string {
 		var out bytes.Buffer
 		testcheck.NoError(t, claimStandings(t.Context(), &out, root))

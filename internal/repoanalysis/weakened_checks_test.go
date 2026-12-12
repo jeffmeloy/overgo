@@ -16,10 +16,12 @@ import (
 
 // runWritten says pin carries what only a run writes, where its output's parity with its reference holds
 // (mediatest.HoldExactPin): the run's name as testing gives it (a test's name and its subtests', which holds no space),
-// the reference the parity was checked against and the gap measured, the numeric environment and the output's SHA-256.
+// the reference the parity was checked against and the gap measured, the numeric environment, the output's SHA-256 and
+// the identity of its numerical inputs, a SHA-256 too where its test names them.
 func runWritten(pin recordedPin) bool {
 	return strings.HasPrefix(pin.RecordedBy, "Test") && !strings.ContainsFunc(pin.RecordedBy, unicode.IsSpace) &&
-		pin.Reference != "" && pin.Gap != "" && pin.Environment != "" && slices.Equal(sha256Hexes([]byte(pin.SHA256)), []string{pin.SHA256})
+		pin.Reference != "" && pin.Gap != "" && pin.Environment != "" && slices.Equal(sha256Hexes([]byte(pin.SHA256)), []string{pin.SHA256}) &&
+		(pin.Inputs == "" || slices.Equal(sha256Hexes([]byte(pin.Inputs)), []string{pin.Inputs}))
 }
 
 // unrecordedPins names each pin of the record after that the record before does not hold as it is and that does not
@@ -67,8 +69,11 @@ func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 	replaced.SHA256 = strings.Repeat("c", 64)
 	another.Case = "p/TestPicture/case-3"
 	unmeasured.Case, unmeasured.Gap = "p/TestPicture/case-4", ""
-	rerecorded := tool
+	rerecorded, unnamed := tool, tool
 	rerecorded.SHA256, rerecorded.Environment = strings.Repeat("d", 64), "cublaslt-130900-sm89-114sm"
+	unnamed.Case, unnamed.Inputs = "p/TestPicture/case-5", "the kernels at HEAD"
+	named := rerecorded
+	named.Inputs = strings.Repeat("e", 64)
 	for _, weakening := range []struct {
 		name   string
 		record []byte
@@ -77,6 +82,7 @@ func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 		{"a pin replaced by hand", record(tool, replaced), "p/TestPicture/case-2"},
 		{"a pin added by hand", record(tool, byHand, another), "p/TestPicture/case-3"},
 		{"a pin recorded without the gap its parity held at", record(tool, byHand, unmeasured), "p/TestPicture/case-4"},
+		{"a pin whose numerical inputs name no SHA-256", record(tool, byHand, unnamed), "p/TestPicture/case-5"},
 	} {
 		refused := testcheck.Must(unrecordedPins(trunk, weakening.record))(t)
 		if len(refused) != 1 || !strings.Contains(refused[0], "the pin of "+weakening.names+" on ") || !strings.Contains(refused[0], "weakens a check") {
@@ -90,6 +96,7 @@ func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 		{"the record unchanged", trunk},
 		{"a pin removed for its next run to record", record(tool)},
 		{"a pin a run recorded on another environment", record(tool, byHand, rerecorded)},
+		{"a pin a run recorded from named numerical inputs", record(tool, byHand, named)},
 	} {
 		if refused := testcheck.Must(unrecordedPins(trunk, admitted.record))(t); len(refused) != 0 {
 			t.Errorf("%s was refused: %q", admitted.name, refused)

@@ -83,7 +83,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	}
 	capture(true)
 	record()
-	kept := testcheck.Must(plan.CellReach(root))(t)[cellIdentity(cell)]
+	kept := testcheck.Must(plan.CellReach(testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)))(t)[cellIdentity(cell)]
 	if len(kept) != 1 {
 		t.Fatalf("the covered run kept %d reaches of the cell; want 1", len(kept))
 	}
@@ -195,6 +195,7 @@ func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 		covered, record, snapshots)), 0o755))
 	t.Setenv("FAKE_RUN_HOOK", hook)
 	root := recipeModule(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
 	for _, arguments := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "fixture"}} {
 		runTestGit(t, root, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
 	}
@@ -218,16 +219,16 @@ func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 	// machine, as a run whose processes accounted for what they executed keeps it.
 	run(held)
 	identity := cellIdentity(held.ModelValidation)
-	path := processlock.TestReach.Path(root)
+	path := processlock.TestReach.Path(trunk)
 	var kept map[string]any
 	testcheck.NoError(t, jsonfile.Decode(path, &kept))
 	inputs, _ := kept["cells"].(map[string]any)[identity].(map[string]any)["inputs"].(string)
-	testcheck.NoError(t, plan.RecordCellReach(root, identity, plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
+	testcheck.NoError(t, plan.RecordCellReach(trunk, identity, plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
 	testcheck.NoError(t, jsonfile.Decode(path, &kept))
 	kept["cells"].(map[string]any)[identity].(map[string]any)["inputs"] = inputs
 	testcheck.NoError(t, jsonfile.Write(path, kept, clioptions.PrivateFileMode))
 	// A whole reach kept with no inputs named, as each was before they were, says nothing of the inputs it has now.
-	testcheck.NoError(t, plan.RecordCellReach(root, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
+	testcheck.NoError(t, plan.RecordCellReach(trunk, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
 	testcheck.NoError(t, os.RemoveAll(snapshots))
 	testcheck.NoError(t, os.MkdirAll(snapshots, 0o700))
 

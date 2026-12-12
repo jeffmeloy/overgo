@@ -13,15 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 )
-
-// childOutputTailBytes bounds the child output a failed start carries: the
-// error text and the log lines just before it, while the whole stream stays
-// on the launcher's own stderr.
-const childOutputTailBytes = 2048
 
 // ServerLauncher launches the overgo server binary as the child for a
 // servable: one child at a time over the shared store, listening on a
@@ -104,7 +98,7 @@ func (l ServerLauncher) launch(ctx context.Context, servable Servable) (*serverP
 	// The child logs its bound listener; the announcement is the readiness
 	// signal. Its last output also rides a failed exit, so a child that ends
 	// before serving says why in the swap error, not only on the console.
-	output := clioptions.NewTailWriter(childOutputTailBytes)
+	output := new(processcontrol.TailWriter)
 	announced := processcontrol.WatchLine(io.MultiWriter(os.Stderr, output), processcontrol.ListeningAnnouncement+address)
 	env := dataroot.EnvWith(os.Environ(), filepath.Dir(l.Store))
 	if l.Shared {

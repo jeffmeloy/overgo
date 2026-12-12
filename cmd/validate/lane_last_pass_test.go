@@ -27,10 +27,11 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 		"func TestFirst(t *testing.T) { _ = Value() }\n\nfunc TestSecond(t *testing.T) { _ = Value() }\n")
 	passed := commitFixture(t, root, "the fixture's lane")
 	kept := t.TempDir()
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
 	run := func(yields func() (string, bool)) error {
-		standing := testcheck.Must(reachedStanding(t.Context(), root, kept))(t)
+		standing := testcheck.Must(reachedStanding(t.Context(), root, trunk))(t)
 		lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
-			LanesKept: kept, Standing: standing, Yields: yields}
+			LanesKept: trunk, Standing: standing, Yields: yields}
 		var out bytes.Buffer
 		err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 		t.Log(out.String())
@@ -61,7 +62,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 			} `json:"oldest_pass"`
 		} `json:"lanes"`
 	}
-	testcheck.NoError(t, jsonfile.Decode(processlock.TestResults.Path(kept), &record))
+	testcheck.NoError(t, jsonfile.Decode(processlock.TestResults.Path(trunk), &record))
 	if lane := record.Tests[plan.LaneTest("models")]; !lane.Yielded || lane.Commit != changed || lane.LastPass.Commit != passed {
 		t.Errorf("the lane's record after a yield at %.12s is %+v; want the yield there and its last pass at %.12s kept", changed, lane, passed)
 	}

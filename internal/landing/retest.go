@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 // deferredRetestMarker opens what the lanes stage's detail, and so the landing's message, says of the reached GPU and
@@ -18,7 +19,8 @@ import (
 // its commit due for (cmd/loop): it is said, and nothing reads it back (SQA-680).
 const deferredRetestMarker = "deferred to post-commit re-test"
 
-// FailingTests are the tests failing on the trunk checkout at root, as the results and reaches it keeps say: each whose
+// FailingTests are the tests failing on the trunk, as the results and reaches its checkout keeps say, whichever checkout
+// asks (SQA-796: from a linked worktree, dispatch, the cycle's refusal and status read none of the trunk's failures): each whose
 // last result failed (a yield is none) and still holds at the trunk's HEAD by the one rule a pass is judged by
 // (holdingAt), in the lane its result was kept in: nothing it executed or reads changed since, nor its own function, nor
 // the data, a lane the index lacks reading as its package's own. A failure whose inputs changed is owed a rerun, which
@@ -28,11 +30,12 @@ const deferredRetestMarker = "deferred to post-commit re-test"
 // raw records and named a failure a fix had since owed a rerun (SQA-694). A test the checkout no longer holds fails
 // nothing (plan.HeldTests): six deleted tests' failures had kept every reading off the fast path, to the one rule and a
 // walk of the data root (SQA-749).
-func FailingTests(ctx context.Context, root string) ([]string, error) {
-	results, err := plan.ReadTestResults(root)
+func FailingTests(ctx context.Context, trunk processlock.Trunk) ([]string, error) {
+	results, err := plan.ReadTestResults(trunk)
 	if err != nil {
 		return nil, err
 	}
+	root := trunk.Checkout()
 	held := plan.HeldTests(root)
 	var failed []string
 	for key, result := range results {
@@ -47,7 +50,7 @@ func FailingTests(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	holds, err := holdingAt(ctx, root, strings.TrimSpace(string(head)), root, results, nil, true)
+	holds, err := holdingAt(ctx, root, strings.TrimSpace(string(head)), trunk, results, nil, true)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +104,7 @@ func (l *landing) checkRedRetest(ctx context.Context) error {
 	if l.planOnly() {
 		return nil
 	}
-	failing, err := FailingTests(ctx, l.home.Checkout())
+	failing, err := FailingTests(ctx, l.home)
 	if err != nil || len(failing) == 0 {
 		return err
 	}

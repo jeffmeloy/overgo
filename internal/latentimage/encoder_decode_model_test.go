@@ -56,7 +56,7 @@ func TestTheUltraEncoderDecodesItsWeightsOnTheCard(t *testing.T) {
 	gap := holdToComfyEncoder(t, readComfyEncoderGolden(t), map[string][]float32{
 		request.Prompt: generator.rotary.positive, request.NegativePrompt: generator.rotary.negative,
 	}, int(generator.rotary.conditioner.catalog.Spec.EmbeddingLength))
-	mediatest.HoldExactPin(t, ultraConditioningPin, conditioning, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, ultraConditioningPin, conditioning, mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: "ComfyUI's MOSS Ultra encoder states of the workflow's prompt and negative prompt (fixtures/comfy/moss-ultra/encoder.json)",
 			Gap: gap, Holds: !t.Failed()}
 	})

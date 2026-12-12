@@ -117,7 +117,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 		for _, test := range tests {
 			each[key(test)] = plan.TestResult{Commit: base, Lane: lane, DataDigest: data, Ended: time.Now()}
 		}
-		testcheck.NoError(t, plan.RecordEachTestResult(root, each))
+		testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), each))
 	}
 	keep("cuda", digest, "TestOne", "TestTwo", "TestSpawns", "TestParent")
 	keep("models", digest, "TestFirst", "TestSecond")
@@ -128,7 +128,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 		"TestOtherData": {Functions: []string{"internal/work/work.go Second"}},
 	} {
 		ran.Commit, ran.Machine = base, machine
-		testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{key(test): ran}))
+		testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), map[string]plan.ExecutedReach{key(test): ran}))
 	}
 	lanes := map[string]string{"TestOne": "cuda", "TestTwo": "cuda", "TestSpawns": "cuda", "TestParent": "cuda",
 		"TestFirst": "models", "TestSecond": "models", "TestNew": "models", "TestOtherData": "models"}
@@ -215,7 +215,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 			if row.deleted != "" {
 				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(row.deleted))))
 			}
-			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
 			var stale []string
 			for _, test := range every {
 				if !current(lanes[test], "./internal/work", key(test)) {
@@ -300,20 +300,20 @@ func TestAMachineChangeOwesEveryLaneResult(t *testing.T) {
 		result.Commit, result.Lane, result.DataDigest, result.Ended = base, "cuda", digest, time.Now()
 		kept[key(test)] = result
 	}
-	testcheck.NoError(t, plan.RecordEachTestResult(root, kept))
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), kept))
 	reaches := map[string]plan.ExecutedReach{}
 	for test, reach := range map[string]plan.ExecutedReach{"TestJudged": {Functions: []string{"internal/work/work.go Do"}}, "TestSpawns": {Spawns: true},
 		"TestEmpty": {}, "TestFails": {Spawns: true}, "TestSkips": {}} {
 		reach.Commit, reach.Machine = base, machine
 		reaches[key(test)] = reach
 	}
-	testcheck.NoError(t, plan.RecordTestReaches(root, reaches))
+	testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), reaches))
 	every := []string{"TestEmpty", "TestFails", "TestJudged", "TestSkips", "TestSpawns", "TestUnkept"}
 	holding := func() (current, standing, failing []string) {
 		t.Helper()
-		results := testcheck.Must(plan.ReadTestResults(root))(t)
-		currentAt := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, results))(t)
-		standingAt := testcheck.Must(StandingResults(t.Context(), root, root, results))(t)
+		results := testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)
+		currentAt := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), results))(t)
+		standingAt := testcheck.Must(StandingResults(t.Context(), root, trunkAt(t, root), results))(t)
 		for _, test := range every {
 			if currentAt("cuda", "./internal/work", key(test)) {
 				current = append(current, test)
@@ -322,7 +322,7 @@ func TestAMachineChangeOwesEveryLaneResult(t *testing.T) {
 				standing = append(standing, test)
 			}
 		}
-		for _, failed := range testcheck.Must(FailingTests(t.Context(), root))(t) {
+		for _, failed := range testcheck.Must(FailingTests(t.Context(), trunkAt(t, root)))(t) {
 			failing = append(failing, strings.TrimPrefix(failed, "overgo/internal/work "))
 		}
 		return current, standing, failing

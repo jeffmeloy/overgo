@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 // gitSince is whether, in the repository at root, the commit later is earlier or one descending from it (git merge-base
@@ -37,11 +37,11 @@ func answerPassedSince(ctx context.Context, output io.Writer, root, named string
 	if err != nil {
 		return fmt.Errorf("-passed-since %s names no commit: %w", named, err)
 	}
-	trunk, err := gitauthority.TrunkCheckout(ctx, root)
+	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err
 	}
-	results, err := plan.ReadTestResults(cmp.Or(trunk, root))
+	results, err := plan.ReadTestResults(trunk)
 	if err != nil {
 		return err
 	}
@@ -56,12 +56,11 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 		return fmt.Errorf("-lanes-passed-at %s names no commit: %w", named, err)
 	}
 	at, since := strings.TrimSpace(string(commit)), gitSince(ctx, root)
-	trunk, err := gitauthority.TrunkCheckout(ctx, root)
+	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err
 	}
-	keptRoot := cmp.Or(trunk, root)
-	results, err := plan.ReadTestResults(keptRoot)
+	results, err := plan.ReadTestResults(trunk)
 	if err != nil {
 		return err
 	}
@@ -87,7 +86,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if err != nil {
 		return err
 	}
-	current, err := landing.CurrentTestsAt(ctx, tree, "", keptRoot, before)
+	current, err := landing.CurrentTestsAt(ctx, tree, "", trunk, before)
 	if err != nil {
 		return errors.Join(err, remove())
 	}

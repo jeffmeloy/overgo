@@ -209,6 +209,105 @@ func TestWalk(t *testing.T) {
 	}
 }
 
+// TestAComputedReadAcrossPackagesLeavesItsDocumentsUnproven holds the census to what a name it cannot follow reads when
+// the code that makes the name is not the test that runs it. A helper of one package that completes a test's stem in
+// a directory of its own, as "testdata/" + name + ".json", reads in the directory of whichever test runs it, so the
+// document is unbound in the package whose test links the helper; one that completes the stem from the checkout's root
+// reads anywhere. A test that joins the checkout's root -- as a function that returns the directory holding go.mod
+// finds it, or as a literal climbing to it -- to a name it computes, none of it a literal, a parameter or a
+// declaration of a package, reads the whole checkout, and every document is unbound in it but one it also reads by
+// name, whose reader it is. A helper that joins the root to its caller's name whole reads only what its callers name.
+func TestAComputedReadAcrossPackagesLeavesItsDocumentsUnproven(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{
+		"internal/testcheck/paths.go": `package testcheck
+func RepoRoot(t testing.TB) string {
+	directory := working()
+	for !exists(filepath.Join(directory, "go.mod")) { directory = filepath.Dir(directory) }
+	return directory
+}
+func FixturePath(t testing.TB, fixture string) string { return filepath.Join(RepoRoot(t), filepath.FromSlash(fixture)) }
+`,
+		"internal/golden/golden.go": `package golden
+func Load(t testing.TB, name string) []byte { return read(filepath.Join("testdata", name+".json")) }
+`,
+		"internal/tensor/tensor_test.go": `package tensor
+import ("overgo/internal/golden"; "overgo/internal/testcheck")
+func TestDecode(t *testing.T) { golden.Load(t, "decoder"); open("testdata/named.bin"); open(testcheck.FixturePath(t, "fixtures/rae/decoder.json")) }
+`,
+	}
+	documents := []string{"fixtures/rae/decoder.json", "fixtures/rae/encoder.json", "internal/tensor/testdata/decoder.json", "internal/tensor/testdata/named.bin"}
+	for _, check := range []struct {
+		name  string
+		added map[string]string
+		want  []string
+	}{
+		{"a helper completes a test's stem in the test's directory", nil, []string{
+			"fixtures/rae/decoder.json proven",
+			"fixtures/rae/encoder.json proven",
+			"internal/tensor/testdata/decoder.json U=internal/tensor",
+			"internal/tensor/testdata/named.bin U=internal/tensor",
+		}},
+		{"a helper completes a test's stem from the checkout's root", map[string]string{
+			"internal/golden/fixture.go": `package golden
+import "overgo/internal/testcheck"
+func Fixture(t testing.TB, stem string) []byte { return read(filepath.Join(testcheck.RepoRoot(t), stem+".json")) }
+`,
+			"internal/tensor/encoder_test.go": "package tensor\nfunc TestEncode(t *testing.T) { golden.Fixture(t, \"fixtures/rae/encoder\") }\n",
+		}, []string{
+			"fixtures/rae/decoder.json U=internal/golden",
+			"fixtures/rae/encoder.json U=internal/golden",
+			"internal/tensor/testdata/decoder.json U=internal/golden,internal/tensor",
+			"internal/tensor/testdata/named.bin U=internal/tensor",
+		}},
+		{"a test reads the whole checkout from the root a finder returns", map[string]string{"internal/survey/survey_test.go": `package survey
+import "overgo/internal/testcheck"
+func TestEveryDocument(t *testing.T) {
+	root := testcheck.RepoRoot(t)
+	for _, document := range listed(t.Context(), root) { open(filepath.Join(root, filepath.FromSlash(document))) }
+	open("../../fixtures/rae/decoder.json")
+}
+`}, []string{
+			"fixtures/rae/decoder.json proven",
+			"fixtures/rae/encoder.json U=internal/survey",
+			"internal/tensor/testdata/decoder.json U=internal/survey,internal/tensor",
+			"internal/tensor/testdata/named.bin U=internal/survey,internal/tensor",
+		}},
+		{"a test reads the whole checkout from a literal climbing to its root", map[string]string{"internal/sweep/sweep_test.go": `package sweep
+func TestEveryDocument(t *testing.T) {
+	for name := range strings.Lines(listing(t)) { open(filepath.Join("..", "..", strings.TrimSpace(name))) }
+}
+`}, []string{
+			"fixtures/rae/decoder.json U=internal/sweep",
+			"fixtures/rae/encoder.json U=internal/sweep",
+			"internal/tensor/testdata/decoder.json U=internal/sweep,internal/tensor",
+			"internal/tensor/testdata/named.bin U=internal/sweep,internal/tensor",
+		}},
+	} {
+		files := map[string][]byte{}
+		for name, source := range base {
+			files[name] = []byte(source)
+		}
+		for name, source := range check.added {
+			files[name] = []byte(source)
+		}
+		snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(files))(t)
+		census := testcheck.Must(TrackedDocumentCensus(snapshot, documents))(t)
+		reaches := DocumentReaches(census)
+		var measured []string
+		for _, document := range census {
+			line := document.Path + " proven"
+			if !reaches[document.Path].Proven {
+				line = document.Path + " U=" + strings.Join(document.Unbound, ",")
+			}
+			measured = append(measured, line)
+		}
+		if !slices.Equal(measured, check.want) {
+			t.Errorf("%s:\n%s\nwant:\n%s", check.name, strings.Join(measured, "\n"), strings.Join(check.want, "\n"))
+		}
+	}
+}
+
 // TestNoTrackedDocumentIsUnread holds the census to refusing a document that
 // nothing reads and to seeing the reads source syntax cannot: a specification
 // a tool reads lists its evidence files, and the tool then opens each one, so a

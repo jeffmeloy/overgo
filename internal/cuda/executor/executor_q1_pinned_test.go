@@ -4,12 +4,12 @@ package executor
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"fmt"
 	"math"
 	"testing"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/mediatest"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -17,42 +17,18 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// q1PinnedOutputs: SHA-256 of each case's output bytes as the per-element
-// mul_mat_q1_0_f32 kernel at 41c23b87c produced them on the
-// compute-capability 8.9 device. The kernel that takes a block at a time adds
-// each lane's products in the same order, so the bits hold; a case whose bits
-// move has changed what a Q1_0 model computes.
-var q1PinnedOutputs = map[string]string{
-	"ffn-gate":           "2a8e72a7e192d7c39e0822dfae467a0b6e82df01707fd5190d608c5148274d81",
-	"ffn-down":           "a7a7cd5e351cf84a150d0efae203b22e85dbc389678417bafe1fa3578e6cbef4",
-	"delta-qkv":          "ad9f1da534d640d9a3ab2a000bd34cd0fdfa3257d6c202c206276f8666c54fd4",
-	"delta-out":          "6832b2b04a4bb8108f589eed67c82809a14032cf468b3c4aafb02945330983b5",
-	"delta-alpha":        "706a3cb3e1b878eee09b2c32dde53a8f68cf2f4ad6f498d3714d63cd8d318d14",
-	"attention-key":      "e18fec210ed28125f1288291796493be8feb7ba46a0295171acdaf7215d90d8f",
-	"head":               "f12901912b9b8650ac5f95862a17e44fdce1bfd479b10fb89150ed86dafb0dde",
-	"one-block-one-row":  "7d9cea668cfe03624fe8339a443181cee788d0ddb7bb0fa2d37f5a1170261551",
-	"two-blocks":         "4c8a0b7ffa49b3c54eef73922bb6f4c00d97f40e3e30edefd4a17cfbf2ebe212",
-	"three-blocks":       "5eb3deb05cff9bb210ee567f699102a9e19cbf1d9a3ba7f8491df023d8708ed4",
-	"five-blocks":        "f90beebc2a8465fb7abfdfcc49539c0ae26818f57d37d46167a0f3317effec6a",
-	"seven-blocks":       "b425c9a78e231c2a32ed2061b77f148d83f927341cc1e8ee7c1b7d9f9e75fe50",
-	"columns-5":          "551c1f21f79ad6dc9272538f8c295e868b61013c5002afa92a8bdb9f06b1205c",
-	"columns-31":         "f2c23c8b65cc0e53930efbad21f4f4c1acb1db2b322f4e076bdb8b399d2e67d8",
-	"columns-past-floor": "543728462ccfeb4aa0fbf6f27ceb62fe9d041e24a4bc6a6991efa37c9a5b8b15",
-	"grouped":            "e4f39586c61b4d4195b258810e6d796e4c461e677255a3343bb3616da9a01dcc",
-}
-
 // TestExecutorQ1MulMatOutputBitsArePinned runs each case's node through the
-// Q1_0 mul_mat kernel and holds the output to the pinned bits, and to the
-// products evaluated in float64 from the block bytes.
+// Q1_0 mul_mat kernel and holds the output to its exact pin on the card's
+// numeric environment (mediatest.HoldExactPin), recorded where it holds to the
+// products evaluated in float64 from the block bytes. The kernel that takes a
+// block at a time adds each lane's products in the same order, so the bits
+// hold; a case whose bits move from the same numerical inputs has changed what
+// a Q1_0 model computes.
 func TestExecutorQ1MulMatOutputBitsArePinned(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	for _, pinned := range q1PinnedCases {
 		t.Run(pinned.name, func(t *testing.T) {
-			got := pinned.run(t, cuda)
-			digest := sha256.Sum256(driver.Bytes(got))
-			if output := hex.EncodeToString(digest[:]); output != q1PinnedOutputs[pinned.name] {
-				t.Errorf("output %s, pinned %q", output, q1PinnedOutputs[pinned.name])
-			}
+			pinned.run(t, cuda).hold(t)
 		})
 	}
 }
@@ -144,10 +120,10 @@ func q1PinnedWeights(name string, blocks uint64) []byte {
 	return storage
 }
 
-// run executes the case's node, holds a spread of its outputs to the same
-// products evaluated in float64 from the block bytes, and returns the device
-// output.
-func (c q1PinnedCase) run(t *testing.T, cuda *Executor) []float32 {
+// run executes the case's node and returns the device output as its exact pin,
+// with its parity with the same products evaluated in float64 from the block
+// bytes over a spread of its outputs.
+func (c q1PinnedCase) run(t *testing.T, cuda *Executor) executorPin {
 	t.Helper()
 	matrices := max(c.groups, 1)
 	storage := q1PinnedWeights(c.name, c.inner*c.rows*matrices/q1PinnedBlockWidth)
@@ -189,6 +165,8 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) []float32 {
 	stride := max(outputs/checked, 1)
 	rowBytes := c.inner / q1PinnedBlockWidth * q1PinnedBlockBytes
 	tolerance := 1e-4 * q1PinnedScale * math.Sqrt(float64(c.inner))
+	var reference []uint64
+	worst, worstAt := 0.0, uint64(0)
 	for index := uint64(0); index < outputs; index += stride {
 		if index+stride >= outputs {
 			index = outputs - 1
@@ -210,9 +188,15 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) []float32 {
 			}
 			want += signed * float64(quant.Float16ToFloat32(uint16(bytes[0])|uint16(bytes[1])<<8))
 		}
-		if difference := math.Abs(float64(got[index]) - want); difference > tolerance {
-			t.Fatalf("value[%d] = %v, want %v (difference %g)", index, got[index], want, difference)
+		reference = append(reference, math.Float64bits(want))
+		// A NaN difference stays the worst, as no bound holds it.
+		if difference := math.Abs(float64(got[index]) - want); !(difference <= worst) && !math.IsNaN(worst) {
+			worst, worstAt = difference, index
 		}
 	}
-	return got
+	return newExecutorPin(t, got, fmt.Sprintf("mul_mat under the exact policy: %+v", c), driver.Bytes(reference), mediatest.Parity{
+		Reference: fmt.Sprintf("the products evaluated in float64 from the block bytes, every %d-th output and the last", stride),
+		Gap:       fmt.Sprintf("value[%d] differs by %g, its bound %g", worstAt, worst, tolerance),
+		Holds:     worst <= tolerance,
+	}, storage, driver.Bytes(activation))
 }

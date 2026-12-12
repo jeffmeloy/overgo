@@ -36,7 +36,7 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 	for _, rel := range projectionSuites {
 		testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "{}\n", 0o600)
 	}
-	plan.Suites = testcheck.Must(cycleSuites(t.Context(), fixtureRoot, fixtureRoot))(t)
+	plan.Suites = testcheck.Must(cycleSuites(t.Context(), fixtureRoot))(t)
 	declined := testutil.ArtifactID(t, artifact.KindModel, "Qwen3.5-9B")
 	named := func(cell ModelValidation) bool { return cell.Model == declined }
 	only := testcheck.Must(plan.OnlyModel("Qwen3.5-9B", named))(t)

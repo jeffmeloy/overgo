@@ -90,11 +90,12 @@ func PassedTest(pkg, test string) string { return pkg + " " + test }
 // LaneTest names a cycle lane run whole as its result is kept, beside the tests of the lanes run test by test.
 func LaneTest(lane string) string { return "cycle lane " + lane }
 
-// ReadTestResults reads each test's last result kept at root, by PassedTest; none where nothing is kept, and an error
-// where the record cannot be read (jsonfile.DecodeKept). The trunk checkout keeps them, a landing and a run of the cycle's lanes
-// from another checkout writing them too; it kept passes alone before, which read as results that did not fail.
-func ReadTestResults(root string) (map[string]TestResult, error) {
-	kept, err := readTestResults(root)
+// ReadTestResults reads each test's last result the trunk keeps, by PassedTest; none where nothing is kept, and an error
+// where the record cannot be read (jsonfile.DecodeKept). The trunk's checkout keeps them whichever checkout a landing,
+// a run of the cycle's lanes or a reader stands in (processlock.TrunkEntry, SQA-796); it kept passes alone before,
+// which read as results that did not fail.
+func ReadTestResults(trunk processlock.Trunk) (map[string]TestResult, error) {
+	kept, err := readTestResults(trunk)
 	if err != nil {
 		return nil, err
 	}
@@ -118,41 +119,56 @@ type testResults struct {
 
 // LaneOwed is what a run of the re-test found a lane owes, by the one rule it reads to leave out what holds (cmd/validate
 // testSteps): the commit it ran at and when it read it, how many of the lane's tests it owed a run of all the lane holds,
-// how many failures stood, and the oldest pass a test it owed kept (TestResult.LastPassed). The run keeps it as it
-// starts, for every lane, and again as each lane ends, for what that lane still owes. Status says it as kept, with its
-// age, and reads no rule itself: 494 cuda tests had last passed before two commits that changed the CUDA driver, 421
-// models tests over 7 h before, and status said nothing of either (SQA-763).
+// how many failures stood, how many of the tests it owed last failed (FailedDue), and the oldest pass a test it owed
+// kept (TestResult.LastPassed). The run keeps it as it starts, for every lane, and again as each lane ends, for what
+// that lane still owes. Status says it as kept, with its age, and reads no rule itself: 494 cuda tests had last passed
+// before two commits that changed the CUDA driver, 421 models tests over 7 h before, and status said nothing of either
+// (SQA-763).
 type LaneOwed struct {
 	Commit     string    `json:"commit"`
 	Read       time.Time `json:"read"`
 	Owed       int       `json:"owed"`
 	Tests      int       `json:"tests"`
 	Failing    int       `json:"failing,omitzero"`
+	FailedDue  int       `json:"failed_due,omitzero"`
 	OldestPass Pass      `json:"oldest_pass,omitzero"`
 }
 
 // CompareWaited orders two lanes by what each owes (LaneOwed) as the re-test takes them up, and as anything that says
-// its order says it: a lane that owes a test before one that owes none, and among those that owe, the one whose owed
-// tests have waited longest for a verdict first, by the oldest pass among them, a lane none of whose owed tests ever
-// passed waiting longest of all. It reads no interval and no count, so a lane in flight that a landing moves keeps its
-// place while its owed tests remain the oldest, and a lane passed over waits no longer than the older lanes' owed tests
-// take. Ordered by the walls per due test, the cuda lane, 2.2 s a test, went first at each of the 15 landings of
-// 2026-12-12 02:54 to 04:50 and finished at none of 12 of them; models was reached twice and model-journey never, its
-// tests owed since 2026-12-11 21:15 (retest-no-lane-starves).
+// its order says it: a lane that owes a test before one that owes none; among those that owe, one owing a test whose
+// last result failed (FailedDue) before one whose owed tests all last passed, so a fix is judged before older passes are
+// renewed (SQA-720, SQA-797); then the one whose owed tests have waited longest for a verdict first, by the oldest pass
+// among them, a lane none of whose owed tests ever passed waiting longest of all. It reads no interval and no count, so
+// a lane in flight that a landing moves keeps its place while its owed tests remain the oldest, and a lane passed over
+// waits no longer than the older lanes' owed tests and the failed tests owed beside them take. Ordered by the walls per
+// due test, the cuda lane, 2.2 s a test, went first at each of the 15 landings of 2026-12-12 02:54 to 04:50 and finished
+// at none of 12 of them; models was reached twice and model-journey never, its tests owed since 2026-12-11 21:15
+// (retest-no-lane-starves).
 func CompareWaited(a, b LaneOwed) int {
-	if aOwes, bOwes := a.Owed > 0, b.Owed > 0; aOwes != bOwes {
-		if aOwes {
-			return -1
-		}
-		return 1
+	if c := holdsFirst(a.Owed > 0, b.Owed > 0); c != 0 {
+		return c
+	}
+	if c := holdsFirst(a.FailedDue > 0, b.FailedDue > 0); c != 0 {
+		return c
 	}
 	return a.OldestPass.Ended.Compare(b.OldestPass.Ended)
 }
 
-// ReadLanesOwed reads what each lane owed as the re-test last read it (LaneOwed), kept at root by lane; none where
+// holdsFirst orders what holds before what does not, ties equal.
+func holdsFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// ReadLanesOwed reads what each lane owed as the re-test last read it (LaneOwed), kept by the trunk by lane; none where
 // nothing is kept, and an error where the record cannot be read.
-func ReadLanesOwed(root string) (map[string]LaneOwed, error) {
-	kept, err := readTestResults(root)
+func ReadLanesOwed(trunk processlock.Trunk) (map[string]LaneOwed, error) {
+	kept, err := readTestResults(trunk)
 	return kept.Lanes, err
 }
 
@@ -163,10 +179,10 @@ type keptResult struct {
 	Reads []int `json:"reads,omitzero"`
 }
 
-// readTestResults reads the record kept at root (testResults), one kept before its reads were interned as well: each
+// readTestResults reads the record the trunk keeps (testResults), one kept before its reads were interned as well: each
 // test's result at the top, its reads inline, which the next result kept writes as testResults (SQA-761).
-func readTestResults(root string) (testResults, error) {
-	path := processlock.TestResults.Path(root)
+func readTestResults(trunk processlock.Trunk) (testResults, error) {
+	path := processlock.TestResults.Path(trunk)
 	var kept testResults
 	if _, err := jsonfile.DecodeKept(path, &kept); err != nil {
 		return testResults{}, err
@@ -214,30 +230,35 @@ func (testResults) entry(result TestResult, read func([2]string) int) keptResult
 	return entry
 }
 
-// RecordEachTestResult keeps each test's result as its last (PassedTest) at root (RecordResults).
-func RecordEachTestResult(root string, each map[string]TestResult, lanes ...string) error {
-	return RecordResults(root, each, nil, lanes...)
+// RecordEachTestResult keeps each test's result as its last (PassedTest) in the trunk's record (RecordResults).
+func RecordEachTestResult(trunk processlock.Trunk, each map[string]TestResult, lanes ...string) error {
+	return RecordResults(trunk, each, nil, lanes...)
 }
 
-// RecordResults keeps each test's result as its last (PassedTest) at root, and what each lane owes as the re-test read
+// RecordResults keeps each test's result as its last (PassedTest) in the trunk's record, and what each lane owes as the re-test read
 // it (LaneOwed), in one reading and one writing of the record, as a run's tests end, so a run cut short or yielded keeps
 // what it ran (single-source/claim-record, lanes-record), except over a result kept at a commit the result's descends
 // from, on the same data (ancestorOf). A result that is no pass keeps the last pass the one it replaces kept
 // (LastPassed), so no yield or failure erases it (SQA-763). A run keeps a package's results so as the package ends,
 // where it had rewritten the whole record after each test (SQA-711), and concurrent writers (a landing and a background
 // lane) serialize read-merge-write under the state directory lock (SQA-573). The record it writes holds no test the
-// checkout at root no longer holds, and, where lanes names the lanes the re-test runs (landing.RetestLaneNames), no lane
+// trunk's checkout no longer holds, and, where lanes names the lanes the re-test runs (landing.RetestLaneNames), no lane
 // kept whole or owing that is none of them (pruneRecords), and no read no result it holds read (compactTable).
-func RecordResults(root string, each map[string]TestResult, owed map[string]LaneOwed, lanes ...string) (err error) {
+func RecordResults(trunk processlock.Trunk, each map[string]TestResult, owed map[string]LaneOwed, lanes ...string) (err error) {
 	if len(each)+len(owed) == 0 {
 		return nil
 	}
+	path, err := processlock.TestResults.Place(trunk)
+	if err != nil {
+		return err
+	}
+	root := trunk.Checkout()
 	lock, err := authoritylock.AcquireContext(context.Background(), root)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	kept, err := readTestResults(root)
+	kept, err := readTestResults(trunk)
 	if err != nil {
 		return err
 	}
@@ -265,10 +286,6 @@ func RecordResults(root string, each map[string]TestResult, owed map[string]Lane
 		maps.DeleteFunc(kept.Lanes, func(lane string, _ LaneOwed) bool { return !slices.Contains(lanes, lane) })
 	}
 	kept.Reads, _ = compactTable(kept.Reads, func(entry *keptResult) *[]int { return &entry.Reads }, kept.Tests)
-	path, err := processlock.TestResults.Place(root)
-	if err != nil {
-		return err
-	}
 	return jsonfile.WriteCompact(path, kept, runRecordMode)
 }
 

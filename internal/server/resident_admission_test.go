@@ -146,7 +146,7 @@ func TestEveryResidentOperationTakesAnAdmission(t *testing.T) {
 		}},
 	}
 
-	generator := &admittedGenerator{&parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}}
+	generator := &admittedGenerator{newParkingGenerator()}
 	fixture := newResidentFitFixture(t, generator, configure)
 	handler := fixture.handler
 	started, through := make(chan struct{}), make(chan struct{})
@@ -198,7 +198,7 @@ func TestEveryResidentOperationTakesAnAdmission(t *testing.T) {
 		}
 	}
 
-	continuous := &continuousParkingGenerator{&admittedGenerator{&parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}}}
+	continuous := &continuousParkingGenerator{&admittedGenerator{newParkingGenerator()}}
 	served := newResidentFitFixture(t, continuous, configure, func(config *Config) { config.MaxConcurrent = 2 })
 	code, body, run = served.post(t, "/training/run", served.measured, "")
 	if code != http.StatusAccepted {
@@ -220,7 +220,7 @@ func TestEveryResidentOperationTakesAnAdmission(t *testing.T) {
 // (servedHost) holds method values. The walk finds the model where a value does hold it.
 func TestTheHandlersModelViewStartsNoResidentOperation(t *testing.T) {
 	t.Parallel()
-	model := &admittedGenerator{&parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}}
+	model := &admittedGenerator{newParkingGenerator()}
 	handler := newTestHandler(t, model)
 	t.Cleanup(func() { _ = handler.Close() })
 	admission := reflect.TypeOf(handler.sessions)

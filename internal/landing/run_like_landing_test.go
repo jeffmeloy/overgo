@@ -81,7 +81,7 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 		_, statErr := os.Stat(marker)
 		return statErr == nil
 	}
-	results := func() map[string]plan.TestResult { return testcheck.Must(plan.ReadTestResults(repo))(t) }
+	results := func() map[string]plan.TestResult { return testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t) }
 
 	// Cancelled while queued: nothing starts, nothing is kept, and the place, handed over later, is given straight back.
 	turn := newQueuedTurn()

@@ -1,8 +1,10 @@
 package plan
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,4 +72,23 @@ func TestDispatchFromALinkedWorktreeSeesTheTrunksMeasurementRun(t *testing.T) {
 		t.Error("from a linked worktree while the trunk's measurement run holds the card, admission let a worker land the card step")
 	}
 	testcheck.NoError(t, AdmitLanding(t.Context(), linked, document, request, []Ref{{Item: "host", Step: "do"}}))
+
+	// The trunk's failing tests are read from its records as well (SQA-796): dispatch had handed the linked worktree to
+	// Failing, whose own records kept none, and named no failure of a red trunk.
+	t.Run("it names the trunk's failing tests", func(t *testing.T) {
+		failure := PassedTest("overgo/internal/q", "TestB")
+		testcheck.NoError(t, RecordEachTestResult(testcheck.Must(processlock.TrunkOf(t.Context(), repository))(t), map[string]TestResult{failure: {Commit: "c", Failed: true, Ended: time.Now()}}))
+		kept := func(_ context.Context, trunk processlock.Trunk) (failed []string, err error) {
+			results, err := ReadTestResults(trunk)
+			for key, result := range results {
+				if result.Failed {
+					failed = append(failed, key)
+				}
+			}
+			return failed, err
+		}
+		if dispatched := testcheck.Must(ResolveDispatch(t.Context(), linked, request, kept))(t); !slices.Equal(dispatched.FailedTests, []string{failure}) {
+			t.Errorf("from a linked worktree while the trunk keeps %s failing, dispatch named %v failing; want it", failure, dispatched.FailedTests)
+		}
+	})
 }

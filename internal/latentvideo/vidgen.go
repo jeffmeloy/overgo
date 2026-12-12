@@ -1,7 +1,6 @@
 package latentvideo
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -111,7 +110,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 		return nil, err
 	}
 	stdout, sink := io.Pipe()
-	var stderr bytes.Buffer
+	var stderr processcontrol.TailWriter
 	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
 		Path: ffmpeg,
 		Args: []string{
@@ -137,7 +136,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 			_ = supervised.Terminate()
 			_, _ = supervised.Wait(ctx)
 			return nil, fmt.Errorf("vidgen: decode %q frame %d/%d: %w: %s",
-				filepath.Base(path), frame, shape.Frames, err, strings.TrimSpace(stderr.String()))
+				filepath.Base(path), frame, shape.Frames, err, strings.TrimSpace(stderr.Tail()))
 		}
 		for pixel := range spatial {
 			for channel := range 3 {
@@ -148,7 +147,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 	_, _ = io.Copy(io.Discard, stdout)
 	receipt, err := supervised.Wait(ctx)
 	if err != nil || receipt.ExitCode != 0 {
-		return nil, fmt.Errorf("vidgen: decode %q exit %d: %v: %s", filepath.Base(path), receipt.ExitCode, err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("vidgen: decode %q exit %d: %v: %s", filepath.Base(path), receipt.ExitCode, err, strings.TrimSpace(stderr.Tail()))
 	}
 	return pixels, nil
 }

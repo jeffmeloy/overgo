@@ -39,6 +39,7 @@ type recordedPin struct {
 	Case        string `json:"case"`
 	Environment string `json:"environment"`
 	SHA256      string `json:"sha256"`
+	Inputs      string `json:"inputs,omitempty"`
 	Reference   string `json:"reference"`
 	Gap         string `json:"gap"`
 	RecordedBy  string `json:"recorded_by"`

@@ -284,7 +284,7 @@ func decodeFFmpegFrames(ctx context.Context, ffmpeg, input string, stdin io.Read
 // FFmpeg video filter.
 func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Reader, filter string, maximum int) ([]image.Image, error) {
 	framePipe, frameSink := io.Pipe()
-	var stderr DiagnosticBuffer
+	var stderr processcontrol.TailWriter
 	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
 		Path: ffmpeg,
 		Args: []string{
@@ -326,7 +326,7 @@ func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Re
 	<-waitDone
 	receipt, err := supervised.Wait(ctx)
 	if err != nil || receipt.ExitCode != 0 && !receipt.TreeTerminated {
-		return nil, fmt.Errorf("media: FFmpeg exit %d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("media: FFmpeg exit %d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(stderr.Tail()))
 	}
 	if len(frames) == tensor.FirstOffset {
 		return nil, errors.New("media: FFmpeg produced no video frames")

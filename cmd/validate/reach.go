@@ -98,18 +98,19 @@ type codeReach struct {
 	executionAt func(at, base string, reach plan.TestReach) (bool, []string, error)
 	// kept is the checkout whose state keeps the cells' reaches, none where none is read; cells are those last read,
 	// while the record is as stamp says it was.
-	kept, stamp string
-	cells       map[string][]plan.TestReach
+	kept  processlock.Trunk
+	stamp string
+	cells map[string][]plan.TestReach
 }
 
 // newCodeReach is the rule for the checkout at root, reading the cells' reaches kept in its trunk's state
-// (gitauthority.TrunkCheckout), where the run keeps them (captureReach). A checkout with uncommitted changes, whose code
+// (processlock.RepositoryTrunkOf), where the run keeps them (captureReach). A checkout with uncommitted changes, whose code
 // no commit names, reads none; an unreadable record reads as none, its cells judged by all they build.
 func newCodeReach(ctx context.Context, root string) (*codeReach, error) {
 	code := &codeReach{ctx: ctx, root: root, closures: map[string]map[string]bool{}, listed: map[string][]string{},
 		machine: sync.OnceValue(plan.MachineIdentity), executionAt: landing.ExecutionHolds(ctx, root)}
-	kept, err := gitauthority.TrunkCheckout(ctx, root)
-	if err != nil || kept == "" {
+	kept, err := processlock.RepositoryTrunkOf(ctx, root)
+	if err != nil || kept.Checkout() == "" {
 		return code, err
 	}
 	if _, clean, err := gitauthority.CleanHead(ctx, root); err != nil || !clean {
@@ -123,7 +124,7 @@ func newCodeReach(ctx context.Context, root string) (*codeReach, error) {
 // since, as a run's covered runs write it between one cell's credit and the next; a record that cannot be read holds
 // none.
 func (code *codeReach) cellReaches() map[string][]plan.TestReach {
-	if code.kept == "" {
+	if code.kept.Checkout() == "" {
 		return nil
 	}
 	stamp := ""

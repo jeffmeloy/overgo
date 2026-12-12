@@ -16,97 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest-failed-first",
-      "title": "A lane holding a due test that last failed is re-tested before lanes whose owed tests all passed",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The one lane order puts a failed due test first, then the oldest owed pass",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst$'",
-          "files": [
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/lane_starve_test.go",
-            "internal/plan/test_passes.go"
-          ],
-          "rationale": "SQA-797. d52af7e99 replaced the lane order with plan.CompareWaited, which reads only whether a lane owes and its oldest owed pass, and deleted the failed-first rule (SQA-720): a lane holding a due test that last failed now waits behind hours of older passing lanes (models owes 401 tests since Dec 11 02:17). LaneOwed records whether an owed step last failed; CompareWaited orders owing lanes with a failed due test first, then oldest pass. The finding stands as written in docs/sqa_findings.json."
-        }
-      ]
-    },
-    {
-      "id": "worktree-test-records",
-      "title": "Each test's last result and reach have one home per repository, the trunk's, from any checkout",
-      "steps": [
-        {
-          "id": "do",
-          "title": "TestResults and TestReach are trunk entries and every reader and writer takes the Trunk",
-          "verify": "go test ./internal/plan ./cmd/loop -count=1 -run '^(TestDispatchFromALinkedWorktreeSeesTheTrunksMeasurementRun|TestAMeasurementIsRefusedOnlyWhileATestFails|TestStatusShowsTheRunningRetestAndMeasurement)$'",
-          "files": [
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/loop/lane_declared_test.go",
-            "cmd/loop/lane_last_pass_test.go",
-            "cmd/loop/retest_verdict_test.go",
-            "cmd/loop/run_digests_once_test.go",
-            "cmd/loop/run_like_landing_test.go",
-            "cmd/loop/status.go",
-            "cmd/loop/status_test.go",
-            "cmd/loop/trigger_test.go",
-            "cmd/loop/validate_builds_test.go",
-            "cmd/validate/capture.go",
-            "cmd/validate/claim_record_test.go",
-            "cmd/validate/claims.go",
-            "cmd/validate/executed_credit_test.go",
-            "cmd/validate/lane_failure_test.go",
-            "cmd/validate/lane_kept_test.go",
-            "cmd/validate/lane_last_pass_test.go",
-            "cmd/validate/lane_runs_test.go",
-            "cmd/validate/lanes_yield_test.go",
-            "cmd/validate/lane_yield_waiter_test.go",
-            "cmd/validate/main.go",
-            "cmd/validate/no_events_test.go",
-            "cmd/validate/only_model_test.go",
-            "cmd/validate/passed_since.go",
-            "cmd/validate/reach.go",
-            "cmd/validate/records_once_test.go",
-            "cmd/validate/retest_lanes_test.go",
-            "cmd/validate/retest_reach_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/selection.go",
-            "cmd/validate/test_reach_test.go",
-            "internal/landing/child_reach_test.go",
-            "internal/landing/data_reads_test.go",
-            "internal/landing/executed_reach.go",
-            "internal/landing/landing.go",
-            "internal/landing/lane_reach.go",
-            "internal/landing/lane_reach_test.go",
-            "internal/landing/lanes.go",
-            "internal/landing/lanes_test.go",
-            "internal/landing/package_level_reach_test.go",
-            "internal/landing/reach_invariants_wholetree_test.go",
-            "internal/landing/red_settles_test.go",
-            "internal/landing/retest.go",
-            "internal/landing/run_like_landing.go",
-            "internal/landing/run_like_landing_test.go",
-            "internal/landing/selection_replay_wholetree_test.go",
-            "internal/landing/webui_lane_test.go",
-            "internal/landing/what_reruns_test.go",
-            "internal/plan/admit_card_test.go",
-            "internal/plan/dispatch_failed_tests_test.go",
-            "internal/plan/dispatch.go",
-            "internal/plan/reach_batch_test.go",
-            "internal/plan/record_order_test.go",
-            "internal/plan/records_compact_test.go",
-            "internal/plan/spawn_reach_test.go",
-            "internal/plan/test_passes_test.go",
-            "internal/plan/test_reach.go",
-            "internal/processlock/entries.go",
-            "internal/processlock/state.go"
-          ],
-          "rationale": "SQA-796. TestResults and TestReach are still checkout-local StateEntry values though the trunk keeps them: from a linked worktree FailingTests, ResolveDispatch, loop -improve and loop -status miss a red trunk, and loop -status overwrites the trunk's status.json with empty lane standings. Make both processlock.TrunkEntry, readers and writers take the Trunk, delete the cmp.Or(trunk, root) workarounds, sweep every caller. The finding stands as written in docs/sqa_findings.json."
-        }
-      ]
-    },
-    {
       "id": "method-set-reach",
       "title": "A method added or removed owes the tests of code that asks for its method set",
       "steps": [
@@ -1340,22 +1249,6 @@
       ]
     },
     {
-      "id": "fixture-reach-unbound-gaps",
-      "title": "A fixture read by a name the census cannot follow is never proven",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A fixture read by a name the census cannot follow is never proven",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestAComputedReadAcrossPackagesLeavesItsDocumentsUnproven$'",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/repoanalysis/tracked_documents_test.go"
-          ],
-          "rationale": "Left open by fixture-reach/do: a test stem a helper of another package completes, and a whole-checkout read through a root joined to a wholly computed path, are not seen as unbound, so a document read only that way would be proven with too few readers. Neither occurs for a proven document today. No path exemptions."
-        }
-      ]
-    },
-    {
       "id": "runtime-types-apart",
       "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
       "steps": [
@@ -1369,61 +1262,6 @@
             "docs"
           ],
           "rationale": "Use e47b40ffb in overgo-split after overlapping work lands. Move shared types below UI and runtimes. Keep devicelibraries names separate from dynlib loading. Prove capabilityruntime and eight test binaries no longer link CUDA (cmd/release, cmd/sbom, agentloop, envsetting, inferencesurface, modelartifact, modelswap, remoterelay). Compare actual link and rerun sets. Keep acquisition and cleanup out of pure type consumers. Delete redundant forwarding as callers move.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "one-diagnostic-tail",
-      "title": "Every child process's diagnostic output is kept by one tail writer, safe across goroutines, at one bound",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Every child process's diagnostic output is kept by one tail writer, safe across goroutines, at one bound",
-          "verify": "go test -race ./internal/processcontrol -count=1 -run '^TestATailWriterIsSafeAcrossGoroutines$'",
-          "files": [
-            "cmd/loop/land.go",
-            "internal/clioptions/command.go",
-            "internal/clioptions/tail_writer_test.go",
-            "internal/latentvideo/mp4.go",
-            "internal/latentvideo/vidgen.go",
-            "internal/media/codec.go",
-            "internal/media/video.go",
-            "internal/modelswap/launcher.go",
-            "internal/processcontrol/tail.go",
-            "internal/processcontrol/tail_test.go",
-            "internal/trainingworkflow/command_run.go",
-            "internal/webuilane/chromium/chromium.go",
-            "internal/webuilane/chromium/chromium_test.go"
-          ],
-          "rationale": "SQA-771. chromium.go rolls its own mutex tail writer (8192 B), modelswap its own bound (2048 beside clioptions' 2000), and media's DiagnosticBuffer keeps FFmpeg's first 64 KiB, dropping the final error; clioptions.TailWriter has no lock for a running child's tail. One writer, locked, at a bound derived or decided by name; the copies deleted.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "park-tests-consolidated",
-      "title": "The park's tests live with the lifecycle they test, share their fixtures, and wait on events, not spins",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The park's tests live with the lifecycle they test, share their fixtures, and wait on events, not spins",
-          "verify": "go test -race ./internal/capabilityruntime ./internal/server -count=1 -run '^(TestParkedResidentModel|TestARunThatFitsAloneParksTheServedModel)$'",
-          "files": [
-            "internal/capabilityruntime/resident_park_test.go",
-            "internal/capabilityruntime/session_admission_test.go",
-            "internal/server/resident_admission_test.go",
-            "internal/server/resident_fit_test.go",
-            "internal/server/resident_park_test.go",
-            "internal/server/reward_workspace_test.go",
-            "internal/server/webui_browser_parked_model_test.go",
-            "internal/testcheck/record.go"
-          ],
-          "rationale": "SQA-772. resident_park_test.go files in capabilityruntime and server duplicate the admission and resident-fit fixtures; parkTrail.steps is read from a live goroutine unlocked; Parked and Closed waits spin on runtime.Gosched. Fold the tests into session_admission_test.go and resident_fit_test.go, lock the trail, wait on director.changed and the test's context.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -1464,30 +1302,6 @@
           "rationale": "Split from checks-the-agent-cannot-weaken (2c9df0f29): a test's if err != nil that returns, skips, continues or only says the error passes the test on the failure it hides. The rule extends the error-branch reader in error_fallback_test.go, which another session has uncommitted work in; the delegate's version is on branch weaken in overgo-cache.",
           "depends_on": [
             "review-regressions/error-flow"
-          ]
-        },
-        {
-          "id": "executor-pins",
-          "title": "The executor's exact output pins (q1PinnedOutputs, moePinnedOutputs) live in the pin record keyed by the numeric environment, recorded where their parity with the host reference holds",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$' \u0026\u0026 go test ./internal/mediatest -count=1 -run '^TestAMissingPinIsRecordedOnlyWhereParityHolds$'",
-          "files": [
-            "internal/adaptiveparity/video_edit_own_code_cuda_test.go",
-            "internal/cuda/executor/executor_exact_pins_test.go",
-            "internal/cuda/executor/executor_moe_pinned_test.go",
-            "internal/cuda/executor/executor_q1_pinned_test.go",
-            "internal/latentimage/encoder_decode_model_test.go",
-            "internal/latentvideo/frozen_generation_cuda_test.go",
-            "internal/mediatest/exact_pins.go",
-            "internal/mediatest/exact_pins_test.go",
-            "internal/repoanalysis/exact_pins_test.go",
-            "internal/repoanalysis/weakened_checks_test.go",
-            "internal/sensenovarecipe/generation_leadership_cuda_test.go",
-            "internal/sensenovarecipe/runtime_cuda_test.go",
-            "docs/verification/exact-pins.json"
-          ],
-          "rationale": "Move q1PinnedOutputs and moePinnedOutputs into the existing parity record keyed by the numeric environment. Prove an unrelated change reuses exact matched evidence while changed kernel code, numeric policy, library, reference or input invalidates affected comparisons. Recheck unknown provenance conservatively. Never copy accepted outputs or relax bounds to retain a pin.",
-          "depends_on": [
-            "linux-rebaseline/measure"
           ]
         }
       ]
@@ -1579,16 +1393,6 @@
       "id": "no-magic-numbers",
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
-        {
-          "id": "definitions",
-          "title": "Recognize format definitions without exempting hand-picked behavior constants",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
-          "files": [
-            "internal/repoanalysis/deciding_numbers_test.go",
-            "internal/repoanalysis/deciding_numbers_rule_test.go"
-          ],
-          "rationale": "SQA-779. Reproduce the binaryschema byte-size and byte-order false positives. Compare fixing the census with moving definitions. Prove an arbitrary exported timeout and a copied threshold remain detectable alongside genuine format constants. Audit the tree-wide delta. Split a package only for a demonstrated benefit."
-        },
         {
           "id": "delivery",
           "title": "Measure pace over recorded work and end retries on existing stop conditions",

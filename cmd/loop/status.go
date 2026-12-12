@@ -75,17 +75,18 @@ type laneStanding struct {
 	OwesReadAgo time.Duration  `json:"owes_read_ago_ns,omitzero"`
 }
 
-// laneStandings reads where each of the declared lanes of the cycle under ctx stands in what the re-test keeps at root,
-// in the order the re-test takes them up by what each owed as it last read them (plan.CompareWaited), as read at now: each lane's own run record (plan.LaneTest), so a lane that has not finished a run
-// says so, a yielded lane is distinguished from a failed lane (SQA-618), and gate test-stage passes for the same
+// laneStandings reads where each of the declared lanes of the cycle under ctx stands in what the re-test keeps in the
+// trunk's record, whichever checkout status runs in (SQA-796), in the order the re-test takes them up by what each owed
+// as it last read them (plan.CompareWaited), as read at now: each lane's own run record (plan.LaneTest), so a lane that
+// has not finished a run says so, a yielded lane is distinguished from a failed lane (SQA-618), and gate test-stage passes for the same
 // packages are never counted as a lane run (SQA-608); and what it owed as the re-test last read it (plan.ReadLanesOwed).
-func laneStandings(ctx context.Context, root string) ([]laneStanding, error) {
+func laneStandings(ctx context.Context, trunk processlock.Trunk) ([]laneStanding, error) {
 	now := time.Now()
-	results, err := plan.ReadTestResults(root)
+	results, err := plan.ReadTestResults(trunk)
 	if err != nil {
 		return nil, err
 	}
-	owed, err := plan.ReadLanesOwed(root)
+	owed, err := plan.ReadLanesOwed(trunk)
 	if err != nil {
 		return nil, err
 	}
@@ -252,10 +253,10 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 	if status.Worklist, err = landing.Worklist(trunk); err != nil {
 		return err
 	}
-	if status.Lanes, err = laneStandings(ctx, root); err != nil {
+	if status.Lanes, err = laneStandings(ctx, trunk); err != nil {
 		return err
 	}
-	if status.Failing, err = landing.FailingTests(ctx, root); err != nil {
+	if status.Failing, err = landing.FailingTests(ctx, trunk); err != nil {
 		return err
 	}
 	switch run, found, err := lastLanesRun(trunk); {

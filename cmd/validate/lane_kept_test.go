@@ -6,6 +6,7 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -21,10 +22,10 @@ func TestARunWhosePlanNamesNoPlaceKeepsNothing(t *testing.T) {
 	var out bytes.Buffer
 	head = commitFixture(t, root, "the fixture's packages")
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lane, scopeLanes))
-	if kept := testcheck.Must(plan.ReadTestResults(root))(t); len(kept) != 0 {
+	if kept := testcheck.Must(plan.ReadTestResults(testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)))(t); len(kept) != 0 {
 		t.Fatalf("a run whose plan names no place kept %v", kept)
 	}
-	lane.LanesKept = t.TempDir()
+	lane.LanesKept = testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lane, scopeLanes))
 	if result := testcheck.Must(plan.ReadTestResults(lane.LanesKept))(t)[testKey("", "passes")]; result.Failed || result.Commit != head {
 		t.Fatalf("a run told where to keep its lanes keeps %+v; want the passing lane at %s", result, head)

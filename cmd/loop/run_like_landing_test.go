@@ -66,7 +66,7 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 		t.Fatalf("-run-tests -card ended without queueing for the card's turn: %v", err)
 	}
 	cancel()
-	if err := <-cancelled; !errors.Is(err, context.Canceled) || len(testcheck.Must(plan.ReadTestResults(repo))(t)) != 0 {
+	if err := <-cancelled; !errors.Is(err, context.Canceled) || len(testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t)) != 0 {
 		t.Fatalf("-run-tests -card interrupted while queued returned %v; want the cancellation and nothing kept", err)
 	}
 	close(let)
@@ -98,7 +98,7 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 	if report.Executed <= 0 || !strings.Contains(stderr.String(), "queued") {
 		t.Fatalf("report = %+v, progress %s; want the execution timed and the queue said apart", report, stderr.String())
 	}
-	results := testcheck.Must(plan.ReadTestResults(repo))(t)
+	results := testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t)
 	if res, ok := results["loopfixture/pkg TestGood"]; !ok || res.Failed {
 		t.Fatalf("missing recorded pass in test_passes.json: %+v", results)
 	}

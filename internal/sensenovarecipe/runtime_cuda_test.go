@@ -67,7 +67,7 @@ func holdProductionPicture(t testing.TB, latent []float32, hash string) {
 func holdNativePicture(t testing.TB, name, reference string, latent []float32, last generationSample, hash string) {
 	t.Helper()
 	gap := checkGenerationSample(t, name+" next z native", latent, last, nativeNextLatentFloor)
-	mediatest.HoldExactPin(t, name, hash, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, name, hash, mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: reference, Gap: "the latent the picture decodes, " + gap, Holds: !t.Failed()}
 	})
 }

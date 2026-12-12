@@ -170,7 +170,7 @@ type laneRun struct {
 // it runs in (laneRuntimes); a runtime that cannot start fails the lane as a test does.
 func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string, runtimes *laneRuntimes) (laneRun, error) {
 	module := gomodule.Declared(l.stageRoot())
-	known, err := plan.ReadTestReach(l.home.Checkout())
+	known, err := plan.ReadTestReach(l.home)
 	if err != nil {
 		return laneRun{}, err
 	}
@@ -329,9 +329,9 @@ func (l *landing) keepReach(key string, reach plan.ExecutedReach) {
 	l.reaches[key] = reach
 }
 
-// recordReaches records, at root, what each lane test the landing passed executed, under landed, the commit it landed
-// as.
-func (l *landing) recordReaches(root, landed string) error {
+// recordReaches records, in the trunk's record, what each lane test the landing passed executed, under landed, the
+// commit it landed as.
+func (l *landing) recordReaches(landed string) error {
 	l.reachMu.Lock()
 	defer l.reachMu.Unlock()
 	reaches := make(map[string]plan.ExecutedReach, len(l.reaches))
@@ -339,7 +339,7 @@ func (l *landing) recordReaches(root, landed string) error {
 		reach.Commit = landed
 		reaches[key] = reach
 	}
-	return plan.RecordTestReaches(root, reaches)
+	return plan.RecordTestReaches(l.home, reaches)
 }
 
 // dataReads are the paths of the data root at base a test's binary opened or looked at, as its test log says, read from

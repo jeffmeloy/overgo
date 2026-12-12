@@ -28,6 +28,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -1197,7 +1198,7 @@ func runCell(ctx context.Context, output io.Writer, root, name string, args []st
 	if err := errorFile.Close(); err != nil {
 		return err
 	}
-	stderr := clioptions.NewTailWriter(clioptions.DiagnosticTailBytes)
+	stderr := new(processcontrol.TailWriter)
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: name, Args: args, Dir: root, Env: mergeEnvironment(os.Environ(), append(slices.Clone(environment), clioptions.ErrorFileEnvironment+"="+errorFile.Name())),
 		Stdout: output, Stderr: io.MultiWriter(output, stderr),
@@ -1323,9 +1324,9 @@ func displayName(cell ModelValidation) string {
 // (lanes-record); it keeps nothing where none is kept, no lane runs (lanes, the names of those the run runs), or the
 // checkout holds uncommitted changes, whose results are no commit's (gitauthority.CleanHead). A lane kept whole that is
 // neither one the re-test runs nor one this run runs is retired, and the record drops it (SQA-749).
-func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes []string) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
+func resultKeeper(ctx context.Context, output io.Writer, root string, kept processlock.Trunk, lanes []string) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
 	none := func(plan.TestResult, ...string) {}
-	if kept == "" || len(lanes) == 0 {
+	if kept.Checkout() == "" || len(lanes) == 0 {
 		return none, func() {}, nil
 	}
 	live := slices.Concat(landing.RetestLaneNames(ctx), lanes)
@@ -1387,9 +1388,9 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 // as each lane ends, for what it still owes. It keeps nothing where none is kept, no lane runs (lanes, the names of those
 // the run runs), or the checkout holds uncommitted changes, as resultKeeper keeps no result then. Status says what it
 // keeps, and reads no rule itself (SQA-763).
-func owedKeeper(ctx context.Context, output io.Writer, root, kept string, lanes []string) (owe func(owed map[string]plan.LaneOwed), before map[string]plan.TestResult, err error) {
+func owedKeeper(ctx context.Context, output io.Writer, root string, kept processlock.Trunk, lanes []string) (owe func(owed map[string]plan.LaneOwed), before map[string]plan.TestResult, err error) {
 	none := func(map[string]plan.LaneOwed) {}
-	if kept == "" || len(lanes) == 0 {
+	if kept.Checkout() == "" || len(lanes) == 0 {
 		return none, nil, nil
 	}
 	commit, clean, err := gitauthority.CleanHead(ctx, root)
@@ -1444,9 +1445,10 @@ func (records *recordCadence) ran(wall time.Duration) {
 // keptReaches is where a run's lane tests keep what they executed: the module their runs cover, none where nothing is
 // kept, what each test's last kept reach says, and the commit the run is at.
 type keptReaches struct {
-	module, kept, commit string
-	known                map[string]plan.TestReach
-	output               io.Writer
+	module, commit string
+	kept           processlock.Trunk
+	known          map[string]plan.TestReach
+	output         io.Writer
 	// pending are the reaches kept since the last flush, written together as the run's records are (recordCadence).
 	pending map[string]plan.ExecutedReach
 }
@@ -1454,8 +1456,8 @@ type keptReaches struct {
 // reachKeeper is where a run keeps what each lane test executed, beside its result, in the state of the checkout kept
 // (plan.RecordTestReach), at the commit root holds; none where none is kept, no lane runs, or the checkout holds
 // uncommitted changes (gitauthority.CleanHead).
-func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (keptReaches, error) {
-	if kept == "" || !lanes {
+func reachKeeper(ctx context.Context, output io.Writer, root string, kept processlock.Trunk, lanes bool) (keptReaches, error) {
+	if kept.Checkout() == "" || !lanes {
 		return keptReaches{}, nil
 	}
 	commit, clean, err := gitauthority.CleanHead(ctx, root)

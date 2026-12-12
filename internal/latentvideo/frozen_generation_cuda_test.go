@@ -302,7 +302,7 @@ func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGenerati
 	if got < floor {
 		t.Errorf("%s parts from Wan2.1's own clip of its request: %s", name, gap)
 	}
-	mediatest.HoldExactPin(t, "latentvideo/"+t.Name(), digest, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, "latentvideo/"+t.Name(), digest, mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames", Gap: gap, Holds: !t.Failed()}
 	})
 }

@@ -28,6 +28,7 @@ import (
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 // codeChanges are what changed in a checkout's Go code between two commits, as a pass's reach reads it: the functions
@@ -1428,7 +1429,7 @@ type ReachJudge func(pkg, key string, result plan.TestResult) (judged, holds boo
 // inapplicable result kept none, so a driver, CUDA toolkit or cuDNN change owed none of the 24 spawning tests, every
 // journey among them, nor the 4 inapplicable ones). A reach that names what its run executed and started no process
 // judges the code by it; any other result is judged by its lane's package reach.
-func executedReach(changes func(base string) (codeChanges, error), kept string) (ReachJudge, error) {
+func executedReach(changes func(base string) (codeChanges, error), kept processlock.Trunk) (ReachJudge, error) {
 	reaches, err := plan.ReadTestReach(kept)
 	if err != nil {
 		return nil, err
@@ -1514,7 +1515,7 @@ func changesAt(tree treeAt) func(base string) (codeChanges, error) {
 // other test, judged by what it executed or by its lane's package reach alike (SQA-666). A test kept as declared
 // inapplicable here is current as a pass is, in the lane that kept it alone (SQA-768), until what it reads changes, and
 // is no pass to anything that counts passes (SQA-672).
-func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
+func CurrentTestsAt(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) bool, error) {
 	return holdingAt(ctx, root, at, kept, results, nil, false)
 }
 
@@ -1525,7 +1526,7 @@ func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[stri
 // that would rerun a pass owes a failure its rerun, and one that would leave a pass current leaves the failure standing
 // (SQA-679: a copy of part of the rule for failures read every changed path outside a package, the plan among them, as
 // one that reached them, and an edit to the failing test itself as none).
-func holdingAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census, failed bool) (func(lane, pkg, key string) bool, error) {
+func holdingAt(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census, failed bool) (func(lane, pkg, key string) bool, error) {
 	holds, err := resultsHolding(ctx, root, at, kept, results, readers)
 	if err != nil {
 		return nil, err
@@ -1535,7 +1536,7 @@ func holdingAt(ctx context.Context, root, at, kept string, results map[string]pl
 
 // resultsHolding is the one rule whatever a result says (holdingAt): whether the result kept under key, a pass or a
 // failure, still says what the test does at the commit at of the checkout at root.
-func resultsHolding(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) bool, error) {
+func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) bool, error) {
 	tree := newTreeAt(ctx, root, at)
 	if readers != nil {
 		tree.readers = readers
@@ -1564,7 +1565,7 @@ func resultsHolding(ctx context.Context, root, at, kept string, results map[stri
 // the results and reaches kept at kept: whether the result kept under key still holds, and whether it is a failure. A
 // pass that holds is current (CurrentTestsAt), and a failure that holds fails again at the inputs it failed at, so the
 // re-test runs neither (no-rerun-at-same-inputs).
-func StandingResults(ctx context.Context, root, kept string, results map[string]plan.TestResult) (func(lane, pkg, key string) (holds, failed bool), error) {
+func StandingResults(ctx context.Context, root string, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) (holds, failed bool), error) {
 	holds, err := resultsHolding(ctx, root, "", kept, results, nil)
 	if err != nil {
 		return nil, err

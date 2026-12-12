@@ -697,13 +697,12 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	if err != nil {
 		return nil, nil, err
 	}
-	kept := l.home.Checkout()
 	current := sync.OnceValues(func() (func(lane, pkg, key string) bool, error) {
-		results, err := plan.ReadTestResults(kept)
+		results, err := plan.ReadTestResults(l.home)
 		if err != nil {
 			return nil, err
 		}
-		return holdingAt(ctx, l.stageRoot(), "", kept, results, l.census(), false)
+		return holdingAt(ctx, l.stageRoot(), "", l.home, results, l.census(), false)
 	})
 	paths, err := l.reachingPaths(ctx)
 	if err != nil {

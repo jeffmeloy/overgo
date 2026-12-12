@@ -171,7 +171,7 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		ran.Unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + ran.Commit + "'s"
 		_, _ = fmt.Fprintln(log, "run-tests: "+ran.Unkept)
 	} else {
-		kept, ended, each := trunk.Checkout(), time.Now(), map[string]plan.TestResult{}
+		ended, each := time.Now(), map[string]plan.TestResult{}
 		for _, outcome := range []struct {
 			failed bool
 			tests  []string
@@ -180,7 +180,7 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: ended}
 			}
 		}
-		if err := plan.RecordEachTestResult(kept, each, RetestLaneNames(ctx)...); err != nil {
+		if err := plan.RecordEachTestResult(trunk, each, RetestLaneNames(ctx)...); err != nil {
 			recordErr = errors.Join(recordErr, err)
 		} else {
 			ran.Recorded = len(each)

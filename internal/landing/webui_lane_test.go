@@ -36,7 +36,7 @@ func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 		return said.String()
 	}
 	first := land("shipped")
-	kept := testcheck.Must(plan.ReadTestResults(fixture.repo))(t)
+	kept := testcheck.Must(plan.ReadTestResults(trunkAt(t, fixture.repo)))(t)
 	var passed bool
 	for key, result := range kept {
 		passed = passed || strings.HasSuffix(key, "TestWebUIBrowserPage") && !result.Failed

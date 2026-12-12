@@ -136,11 +136,12 @@ func decidedNote(dispatch Dispatch) string {
 	return " (unanswered, taken at the recommended option: " + strings.Join(dispatch.Decided, "; ") + ")"
 }
 
-// Failing reads the tests failing on the trunk checkout at root by the one rule a kept result is judged by
+// Failing reads the tests failing on the trunk by the one rule a kept result is judged by
 // (landing.FailingTests), which a dispatch names beside its row. ResolveDispatch takes it from every caller: it had read
 // the raw records, so -next and the loop's status named a failure a fix had since owed a rerun while the gate read the
-// trunk green (SQA-694).
-type Failing func(ctx context.Context, root string) ([]string, error)
+// trunk green (SQA-694). It reads the trunk's records whichever worktree dispatch runs in: read from a linked worktree's
+// own, it named no failure of a red trunk (SQA-796).
+type Failing func(ctx context.Context, trunk processlock.Trunk) ([]string, error)
 
 // ResolveDispatch resolves the current row for the repository at root and
 // role: the first ready row in prerequisite order, unless a scoped stop
@@ -176,7 +177,11 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest, 
 	if err != nil {
 		return Dispatch{}, err
 	}
-	if document, err = besideThePlan(ctx, document, repository); err != nil {
+	trunk, err := processlock.TrunkOf(ctx, repository)
+	if err != nil {
+		return Dispatch{}, err
+	}
+	if document, err = besideThePlan(document, trunk); err != nil {
 		return Dispatch{}, err
 	}
 	if other := otherLane(document, role); other != "" {
@@ -193,7 +198,7 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest, 
 			return Dispatch{}, err
 		}
 	}
-	failed, err := failing(ctx, repository)
+	failed, err := failing(ctx, trunk)
 	if err != nil {
 		return Dispatch{}, err
 	}
@@ -316,11 +321,7 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 // besideThePlan is document with what the repository records beside it in its trunk's checkout, which dispatch and
 // admission both read from whichever worktree they run in: the card's holder while a measurement run measures
 // (cardHolder). Read from the worktree's own state, a linked worktree saw no run and handed out card steps (SQA-795).
-func besideThePlan(ctx context.Context, document Plan, repository string) (Plan, error) {
-	trunk, err := processlock.TrunkOf(ctx, repository)
-	if err != nil {
-		return Plan{}, err
-	}
+func besideThePlan(document Plan, trunk processlock.Trunk) (Plan, error) {
 	run, recorded, err := ReadMeasurementRun(trunk)
 	document.cardHolder = cardHolder(run, recorded)
 	return document, err
@@ -335,7 +336,11 @@ func AdmitLanding(ctx context.Context, root string, document Plan, request Dispa
 	if err != nil {
 		return err
 	}
-	if document, err = besideThePlan(ctx, document, repository); err != nil {
+	trunk, err := processlock.TrunkOf(ctx, repository)
+	if err != nil {
+		return err
+	}
+	if document, err = besideThePlan(document, trunk); err != nil {
 		return err
 	}
 	role, err := AutomationRole(request.Role)

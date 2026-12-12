@@ -8,11 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
 // noneFailing is a trunk failing no test, as Failing reads it.
-func noneFailing(context.Context, string) ([]string, error) { return nil, nil }
+func noneFailing(context.Context, processlock.Trunk) ([]string, error) { return nil, nil }
 
 // TestResolveDispatchNamesTheFailingTestsNoRowNames verifies SQA-618 and SQA-694: -next names every test the trunk
 // fails by the rule it is given (Failing: landing.FailingTests at every caller) that no open row names, beside its row
@@ -20,7 +21,7 @@ func noneFailing(context.Context, string) ([]string, error) { return nil, nil }
 // and a rule that cannot read the failures is the dispatch's error. The dispatch had read the raw records.
 func TestResolveDispatchNamesTheFailingTestsNoRowNames(t *testing.T) {
 	t.Parallel()
-	failing := func(context.Context, string) ([]string, error) {
+	failing := func(context.Context, processlock.Trunk) ([]string, error) {
 		return []string{"overgo/internal/alpha TestNamed", "overgo/internal/alpha TestStillBroken"}, nil
 	}
 	named := planRepository(t, Plan{Campaign: "fixture", Items: []Item{{ID: "fix", Title: "Fix TestNamed", Steps: []Step{{ID: "do", Title: "Do", Verify: "true"}}}}})
@@ -35,7 +36,7 @@ func TestResolveDispatchNamesTheFailingTestsNoRowNames(t *testing.T) {
 	if clean := testcheck.Must(ResolveDispatch(t.Context(), empty, DispatchRequest{}, noneFailing))(t); len(clean.FailedTests) != 0 {
 		t.Errorf("a trunk failing no test dispatched %v as failing", clean.FailedTests)
 	}
-	if _, err := ResolveDispatch(t.Context(), empty, DispatchRequest{}, func(context.Context, string) ([]string, error) { return nil, os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
+	if _, err := ResolveDispatch(t.Context(), empty, DispatchRequest{}, func(context.Context, processlock.Trunk) ([]string, error) { return nil, os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
 		t.Errorf("unreadable failures dispatched with %v; want their error", err)
 	}
 }

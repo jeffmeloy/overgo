@@ -305,7 +305,7 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 		return found
 	}
 	records := cmp.Or(*reachRecords, repo)
-	results := testcheck.Must(plan.ReadTestResults(records))(t)
+	results := testcheck.Must(plan.ReadTestResults(trunkAt(t, records)))(t)
 	module := gomodule.Declared(repo)
 	// byLane is how many of found each lane runs, before and after, in the lanes' order.
 	byLane := func(was, is map[[3]string]bool) string {

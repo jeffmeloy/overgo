@@ -38,6 +38,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -356,11 +357,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		}
 		if scope == scopeLanes {
 			// The lanes need no model resolved: only they run.
-			kept, err := gitauthority.TrunkCheckout(ctx, *root)
+			kept, err := processlock.RepositoryTrunkOf(ctx, *root)
 			if err != nil {
 				return err
 			}
-			suites, err := cycleSuites(ctx, *root, kept)
+			suites, err := cycleSuites(ctx, *root)
 			if err != nil {
 				return err
 			}
@@ -407,11 +408,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 
 	plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
-	trunk, err := gitauthority.TrunkCheckout(ctx, *root)
+	trunk, err := processlock.RepositoryTrunkOf(ctx, *root)
 	if err != nil {
 		return err
 	}
-	if plan.Suites, err = cycleSuites(ctx, *root, trunk); err != nil {
+	if plan.Suites, err = cycleSuites(ctx, *root); err != nil {
 		return err
 	}
 	if listed {

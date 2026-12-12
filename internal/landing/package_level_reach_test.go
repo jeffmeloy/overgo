@@ -87,8 +87,8 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 	key := func(directory, test string) string { return plan.PassedTest("fixture/"+directory, test) }
 	for directory, tests := range executed {
 		for test, function := range tests {
-			testcheck.NoError(t, plan.RecordEachTestResult(root, map[string]plan.TestResult{key(directory, test): plan.TestResult{Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}}))
-			testcheck.NoError(t, plan.RecordTestReaches(root, map[string]plan.ExecutedReach{
+			testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{key(directory, test): plan.TestResult{Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}}))
+			testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), map[string]plan.ExecutedReach{
 				key(directory, test): {Functions: []string{function}, Commit: base, Machine: machine}}))
 		}
 	}
@@ -162,7 +162,7 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 			for _, path := range row.deleted {
 				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(path))))
 			}
-			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
 			var owed []string
 			for directory, tests := range executed {
 				for test := range tests {

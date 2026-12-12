@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce repeated work, code and dependencies while improving measured capability and performance. Use the dispatched task, its files, check and evidence first. Trace a failure to its owner and widen only for a demonstrated cause. Prefer deletion, then reuse. Derive decisions once from validated inputs. Make order, randomness and lifetime explicit. Keep the cheapest faithful check for each failure and distinct integration coverage. Remove superseded paths, fixtures and reruns in the same change. Rank by avoidable wall time times recurrence, counting shared work once. Use existing landing, lane and scorecard records for verdicts, costs and next steps. At milestones report net code, tests, dependencies, paths removed, verification time, GPU occupancy and user gains. Batch compatible ready work with separate checks. Prefer a clean worktree for one scoped landing. On staging quota failures verify isolated scratch under OVERGO_DATA_ROOT before changing copies. Reuse matching evidence, including negative results. Change one variable against a fixed control, stop on a miss and retain the simpler path. Respect quiet periods and one live GPU workload. Use card holds for host parity, recorded captures and CPU fits. Use verified fixture readers for test selection and executed code for cell credit. Keep conservative reach on incomplete evidence. Preserve the Linux baseline, individual targets and every independent gap check. Resolve evidence defects before close. Keep storage, experiments and mandatory tree-wide constant, error and test cleanup independent of Linux certification. Prune prerequisites only with Landed-Row evidence or explicit retirement. Use one pinned combine_sharegpt fixture release, existing Go readers and immutable OvergoDB evidence. Keep fit, comparison and sealed audit families separate. The local unpublished control uses verified TIFA v1.0 terms, MOSS-Image-SFT and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Qualify on proven handoff and final kernels. Invalidate changed bindings and audit frozen candidates once. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Use Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 as independent comparison. Tune serving independently of bridge discovery. Require Qwen4 parity for its donor trials. Preserve fixed controls, fallback and media replay. This plan owns dispatch. /home/ai/Projects/overgo_plans/plan.json supplies supporting experiment contracts. Retire inapplicable work with evidence. Optional studies, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
+  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Use the dispatched task and its evidence first. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Batch compatible ready work in one scoped landing with separate checks. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use holds for host checks, recorded replay and CPU fits. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Resolve evidence defects before close. Keep storage, experiments and mandatory constant, error and test cleanup independent of Linux certification. Prune dependencies only on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. /home/ai/Projects/overgo_plans/plan.json supplies supporting contracts. Optional studies, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -15,6 +15,75 @@
   ],
   "lane": "master-lead",
   "items": [
+    {
+      "id": "retest-progress",
+      "title": "SQA-805. Stop superseded runs early and cut repeated reach analysis without losing test coverage",
+      "steps": [
+        {
+          "id": "yield",
+          "title": "SQA-805. Yield before expensive re-test planning or a resource turn when a newer commit is due. Batch with reach when both host checks are ready.",
+          "verify": "go test ./cmd/validate -count=1 -run '^(TestAYieldTakesNoMoreTurns|TestALanesRunYieldsAtAPackageToANewerClose|TestARunYieldsBetweenTests|TestAYieldKeepsTheLanesLastPass|TestAnInterruptedLaneTestRecordsNoFailure)$'",
+          "files": [
+            "cmd/validate/main.go",
+            "cmd/validate/run.go",
+            "cmd/validate/lanes_yield.go",
+            "cmd/validate/lane_reach.go",
+            "cmd/validate/yield_turns_test.go",
+            "cmd/validate/lanes_yield_test.go"
+          ],
+          "rationale": "Note: SQA-805. main.go sets Yields after reachedStanding. Reuse lanesYield before reach, between lane plans, before taking the machine and again after waits before the card and test. Keep lock order. Drive yield_turns_test by actual progress, not poll count. Assert zero turns when stale at entry, one for one completed test, no card if superseded waiting for the machine. Return incomplete, flush completed work once and leave the rest owed without failure or credit. Preserve manual runs."
+        },
+        {
+          "id": "reach",
+          "title": "SQA-805. Use the fbc9f51f4 profile as a starting point. Reuse unchanged syntax and method-set work across bases within one StandingResults call.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestRepeatedBasesReuseReachWithoutChangingStanding$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet|TestWhatAChangeReruns)$'",
+          "files": [
+            "internal/landing/executed_reach.go",
+            "internal/landing/method_set_reach.go",
+            "internal/landing/method_set_reach_test.go"
+          ],
+          "rationale": "Note: SQA-805. Replay the same test records and bases on both builds. Count parses, promotion walks and git grep calls. Share immutable syntax by exact file content, mode and positions. Key lookups by tree, package and receiver. Bound retention and keep conservative errors. Compare every held, failed and fallback result, including changed embeddings. Measure CPU, wall, peak heap, time to first test and actual completions under successive landings. No credit for yielding faster while work stalls."
+        }
+      ]
+    },
+    {
+      "id": "acceptance-evidence",
+      "title": "Preserve each declared check through batching and changes to a verifier",
+      "steps": [
+        {
+          "id": "named",
+          "title": "Reject a missing member of an explicitly enumerated test set before an expensive run and in its actual results.",
+          "verify": "go test ./internal/testevidence -count=1 -run '^TestEveryNamedTestNeedsPassingEvidence$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestAChecksFormIsReadBeforeItRuns|TestAnAcceptedCheckRunsAsAccepted)$' \u0026\u0026 go test ./internal/planverify -count=1 -run '^TestACheckRunsOnce$'",
+          "files": [
+            "internal/runrecord/verify_selector.go",
+            "internal/runrecord/verify_command_test.go",
+            "internal/landing/form.go",
+            "internal/landing/form_test.go",
+            "internal/testevidence/evidence.go",
+            "internal/testevidence/evidence_test.go"
+          ],
+          "rationale": "Note: Reproduce ^(TestA|TestB)$ with B absent. form and verifyTarget currently need only one match. Derive explicit literal names once in GoTestTarget. Check the listed package union per invocation, then require every name in its completed passing evidence. Refuse skips, wrong packages and cross-command credit. Preserve general regex, subtest and broad-run semantics. Use existing list and JSON output without another build or run."
+        },
+        {
+          "id": "changes",
+          "title": "Keep a changed verifier from silently dropping an accepted named test or relaxing a scorecard target.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestChangedCheckPreservesAcceptedObligations$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestChangeIsJudgedByCarriedCheckAndWritesChangedCheck|TestAChangeCannotWeakenACheckWithoutTheToolsEvidence|TestTheLandingUndoesItsChangeAndTheCheckFails)$'",
+          "files": [
+            "internal/landing/terms.go",
+            "internal/landing/terms_test.go",
+            "internal/landing/landing.go",
+            "internal/landing/accepted_check_test.go",
+            "internal/landing/weakened.go",
+            "internal/landing/weakened_test.go",
+            "internal/runrecord/verify_command.go"
+          ],
+          "rationale": "Note: Compare base and candidate in landing.row for plan-only and code edits. Preserve named tests, gap IDs, directions and targets through regrouping and row merges. Reject a green subset, a silent retirement or a relaxed target. Accept additions, file-only edits, explicit retirements without success credit, moves backed by replacement evidence and exact owner decisions. Keep Changed-Check, skip and undo checks. Unknown equivalence cannot earn credit.",
+          "depends_on": [
+            "acceptance-evidence/named"
+          ]
+        }
+      ]
+    },
     {
       "id": "strata-placement-state",
       "title": "Expert homing, reclaim and refill cannot move a greedy answer between two runs of one request",
@@ -99,15 +168,13 @@
       "steps": [
         {
           "id": "measure",
-          "title": "Publish one full Linux scorecard after the numerical checks and each open gap clear.",
+          "title": "Publish one full Linux scorecard. Compare the same record to the frozen Linux baseline and the rolling reference without a second cycle.",
           "verify": "go run ./cmd/validate -scorecard",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Six approved cold comparisons landed in 11e4f6a25. Preserve the seven-case limit in b8e6d3057 and all history. Keep unexplained changes open. Reuse matched runs across gaps with separate verdicts. Verify every cell, memory, numerics, evidence integrity, waits, refusals and net savings. File new gaps. Keep experimental results separate.",
+          "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
           "depends_on": [
-            "no-magic-numbers/media-bounds",
-            "no-magic-numbers/serving-bounds",
             "scorecard-uncompared-inference-20261207t042856z/do",
             "scorecard-regressed-dbb460b2b672d2ab/do",
             "scorecard-regressed-4f4c71f5d82471cf/do",
@@ -126,11 +193,14 @@
         {
           "id": "close",
           "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number deciding Linux serving, measurement or acceptance; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
-          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
+          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$'",
           "files": [
-            "docs/plan.json"
+            "docs/plan.json",
+            "internal/scorecard",
+            "internal/plan",
+            "internal/landing"
           ],
-          "rationale": "SQA-779. Reconcile findings and coverage. Require every filed gap to clear at its original target, including newly published regressions. Report recurring costs from status and landing evidence, the largest avoidable delay, unknowns and size against 189885c1a and cleanup start. Verify remote ancestry of green checkpoints. Distinguish local master from the configured push destination (cmd/loop targets origin/main). Resolve a branch mismatch before any authorized publication.",
+          "rationale": "Note: SQA-779. Derive closure from the published record and landing history. Replay gradual losses, missing rows and changed protocols. Reject dropped obligations and unknown required cells even when the newest comparison is green. Reconcile findings. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
           "depends_on": [
             "linux-close/measure"
           ]
@@ -333,7 +403,7 @@
             "internal/evaluation/control_slice.go",
             "internal/evaluation/control_slice_test.go"
           ],
-          "rationale": "Note: Local unpublished use only. Record TIFA v1.0 terms for b793c519 before using prompts. Bind disjoint families, protected cases and sealed audit. Keep source categories and observable input facts separate from recipe telemetry. Freeze paired seed splits before scoring. Reuse native development runs to merge indistinguishable levels. If independent repeats or families are insufficient, mark specialization inconclusive without expanding the budget or blocking fixed-order evaluation."
+          "rationale": "Note: Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget."
         },
         {
           "id": "compare",
@@ -343,7 +413,7 @@
             "internal/evaluation",
             "internal/composition"
           ],
-          "rationale": "Note: Require valid permits and the bound protocol before live capture. Decline incomplete evidence. Match fit prompts, candidate pool, seeds, cache and stop rule. Charge all sequential captures, fits, failures and evaluation to each search within one fixed-order pass of GPU seconds across all levels. Require confidently lower GPU seconds to matched image quality with retention. Keep fixed order on doubt or miss. Report fixed-cost quality, CPU, wall, peak memory and human input. No automatic promotion.",
+          "rationale": "Note: Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
           "depends_on": [
             "planokeys-pilot/select",
             "control-study/levels"
@@ -366,10 +436,7 @@
             "internal/server/runtime_activity.go",
             "internal/server/workspace_conversations.go"
           ],
-          "rationale": "Note: 054d89d14 kept attempt aliases because schema alone exposed 2,160 extra records. For the remaining activity and history scans, first try its page-local alias checks where names are derivable. Otherwise measure one ordered lookup in aliasFacet. Reuse the open baseline. Count visited names, preserve historical bindings and order under writes, and weigh elapsed time, B/op and allocations against open cost and retained heap at observed frequency. Retire on no net gain.",
-          "depends_on": [
-            "store-read-cost/open"
-          ]
+          "rationale": "Note: 054d89d14 preserved attempt aliases to exclude 2,160 unrelated records. Use the fbc9f51f4 open as control. Try page-local alias checks before one ordered aliasFacet lookup. Match names, bindings and order during writes. Count visits. Weight page savings against restore cost at observed frequency. Report paired wall time, CPU, allocations and retained heap, including loaded hosts. Keep the simpler path on no net gain."
         }
       ]
     },
@@ -604,8 +671,7 @@
           "depends_on": [
             "wan-experiments/packing",
             "wan-experiments/ada-scheduling",
-            "wan-experiments/sage2-plus-plus",
-            "no-magic-numbers/media-bounds"
+            "wan-experiments/sage2-plus-plus"
           ]
         },
         {
@@ -713,12 +779,11 @@
           "files": [
             "internal/runrecord"
           ],
-          "rationale": "Note: Match the pinned M1 through M6 stage evidence and all three panel verdicts, or record a reviewed scope limit. Name the first differing stage, record and field. Reuse existing fixture receipts. Compare unchanged, edited and resumed output with a clean build, including removals, exclusions and error budgets by source. Missing recordings or stale bindings cannot earn parity. Report repeated work and wall time saved.",
+          "rationale": "Note: bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and all panel verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
           "depends_on": [
             "rewrite-export/training-readers",
             "rewrite-export/rewrites",
-            "panels/retrieval",
-            "m1-raw-import/do"
+            "panels/retrieval"
           ]
         },
         {
@@ -871,7 +936,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Note: Advance one level on confident image quality at target with prior levels, swaps and rare cases retained. Charge first-output, fallback and peak-device-memory. Replay choices from all attempts. Stop on missing evidence, exhaustion or cap. Exclude comparison and audit data. Record a provisional choice or decline. Similarity cannot qualify. Separate repeatable recipe disagreement from seed noise using the same development results.",
+          "rationale": "Note: Replay all attempts in stable order with a fixed tie rule. Use paired uncertainty to separate seed noise from specialization. Advance only on the frozen quality target with prior levels, swaps and rare cases retained. Count first-output, fallback and peak device memory. Missing evidence, exhausted candidates or cap stop search. Prove a failed attempt cannot disappear and comparison or audit results cannot affect selection. Similarity alone cannot qualify.",
           "depends_on": [
             "planokeys-pilot/capture"
           ]
@@ -898,7 +963,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Note: Compare the frozen serving recipe with native MOSS once on sealed families. Score both directions of matched relation swaps and preservation outside the edit. Include fallback, complete output quality, latency and memory. Record admitted, declined or inconclusive outcomes separately by donor and scope. A text bridge confers no vision or video claim. Keep activation separate.",
+          "rationale": "Note: Bind the candidate and protocol before unsealing. Compare once against native MOSS on both swap directions, off-target preservation, whole output quality, fallback, latency and memory. Replay an identical request from its receipt. Reject changed candidates on spent families. Derive admitted, declined or inconclusive per donor and scope using the frozen rules. No vision or video credit for text. Activation stays separate.",
           "depends_on": [
             "planokeys-pilot/fold-and-calibrate"
           ]
@@ -981,7 +1046,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Record the rank, quality and cost trade-off and whether a compiled edit earns a measured recipe.",
+          "rationale": "Note: Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.",
           "depends_on": [
             "weight-space-pilot/compile"
           ]
@@ -994,26 +1059,14 @@
       "steps": [
         {
           "id": "qualify-options",
-          "title": "Screen for reproducible specialization before building a router. Reuse the split-seed development comparison against fixed and category choices selected on separate data. Keep recipe telemetry out of dataset labels.",
-          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$'",
+          "title": "Screen two compatible qualified options with resolved dependencies and paired seeds. Fit a request-only policy only on a positive screen. Compare against fixed and category controls on disjoint development families. Freeze choices before scoring and keep ranking outside the execution binder.",
+          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$'",
           "files": [
             "internal/modelrecipe"
           ],
-          "rationale": "Note: Estimate repeatability within families. Report paired uncertainty, coverage and costs by task, recipe and context. Require two qualified compatible options with resolved dependencies and gain after switching, latency and memory costs. With one option, inadequate data or no gain, retain fixed and retire learn-when, invoke and served-audit with evidence. Redirect dependents to the recorded verdict. With none report unavailable.",
+          "rationale": "Note: Reuse one replay. Report coverage, paired uncertainty and costs by task and context. Use only request features and resident inventory. Exclude labels, family IDs, unavailable tags and later telemetry. Try resident conditioning first. Charge loads, switching, fallback, first output and memory. Emit a qualified identity or fallback outside the binder. On a tie, weak evidence or one option keep fixed and retire dependent trials with the verdict. With none return unavailable.",
           "depends_on": [
             "composition-admission/bind"
-          ]
-        },
-        {
-          "id": "learn-when",
-          "title": "After a positive screen, compare request-time selection to the best fixed and category policies on disjoint development families. Batch with qualification when the same receipts suffice.",
-          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$'",
-          "files": [
-            "internal/modelrecipe"
-          ],
-          "rationale": "Note: Freeze choices before scoring unseen families. Use only request-visible features and resident inventory. Exclude answer labels, unavailable source tags, family IDs and post-execution telemetry. Try resident conditioning before swaps or reloads. Count load, switching, fallback, first-output and peak-device-memory. On doubt or no gain keep fixed and retire dependent routing trials. Emit a replayable qualified identity, fallback or unavailable outcome. Keep ranking outside the execution binder.",
-          "depends_on": [
-            "behavior-routing/qualify-options"
           ]
         },
         {
@@ -1025,7 +1078,7 @@
           ],
           "rationale": "Note: Keep ResolveCapabilityEvidenceSelector deterministic. Check the resolved recipe, resources and policy against the frozen choice before execution. Reject stale aliases or use a qualified fallback. Replay two contexts, explicit override, component loss and retry on normal requests. Record the actual selection, costs and served identity for the audit.",
           "depends_on": [
-            "behavior-routing/learn-when"
+            "behavior-routing/qualify-options"
           ]
         },
         {
@@ -1036,7 +1089,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Note: Require two qualified contextual choices, replay and fallback on component loss. Pair prompts and seeds. Include the two-site MOSS intervention, local image and Wan replays, protected losses, failure-rate, throughput, first-output and peak-device-memory. Charge cold loads, switches, parking and fallback. Retain fixed on doubt or no net gain. Defer token and execution routing until simpler policies earn a held-out gain.",
+          "rationale": "Note: Reuse the frozen fixed, category and request policies on paired fresh prompts and seeds. Require two qualified options, replay and component-loss fallback. Include the two-site MOSS probe, image and Wan replays. Charge cold loads, switches, parking, failures and fallback. Require net gain within quality, throughput, first-output and peak memory limits. Keep fixed on uncertainty. No token or execution routing before held-out benefit.",
           "depends_on": [
             "behavior-routing/invoke",
             "forward-fit/media-latent-inspection"
@@ -1109,7 +1162,7 @@
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "Note: SQA-779. Measure host, cgo, CUDA and integration build coverage, overlap, misses and lane time. Keep compile-time boundaries needed for portability. Remove only selectors with demonstrated savings or a concrete defect and equivalent coverage. Migrate affected callers together. Evidence can justify retaining tags."
+          "rationale": "Note: SQA-779. Compare exact package and test identities per required host, cgo, CUDA and integration build on the same inputs. Replay a known fault where checks consolidate. Reject renamed-away, skipped or uncovered cases even when totals match. Keep portability boundaries. Migrate callers together only on equivalent detection and measured time saved or a concrete fix. Otherwise keep existing selectors."
         }
       ]
     },
@@ -1157,7 +1210,7 @@
             "internal/landing",
             "cmd/loop"
           ],
-          "rationale": "Note: Use existing landing events to define deliveryWindow, paceWindow and idleGap. Separate paceDay as a unit from policy and check space estimates using the same history. Extend the existing attempt check with idle and empty intervals. Confirm loop caps have already yielded to progress and stop checks. Remove any surviving duplicate limit."
+          "rationale": "Note: Use existing landing events for deliveryWindow, paceWindow and idleGap. Keep paceDay a unit. Replay idle and empty intervals and SQA-805 churn. Distinguish landed work, plan edits, retirements, yields and refusals. Report retries, waits, CPU and GPU cost per completed verdict. A shorter queue from skipped checks is no gain. Reuse history for space estimates. Remove redundant retry limits where progress and stop checks suffice."
         },
         {
           "id": "derive-or-decide",
@@ -1178,11 +1231,7 @@
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "Note: Start with the current census and internal/testcheck/rounding.go from 054d89d14. Reconcile prior counts by scope before migrating remaining families. Reuse operation and dtype bounds, environment-pinned reference spread or recorded owner decisions. Replace unsupported thresholds with parity checks. Preserve rejection of loosened bounds and original drift cases before enforcement.",
-          "depends_on": [
-            "no-magic-numbers/media-bounds",
-            "no-magic-numbers/serving-bounds"
-          ]
+          "rationale": "Note: Start with the current census and internal/testcheck/rounding.go from 054d89d14. Reconcile prior counts by scope before migrating remaining families. Reuse operation and dtype bounds, environment-pinned reference spread or recorded owner decisions. Replace unsupported thresholds with parity checks. Preserve rejection of loosened bounds and original drift cases before enforcement."
         }
       ]
     },
@@ -1264,7 +1313,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "The pilot supplies an admissible aligned seam. Require an aligned, admissible seam. When none exists, document the terminal pilot evidence and the missing precondition for next-experiment. Record whether an additive transfer works at the identified seam and what attributes it preserves.",
+          "rationale": "Note: Require an admitted seam in the pilot receipt. Otherwise record the unmet condition and skip execution. Compare additive transfer with matched norm and native controls. Record which attributes changed and which were preserved. Feed only development evidence to the next choice.",
           "depends_on": [
             "planokeys-pilot/audit"
           ]
@@ -1276,7 +1325,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Both pilot verdicts qualify compatible MOSS candidates for a joint trial. Run the factorial comparison only when both MOSS candidates qualify. Otherwise record which prerequisite verdict precluded the combination and why. Carry that disposition to next-experiment. Record whether the changes compound, interfere or warrant separate serving recipes.",
+          "rationale": "Note: Run the factorial comparison only when both frozen pilot verdicts qualify compatible MOSS candidates. Otherwise record the unmet prerequisite. Compare both single changes and their combination to the same native control. Keep the best simpler eligible option on a tie. Record interaction costs and effects separately. No audit examples or scores enter fitting.",
           "depends_on": [
             "planokeys-pilot/audit",
             "weight-space-pilot/audit"
@@ -1289,7 +1338,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Note: Skip equivalent attempts. Prefer the cheapest test that separates remaining explanations. Use reproducible disagreement for specialization, shared failure for repair, instability for diagnosis and ties for lower cost. State the prediction, single change, fixed native control, retention check and stop rule. Keep variants and relatives in development only. Send qualified evidence to routing. Stop without scope, budget or informative options. Training and activation stay separate.",
+          "rationale": "Note: Replay development receipts only. Discard equivalent trials and options outside scope or budget. Map unstable seeds to diagnosis, repeatable disagreement to specialization, shared failures to repair and ties to lower cost. Choose the cheapest informative option, breaking ties by stable ID. Emit one prediction, change, fixed control, retention check and stop or an explicit reason to stop. Keep variants with their development families. Training and activation stay separate.",
           "depends_on": [
             "composition-follow-ons/concept-probe",
             "composition-follow-ons/combined-recipe"
@@ -1661,7 +1710,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Repeat control-study/compare with prior steering, compression or repair receipts including withdrawals. Freeze each policy before its campaign. Compare reused evidence to fixed order at matched difficulty on fresh families. Charge all attempts and human input. Report gains by level separately from search efficiency. Require repeated lower cost to matched quality or higher qualified yield at equal budget with retention intact. Otherwise keep fixed order.",
+          "rationale": "Note: With scope approval replay control-study/compare against fixed order on fresh matched families. Freeze policies and difficulty first. Count all failed, withdrawn and resumed attempts, preparation, GPU, CPU and human work once. Report gains by level separately from search efficiency. Require repeated lower cost at matched quality or higher qualified yield at equal budget with retention. Preserve fixed order on uncertainty.",
           "depends_on": [
             "behavior-routing/served-audit",
             "control-study/compare"

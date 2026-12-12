@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,10 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/gosource"
 	"overgo/internal/inferencesurface"
+	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 )
@@ -64,7 +69,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	testcheck.NoError(t, err)
 	capture := func(complete bool, extra ...string) {
 		t.Helper()
-		err := captureReach(ctx, root, cellIdentity(cell), commandBuild(args), time.Minute, func(ctx context.Context, cover []string) error {
+		err := captureReach(ctx, root, cellIdentity(cell), commandBuild(args), "", time.Minute, func(ctx context.Context, cover []string) error {
 			return runCell(ctx, io.Discard, root, name, args, slices.Concat(environment, extra, cover)...)
 		})
 		if complete {
@@ -74,7 +79,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	record := func() {
 		t.Helper()
-		testcheck.NoError(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot)))(t).record(cell, false))
+		testcheck.NoError(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t).record(cell, false))
 	}
 	capture(true)
 	record()
@@ -104,7 +109,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 		}
 		testcheck.WriteTextFile(t, root, creditWork, strings.Replace(creditCode, row.from, row.to, 1))
 		git("commit", "-q", "-am", row.name)
-		credited := creditedTo(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot)))(t), cell)
+		credited := creditedTo(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t), cell)
 		chosen := testcheck.Must(reachedCells(ctx, root, storeRoot, &scorecard.Record{Commit: base}, []ModelValidation{cell}))(t)(cell)
 		if credited == row.reached || chosen != row.reached {
 			t.Errorf("after a change to %s the cell is credited %t and chosen %t; want credited %t and chosen %t", row.name, credited, chosen, !row.reached, row.reached)
@@ -130,13 +135,15 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	}
 }
 
-// fakeGo is a go command that logs its arguments and, asked to build, writes a binary that keeps its environment.
+// fakeGo is a go command that logs its arguments and, asked to build, writes a binary that keeps its environment and
+// then runs the hook its environment names, if any, with its arguments.
 const fakeGo = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_GO_LOG\"\nprevious=\"\"\nfor argument in \"$@\"; do\n\tif [ \"$previous\" = \"-o\" ]; then\n" +
-	"\t\tprintf '#!/bin/sh\\nenv > \"%s\"\\n' \"$FAKE_RUN_ENV\" > \"$argument\"\n\t\tchmod +x \"$argument\"\n\tfi\n\tprevious=\"$argument\"\ndone\n"
+	"\t\tprintf '#!/bin/sh\\nenv > \"%s\"\\n[ -z \"$FAKE_RUN_HOOK\" ] || exec \"$FAKE_RUN_HOOK\" \"$@\"\\n' \"$FAKE_RUN_ENV\" > \"$argument\"\n" +
+	"\t\tchmod +x \"$argument\"\n\tfi\n\tprevious=\"$argument\"\ndone\n"
 
 // TestATimedCellRunsTheBuildItAlwaysRan holds a cell's timed run to the binary and environment it ran before covered runs
 // were read (SQA-780): its tool is built with exactly the arguments a run's tools are, none that counts what it executes,
-// and it runs with no coverage folder named; only a covered run's own tools (gosource.Binaries.Cover) count it.
+// and it runs with no coverage folder named; only a covered run's builds of the run's tools (coverKey) count it.
 func TestATimedCellRunsTheBuildItAlwaysRan(t *testing.T) {
 	bin, logs := t.TempDir(), t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte(fakeGo), 0o755))
@@ -146,8 +153,11 @@ func TestATimedCellRunsTheBuildItAlwaysRan(t *testing.T) {
 	args := []string{"run", "./cmd/recipe", "measure", "-task", "inference", "/models/timed"}
 	linked := " -buildvcs=false -ldflags=" + strings.TrimSpace("-s -w "+inferencesurface.Linked()) + " ./cmd/recipe"
 	for _, cover := range []string{"", "overgo/..."} {
-		tools := &gosource.Binaries{Cover: cover}
-		testcheck.NoError(t, runCell(context.WithValue(t.Context(), runToolsKey{}, tools), io.Discard, t.TempDir(), "go", args))
+		tools, ctx := &gosource.Binaries{}, t.Context()
+		if cover != "" {
+			ctx = context.WithValue(ctx, coverKey{}, cover)
+		}
+		testcheck.NoError(t, runCell(context.WithValue(ctx, runToolsKey{}, tools), io.Discard, t.TempDir(), "go", args))
 		testcheck.NoError(t, tools.Remove())
 		built := strings.Split(strings.TrimSpace(string(testcheck.Must(os.ReadFile(filepath.Join(logs, "go.log")))(t))), "\n")
 		ran := string(testcheck.Must(os.ReadFile(filepath.Join(logs, "env")))(t))
@@ -160,6 +170,98 @@ func TestATimedCellRunsTheBuildItAlwaysRan(t *testing.T) {
 		}
 		if strings.Contains(ran, "GOCOVERDIR=") || strings.Contains(ran, processcontrol.CoverFolderEnvironment+"=") {
 			t.Errorf("a cell's run was started with a coverage folder named:\n%s", ran)
+		}
+	}
+}
+
+// TestARunCapturesWithOneBuildOnlyWhereNoReachHolds holds a run's covered runs to what they read (SQA-793): two cells a
+// run captures build the covered command they share once, as the run builds its timed tools, where each cell had built
+// and removed covered tools of its own; a cell whose kept reach was read under the inputs it has now, at code nothing has
+// changed since, runs no covered command, where every passed cell had run one again, while one whose reach names no
+// inputs runs one; and while a cell's covered run
+// runs, the run's progress names it, where it had ended as its measurement did and said nothing measured.
+func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
+	// Serial: it puts a go of its own first on the process's PATH.
+	bin, logs := t.TempDir(), t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte(fakeGo), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	goLog, covered, snapshots := filepath.Join(logs, "go.log"), filepath.Join(logs, "covered.log"), t.TempDir()
+	t.Setenv("FAKE_GO_LOG", goLog)
+	t.Setenv("FAKE_RUN_ENV", filepath.Join(logs, "env"))
+	record := filepath.Join(t.TempDir(), "run.json")
+	// The hook a built command runs: a covered run logs its arguments and keeps the run's record as it stands.
+	hook := filepath.Join(bin, "hook")
+	testcheck.NoError(t, os.WriteFile(hook, []byte(fmt.Sprintf("#!/bin/sh\n[ -n \"$GOCOVERDIR\" ] || exit 0\nprintf '%%s\\n' \"$*\" >> '%s'\ncp '%s' '%s'/$$.json 2>/dev/null\nexit 0\n",
+		covered, record, snapshots)), 0o755))
+	t.Setenv("FAKE_RUN_HOOK", hook)
+	root := recipeModule(t)
+	for _, arguments := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "fixture"}} {
+		runTestGit(t, root, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
+	}
+	head := runTestGit(t, root, "rev-parse", "HEAD")
+	storeRoot := filepath.Join(t.TempDir(), "absent", "overgodb-store")
+	cell := servingCells(t, "captured")
+	first, held, second, unkept := cell("first"), cell("held"), cell("second"), cell("unkept")
+	measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) { return landing.Reading{}, nil }
+	run := func(cells ...Selected) string {
+		t.Helper()
+		testcheck.NoError(t, os.RemoveAll(goLog))
+		testcheck.NoError(t, os.RemoveAll(covered))
+		began := time.Now()
+		testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
+		ctx := withRecords(t.Context(), runRecords{record: record, credit: filepath.Join(t.TempDir(), "credit.json")})
+		var out strings.Builder
+		_ = executeMeasured(ctx, &out, root, storeRoot, nil, Plan{Run: cells}, scopeCells, measure)
+		return out.String()
+	}
+	// The held cell's reach: what a covered run of it kept, under the inputs it has now, made whole at HEAD on this
+	// machine, as a run whose processes accounted for what they executed keeps it.
+	run(held)
+	identity := cellIdentity(held.ModelValidation)
+	path := processlock.TestReach.Path(root)
+	var kept map[string]any
+	testcheck.NoError(t, jsonfile.Decode(path, &kept))
+	inputs, _ := kept["cells"].(map[string]any)[identity].(map[string]any)["inputs"].(string)
+	testcheck.NoError(t, plan.RecordCellReach(root, identity, plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
+	testcheck.NoError(t, jsonfile.Decode(path, &kept))
+	kept["cells"].(map[string]any)[identity].(map[string]any)["inputs"] = inputs
+	testcheck.NoError(t, jsonfile.Write(path, kept, clioptions.PrivateFileMode))
+	// A whole reach kept with no inputs named, as each was before they were, says nothing of the inputs it has now.
+	testcheck.NoError(t, plan.RecordCellReach(root, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
+	testcheck.NoError(t, os.RemoveAll(snapshots))
+	testcheck.NoError(t, os.MkdirAll(snapshots, 0o700))
+
+	out := run(first, held, unkept, second)
+	built := 0
+	for line := range strings.Lines(string(testcheck.Must(os.ReadFile(goLog))(t))) {
+		if strings.HasPrefix(line, "build -o ") && strings.Contains(line, " -cover ") && strings.HasSuffix(strings.TrimSpace(line), " ./cmd/recipe") {
+			built++
+		}
+	}
+	if built != 1 {
+		t.Errorf("a run that captured three cells built the covered ./cmd/recipe %d times; want once\n%s", built, out)
+	}
+	ran, _ := os.ReadFile(covered)
+	for _, want := range []struct {
+		cell Selected
+		runs int
+	}{{first, 1}, {held, 0}, {unkept, 1}, {second, 1}} {
+		if got := strings.Count(string(ran), want.cell.Location+"\n"); got != want.runs {
+			t.Errorf("the run ran %s covered %d times; want %d\n%s", want.cell.ModelName, got, want.runs, out)
+		}
+	}
+	taken := testcheck.Must(os.ReadDir(snapshots))(t)
+	if len(taken) == 0 {
+		t.Fatalf("no covered run read the run's record\n%s", out)
+	}
+	for _, snapshot := range taken {
+		var during plan.MeasurementRun
+		testcheck.NoError(t, jsonfile.Decode(filepath.Join(snapshots, snapshot.Name()), &during))
+		progress := during.Phases[0].Cells
+		if progress == nil || !slices.ContainsFunc([]Selected{first, unkept, second}, func(cell Selected) bool {
+			return strings.HasPrefix(progress.Current, displayName(cell.ModelValidation)+" ")
+		}) {
+			t.Errorf("while a cell's covered run ran, the run's progress was %+v; want the cell named measuring", progress)
 		}
 	}
 }

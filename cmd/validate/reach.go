@@ -175,6 +175,11 @@ func (code *codeReach) reach(cell ModelValidation, build []string, at string) *p
 // (TouchesSurface), judged, where reach is a cell's reach at base, by what it executed (landing.ExecutionHolds). Changes
 // that cannot be read move it.
 func (code *codeReach) moved(build []string, at, base string, changed []string, reach *plan.TestReach) (bool, error) {
+	// Nothing changed moves nothing, and its closure need not be listed: a cell's reach read at the commit it was kept
+	// at, as the next run at that commit reads it (captureCell).
+	if len(changed) == 0 {
+		return false, nil
+	}
 	named := strings.Join(build, " ")
 	closure, listed := code.closures[named]
 	if !listed {

@@ -51,6 +51,9 @@ type cellCredit struct {
 	noted *notes
 	// trees holds the digest of each tree a cell is held by (heldTrees) until a cell has run, which may write under one.
 	trees map[string]string
+	// reached is the rule its code reads of what moves a cell's command (codeReach), made once a run; none where the
+	// credit's code is not the checkout's.
+	reached func() (*codeReach, error)
 }
 
 // cellEnd is how a cell's measurement ended, under the inputs it was kept by, and what its run read of the data root.
@@ -449,11 +452,10 @@ func failedFirst(cells []Selected, credit *cellCredit) ([]Selected, error) {
 // inputs skipped, so an edited test, a tagged file, a changed corpus or oracle left a cell's pass credited (SQA-687).
 // What it reads of the data root is the credit's to hold (cellCredit.reads): the whole root's digest had been read
 // here, once a run, which a cell's own write left stale (SQA-757).
-func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation) (string, error) {
+func cellCode(ctx context.Context, root, storeRoot string, reached func() (*codeReach, error)) func(ModelValidation) (string, error) {
 	identities, files := map[string]string{}, map[string]string{}
-	// The machine and the cells' reaches are read once a run (SQA-690).
+	// The machine is read once a run (SQA-690).
 	machine := sync.OnceValue(plan.MachineIdentity)
-	reached := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
 	return func(cell ModelValidation) (string, error) {
 		_, args, _, err := cellCommand(cell, storeRoot)
 		if err != nil {
@@ -482,6 +484,30 @@ func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation)
 		}
 		return strings.Join([]string{identity, inputs, machine()}, " "), nil
 	}
+}
+
+// runReach is the rule a run reads of what moves cells' commands in the checkout at root (codeReach), made at its first
+// ask and once a run, so its closures and its listings of changes are read once (SQA-690).
+func runReach(ctx context.Context, root string) func() (*codeReach, error) {
+	return sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
+}
+
+// executedReach names what cell's command, whose build is build, runs by the reach a covered run of it kept under the
+// inputs it consumes now (reachInputs) where nothing it executed has changed since (codeReach.executed), the rule its
+// credit (cellCode) and its choice (reachedCells) read; none where no such reach is kept, its inputs are not known or
+// are others, or the credit reads no checkout's code, and its covered run is read again (captureCell).
+func (credit *cellCredit) executedReach(cell ModelValidation, build []string, inputs string) (string, error) {
+	if credit.reached == nil || inputs == "" {
+		return "", nil
+	}
+	code, err := credit.reached()
+	if err != nil {
+		return "", err
+	}
+	if kept := code.reach(cell, build, ""); kept == nil || kept.Inputs != inputs {
+		return "", nil
+	}
+	return code.executed(cell, build)
 }
 
 // buildIdentity is the identity of the binary build makes in the checkout at root (gosource.BuildIdentity), read once a
@@ -666,7 +692,8 @@ func producerReads(root string, cell ModelValidation) ([]string, error) {
 }
 
 // cycleCellCredit is the credit of the run under ctx: the file the cycle named (recordsOf) and the store the cells go
-// to, each cell's code read in the checkout at root (cellCode); none where no file is named.
+// to, each cell's code read in the checkout at root (cellCode) by the rule its covered runs are skipped by
+// (executedReach); none where no file is named.
 func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, error) {
 	path := recordsOf(ctx).credit
 	if path == "" {
@@ -676,5 +703,11 @@ func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, 
 	if err != nil {
 		return nil, err
 	}
-	return openCellCredit(path, store, cellCode(ctx, root, storeRoot))
+	reached := runReach(ctx, root)
+	credit, err := openCellCredit(path, store, cellCode(ctx, root, storeRoot, reached))
+	if err != nil {
+		return nil, err
+	}
+	credit.reached = reached
+	return credit, nil
 }

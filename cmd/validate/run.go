@@ -634,20 +634,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
 		settle := func(err error) {
 			broke := record(subject, err)
+			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
+			// kept at all, and the cell is the run's current one until its covered run ends: its progress had ended as its
+			// measurement did, and loop -status said nothing measured while the card ran the covered run (SQA-793).
+			if err == nil && credit.path != "" && captured(sel.ModelValidation) {
+				captureCell(ctx, output, root, credit, sel.ModelValidation, subject, args, time.Since(started), capture)
+			}
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
 			if broke {
 				noteFailedCell(ctx, output, sel.ModelValidation, subject, err)
 			}
 			if err != nil && !broke {
 				return
-			}
-			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
-			// kept at all.
-			if !broke && credit.path != "" && captured(sel.ModelValidation) {
-				fmt.Fprintf(output, "validate -run: reading what %s executes, in a covered run no reading is taken from\n", subject)
-				if captureErr := captureReach(ctx, root, cellIdentity(sel.ModelValidation), commandBuild(args), time.Since(started), capture); captureErr != nil {
-					fmt.Fprintf(output, "validate -run: what %s executed is not read, so any change to what its command builds measures it again: %v\n", subject, captureErr)
-				}
 			}
 			if creditErr := credit.record(sel.ModelValidation, broke); creditErr != nil {
 				fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
@@ -1141,6 +1139,10 @@ func linkedRun(name string, args []string, linked string) []string {
 // linked the tool again each time, for five tools (SQA-756).
 type runToolsKey struct{}
 
+// coverKey is the key a covered run's context keeps the packages its tools count the execution of under (captureReach),
+// a string: each tool it starts is the run's covered build of it (runTool), made once for the run beside the timed one.
+type coverKey struct{}
+
 // runTool is the binary tools build of the tool a go run's arguments run, from the checkout at root, and the
 // arguments the binary is given. The cell's command stays the go run it names, which its credit keys by the build
 // identity of the package commandBuild names (cellCode), so a credit earned under go run stands for the binary, built
@@ -1148,7 +1150,8 @@ type runToolsKey struct{}
 // this command's execution identities (linkedRun), with no version control stamp, which a binary holding one reads for
 // the commit it runs where go run's reads the checkout's (runrecord.ExecutableCodeCommit, capabilityruntime's
 // codeScope), and without the symbol table and debug information, which go run's leaves out. A go run whose package
-// commandBuild cannot name is refused, as its credit is.
+// commandBuild cannot name is refused, as its credit is. Under a covered run's context (coverKey) it is the tool's
+// covered build, counting what the packages named there execute, which no timed run starts.
 func runTool(ctx context.Context, tools *gosource.Binaries, root string, args []string) (string, []string, error) {
 	command := linkedRun("go", args, strings.TrimSpace("-s -w "+inferencesurface.Linked()))
 	named := commandBuild(command)
@@ -1156,7 +1159,11 @@ func runTool(ctx context.Context, tools *gosource.Binaries, root string, args []
 		return "", nil, fmt.Errorf("go %s names no package of the module to build", strings.Join(args, " "))
 	}
 	at := slices.Index(command, named[len(named)-1])
-	binary, err := tools.Binary(ctx, root, nil, slices.Concat([]string{"-buildvcs=false"}, command[1:at+1])...)
+	flags := []string{"-buildvcs=false"}
+	if cover, _ := ctx.Value(coverKey{}).(string); cover != "" {
+		flags = slices.Insert(flags, 0, "-cover", "-coverpkg="+cover)
+	}
+	binary, err := tools.Binary(ctx, root, nil, slices.Concat(flags, command[1:at+1])...)
 	return binary, command[at+1:], err
 }
 

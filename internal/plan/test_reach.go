@@ -30,6 +30,9 @@ type TestReach struct {
 	Build    string        `json:"build,omitempty"`
 	Measured time.Duration `json:"measured,omitzero"`
 	Capture  time.Duration `json:"capture,omitzero"`
+	// Inputs are a cell's too: what its command consumed beside its code as the covered run read it, so a run of other
+	// inputs, which may execute other code, reads its reach again rather than keep this one.
+	Inputs string `json:"inputs,omitempty"`
 	// table is the record's function keys, which a reach read (ReadTestReach) shares with every other.
 	table []string
 }
@@ -102,13 +105,13 @@ const spawnsUncovered = 2
 // ExecutedReach is a test's reach as its pass reports it, to be kept (RecordTestReaches): TestReach with its functions
 // named, and how many processes of the module's code its run started under its coverage folder (CoveredRun), whose
 // reads no test log holds; the record keeps no count of them. A cell's (RecordCellReach) names its build and what its
-// measurement and its covered run took too.
+// measurement and its covered run took, and the inputs it ran under, too.
 type ExecutedReach struct {
 	Commit, Machine   string
 	Spawns            bool
 	Functions         []string
 	Children          int
-	Build             string
+	Build, Inputs     string
 	Measured, Capture time.Duration
 }
 
@@ -136,7 +139,7 @@ func keptReach(reach ExecutedReach, function func(string) int) TestReach {
 	}
 	slices.Sort(executed)
 	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsUncovered,
-		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture}
+		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs}
 }
 
 // keepReaches changes the record kept at root as change says, in one reading and one writing of it under the state

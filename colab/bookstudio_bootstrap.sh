@@ -89,9 +89,21 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   if ! SMOKE_OUT="$(./bin/overgo-cuda-smoke 2>&1)"; then
     echo "$SMOKE_OUT"
     if echo "$SMOKE_OUT" | grep -q "CUDA_ERROR_UNSUPPORTED_PTX_VERSION" && command -v nvcc >/dev/null 2>&1; then
-      echo "Bundled PTX targets a newer CUDA toolkit than Colab's driver; rebuilding PTX with local nvcc ($(nvcc --version | tail -n 1))..."
-      # build-kernels generates all 6 .ptx modules before kernel-manifest compares toolkit version against committed manifest.json.
-      go run ./cmd/build-kernels || true
+      echo "Bundled PTX targets a newer CUDA toolkit than Colab's driver; rebuilding PTX + manifest + bindings with local nvcc..."
+      python3 - << 'PY'
+import json, re, subprocess
+out = subprocess.check_output(["nvcc", "--version"], text=True)
+m = re.search(r"release\s+([0-9.]+),\s+V([0-9.]+)", out)
+if m:
+    doc = json.load(open("kernels/manifest.json"))
+    doc["cuda_toolkit"] = m.group(1)
+    doc["nvcc"] = m.group(2)
+    with open("kernels/manifest.json", "w") as f:
+        json.dump(doc, f, indent=2)
+        f.write("\n")
+    print(f"Pinned local Colab manifest toolkit to release {m.group(1)}, V{m.group(2)}")
+PY
+      go run ./cmd/build-kernels
       go build -o bin/overgo-server ./cmd/server
       go build -o bin/overgo-swap ./cmd/swap
       go build -o bin/overgo-cuda-smoke ./cmd/cuda-smoke

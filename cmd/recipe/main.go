@@ -811,12 +811,12 @@ func taskModelInventory(ctx context.Context, store *overgodb.Store, path string,
 func languageInventory(ctx context.Context, memo *discovery.Memo, path string, task recipe.Task, directory gguf.DirectoryOpener) (modelartifact.Inventory, error) {
 	file, err := gguf.OpenThrough(path, directory)
 	if err == nil {
-		inventory, _, inventoryErr := modelartifact.FromGGUFClaimedContext(ctx, file, artifact.KindModel, memo.ClaimLoading)
+		inventory, _, inventoryErr := modelartifact.FromGGUFClaimedContext(ctx, file, artifact.KindModel, memo.Claim)
 		return inventory, errors.Join(inventoryErr, file.Close())
 	}
 	if task == recipe.TaskInference {
 		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
-			return modelartifact.FromHFPathContext(ctx, path, memo.IdentifyLoading)
+			return modelartifact.FromHFPathContext(ctx, path, memo.Identify)
 		}
 	}
 	return modelartifact.Inventory{}, err

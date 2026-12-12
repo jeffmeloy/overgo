@@ -764,7 +764,6 @@ func (c *ModelSessionDirector[Input, Model, Output]) lease(
 				var none Model
 				return none, err
 			}
-			// Timed from memory, as JSONScalar's load is (runrecord.PhaseLoad).
 			clock := processmeasure.NewStopwatch()
 			model, err := c.load(ctx, store, path, execution.Program, input)
 			// A wall the clock could not read stays zero: absent, not guessed.

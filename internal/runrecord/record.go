@@ -174,9 +174,8 @@ type Run struct {
 type Phase string
 
 const (
-	// PhaseLoad is a model's load, read from memory: the command that loads it leaves the files its identity names
-	// resident before its clock starts (discovery.Memo.IdentifyLoading), so a load reading is a load from memory, as
-	// every reading before 793695fbd was. What a first load after boot costs is the disk's, and is not this number.
+	// PhaseLoad is a model's load as its process takes it: weights the page cache lacks are read from disk inside it,
+	// so a first load pays the disk's read and nothing reads them ahead of its clock (SQA-789).
 	PhaseLoad            Phase = "load"
 	phasePromptRender    Phase = "prompt_render"
 	PhaseTokenize        Phase = "tokenize"

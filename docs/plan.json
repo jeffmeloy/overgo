@@ -16,27 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "weights-unread-until-load",
-      "title": "Naming a model reads none of its weights, and no load is timed after a hidden read",
-      "steps": [
-        {
-          "id": "delete",
-          "title": "Take out the load-time pre-read and prove metadata commands and preflights read no weights",
-          "verify": "go test ./cmd/recipe -count=1 -run '^TestNamingAModelReadsNoWeights$'",
-          "files": [
-            "cmd/recipe",
-            "internal/discovery",
-            "internal/fsatomic",
-            "internal/capabilityruntime",
-            "internal/runrecord/record.go",
-            "internal/repoanalysis/os_homes_test.go",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "SQA-789. ac4b1b876 made naming a model read its weights into memory, so status, policy, retire-orphan, cached runs and every preflight read whole models again (SQA-756) and a timed load hid its disk read. Delete IdentifyLoading, ClaimLoading and MakeResident and restore Identify and Claim at every caller. Prove the listed commands read zero weight bytes of a remembered model. Load-time rows stay open for a measurement-order answer or the owner's cold baseline."
-        }
-      ]
-    },
-    {
       "id": "fixture-reach",
       "title": "A test-only fixture change reaches its readers without rerunning every importer of its directory",
       "steps": [

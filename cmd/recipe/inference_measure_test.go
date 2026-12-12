@@ -150,11 +150,20 @@ func servingAttempts(t *testing.T, directory string) []runrecord.ServingObservat
 // returns the recipe and that first case, the request a measurement runs.
 func measuredFixture(t *testing.T) (directory, path string, model *servedFixture, active artifact.ID, first evaluation.ExactCase) {
 	t.Helper()
+	return measuredFixtureHolding(t, 0)
+}
+
+// measuredFixtureHolding is measuredFixture whose model file ends in hole bytes no write filled: weights a reader of
+// them pays for in its own reads wherever they are out of memory (fsatomictest.Evict).
+func measuredFixtureHolding(t *testing.T, hole int64) (directory, path string, model *servedFixture, active artifact.ID, first evaluation.ExactCase) {
+	t.Helper()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	directory = roots.Store
 	path = filepath.Join(roots.Models, "hermetic.gguf")
-	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t), 0o600))
+	written := testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t)
+	testcheck.NoError(t, os.WriteFile(path, written, 0o600))
+	testcheck.NoError(t, os.Truncate(path, int64(len(written))+hole))
 	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}

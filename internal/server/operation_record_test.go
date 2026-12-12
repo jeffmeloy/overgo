@@ -22,7 +22,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
-	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -108,10 +107,12 @@ func (workflow *countedWorkflow) ExecuteWorkflow(ctx context.Context, kind Workf
 	return workflow.WorkflowWorkspaceAPI.ExecuteWorkflow(ctx, kind, capability, raw, reporter)
 }
 
-// recordRuntime answers the one case of the test's exact suite.
-type recordRuntime struct{}
+// recordGenerator is the served fake model, which answers the one case of the test's exact suite.
+type recordGenerator struct {
+	*fakeGenerator
+}
 
-func (recordRuntime) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (recordGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	ids := []tokenizer.TokenID{0, 1}
 	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(ids)})
 	for index, piece := range []string{"o", "k"} {
@@ -122,10 +123,6 @@ func (recordRuntime) Generate(_ context.Context, _ string, options inference.Gen
 		}
 	}
 	return ids, "", nil
-}
-
-func (recordRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("the operation record fixture scores no continuation")
 }
 
 // TestAnOperationsRecordIsFoundAgainOrIsNotWritten holds that an operation leaves no record under its own id that nothing finds again.
@@ -167,7 +164,7 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 	}}))(t)
 	suitePath := filepath.Join(t.TempDir(), "suite.json")
 	testcheck.NoError(t, os.WriteFile(suitePath, suite, 0o600))
-	evaluations := testcheck.Must(NewEvaluationWorkspace(store, recordRuntime{}, modelrecipe.ProgramIdentity{Model: model, Definition: definition, Recipe: evaluated},
+	evaluations := testcheck.Must(NewEvaluationWorkspace(store, modelrecipe.ProgramIdentity{Model: model, Definition: definition, Recipe: evaluated},
 		environment, evaluationTestCommit, retention, []string{suitePath}))(t)
 
 	// The library intake's validation is a stub that completes with a run it committed.
@@ -214,7 +211,7 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 	}
 	serve := func() *Handler {
 		t.Helper()
-		handler := testcheck.Must(New(config, &fakeGenerator{}))(t)
+		handler := testcheck.Must(New(config, recordGenerator{fakeGenerator: &fakeGenerator{}}))(t)
 		t.Cleanup(func() { _ = handler.Close() })
 		return handler
 	}

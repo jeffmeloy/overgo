@@ -66,7 +66,7 @@ func (h *Handler) parseRequestLoRA(raw json.RawMessage) ([]inference.LoRAScale, 
 	if trimmed == "" || trimmed == "null" {
 		return nil, false, nil
 	}
-	controller, ok := h.generator.(loRAControlAPI)
+	controller, ok := h.generator.(loRAAdaptersAPI)
 	if !ok {
 		return nil, false, errors.New("per-request lora is unavailable")
 	}

@@ -30,7 +30,7 @@ func TestServerUsesModelSessionDirectorAsSoleSessionAuthority(t *testing.T) {
 		t.Fatalf("scheduler options = %+v", factory.options)
 	}
 	lease, ok := handler.sessions.TryLease(-1)
-	if !ok || lease.Model() != factory.created {
+	if !ok || lease.Model().Generator != factory.created || lease.Model().model != factory {
 		t.Fatal("director did not admit the compiled generation session")
 	}
 	lease.Release()

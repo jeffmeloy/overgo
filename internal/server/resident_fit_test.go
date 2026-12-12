@@ -114,7 +114,8 @@ type residentFitFixture struct {
 	measured, host, unmeasured, failed, cancelled, served, exported artifact.ID
 }
 
-func newResidentFitFixture(t *testing.T, generator Generator) residentFitFixture {
+// newResidentFitFixture serves generator over the fixture's store, with each of configure setting the handler's config first.
+func newResidentFitFixture(t *testing.T, generator Generator, configure ...func(*Config)) residentFitFixture {
 	t.Helper()
 	ctx := t.Context()
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
@@ -187,7 +188,11 @@ func newResidentFitFixture(t *testing.T, generator Generator) residentFitFixture
 		t.Fatal(err)
 	}
 	fixture.workspace = workspace
-	fixture.handler = testcheck.Must(New(Config{Repository: store, Workflows: workspace}, generator))(t)
+	config := Config{Repository: store, Workflows: workspace}
+	for _, set := range configure {
+		set(&config)
+	}
+	fixture.handler = testcheck.Must(New(config, generator))(t)
 	t.Cleanup(func() { _ = fixture.handler.Close() })
 	return fixture
 }

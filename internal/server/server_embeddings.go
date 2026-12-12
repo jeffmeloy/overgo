@@ -62,7 +62,12 @@ type rerankResponse struct {
 }
 
 func (h *Handler) rerank(response http.ResponseWriter, request *http.Request) {
-	ranker, ok := h.generator.(Ranker)
+	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
+	if !acquired {
+		return
+	}
+	defer h.releaseSession(session)
+	ranker, ok := session.Model().model.(Ranker)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "reranking is unavailable")
 		return
@@ -105,11 +110,6 @@ func (h *Handler) rerank(response http.ResponseWriter, request *http.Request) {
 		}
 		topN = min(*body.TopN, len(documents))
 	}
-	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
-	if !acquired {
-		return
-	}
-	defer h.releaseSession(session)
 	items := make([]rerankItem, len(documents))
 	usage := embeddingUsage{}
 	for index, document := range documents {
@@ -155,7 +155,12 @@ func (h *Handler) rerank(response http.ResponseWriter, request *http.Request) {
 }
 
 func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request) {
-	embedder, ok := h.generator.(Embedder)
+	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
+	if !acquired {
+		return
+	}
+	defer h.releaseSession(session)
+	embedder, ok := session.Model().model.(Embedder)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "embeddings are unavailable")
 		return
@@ -184,11 +189,6 @@ func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request
 		)
 		return
 	}
-	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
-	if !acquired {
-		return
-	}
-	defer h.releaseSession(session)
 	result := embeddingResponse{
 		Object: "list",
 		Data:   make([]embeddingItem, len(inputs)),
@@ -233,7 +233,12 @@ type nativeEmbeddingItem struct {
 }
 
 func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.Request) {
-	embedder, ok := h.generator.(Embedder)
+	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
+	if !acquired {
+		return
+	}
+	defer h.releaseSession(session)
+	embedder, ok := session.Model().model.(Embedder)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "embeddings are unavailable")
 		return
@@ -278,11 +283,6 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 		)
 		return
 	}
-	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
-	if !acquired {
-		return
-	}
-	defer h.releaseSession(session)
 	result := make([]nativeEmbeddingItem, len(inputs))
 	for index, input := range inputs {
 		embedded, embedErr := h.embedPromptAdvanced(
@@ -309,7 +309,7 @@ func (h *Handler) embedPromptAdvanced(
 	prompt nativePrompt,
 	options inference.EmbeddingOptions,
 ) (inference.EmbeddingResult, error) {
-	if advanced, ok := h.generator.(advancedEmbedder); ok {
+	if advanced, ok := embedder.(advancedEmbedder); ok {
 		if prompt.TokenIDs == nil {
 			return advanced.EmbedAdvanced(ctx, prompt.Text, options)
 		}
@@ -339,7 +339,7 @@ func (h *Handler) embedPrompt(
 	if prompt.TokenIDs == nil {
 		return embedder.Embed(ctx, prompt.Text)
 	}
-	tokenEmbedder, ok := h.generator.(tokenEmbedder)
+	tokenEmbedder, ok := embedder.(tokenEmbedder)
 	if !ok {
 		return nil, 0, errors.New("server: exact-token embeddings are unavailable")
 	}

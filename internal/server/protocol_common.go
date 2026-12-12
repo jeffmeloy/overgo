@@ -294,7 +294,7 @@ func (plan *protocolGenerationPlan) runWithSampler(
 	options.LoRA, options.LoRAConfigured = plan.lora, plan.loraConfigured
 	// The selected session may use a scheduler instead of the inspected model.
 	// Never infer scheduler support from the underlying Runner.
-	if provider, ok := plan.session.Model().(promptCacheProvider); ok {
+	if provider, ok := plan.session.Model().Generator.(promptCacheProvider); ok {
 		options.CachePrompt = provider.SupportsPromptCache()
 	}
 	// A speculative turn decodes greedily on the device, from and into the prompt cache.

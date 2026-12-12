@@ -33,6 +33,7 @@ func (fixture *evaluationWorkspaceFixture) EvaluationCapabilities(context.Contex
 
 func (fixture *evaluationWorkspaceFixture) ExecuteEvaluation(
 	_ context.Context,
+	_ evaluation.Runtime,
 	model artifact.ID,
 	plans []artifact.ID,
 	reporter operation.Reporter,

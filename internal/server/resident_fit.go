@@ -71,17 +71,9 @@ func measuredTrainingPeak(ctx context.Context, store *overgodb.Store, recipeID a
 	return peak, err
 }
 
-// residentParkAPI gives the served model's device memory back for a device run that fits only without it, and loads
-// the model again after the run (runDeviceRun, through the session director's ParkResident).
-type residentParkAPI interface {
-	ReleaseDevice(context.Context) error
-	RestoreDevice(context.Context) error
-}
-
 // residentPark is how a device run that fits only once the served model's memory is released runs: with the served
-// model parked for it, and what is free read again before it starts.
+// model parked for it (ParkResident), and what is free read again before it starts.
 type residentPark struct {
-	parker         residentParkAPI
 	owners         deviceMemoryOwnersAPI
 	required, need uint64
 }
@@ -94,8 +86,8 @@ func deviceTrainingRun(kind WorkflowKind, capability WorkflowCapability) bool {
 
 // admitDeviceRun weighs a device training run's measured peak against the served model's device. A run that fits
 // beside the served model runs beside it; one that fits only with the served model's memory released runs with the
-// model parked, as the residentPark it answers says, where the model can be parked; any other is refused with the
-// numbers, and the model stays loaded. A run no session measured on the device is admitted: its first run measures it.
+// model parked, as the residentPark it answers says, where the resident the session director serves can be parked
+// (Parks); any other is refused with the numbers, and the model stays loaded. A run no session measured on the device is admitted: its first run measures it.
 func (h *Handler) admitDeviceRun(ctx context.Context, recipeID artifact.ID) (*residentPark, error) {
 	owners, ok := h.generator.(deviceMemoryOwnersAPI)
 	if !ok {
@@ -120,9 +112,8 @@ func (h *Handler) admitDeviceRun(ctx context.Context, recipeID artifact.ID) (*re
 	if beside {
 		return nil, nil
 	}
-	parker, parks := h.generator.(residentParkAPI)
-	if alone && parks {
-		return &residentPark{parker: parker, owners: owners, required: required, need: need}, nil
+	if alone && h.sessions.Parks() {
+		return &residentPark{owners: owners, required: required, need: need}, nil
 	}
 	verdict := "would not fit either"
 	if alone {
@@ -151,7 +142,7 @@ func (h *Handler) runDeviceRun(
 		return run(ctx)
 	}
 	var completion operation.Completion
-	err = h.sessions.ParkResident(ctx, string(capability.Task)+" run", park.parker.ReleaseDevice, park.parker.RestoreDevice,
+	err = h.sessions.ParkResident(ctx, string(capability.Task)+" run",
 		func(ctx context.Context) error {
 			h.events.sessionsMoved()
 			if err := park.verify(ctx); err != nil {

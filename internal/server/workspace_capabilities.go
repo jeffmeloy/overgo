@@ -176,7 +176,7 @@ func (h *Handler) workspaceModelCapabilities(ctx context.Context, listing worksp
 	}
 	document.Reasoning = h.templateReasoning()
 	document.Adapters = []workspaceAdapter{}
-	if controller, ok := h.generator.(loRAControlAPI); ok {
+	if controller, ok := h.generator.(loRAAdaptersAPI); ok {
 		for _, adapter := range controller.LoRAAdapters() {
 			document.Adapters = append(document.Adapters, workspaceAdapter{ID: adapter.ID, Name: filepath.Base(adapter.Path), Scale: adapter.Scale})
 		}

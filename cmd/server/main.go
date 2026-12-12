@@ -447,7 +447,7 @@ func run() error {
 			return err
 		}
 		evaluationWorkspace, err = llamaserver.NewEvaluationWorkspace(
-			workspaceStore, runner, description.Identity, environment,
+			workspaceStore, description.Identity, environment,
 			workspaceCommit, *responseStoreEntries, evaluationSuites,
 		)
 		if err != nil && len(evaluationSuites) > 0 {

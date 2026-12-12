@@ -60,7 +60,12 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "state analysis policy is unavailable")
 		return
 	}
-	capture, ok := h.generator.(hiddenStateCaptureAPI)
+	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
+	if !acquired {
+		return
+	}
+	defer h.releaseSession(session)
+	capture, ok := session.Model().model.(hiddenStateCaptureAPI)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "hidden-state capture is unavailable")
 		return

@@ -48,7 +48,12 @@ type analyzeAttentionResponse struct {
 
 // analyzeAttention replays one supported causal attention layer on host.
 func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.Request) {
-	capture, ok := h.generator.(attentionCaptureAPI)
+	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
+	if !acquired {
+		return
+	}
+	defer h.releaseSession(session)
+	capture, ok := session.Model().model.(attentionCaptureAPI)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "attention capture is unavailable")
 		return

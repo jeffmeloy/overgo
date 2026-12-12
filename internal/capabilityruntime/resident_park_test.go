@@ -22,8 +22,22 @@ func (trail *parkTrail) step(name string, err error) func(context.Context) error
 	}
 }
 
-// trailModel is a resident model whose close is a step of the trail.
-type trailModel struct{ trail *parkTrail }
+// trailModel is a resident model whose release, restore and close are steps of the trail, its release and restore
+// ending with released and restored.
+type trailModel struct {
+	trail              *parkTrail
+	released, restored error
+}
+
+func (model trailModel) ReleaseDevice(ctx context.Context) error {
+	return model.trail.step("release", model.released)(ctx)
+}
+
+func (model trailModel) RestoreDevice(ctx context.Context) error {
+	return model.trail.step("restore", model.restored)(ctx)
+}
+
+func (model trailModel) Park() ResidentPark { return model }
 
 func (model trailModel) Close(ctx context.Context) error { return model.trail.step("close", nil)(ctx) }
 
@@ -49,14 +63,14 @@ func waitForPark[Input, Model, Output any](director *ModelSessionDirector[Input,
 // waits for the model and is admitted once it is back. A release that fails is restored at once and runs no job. A
 // restore that fails refuses every lease and park after it with its error, and the model still closes with the
 // director. A park cancelled while a lease is out releases nothing and leaves the model serving. Close waits for a park
-// to restore the model before it closes it.
+// to restore the model before it closes it. A resident that cannot be parked is refused, runs no job and keeps serving.
 func TestParkedResidentModel(t *testing.T) {
 	t.Parallel()
 	const purpose = "training run"
 
 	t.Run("a lease waits for the parked model", func(t *testing.T) {
 		trail := &parkTrail{}
-		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, struct{}{}))(t)
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail}))(t)
 		defer director.Close(t.Context())
 		held, ok := director.TryLease(-1)
 		if !ok {
@@ -65,7 +79,7 @@ func TestParkedResidentModel(t *testing.T) {
 		running, through := make(chan struct{}), make(chan struct{})
 		parked := make(chan error, 1)
 		go func() {
-			parked <- director.ParkResident(t.Context(), purpose, trail.step("release", nil), trail.step("restore", nil), blockingJob(trail, running, through))
+			parked <- director.ParkResident(t.Context(), purpose, blockingJob(trail, running, through))
 		}()
 		waitForPark(director)
 		if steps := trail.steps; len(steps) != 0 {
@@ -79,7 +93,7 @@ func TestParkedResidentModel(t *testing.T) {
 		}
 		testcheck.NoError(t, held.Release())
 		<-running
-		waited := make(chan *SessionLease[struct{}], 1)
+		waited := make(chan *SessionLease[trailModel], 1)
 		waitedErr := make(chan error, 1)
 		go func() {
 			lease, err := director.Lease(t.Context(), -1)
@@ -106,10 +120,10 @@ func TestParkedResidentModel(t *testing.T) {
 
 	t.Run("a failed release is restored at once", func(t *testing.T) {
 		trail := &parkTrail{}
-		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, struct{}{}))(t)
-		defer director.Close(t.Context())
 		released := errors.New("fixture: release failed")
-		err := director.ParkResident(t.Context(), purpose, trail.step("release", released), trail.step("restore", nil), trail.step("job", nil))
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail, released: released}))(t)
+		defer director.Close(t.Context())
+		err := director.ParkResident(t.Context(), purpose, trail.step("job", nil))
 		if !errors.Is(err, released) {
 			t.Fatalf("park = %v, want the release's failure", err)
 		}
@@ -125,9 +139,9 @@ func TestParkedResidentModel(t *testing.T) {
 
 	t.Run("a failed restore refuses every lease after it", func(t *testing.T) {
 		trail := &parkTrail{}
-		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail}))(t)
 		restored := errors.New("fixture: restore failed")
-		err := director.ParkResident(t.Context(), purpose, trail.step("release", nil), trail.step("restore", restored), trail.step("job", nil))
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail, restored: restored}))(t)
+		err := director.ParkResident(t.Context(), purpose, trail.step("job", nil))
 		if !errors.Is(err, restored) {
 			t.Fatalf("park = %v, want the restore's failure", err)
 		}
@@ -137,7 +151,7 @@ func TestParkedResidentModel(t *testing.T) {
 		if _, err := director.Lease(t.Context(), -1); !errors.Is(err, ErrSessionUnavailable) || !errors.Is(err, restored) {
 			t.Fatalf("lease after a failed restore = %v, want it refused with the restore's failure", err)
 		}
-		if err := director.ParkResident(t.Context(), purpose, trail.step("release", nil), trail.step("restore", nil), trail.step("job", nil)); !errors.Is(err, ErrSessionUnavailable) {
+		if err := director.ParkResident(t.Context(), purpose, trail.step("job", nil)); !errors.Is(err, ErrSessionUnavailable) {
 			t.Fatalf("park after a failed restore = %v, want it refused", err)
 		}
 		testcheck.NoError(t, director.Close(t.Context()))
@@ -148,7 +162,7 @@ func TestParkedResidentModel(t *testing.T) {
 
 	t.Run("a park cancelled while a lease is out releases nothing", func(t *testing.T) {
 		trail := &parkTrail{}
-		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, struct{}{}))(t)
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail}))(t)
 		defer director.Close(t.Context())
 		held, ok := director.TryLease(-1)
 		if !ok {
@@ -157,7 +171,7 @@ func TestParkedResidentModel(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		parked := make(chan error, 1)
 		go func() {
-			parked <- director.ParkResident(ctx, purpose, trail.step("release", nil), trail.step("restore", nil), trail.step("job", nil))
+			parked <- director.ParkResident(ctx, purpose, trail.step("job", nil))
 		}()
 		waitForPark(director)
 		cancel()
@@ -177,11 +191,11 @@ func TestParkedResidentModel(t *testing.T) {
 
 	t.Run("Close waits for the park to restore the model", func(t *testing.T) {
 		trail := &parkTrail{}
-		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail}))(t)
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail}))(t)
 		running, through := make(chan struct{}), make(chan struct{})
 		parked := make(chan error, 1)
 		go func() {
-			parked <- director.ParkResident(t.Context(), purpose, trail.step("release", nil), trail.step("restore", nil), blockingJob(trail, running, through))
+			parked <- director.ParkResident(t.Context(), purpose, blockingJob(trail, running, through))
 		}()
 		<-running
 		closed := make(chan error, 1)
@@ -203,5 +217,25 @@ func TestParkedResidentModel(t *testing.T) {
 		if steps := trail.steps; !slices.Equal(steps, []string{"release", "job", "restore", "close"}) {
 			t.Fatalf("steps = %v, want the model restored before it closed", steps)
 		}
+	})
+
+	t.Run("a resident that cannot be parked keeps serving", func(t *testing.T) {
+		trail := &parkTrail{}
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, struct{}{}))(t)
+		defer director.Close(t.Context())
+		if director.Parks() {
+			t.Fatal("a resident without a release and a restore says it parks")
+		}
+		if err := director.ParkResident(t.Context(), purpose, trail.step("job", nil)); err == nil {
+			t.Fatal("a resident that cannot be parked was parked")
+		}
+		if steps := trail.steps; len(steps) != 0 || director.Snapshot().Parked != "" {
+			t.Fatalf("the refused park took the steps %v and left the model parked for %q", steps, director.Snapshot().Parked)
+		}
+		lease, ok := director.TryLease(-1)
+		if !ok {
+			t.Fatal("the resident a refused park left admits no lease")
+		}
+		testcheck.NoError(t, lease.Release())
 	})
 }

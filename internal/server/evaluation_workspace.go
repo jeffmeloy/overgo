@@ -57,7 +57,7 @@ type evaluationComparison struct {
 
 type EvaluationWorkspaceAPI interface {
 	EvaluationCapabilities(context.Context) ([]evaluationCapability, error)
-	ExecuteEvaluation(context.Context, artifact.ID, []artifact.ID, operation.Reporter) (operation.Completion, error)
+	ExecuteEvaluation(context.Context, evaluation.Runtime, artifact.ID, []artifact.ID, operation.Reporter) (operation.Completion, error)
 	EvaluationHistory(context.Context, artifact.ID) ([]evaluationHistoryEntry, error)
 	EvaluationReport(context.Context, artifact.ID) (evaluationReport, error)
 	EvaluationFailures(context.Context, artifact.ID) ([]evaluationFailure, error)
@@ -76,7 +76,6 @@ type evaluationWorkspace struct {
 
 func NewEvaluationWorkspace(
 	repository *overgodb.Store,
-	runtime evaluation.Runtime,
 	identity modelrecipe.ProgramIdentity,
 	environment runrecord.Environment,
 	commit string,
@@ -86,7 +85,8 @@ func NewEvaluationWorkspace(
 	if historyLimit <= 0 {
 		return nil, errors.New("evaluation workspace: history limit is invalid")
 	}
-	campaign, err := evaluation.NewCampaign(repository, runtime, identity, environment, commit)
+	// The campaign puts no case until a run binds it to the model its lease admits (ExecuteEvaluation).
+	campaign, err := evaluation.NewCampaign(repository, nil, identity, environment, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +159,10 @@ func (workspace *evaluationWorkspace) EvaluationCapabilities(context.Context) ([
 	return capabilities, nil
 }
 
+// ExecuteEvaluation puts the plans' cases to runtime, the served model a lease admitted the run to (evaluationRun).
 func (workspace *evaluationWorkspace) ExecuteEvaluation(
 	ctx context.Context,
+	runtime evaluation.Runtime,
 	model artifact.ID,
 	plans []artifact.ID,
 	reporter operation.Reporter,
@@ -169,12 +171,13 @@ func (workspace *evaluationWorkspace) ExecuteEvaluation(
 		return operation.Completion{}, errors.New("evaluation workspace: request is not admitted")
 	}
 	return operation.ExecuteHeld(ctx, workspace.repository, func(ctx context.Context) (operation.Completion, error) {
-		return workspace.executeEvaluation(ctx, plans, reporter)
+		return workspace.executeEvaluation(ctx, workspace.campaign.On(runtime), plans, reporter)
 	})
 }
 
 func (workspace *evaluationWorkspace) executeEvaluation(
 	ctx context.Context,
+	campaign *evaluation.Campaign,
 	plans []artifact.ID,
 	reporter operation.Reporter,
 ) (operation.Completion, error) {
@@ -189,7 +192,7 @@ func (workspace *evaluationWorkspace) executeEvaluation(
 			return operation.Completion{Run: lastRun, Outputs: outputs}, errors.New("evaluation workspace: compiled plan is not admitted")
 		}
 		seen[plan] = struct{}{}
-		result, err := workspace.campaign.Evaluate(ctx, workspace.suites[suiteIndex])
+		result, err := campaign.Evaluate(ctx, workspace.suites[suiteIndex])
 		if err != nil {
 			if result.Run.Valid() {
 				lastRun = result.Run
@@ -338,7 +341,16 @@ func (h *Handler) evaluationRun(response http.ResponseWriter, request *http.Requ
 	}, func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
 		return h.executeObservedOperation(ctx, reporter, recipe.TaskInference, recipeID, body.Model,
 			func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
-				return workspace.ExecuteEvaluation(ctx, body.Model, body.Plans, reporter)
+				session, err := h.leaseSession(ctx, -1)
+				if err != nil {
+					return operation.Completion{}, err
+				}
+				defer h.releaseSession(session)
+				runtime, ok := session.Model().model.(evaluation.Runtime)
+				if !ok {
+					return operation.Completion{}, errors.New("evaluation workspace: the served model cannot answer evaluation cases")
+				}
+				return workspace.ExecuteEvaluation(ctx, runtime, body.Model, body.Plans, reporter)
 			})
 	})
 	if err != nil {

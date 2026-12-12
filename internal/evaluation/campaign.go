@@ -99,7 +99,7 @@ func newCampaign(
 	commit string,
 	lifecycle lifecycle,
 ) (*Campaign, error) {
-	if repository == nil || runtime == nil {
+	if repository == nil {
 		return nil, errors.New("evaluation: campaign dependencies are absent")
 	}
 	documents, ok := repository.(overgodb.DocumentReader)
@@ -133,12 +133,21 @@ func (campaign *Campaign) Authorities() ExactAuthorities {
 	}
 }
 
+// On is the campaign with its cases put to runtime: a served model's campaign is compiled with none, and each run puts
+// its cases to the model the run was admitted to.
+func (campaign *Campaign) On(runtime Runtime) *Campaign {
+	bound := *campaign
+	bound.runtime = runtime
+	return &bound
+}
+
 // Evaluate puts to the campaign's model each case of suite the store holds no
 // answer to, scores every case's answer and publishes the run at the
-// campaign's commit. Its attempt includes its environment's publication.
+// campaign's commit. Its attempt includes its environment's publication. A
+// campaign with no runtime (On) puts no case and publishes nothing.
 func (campaign *Campaign) Evaluate(ctx context.Context, suite CompiledSuite) (CampaignResult, error) {
-	if campaign == nil || ctx == nil {
-		return CampaignResult{}, errors.New("evaluation: campaign is absent")
+	if campaign == nil || ctx == nil || campaign.runtime == nil {
+		return CampaignResult{}, errors.New("evaluation: campaign or its runtime is absent")
 	}
 	stopwatch := processmeasure.NewStopwatch()
 	if ctx.Err() != nil {

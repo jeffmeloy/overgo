@@ -445,7 +445,7 @@ func (h *Handler) slotAction(response http.ResponseWriter, request *http.Request
 		h.slotBusy[id].Store(false)
 		_ = lease.Release()
 	}()
-	api, ok := lease.Model().(slotStateAPI)
+	api, ok := lease.Model().model.(slotStateAPI)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "the served model keeps no prompt state")
 		return
@@ -617,7 +617,7 @@ func (h *Handler) sessionStatus(includeText bool) []slotStatusItem {
 func (h *Handler) loraAdapters(response http.ResponseWriter, request *http.Request) {
 	switch request.Method {
 	case http.MethodGet:
-		if controller, ok := h.generator.(loRAControlAPI); ok {
+		if controller, ok := h.generator.(loRAAdaptersAPI); ok {
 			writeJSON(response, http.StatusOK, controller.LoRAAdapters())
 			return
 		}
@@ -627,7 +627,12 @@ func (h *Handler) loraAdapters(response http.ResponseWriter, request *http.Reque
 		if !h.decodeJSONWithLimit(response, request, &adapters, maxRequestBytes) {
 			return
 		}
-		controller, ok := h.generator.(loRAControlAPI)
+		session, acquired := h.acquireRequestSession(request.Context(), response, -1)
+		if !acquired {
+			return
+		}
+		defer h.releaseSession(session)
+		controller, ok := session.Model().model.(loRAScaleAPI)
 		if !ok && len(adapters) != 0 {
 			writeError(
 				response,

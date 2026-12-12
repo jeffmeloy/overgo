@@ -221,8 +221,13 @@ type modelPropertiesAPI interface {
 	ModelProperties() inference.ModelProperties
 }
 
-type loRAControlAPI interface {
+// loRAAdaptersAPI lists the served model's adapters and their scales: a host read.
+type loRAAdaptersAPI interface {
 	LoRAAdapters() []inference.LoRAAdapterInfo
+}
+
+// loRAScaleAPI sets the served model's adapter scales: a resident change, made on a lease's model (loraAdapters).
+type loRAScaleAPI interface {
 	SetLoRAScales(context.Context, []inference.LoRAScale) error
 }
 
@@ -469,12 +474,15 @@ func (stats *slotRuntimeStats) snapshot(includeText bool) (string, string, slotS
 	return "", "", params
 }
 
-// servingWorkspace is the serving-protocol dependency set: the generator,
-// its session director, sampling defaults, slot accounting, and the
+// servingWorkspace is the serving-protocol dependency set: the served model's
+// description, its session director, sampling defaults, slot accounting, and the
 // response-side helpers the OpenAI, native, and Anthropic protocols share.
 type servingWorkspace struct {
-	generator       Generator
-	sessions        *capabilityruntime.ModelSessionDirector[struct{}, Generator, struct{}]
+	// generator describes the served model on the host: its tokenizer, template, properties, vocabulary and device
+	// readings. A forward pass, a cache or adapter change and a park run on the resident a lease of sessions yields.
+	generator Generator
+	// sessions is the one admission and parking owner of the served model (servedModel).
+	sessions        *capabilityruntime.ModelSessionDirector[struct{}, servedModel, struct{}]
 	defaultSampling sampling.Config
 	// thinkingOffSampling is the default a request with thinking off starts from, where the model declares a set for
 	// that mode apart; none where defaultSampling serves both.
@@ -715,7 +723,7 @@ func New(config Config, generator Generator) (*Handler, error) {
 		}
 	}
 	sessions, err := capabilityruntime.NewResidentModelSessionDirector(
-		"inference", "compiled", config.MaxConcurrent, generation,
+		"inference", "compiled", config.MaxConcurrent, newServedModel(generation, generator),
 	)
 	if err != nil {
 		if browseRepository != nil {
@@ -858,7 +866,7 @@ func (h *Handler) keepMemo() {
 	})
 }
 
-type requestSession = capabilityruntime.SessionLease[Generator]
+type requestSession = capabilityruntime.SessionLease[servedModel]
 
 func (h *Handler) activateSession(lease *requestSession) {
 	id := lease.ID
@@ -868,9 +876,7 @@ func (h *Handler) activateSession(lease *requestSession) {
 }
 
 func (h *Handler) acquireRequestSession(ctx context.Context, response http.ResponseWriter, requested int) (*requestSession, bool) {
-	waiting := processmeasure.NewStopwatch()
-	lease, err := h.sessions.Lease(ctx, requested)
-	h.requests.addWaits(ctx, sinceCounter(waiting), 0)
+	lease, err := h.leaseSession(ctx, requested)
 	if err != nil {
 		if errors.Is(err, capabilityruntime.ErrAdmissionQueueFull) || errors.Is(err, capabilityruntime.ErrSessionUnavailable) {
 			writeError(response, http.StatusTooManyRequests, "server_busy", err.Error())
@@ -879,8 +885,20 @@ func (h *Handler) acquireRequestSession(ctx context.Context, response http.Respo
 		}
 		return nil, false
 	}
-	h.activateSession(lease)
 	return lease, true
+}
+
+// leaseSession is the one admission to the served model, for a request (acquireRequestSession) and for an operation
+// that answers none of its own (evaluationRun): it waits for a slot, and for a parked model, within the director's bound.
+func (h *Handler) leaseSession(ctx context.Context, requested int) (*requestSession, error) {
+	waiting := processmeasure.NewStopwatch()
+	lease, err := h.sessions.Lease(ctx, requested)
+	h.requests.addWaits(ctx, sinceCounter(waiting), 0)
+	if err != nil {
+		return nil, err
+	}
+	h.activateSession(lease)
+	return lease, nil
 }
 
 func (h *Handler) releaseSession(lease *requestSession) {

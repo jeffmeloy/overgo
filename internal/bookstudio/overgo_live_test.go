@@ -516,6 +516,19 @@ func TestOvergoClientResolvesNestedCatalogAlias(t *testing.T) {
 	}
 }
 
+func TestSingleCurlyQuoteDialogExtractionAndPocketTTSVoiceMap(t *testing.T) {
+	got := extractDialogOrNarration("‘Hark at the wind,’ said Mr. White.")
+	if got != "Hark at the wind," {
+		t.Fatalf("extractDialogOrNarration=%q, want %q", got, "Hark at the wind,")
+	}
+	if v := mapPocketTTSVoice("steady-baritone"); v != "george" {
+		t.Fatalf("mapPocketTTSVoice(steady-baritone)=%q, want george", v)
+	}
+	if v := mapPocketTTSVoice("warm-alto"); v != "alba" {
+		t.Fatalf("mapPocketTTSVoice(warm-alto)=%q, want alba", v)
+	}
+}
+
 func makeTinyPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

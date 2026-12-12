@@ -983,10 +983,24 @@ func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project,
 	}
 
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
-	payload := map[string]any{
-		"model": p.Config.TTSModel,
-		"input": shot.DialogText,
-		"voice": voice,
+	speechModel := b.client.ResolveMediaRecipe(ctx, base, p.Config.OvergoAPIKey, p.Config.TTSModel, "speech")
+	var payload map[string]any
+	if strings.HasPrefix(speechModel, "recipe:") {
+		b.ensureInferenceHost(ctx, p)
+		payload = map[string]any{
+			"model": speechModel,
+			"text":  nonEmpty(shot.DialogText, shot.VisualPrompt),
+			"seed":  shot.Seed,
+		}
+		if pv := mapPocketTTSVoice(voice); pv != "" {
+			payload["voice"] = pv
+		}
+	} else {
+		payload = map[string]any{
+			"model": speechModel,
+			"input": shot.DialogText,
+			"voice": voice,
+		}
 	}
 	audioBytes, _, err := b.client.PostJSON(ctx, base+"/v1/audio/speech", p.Config.OvergoAPIKey, payload)
 	if err != nil {
@@ -1785,8 +1799,9 @@ func extractLocations(text string) []AssetCard {
 }
 
 func extractDialogOrNarration(para string) string {
-	// Support both straight quotes ("...") and literary curly quotes (“...”).
-	for _, pair := range [][2]string{{"\u201c", "\u201d"}, {"\"", "\""}} {
+	// Support straight double quotes ("..."), literary curly double quotes (“...”),
+	// and British literary single curly quotes (‘...’).
+	for _, pair := range [][2]string{{"\u201c", "\u201d"}, {"\"", "\""}, {"\u2018", "\u2019"}} {
 		start := strings.Index(para, pair[0])
 		if start >= 0 {
 			rest := para[start+len(pair[0]):]
@@ -1797,6 +1812,27 @@ func extractDialogOrNarration(para string) string {
 		}
 	}
 	return truncateText(para, 140)
+}
+
+func mapPocketTTSVoice(profile string) string {
+	p := strings.ToLower(strings.TrimSpace(profile))
+	switch p {
+	case "alba", "marius", "javert", "jean", "fantine", "cosette", "eponine", "azelma",
+		"george", "charles", "jane", "mary", "michael", "paul", "vera", "anna", "eve", "stuart_bell":
+		return p
+	case "steady-baritone":
+		return "george"
+	case "warm-tenor":
+		return "marius"
+	case "warm-alto":
+		return "alba"
+	case "deep-dramatic":
+		return "javert"
+	case "crisp-narrator", "narrator", "":
+		return "alba"
+	default:
+		return "alba"
+	}
 }
 
 func truncateText(s string, limit int) string {

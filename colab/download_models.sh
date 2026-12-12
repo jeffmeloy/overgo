@@ -104,6 +104,53 @@ download_wan_official() {
   echo "Verified Wan2.1-T2V-1.3B official files ready in $DATA_ROOT/models/$name"
 }
 
+download_pocket_tts() {
+  local name="pocket-tts"
+  local dst="$TARGET_MODELS/$name"
+  local base="https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/main"
+  mkdir -p "$dst/embeddings_v3"
+  fetch_verified_file "$dst/tts_b6369a24.safetensors" "$base/tts_b6369a24.safetensors" ""
+  fetch_verified_file "$dst/tokenizer.model" "$base/tokenizer.model" ""
+  for v in alba george marius javert jane charles; do
+    fetch_verified_file "$dst/embeddings_v3/${v}.safetensors" "$base/embeddings_v3/${v}.safetensors" ""
+  done
+  cat > "$dst/pockettts_config.json" <<'JSON'
+{
+  "default_temperature": 0.7,
+  "weights_path_without_voice_cloning": "hf://kyutai/pocket-tts-without-voice-cloning/tts_b6369a24.safetensors",
+  "flow_lm": {
+    "transformer": {
+      "max_period": 10000,
+      "num_heads": 16
+    }
+  },
+  "mimi": {
+    "frame_rate": 12.5,
+    "sample_rate": 24000,
+    "seanet": {
+      "channels": 1,
+      "compress": 2,
+      "dimension": 512,
+      "kernel_size": 7,
+      "last_kernel_size": 3,
+      "n_filters": 64,
+      "ratios": [6, 5, 4],
+      "residual_kernel_size": 3
+    },
+    "transformer": {
+      "context": 250,
+      "max_period": 10000,
+      "num_heads": 8
+    }
+  }
+}
+JSON
+  if [ "$TARGET_MODELS" != "$DATA_ROOT/models" ]; then
+    ln -sfn "$dst" "$DATA_ROOT/models/$name"
+  fi
+  echo "Verified pocket-tts ready in $DATA_ROOT/models/$name"
+}
+
 download_drama3() {
   local tier="${1:-3bpw}"
   local dst="$TARGET_MODELS/Drama-3-GGUF"
@@ -179,6 +226,9 @@ case "$PROFILE" in
     ;;
   wan-1.3b)
     download_wan_official
+    ;;
+  pocket-tts)
+    download_pocket_tts
     ;;
   drama3-2bpw)
     download_drama3 2bpw

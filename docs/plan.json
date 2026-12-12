@@ -1295,8 +1295,8 @@
           "title": "A fixture read by a name the census cannot follow is never proven",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestAComputedReadAcrossPackagesLeavesItsDocumentsUnproven$'",
           "files": [
-            "internal/repoanalysis",
-            "internal/landing"
+            "internal/repoanalysis/tracked_documents.go",
+            "internal/repoanalysis/tracked_documents_test.go"
           ],
           "rationale": "Left open by fixture-reach/do: a test stem a helper of another package completes, and a whole-checkout read through a root joined to a wholly computed path, are not seen as unbound, so a document read only that way would be proven with too few readers. Neither occurs for a proven document today. No path exemptions."
         }
@@ -1329,13 +1329,23 @@
         {
           "id": "do",
           "title": "Every child process's diagnostic output is kept by one tail writer, safe across goroutines, at one bound",
-          "verify": "go test -race ./internal/clioptions -count=1 -run '^TestATailWriterIsSafeAcrossGoroutines$'",
+          "verify": "go test -race ./internal/processcontrol -count=1 -run '^TestATailWriterIsSafeAcrossGoroutines$'",
           "files": [
-            "internal/clioptions",
-            "internal/webuilane/chromium",
-            "internal/modelswap",
-            "internal/media",
-            "internal/latentvideo"
+            "cmd/loop/improve.go",
+            "cmd/loop/land.go",
+            "cmd/validate/run.go",
+            "internal/clioptions/command.go",
+            "internal/clioptions/tail_writer_test.go",
+            "internal/latentvideo/mp4.go",
+            "internal/latentvideo/vidgen.go",
+            "internal/media/codec.go",
+            "internal/media/video.go",
+            "internal/modelswap/launcher.go",
+            "internal/processcontrol/tail.go",
+            "internal/processcontrol/tail_test.go",
+            "internal/trainingworkflow/command_run.go",
+            "internal/webuilane/chromium/chromium.go",
+            "internal/webuilane/chromium/chromium_test.go"
           ],
           "rationale": "SQA-771. chromium.go rolls its own mutex tail writer (8192 B), modelswap its own bound (2048 beside clioptions' 2000), and media's DiagnosticBuffer keeps FFmpeg's first 64 KiB, dropping the final error; clioptions.TailWriter has no lock for a running child's tail. One writer, locked, at a bound derived or decided by name; the copies deleted.",
           "depends_on": [
@@ -1404,8 +1414,19 @@
           "title": "The executor's exact output pins (q1PinnedOutputs, moePinnedOutputs) live in the pin record keyed by the numeric environment, recorded where their parity with the host reference holds",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoPinOrAcceptedOutputIsCopied$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestPinReuseRequiresMatchingNumericalInputs$'",
           "files": [
-            "internal/repoanalysis",
-            "internal/cuda/executor"
+            "internal/adaptiveparity/video_edit_own_code_cuda_test.go",
+            "internal/cuda/executor/executor_exact_pins_test.go",
+            "internal/cuda/executor/executor_moe_pinned_test.go",
+            "internal/cuda/executor/executor_q1_pinned_test.go",
+            "internal/latentimage/encoder_decode_model_test.go",
+            "internal/latentvideo/frozen_generation_cuda_test.go",
+            "internal/mediatest/exact_pins.go",
+            "internal/mediatest/exact_pins_test.go",
+            "internal/repoanalysis/exact_pins_test.go",
+            "internal/repoanalysis/weakened_checks_test.go",
+            "internal/sensenovarecipe/generation_leadership_cuda_test.go",
+            "internal/sensenovarecipe/runtime_cuda_test.go",
+            "docs/verification/exact-pins.json"
           ],
           "rationale": "Move q1PinnedOutputs and moePinnedOutputs into the existing parity record keyed by the numeric environment. Prove an unrelated change reuses exact matched evidence while changed kernel code, numeric policy, library, reference or input invalidates affected comparisons. Recheck unknown provenance conservatively. Never copy accepted outputs or relax bounds to retain a pin.",
           "depends_on": [

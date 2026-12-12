@@ -73,8 +73,26 @@
 
         <label class="field">
           <span>Overgo Server URL</span>
-          <input id="cfg-overgo-url" type="text" value="http://127.0.0.1:8080" />
+          <div style="display:flex;gap:6px">
+            <input id="cfg-overgo-url" type="text" value="http://127.0.0.1:8080" style="flex:1" />
+            <button id="btn-probe-overgo" type="button" class="btn btn-secondary btn-sm">Probe</button>
+          </div>
+          <div id="overgo-status" class="muted">Not probed yet</div>
         </label>
+
+        <details style="font-size:12px;color:var(--muted)">
+          <summary style="cursor:pointer;margin-bottom:6px">Stage Models &amp; Auth</summary>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <label class="field"><span>LLM (Screen Plan)</span><input id="cfg-llm-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>Image (Asset Cards)</span><input id="cfg-image-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>VLM (Consistency QA)</span><input id="cfg-vlm-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>TTS (Dialog Audio)</span><input id="cfg-tts-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>Video Model</span><input id="cfg-video-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>Edit Model</span><input id="cfg-edit-model" type="text" list="overgo-models-list" /></label>
+            <label class="field"><span>Bearer Key (optional)</span><input id="cfg-api-key" type="password" placeholder="OVERGO_API_KEY" /></label>
+          </div>
+          <datalist id="overgo-models-list"></datalist>
+        </details>
 
         <div class="toggles">
           <label class="check"><input id="cfg-dry-run" type="checkbox" checked /> Dry-Run (synthetic zero-GPU test)</label>

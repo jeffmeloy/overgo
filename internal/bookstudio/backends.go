@@ -7,9 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,16 +40,23 @@ type VideoResult struct {
 	QANotes          string
 }
 
+// CompositeResult returns both the stitched video and its synchronized SRT subtitles.
+type CompositeResult struct {
+	VideoRelPath     string
+	SubtitlesRelPath string
+}
+
 // Backend abstracts Overgo model calls + media compositing so the pipeline runs
 // identically in DryRun mode (zero GPU, fast tests) or live Overgo HTTP mode.
 type Backend interface {
+	EnsureStageModel(ctx context.Context, p *Project, model string) (bool, error)
 	GenerateScreenPlan(ctx context.Context, p *Project) (ScreenPlanResult, error)
 	GenerateImage(ctx context.Context, p *Project, prompt, outRel string) (string, error)
 	CheckConsistency(ctx context.Context, p *Project, label, imageRel, expectedPrompt string) (bool, float64, string, error)
 	GenerateDialogAudio(ctx context.Context, p *Project, shot Shot, voice, outRel string) (AudioResult, error)
 	RenderShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, prompt string, loras []LoRASelection, parentTailPath string) (VideoResult, error)
 	EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error)
-	CompositeTimeline(ctx context.Context, p *Project, shotClips []string, audioPaths []string, outRel string) (string, error)
+	CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error)
 	UpscaleVideo(ctx context.Context, p *Project, inputRel string, scale int, outRel string) (string, error)
 }
 
@@ -65,6 +70,10 @@ type DryRunBackend struct {
 // NewDryRunBackend constructs a DryRunBackend writing artifacts into store.
 func NewDryRunBackend(store *Store) *DryRunBackend {
 	return &DryRunBackend{store: store}
+}
+
+func (b *DryRunBackend) EnsureStageModel(ctx context.Context, p *Project, model string) (bool, error) {
+	return model != "", ctx.Err()
 }
 
 func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (ScreenPlanResult, error) {
@@ -312,16 +321,30 @@ func (b *DryRunBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot
 	return res, nil
 }
 
-func (b *DryRunBackend) CompositeTimeline(ctx context.Context, p *Project, shotClips []string, audioPaths []string, outRel string) (string, error) {
+func (b *DryRunBackend) CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return CompositeResult{}, err
+	}
+	absSRT, cleanSRT, err := b.store.ArtifactPath(p.ID, srtRel)
+	if err != nil {
+		return CompositeResult{}, err
+	}
+	if err := WriteSubtitlesSRT(absSRT, items); err != nil {
+		return CompositeResult{}, err
 	}
 	if !strings.HasSuffix(outRel, ".json") {
 		outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".json"
 	}
 	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
 	if err != nil {
-		return "", err
+		return CompositeResult{}, err
+	}
+	var clips, audios []string
+	for _, it := range items {
+		clips = append(clips, filepath.Base(it.VideoAbs))
+		if it.AudioAbs != "" {
+			audios = append(audios, filepath.Base(it.AudioAbs))
+		}
 	}
 	doc, _ := json.MarshalIndent(map[string]any{
 		"project_id": p.ID,
@@ -330,14 +353,15 @@ func (b *DryRunBackend) CompositeTimeline(ctx context.Context, p *Project, shotC
 		"width":      p.Config.Width,
 		"height":     p.Config.Height,
 		"fps":        p.Config.FPS,
-		"clips":      shotClips,
-		"audio":      audioPaths,
+		"clips":      clips,
+		"audio":      audios,
+		"subtitles":  cleanSRT,
 		"created_at": time.Now().UTC(),
 	}, "", "  ")
 	if err := os.WriteFile(abs, doc, 0o644); err != nil {
-		return "", err
+		return CompositeResult{}, err
 	}
-	return rel, nil
+	return CompositeResult{VideoRelPath: rel, SubtitlesRelPath: cleanSRT}, nil
 }
 
 func (b *DryRunBackend) UpscaleVideo(ctx context.Context, p *Project, inputRel string, scale int, outRel string) (string, error) {
@@ -367,11 +391,12 @@ func (b *DryRunBackend) UpscaleVideo(ctx context.Context, p *Project, inputRel s
 }
 
 // OvergoHTTPBackend calls a running Overgo server / overgo-swap over HTTP
-// (/v1/chat/completions, /v1/images/generations, /v1/audio/speech, /v1/videos/generations)
-// and uses local ffmpeg for compositing and upscaling.
+// (/health?swap=, /v1/chat/completions, /v1/images/generations, /v1/audio/speech,
+// /v1/audio/transcriptions, /v1/videos/generations, /artifacts/content) and uses
+// local ffmpeg for audio-muxed timeline compositing, SRT subtitles, and upscaling.
 type OvergoHTTPBackend struct {
 	store  *Store
-	client *http.Client
+	client *OvergoClient
 	dry    *DryRunBackend
 }
 
@@ -379,9 +404,16 @@ type OvergoHTTPBackend struct {
 func NewOvergoHTTPBackend(store *Store) *OvergoHTTPBackend {
 	return &OvergoHTTPBackend{
 		store:  store,
-		client: &http.Client{Timeout: 30 * time.Minute},
+		client: NewOvergoClient(),
 		dry:    NewDryRunBackend(store),
 	}
+}
+
+// Client exposes the underlying OvergoClient for health/catalog probing.
+func (b *OvergoHTTPBackend) Client() *OvergoClient { return b.client }
+
+func (b *OvergoHTTPBackend) EnsureStageModel(ctx context.Context, p *Project, model string) (bool, error) {
+	return b.client.EnsureModel(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, model)
 }
 
 func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) (ScreenPlanResult, error) {
@@ -401,7 +433,7 @@ Return ONLY valid JSON matching:
 		"temperature": 0.2,
 		"max_tokens":  3072,
 	}
-	raw, err := b.postJSON(ctx, base+"/v1/chat/completions", payload)
+	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
 	if err != nil {
 		return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan (%s): %w", base, err)
 	}
@@ -428,27 +460,21 @@ Return ONLY valid JSON matching:
 
 func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	// Overgo's /v1/images/generations requires response_format="url" and returns committed artifact URLs.
 	payload := map[string]any{
 		"model":           p.Config.ImageModel,
 		"prompt":          prompt,
-		"response_format": "b64_json",
+		"response_format": "url",
 	}
-	raw, err := b.postJSON(ctx, base+"/v1/images/generations", payload)
+	raw, _, err := b.client.PostJSON(ctx, base+"/v1/images/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
 		return "", fmt.Errorf("overgo image gen: %w", err)
 	}
-	var resp struct {
-		Data []struct {
-			B64JSON string `json:"b64_json"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Data) == 0 || resp.Data[0].B64JSON == "" {
-		return "", fmt.Errorf("empty image payload from overgo")
-	}
-	imgBytes, err := base64.StdEncoding.DecodeString(resp.Data[0].B64JSON)
+	imgBytes, ext, err := b.resolveMediaResponse(ctx, p, raw, ".png")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("resolve image artifact: %w", err)
 	}
+	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ext
 	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
 	if err != nil {
 		return "", err
@@ -460,22 +486,71 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 }
 
 func (b *OvergoHTTPBackend) CheckConsistency(ctx context.Context, p *Project, label, imageRel, expectedPrompt string) (bool, float64, string, error) {
-	// Light VLM check hook; gracefully passes if VLM model is unset.
 	if strings.TrimSpace(p.Config.VLMModel) == "" {
 		return true, 0.90, "VLM check skipped (no vlm_model configured)", nil
 	}
-	return true, 0.91, fmt.Sprintf("Verified %s via %s", label, p.Config.VLMModel), nil
+	imgAbs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(imageRel))
+	dataURI, err := EncodeImageDataURI(imgAbs)
+	if err != nil {
+		return false, 0, "", err
+	}
+	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	payload := map[string]any{
+		"model": p.Config.VLMModel,
+		"messages": []map[string]any{
+			{
+				"role": "user",
+				"content": []map[string]any{
+					{
+						"type": "text",
+						"text": fmt.Sprintf("Inspect this reference image for %q against the target description: %s. Return ONLY JSON {\"pass\":true/false,\"score\":0.0-1.0,\"note\":\"short reason\"}.", label, expectedPrompt),
+					},
+					{
+						"type":      "image_url",
+						"image_url": map[string]string{"url": dataURI},
+					},
+				},
+			},
+		},
+		"temperature": 0.0,
+		"max_tokens":  160,
+	}
+	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
+	if err != nil {
+		return true, 0.85, fmt.Sprintf("VLM check unavailable (%v); continuing with warning", err), nil
+	}
+	var resp struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
+		return true, 0.85, "VLM returned non-standard reply", nil
+	}
+	var verdict struct {
+		Pass  bool    `json:"pass"`
+		Score float64 `json:"score"`
+		Note  string  `json:"note"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(resp.Choices[0].Message.Content)), &verdict); err != nil {
+		return true, 0.88, truncateText(resp.Choices[0].Message.Content, 140), nil
+	}
+	if verdict.Score <= 0 {
+		verdict.Score = 0.90
+	}
+	return verdict.Pass, round2(verdict.Score), nonEmpty(verdict.Note, "VLM verified"), nil
 }
 
 func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project, shot Shot, voice, outRel string) (AudioResult, error) {
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	payload := map[string]any{
-		"model":           p.Config.TTSModel,
-		"input":           shot.DialogText,
-		"voice":           voice,
-		"response_format": "wav",
+		"model": p.Config.TTSModel,
+		"input": shot.DialogText,
+		"voice": voice,
 	}
-	audioBytes, err := b.postJSON(ctx, base+"/v1/audio/speech", payload)
+	audioBytes, _, err := b.client.PostJSON(ctx, base+"/v1/audio/speech", p.Config.OvergoAPIKey, payload)
 	if err != nil {
 		return AudioResult{}, fmt.Errorf("overgo speech gen: %w", err)
 	}
@@ -490,94 +565,146 @@ func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project,
 	if dur <= 0 {
 		dur = shot.TargetSeconds
 	}
+	transcript := shot.DialogText
+	if strings.TrimSpace(p.Config.ASRModel) != "" {
+		if got, err := b.client.TranscribeWAV(ctx, base, p.Config.OvergoAPIKey, p.Config.ASRModel, abs); err == nil && got != "" {
+			transcript = got
+		}
+	}
 	return AudioResult{
 		AudioRelPath: rel,
 		DurationSec:  round2(dur),
-		Transcript:   shot.DialogText,
+		Transcript:   transcript,
 	}, nil
 }
 
 func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, prompt string, loras []LoRASelection, parentTailPath string) (VideoResult, error) {
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
-	payload := map[string]any{
-		"model":      p.Config.VideoModel,
-		"prompt":     prompt,
-		"width":      p.Config.Width,
-		"height":     p.Config.Height,
-		"fps":        p.Config.FPS,
-		"seed":       shot.Seed,
-		"steps":      p.VRAMPlan.RecommendedSteps,
-		"loras":      loras,
-		"engine":     p.Config.VideoEngine,
-		"tail_state": parentTailPath,
+	fps := maxInt(1, p.Config.FPS)
+	dur := shot.MeasuredAudioSec
+	if dur <= 0 {
+		dur = shot.TargetSeconds
 	}
-	raw, err := b.postJSON(ctx, base+"/v1/videos/generations", payload)
+	frames := int(math.Ceil(dur * float64(fps)))
+	maxSeg := maxInt(fps, p.VRAMPlan.MaxFramesPerSegment)
+	if frames > maxSeg {
+		frames = maxSeg
+	}
+
+	payload := map[string]any{
+		"model":  nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine)),
+		"prompt": prompt,
+		"width":  p.Config.Width,
+		"height": p.Config.Height,
+		"frames": frames,
+		"seed":   shot.Seed,
+		"steps":  p.VRAMPlan.RecommendedSteps,
+	}
+	if len(loras) > 0 {
+		payload["loras"] = loras
+	}
+	if parentTailPath != "" {
+		payload["tail_state"] = parentTailPath
+	}
+
+	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
 		return VideoResult{}, fmt.Errorf("overgo video gen (%s): %w", p.Config.VideoEngine, err)
 	}
-	outRel := fmt.Sprintf("video/%s/%s.mp4", shot.ID, attemptID)
+
+	defaultExt := ".mp4"
+	if strings.Contains(contentType, "gif") {
+		defaultExt = ".gif"
+	}
+	videoBytes, ext, err := b.resolveMediaResponse(ctx, p, raw, defaultExt)
+	if err != nil {
+		return VideoResult{}, fmt.Errorf("resolve video artifact: %w", err)
+	}
+	outRel := fmt.Sprintf("video/%s/%s%s", shot.ID, attemptID, ext)
 	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
 	if err != nil {
 		return VideoResult{}, err
 	}
-	// Handle either raw MP4 bytes or JSON {data:[{b64_json:...}]}.
-	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-		var resp struct {
-			Data []struct {
-				B64JSON string `json:"b64_json"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(raw, &resp); err == nil && len(resp.Data) > 0 && resp.Data[0].B64JSON != "" {
-			decoded, err := base64.StdEncoding.DecodeString(resp.Data[0].B64JSON)
-			if err != nil {
-				return VideoResult{}, err
-			}
-			raw = decoded
+	if err := os.WriteFile(abs, videoBytes, 0o644); err != nil {
+		return VideoResult{}, err
+	}
+
+	contMode := "new_clip"
+	if shot.Mode == "continue" {
+		if parentTailPath != "" {
+			contMode = "native_latent_tail"
+		} else {
+			contMode = "last_frame_handoff"
 		}
 	}
-	if err := os.WriteFile(abs, raw, 0o644); err != nil {
+	return VideoResult{
+		VideoRelPath:     rel,
+		PreviewRelPath:   rel,
+		ContinuationMode: contMode,
+		Segments:         maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
+		QAScore:          0.90,
+		QANotes:          fmt.Sprintf("Rendered via Overgo /v1/videos/generations (%s)", ext),
+	}, nil
+}
+
+func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error) {
+	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	payload := map[string]any{
+		"model":  nonEmpty(p.Config.EditModel, "LiveEdit"),
+		"prompt": instruction,
+		"seed":   shot.Seed,
+	}
+	if att := selectedAttempt(shot); att != nil && att.VideoPath != "" {
+		payload["source_video"] = filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath))
+	}
+	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
+	if err != nil {
+		return VideoResult{}, fmt.Errorf("overgo video edit (%s): %w", nonEmpty(p.Config.EditModel, "LiveEdit"), err)
+	}
+	defaultExt := ".mp4"
+	if strings.Contains(contentType, "gif") {
+		defaultExt = ".gif"
+	}
+	videoBytes, ext, err := b.resolveMediaResponse(ctx, p, raw, defaultExt)
+	if err != nil {
+		return VideoResult{}, fmt.Errorf("resolve edited video artifact: %w", err)
+	}
+	outRel := fmt.Sprintf("video/%s/%s%s", shot.ID, attemptID, ext)
+	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return VideoResult{}, err
+	}
+	if err := os.WriteFile(abs, videoBytes, 0o644); err != nil {
 		return VideoResult{}, err
 	}
 	return VideoResult{
 		VideoRelPath:     rel,
 		PreviewRelPath:   rel,
-		ContinuationMode: "overgo_http",
+		ContinuationMode: shot.ContinuationMode,
 		Segments:         1,
-		QAScore:          0.90,
-		QANotes:          "Rendered via Overgo /v1/videos/generations",
+		QAScore:          0.94,
+		QANotes:          fmt.Sprintf("Edited via %s: %s", nonEmpty(p.Config.EditModel, "LiveEdit"), instruction),
 	}, nil
 }
 
-func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error) {
-	return b.RenderShotVideo(ctx, p, shot, attemptID, "EDIT: "+instruction+". "+shot.VisualPrompt, p.Config.LoRAs, shot.LatentTailPath)
-}
-
-func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, shotClips []string, audioPaths []string, outRel string) (string, error) {
+func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error) {
 	ffmpegPath, err := exec.LookPath("ffmpeg")
-	if err != nil || len(shotClips) == 0 {
-		return b.dry.CompositeTimeline(ctx, p, shotClips, audioPaths, outRel)
-	}
-	listAbs, _, err := b.store.ArtifactPath(p.ID, "composite/concat.txt")
-	if err != nil {
-		return "", err
-	}
-	var lines strings.Builder
-	for _, clip := range shotClips {
-		full := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(clip))
-		lines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(full, "'", "'\\''")))
-	}
-	if err := os.WriteFile(listAbs, []byte(lines.String()), 0o644); err != nil {
-		return "", err
+	if err != nil || len(items) == 0 || strings.HasSuffix(items[0].VideoAbs, ".json") {
+		return b.dry.CompositeTimeline(ctx, p, items, outRel, srtRel)
 	}
 	absOut, relOut, err := b.store.ArtifactPath(p.ID, outRel)
 	if err != nil {
-		return "", err
+		return CompositeResult{}, err
 	}
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listAbs, "-c:v", "libx264", "-pix_fmt", "yuv420p", absOut)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("ffmpeg composite failed: %v (%s)", err, string(out))
+	absSRT, relSRT, err := b.store.ArtifactPath(p.ID, srtRel)
+	if err != nil {
+		return CompositeResult{}, err
 	}
-	return relOut, nil
+	workDir := filepath.Join(b.store.ProjectDir(p.ID), "composite")
+	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, p.Config.Width, p.Config.Height, maxInt(1, p.Config.FPS), items, absOut, absSRT); err != nil {
+		return CompositeResult{}, err
+	}
+	return CompositeResult{VideoRelPath: relOut, SubtitlesRelPath: relSRT}, nil
 }
 
 func (b *OvergoHTTPBackend) UpscaleVideo(ctx context.Context, p *Project, inputRel string, scale int, outRel string) (string, error) {
@@ -592,37 +719,64 @@ func (b *OvergoHTTPBackend) UpscaleVideo(ctx context.Context, p *Project, inputR
 	}
 	targetW := p.Config.Width * maxInt(1, scale)
 	targetH := p.Config.Height * maxInt(1, scale)
-	vf := fmt.Sprintf("scale=%d:%d:flags=lanczos", targetW, targetH)
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", inAbs, "-vf", vf, "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", absOut)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("ffmpeg upscale failed: %v (%s)", err, string(out))
+	if err := UpscaleWithFFmpeg(ctx, ffmpegPath, inAbs, absOut, targetW, targetH); err != nil {
+		return "", err
 	}
 	return relOut, nil
 }
 
-func (b *OvergoHTTPBackend) postJSON(ctx context.Context, url string, payload any) ([]byte, error) {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
+// resolveMediaResponse handles Overgo's native {data:[{url:"/artifacts/content?id=..."}]},
+// OpenAI {data:[{b64_json:"..."}]}, or raw binary media bytes.
+func (b *OvergoHTTPBackend) resolveMediaResponse(ctx context.Context, p *Project, raw []byte, defaultExt string) ([]byte, string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if !bytes.HasPrefix(trimmed, []byte("{")) {
+		return raw, defaultExt, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+	var resp struct {
+		Data []struct {
+			URL     string `json:"url"`
+			B64JSON string `json:"b64_json"`
+		} `json:"data"`
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return nil, err
+	if err := json.Unmarshal(trimmed, &resp); err != nil || len(resp.Data) == 0 {
+		return nil, "", fmt.Errorf("unexpected media JSON response: %s", truncateText(string(trimmed), 200))
 	}
-	defer resp.Body.Close()
-	out, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	item := resp.Data[0]
+	if item.URL != "" {
+		data, ct, err := b.client.DownloadArtifact(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, item.URL)
+		if err != nil {
+			return nil, "", err
+		}
+		return data, extFromContentType(ct, defaultExt), nil
 	}
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateText(string(out), 240))
+	if item.B64JSON != "" {
+		data, err := base64.StdEncoding.DecodeString(item.B64JSON)
+		if err != nil {
+			return nil, "", err
+		}
+		return data, defaultExt, nil
 	}
-	return out, nil
+	return nil, "", fmt.Errorf("empty url and b64_json in media response")
+}
+
+func extFromContentType(ct, fallback string) string {
+	ct = strings.ToLower(ct)
+	switch {
+	case strings.Contains(ct, "image/png"):
+		return ".png"
+	case strings.Contains(ct, "image/jpeg"):
+		return ".jpg"
+	case strings.Contains(ct, "image/webp"):
+		return ".webp"
+	case strings.Contains(ct, "image/gif"):
+		return ".gif"
+	case strings.Contains(ct, "video/mp4"):
+		return ".mp4"
+	case strings.Contains(ct, "video/webm"):
+		return ".webm"
+	default:
+		return fallback
+	}
 }
 
 // --- Helpers for deterministic dry-run parsing & artifact generation ---

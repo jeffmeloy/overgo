@@ -48,6 +48,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/catalog", s.handleCatalog)
+	s.mux.HandleFunc("GET /api/overgo/probe", s.handleOvergoProbe)
 	s.mux.HandleFunc("POST /api/vram-plan", s.handleVRAMPlan)
 	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
@@ -82,6 +83,13 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		"loras":   BuiltinH3LoRACatalog(),
 		"gpu":     s.gpu,
 	})
+}
+
+func (s *Server) handleOvergoProbe(w http.ResponseWriter, r *http.Request) {
+	targetURL := nonEmpty(r.URL.Query().Get("url"), s.defaultCfg.OvergoURL)
+	apiKey := r.URL.Query().Get("key")
+	client := NewOvergoClient()
+	writeJSON(w, http.StatusOK, client.Probe(r.Context(), targetURL, apiKey))
 }
 
 func (s *Server) handleVRAMPlan(w http.ResponseWriter, r *http.Request) {

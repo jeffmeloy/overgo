@@ -17,11 +17,12 @@ Lightweight, pragmatic roadmap for building an automated **Book -> Video** studi
 - Curated MiniMax H3 LoRA catalog (`Pika H3 Flex` 6-step LCM, `natural-face-speech`, `h3-anti-burn`, `camera-motion`, `cinematic-official-v1`, `face-swap`, `character-swap-v15`, `detail-slider`, `focus-slider`) with graph validation and trigger injection.
 - Embedded dark-mode HTML Studio UI + Colab L4 bootstrap & notebook (`colab/bookstudio_l4.ipynb`).
 
-### M2 — Live Overgo Stage-Switching End-to-End on Colab L4 (Wan 2.1 + MOSS + pocket-tts + LiveEdit)
-- Wire automatic `overgo-swap` model switching between stages in `OvergoHTTPBackend` (`LLM -> MOSS -> VLM -> pocket-tts -> ASR -> Wan 2.1 -> LiveEdit`).
-- Wire real VLM shot-review prompt + image attachment scoring into `CheckConsistency` and `StageVideoEdit`.
-- Upgrade `FFmpegCompositor` to mux per-shot dialog WAV tracks onto rendered MP4 clips with crossfades, ambient music ducking, and SRT/burned subtitles.
-- Verify one full 4-shot book chapter end-to-end on Colab L4 (24 GB).
+### M2 — Live Overgo Stage-Switching, VLM QA, and FFmpeg Mux/Subtitles (Code Done; Colab L4 Live Run Next)
+- Wired real `overgo-swap` stage switching (`GET /health?swap=`) strictly once per model family (`LLM -> Image -> VLM -> TTS -> Video -> Edit`), plus `GET /api/overgo/probe` live model discovery & Bearer auth support.
+- Wired Overgo's exact `/v1/images/generations` (`response_format="url"` + `/artifacts/content?id=...`), multimodal VLM image QA via `/v1/chat/completions` (`image_url` data URI), `/v1/audio/speech` + `/v1/audio/transcriptions` ASR round-trip, and `/v1/videos/generations` (MP4/GIF).
+- Built real FFmpeg timeline compositor (`compositor.go`) that normalizes GIF/MP4 shots to uniform `WxH@FPS`, muxes per-shot WAV dialog tracks, emits synchronized `.srt` subtitles, and upscales approved outputs.
+- Verified full live-protocol flow + real FFmpeg MP4/SRT generation in `TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg`.
+- **Next:** Run a live 4-shot chapter end-to-end on Colab L4 (24 GB) via `colab/bookstudio_l4.ipynb`.
 
 ### M3 — Low-VRAM Block Streaming & Native MiniMax H3 Port (`internal/latentvideo/h3`)
 - Capture minimal golden reference tensors on Colab (L4/H100) from an isolated `/content/comfy_oracle` (strictly outside Go repo).

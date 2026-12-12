@@ -80,6 +80,8 @@ function bindControls() {
     renderLoRAList(readSelectedLoRAs());
   });
 
+  document.getElementById('btn-probe-overgo').addEventListener('click', probeOvergo);
+
   const modal = document.getElementById('new-modal');
   document.getElementById('btn-new-project').addEventListener('click', () => modal.showModal());
   document.getElementById('btn-cancel-modal').addEventListener('click', () => modal.close());
@@ -148,10 +150,39 @@ function collectConfig(base) {
     height: h || 720,
     upscale_scale: Number(document.getElementById('cfg-upscale').value) || 2,
     overgo_url: document.getElementById('cfg-overgo-url').value.trim(),
+    overgo_api_key: document.getElementById('cfg-api-key').value.trim(),
+    llm_model: document.getElementById('cfg-llm-model').value.trim() || base.llm_model,
+    image_model: document.getElementById('cfg-image-model').value.trim() || base.image_model,
+    vlm_model: document.getElementById('cfg-vlm-model').value.trim(),
+    tts_model: document.getElementById('cfg-tts-model').value.trim() || base.tts_model,
+    video_model: document.getElementById('cfg-video-model').value.trim() || base.video_model,
+    edit_model: document.getElementById('cfg-edit-model').value.trim() || base.edit_model,
     dry_run: document.getElementById('cfg-dry-run').checked,
     use_speed_lora: document.getElementById('cfg-speed-lora').checked,
     loras: readSelectedLoRAs(),
   };
+}
+
+async function probeOvergo() {
+  const statusEl = document.getElementById('overgo-status');
+  const url = document.getElementById('cfg-overgo-url').value.trim();
+  const key = document.getElementById('cfg-api-key').value.trim();
+  statusEl.textContent = 'Probing Overgo…';
+  try {
+    const q = new URLSearchParams({ url });
+    if (key) q.set('key', key);
+    const res = await api(`/api/overgo/probe?${q.toString()}`);
+    if (!res.reachable) {
+      statusEl.textContent = `Offline (${res.error || 'unreachable'})`;
+      return;
+    }
+    const mode = res.swap_proxy ? `overgo-swap (${res.active_model || 'idle'})` : 'overgo-server';
+    statusEl.textContent = `Connected · ${mode} · ${(res.models || []).length} models`;
+    const dl = document.getElementById('overgo-models-list');
+    dl.innerHTML = (res.models || []).map(m => `<option value="${escapeHTML(m)}"></option>`).join('');
+  } catch (err) {
+    statusEl.textContent = `Probe failed: ${err.message}`;
+  }
 }
 
 function readSelectedLoRAs() {
@@ -207,6 +238,13 @@ function syncConfigForm(cfg) {
   document.getElementById('cfg-res').value = `${cfg.width}x${cfg.height}`;
   document.getElementById('cfg-upscale').value = String(cfg.upscale_scale || 2);
   document.getElementById('cfg-overgo-url').value = cfg.overgo_url || 'http://127.0.0.1:8080';
+  document.getElementById('cfg-api-key').value = cfg.overgo_api_key || '';
+  document.getElementById('cfg-llm-model').value = cfg.llm_model || '';
+  document.getElementById('cfg-image-model').value = cfg.image_model || '';
+  document.getElementById('cfg-vlm-model').value = cfg.vlm_model || '';
+  document.getElementById('cfg-tts-model').value = cfg.tts_model || '';
+  document.getElementById('cfg-video-model').value = cfg.video_model || '';
+  document.getElementById('cfg-edit-model').value = cfg.edit_model || '';
   document.getElementById('cfg-dry-run').checked = !!cfg.dry_run;
   document.getElementById('cfg-speed-lora').checked = !!cfg.use_speed_lora;
   renderLoRAList(cfg.loras || []);
@@ -321,7 +359,14 @@ function renderStoryboard(p) {
     const att = (sh.attempts || []).find(a => a.id === sh.selected_attempt_id) || (sh.attempts || []).slice(-1)[0];
     const card = document.createElement('div');
     card.className = 'card';
-    const imgHTML = att?.preview_path ? `<img src="/artifacts/${p.id}/${att.preview_path}" alt="${sh.id}" />` : '';
+    const imgHTML = att?.preview_path
+      ? (att.preview_path.endsWith('.mp4') || att.preview_path.endsWith('.webm')
+        ? `<video controls loop muted style="width:100%;height:185px;object-fit:cover;background:#070b15" src="/artifacts/${p.id}/${att.preview_path}"></video>`
+        : `<img src="/artifacts/${p.id}/${att.preview_path}" alt="${sh.id}" />`)
+      : '';
+    const takeOpts = (sh.attempts || []).map(a =>
+      `<option value="${a.id}" ${a.id === att?.id ? 'selected' : ''}>${a.id} (${a.kind}, QA ${a.qa_score.toFixed(2)})</option>`
+    ).join('');
     const audioHTML = sh.audio_path ? `<audio controls style="width:100%;height:32px" src="/artifacts/${p.id}/${sh.audio_path}"></audio>` : '';
     card.innerHTML = `
       ${imgHTML}
@@ -335,7 +380,8 @@ function renderStoryboard(p) {
         </div>
         <div class="muted">${escapeHTML(sh.reference_line || '')}</div>
         <div>${escapeHTML(sh.visual_prompt)}</div>
-        <div class="muted">🎥 ${escapeHTML(sh.camera)} · ⏱ ${(sh.measured_audio_sec || sh.target_seconds).toFixed(1)}s · takes: ${(sh.attempts || []).length}</div>
+        <div class="muted">🎥 ${escapeHTML(sh.camera)} · ⏱ ${(sh.measured_audio_sec || sh.target_seconds).toFixed(1)}s</div>
+        ${takeOpts ? `<select class="take-select" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px">${takeOpts}</select>` : ''}
         ${sh.dialog_text ? `<div class="muted">💬 "${escapeHTML(sh.dialog_text)}"</div>` : ''}
         ${audioHTML}
         ${sh.qa_notes ? `<div class="muted">${escapeHTML(sh.qa_notes)}</div>` : ''}
@@ -346,6 +392,16 @@ function renderStoryboard(p) {
         </div>
       </div>
     `;
+    const selEl = card.querySelector('.take-select');
+    if (selEl) {
+      selEl.addEventListener('change', async () => {
+        state.current = await api(`/api/projects/${p.id}/shots/${sh.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ selected_attempt_id: selEl.value }),
+        });
+        renderAll();
+      });
+    }
     card.querySelector('.btn-regen').addEventListener('click', async () => {
       state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/regenerate`, { method: 'POST', body: '{}' });
       renderAll();
@@ -457,15 +513,19 @@ function renderVRAMPlan(p) {
 
 function renderOutput(p) {
   const el = document.getElementById('tab-output');
-  const compLink = p.composite_path ? `<a class="btn btn-secondary btn-sm" target="_blank" href="/artifacts/${p.id}/${p.composite_path}">Open Composite (${p.composite_path})</a>` : '<span class="muted">Not composited yet</span>';
-  const upLink = p.upscaled_path ? `<a class="btn btn-primary btn-sm" target="_blank" href="/artifacts/${p.id}/${p.upscaled_path}">Open Upscaled (${p.upscaled_path})</a>` : '<span class="muted">Not upscaled yet</span>';
+  const compLink = p.composite_path ? `<a class="btn btn-secondary btn-sm" target="_blank" href="/artifacts/${p.id}/${p.composite_path}">Composite (${p.composite_path})</a>` : '<span class="muted">Not composited yet</span>';
+  const srtLink = p.subtitles_path ? `<a class="btn btn-secondary btn-sm" target="_blank" href="/artifacts/${p.id}/${p.subtitles_path}">Subtitles (.srt)</a>` : '';
+  const upLink = p.upscaled_path ? `<a class="btn btn-primary btn-sm" target="_blank" href="/artifacts/${p.id}/${p.upscaled_path}">Upscaled (${p.upscaled_path})</a>` : '<span class="muted">Not upscaled yet</span>';
+  const playable = [p.upscaled_path, p.composite_path].find(x => x && (x.endsWith('.mp4') || x.endsWith('.webm')));
+  const playerHTML = playable ? `<video controls style="width:100%;max-height:380px;border-radius:8px;background:#000;margin-top:8px" src="/artifacts/${p.id}/${playable}"></video>` : '';
   const logs = (p.events || []).slice().reverse().map(ev =>
     `<div><span class="muted">[${new Date(ev.timestamp).toLocaleTimeString()}]</span> <span class="badge ${badgeCls(ev.level)}">${ev.stage || ev.level}</span> ${escapeHTML(ev.message)}</div>`
   ).join('');
   el.innerHTML = `
     <div class="panel" style="margin-bottom:12px">
       <div class="panel-head"><h2>Rendered Deliverables</h2></div>
-      <div class="actions">${compLink} ${upLink}</div>
+      <div class="actions" style="flex-wrap:wrap">${compLink} ${srtLink} ${upLink}</div>
+      ${playerHTML}
     </div>
     <div class="panel">
       <div class="panel-head"><h2>Live Production Log (SSE)</h2></div>

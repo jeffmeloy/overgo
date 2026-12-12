@@ -1,0 +1,144 @@
+package bookstudio
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// ShotTimelineItem represents one approved shot ready for FFmpeg assembly.
+type ShotTimelineItem struct {
+	ShotID      string
+	VideoAbs    string
+	AudioAbs    string
+	DialogText  string
+	DurationSec float64
+}
+
+// WriteSubtitlesSRT writes a standard SubRip (.srt) file aligned to cumulative shot durations.
+func WriteSubtitlesSRT(outPath string, items []ShotTimelineItem) error {
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	cursor := 0.0
+	idx := 1
+	for _, it := range items {
+		dur := it.DurationSec
+		if dur <= 0 {
+			dur = 4.0
+		}
+		text := strings.TrimSpace(it.DialogText)
+		if text != "" {
+			start := formatSRTTime(cursor)
+			end := formatSRTTime(cursor + dur - 0.15)
+			if cursor+dur-0.15 <= cursor {
+				end = formatSRTTime(cursor + dur)
+			}
+			fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", idx, start, end, text)
+			idx++
+		}
+		cursor += dur
+	}
+	return os.WriteFile(outPath, []byte(b.String()), 0o644)
+}
+
+func formatSRTTime(sec float64) string {
+	if sec < 0 {
+		sec = 0
+	}
+	totalMs := int(math.Round(sec * 1000))
+	h := totalMs / 3600000
+	m := (totalMs % 3600000) / 60000
+	s := (totalMs % 60000) / 1000
+	ms := totalMs % 1000
+	return fmt.Sprintf("%02d:%02d:%02d,%03d", h, m, s, ms)
+}
+
+// CompositeWithFFmpeg normalizes each shot (MP4 or GIF) to uniform WxH@FPS, muxes each shot's
+// WAV dialog track (or silent track when absent), concatenates all shots into one master MP4,
+// and writes a synchronized .srt subtitle file alongside it.
+func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string, width, height, fps int, items []ShotTimelineItem, outMP4, outSRT string) error {
+	if len(items) == 0 {
+		return fmt.Errorf("no clips to composite")
+	}
+	if err := WriteSubtitlesSRT(outSRT, items); err != nil {
+		return err
+	}
+	segDir := filepath.Join(workDir, "segments")
+	if err := os.MkdirAll(segDir, 0o755); err != nil {
+		return err
+	}
+
+	var listLines strings.Builder
+	for i, it := range items {
+		segOut := filepath.Join(segDir, fmt.Sprintf("seg_%03d.mp4", i+1))
+		dur := it.DurationSec
+		if dur <= 0 {
+			dur = 4.0
+		}
+		vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p", width, height, width, height, fps)
+
+		var args []string
+		// Loop GIF or short clip cleanly to match exact spoken dialog duration.
+		if strings.EqualFold(filepath.Ext(it.VideoAbs), ".gif") {
+			args = append(args, "-y", "-stream_loop", "-1", "-i", it.VideoAbs)
+		} else {
+			args = append(args, "-y", "-i", it.VideoAbs)
+		}
+		if it.AudioAbs != "" {
+			args = append(args, "-i", it.AudioAbs,
+				"-map", "0:v:0", "-map", "1:a:0",
+				"-vf", vf,
+				"-t", fmt.Sprintf("%.3f", dur),
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
+				"-shortest", segOut,
+			)
+		} else {
+			args = append(args, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+				"-map", "0:v:0", "-map", "1:a:0",
+				"-vf", vf,
+				"-t", fmt.Sprintf("%.3f", dur),
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+				"-c:a", "aac", "-b:a", "128k",
+				segOut,
+			)
+		}
+		cmd := exec.CommandContext(ctx, ffmpegPath, args...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("ffmpeg normalize shot %s: %v (%s)", it.ShotID, err, truncateText(string(out), 280))
+		}
+		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(segOut, "'", "'\\''")))
+	}
+
+	concatList := filepath.Join(segDir, "concat.txt")
+	if err := os.WriteFile(concatList, []byte(listLines.String()), 0o644); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outMP4), 0o755); err != nil {
+		return err
+	}
+	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", outMP4)
+	if out, err := concatCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
+	}
+	return nil
+}
+
+// UpscaleWithFFmpeg scales an MP4 using Lanczos + light sharpening while preserving audio.
+func UpscaleWithFFmpeg(ctx context.Context, ffmpegPath, inMP4, outMP4 string, targetW, targetH int) error {
+	if err := os.MkdirAll(filepath.Dir(outMP4), 0o755); err != nil {
+		return err
+	}
+	vf := fmt.Sprintf("scale=%d:%d:flags=lanczos,unsharp=3:3:0.4:3:3:0.0", targetW, targetH)
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", inMP4, "-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", outMP4)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg upscale: %v (%s)", err, truncateText(string(out), 280))
+	}
+	return nil
+}

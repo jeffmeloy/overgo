@@ -3,6 +3,7 @@ package bookstudio
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -207,8 +208,14 @@ func (r *Runner) RegenerateShot(ctx context.Context, projectID, shotID, editInst
 	if strings.TrimSpace(editInstruction) != "" {
 		kind = "edit"
 		shotPtr.EditInstruction = editInstruction
+		if _, err := backend.EnsureStageModel(ctx, p, nonEmpty(p.Config.EditModel, "LiveEdit")); err != nil {
+			return nil, err
+		}
 		res, err = backend.EditShotVideo(ctx, p, *shotPtr, attemptID, editInstruction)
 	} else {
+		if _, err := backend.EnsureStageModel(ctx, p, nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine))); err != nil {
+			return nil, err
+		}
 		res, err = backend.RenderShotVideo(ctx, p, *shotPtr, attemptID, decorated, validLoRAs, parentTail)
 	}
 	if err != nil {
@@ -252,6 +259,12 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 	switch st {
 	case StageScreenPlan:
 		ss.Total = 1
+		if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.LLMModel); err != nil {
+			return err
+		} else if swapped {
+			ss.ModelSwaps = 1
+			r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to LLM: %s", p.Config.LLMModel))
+		}
 		res, err := backend.GenerateScreenPlan(ctx, p)
 		if err != nil {
 			return err
@@ -266,8 +279,15 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 	case StageAssets:
 		total := len(p.Characters)*2 + len(p.Locations)
 		ss.Total = total
-		ss.ModelSwaps = 2 // Image model -> VLM consistency judge
+		ss.ModelSwaps = 0
 		done := 0
+		// Batch 1: generate ALL character & location images under one ImageModel residency.
+		if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.ImageModel); err != nil {
+			return err
+		} else if swapped {
+			ss.ModelSwaps++
+			r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to Image model: %s", p.Config.ImageModel))
+		}
 		for i := range p.Characters {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -289,15 +309,8 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				c.BodyImagePath = rel
 			}
 			done++
-			pass, score, note, err := backend.CheckConsistency(ctx, p, c.Name, c.FaceImagePath, c.VisualPrompt)
-			if err != nil {
-				return err
-			}
-			c.ConsistencyPass = pass
-			c.ConsistencyNote = fmt.Sprintf("score %.2f: %s", score, note)
 			ss.Completed = done
 			p.StageStatus[st] = ss
-			r.emit(p, st, "", "info", fmt.Sprintf("Asset card ready: %s (Picture %d, consistency %.2f)", c.Name, c.SlotIndex, score))
 			_ = r.store.Save(p)
 		}
 		for i := range p.Locations {
@@ -317,10 +330,40 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 			p.StageStatus[st] = ss
 			_ = r.store.Save(p)
 		}
-		ss.Note = fmt.Sprintf("Batched %d character/location images, then verified identity consistency", done)
+		// Batch 2: swap ONCE to VLM and verify all character cards in one pass.
+		if len(p.Characters) > 0 && strings.TrimSpace(p.Config.VLMModel) != "" {
+			if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err != nil {
+				return err
+			} else if swapped {
+				ss.ModelSwaps++
+				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to VLM QA: %s", p.Config.VLMModel))
+			}
+			for i := range p.Characters {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				c := &p.Characters[i]
+				pass, score, note, err := backend.CheckConsistency(ctx, p, c.Name, c.FaceImagePath, c.VisualPrompt)
+				if err != nil {
+					return err
+				}
+				c.ConsistencyPass = pass
+				c.ConsistencyNote = fmt.Sprintf("score %.2f: %s", score, note)
+				r.emit(p, st, "", "info", fmt.Sprintf("Asset card verified: %s (Picture %d, consistency %.2f)", c.Name, c.SlotIndex, score))
+			}
+			_ = r.store.Save(p)
+		}
+		ss.Note = fmt.Sprintf("Batched %d images then VLM QA (%d model swaps)", done, ss.ModelSwaps)
 
 	case StageAudio:
 		ss.Total = countShots(p)
+		ss.ModelSwaps = 0
+		if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.TTSModel); err != nil {
+			return err
+		} else if swapped {
+			ss.ModelSwaps++
+			r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to TTS: %s", p.Config.TTSModel))
+		}
 		voices := map[string]string{}
 		for _, c := range p.Characters {
 			voices[c.ID] = c.VoiceProfile
@@ -357,6 +400,14 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 
 	case StageVideoRender:
 		ss.Total = countShots(p)
+		ss.ModelSwaps = 0
+		targetVideo := nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine))
+		if swapped, err := backend.EnsureStageModel(ctx, p, targetVideo); err != nil {
+			return err
+		} else if swapped {
+			ss.ModelSwaps++
+			r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to Video engine: %s", targetVideo))
+		}
 		done := 0
 		for ci := range p.Chapters {
 			for si := range p.Chapters[ci].Scenes {
@@ -435,6 +486,15 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 			}
 		}
 		ss.Total = flagged
+		ss.ModelSwaps = 0
+		if flagged > 0 {
+			if swapped, err := backend.EnsureStageModel(ctx, p, nonEmpty(p.Config.EditModel, "LiveEdit")); err != nil {
+				return err
+			} else if swapped {
+				ss.ModelSwaps++
+				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to Edit model: %s", nonEmpty(p.Config.EditModel, "LiveEdit")))
+			}
+		}
 		done := 0
 		for ci := range p.Chapters {
 			for si := range p.Chapters[ci].Scenes {
@@ -484,29 +544,44 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 
 	case StageComposite:
 		ss.Total = 1
-		var clips, audios []string
+		ss.ModelSwaps = 0
+		var items []ShotTimelineItem
 		for _, ch := range p.Chapters {
 			for _, sc := range ch.Scenes {
 				for _, sh := range sc.Shots {
-					if att := selectedAttempt(sh); att != nil {
-						clips = append(clips, att.VideoPath)
+					att := selectedAttempt(sh)
+					if att == nil || att.VideoPath == "" {
+						continue
+					}
+					dur := sh.MeasuredAudioSec
+					if dur <= 0 {
+						dur = sh.TargetSeconds
+					}
+					item := ShotTimelineItem{
+						ShotID:      sh.ID,
+						VideoAbs:    filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
+						DialogText:  sh.DialogText,
+						DurationSec: dur,
 					}
 					if sh.AudioPath != "" {
-						audios = append(audios, sh.AudioPath)
+						item.AudioAbs = filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(sh.AudioPath))
 					}
+					items = append(items, item)
 				}
 			}
 		}
-		outPath, err := backend.CompositeTimeline(ctx, p, clips, audios, "composite/master_cut.mp4")
+		compRes, err := backend.CompositeTimeline(ctx, p, items, "composite/master_cut.mp4", "composite/subtitles.srt")
 		if err != nil {
 			return err
 		}
-		p.CompositePath = outPath
+		p.CompositePath = compRes.VideoRelPath
+		p.SubtitlesPath = compRes.SubtitlesRelPath
 		ss.Completed = 1
-		ss.Note = fmt.Sprintf("Composited %d clips + %d audio tracks -> %s", len(clips), len(audios), outPath)
+		ss.Note = fmt.Sprintf("Composited %d shots + SRT -> %s", len(items), compRes.VideoRelPath)
 
 	case StageUpscale:
 		ss.Total = 1
+		ss.ModelSwaps = 0
 		scale := maxInt(1, p.Config.UpscaleScale)
 		outPath, err := backend.UpscaleVideo(ctx, p, p.CompositePath, scale, fmt.Sprintf("upscale/final_%dx.mp4", scale))
 		if err != nil {

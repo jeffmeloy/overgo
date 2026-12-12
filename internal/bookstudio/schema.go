@@ -65,6 +65,7 @@ type Project struct {
 	Locations     []AssetCard             `json:"locations"`
 	Chapters      []Chapter               `json:"chapters"`
 	CompositePath string                  `json:"composite_path,omitempty"`
+	SubtitlesPath string                  `json:"subtitles_path,omitempty"`
 	UpscaledPath  string                  `json:"upscaled_path,omitempty"`
 	Events        []TimelineEvent         `json:"events,omitempty"`
 }
@@ -72,6 +73,7 @@ type Project struct {
 // ProjectConfig holds user-editable models, VRAM budget, LoRAs, and output settings.
 type ProjectConfig struct {
 	OvergoURL       string        `json:"overgo_url"`
+	OvergoAPIKey    string        `json:"overgo_api_key,omitempty"`
 	DryRun          bool          `json:"dry_run"`
 	VRAMBudgetGB    float64       `json:"vram_budget_gb"`
 	HostRAMGB       float64       `json:"host_ram_gb"`

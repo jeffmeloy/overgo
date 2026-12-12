@@ -28,8 +28,10 @@
             "internal/plan/measurement_run_test.go",
             "cmd/validate/run.go",
             "cmd/validate/own_run_test.go",
-            "cmd/loop/status.go",
-            "internal/plan/session_notice.go"
+            "cmd/loop/improve.go",
+            "cmd/loop/run_record_test.go",
+            "internal/scorecard/scorecard.go",
+            "internal/scorecard/own_attempts_test.go"
           ],
           "rationale": "SQA-776. Show completed, total, failed and current cells, start time and eligible repeat counts through MeasurementRun.Report in -status and -next. Distinguish a stalled repeat from productive work. Reconcile cancellation and resume with durable credit, clear terminal activity and prevent double-counting. Check transitions without extra processes, store scans or per-token writes."
         }
@@ -39,6 +41,16 @@
       "id": "linux-rebaseline",
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [
+        {
+          "id": "quality-newest",
+          "title": "A superseded environment's evaluation neither heads nor duplicates a quality cell",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestQualityReadsTheNewestEnvironment$'",
+          "files": [
+            "internal/scorecard/scorecard.go",
+            "internal/scorecard/quality_test.go"
+          ],
+          "rationale": "SQA-783. Of one suite read under one protocol, read only the newest environment's evaluations, in the newest-first order evaluation.LatestEvidence returns, for headline, alternative and judge-calibration cells. Keep the newest environment's execution alternatives and the environment in Contract.Comparison. A superseded reading must not reach the ranking. Land before the baseline publishes."
+        },
         {
           "id": "measure",
           "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",

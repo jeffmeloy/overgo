@@ -148,6 +148,7 @@
           "verify": "go test -count=1 ./internal/inference -run '^TestHermesArgumentsSurviveEveryChunkBoundary$'",
           "files": [
             "internal/inference/chat_stream.go",
+            "internal/inference/chat_reasoning_stream.go",
             "internal/inference/chat_stream_test.go"
           ],
           "rationale": "SQA-778. Split the Hermes weather call at every byte, including inside \u003c/parameter\u003e and \u003c/function\u003e. Paris followed by a split after the opening angle bracket must not emit a spurious character. Preserve a literal less-than control. Concatenated deltas and whole-input parsing must agree.",
@@ -191,8 +192,10 @@
             "internal/inference/continuous_generation.go",
             "internal/inference/strata_round_generate.go",
             "internal/inference/generation_adapter.go",
+            "internal/inference/continuous_batch.go",
             "internal/inference/perplexity_test.go",
-            "internal/inference/continuous_generation_test.go"
+            "internal/inference/continuous_generation_test.go",
+            "internal/inference/strata_round_sampling_test.go"
           ],
           "rationale": "SQA-784. Use one Runner predicate for greedy selection, lazy grammar transitions, speculative spans, continuous StepGreedy and StepTopK, sampledTopK and strataRoundOn. With exclusions, use masked logits. Reuse the codebook fixture and a host batch stub. Give an excluded IMGIMG token the highest raw logit and prove each path chooses the best allowed token. With no exclusions, preserve eligible device selection.",
           "depends_on": [

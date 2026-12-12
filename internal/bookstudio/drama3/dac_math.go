@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"runtime"
+	"sync"
 )
 
 // Snake1dInPlace applies the periodic Snake activation:
@@ -146,30 +148,47 @@ func CausalConv1d(x []float32, cIn, length int, w, bias []float32, cOut, kernel,
 	out := make([]float32, cOut*outLen)
 	cInPerG := cIn / groups
 	cOutPerG := cOut / groups
-	for oc := 0; oc < cOut; oc++ {
-		g := oc / cOutPerG
-		icStart := g * cInPerG
-		bVal := float32(0)
-		if len(bias) > oc {
-			bVal = bias[oc]
-		}
-		outBase := oc * outLen
-		for t := 0; t < outLen; t++ {
-			sum := bVal
-			tCenter := t*stride - padLeft
-			for icLocal := 0; icLocal < cInPerG; icLocal++ {
-				inBase := (icStart + icLocal) * length
-				wBase := (oc*cInPerG + icLocal) * kernel
-				for k := 0; k < kernel; k++ {
-					ti := tCenter + k*dilation
-					if ti >= 0 && ti < length {
-						sum += x[inBase+ti] * w[wBase+k]
+	workers := runtime.GOMAXPROCS(0)
+	if workers > cOut {
+		workers = cOut
+	}
+	if workers <= 1 || cOut*outLen*cInPerG < 4096 {
+		workers = 1
+	}
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for wIdx := 0; wIdx < workers; wIdx++ {
+		start := wIdx * cOut / workers
+		end := (wIdx + 1) * cOut / workers
+		go func(ocStart, ocEnd int) {
+			defer wg.Done()
+			for oc := ocStart; oc < ocEnd; oc++ {
+				g := oc / cOutPerG
+				icStart := g * cInPerG
+				bVal := float32(0)
+				if len(bias) > oc {
+					bVal = bias[oc]
+				}
+				outBase := oc * outLen
+				for t := 0; t < outLen; t++ {
+					sum := bVal
+					tCenter := t*stride - padLeft
+					for icLocal := 0; icLocal < cInPerG; icLocal++ {
+						inBase := (icStart + icLocal) * length
+						wBase := (oc*cInPerG + icLocal) * kernel
+						for k := 0; k < kernel; k++ {
+							ti := tCenter + k*dilation
+							if ti >= 0 && ti < length {
+								sum += x[inBase+ti] * w[wBase+k]
+							}
+						}
 					}
+					out[outBase+t] = sum
 				}
 			}
-			out[outBase+t] = sum
-		}
+		}(start, end)
 	}
+	wg.Wait()
 	return out
 }
 
@@ -194,26 +213,43 @@ func CausalConvTranspose1d(x []float32, cIn, length int, w, bias []float32, cOut
 	}
 	// Right-trim overhang = fullLen - outLen = kernel - stride (causal alignment).
 	_ = fullLen
-	for ic := 0; ic < cIn; ic++ {
-		inBase := ic * length
-		for t := 0; t < length; t++ {
-			xv := x[inBase+t]
-			if xv == 0 {
-				continue
-			}
-			tOut0 := t * stride
-			for oc := 0; oc < cOut; oc++ {
-				wBase := (ic*cOut + oc) * kernel
+	workers := runtime.GOMAXPROCS(0)
+	if workers > cOut {
+		workers = cOut
+	}
+	if workers <= 1 || cOut*cIn*length < 4096 {
+		workers = 1
+	}
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for wIdx := 0; wIdx < workers; wIdx++ {
+		start := wIdx * cOut / workers
+		end := (wIdx + 1) * cOut / workers
+		go func(ocStart, ocEnd int) {
+			defer wg.Done()
+			for oc := ocStart; oc < ocEnd; oc++ {
 				outBase := oc * outLen
-				for k := 0; k < kernel; k++ {
-					to := tOut0 + k
-					if to < outLen {
-						out[outBase+to] += xv * w[wBase+k]
+				for ic := 0; ic < cIn; ic++ {
+					inBase := ic * length
+					wBase := (ic*cOut + oc) * kernel
+					for t := 0; t < length; t++ {
+						xv := x[inBase+t]
+						if xv == 0 {
+							continue
+						}
+						tOut0 := t * stride
+						for k := 0; k < kernel; k++ {
+							to := tOut0 + k
+							if to < outLen {
+								out[outBase+to] += xv * w[wBase+k]
+							}
+						}
 					}
 				}
 			}
-		}
+		}(start, end)
 	}
+	wg.Wait()
 	return out
 }
 
@@ -263,14 +299,39 @@ func LayerNormVec(dst, src, w, b []float32, eps float32) {
 // MatVec computes y[outDim] = W[outDim, inDim] * x[inDim] (GGUF dims [inDim, outDim]).
 func MatVec(w []float32, outDim, inDim int, x []float32) []float32 {
 	out := make([]float32, outDim)
-	for r := 0; r < outDim; r++ {
-		row := w[r*inDim : (r+1)*inDim]
-		var sum float64
-		for c := 0; c < inDim; c++ {
-			sum += float64(row[c]) * float64(x[c])
-		}
-		out[r] = float32(sum)
+	workers := runtime.GOMAXPROCS(0)
+	if workers > outDim {
+		workers = outDim
 	}
+	if workers <= 1 || outDim*inDim < 32768 {
+		for r := 0; r < outDim; r++ {
+			row := w[r*inDim : (r+1)*inDim]
+			var sum float32
+			for c := 0; c < inDim; c++ {
+				sum += row[c] * x[c]
+			}
+			out[r] = sum
+		}
+		return out
+	}
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for wIdx := 0; wIdx < workers; wIdx++ {
+		start := wIdx * outDim / workers
+		end := (wIdx + 1) * outDim / workers
+		go func(rStart, rEnd int) {
+			defer wg.Done()
+			for r := rStart; r < rEnd; r++ {
+				row := w[r*inDim : (r+1)*inDim]
+				var sum float32
+				for c := 0; c < inDim; c++ {
+					sum += row[c] * x[c]
+				}
+				out[r] = sum
+			}
+		}(start, end)
+	}
+	wg.Wait()
 	return out
 }
 

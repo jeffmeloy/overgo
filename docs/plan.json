@@ -655,18 +655,6 @@
       "title": "Map contracts and prove conformance on the first reader. Land its receipt with intake when the fixtures match",
       "steps": [
         {
-          "id": "crosswalk",
-          "title": "Assign each contract a Go owner and a fixture comparison",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestEveryImportedStageHasAnOwnerAndComparisonFixture$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "SQA-779. Map the pinned reference to the current importer, scorer, artifact store and evaluation owners. Bind each stage to a fixture and exact or numerical comparison or reviewed difference. Use existing readers, statistics and storage. Identify duplicates. Keep Python outside the runtime. Recheck changed ownership and kernel identities at live qualification.",
-          "depends_on": [
-            "reference-ready/pin"
-          ]
-        },
-        {
           "id": "reader-contracts",
           "title": "Project the pinned reference exports through Overgo's existing readers",
           "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestExportReadersPreserveAllFourWireAndTokenBoundaries$'",

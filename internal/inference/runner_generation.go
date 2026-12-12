@@ -112,17 +112,9 @@ func (r *Runner) Generate(
 	}
 	useDeviceCache := (options.ProjectedInputs == nil || projectedOnDevice) && aloraID < 0 && r.persistentDeviceCache()
 	options.CachePrompt = options.CachePrompt && !(useDeviceCache && projectedOnDevice)
-	// deviceGreedy: raw-greedy decode selects on device; only the winning
-	// token id crosses PCIe. Callbacks receive TokenEvent without Logits, so
-	// callback users must opt in via options.DeviceGreedy.
-	// It keeps the prompt cache: it starts from a cached prefix and keeps its last state.
-	// A lazy grammar awaiting its trigger masks no token, so its request selects on the device until a token triggers
-	// it (a tool request's tool call), and samples under it after: on device every token, Flash-Next's agent turns
-	// decoded a token a forward at about a third of the chat's rate.
+	// deviceGreedy (deviceGreedyOn) keeps the prompt cache: it starts from a cached prefix and keeps its last state.
 	awaitsTrigger := options.Sampler.GreedyUntilTrigger()
-	deviceGreedy := useDeviceCache &&
-		options.PostSamplingProbabilities == 0 && (options.Sampler.IsRawGreedy() || awaitsTrigger) &&
-		(options.DeviceGreedy || (options.OnToken == nil && options.ShouldStop == nil))
+	deviceGreedy := useDeviceCache && r.deviceGreedyOn(options)
 	defer func() {
 		if deviceCache != nil &&
 			!r.ownsDevicePromptCache(deviceCache) {
@@ -558,7 +550,7 @@ func (r *Runner) Generate(
 					break
 				}
 				// The next step reads logits, which the grammar a token triggered masks.
-				deviceGreedy = options.Sampler.GreedyUntilTrigger()
+				deviceGreedy = r.deviceGreedyOn(options)
 			}
 		} else {
 			var sampleErr error

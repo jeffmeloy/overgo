@@ -37,10 +37,17 @@ func TestApplyLogitSoftcap(t *testing.T) {
 	}
 }
 
+// codebookVocab is a vocabulary whose tokens 1 and 2, IMGIMG...Z, are an image model's serialized codebook, which a
+// runner excludes from what it generates (NonTextGenerationRanges); 0 and 3 are text, and none ends a turn.
+func codebookVocab() *tokenizer.Vocab {
+	return &tokenizer.Vocab{
+		Tokens: []tokenizer.Token{{Text: "text-a"}, {Text: "IMGIMGABZ"}, {Text: "IMGIMGIZ"}, {Text: "text-b"}},
+		EOS:    tokenizer.NullToken, EOT: tokenizer.NullToken, EOM: tokenizer.NullToken,
+	}
+}
+
 func TestSerializedCodebookLogitsAreSuppressed(t *testing.T) {
-	vocab := &tokenizer.Vocab{Tokens: []tokenizer.Token{
-		{Text: "text-a"}, {Text: "IMGIMGABZ"}, {Text: "IMGIMGIZ"}, {Text: "text-b"},
-	}}
+	vocab := codebookVocab()
 	runner := &Runner{preparedModel: preparedModel{
 		spec:  model.Spec{CommonSpec: model.CommonSpec{Architecture: "llama", VocabularySize: uint32(vocab.Len())}},
 		vocab: vocab, outputExclusions: vocab.NonTextGenerationRanges(),

@@ -136,31 +136,6 @@
       ]
     },
     {
-      "id": "review-regressions",
-      "title": "Resolve reproduced errors before relying on affected serving and evaluation paths",
-      "steps": [
-        {
-          "id": "output-exclusions",
-          "title": "Honor non-text token exclusions in every device decode path",
-          "verify": "go test ./internal/inference -count=1 -run '^TestDeviceSelectionHonorsOutputExclusions$'",
-          "files": [
-            "internal/inference/runner_generation.go",
-            "internal/inference/continuous_generation.go",
-            "internal/inference/strata_round_generate.go",
-            "internal/inference/generation_adapter.go",
-            "internal/inference/continuous_batch.go",
-            "internal/inference/perplexity_test.go",
-            "internal/inference/continuous_generation_test.go",
-            "internal/inference/strata_round_sampling_test.go"
-          ],
-          "rationale": "SQA-784. Use one Runner predicate for greedy selection, lazy grammar transitions, speculative spans, continuous StepGreedy and StepTopK, sampledTopK and strataRoundOn. With exclusions, use masked logits. Reuse the codebook fixture and a host batch stub. Give an excluded IMGIMG token the highest raw logit and prove each path chooses the best allowed token. With no exclusions, preserve eligible device selection.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

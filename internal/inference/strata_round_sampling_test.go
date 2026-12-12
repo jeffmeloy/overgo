@@ -9,7 +9,8 @@ import (
 )
 
 // TestStrataSamplingRefusesWhatItCannotHonor: a request the device's sampler would answer with another distribution than it
-// declared goes to the host: min_keep beside min_p, and a named stage at 0, which keeps one token there and idles here.
+// declared goes to the host: min_keep beside min_p. A named top_p or typical_p at 0 idles on the host as on the card
+// (sampling's stageIdle), so the round takes it.
 func TestStrataSamplingRefusesWhatItCannotHonor(t *testing.T) {
 	t.Parallel()
 	topK, topP, typicalP, minP, temperature := sampling.SamplerTopK, sampling.SamplerTopP, sampling.SamplerTypicalP, sampling.SamplerMinP, sampling.SamplerTemperature
@@ -24,8 +25,8 @@ func TestStrataSamplingRefusesWhatItCannotHonor(t *testing.T) {
 		{"min_keep of 5 beside min_p", sampling.Config{Temperature: 1, TopK: 20, MinP: 0.1, MinKeep: 5}, false},
 		{"top_p of 0 on an unnamed chain", sampling.Config{Temperature: 1, TopK: 20}, true},
 		{"top_p of 0 on a chain that leaves it out", sampling.Config{Temperature: 1, TopK: 20, Samplers: []sampling.SamplerStage{topK, temperature}}, true},
-		{"top_p of 0 on a chain that names it", sampling.Config{Temperature: 1, TopK: 20, Samplers: []sampling.SamplerStage{topK, topP, temperature}}, false},
-		{"typical_p of 0 on a chain that names it", sampling.Config{Temperature: 1, TopK: 20, TopP: 0.9, Samplers: []sampling.SamplerStage{topK, typicalP, topP, temperature}}, false},
+		{"top_p of 0 on a chain that names it", sampling.Config{Temperature: 1, TopK: 20, Samplers: []sampling.SamplerStage{topK, topP, temperature}}, true},
+		{"typical_p of 0 on a chain that names it", sampling.Config{Temperature: 1, TopK: 20, TopP: 0.9, Samplers: []sampling.SamplerStage{topK, typicalP, topP, temperature}}, true},
 		{"a named chain with every stage in reach", sampling.Config{Temperature: 1, TopK: 20, TopP: 0.9, MinP: 0.1, Samplers: []sampling.SamplerStage{topK, topP, minP, temperature}}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -226,11 +226,11 @@ func (g *ContinuousGenerator) run() {
 			continue
 		}
 		greedyBatch, greedy := g.batch.(continuousGreedyBatchAPI)
-		greedy = greedy && g.runner.forwardProgram().DeviceBatchSelection() &&
+		greedy = greedy && g.runner.deviceSelects() && g.runner.forwardProgram().DeviceBatchSelection() &&
 			continuousStatesUseDeviceGreedy(stepping)
 		topKBatch, bounded := g.batch.(continuousTopKBatchAPI)
 		topK := 0
-		if !greedy && bounded && len(g.runner.outputExclusions) == 0 {
+		if !greedy && bounded && g.runner.deviceSelects() {
 			topK, bounded = continuousStatesUseDeviceTopK(stepping, int(g.runner.spec.VocabularySize))
 		} else if !greedy {
 			bounded = false

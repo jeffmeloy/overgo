@@ -110,6 +110,10 @@ func (b *ContinuousBatch) Step(
 	return b.step(ctx, inputs, deviceOutputLogits, 0)
 }
 
+// errCardSelectsExcluded refuses a step that selects on the card for a runner that excludes output tokens, which the
+// selection would not see (deviceSelects): such a runner's batch steps whole rows.
+var errCardSelectsExcluded = errors.New("inference: the runner excludes output tokens, which a selection on the card would not see")
+
 // StepGreedy: device argmax with retained token feedback.
 func (b *ContinuousBatch) StepGreedy(
 	ctx context.Context,
@@ -138,6 +142,9 @@ func (b *ContinuousBatch) step(
 	}
 	if len(inputs) == 0 {
 		return nil, errors.New("inference: continuous batch step is empty")
+	}
+	if mode != deviceOutputLogits && !b.runner.deviceSelects() {
+		return nil, errCardSelectsExcluded
 	}
 	plan, err := compileDeviceOutputPlan(mode, topK, b.runner.spec.VocabularySize)
 	if err != nil {

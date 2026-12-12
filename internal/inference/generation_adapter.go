@@ -84,10 +84,27 @@ func deviceTopK(options GenerateOptions, vocabulary int) int {
 	return limit
 }
 
-// sampledTopK is deviceTopK for one request on the runner, zero where the runner masks output tokens, which it does
-// over a whole row.
+// deviceSelects reports whether the card may choose this runner's tokens from its raw logits: a greedy step's or span's
+// argmax, the top K a sampled request draws from, a continuous batch's steps and Strata's round. A runner that excludes
+// output tokens (an image model's codebook, NonTextGenerationRanges) masks them over the whole row the host reads
+// (finalizeLogits), which no selection on the card sees, so its every token is chosen from that row (SQA-784).
+func (r *Runner) deviceSelects() bool {
+	return len(r.outputExclusions) == 0
+}
+
+// deviceGreedyOn reports whether a request on a device cache is chosen by the card's argmax, only the winning id
+// crossing PCIe: a raw-greedy sampler, or one raw greedy but for a lazy grammar awaiting its trigger, which masks no
+// token until a token triggers it (a tool request's tool call) and is asked again after each token. Callbacks receive
+// TokenEvent without Logits, so callback users opt in via options.DeviceGreedy.
+func (r *Runner) deviceGreedyOn(options GenerateOptions) bool {
+	return r.deviceSelects() && options.PostSamplingProbabilities == 0 &&
+		(options.Sampler.IsRawGreedy() || options.Sampler.GreedyUntilTrigger()) &&
+		(options.DeviceGreedy || (options.OnToken == nil && options.ShouldStop == nil))
+}
+
+// sampledTopK is deviceTopK for one request on the runner, zero where the card may not select (deviceSelects).
 func (r *Runner) sampledTopK(options GenerateOptions) uint32 {
-	if len(r.outputExclusions) != 0 {
+	if !r.deviceSelects() {
 		return 0
 	}
 	return uint32(deviceTopK(options, int(r.spec.VocabularySize)))

@@ -419,7 +419,11 @@ func NewOvergoHTTPBackend(store *Store) *OvergoHTTPBackend {
 func (b *OvergoHTTPBackend) Client() *OvergoClient { return b.client }
 
 func (b *OvergoHTTPBackend) EnsureStageModel(ctx context.Context, p *Project, model string) (bool, error) {
-	return b.client.EnsureModel(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, model)
+	swapped, err := b.client.EnsureModel(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, model)
+	if err != nil && p.Config.HybridFallback {
+		return false, nil
+	}
+	return swapped, err
 }
 
 func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) (ScreenPlanResult, error) {
@@ -441,6 +445,9 @@ Return ONLY valid JSON matching:
 	}
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		if p.Config.HybridFallback {
+			return b.dry.GenerateScreenPlan(ctx, p)
+		}
 		return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan (%s): %w", base, err)
 	}
 	var resp struct {
@@ -451,11 +458,17 @@ Return ONLY valid JSON matching:
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
+		if p.Config.HybridFallback {
+			return b.dry.GenerateScreenPlan(ctx, p)
+		}
 		return ScreenPlanResult{}, fmt.Errorf("unexpected LLM response from %s", base)
 	}
 	content := extractJSONObject(resp.Choices[0].Message.Content)
 	var out ScreenPlanResult
 	if err := json.Unmarshal([]byte(content), &out); err != nil {
+		if p.Config.HybridFallback {
+			return b.dry.GenerateScreenPlan(ctx, p)
+		}
 		return ScreenPlanResult{}, fmt.Errorf("parse screen plan JSON: %w", err)
 	}
 	if len(out.Chapters) == 0 {
@@ -474,6 +487,9 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 	}
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/images/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		if p.Config.HybridFallback {
+			return b.dry.GenerateImage(ctx, p, prompt, outRel)
+		}
 		return "", fmt.Errorf("overgo image gen: %w", err)
 	}
 	imgBytes, ext, err := b.resolveMediaResponse(ctx, p, raw, ".png")
@@ -558,6 +574,9 @@ func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project,
 	}
 	audioBytes, _, err := b.client.PostJSON(ctx, base+"/v1/audio/speech", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		if p.Config.HybridFallback {
+			return b.dry.GenerateDialogAudio(ctx, p, shot, voice, outRel)
+		}
 		return AudioResult{}, fmt.Errorf("overgo speech gen: %w", err)
 	}
 	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
@@ -622,6 +641,9 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 
 	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		if p.Config.HybridFallback {
+			return b.dry.RenderShotVideo(ctx, p, shot, attemptID, prompt, loras, parentTailPath)
+		}
 		return VideoResult{}, fmt.Errorf("overgo video gen (%s): %w", p.Config.VideoEngine, err)
 	}
 
@@ -784,6 +806,9 @@ func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot 
 	}
 	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		if p.Config.HybridFallback {
+			return b.dry.EditShotVideo(ctx, p, shot, attemptID, instruction)
+		}
 		return VideoResult{}, fmt.Errorf("overgo video edit (%s): %w", nonEmpty(p.Config.EditModel, "LiveEdit"), err)
 	}
 	defaultExt := ".mp4"
@@ -814,7 +839,7 @@ func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot 
 
 func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error) {
 	ffmpegPath, err := exec.LookPath("ffmpeg")
-	if err != nil || len(items) == 0 || strings.HasSuffix(items[0].VideoAbs, ".json") {
+	if err != nil || len(items) == 0 {
 		return b.dry.CompositeTimeline(ctx, p, items, outRel, srtRel)
 	}
 	absOut, relOut, err := b.store.ArtifactPath(p.ID, outRel)

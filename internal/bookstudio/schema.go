@@ -77,6 +77,7 @@ type ProjectConfig struct {
 	ComfyURL        string        `json:"comfy_url,omitempty"`
 	MusicTrackPath  string        `json:"music_track_path,omitempty"`
 	DryRun          bool          `json:"dry_run"`
+	HybridFallback  bool          `json:"hybrid_fallback,omitempty"`
 	VRAMBudgetGB    float64       `json:"vram_budget_gb"`
 	HostRAMGB       float64       `json:"host_ram_gb"`
 	GPUName         string        `json:"gpu_name,omitempty"`

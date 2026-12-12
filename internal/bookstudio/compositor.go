@@ -92,11 +92,18 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p", width, height, width, height, fps)
 
 		var args []string
-		// Loop GIF or short clip cleanly to match exact spoken dialog duration.
-		if strings.EqualFold(filepath.Ext(it.VideoAbs), ".gif") {
+		// Loop GIF or short clip cleanly to match exact spoken dialog duration;
+		// if the clip is a dry-run/hybrid descriptor (.json), synthesize a dark slate stream
+		// so FFmpeg always produces a real playable MP4 with the shot's WAV audio & SRT.
+		ext := strings.ToLower(filepath.Ext(it.VideoAbs))
+		if ext == ".gif" {
 			args = append(args, "-y", "-stream_loop", "-1", "-i", it.VideoAbs)
-		} else {
+		} else if ext == ".mp4" || ext == ".mov" || ext == ".webm" || ext == ".mkv" {
 			args = append(args, "-y", "-i", it.VideoAbs)
+		} else if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
+			args = append(args, "-y", "-loop", "1", "-i", it.VideoAbs)
+		} else {
+			args = append(args, "-y", "-f", "lavfi", "-i", fmt.Sprintf("color=c=#0f172a:s=%dx%d:r=%d", width, height, fps))
 		}
 		if it.AudioAbs != "" {
 			args = append(args, "-i", it.AudioAbs,

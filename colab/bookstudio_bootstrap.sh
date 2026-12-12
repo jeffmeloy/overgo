@@ -111,6 +111,9 @@ PY
       echo -n "Rebuilt cuda-smoke output: "
       ./bin/overgo-cuda-smoke
       tar -cf /content/.colab_ptx_overlay.tar kernels/manifest.json internal/cuda/kernel/*.ptx internal/cuda/executor/ 2>/dev/null || true
+      # Keep Colab's local git tree clean so Overgo model validation (modelintake.CleanRevision) succeeds.
+      git -c user.name="Colab" -c user.email="colab@local" add -A kernels/manifest.json internal/cuda/kernel/ internal/cuda/executor/ docs/ 2>/dev/null || true
+      git -c user.name="Colab" -c user.email="colab@local" commit -m "colab: local CUDA 13.0 PTX overlay" 2>/dev/null || true
     fi
   else
     echo "cuda-smoke output: $SMOKE_OUT"

@@ -17,6 +17,8 @@ if [ "${SYNC_REEXEC:-0}" = "0" ]; then
   git reset --hard "origin/$BRANCH"
   if [ -f /content/.colab_ptx_overlay.tar ]; then
     tar -xf /content/.colab_ptx_overlay.tar -C "$WORKDIR"
+    git -c user.name="Colab" -c user.email="colab@local" add -A kernels/manifest.json internal/cuda/kernel/ internal/cuda/executor/ 2>/dev/null || true
+    git -c user.name="Colab" -c user.email="colab@local" commit -m "colab: local CUDA 13.0 PTX overlay" 2>/dev/null || true
   fi
   export SYNC_REEXEC=1
   exec bash "$WORKDIR/colab/sync_and_restart.sh" "$@"

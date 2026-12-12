@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"overgo/internal/bookstudio/drama3"
 )
 
 // StageMemoryPlan describes the derived execution strategy for one stage under a VRAM budget.
@@ -180,7 +182,7 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		Notes:             "Batch all character/location cards first, release VRAM, then run VLM consistency scoring.",
 	}
 
-	// 3. Audio / Dialog stage (pocket-tts + ASR duration/WER verification)
+	// 3. Audio / Dialog stage (Drama 3 quantized GGUF or pocket-tts + ASR duration/WER verification)
 	audioPlan := StageMemoryPlan{
 		Stage:             StageAudio,
 		ModelClass:        fmt.Sprintf("%s + %s", nonEmpty(cfg.TTSModel, "pocket-tts"), nonEmpty(cfg.ASRModel, "nemotron-asr")),
@@ -189,6 +191,25 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		ActivationArenaGB: 0.6,
 		PeakVRAMGB:        2.2,
 		Notes:             "Fits fully resident even on 8 GB cards; measured speech duration sets exact video shot length.",
+	}
+	if strings.Contains(strings.ToLower(cfg.TTSModel), "drama") {
+		dp := drama3.SelectQuantProfile(vram)
+		audioPlan = StageMemoryPlan{
+			Stage:             StageAudio,
+			ModelClass:        fmt.Sprintf("Drama-3 (%s + %s)", dp.BackboneFile, dp.MMProjFile),
+			Quantization:      dp.Name,
+			EstimatedModelGB:  dp.TotalWeightGB,
+			ActivationArenaGB: round2(dp.EstimatedPeakGB - dp.TotalWeightGB),
+			TotalBlocks:       40,
+			ResidentBlocks:    40,
+			BlockStreaming:    dp.StreamExperts,
+			AsyncPrefetch:     dp.StreamExperts,
+			PeakVRAMGB:        dp.EstimatedPeakGB,
+			Notes:             dp.RecommendedReason,
+		}
+		if dp.StreamExperts {
+			audioPlan.ResidentBlocks = 16
+		}
 	}
 
 	// 4. Video Render stage (H3 20B pruned DiT or Wan 2.1 1.3B)

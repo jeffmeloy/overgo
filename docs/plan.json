@@ -143,7 +143,7 @@
         {
           "id": "bind-calibrations",
           "title": "Bind each calibrated threshold to the inputs it was calibrated on, in the reference",
-          "verify": "git -C /home/ai/Projects/combine_sharegpt merge-base --is-ancestor 6dfb8ff66519282cc8481f4372b9642a34d47827 HEAD \u0026\u0026 git -C /home/ai/Projects/combine_sharegpt grep -q test_changed_inputs_cannot_reuse_stale_calibration HEAD -- tests/calibration/test_threshold_rule.py",
+          "verify": "git -C /home/ai/Projects/combine_sharegpt merge-base --is-ancestor 6dfb8ff66519282cc8481f4372b9642a34d47827 HEAD \u0026\u0026 git -C /home/ai/Projects/combine_sharegpt grep -q test_changed_inputs_cannot_reuse_stale_calibration HEAD -- tests/calibration",
           "files": [
             "docs/plan.json"
           ],

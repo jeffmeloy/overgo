@@ -66,6 +66,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/regenerate", s.handleRegenerateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/shots/{shotId}", s.handleUpdateShot)
+	s.mux.HandleFunc("PATCH /api/projects/{id}/characters/{charId}", s.handleUpdateCharacter)
 	s.mux.HandleFunc("GET /api/projects/{id}/events", s.handleEventsSSE)
 	s.mux.HandleFunc("GET /artifacts/{id}/{path...}", s.handleArtifact)
 
@@ -305,6 +306,49 @@ func (s *Server) handleUpdateShot(w http.ResponseWriter, r *http.Request) {
 	if req.SelectedAttemptID != nil {
 		sh.SelectedAttemptID = *req.SelectedAttemptID
 	}
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleUpdateCharacter(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var req struct {
+		Name         *string `json:"name"`
+		VisualPrompt *string `json:"visual_prompt"`
+		VoiceProfile *string `json:"voice_profile"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	found := false
+	for i := range p.Characters {
+		if p.Characters[i].ID == r.PathValue("charId") {
+			if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+				p.Characters[i].Name = strings.TrimSpace(*req.Name)
+			}
+			if req.VisualPrompt != nil {
+				p.Characters[i].VisualPrompt = *req.VisualPrompt
+			}
+			if req.VoiceProfile != nil {
+				p.Characters[i].VoiceProfile = *req.VoiceProfile
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "character not found")
+		return
+	}
+	assignReferenceLines(p)
 	if err := s.store.Save(p); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

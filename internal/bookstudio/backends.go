@@ -642,10 +642,32 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		return VideoResult{}, err
 	}
 
+	// Extract last frame + save bounded AVTailState so child continue shots get explicit
+	// visual continuity (last_frame_handoff or native_latent_tail) on both Wan 2.1 and H3.
+	lastFrameRel := fmt.Sprintf("video/%s/%s_last_frame.png", shot.ID, attemptID)
+	lastFrameAbs, cleanLastFrame, _ := b.store.ArtifactPath(p.ID, lastFrameRel)
+	if err := ExtractLastFramePNG(ctx, abs, lastFrameAbs); err != nil {
+		cleanLastFrame = ""
+	}
+	tailRel := fmt.Sprintf("video/%s/%s_tail.json", shot.ID, attemptID)
+	tailAbs, cleanTail, err := b.store.ArtifactPath(p.ID, tailRel)
+	if err == nil {
+		_ = h3.SaveTailState(tailAbs, h3.AVTailState{
+			ShotID:           shot.ID,
+			AttemptID:        attemptID,
+			Engine:           string(p.Config.VideoEngine),
+			Width:            p.Config.Width,
+			Height:           p.Config.Height,
+			FPS:              fps,
+			LastFramePNGPath: cleanLastFrame,
+		}, nil)
+	}
+
 	contMode := "new_clip"
 	if shot.Mode == "continue" {
 		if parentTailPath != "" {
-			contMode = "native_latent_tail"
+			parentAbs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailPath))
+			contMode = h3.ResolveContinuation(parentAbs, p.Config.Width, p.Config.Height, fps, "").Mode
 		} else {
 			contMode = "last_frame_handoff"
 		}
@@ -653,6 +675,7 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 	return VideoResult{
 		VideoRelPath:     rel,
 		PreviewRelPath:   rel,
+		LatentTailPath:   cleanTail,
 		ContinuationMode: contMode,
 		Segments:         maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
 		QAScore:          0.90,
@@ -803,7 +826,12 @@ func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, i
 		return CompositeResult{}, err
 	}
 	workDir := filepath.Join(b.store.ProjectDir(p.ID), "composite")
-	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, p.Config.Width, p.Config.Height, maxInt(1, p.Config.FPS), items, p.Config.MusicTrackPath, absOut, absSRT); err != nil {
+	opts := CompositeOptions{
+		MusicTrackPath: p.Config.MusicTrackPath,
+		NormalizeAudio: p.Config.NormalizeAudio,
+		BurnSubtitles:  p.Config.BurnSubtitles,
+	}
+	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, p.Config.Width, p.Config.Height, maxInt(1, p.Config.FPS), items, opts, absOut, absSRT); err != nil {
 		return CompositeResult{}, err
 	}
 	return CompositeResult{VideoRelPath: relOut, SubtitlesRelPath: relSRT}, nil

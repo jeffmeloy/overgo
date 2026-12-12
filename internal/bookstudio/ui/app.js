@@ -161,6 +161,8 @@ function collectConfig(base) {
     edit_model: document.getElementById('cfg-edit-model').value.trim() || base.edit_model,
     dry_run: document.getElementById('cfg-dry-run').checked,
     use_speed_lora: document.getElementById('cfg-speed-lora').checked,
+    normalize_audio: document.getElementById('cfg-loudnorm').checked,
+    burn_subtitles: document.getElementById('cfg-burn-srt').checked,
     loras: readSelectedLoRAs(),
   };
 }
@@ -251,6 +253,8 @@ function syncConfigForm(cfg) {
   document.getElementById('cfg-edit-model').value = cfg.edit_model || '';
   document.getElementById('cfg-dry-run').checked = !!cfg.dry_run;
   document.getElementById('cfg-speed-lora').checked = !!cfg.use_speed_lora;
+  document.getElementById('cfg-loudnorm').checked = !!cfg.normalize_audio;
+  document.getElementById('cfg-burn-srt').checked = !!cfg.burn_subtitles;
   renderLoRAList(cfg.loras || []);
 }
 
@@ -391,7 +395,8 @@ function renderStoryboard(p) {
         ${sh.qa_notes ? `<div class="muted">${escapeHTML(sh.qa_notes)}</div>` : ''}
         <div class="actions" style="margin-top:4px;flex-wrap:wrap">
           <button class="btn btn-secondary btn-sm btn-regen">↻ Regenerate</button>
-          <button class="btn btn-secondary btn-sm btn-edit">✎ Edit Clip</button>
+          <button class="btn btn-secondary btn-sm btn-edit">✎ LiveEdit</button>
+          <button class="btn btn-secondary btn-sm btn-edit-text">📝 Prompt/Dialog</button>
           <button class="btn btn-secondary btn-sm btn-lock">${sh.locked ? '🔒 Locked' : '🔓 Lock'}</button>
         </div>
       </div>
@@ -406,6 +411,19 @@ function renderStoryboard(p) {
         renderAll();
       });
     }
+    card.querySelector('.btn-edit-text').addEventListener('click', async () => {
+      const vp = prompt(`Visual prompt for ${sh.id}:`, sh.visual_prompt);
+      if (vp === null) return;
+      const dlg = prompt(`Spoken dialog for ${sh.id}:`, sh.dialog_text || '');
+      if (dlg === null) return;
+      const cam = prompt(`Camera direction for ${sh.id}:`, sh.camera || '');
+      if (cam === null) return;
+      state.current = await api(`/api/projects/${p.id}/shots/${sh.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ visual_prompt: vp, dialog_text: dlg, camera: cam }),
+      });
+      renderAll();
+    });
     card.querySelector('.btn-regen').addEventListener('click', async () => {
       state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/regenerate`, { method: 'POST', body: '{}' });
       renderAll();
@@ -455,8 +473,20 @@ function renderAssets(p) {
         <div class="muted">Voice: ${escapeHTML(c.voice_profile)}</div>
         <div>${escapeHTML(c.visual_prompt)}</div>
         <div class="muted">${escapeHTML(c.consistency_note || '')}</div>
+        <div class="actions"><button class="btn btn-secondary btn-sm btn-edit-char">✎ Edit Card / Voice</button></div>
       </div>
     `;
+    card.querySelector('.btn-edit-char').addEventListener('click', async () => {
+      const vp = prompt(`Visual prompt for ${c.name}:`, c.visual_prompt);
+      if (vp === null) return;
+      const voice = prompt(`Voice profile for ${c.name}:`, c.voice_profile);
+      if (voice === null) return;
+      state.current = await api(`/api/projects/${p.id}/characters/${c.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ visual_prompt: vp, voice_profile: voice }),
+      });
+      renderAll();
+    });
     grid.appendChild(card);
   }
   for (const l of locs) {

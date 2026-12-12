@@ -59,11 +59,18 @@ func formatSRTTime(sec float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", h, m, s, ms)
 }
 
+// CompositeOptions configures optional audio normalization, background music ducking, and subtitle burn-in.
+type CompositeOptions struct {
+	MusicTrackPath string
+	NormalizeAudio bool
+	BurnSubtitles  bool
+}
+
 // CompositeWithFFmpeg normalizes each shot (MP4 or GIF) to uniform WxH@FPS, muxes each shot's
-// WAV dialog track (or silent track when absent), optionally mixes an audio-ducked background
-// music track underneath dialog, concatenates all shots into one master MP4, and writes a
-// synchronized .srt subtitle file alongside it.
-func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string, width, height, fps int, items []ShotTimelineItem, musicTrackPath, outMP4, outSRT string) error {
+// WAV dialog track (with optional loudnorm), optionally mixes an audio-ducked background
+// music track underneath dialog, optionally burns SRT subtitles, concatenates all shots into
+// one master MP4, and writes a synchronized .srt subtitle file alongside it.
+func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string, width, height, fps int, items []ShotTimelineItem, opts CompositeOptions, outMP4, outSRT string) error {
 	if len(items) == 0 {
 		return fmt.Errorf("no clips to composite")
 	}
@@ -97,6 +104,11 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				"-vf", vf,
 				"-t", fmt.Sprintf("%.3f", dur),
 				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+			)
+			if opts.NormalizeAudio {
+				args = append(args, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11")
+			}
+			args = append(args,
 				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
 				"-shortest", segOut,
 			)
@@ -125,33 +137,54 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		return err
 	}
 	concatTarget := outMP4
-	hasMusic := strings.TrimSpace(musicTrackPath) != ""
+	hasMusic := strings.TrimSpace(opts.MusicTrackPath) != ""
 	if hasMusic {
-		if _, err := os.Stat(musicTrackPath); err != nil {
+		if _, err := os.Stat(opts.MusicTrackPath); err != nil {
 			hasMusic = false
 		}
 	}
-	if hasMusic {
-		concatTarget = filepath.Join(segDir, "pre_music.mp4")
+	if hasMusic || opts.BurnSubtitles {
+		concatTarget = filepath.Join(segDir, "pre_post.mp4")
 	}
 	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", concatTarget)
 	if out, err := concatCmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
 	}
-	if !hasMusic {
-		return nil
+	curInput := concatTarget
+	if hasMusic {
+		musicOut := outMP4
+		if opts.BurnSubtitles {
+			musicOut = filepath.Join(segDir, "with_music.mp4")
+		}
+		// Mix background music ducked gently (-16 dB) under spoken dialog, stopping at video end.
+		mixCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+			"-i", curInput,
+			"-stream_loop", "-1", "-i", opts.MusicTrackPath,
+			"-filter_complex", "[1:a]volume=0.16[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+			"-map", "0:v:0", "-map", "[aout]",
+			"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+			musicOut,
+		)
+		if out, err := mixCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("ffmpeg music ducking mix: %v (%s)", err, truncateText(string(out), 280))
+		}
+		curInput = musicOut
 	}
-	// Mix background music ducked gently (-16 dB) under spoken dialog, stopping at video end.
-	mixCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
-		"-i", concatTarget,
-		"-stream_loop", "-1", "-i", musicTrackPath,
-		"-filter_complex", "[1:a]volume=0.16[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-		"-map", "0:v:0", "-map", "[aout]",
-		"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
-		outMP4,
-	)
-	if out, err := mixCmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg music ducking mix: %v (%s)", err, truncateText(string(out), 280))
+	if opts.BurnSubtitles {
+		escapedSRT := strings.ReplaceAll(filepath.ToSlash(outSRT), ":", "\\:")
+		burnCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+			"-i", curInput,
+			"-vf", fmt.Sprintf("subtitles='%s':force_style='FontSize=20,Outline=1'", escapedSRT),
+			"-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+			"-c:a", "copy",
+			outMP4,
+		)
+		if out, err := burnCmd.CombinedOutput(); err != nil {
+			// Fall back cleanly to copying curInput if host ffmpeg lacks libass.
+			if copyErr := copyFileAtomic(curInput, outMP4); copyErr != nil {
+				return fmt.Errorf("ffmpeg subtitle burn: %v (%s)", err, truncateText(string(out), 200))
+			}
+		}
 	}
 	return nil
 }
@@ -182,6 +215,24 @@ func ExtractKeyframePNG(ctx context.Context, videoPath, outPNG string) error {
 	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", videoPath, "-vframes", "1", outPNG)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg keyframe extract: %v (%s)", err, truncateText(string(out), 200))
+	}
+	return nil
+}
+
+// ExtractLastFramePNG extracts the final frame of a rendered clip for explicit last_frame_handoff
+// visual continuity into the next continuation shot.
+func ExtractLastFramePNG(ctx context.Context, videoPath, outPNG string) error {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outPNG), 0o755); err != nil {
+		return err
+	}
+	// -sseof -0.15 seeks near the end of MP4/GIF; fallback to first frame if clip is very short.
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-sseof", "-0.15", "-i", videoPath, "-update", "1", "-frames:v", "1", outPNG)
+	if _, err := cmd.CombinedOutput(); err != nil {
+		return ExtractKeyframePNG(ctx, videoPath, outPNG)
 	}
 	return nil
 }

@@ -74,6 +74,7 @@ cd "$WORKDIR"
 mkdir -p bin
 export CGO_ENABLED=1
 go build -o bin/overgo-bookstudio ./cmd/bookstudio
+go build -o bin/overgo-bookstudio-bench ./cmd/bookstudio-bench
 go build -o bin/overgo-server ./cmd/server
 go build -o bin/overgo-swap ./cmd/swap
 go build -o bin/overgo-hf-hub ./cmd/hf-hub

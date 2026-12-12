@@ -93,6 +93,8 @@ type ProjectConfig struct {
 	VideoModel      string        `json:"video_model"`
 	EditModel       string        `json:"edit_model"`
 	UseSpeedLoRA    bool          `json:"use_speed_lora"`
+	BurnSubtitles   bool          `json:"burn_subtitles,omitempty"`
+	NormalizeAudio  bool          `json:"normalize_audio,omitempty"`
 	LoRAs           []LoRASelection `json:"loras"`
 	UpscaleScale    int           `json:"upscale_scale"`
 	MaxShotsPerChap int           `json:"max_shots_per_chapter"`

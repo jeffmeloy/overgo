@@ -557,6 +557,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if cells, err = failedFirst(cells, credit); err != nil {
 		return err
 	}
+	// The cells' progress is recorded at each cell's start and end and each measuring again, and no cell measures once
+	// the run returns, however it returns (SQA-776).
+	if len(cells) > 0 {
+		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Begin(len(cells)) })
+		defer noteCells(ctx, output, (*plan.CellProgress).Finish)
+	}
 	// again holds the second measurement of each timed cell whose first was taken beside other work, and young each
 	// timed cell measured, which the run measures again until it has taken enough attempts of it (measureYoung).
 	var again []func()
@@ -565,6 +571,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		name, args, environment, err := cellCommand(sel.ModelValidation, storeRoot)
 		if err != nil {
 			unbound = append(unbound, fmt.Sprintf("%s %s: %v", displayName(sel.ModelValidation), sel.Validation, err))
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
 			continue
 		}
 		environment = cellEnvironment(sel.Validation, environment)
@@ -601,11 +608,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		passed, _, err := credit.standing(sel.ModelValidation)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
 			continue
 		}
 		if passed {
 			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: a run of this cycle measured it under the inputs it has now, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
 			acquired++
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(false) })
 			measured()
 			continue
 		}
@@ -613,8 +622,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if sel.Withheld != "" {
 			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
 		}
+		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, time.Now()) })
 		settle := func(err error) {
 			broke := record(subject, err)
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
 			if broke {
 				noteFailedCell(ctx, output, sel.ModelValidation, subject, err)
 			}
@@ -643,6 +654,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		again = append(again, func() {
 			fmt.Fprintf(output, "validate -run again: %s, measured beside other work the first time\n", subject)
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, time.Now()) })
 			contended, err := measureTimed()
 			if contended && err == nil {
 				fmt.Fprintf(output, "validate -run: %s was measured beside other work both times, and the scorecard keeps the times it had\n", subject)
@@ -659,7 +671,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	for _, measureAgain := range again {
 		measureAgain()
 	}
-	if err := measureYoung(ctx, output, store, young, func(subject string, err error) { record(subject, err) }); err != nil {
+	if err := measureYoung(ctx, output, store, young, record); err != nil {
 		failed = append(failed, fmt.Sprintf("the timed cells were not measured again: %v", err))
 	}
 	if err := markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf)); err != nil {
@@ -923,15 +935,21 @@ var errNoProgress = errors.New("its run holds no more attempts after another was
 // A cell that owes no attempt more is counted among its model's (youngCell.acquired); one that failed, or that a run
 // cancelled or a store unread left young, is not, so no trained model whose repeat failed has had its one measurement
 // (SQA-777). A run with no store measures nothing again, and a run cancelled returns why: it had returned nothing, as
-// a run that took every attempt does.
-func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, cells []youngCell, record func(subject string, err error)) error {
+// a run that took every attempt does. Each measuring again is recorded in the run's cell progress as the cell it was,
+// with its pass and the attempts it holds of those it needs, and its failure counted as the cell's (noteCells, SQA-776).
+func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, cells []youngCell, record func(subject string, err error) (broke bool)) error {
+	// ended records a measuring again that ended on err, and ends it in the cells' progress as the cell it was.
+	ended := func(subject string, err error) {
+		broke := record(subject+", measured again", err)
+		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
+	}
 	if store == nil {
 		for _, cell := range cells {
 			cell.acquired()
 		}
 		return nil
 	}
-	for len(cells) > 0 {
+	for pass := 1; len(cells) > 0; pass++ {
 		if err := store.Refresh(ctx); err != nil {
 			return err
 		}
@@ -951,7 +969,7 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 				cell.acquired()
 				continue
 			case !cell.contended && holds.Run == cell.last.Run && holds.Held <= cell.last.Held:
-				record(cell.subject+", measured again", fmt.Errorf("%w: %d before it and %d after, of the run at %q, so its cells never hold the attempts that read and judge them", errNoProgress, cell.last.Held, holds.Held, holds.Run))
+				ended(cell.subject, fmt.Errorf("%w: %d before it and %d after, of the run at %q, so its cells never hold the attempts that read and judge them", errNoProgress, cell.last.Held, holds.Held, holds.Run))
 				continue
 			}
 			// A run cancelled takes no attempt more, and the cells still young stay owed.
@@ -960,24 +978,39 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 			}
 			cell.last = holds
 			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, holds.Held)
+			attempts := plan.RepeatAttempts{Held: holds.Held, RunNeeds: holds.RunNeeds, Readings: holds.Readings, ReadingsNeed: holds.ReadingsNeed}
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Again(cell.subject, time.Now(), pass, attempts) })
 			contended, err := cell.measure()
 			switch {
 			case err != nil:
-				record(cell.subject+", measured again", err)
+				ended(cell.subject, err)
 				continue
 			case contended && cell.contended:
 				fmt.Fprintf(output, "validate -run: %s was measured again beside other work both times, and its cells keep the attempts they had\n", cell.subject)
-				record(cell.subject+", measured again", errMeasuredBesideWork)
+				ended(cell.subject, errMeasuredBesideWork)
 				continue
 			case contended:
 				fmt.Fprintf(output, "validate -run: %s was measured again beside other work, so the next pass takes that measuring again\n", cell.subject)
 			}
+			noteCells(ctx, output, (*plan.CellProgress).Finish)
 			cell.contended = contended
 			next = append(next, cell)
 		}
 		cells = next
 	}
 	return nil
+}
+
+// noteCells records a transition of the cells' progress in the measurement run of the phase under ctx (recordsOf): a
+// cell's start or end, or its measuring again, never while it runs. Outside a run it records nothing.
+func noteCells(ctx context.Context, output io.Writer, change func(*plan.CellProgress)) {
+	path := recordsOf(ctx).record
+	if path == "" {
+		return
+	}
+	if err := plan.RecordCells(path, change); err != nil {
+		fmt.Fprintf(output, "validate -run: the run record %s does not keep the cells' progress: %v\n", path, err)
+	}
 }
 
 // errMeasuredBesideWork marks a timed cell measured beside other work both times: no usable timing was taken, the

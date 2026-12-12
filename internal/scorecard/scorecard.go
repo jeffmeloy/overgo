@@ -1413,12 +1413,17 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 
 // Own is what a recipe's cells hold of its attempts now (OwnAttempts): the newest attempt they read, none where they
 // read none; the code its newest run ran (servingSample.commit) and how many attempts that run took, which its timings
-// are the median of (run); and whether its cells hold enough to be read and judged.
+// are the median of (run), of the RunNeeds a reading is read from (runAttempts); how many attempts of their own its
+// cells read, of the ReadingsNeed that judge them (fewestReadings); and whether its cells hold enough of both to be read
+// and judged.
 type Own struct {
-	Newest artifact.ID
-	Run    string
-	Held   int
-	Judged bool
+	Newest       artifact.ID
+	Run          string
+	Held         int
+	RunNeeds     int
+	Readings     int
+	ReadingsNeed int
+	Judged       bool
 }
 
 // OwnAttempts reads the store's serving attempts on this machine as a scorecard reads them (servingByRecipe) and says,
@@ -1451,11 +1456,12 @@ func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifa
 		if summary == nil || len(summary.window) == 0 {
 			return Own{}
 		}
-		held := len(summary.run())
-		return Own{
-			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Held: held,
-			Judged: held >= summary.runAttempts(userSize) && len(summary.window) >= fewestReadings,
+		own := Own{
+			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Held: len(summary.run()), RunNeeds: summary.runAttempts(userSize),
+			Readings: len(summary.window), ReadingsNeed: fewestReadings,
 		}
+		own.Judged = own.Held >= own.RunNeeds && own.Readings >= own.ReadingsNeed
+		return own
 	}, nil
 }
 
@@ -1734,22 +1740,6 @@ var heldoutProposals = map[recipe.Task]string{
 	recipe.TaskReconstruction: "held-out VidGen-1M frames and clips (on disk) through the autoencoder and back: the mean squared error, in eight-bit levels, of what comes out against what went in",
 }
 
-// qualityCell is the headline metric of the recipe's newest evaluation of
-// its largest held-out suite: the most cases say the most about held-out
-// answers, and the index selects the newest run per bound contract. A set no
-// descriptor counts holds no cases, so of two equal suites the one named
-// first, then the protocol named first, is read, the same in every record. A
-// measure built again, as an edit evaluation is each time its model draws the
-// clips again, is another set its descriptor's source names as the same
-// measure: it stands where its first build's set stood among the recipe's
-// suites, and of its builds the one evaluated last is read, under whatever
-// protocol it was, as a set counted again another way is. One set's
-// execution alternatives keep the order of their contracts, whichever ran
-// last. It also returns the recipe's other held-out qualities, one per suite
-// and protocol, an earlier build's among them, and one per compared version
-// of a suite of versions, which heads nothing (versionCell). A recipe no suite measures
-// reads not applicable when its task has a held-out evaluation proposed, else
-// a gap.
 // earned is the readings a row may hold of a model in the state given. A reading taken while nothing verified the model, a
 // candidate's before it activated, is no reading of the verified model, and neither is one whose state the store could
 // not say as it ran (runrecord.StateUnread). A model nothing has verified keeps its own, and the row says what it is.
@@ -1771,6 +1761,23 @@ var headlineProtocols = sync.OnceValue(func() map[string]string {
 	return map[string]string{"store/mmlu-pro": evaluation.PromptingRawCompletion.Label()}
 })
 
+// qualityCell is the headline metric of the recipe's newest evaluation of
+// its largest held-out suite: the most cases say the most about held-out
+// answers, and the index selects the newest run per bound contract. A set no
+// descriptor counts holds no cases, so of two equal suites the one named
+// first, then the protocol named first, is read, the same in every record. A
+// measure built again, as an edit evaluation is each time its model draws the
+// clips again, is another set its descriptor's source names as the same
+// measure: it stands where its first build's set stood among the recipe's
+// suites, and of its builds the one evaluated last is read, under whatever
+// protocol it was, as a set counted again another way is. Of one set read
+// under one protocol only its newest environment's evaluations are read
+// (current). One set's execution alternatives keep the order of their contracts, whichever ran
+// last. It also returns the recipe's other held-out qualities, one per suite
+// and protocol, an earlier build's among them, and one per compared version
+// of a suite of versions, which heads nothing (versionCell). A recipe no suite measures
+// reads not applicable when its task has a held-out evaluation proposed, else
+// a gap.
 func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descriptors map[string]evaluation.SuiteDescriptor) (Cell, []Cell) {
 	type heldout struct {
 		cases uint64
@@ -1782,6 +1789,7 @@ func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descripto
 	}
 	// The summaries arrive newest first: the last set of a measure is its
 	// first build's, and a set's first summary its newest evaluation.
+	summaries = current(summaries)
 	measure := func(set string) string { return cmp.Or(descriptors[set].Source, set) }
 	first, built := map[string]string{}, map[string]int{}
 	for arrived, summary := range summaries {
@@ -1883,6 +1891,24 @@ func qualityCell(task recipe.Task, summaries []evaluation.EvalSummary, descripto
 		others = append(others, other.cell)
 	}
 	return measured[0].cell, append(others, versions...)
+}
+
+// current is summaries, which arrive newest first (evaluation.LatestEvidence), without the superseded: of one suite read
+// under one protocol, only the environment of its newest evaluation is read, and an earlier environment's evaluation of
+// it, taken before the machine's libraries changed, neither heads nor stands beside it (SQA-783). The newest
+// environment's own execution alternatives all stay. A superseded reading never reaches the ranking, so no order of
+// comparison identities can choose it.
+func current(summaries []evaluation.EvalSummary) []evaluation.EvalSummary {
+	type reading struct{ suite, protocol string }
+	newest := map[reading]artifact.ID{}
+	return slices.DeleteFunc(slices.Clone(summaries), func(summary evaluation.EvalSummary) bool {
+		key := reading{summary.Suite, summary.Prompting}
+		environment, read := newest[key]
+		if !read {
+			newest[key] = summary.Environment
+		}
+		return read && environment != summary.Environment
+	})
 }
 
 // readingLabel names a held-out reading of the metric name from summary, and the commit it stands on: a carried

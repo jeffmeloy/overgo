@@ -38,8 +38,8 @@ func TestAPhaseInTheCycleCheckoutReachesTheRunRecord(t *testing.T) {
 // validate ran it with its verdict, the fill, the rows it filed and its end.
 // The second run expects each phase to end after the wall the first recorded
 // for it, and the record reads as the hooks print it. A phase's validate is
-// given the record, and the test it records as failed while the phase runs is
-// kept when the phase ends.
+// given the record, and the test it records as failed while the phase runs, its
+// packages and its cells' progress (plan.PhaseRecords) are kept when the phase ends.
 func TestARunRecordsItsEnd(t *testing.T) {
 	t.Parallel()
 	repository := t.TempDir()
@@ -65,6 +65,10 @@ func TestARunRecordsItsEnd(t *testing.T) {
 						}
 						// Each run's package ran a wall of its own, so a record that kept another run's is seen.
 						if err := plan.RecordPackage(record, plan.PackageRun{Package: "overgo/cmd/benchmark", Wall: time.Duration(runs) * time.Minute}); err != nil {
+							t.Error(err)
+						}
+						// Its cells' progress, a record added beside the failures, outlives the phase's end with them.
+						if err := plan.RecordCells(record, func(progress *plan.CellProgress) { progress.Begin(2); progress.End(true) }); err != nil {
 							t.Error(err)
 						}
 					}
@@ -109,9 +113,12 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	if cells := first.Phases[2]; len(cells.Packages) != 1 || cells.Packages[0].Package != "overgo/cmd/benchmark" || cells.Packages[0].Wall != time.Minute {
 		t.Fatalf("the run keeps the cells phase's packages %+v, want what its process recorded", cells.Packages)
 	}
+	if cells := first.Phases[2]; cells.Cells == nil || cells.Cells.Total != 2 || cells.Cells.Done != 1 || cells.Cells.Failed != 1 {
+		t.Fatalf("the run keeps the cells phase's progress %+v, want what its process recorded", cells.Cells)
+	}
 	// The wall a phase ran is whatever the host took, so the report is read for the verdict beside it.
 	if report := first.Report(); !strings.Contains(report, "; cells ran ") || !strings.Contains(report, " and did not pass") || !strings.Contains(report, "filing 0 rows") ||
-		!strings.Contains(report, "failed: overgo/cmd/benchmark TestACellMeasures") {
+		!strings.Contains(report, "failed: overgo/cmd/benchmark TestACellMeasures") || !strings.Contains(report, "1 of 2 cells ended, 1 failed") {
 		t.Fatalf("the first run reads %q", report)
 	}
 

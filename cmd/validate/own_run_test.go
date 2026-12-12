@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -13,10 +14,13 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/clioptions"
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -108,10 +112,11 @@ func TestAReadingIsItsOwnRunsMedian(t *testing.T) {
 	}
 	var recorded []string
 	var said strings.Builder
-	err := measureYoung(ctx, &said, store, cells, func(subject string, err error) {
+	err := measureYoung(ctx, &said, store, cells, func(subject string, err error) bool {
 		if errors.Is(err, failure) {
 			recorded = append(recorded, subject)
 		}
+		return true
 	})
 	testcheck.NoError(t, err)
 	want := []string{
@@ -218,11 +223,12 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 		}
 		var beside []string
 		var said strings.Builder
-		testcheck.NoError(t, measureYoung(ctx, &said, store, cells, func(subject string, err error) {
+		testcheck.NoError(t, measureYoung(ctx, &said, store, cells, func(subject string, err error) bool {
 			if !errors.Is(err, errMeasuredBesideWork) {
 				t.Errorf("%s failed: %v", subject, err)
 			}
 			beside = append(beside, subject)
+			return false
 		}))
 		if want := map[string]int{"resumed": 3, "resumed session": 4, "contended once": 3, "contended twice": 2}; !maps.Equal(measured, want) {
 			t.Errorf("cells measured again = %v, want %v: a resumed cell until the run at its newer commit holds its quota and its cells five, and a contended measuring taken once more\n%s", measured, want, said.String())
@@ -355,11 +361,12 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 	}
 	var said strings.Builder
 	var stalled []string
-	testcheck.NoError(t, measureYoung(ctx, &said, store, cells, func(subject string, err error) {
+	testcheck.NoError(t, measureYoung(ctx, &said, store, cells, func(subject string, err error) bool {
 		if !errors.Is(err, errNoProgress) {
 			t.Errorf("%s failed: %v", subject, err)
 		}
 		stalled = append(stalled, subject+": "+err.Error())
+		return true
 	}))
 	if want := map[string]int{"no load": 4, "loaded": 4, "stalled": 1}; !maps.Equal(measured, want) {
 		t.Errorf("cells measured again = %v, want %v: each until its cells hold five attempts, and the one whose run holds no more after a measuring once\n%s", measured, want, said.String())
@@ -393,7 +400,10 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 				return false, nil
 			}})
 		}
-		err := measureYoung(ctx, io.Discard, store, cells, func(subject string, err error) { t.Errorf("%s failed: %v", subject, err) })
+		err := measureYoung(ctx, io.Discard, store, cells, func(subject string, err error) bool {
+			t.Errorf("%s failed: %v", subject, err)
+			return true
+		})
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("a run cancelled as it measures returned %v, want the cancellation", err)
 		}
@@ -442,11 +452,12 @@ func TestFailedRepeatLeavesTrainedModelOwed(t *testing.T) {
 			}
 			cells = append(cells, cell)
 		}
-		testcheck.NoError(t, measureYoung(ctx, io.Discard, store, cells, func(subject string, err error) {
+		testcheck.NoError(t, measureYoung(ctx, io.Discard, store, cells, func(subject string, err error) bool {
 			if !errors.Is(err, failure) {
 				t.Errorf("%s failed: %v", subject, err)
 			}
 			failed = append(failed, subject)
+			return true
 		}))
 		for _, cell := range measuredCells(owed, acquiredOf) {
 			measured = append(measured, cell.ModelName)
@@ -472,4 +483,147 @@ func TestFailedRepeatLeavesTrainedModelOwed(t *testing.T) {
 			t.Errorf("a %s cell is measured again = %t and counted %d times, want it counted at once", validation, again, counted[sel.Model])
 		}
 	}
+}
+
+// TestCellProgressSurvivesResumeAndRepeats holds the cell progress a run's cells phase records (plan.CellProgress) to
+// what its cells did, at each cell's start and end and each measuring again, which loop -status and plan -next read
+// (SQA-776). While a cell measures the record names it with the cells ended before it; a cell measured beside other work
+// and measured again after the others ends once, a failed cell counts as failed, and once the run returns no cell
+// measures. A cycle resumed by a new run counts its credited cells as ended, measuring only the one that failed. A
+// cell measured again for attempts the run lacks is the cell it was: the count of ended cells never grows, and the record
+// names the pass and the attempts the cell holds of those that read and judge it (scorecard.Own). A cell whose measuring
+// again fails, and one whose run holds no more attempts after one was taken (errNoProgress), count as failed.
+func TestCellProgressSurvivesResumeAndRepeats(t *testing.T) {
+	t.Parallel()
+	// begin writes a new run's record with its cells phase running, as the loop begins one, and returns its path.
+	begin := func(t *testing.T, progress *plan.CellProgress) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "run.json")
+		began := time.Now()
+		phase := plan.MeasurementPhase{Name: "cells", Started: began}
+		phase.Cells = progress
+		testcheck.NoError(t, jsonfile.Write(path, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{phase}}, clioptions.PrivateFileMode))
+		return path
+	}
+	progressOf := func(t *testing.T, path string) plan.CellProgress {
+		t.Helper()
+		var run plan.MeasurementRun
+		testcheck.NoError(t, jsonfile.Decode(path, &run))
+		if run.Phases[0].Cells == nil {
+			t.Fatalf("the cells phase records no progress")
+		}
+		return *run.Phases[0].Cells
+	}
+	t.Run("cells and a resumed cycle", func(t *testing.T) {
+		t.Parallel()
+		credit := filepath.Join(t.TempDir(), "credit.json")
+		cell := func(name string) Selected {
+			return Selected{ModelValidation: ModelValidation{Model: testutil.ArtifactID(t, artifact.KindModel, name), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, name), ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Location: "C:/models/" + name + ".gguf"}}
+		}
+		cells := Plan{Run: []Selected{cell("busy-once"), cell("quiet"), cell("failing")}}
+		root := recipeModule(t)
+		type answer struct {
+			competing []string
+			err       error
+		}
+		// run runs the cells under a new run's record, each measurement answering in turn, and returns the progress the
+		// record held as each measured and once the run returned.
+		run := func(answers []answer) ([]plan.CellProgress, plan.CellProgress) {
+			t.Helper()
+			record := begin(t, nil)
+			ctx := withRecords(t.Context(), runRecords{record: record, credit: credit})
+			var seen []plan.CellProgress
+			measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) {
+				if len(seen) >= len(answers) {
+					t.Fatalf("the run measured a cell a %dth time, want %d measurements", len(seen)+1, len(answers))
+				}
+				seen = append(seen, progressOf(t, record))
+				return landing.Reading{Competing: answers[len(seen)-1].competing}, answers[len(seen)-1].err
+			}
+			var out bytes.Buffer
+			_ = executeMeasured(ctx, &out, root, "C:/stores/selected", nil, cells, scopeCells, measure)
+			if len(seen) != len(answers) {
+				t.Fatalf("the run measured %d times, want %d\n%s", len(seen), len(answers), out.String())
+			}
+			return seen, progressOf(t, record)
+		}
+		failure := errors.New("the model did not load")
+		seen, ended := run([]answer{{[]string{"compile"}, nil}, {nil, nil}, {nil, failure}, {nil, nil}})
+		for index, want := range []struct {
+			cell         string
+			done, failed int
+		}{{"busy-once", 0, 0}, {"quiet", 0, 0}, {"failing", 1, 0}, {"busy-once", 2, 1}} {
+			if got := seen[index]; !strings.HasPrefix(got.Current, want.cell+" ") || got.Total != 3 || got.Done != want.done || got.Failed != want.failed || got.Pass != 0 {
+				t.Errorf("measuring %d recorded %+v, want %s measuring with %d of 3 ended and %d failed", index+1, got, want.cell, want.done, want.failed)
+			}
+		}
+		if ended.Total != 3 || ended.Done != 3 || ended.Failed != 1 || ended.Current != "" {
+			t.Errorf("the run ended recording %+v, want 3 of 3 ended, 1 failed, none measuring", ended)
+		}
+		// The cycle resumed: a new run credits the cells that passed, and measures the failed one first.
+		seen, ended = run([]answer{{nil, nil}})
+		if got := seen[0]; !strings.HasPrefix(got.Current, "failing ") || got.Total != 3 || got.Done != 0 || got.Failed != 0 {
+			t.Errorf("the resumed run measuring recorded %+v, want the failed cell measuring first, of 3", got)
+		}
+		if ended.Total != 3 || ended.Done != 3 || ended.Failed != 0 || ended.Current != "" {
+			t.Errorf("the resumed run ended recording %+v, want its credited cells ended with the one it measured, none failed or measuring", ended)
+		}
+	})
+	t.Run("repeats", func(t *testing.T) {
+		t.Parallel()
+		names := []string{"steady", "contended", "failing", "stalled"}
+		store, recipes, attempt := youngStore(t, "progress", names)
+		now := strings.Repeat("a", 40)
+		steps := 0
+		// shape is how each cell's attempts are made: the stalled cell's each under a preset of its own, so its run never
+		// holds more than one.
+		shape := func(name string) func(*runrecord.ServingObservation) {
+			return func(observation *runrecord.ServingObservation) {
+				loaded(observation)
+				if name == "stalled" {
+					steps++
+					observation.Preset = media.Preset{Width: 8, Height: 8, Steps: steps, Sampler: "euler"}
+				}
+			}
+		}
+		// What the run's first measurings took: one attempt of each cell, all four ended.
+		for _, name := range names {
+			attempt(name, now, shape(name))
+		}
+		record := begin(t, &plan.CellProgress{Total: 4, Done: 4})
+		ctx := withRecords(t.Context(), runRecords{record: record})
+		failure := errors.New("the model did not load")
+		measured := map[string]int{}
+		var cells []youngCell
+		for _, name := range names {
+			cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() {}, measure: func() (bool, error) {
+				measured[name]++
+				pass := measured[name]
+				got := progressOf(t, record)
+				if got.Current != name || got.Pass != pass || got.Done != 4 || got.Total != 4 ||
+					pass == 1 && got.Attempts != (plan.RepeatAttempts{Held: 1, RunNeeds: 3, Readings: 1, ReadingsNeed: 5}) {
+					t.Errorf("%s measuring again the %dth time recorded %+v, want it measuring on pass %d, 4 of 4 still ended, its run holding 1 of 3 attempts and its cells 1 of 5 on the first", name, pass, got, pass)
+				}
+				if name == "failing" {
+					return false, failure
+				}
+				taken := attempt(name, now, shape(name))
+				if name == "contended" && pass == 1 {
+					testcheck.Must(scorecard.SetAsideContended(ctx, store, []artifact.ID{taken}, []string{"compile"}))(t)
+					return true, nil
+				}
+				return false, nil
+			}})
+		}
+		var said strings.Builder
+		testcheck.NoError(t, measureYoung(ctx, &said, store, cells, func(_ string, err error) bool {
+			return errors.Is(err, failure) || errors.Is(err, errNoProgress)
+		}))
+		if measured["steady"] < 2 || measured["contended"] <= measured["steady"] || measured["failing"] != 1 || measured["stalled"] != 1 {
+			t.Errorf("cells measured again = %v, want each until its attempts, the contended one a pass more, the failing and the stalled one once\n%s", measured, said.String())
+		}
+		if got := progressOf(t, record); got.Done != 4 || got.Total != 4 || got.Failed != 2 || got.Current != "" {
+			t.Errorf("the repeats ended recording %+v, want 4 of 4 ended, the failed and the stalled repeat counted, none measuring", got)
+		}
+	})
 }

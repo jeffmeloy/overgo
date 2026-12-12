@@ -183,8 +183,8 @@ func (r *runRecorder) write() {
 	if r.fall != nil {
 		r.run.Fall = r.fall()
 	}
-	// What the run's phases wrote into the record as they ran is kept: each phase's failed tests and packages
-	// (plan.RecordFailure, plan.RecordPackage). A run begun again is a record of its own.
+	// What the run's phases wrote into the record as they ran is kept whole (plan.PhaseRecords): each phase's failed
+	// tests, packages and cell progress. A run begun again is a record of its own.
 	kept, read, err := plan.ReadMeasurementRun(r.root)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "loop: the measurement run's record is left as it is, unread and unwritten: %v\n", err)
@@ -192,7 +192,7 @@ func (r *runRecorder) write() {
 	}
 	if read && kept.Started.Equal(r.run.Started) {
 		for at := range min(len(kept.Phases), len(r.run.Phases)) {
-			r.run.Phases[at].Failed, r.run.Phases[at].Packages = kept.Phases[at].Failed, kept.Phases[at].Packages
+			r.run.Phases[at].PhaseRecords = kept.Phases[at].PhaseRecords
 		}
 		// The choice the cells phase kept (plan.RecordChosen) is kept with them: rewritten without it, the publication
 		// read none and fell back to the list (run-record-chosen, SQA-527).

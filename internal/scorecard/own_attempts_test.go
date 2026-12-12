@@ -128,12 +128,12 @@ func TestAnAttemptThatTimesNoLoadJoinsItsRun(t *testing.T) {
 	for range 4 {
 		last = attempt(asked, false)
 	}
-	holds("four attempts that timed no load", asked, Own{Newest: last, Run: now, Held: 4})
+	holds("four attempts that timed no load", asked, Own{Newest: last, Run: now, Held: 4, RunNeeds: recentAttempts, Readings: 4, ReadingsNeed: fewestReadings})
 	last = attempt(asked, false)
-	holds("five of them", asked, Own{Newest: last, Run: now, Held: 5, Judged: true})
+	holds("five of them", asked, Own{Newest: last, Run: now, Held: 5, RunNeeds: recentAttempts, Readings: 5, ReadingsNeed: fewestReadings, Judged: true})
 	measured := attempt(resident, true)
 	for range 5 {
 		attempt(resident, false)
 	}
-	holds("requests a resident session served after a measured load", resident, Own{Newest: measured, Run: now, Held: 1})
+	holds("requests a resident session served after a measured load", resident, Own{Newest: measured, Run: now, Held: 1, RunNeeds: recentAttempts, Readings: 1, ReadingsNeed: fewestReadings})
 }

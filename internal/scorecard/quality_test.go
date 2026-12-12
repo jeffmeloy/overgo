@@ -555,3 +555,57 @@ func TestCarriedQualityNamesItsSource(t *testing.T) {
 		t.Fatalf("a quality its run scored reads %q at %q, want its own commit %q and no carried scope", cell.Label, cell.CodeCommit, carrying)
 	}
 }
+
+// TestQualityReadsTheNewestEnvironment holds a suite read under one protocol to its newest environment (SQA-783): the
+// summaries arrive newest first, the older environment's, taken before the machine's libraries changed, carrying the
+// lexicographically smaller comparison identity, and neither its headline reading nor its judge-calibration version
+// reading heads, stands beside or duplicates the newer environment's.
+func TestQualityReadsTheNewestEnvironment(t *testing.T) {
+	t.Parallel()
+	protocol := evaluation.PromptingRawCompletion.Label()
+	type environment struct {
+		name        string
+		id          artifact.ID
+		comparisons [2]artifact.ID
+	}
+	newer := environment{name: "named-library", id: testutil.ArtifactID(t, artifact.KindEvidence, "named-library")}
+	older := environment{name: "library-less", id: testutil.ArtifactID(t, artifact.KindEvidence, "library-less")}
+	for slot := range newer.comparisons {
+		left := testutil.ArtifactID(t, artifact.KindProfile, fmt.Sprintf("comparison-%d-a", slot))
+		right := testutil.ArtifactID(t, artifact.KindProfile, fmt.Sprintf("comparison-%d-b", slot))
+		if artifact.CompareID(left, right) > 0 {
+			left, right = right, left
+		}
+		older.comparisons[slot], newer.comparisons[slot] = left, right
+	}
+	summary := func(of environment, suite string, slot int, metrics map[string]float64) evaluation.EvalSummary {
+		directions := map[string]runrecord.Direction{}
+		for name := range metrics {
+			directions[name] = runrecord.DirectionMaximize
+		}
+		return evaluation.EvalSummary{Suite: suite, Prompting: protocol, Record: testutil.ArtifactID(t, artifact.KindEvaluation, of.name+suite),
+			Metrics: metrics, Directions: directions, ExecutionKnown: true, Comparison: of.comparisons[slot], Environment: of.id}
+	}
+	versions := map[string]float64{"outputs-lower.v1": 3, "outputs-higher.v1": 1, "outputs-same.v1": 0}
+	summaries := []evaluation.EvalSummary{
+		summary(newer, "store/mmlu-pro", 0, map[string]float64{"accuracy": 0.6}),
+		summary(newer, "judge-calibration", 1, versions),
+		summary(older, "store/mmlu-pro", 0, map[string]float64{"accuracy": 0.4}),
+		summary(older, "judge-calibration", 1, versions),
+	}
+	cell, others := qualityCell(recipe.TaskInference, summaries, nil)
+	if cell.Source != summaries[0].Record || cell.Environment != newer.id {
+		t.Fatalf("headline = %+v, want the newer environment's reading %s", cell, summaries[0].Record)
+	}
+	seen := map[string]bool{}
+	for _, measured := range append(others, cell) {
+		key := measured.Contract.Suite + "|" + measured.Contract.Protocol + "|" + measured.Contract.Metric
+		if measured.Environment != newer.id || seen[key] {
+			t.Fatalf("cell %+v: a superseded environment's reading or a duplicate of %s", measured, key)
+		}
+		seen[key] = true
+	}
+	if len(others) != 1 || others[0].Source != summaries[1].Record {
+		t.Fatalf("alternatives = %+v, want only the newer environment's version reading", others)
+	}
+}

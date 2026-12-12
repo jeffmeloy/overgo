@@ -46,10 +46,19 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	const machine = "overgo-test-workflow-quiet"
 	checks, _, err := quietmachine.Await(ctx, machine, false, func() {})
 	testcheck.NoError(t, err)
+	// taken is written by the timing's goroutine and read once it has ended (done); whether anything was taken before
+	// the checks let the machine go is read by the holds against freed, closed as they do, since the machine's lock
+	// orders nothing the race detector sees.
 	var taken []string
+	freed, early := make(chan struct{}), false
 	shared := make(chan error, 1)
 	hold := func(name string, inner func(work func() error) error) func(work func() error) error {
 		return func(work func() error) error {
+			select {
+			case <-freed:
+			default:
+				early = true
+			}
 			taken = append(taken, name)
 			return inner(work)
 		}
@@ -79,11 +88,12 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	case err := <-done:
 		t.Fatalf("the timing ran beside a commit's checks holding the machine shared (%v); want it to wait for them", err)
 	}
-	if len(taken) != 0 {
-		t.Fatalf("the timing took %v while it waited for the machine; want nothing taken before the machine", taken)
-	}
+	close(freed)
 	testcheck.NoError(t, checks())
 	testcheck.NoError(t, <-done)
+	if early {
+		t.Fatalf("the timing took %v while it waited for the machine; want nothing taken before the machine", taken)
+	}
 	if err := <-shared; err != nil {
 		t.Errorf("while the timing held the machine, a shared claim: %v; want it refused", err)
 	}

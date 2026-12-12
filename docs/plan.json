@@ -1390,23 +1390,6 @@
       ]
     },
     {
-      "id": "server-race-flakes",
-      "title": "internal/server's suite passes under -race",
-      "steps": [
-        {
-          "id": "do",
-          "title": "internal/server's suite passes under -race",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestResolvingAProfileLeavesTheSharedCatalogAsDecoded$' \u0026\u0026 go test -race ./internal/server -count=1",
-          "files": [
-            "internal/server",
-            "internal/latentimage",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "On trunk at 4b03d8eb8: TestTensorPassSurvivesPublishFailure reads tensorPass.published while analyze_tensors.go writes it, and latentimage.ResolveProfile races under two generation tests. Classify each as a test's read or a production race and fix the class at its source."
-        }
-      ]
-    },
-    {
       "id": "fixture-reach-unbound-gaps",
       "title": "A fixture read by a name the census cannot follow is never proven",
       "steps": [

@@ -174,8 +174,8 @@ func ResolveProfile(modelDir string) (Profile, error) {
 	}
 	prompt := catalog.Prompt
 	prompt.PadToken = tokenizer.PadToken
-	rotary := catalog.Rotary
-	if rotary != nil {
+	var rotary *rotaryPolicy
+	if catalog.Rotary != nil {
 		if scheduler.Invert || scheduler.Stochastic || scheduler.Beta || scheduler.Exponential || scheduler.Karras || scheduler.Terminal != nil {
 			return Profile{}, errors.New("latent image: unsupported training-grid scheduler policy")
 		}
@@ -184,7 +184,11 @@ func ResolveProfile(modelDir string) (Profile, error) {
 			return Profile{}, err
 		}
 		prompt.ChatTemplate = string(text)
-		rotary.Shift, rotary.TrainingShift = scheduler.Shift, scheduler.TrainingShift
+		// The catalog is decoded once and shared by every resolution (profileCatalog): the model's own shifts go into
+		// a policy of its own, where writing them into the catalog's had raced and handed one model's shifts to another.
+		own := *catalog.Rotary
+		own.Shift, own.TrainingShift = scheduler.Shift, scheduler.TrainingShift
+		rotary = &own
 	}
 	return profileCodec().New(Profile{
 		Version: profileVersion, Classes: classes, Prompt: prompt, Rotary: rotary,

@@ -70,7 +70,16 @@ func TestTensorPassSurvivesPublishFailure(t *testing.T) {
 			unpublished.Spectra, unpublished.SpectraFailure, len(unpublished.Tensors))
 	}
 	held, ok := failing.tensorPasses.Load(inventory.ID)
-	if !ok || held.(*tensorPass).published {
+	if !ok {
+		t.Fatal("the measured pass is not held")
+	}
+	// The background pass may still be publishing as the wait for its spectra returns: published is read under the
+	// lock that orders its attempts (publishTensorPass).
+	pass := held.(*tensorPass)
+	pass.publishing.Lock()
+	published := pass.published
+	pass.publishing.Unlock()
+	if published {
 		t.Fatal("a commit into a closed store was recorded as published")
 	}
 }

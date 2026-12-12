@@ -195,7 +195,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 				closeWorkflow := func() error {
 					var errs []error
 					if camAdapter != nil {
-						errs = append(errs, camAdapter.Close(context.WithoutCancel(ctx)))
+						errs = append(errs, camAdapter.Close(ctx))
 						camAdapter = nil
 					}
 					if session != nil {
@@ -214,7 +214,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 						errs = append(errs, vaeDecoder.Close())
 						vaeDecoder = nil
 					}
-					_, relErr := ReleaseCardEncoders(context.WithoutCancel(ctx))
+					_, relErr := ReleaseCardEncoders(ctx)
 					errs = append(errs, relErr)
 					return errors.Join(errs...)
 				}
@@ -372,7 +372,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 									if err != nil {
 										return WanConditioning{}, err
 									}
-									if err := vaeEncoder.codec.releaseWorkspace(staged); err != nil {
+									if err := vaeEncoder.codec.releaseWorkspace(); err != nil {
 										return WanConditioning{}, err
 									}
 									return built, nil
@@ -451,7 +451,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 								if err != nil {
 									return workflowclock.SectionResult{}, err
 								}
-								if err := vaeDecoder.releaseWorkspace(staged); err != nil {
+								if err := vaeDecoder.releaseWorkspace(); err != nil {
 									return workflowclock.SectionResult{}, err
 								}
 								if len(video.Data) == 0 || !media.OpensAsMP4(video.Data) {

@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ func sampleWorkflow(t *testing.T, runs int, sampled func(run int, section string
 	var generator *Generator
 	defer func() {
 		if generator != nil {
-			closeReporting(t, context.WithoutCancel(ctx), generator)
+			closeReporting(t, ctx, generator)
 		}
 	}()
 	for run := range runs {
@@ -36,7 +35,7 @@ func sampleWorkflow(t *testing.T, runs int, sampled func(run int, section string
 			}
 			if generator == nil || generator.Reset(ctx, request) != nil {
 				if generator != nil {
-					closeReporting(t, context.WithoutCancel(ctx), generator)
+					closeReporting(t, ctx, generator)
 				}
 				generator = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
 			}

@@ -87,7 +87,7 @@ func verifyMOSSConditioningMath(ctx context.Context, runtime *graphruntime.Resid
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(context.WithoutCancel(ctx), program)
+			defer runtime.Release(ctx, program)
 			hashes := make([][sha256.Size]byte, len(nodes))
 			for pass := range tensor.PairedExtent {
 				actual, err := runtime.Execute(ctx, program, feeds)

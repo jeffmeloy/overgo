@@ -157,19 +157,15 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 		InitialSample: request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
 	})
 	denoised()
-	if err != nil {
-		return result, err
+	if err == nil {
+		result.DenoiseMemory, err = g.denoiser.MemoryStats()
 	}
-	result.DenoiseMemory, err = g.denoiser.MemoryStats()
-	if err != nil {
-		return result, err
+	if err == nil {
+		result.Execution, err = g.denoiser.ExecutionStats()
 	}
-	result.Execution, err = g.denoiser.ExecutionStats()
-	if err != nil {
-		return result, err
-	}
-	// The denoiser's run memory is given back before the decode grows the autoencoder's workspace beside it.
-	if err := g.denoiser.cuda.ReleaseStageMemory(ctx); err != nil {
+	// The denoiser's run memory is given back before the decode grows the autoencoder's workspace beside it, and on
+	// every exit of the denoise, a cancelled one among them.
+	if err = errors.Join(err, g.denoiser.cuda.ReleaseStageMemory(ctx)); err != nil {
 		return result, err
 	}
 	decoded := processmeasure.Stage(ctx, "clip decoded")
@@ -179,12 +175,12 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 		request.Sink,
 	)
 	decoded()
-	if err != nil {
-		return result, err
+	// The workspace goes back on every exit of the decode, a cancelled one among them, not at the next request.
+	if err == nil {
+		result.DecodeMemory, err = g.decoder.MemoryStats()
 	}
-	result.DecodeMemory, err = g.decoder.MemoryStats()
 	result.WeightBytes = g.denoiser.WeightBytes + g.decoder.WeightBytes
-	return result, errors.Join(err, g.decoder.releaseWorkspace(ctx))
+	return result, errors.Join(err, g.decoder.releaseWorkspace())
 }
 
 // ProjectBranchContexts retains a complete guidance pair across requests.

@@ -294,7 +294,7 @@ func (a *WanCamAdapter) programFor(ctx context.Context, h8, w8 int) (*wanCamAdap
 		{res2WNode, a.res2W}, {res2BNode, a.res2B},
 	} {
 		if err := a.session.BindF32(ctx, resident, label, bind.node, bind.data); err != nil {
-			return nil, errors.Join(fmt.Errorf("wan camera adapter: bind %s: %w", bind.node.Name, err), a.session.Release(context.WithoutCancel(ctx), resident))
+			return nil, errors.Join(fmt.Errorf("wan camera adapter: bind %s: %w", bind.node.Name, err), a.session.Release(ctx, resident))
 		}
 	}
 	prog := &wanCamAdapterProgram{resident: resident, input: input, output: output}
@@ -370,8 +370,8 @@ func (a *WanCamAdapter) Close(ctx context.Context) error {
 		progs = append(progs, p.resident)
 	}
 	clear(a.programs)
-	releaseErr := a.session.Release(context.WithoutCancel(ctx), progs...)
-	closeErr := a.session.Close(context.WithoutCancel(ctx))
+	releaseErr := a.session.Release(ctx, progs...)
+	closeErr := a.session.Close(ctx)
 	a.session = nil
 	return errors.Join(releaseErr, closeErr)
 }

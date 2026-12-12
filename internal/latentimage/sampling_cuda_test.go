@@ -55,7 +55,7 @@ func TestMOSSSamplingWeightFailureReleasesPartialBindings(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	b := tensor.NewBuilder()
 	first := b.Input("available", dtype.F32, tensor.MustShape(2))
 	missing := b.Input("missing", dtype.F32, first.Shape)
@@ -79,7 +79,7 @@ func TestMOSSSamplingCancellationRecovers(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	c := cases[0]
 	settings := samplingSettings(t, c)
 	prefix := "cuda-bf16." + c.Name + "."
@@ -128,7 +128,7 @@ func TestMOSSSamplingCUDAGolden(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			prefix := "cuda-bf16." + c.Name + "."
@@ -185,7 +185,7 @@ func TestTheRotarySamplersNegativePassWeighsItsPrompt(t *testing.T) {
 	oracle, cases := samplingFixture(t)
 	root := samplingModelFixture(t)
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	c := cases[0]
 	prompt := refinementValues(t, oracle, "cuda-bf16."+c.Name+".positive")
 	weights := slices.Repeat([]float32{1}, len(prompt)/denoiserSpec().TextHidden)
@@ -195,7 +195,7 @@ func TestTheRotarySamplersNegativePassWeighsItsPrompt(t *testing.T) {
 		t.Helper()
 		settings := rotarySamplingSpec{schedule: samplingSettings(t, c).schedule, guidance: guidance, weights: weights, negativeWeights: negativeWeights}
 		result := testcheck.Must(runRotarySampling(t.Context(), runtime, nil, root, denoiserSpec(), 2, 3, initial, prompt, prompt, settings, nil))(t)
-		defer result.outputs.Release(context.WithoutCancel(t.Context()))
+		defer result.outputs.Release(t.Context())
 		return testcheck.Must(result.outputs.CopyToHost(t.Context(), result.node))(t).Data
 	}
 	if !slices.Equal(sample(3, weights), sample(5, weights)) {

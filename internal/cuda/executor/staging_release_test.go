@@ -4,7 +4,6 @@ package executor
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -48,10 +47,8 @@ func TestWeightStagingPhaseRelease(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancelCause(t.Context())
 	cancel(context.Canceled)
-	if err := cuda.ReleaseWeightStaging(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal("canceled phase release", err)
-	}
-	testcheck.NoError(t, cuda.ReleaseWeightStaging(context.WithoutCancel(canceled)))
+	// A cancelled phase releases its staging as any does (device.Worker.Cleanup).
+	testcheck.NoError(t, cuda.ReleaseWeightStaging(canceled))
 	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
 		if got := state.Driver.MemoryStats().CurrentBytes; got != before-staging {
 			t.Errorf("phase release retained bytes=%d want=%d", got, before-staging)

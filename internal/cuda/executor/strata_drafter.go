@@ -166,7 +166,7 @@ func (e *Executor) NewStrataDrafter(ctx context.Context, spec StrataDrafterSpec)
 		return d.load(state, resources.functions)
 	})
 	if err != nil {
-		return nil, errors.Join(err, e.worker.Do(context.WithoutCancel(ctx), func(state *device.State) error { return d.release(state) }))
+		return nil, errors.Join(err, e.worker.Cleanup(d.release))
 	}
 	return d, nil
 }
@@ -439,12 +439,13 @@ func (d *StrataDrafter) release(state *device.State) error {
 	return errors.Join(errs...)
 }
 
-// CloseStrataDrafter releases the drafter on the executor's worker once the card has finished with it.
-func (e *Executor) CloseStrataDrafter(ctx context.Context, d *StrataDrafter) error {
+// CloseStrataDrafter releases the drafter on the executor's worker once the card has finished with it, whatever the
+// context says (device.Worker.Cleanup).
+func (e *Executor) CloseStrataDrafter(_ context.Context, d *StrataDrafter) error {
 	if d == nil {
 		return nil
 	}
-	return e.worker.Do(ctx, func(state *device.State) error {
+	return e.worker.Cleanup(func(state *device.State) error {
 		return errors.Join(state.Driver.StreamSynchronize(d.cs), state.Driver.StreamSynchronize(d.side), d.release(state))
 	})
 }

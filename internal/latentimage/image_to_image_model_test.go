@@ -4,7 +4,6 @@ package latentimage
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"image"
 	"image/png"
@@ -68,7 +67,7 @@ func TestImageToImageMeetsItsSectionFloor(t *testing.T) {
 	}
 
 	sections := newPictureSections(root, section.Width, section.Height, nil)
-	defer func() { testcheck.NoError(t, sections.close(context.WithoutCancel(ctx))) }()
+	defer func() { testcheck.NoError(t, sections.close(ctx)) }()
 	encoded := testcheck.Must(sections.sourceLatent(ctx, section.Image))(t)
 	cosine, relative := latentAgreement(encoded, latent(imageToImageEncode))
 	t.Logf("the encoded picture: cosine %.6f, relative L2 %.5f of ComfyUI's", cosine, relative)
@@ -78,7 +77,7 @@ func TestImageToImageMeetsItsSectionFloor(t *testing.T) {
 
 	want := latent(imageToImageSampler)
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, section))(t)
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
+	defer closeReporting(t, ctx, generator)
 	sampled := func(request Request) float64 {
 		t.Helper()
 		session := testcheck.Must(generator.prepare(ctx, request))(t)

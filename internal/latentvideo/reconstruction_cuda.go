@@ -94,7 +94,7 @@ func (r *AutoencoderRuntime) RoundTrip(ctx context.Context, source SourceVideo) 
 	}
 	// Each half's workspace is given back when its half is done, so the decode's does not grow beside the encode's.
 	latent, _, err := r.encoder.Encode(ctx, plan, source.Pixels)
-	if err = errors.Join(err, r.encoder.codec.releaseWorkspace(ctx)); err != nil {
+	if err = errors.Join(err, r.encoder.codec.releaseWorkspace()); err != nil {
 		return SourceVideo{}, SourceVideoShape{}, err
 	}
 	decoded := source
@@ -111,7 +111,7 @@ func (r *AutoencoderRuntime) RoundTrip(ctx context.Context, source SourceVideo) 
 	if err == nil && written != source.Frames {
 		err = errors.New("latent video: the autoencoder gave back fewer frames than it took")
 	}
-	return decoded, plan.Latent, errors.Join(err, r.decoder.releaseWorkspace(ctx))
+	return decoded, plan.Latent, errors.Join(err, r.decoder.releaseWorkspace())
 }
 
 // Reconstruct passes one encoded picture through the autoencoder and

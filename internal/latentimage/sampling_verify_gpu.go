@@ -127,7 +127,7 @@ func verifyMOSSTrajectory(ctx context.Context, runtime *graphruntime.ResidentSes
 		if e != nil {
 			return e
 		}
-		if e := result.outputs.Release(context.WithoutCancel(ctx)); e != nil {
+		if e := result.outputs.Release(ctx); e != nil {
 			return e
 		}
 	}

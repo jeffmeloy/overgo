@@ -341,12 +341,19 @@ func (e *Executor) AllocatePinnedHost(ctx context.Context, bytes uint64) (*Pinne
 	return buffer, nil
 }
 
-// Release unpins the buffer once the device is done with it; a released buffer releases nothing again.
-func (b *PinnedHostBuffer) Release(ctx context.Context) error {
+// Release unpins the buffer once the device is done with it, whatever the context says (device.Worker.Cleanup); a
+// released buffer releases nothing again.
+func (b *PinnedHostBuffer) Release(context.Context) error {
 	if b == nil || b.Host == nil {
 		return nil
 	}
-	err := b.executor.transfer(ctx, func(state *device.State) error {
+	e := b.executor
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.closed || e.worker == nil {
+		return errors.New("CUDA executor is closed")
+	}
+	err := e.worker.Cleanup(func(state *device.State) error {
 		if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
 			return err
 		}

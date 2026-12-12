@@ -337,7 +337,7 @@ func (f *finishingEncoder) release() error {
 	if f.worker == nil {
 		return nil
 	}
-	err := f.worker.Do(context.Background(), func(state *device.State) error {
+	err := f.worker.Cleanup(func(state *device.State) error {
 		var failed error
 		for _, upscaler := range f.stages {
 			failed = errors.Join(failed, upscaler.Close())

@@ -299,7 +299,7 @@ func (s *DenoiserCUDASession) projectBranchContext(values []float32) (any, error
 		key, keyOK := retained.Value(s.Program.contextKeys[layer])
 		val, valueOK := retained.Value(s.Program.contextValues[layer])
 		if !keyOK || !valueOK {
-			return nil, errors.Join(fmt.Errorf("denoiser session context layer %d is not retained", layer), retained.Release(context.WithoutCancel(s.ctx)))
+			return nil, errors.Join(fmt.Errorf("denoiser session context layer %d is not retained", layer), retained.Release(s.ctx))
 		}
 		slots := s.stepCrossSlots[layer]
 		branch.inputs.Pointers[slots.key] = key.Pointer
@@ -363,7 +363,7 @@ func (s *DenoiserCUDASession) ForwardHead(patchTokens, blockE, headE []float32, 
 		return nil, fmt.Errorf("denoiser session step execution: %w", err)
 	}
 	value, err := retained.CopyToHost(s.ctx, s.Program.Head)
-	if releaseErr := retained.Release(context.WithoutCancel(s.ctx)); releaseErr != nil {
+	if releaseErr := retained.Release(s.ctx); releaseErr != nil {
 		err = errors.Join(err, releaseErr)
 	}
 	if err != nil {
@@ -453,22 +453,22 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 		}
 		tapValue, err := tapBuffer.Value(tapNode.Shape)
 		if err != nil {
-			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+			return nil, errors.Join(err, tapBuffer.Release(s.ctx))
 		}
 		fullHeadValue, err := s.headBuffer.Value(s.Program.Head.Shape)
 		if err != nil {
-			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+			return nil, errors.Join(err, tapBuffer.Release(s.ctx))
 		}
 		fullTargets := fullCompiled.Graph.NewRetainedTargets()
 		if err := fullTargets.Set(s.Program.Head, fullHeadValue); err != nil {
-			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+			return nil, errors.Join(err, tapBuffer.Release(s.ctx))
 		}
 		if err := fullTargets.Set(tapNode, tapValue); err != nil {
-			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+			return nil, errors.Join(err, tapBuffer.Release(s.ctx))
 		}
 		hiddenSlot, ok := compiled.Graph.InputSlot(spec.hiddenIn)
 		if !ok {
-			return nil, errors.Join(errors.New("denoiser session skip hidden input is not compiled"), tapBuffer.Release(context.WithoutCancel(s.ctx)))
+			return nil, errors.Join(errors.New("denoiser session skip hidden input is not compiled"), tapBuffer.Release(s.ctx))
 		}
 		compiled.Inputs.Pointers[hiddenSlot] = tapValue.Pointer
 		next.fullCompiled = fullCompiled
@@ -478,9 +478,9 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 		next.tapBuffer = tapBuffer
 	}
 	if s.skip != nil && s.skip.tapBuffer != nil {
-		if err := s.skip.tapBuffer.Release(context.WithoutCancel(s.ctx)); err != nil {
+		if err := s.skip.tapBuffer.Release(s.ctx); err != nil {
 			if next.tapBuffer != nil {
-				_ = next.tapBuffer.Release(context.WithoutCancel(s.ctx))
+				_ = next.tapBuffer.Release(s.ctx)
 			}
 			return nil, err
 		}
@@ -573,7 +573,7 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 			return nil, nil, fmt.Errorf("denoiser session step tap execution: %w", err)
 		}
 		value, err := retained.CopyToHost(s.ctx, s.Program.Head)
-		if releaseErr := retained.Release(context.WithoutCancel(s.ctx)); releaseErr != nil {
+		if releaseErr := retained.Release(s.ctx); releaseErr != nil {
 			err = errors.Join(err, releaseErr)
 		}
 		if err != nil {
@@ -622,7 +622,7 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 		return nil, nil, fmt.Errorf("denoiser session skip step execution: %w", err)
 	}
 	value, err := retained.CopyToHost(s.ctx, sg.spec.head)
-	if releaseErr := retained.Release(context.WithoutCancel(s.ctx)); releaseErr != nil {
+	if releaseErr := retained.Release(s.ctx); releaseErr != nil {
 		err = errors.Join(err, releaseErr)
 	}
 	if err != nil {
@@ -646,7 +646,7 @@ func (s *DenoiserCUDASession) ReleaseRequestResources() error {
 	var errs []error
 	for _, branch := range s.branches {
 		if branch.retained != nil {
-			errs = append(errs, branch.retained.Release(context.WithoutCancel(s.ctx)))
+			errs = append(errs, branch.retained.Release(s.ctx))
 		}
 	}
 	s.branches = nil
@@ -658,10 +658,10 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 	var errs []error
 	errs = append(errs, s.ReleaseRequestResources())
 	if s.headBuffer != nil {
-		errs = append(errs, s.headBuffer.Release(context.WithoutCancel(s.ctx)))
+		errs = append(errs, s.headBuffer.Release(s.ctx))
 		s.headBuffer = nil
 	}
-	errs = append(errs, s.weightAllocs.Close(context.WithoutCancel(s.ctx)))
+	errs = append(errs, s.weightAllocs.Close(s.ctx))
 	if s.contextCompiled != nil {
 		s.contextCompiled.Inputs = nil
 	}
@@ -669,7 +669,7 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 		s.stepCompiled.Inputs = nil
 	}
 	if s.skip != nil && s.skip.tapBuffer != nil {
-		errs = append(errs, s.skip.tapBuffer.Release(context.WithoutCancel(s.ctx)))
+		errs = append(errs, s.skip.tapBuffer.Release(s.ctx))
 	}
 	s.stepCrossSlots = nil
 	s.weightPtrs = nil

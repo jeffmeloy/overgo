@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -17,7 +16,7 @@ import (
 func TestMOSSRotaryDenoiserCUDAGolden(t *testing.T) {
 	s := denoiserFixture(t)
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	for index, length := range []int{4, 2} {
 		for _, variant := range []struct {
 			name string
@@ -27,7 +26,7 @@ func TestMOSSRotaryDenoiserCUDAGolden(t *testing.T) {
 				p := testcheck.Must(compileRotaryDenoiserProgram(denoiserSpec(), 1e-6, 2, 3, length, variant.skip, dtype.BF16, rotaryOptions{}))(t)
 				outputs, named := denoiserOutputs(p)
 				program := testcheck.Must(runtime.Compile(t.Context(), "native complete denoiser", nil, outputs...))(t)
-				defer runtime.Release(context.WithoutCancel(t.Context()), program)
+				defer runtime.Release(t.Context(), program)
 				feeds := denoiserFeeds(t, p, index, dtype.BF16)
 				for _, node := range p.weightInputs {
 					values := feeds[node].Data

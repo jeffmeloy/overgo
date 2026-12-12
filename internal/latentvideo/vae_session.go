@@ -58,6 +58,8 @@ type vaeDecoderCUDASession struct {
 	module  driver.Module
 	kernels [media.CodecKernelABICount]driver.Function
 	weights []vaeDeviceWeights
+	// uploads are the weights' allocations, each held as it is made, which Close frees.
+	uploads []driver.DevicePtr
 	buffers map[media.CodecWorkspaceKey]vaeDeviceBuffer
 	// route says which requests convolve through cuDNN and which by the
 	// kernels (adoptLibrary), and library is the context those that do
@@ -147,21 +149,10 @@ func (s *vaeDecoderCUDASession) uploadWeights(checkpoint string) error {
 		if readErr != nil {
 			return fmt.Errorf("vae cuda session %s: %w", op.Name, readErr)
 		}
-		pointers := make([]driver.DevicePtr, len(values))
-		if err := s.worker.Do(s.ctx, func(state *device.State) error {
-			for valueIndex, value := range values {
-				payload := driver.Bytes(value)
-				pointer, allocErr := state.Driver.MemAlloc(uint64(len(payload)))
-				if allocErr != nil {
-					return allocErr
-				}
-				pointers[valueIndex] = pointer
-				if copyErr := state.Driver.MemcpyHtoD(pointer, payload); copyErr != nil {
-					return copyErr
-				}
-				s.WeightBytes += uint64(len(payload))
-			}
-			return nil
+		var pointers []driver.DevicePtr
+		if err := s.worker.Do(s.ctx, func(state *device.State) (uploadErr error) {
+			pointers, uploadErr = upload(state.Driver, values, &s.uploads, &s.WeightBytes)
+			return uploadErr
 		}); err != nil {
 			return fmt.Errorf("vae cuda session upload %s: %w", op.Name, err)
 		}
@@ -171,6 +162,32 @@ func (s *vaeDecoderCUDASession) uploadWeights(checkpoint string) error {
 		}
 	}
 	return nil
+}
+
+// deviceUpload is the card's allocation and copy a weight's upload takes (driver.Library).
+type deviceUpload interface {
+	MemAlloc(bytes uint64) (driver.DevicePtr, error)
+	MemcpyHtoD(pointer driver.DevicePtr, payload []byte) error
+}
+
+// upload places each of values on the card and gives where, adding its bytes to placed. Each allocation joins owned
+// as it is made, so the session's Close frees one whose copy, a later allocation or the binding failed after it: a
+// partial upload had held them until the process ended (SQA-782).
+func upload(memory deviceUpload, values [][]float32, owned *[]driver.DevicePtr, placed *uint64) ([]driver.DevicePtr, error) {
+	pointers := make([]driver.DevicePtr, len(values))
+	for index, value := range values {
+		payload := driver.Bytes(value)
+		pointer, err := memory.MemAlloc(uint64(len(payload)))
+		if err != nil {
+			return nil, err
+		}
+		*owned, pointers[index] = append(*owned, pointer), pointer
+		if err := memory.MemcpyHtoD(pointer, payload); err != nil {
+			return nil, err
+		}
+		*placed += uint64(len(payload))
+	}
+	return pointers, nil
 }
 
 // buffer: typed grow-only device workspace; growth synchronizes the stream
@@ -771,8 +788,9 @@ func (s *vaeDecoderCUDASession) MemoryStats() (driver.MemoryStats, error) {
 // is done: they grow to the stage's need, the stage after it is another
 // session's, and the next request grows them again. A Wan clip's decode had
 // held them beside the denoiser's next run.
-func (s *vaeDecoderCUDASession) releaseWorkspace(ctx context.Context) error {
-	return s.worker.Do(ctx, func(state *device.State) error {
+// They are freed whatever a context says (device.Worker.Cleanup).
+func (s *vaeDecoderCUDASession) releaseWorkspace() error {
+	return s.worker.Cleanup(func(state *device.State) error {
 		return errors.Join(state.Driver.StreamSynchronize(state.Stream), s.freeBuffers(state))
 	})
 }
@@ -796,18 +814,13 @@ func (s *vaeDecoderCUDASession) Close() error {
 	}
 	var errs []error
 	if s.worker != nil {
-		errs = append(errs, s.worker.Do(context.WithoutCancel(s.ctx), func(state *device.State) error {
+		errs = append(errs, s.worker.Cleanup(func(state *device.State) error {
 			var innerErrs []error
 			innerErrs = append(innerErrs, state.Driver.StreamSynchronize(state.Stream), s.closeLibrary(state))
-			for index, weights := range s.weights {
-				operation := s.Plan.Operations[index]
-				for _, pointer := range media.CodecBindingValues(operation.Operator, operation.RequiresProjection(), weights) {
-					if checked.Nonzero(pointer) {
-						innerErrs = append(innerErrs, state.Driver.MemFree(pointer))
-					}
-				}
+			for _, pointer := range s.uploads {
+				innerErrs = append(innerErrs, state.Driver.MemFree(pointer))
 			}
-			s.weights = nil
+			s.weights, s.uploads = nil, nil
 			innerErrs = append(innerErrs, s.freeBuffers(state))
 			if checked.Nonzero(s.module) {
 				innerErrs = append(innerErrs, state.Driver.ModuleUnload(s.module))

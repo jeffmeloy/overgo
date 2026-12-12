@@ -492,7 +492,7 @@ func (e *Executor) DraftStrata(ctx context.Context, d *StrataDrafter, tokens []i
 	if drafted != nil {
 		drafted(draft.Tokens[draft.Count-1])
 	}
-	if err := e.worker.Do(context.WithoutCancel(ctx), func(state *device.State) error { return state.Driver.StreamSynchronize(d.cs) }); err != nil {
+	if err := e.worker.Cleanup(func(state *device.State) error { return state.Driver.StreamSynchronize(d.cs) }); err != nil {
 		return draft, err
 	}
 	d.rounds++

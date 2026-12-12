@@ -33,7 +33,7 @@ func NewPictureEncoder(ctx context.Context, root string, height, width int) (_ *
 	}
 	encoder, err := newPictureEncoderIn(ctx, session, root, height, width)
 	if err != nil {
-		return nil, errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, session.Close(ctx))
 	}
 	encoder.owned = true
 	return encoder, nil
@@ -94,7 +94,7 @@ func (e *PictureEncoder) Close(ctx context.Context) error {
 	session := e.session
 	e.session = nil
 	if e.owned {
-		return session.Close(context.WithoutCancel(ctx))
+		return session.Close(ctx)
 	}
-	return session.Release(context.WithoutCancel(ctx), e.program)
+	return session.Release(ctx, e.program)
 }

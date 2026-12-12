@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/graphruntime"
@@ -36,7 +35,7 @@ func checkDecodeLifetimeFixture(t *testing.T) {
 	t.Helper()
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	pipeline := &ResidentImagePipeline{runtime: runtime}
-	t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), pipeline))
+	t.Cleanup(testutil.Closer(t, t.Context(), pipeline))
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(4)
 	input := builder.Input("input", dtype.F32, shape)

@@ -4,7 +4,6 @@ package latentimage
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"image"
 	"image/png"
@@ -65,7 +64,7 @@ func TestDepthControlMeetsItsSectionFloor(t *testing.T) {
 
 	want := recording.latent(t, depthControlSampler)
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, section))(t)
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
+	defer closeReporting(t, ctx, generator)
 	sampled := func(request Request) float64 {
 		t.Helper()
 		session := testcheck.Must(generator.prepare(ctx, request))(t)

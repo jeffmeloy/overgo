@@ -105,10 +105,10 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 	for _, node := range graph.weights {
 		binding, named := d.byName[node.Name]
 		if !named {
-			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: the checkpoint binds no %s", node.Name), d.session.Release(context.WithoutCancel(ctx), program))
+			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: the checkpoint binds no %s", node.Name), d.session.Release(ctx, program))
 		}
 		if err := d.session.Bind(ctx, program, d.checkpoint, node.Name, node, func() ([]byte, error) { return umt5Payload(reader, binding, node.Type) }); err != nil {
-			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: %s: %w", node.Name, err), d.session.Release(context.WithoutCancel(ctx), program))
+			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: %s: %w", node.Name, err), d.session.Release(ctx, program))
 		}
 	}
 	d.programs[seq] = umt5Resident{program: program, graph: graph}

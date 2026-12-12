@@ -275,12 +275,12 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 		},
 	})
 	result.DenoiseWallSec = time.Since(denoiseStarted).Seconds()
-	if err != nil {
-		return result, err
+	if err == nil {
+		result.Denoiser = r.denoiser.Stats()
+		result.DenoiseMemory, err = r.denoiser.MemoryStats()
 	}
-	result.Denoiser = r.denoiser.Stats()
-	result.DenoiseMemory, err = r.denoiser.MemoryStats()
-	// The denoiser's run memory is given back before the decode grows the autoencoder's workspace beside it.
+	// The denoiser's run memory is given back before the decode grows the autoencoder's workspace beside it, and on
+	// every exit of the denoise, a cancelled one among them.
 	if err = errors.Join(err, r.denoiser.cuda.ReleaseStageMemory(ctx)); err != nil {
 		return result, err
 	}
@@ -293,7 +293,7 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 	if err == nil {
 		result.DecoderMemory, err = r.decoder.MemoryStats()
 	}
-	return result, errors.Join(err, r.decoder.releaseWorkspace(ctx))
+	return result, errors.Join(err, r.decoder.releaseWorkspace())
 }
 
 // encodeSource gives the source clip's latent and what encoding it took: the latent held when the clip is the one
@@ -311,7 +311,7 @@ func (r *referenceEditRuntime) encodeSource(ctx context.Context, source []float3
 		return r.sourceLatent, stats, nil
 	}
 	latent, stats, err := r.encoder.Encode(ctx, r.sourcePlan, source)
-	if err = errors.Join(err, r.encoder.codec.releaseWorkspace(ctx)); err != nil {
+	if err = errors.Join(err, r.encoder.codec.releaseWorkspace()); err != nil {
 		return nil, stats, err
 	}
 	r.sourceFingerprint, r.sourceLatent, r.sourceStats = fingerprint, latent, stats

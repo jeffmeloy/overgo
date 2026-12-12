@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"fmt"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
@@ -21,7 +20,7 @@ func TestMOSSRotaryRefinementCUDAGolden(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	for _, length := range []int{2, 4} {
 		t.Run(fmt.Sprint(length), func(t *testing.T) {
 			p, e := compileRotaryRefinementProgram(refinementSpec(), 1e-6, length, dtype.BF16)
@@ -34,7 +33,7 @@ func TestMOSSRotaryRefinementCUDAGolden(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			defer runtime.Release(context.WithoutCancel(t.Context()), program)
+			defer runtime.Release(t.Context(), program)
 			feeds := refinementFeeds(t, p, oracle, prefix, dtype.BF16)
 			for _, node := range p.weightInputs {
 				values := feeds[node].Data
@@ -61,12 +60,12 @@ func TestMOSSRotaryRefinementRMSBoundary(t *testing.T) {
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "refinement-rms.safetensors")))(t)
 	defer source.Close()
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(context.WithoutCancel(t.Context()))
+	defer runtime.Close(t.Context())
 	b := tensor.NewBuilder()
 	x := b.Input("x", dtype.F32, tensor.MustShape(128))
 	y := b.BF16Round(b.RMSNormNativeMean(x, 1e-6))
 	program := testcheck.Must(runtime.Compile(t.Context(), "native RMS boundary", nil, y))(t)
-	defer runtime.Release(context.WithoutCancel(t.Context()), program)
+	defer runtime.Release(t.Context(), program)
 	got := testcheck.Must(runtime.Execute(t.Context(), program, map[*tensor.Tensor]reference.Value{x: {Shape: x.Shape, Data: refinementValues(t, source, "input")}}))(t)
 	want := refinementValues(t, source, "raw")
 	dtype.RoundBF16Slice(want)

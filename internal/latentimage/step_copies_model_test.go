@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -35,7 +34,7 @@ func TestMOSSStepsCopyNothingToTheHost(t *testing.T) {
 	var generator *Generator
 	defer func() {
 		if generator != nil {
-			closeReporting(t, context.WithoutCancel(ctx), generator)
+			closeReporting(t, ctx, generator)
 		}
 	}()
 	for _, section := range workflowSections(t) {
@@ -53,7 +52,7 @@ func TestMOSSStepsCopyNothingToTheHost(t *testing.T) {
 			request.Steps = steps
 			if generator == nil || generator.Reset(ctx, request) != nil {
 				if generator != nil {
-					closeReporting(t, context.WithoutCancel(ctx), generator)
+					closeReporting(t, ctx, generator)
 				}
 				generator = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
 			}

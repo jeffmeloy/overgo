@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -44,7 +43,7 @@ func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
 	adapter := testcheck.Must(readMediaAdapter(filepath.Join(testutil.ModelArtifactDir(t, "moss-ultra"), "adapters", "8-steps-dmd2-lora.safetensors")))(t)
 	const tokens, block = 64, 0
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(context.WithoutCancel(ctx))) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close(ctx)) })
 
 	draws := rand.New(rand.NewPCG(7, 11))
 	random := func(count int, scale float64) []float32 {

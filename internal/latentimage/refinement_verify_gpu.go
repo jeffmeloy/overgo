@@ -127,7 +127,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 		if err != nil {
 			return err
 		}
-		defer runtime.Close(context.WithoutCancel(ctx))
+		defer runtime.Close(ctx)
 	}
 	if stage == "conditioning-model" || stage == "conditioning" {
 		return verifyMOSSConditioningModel(ctx, runtime, modelRoot, referenceRoot, stage == "conditioning", output)
@@ -279,7 +279,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(context.WithoutCancel(ctx), program)
+			defer runtime.Release(ctx, program)
 			for name, node := range inputs {
 				values, err := safetensors.ReadF32(source.Tensors[name])
 				if err != nil {

@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -36,7 +35,7 @@ func TestThePromptIsRefinedOnceARequest(t *testing.T) {
 	var generator *Generator
 	defer func() {
 		if generator != nil {
-			closeReporting(t, context.WithoutCancel(ctx), generator)
+			closeReporting(t, ctx, generator)
 		}
 	}()
 	checked := false
@@ -55,7 +54,7 @@ func TestThePromptIsRefinedOnceARequest(t *testing.T) {
 			samplingRefinesOnce = once
 			if generator == nil || generator.Reset(ctx, request) != nil {
 				if generator != nil {
-					closeReporting(t, context.WithoutCancel(ctx), generator)
+					closeReporting(t, ctx, generator)
 				}
 				generator = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
 			}

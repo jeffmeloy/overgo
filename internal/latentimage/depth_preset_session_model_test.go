@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"encoding/base64"
 	"testing"
 
@@ -27,7 +26,7 @@ func TestADepthPresetRequestWithNoEndSamples(t *testing.T) {
 	}
 	half, whole := 0.5, 1.0
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, asking(nil)))(t)
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
+	defer closeReporting(t, ctx, generator)
 	for index, end := range []*float64{nil, &half} {
 		request := asking(end)
 		if index > 0 {

@@ -94,14 +94,14 @@ func loadRotaryGenerator(ctx context.Context, root string, profile Profile, requ
 	// The cache holds what two branches of the source's longest prompt hold.
 	limit, ok := checked.ProductInt(tensor.PairedExtent, profile.Prompt.MaxTokens, spec.TextHidden)
 	if !ok {
-		return nil, errors.Join(errors.New("rotary image: conditioning cache limit overflows"), runtime.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(errors.New("rotary image: conditioning cache limit overflows"), runtime.Close(ctx))
 	}
 	g := &Generator{profile: profile, modelDir: root, shape: LatentShape{ZDim: channels, Height: height, Width: width}, rotary: &rotaryGeneration{runtime: runtime, conditioner: conditioner, conditioned: media.ConditioningCache{Limit: limit, Kept: []string{""}}, transformer: spec, decoder: vae}}
 	if err = g.configureRotary(ctx, request); err == nil {
 		err = admitPicture(ctx, runtime, height*width, spec.Hidden)
 	}
 	if err != nil {
-		err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx)))
+		err = errors.Join(err, runtime.Close(ctx))
 		return nil, err
 	}
 	return g, nil
@@ -292,7 +292,7 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request) (_ *Gene
 	}
 	if len(missing) != 0 {
 		encoded, err := g.rotary.conditioner.encodeEach(ctx, g.rotary.runtime, texts, embeddings)
-		if err = errors.Join(err, g.rotary.runtime.ReleaseStageMemory(context.WithoutCancel(ctx))); err != nil {
+		if err = errors.Join(err, g.rotary.runtime.ReleaseStageMemory(ctx)); err != nil {
 			return nil, err
 		}
 		for position, index := range missing {
@@ -362,7 +362,7 @@ func (g *Generator) decodeRotary(ctx context.Context) (result EncodedImage, err 
 		return result, errors.New("rotary image: decoded latent is unavailable")
 	}
 	defer func() {
-		err = errors.Join(err, state.latent.outputs.Release(context.WithoutCancel(ctx)))
+		err = errors.Join(err, state.latent.outputs.Release(ctx))
 		state.latent = nil
 	}()
 	p := state.decoder
@@ -381,7 +381,7 @@ func (g *Generator) decodeRotary(ctx context.Context) (result EncodedImage, err 
 	}
 	program := state.decoding
 	defer func() {
-		err = errors.Join(err, state.runtime.ReleaseStageMemory(context.WithoutCancel(ctx)))
+		err = errors.Join(err, state.runtime.ReleaseStageMemory(ctx))
 	}()
 	decoding := processmeasure.Stage(ctx, "decoded on the card")
 	output, err := state.runtime.ExecuteDevice(ctx, program, nil, []driver.DevicePtr{state.latent.value.Pointer})
@@ -440,7 +440,7 @@ func (g *Generator) closeRotary(ctx context.Context) error {
 	g.rotary = nil
 	var err error
 	if state.latent != nil {
-		err = state.latent.outputs.Release(context.WithoutCancel(ctx))
+		err = state.latent.outputs.Release(ctx)
 	}
-	return errors.Join(err, state.runtime.Close(context.WithoutCancel(ctx)), state.conditioner.close())
+	return errors.Join(err, state.runtime.Close(ctx), state.conditioner.close())
 }

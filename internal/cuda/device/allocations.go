@@ -55,14 +55,15 @@ func (a *AllocationSet) Upload(ctx context.Context, payload []byte) (driver.Devi
 	return pointer, err
 }
 
-func (a *AllocationSet) Close(ctx context.Context) error {
+// Close frees the set's allocations whatever the context says (Worker.Cleanup).
+func (a *AllocationSet) Close(context.Context) error {
 	if a == nil || a.worker == nil {
 		return errors.New("CUDA allocation set is unavailable")
 	}
 	if len(a.pointers) == 0 {
 		return nil
 	}
-	err := a.worker.Do(ctx, func(state *State) error {
+	err := a.worker.Cleanup(func(state *State) error {
 		var result error
 		for _, pointer := range a.pointers {
 			result = errors.Join(result, state.Driver.MemFree(pointer))

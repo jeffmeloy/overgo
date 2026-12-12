@@ -27,12 +27,12 @@ func newResidentFixture(
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	graph, err := compileResidentWeights(ctx, runtime, label, source, inputs, nil, outputs...)
 	if err != nil {
-		_ = runtime.Close(context.WithoutCancel(ctx))
+		_ = runtime.Close(ctx)
 		t.Fatal(err)
 	}
 	fixture := &residentFixture{runtime: runtime, graph: graph}
 	t.Cleanup(func() {
-		if err := fixture.runtime.Close(context.WithoutCancel(ctx)); err != nil {
+		if err := fixture.runtime.Close(ctx); err != nil {
 			t.Errorf("close resident fixture: %v", err)
 		}
 	})

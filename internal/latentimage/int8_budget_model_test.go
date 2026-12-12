@@ -47,7 +47,7 @@ func textToImageCensus(t *testing.T) (map[string]int, TransformerSpec, int) {
 	}
 	request.Steps = int8BudgetSteps
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
+	defer closeReporting(t, ctx, generator)
 	session := testcheck.Must(generator.prepare(ctx, request))(t)
 	census := map[string]int{}
 	runtime := generator.rotary.runtime

@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +21,7 @@ func TestAPGIsAGuiderPreset(t *testing.T) {
 		t.Helper()
 		request := Request{Prompt: "blue cube", NegativePrompt: "red", Width: 48, Height: 32, Steps: steps, Seed: 42, Preset: preset}
 		g := testcheck.Must(LoadGenerator(t.Context(), root, profile, request))(t)
-		defer func() { testcheck.NoError(t, g.Close(context.WithoutCancel(t.Context()))) }()
+		defer func() { testcheck.NoError(t, g.Close(t.Context())) }()
 		g.observe = func(name string, values []float32) error {
 			switch {
 			case strings.HasPrefix(name, "prediction."):

@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -66,7 +65,7 @@ func holdInt8Layers(t *testing.T, transformer string) {
 	var capture int8LayerCapture
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/moss-ultra/int8_linear.json")))(t), &capture))
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, runtime.Close(context.WithoutCancel(ctx))) }()
+	defer func() { testcheck.NoError(t, runtime.Close(ctx)) }()
 	for _, captured := range capture.Cases {
 		rows, in := captured.Rows, captured.InFeatures
 		input := testcheck.Must(torchrng.CPUNormal(capture.Seed, rows*in))(t)
@@ -104,7 +103,7 @@ func holdInt8Layers(t *testing.T, transformer string) {
 				product = append(product, got[node].Data[row*int(part):(row+1)*int(part)]...)
 			}
 		}
-		testcheck.NoError(t, runtime.Release(context.WithoutCancel(ctx), program))
+		testcheck.NoError(t, runtime.Release(ctx, program))
 		// A value whose low 16 bits are set is no BF16 value the next node reads as one, and bf16Bits would digest its
 		// rounding (SQA-420).
 		if index := slices.IndexFunc(product, func(value float32) bool { return math.Float32bits(value)&0xffff != 0 }); index >= 0 {

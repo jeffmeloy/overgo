@@ -95,7 +95,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 			if vaeSession != nil {
 				testcheck.NoError(b, vaeSession.Close())
 			}
-			_ = testcheck.Must(ReleaseCardEncoders(context.WithoutCancel(ctx)))(b)
+			_ = testcheck.Must(ReleaseCardEncoders(ctx))(b)
 		}()
 
 		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, card, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
@@ -243,7 +243,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 						if err != nil {
 							return workflowclock.SectionResult{}, err
 						}
-						if err := vaeSession.releaseWorkspace(staged); err != nil {
+						if err := vaeSession.releaseWorkspace(); err != nil {
 							return workflowclock.SectionResult{}, err
 						}
 						if len(video.Data) == 0 || !media.OpensAsMP4(video.Data) {

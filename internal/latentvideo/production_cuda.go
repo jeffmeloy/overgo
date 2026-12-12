@@ -101,7 +101,7 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 	// the denoiser and VAE sessions; prompt rows stay cached in host memory.
 	if request.PromptForm() {
 		_, _, _, err := encodePrompts(ctx, text, request.Prompt, request.NegativePrompt)
-		_, releaseErr := ReleaseCardEncoders(context.WithoutCancel(ctx))
+		_, releaseErr := ReleaseCardEncoders(ctx)
 		if err := errors.Join(err, releaseErr); err != nil {
 			return nil, errors.Join(err, release())
 		}
@@ -222,13 +222,15 @@ func (r *WanRuntime) ensureDepthCard() (*vitencoder.DepthCard, error) {
 	return r.depthCard, nil
 }
 
-func (r *WanRuntime) estimateClipDepth(ctx context.Context, frames []image.Image, width, height int) ([]image.Image, error) {
+func (r *WanRuntime) estimateClipDepth(ctx context.Context, frames []image.Image, width, height int) (_ []image.Image, err error) {
 	depthCard, err := r.ensureDepthCard()
 	if err != nil {
 		return nil, err
 	}
 	done := processmeasure.Stage(ctx, "depth read")
 	defer done()
+	// The depth reads' run memory goes back on every exit, a cancelled read among them.
+	defer func() { err = errors.Join(err, r.depthSession.ReleaseStageMemory(ctx)) }()
 	out := make([]image.Image, len(frames))
 	for i, frame := range frames {
 		if err := ctx.Err(); err != nil {
@@ -249,9 +251,6 @@ func (r *WanRuntime) estimateClipDepth(ctx context.Context, frames []image.Image
 		gray := image.NewGray(image.Rect(0, 0, mapW, mapH))
 		copy(gray.Pix, depth)
 		out[i] = gray
-	}
-	if err := r.depthSession.ReleaseStageMemory(ctx); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
@@ -484,12 +483,10 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 				lat, _, encErr := encSession.Encode(c, plan, source)
 				return lat, encErr
 			}, condReq)
-			if err != nil {
-				return WanConditioning{}, err
-			}
 			// Release transient VAE encoder activation/cuDNN workspaces before
-			// denoising allocates its own workspace; encoder weights stay resident.
-			if err := encSession.codec.releaseWorkspace(ctx); err != nil {
+			// denoising allocates its own workspace, an encode that failed or was
+			// cancelled among them; encoder weights stay resident.
+			if err = errors.Join(err, encSession.codec.releaseWorkspace()); err != nil {
 				return WanConditioning{}, err
 			}
 			return built, nil

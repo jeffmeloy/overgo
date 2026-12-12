@@ -76,7 +76,7 @@ func verifyMOSSConditioningDelta(ctx context.Context, runtime *graphruntime.Resi
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(context.WithoutCancel(ctx), program)
+			defer runtime.Release(ctx, program)
 			expectedAttention, err := safetensors.ReadF32(sources[0].Tensors[name+".delta.output"])
 			if err != nil {
 				return err

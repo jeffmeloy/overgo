@@ -255,7 +255,7 @@ func (e *Executor) NewStrataRound(ctx context.Context, spec StrataRoundSpec) (*S
 	}
 	err := e.worker.Do(ctx, func(state *device.State) error { return r.init(state) })
 	if err != nil {
-		return nil, errors.Join(err, e.worker.Do(context.WithoutCancel(ctx), func(state *device.State) error { return r.release(state) }))
+		return nil, errors.Join(err, e.worker.Cleanup(r.release))
 	}
 	return r, nil
 }
@@ -434,12 +434,13 @@ func (r *StrataRound) release(state *device.State) error {
 	return errors.Join(errs...)
 }
 
-// CloseStrataRound releases the round on the executor's worker once the card has finished with it.
-func (e *Executor) CloseStrataRound(ctx context.Context, r *StrataRound) error {
+// CloseStrataRound releases the round on the executor's worker once the card has finished with it, whatever the
+// context says (device.Worker.Cleanup).
+func (e *Executor) CloseStrataRound(_ context.Context, r *StrataRound) error {
 	if r == nil {
 		return nil
 	}
-	return e.worker.Do(ctx, func(state *device.State) error {
+	return e.worker.Cleanup(func(state *device.State) error {
 		return errors.Join(state.Driver.StreamSynchronize(r.cs), r.release(state))
 	})
 }

@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -34,7 +33,7 @@ func TestMOSSRunsCFGZeroAndAGuidanceIntervalAsPresets(t *testing.T) {
 	draw := func(request Request) drawn {
 		t.Helper()
 		g := testcheck.Must(LoadGenerator(t.Context(), root, profile, request))(t)
-		defer func() { testcheck.NoError(t, g.Close(context.WithoutCancel(t.Context()))) }()
+		defer func() { testcheck.NoError(t, g.Close(t.Context())) }()
 		var result drawn
 		g.observe = func(name string, values []float32) error {
 			switch {

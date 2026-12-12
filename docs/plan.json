@@ -101,28 +101,6 @@
       ]
     },
     {
-      "id": "cuda-cleanup",
-      "title": "Restore safe device ownership after errors and cancellation",
-      "steps": [
-        {
-          "id": "media",
-          "title": "Release image and video resources even after cancellation or partial construction",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestCancelledImageCleanupReturnsToBaseline$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestVideoCleanupSurvivesCancellationAndPartialConstruction$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/cuda/device",
-            "internal/cuda/executor",
-            "internal/graphruntime"
-          ],
-          "rationale": "SQA-782. Use uncancelled cleanup for Release, Close, ReleaseStageMemory and releaseWorkspace on all exits. Clear previous rotary ownership only after release. Arm LiveEdit cleanup before compiling history. Unwind partial VAE allocation, copy and binding. Inject those failures, sink errors and cancellation with host doubles. Check live allocations and workers before retry. Extend TestWanDecodeCancellation to verify immediate release and recovered output.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
       "id": "review-regressions",
       "title": "Resolve reproduced errors before relying on affected serving and evaluation paths",
       "steps": [

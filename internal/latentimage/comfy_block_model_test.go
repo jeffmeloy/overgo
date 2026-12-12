@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -156,7 +155,7 @@ func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
 	int8Attention := testcheck.Must(int8AttentionLayers(source, spec.Layers))(t)
 	testcheck.NoError(t, source.Close())
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(context.WithoutCancel(ctx))) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close(ctx)) })
 	compile := func(label string, adapters []*mediaAdapter, strengths []float32, weights tensor.WeightBindings, merged []mergedProjection, bindings []tensor.WeightBindings, outputs ...*tensor.Tensor) *graphruntime.ResidentProgram {
 		t.Helper()
 		program := testcheck.Must(compileResidentWeights(ctx, session, label, transformer, weights, nil, outputs...))(t)

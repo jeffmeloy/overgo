@@ -73,7 +73,7 @@ func (c *CaptionConditioner) Refine(ctx context.Context, caption string) (_ []fl
 	if len(c.held) == 1 {
 		c.held = append(c.held, program)
 	} else {
-		defer func() { err = errors.Join(err, c.session.Release(context.WithoutCancel(ctx), program)) }()
+		defer func() { err = errors.Join(err, c.session.Release(ctx, program)) }()
 	}
 	// A token of text has no picture coordinates, so the table of any picture holds its row.
 	rope, err := CoordinateRotary(c.spec.HeadDim, tensor.SingletonExtent, tensor.SingletonExtent, tokens, c.spec.RopeTheta)
@@ -97,5 +97,5 @@ func (c *CaptionConditioner) Close(ctx context.Context) error {
 	}
 	session := c.session
 	c.session = nil
-	return errors.Join(session.Close(context.WithoutCancel(ctx)), c.conditioner.close())
+	return errors.Join(session.Close(ctx), c.conditioner.close())
 }

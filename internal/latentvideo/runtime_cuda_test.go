@@ -150,6 +150,11 @@ func TestWanDecodeCancellation(t *testing.T) {
 		return frames, result
 	}
 	before, _ := generateFrames()
+	// A finished request has given its decode workspace back; a cancelled one gives it back as it returns.
+	// The decoder's own MemoryStats reads under its last request's context, here a cancelled one, so the card's
+	// accounting is read from its worker under the test's.
+	held := func() driver.MemoryStats { return testcheck.Must(generator.decoder.worker.MemoryStats(t.Context()))(t) }
+	idle := held()
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(context.Canceled)
 	frames := 0
@@ -161,6 +166,10 @@ func TestWanDecodeCancellation(t *testing.T) {
 	_, err := generator.Generate(ctx, request)
 	if !errors.Is(err, context.Canceled) || frames != tensor.SingletonExtent {
 		t.Fatalf("decode cancellation returned %v after %d frames", err, frames)
+	}
+	if after := held(); after.CurrentBytes != idle.CurrentBytes || after.Allocations != idle.Allocations {
+		t.Fatalf("the cancelled decode holds %d bytes in %d allocations; want the idle session's %d in %d",
+			after.CurrentBytes, after.Allocations, idle.CurrentBytes, idle.Allocations)
 	}
 	after, got := generateFrames()
 	manifest, _ := loadDenoiseManifest(t, "g4_denoise.json")

@@ -84,6 +84,16 @@ func newReferenceEditDenoiserCUDASession(
 	if err != nil {
 		return nil, err
 	}
+	// The history programs are compiled before the card is opened, so a failure among them leaves nothing to close.
+	warm := make(map[int]*DenoiserProgram)
+	for startFrame := framesPerChunk; startFrame < totalFrames; startFrame += framesPerChunk {
+		warm[startFrame], err = compileDenoiserProgramHistory(config, weights, geometry, precision, denoiserHistory{
+			Tokens: startFrame * geometry.Seq / framesPerChunk, StartFrame: startFrame,
+		}, attention)
+		if err != nil {
+			return nil, err
+		}
+	}
 	worker, err := device.New(ordinal)
 	if err != nil {
 		return nil, err
@@ -94,17 +104,9 @@ func newReferenceEditDenoiserCUDASession(
 	}
 	session = &referenceEditDenoiserCUDASession{
 		worker: worker, cuda: cuda, allocs: device.NewAllocationSet(worker),
-		cold: cold, warm: make(map[int]*DenoiserProgram), warmExecutions: make(map[int]*executor.IndexedGraph),
+		cold: cold, warm: warm, warmExecutions: make(map[int]*executor.IndexedGraph),
 		targets: make(map[int]*executor.RetainedTargets), ctx: ctx,
 		stats: referenceEditDenoiserStats{Layers: layers, HistoryTokens: localAttentionFrames * geometry.Seq / framesPerChunk},
-	}
-	for startFrame := framesPerChunk; startFrame < totalFrames; startFrame += framesPerChunk {
-		session.warm[startFrame], err = compileDenoiserProgramHistory(config, weights, geometry, precision, denoiserHistory{
-			Tokens: startFrame * geometry.Seq / framesPerChunk, StartFrame: startFrame,
-		}, attention)
-		if err != nil {
-			return session, err
-		}
 	}
 	defer func() {
 		if err != nil {
@@ -324,7 +326,7 @@ func (s *referenceEditDenoiserCUDASession) projectContexts(textContext, negative
 	var negative *executor.RetainedOutputs
 	if guided {
 		if negative, err = project(negativeContext); err != nil {
-			return errors.Join(err, text.Release(context.WithoutCancel(s.ctx)))
+			return errors.Join(err, text.Release(s.ctx))
 		}
 	}
 	previous := []*executor.RetainedOutputs{s.contextRetained, s.negativeRetained}
@@ -332,7 +334,7 @@ func (s *referenceEditDenoiserCUDASession) projectContexts(textContext, negative
 	defer func() {
 		for _, held := range previous {
 			if held != nil {
-				err = errors.Join(err, held.Release(context.WithoutCancel(s.ctx)))
+				err = errors.Join(err, held.Release(s.ctx))
 			}
 		}
 	}()
@@ -422,13 +424,13 @@ func (s *referenceEditDenoiserCUDASession) RunChunk(ctx context.Context, patchTo
 	}
 	head, err := next.CopyToHost(ctx, program.Head)
 	if err != nil {
-		return nil, errors.Join(err, next.Release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, next.Release(ctx))
 	}
 	if commitHistory {
 		s.historyFrames += program.Geometry.LatentFrames
 		s.historyProgram = program
 	}
-	if err := next.Release(context.WithoutCancel(ctx)); err != nil {
+	if err := next.Release(ctx); err != nil {
 		return nil, err
 	}
 	s.stats.Runs++
@@ -465,17 +467,17 @@ func (s *referenceEditDenoiserCUDASession) Close() error {
 	var errs []error
 	for _, held := range []*executor.RetainedOutputs{s.contextRetained, s.negativeRetained} {
 		if held != nil {
-			errs = append(errs, held.Release(context.WithoutCancel(s.ctx)))
+			errs = append(errs, held.Release(s.ctx))
 		}
 	}
 	s.contextRetained, s.negativeRetained = nil, nil
-	errs = append(errs, executor.ReleaseDeviceBuffers(context.WithoutCancel(s.ctx), append(s.cacheKeys, s.cacheValues...)...))
+	errs = append(errs, executor.ReleaseDeviceBuffers(s.ctx, append(s.cacheKeys, s.cacheValues...)...))
 	s.cacheKeys, s.cacheValues = nil, nil
 	if s.headBuffer != nil {
-		errs = append(errs, s.headBuffer.Release(context.WithoutCancel(s.ctx)))
+		errs = append(errs, s.headBuffer.Release(s.ctx))
 		s.headBuffer = nil
 	}
-	errs = append(errs, s.allocs.Close(context.WithoutCancel(s.ctx)))
+	errs = append(errs, s.allocs.Close(s.ctx))
 	if s.cuda != nil {
 		errs = append(errs, s.cuda.Close())
 		s.cuda = nil

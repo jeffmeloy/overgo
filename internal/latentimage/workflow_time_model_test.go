@@ -93,13 +93,13 @@ func BenchmarkTheUltraWorkflow(b *testing.B) {
 	var generator *Generator
 	defer func() {
 		if generator != nil {
-			closeReporting(b, context.WithoutCancel(ctx), generator)
+			closeReporting(b, ctx, generator)
 		}
 	}()
 	for b.Loop() {
 		// Each sitting starts from a generator loaded in it, as ComfyUI's pass-1 starts from its models loaded.
 		if generator != nil {
-			closeReporting(b, context.WithoutCancel(ctx), generator)
+			closeReporting(b, ctx, generator)
 			generator = nil
 		}
 		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, path, quietmachine.Name, os.Stderr, card, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
@@ -117,7 +117,7 @@ func BenchmarkTheUltraWorkflow(b *testing.B) {
 						loading := processmeasure.Stage(staged, "load")
 						if generator == nil || generator.Reset(staged, request) != nil {
 							if generator != nil {
-								closeReporting(b, context.WithoutCancel(ctx), generator)
+								closeReporting(b, ctx, generator)
 							}
 							generator = testcheck.Must(LoadGenerator(staged, root, profile, request))(b)
 						}

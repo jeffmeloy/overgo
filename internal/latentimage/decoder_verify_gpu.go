@@ -114,7 +114,7 @@ func verifyMOSSDecoder(ctx context.Context, runtime *graphruntime.ResidentSessio
 	if err != nil {
 		return err
 	}
-	defer runtime.Release(context.WithoutCancel(ctx), program)
+	defer runtime.Release(ctx, program)
 	feeds := map[*tensor.Tensor]reference.Value{p.Latent: {Shape: p.Latent.Shape, Data: values}}
 	hashes := map[string][sha256.Size]byte{}
 	failures := 0

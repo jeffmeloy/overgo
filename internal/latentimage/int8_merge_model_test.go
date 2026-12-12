@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -102,7 +101,7 @@ func holdLoRAMerge(t *testing.T, root string) {
 	defer func() { testcheck.NoError(t, runtime.Close()) }()
 	placed := map[string]driver.DevicePtr{}
 	defer func() {
-		testcheck.NoError(t, worker.Do(context.WithoutCancel(ctx), func(state *device.State) (err error) {
+		testcheck.NoError(t, worker.Cleanup(func(state *device.State) (err error) {
 			for _, pointer := range placed {
 				err = errors.Join(err, state.Driver.MemFree(pointer))
 			}

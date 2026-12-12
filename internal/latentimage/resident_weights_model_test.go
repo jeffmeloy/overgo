@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -30,7 +29,7 @@ func TestASecondMOSSRequestCopiesNoWeights(t *testing.T) {
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	request := Request{Prompt: "a lighthouse at dusk", Width: 1024, Height: 576, Seed: 7, Steps: 2}
 	generator, loaded := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t), true
-	defer closeReporting(t, context.WithoutCancel(ctx), generator)
+	defer closeReporting(t, ctx, generator)
 	type sampled struct {
 		copied uint64
 		wall   time.Duration
@@ -92,7 +91,7 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 	closed := false
 	defer func() {
 		if !closed {
-			closeReporting(t, context.WithoutCancel(ctx), generator)
+			closeReporting(t, ctx, generator)
 		}
 	}()
 	copied := func() uint64 {
@@ -130,7 +129,7 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 		if change() == nil {
 			t.Error("the adapter its session keeps a merge for was changed under its name while the session lived; want the writer refused")
 		}
-		closeReporting(t, context.WithoutCancel(ctx), generator)
+		closeReporting(t, ctx, generator)
 		closed = true
 		if err := change(); err != nil {
 			t.Errorf("the adapter stayed held after its session closed: %v; want it the writer's", err)
@@ -146,7 +145,7 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 	if remerged <= kept*2 || rekept*4 >= remerged {
 		t.Errorf("after modifying the adapter under a live session, requests copied %d and then %d bytes (prior kept=%d); want re-merge then kept", remerged, rekept, kept)
 	}
-	closeReporting(t, context.WithoutCancel(ctx), generator)
+	closeReporting(t, ctx, generator)
 	closed = true
 }
 

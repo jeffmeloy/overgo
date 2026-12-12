@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -98,7 +97,7 @@ func TestTheUltraEncoderConditionsAsComfyUIDoes(t *testing.T) {
 		texts[index], embeddings[index] = text, embedding
 	}
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(context.WithoutCancel(ctx))) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close(ctx)) })
 	hidden := testcheck.Must(conditioner.encodeEach(ctx, session, texts, embeddings))(t)
 
 	encoded := make(map[string][]float32, len(golden.Cases))

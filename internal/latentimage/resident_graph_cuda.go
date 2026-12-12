@@ -29,7 +29,7 @@ func compileResidentWeights(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, session.Release(context.WithoutCancel(ctx), program))
+			err = errors.Join(err, session.Release(ctx, program))
 		}
 	}()
 	source, err := safetensors.OpenSource(sourcePath)

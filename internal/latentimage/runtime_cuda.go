@@ -430,7 +430,7 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 		return nil, err
 	}
 	if err := admitPicture(ctx, pipeline.runtime, gridH*gridW, spec.Transformer.Hidden); err != nil {
-		return nil, errors.Join(err, pipeline.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, pipeline.Close(ctx))
 	}
 	schedule, err := flowSchedule(request)
 	if err != nil {
@@ -715,7 +715,7 @@ func (g *Generator) Close(ctx context.Context) error {
 	}
 	// The files the session held beside its model (its adapters, its depth checkpoint) go with it, so they may be
 	// replaced and the next session reads them again (adapter-hold).
-	pictures := g.pictures.close(context.WithoutCancel(ctx))
+	pictures := g.pictures.close(ctx)
 	if g.held != nil {
 		pictures = errors.Join(pictures, g.held())
 	}
@@ -726,7 +726,7 @@ func (g *Generator) Close(ctx context.Context) error {
 	if g.pipeline == nil {
 		return pictures
 	}
-	err := g.pipeline.Close(context.WithoutCancel(ctx))
+	err := g.pipeline.Close(ctx)
 	g.pipeline = nil
 	g.embed = nil
 	return errors.Join(pictures, err)

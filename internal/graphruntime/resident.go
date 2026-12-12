@@ -138,9 +138,14 @@ func NewResidentSession(ordinal int) (*ResidentSession, error) {
 		_ = worker.Close()
 		return nil, err
 	}
-	return &ResidentSession{
-		worker: worker, executor: runtime, byBinding: make(map[residentBinding]int),
-	}, nil
+	return NewResidentSessionOn(worker, runtime), nil
+}
+
+// NewResidentSessionOn opens a session on worker that runs its programs on runtime, and closes both with it. A session
+// on a host worker (hostworker) and no runtime runs no graph: its releases and close run as a card's do, for a test of
+// how its callers give them back.
+func NewResidentSessionOn(worker *device.Worker, runtime *executor.Executor) *ResidentSession {
+	return &ResidentSession{worker: worker, executor: runtime, byBinding: make(map[residentBinding]int)}
 }
 
 // Compile fixes one graph and its dynamic input order.
@@ -443,12 +448,12 @@ func (s *ResidentSession) Retain(
 	return s.executor.ExecuteRetainedCompiled(ctx, program.Graph, host, program.Inputs, nil, nil)
 }
 
-// Release drops program references and frees unshared inputs.
-func (s *ResidentSession) Release(ctx context.Context, programs ...*ResidentProgram) error {
+// Release drops program references and frees unshared inputs, whatever the context says (device.Worker.Cleanup).
+func (s *ResidentSession) Release(_ context.Context, programs ...*ResidentProgram) error {
 	if s == nil || s.worker == nil {
 		return errors.New("resident session is unavailable")
 	}
-	return s.worker.Do(ctx, func(state *device.State) error {
+	return s.worker.Cleanup(func(state *device.State) error {
 		var errs []error
 		for _, program := range programs {
 			if program == nil {
@@ -469,12 +474,13 @@ func (s *ResidentSession) Release(ctx context.Context, programs ...*ResidentProg
 
 // Unkeep drops the session's own hold (Keep) on each input it keeps of source, freeing those no program binds: a
 // source whose inputs are no longer asked for, an adapter file replaced under its name, whose pairs had stayed on the
-// card under its earlier content until the session closed (moss-merge-compute).
-func (s *ResidentSession) Unkeep(ctx context.Context, source string) error {
+// card under its earlier content until the session closed (moss-merge-compute). It frees them whatever the context
+// says (device.Worker.Cleanup).
+func (s *ResidentSession) Unkeep(_ context.Context, source string) error {
 	if s == nil || s.worker == nil {
 		return errors.New("resident session is unavailable")
 	}
-	return s.worker.Do(ctx, func(state *device.State) error {
+	return s.worker.Cleanup(func(state *device.State) error {
 		var errs []error
 		for index := range s.kept {
 			if s.allocations[index].key.source == source {
@@ -524,7 +530,8 @@ func (s *ResidentSession) trim() {
 
 // ReleaseStageMemory frees the execution memory a finished stage leaves for its
 // next run, for a session whose next stage places other weights. Bound inputs,
-// compiled programs and retained outputs stay.
+// compiled programs and retained outputs stay. It frees them whatever the
+// context says (executor.Executor.ReleaseStageMemory).
 func (s *ResidentSession) ReleaseStageMemory(ctx context.Context) error {
 	if s == nil || s.executor == nil {
 		return errors.New("resident session is unavailable")
@@ -549,6 +556,14 @@ func (s *ResidentSession) StaticBytes() uint64 {
 		return uint64(tensor.FirstOffset)
 	}
 	return s.staticBytes
+}
+
+// Cleanup runs one release or close in the session device context, whatever any context says (device.Worker.Cleanup).
+func (s *ResidentSession) Cleanup(operation func(*device.State) error) error {
+	if s == nil || s.worker == nil || operation == nil {
+		return errors.New("resident device operation is unavailable")
+	}
+	return s.worker.Cleanup(operation)
 }
 
 // Do runs one operation in the session device context.
@@ -600,8 +615,8 @@ func (s *ResidentSession) Stats(ctx context.Context) (ResidentStats, error) {
 	return ResidentStats{StaticBytes: s.staticBytes, HeldBytes: held, Device: deviceStats, Execution: executionStats}, err
 }
 
-// Close releases all resident resources.
-func (s *ResidentSession) Close(ctx context.Context) error {
+// Close releases all resident resources, whatever the context says (device.Worker.Cleanup).
+func (s *ResidentSession) Close(context.Context) error {
 	if s == nil {
 		return nil
 	}
@@ -611,7 +626,7 @@ func (s *ResidentSession) Close(ctx context.Context) error {
 		s.executor = nil
 	}
 	if s.worker != nil && len(s.allocations) != 0 {
-		errs = append(errs, s.worker.Do(ctx, func(state *device.State) error {
+		errs = append(errs, s.worker.Cleanup(func(state *device.State) error {
 			var freeErrors []error
 			freed := map[*residentChunk]bool{}
 			for index := range s.allocations {

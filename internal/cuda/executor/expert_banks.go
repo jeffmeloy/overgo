@@ -49,7 +49,7 @@ func (e *Executor) SetExpertBanks(source ExpertBanks) error {
 		return errors.New("expert bank executor is closed")
 	}
 	// Memory lent to the previous owner comes back first.
-	if err := e.worker.Do(context.Background(), func(state *device.State) error {
+	if err := e.worker.Cleanup(func(state *device.State) error {
 		var staging, scores driver.DevicePtr
 		var stagingBytes, scoreBytes uint64
 		if e.resources.blas != nil {

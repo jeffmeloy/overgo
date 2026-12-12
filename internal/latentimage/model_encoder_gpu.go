@@ -221,7 +221,7 @@ func (c *modelConditioner) encodeHolding(ctx context.Context, session *graphrunt
 	if held != nil {
 		*held = append(*held, program)
 	} else {
-		defer func() { err = errors.Join(err, session.Release(context.WithoutCancel(ctx), program)) }()
+		defer func() { err = errors.Join(err, session.Release(ctx, program)) }()
 	}
 	p.feeds[p.input] = reference.Value{Shape: p.input.Shape, Data: embedding}
 	result, err := session.Execute(ctx, program, p.feeds)
@@ -268,14 +268,14 @@ func (c *modelConditioner) encodeEach(ctx context.Context, session *graphruntime
 	outputs := make([]*tensor.Tensor, len(texts))
 	defer func() {
 		for _, retained := range rows {
-			err = errors.Join(err, retained.Release(context.WithoutCancel(ctx)))
+			err = errors.Join(err, retained.Release(ctx))
 		}
 	}()
 	for block := range int(c.catalog.Spec.BlockCount) {
 		programs := make([]*graphruntime.ResidentProgram, 0, len(texts))
 		for index, text := range texts {
 			if err := c.encodeBlock(ctx, session, block, text, embeddings[index], &rows[index], &outputs[index], &programs); err != nil {
-				return nil, errors.Join(err, session.Release(context.WithoutCancel(ctx), programs...))
+				return nil, errors.Join(err, session.Release(ctx, programs...))
 			}
 		}
 		// The block's weights are given back before the next block's are placed.
@@ -346,7 +346,7 @@ func (p *modelEncoderProgram) resident(ctx context.Context, session *graphruntim
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, session.Release(context.WithoutCancel(ctx), program))
+			err = errors.Join(err, session.Release(ctx, program))
 		}
 	}()
 	for _, node := range p.weights {

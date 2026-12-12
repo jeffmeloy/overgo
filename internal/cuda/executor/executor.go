@@ -219,8 +219,9 @@ func (b *DeviceBuffer) Release(ctx context.Context) error {
 	return ReleaseDeviceBuffers(ctx, b)
 }
 
-// ReleaseDeviceBuffers: returns one ownership group through one worker transaction.
-func ReleaseDeviceBuffers(ctx context.Context, buffers ...*DeviceBuffer) error {
+// ReleaseDeviceBuffers: returns one ownership group through one worker transaction, whatever the context says
+// (device.Worker.Cleanup).
+func ReleaseDeviceBuffers(_ context.Context, buffers ...*DeviceBuffer) error {
 	active := make([]*DeviceBuffer, 0, len(buffers))
 	seen := make(map[*DeviceBuffer]struct{}, len(buffers))
 	for _, buffer := range buffers {
@@ -270,9 +271,9 @@ func ReleaseDeviceBuffers(ctx context.Context, buffers ...*DeviceBuffer) error {
 	if executor.closed || executor.worker == nil {
 		return errors.New("CUDA executor is closed")
 	}
-	return executor.worker.Do(ctx, func(state *device.State) error {
+	return executor.worker.Cleanup(func(state *device.State) error {
 		// Ownership transfers when this callback runs, even if trimming a
-		// returned allocation fails. A canceled submission retains ownership.
+		// returned allocation fails.
 		for _, buffer := range owners {
 			buffer.released = true
 			buffer.lease = deviceBufferLease{}
@@ -366,7 +367,8 @@ func (r *RetainedOutputs) CopyToHost(
 	return reference.Value{Shape: value.Shape, Data: data}, err
 }
 
-func (r *RetainedOutputs) Release(ctx context.Context) error {
+// Release returns the outputs' buffers to the pool whatever the context says (device.Worker.Cleanup).
+func (r *RetainedOutputs) Release(context.Context) error {
 	if r == nil {
 		return nil
 	}
@@ -383,14 +385,11 @@ func (r *RetainedOutputs) Release(ctx context.Context) error {
 		if r.executor.closed || r.executor.worker == nil {
 			releaseErr = errors.New("CUDA executor is closed")
 		} else {
-			releaseErr = r.executor.worker.Do(ctx, func(state *device.State) error {
+			releaseErr = r.executor.worker.Cleanup(func(state *device.State) error {
 				return r.executor.resources.buffers.release(state, r.leases...)
 			})
 		}
 		r.executor.mu.RUnlock()
-	}
-	if releaseErr != nil && (errors.Is(releaseErr, context.Canceled) || errors.Is(releaseErr, context.DeadlineExceeded)) {
-		return releaseErr
 	}
 	r.released = true
 	r.values = nil
@@ -1787,9 +1786,7 @@ func (e *Executor) Close() error {
 		return nil
 	}
 	var errs []error
-	if err := e.worker.Do(context.Background(), func(state *device.State) error {
-		return e.closeResources(state)
-	}); err != nil {
+	if err := e.worker.Cleanup(e.closeResources); err != nil {
 		errs = append(errs, err)
 	}
 	if e.ownsWorker {
@@ -1822,7 +1819,7 @@ func (e *Executor) DropGraphExecs(state *device.State) error {
 // ReleaseWeightStaging ends a weight-streaming phase. Captured graphs must be
 // discarded before releasing the staging storage their launches can reference.
 // Resident values and reusable execution buffers remain owned by the executor.
-func (e *Executor) ReleaseWeightStaging(ctx context.Context) error {
+func (e *Executor) ReleaseWeightStaging(context.Context) error {
 	if e == nil {
 		return nil
 	}
@@ -1831,7 +1828,7 @@ func (e *Executor) ReleaseWeightStaging(ctx context.Context) error {
 	if e.closed || e.worker == nil {
 		return nil
 	}
-	return e.worker.Do(ctx, func(state *device.State) error {
+	return e.worker.Cleanup(func(state *device.State) error {
 		if err := e.resources.graphExecs.drop(state); err != nil {
 			return err
 		}
@@ -1843,8 +1840,9 @@ func (e *Executor) ReleaseWeightStaging(ctx context.Context) error {
 // staging, the attention scores and the buffer pool's free buffers. A session that moves one request through stages of many
 // gigabytes each calls it between them, so a stage's memory is not held beside the next stage's weights: MOSS's text encoder
 // was placed beside the 4.5 GiB its first request's denoiser had left, raising every later request's peak from 13.0 to 17.5
-// GiB. Bound inputs, compiled programs and retained outputs stay, and the next run allocates its own again.
-func (e *Executor) ReleaseStageMemory(ctx context.Context) error {
+// GiB. Bound inputs, compiled programs and retained outputs stay, and the next run allocates its own again. It frees them
+// whatever the context says (device.Worker.Cleanup).
+func (e *Executor) ReleaseStageMemory(context.Context) error {
 	if e == nil {
 		return nil
 	}
@@ -1853,7 +1851,7 @@ func (e *Executor) ReleaseStageMemory(ctx context.Context) error {
 	if e.closed || e.worker == nil {
 		return nil
 	}
-	return e.worker.Do(ctx, func(state *device.State) error {
+	return e.worker.Cleanup(func(state *device.State) error {
 		if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
 			return err
 		}

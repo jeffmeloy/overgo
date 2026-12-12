@@ -54,6 +54,12 @@ const workerPolls = 1 << 8
 
 // New: starts CUDA worker for device ordinal
 func New(ordinal int) (*Worker, error) {
+	return Start(func() (*State, error) { return initialize(ordinal) }, shutdown)
+}
+
+// Start runs a worker on a thread of its own: open makes the State its requests run with, and stop ends it as the
+// worker closes. A host worker (hostworker) opens an empty State, so a test drives a worker's callers without a card.
+func Start(open func() (*State, error), stop func(*State) error) (*Worker, error) {
 	worker := &Worker{
 		requests: make(chan request),
 		stop:     make(chan chan error),
@@ -61,7 +67,7 @@ func New(ordinal int) (*Worker, error) {
 	}
 	worker.close = sync.OnceValue(worker.stopAndWait)
 	initialized := make(chan error, 1)
-	go worker.run(ordinal, initialized)
+	go worker.run(open, stop, initialized)
 	if err := <-initialized; err != nil {
 		<-worker.done
 		return nil, err
@@ -111,6 +117,13 @@ func (w *Worker) Do(ctx context.Context, function func(*State) error) error {
 	case <-w.done:
 		return errors.New("CUDA worker closed before request completed")
 	}
+}
+
+// Cleanup runs function on the worker's thread whatever the caller's context says: a release or close is how device
+// memory, a module or a stream returns, and one a cancelled request skipped held it until the process ended (SQA-782).
+// Every release and close goes through it, so none can be handed a context that cancels it.
+func (w *Worker) Cleanup(function func(*State) error) error {
+	return w.Do(context.Background(), function)
 }
 
 // Spin starts or stops the worker polling for requests in place of waiting on its channel, as a decode loop's host
@@ -176,12 +189,12 @@ func (w *Worker) ExecutionStats(ctx context.Context) (driver.ExecutionStats, err
 	return result, err
 }
 
-func (w *Worker) run(ordinal int, initialized chan<- error) {
+func (w *Worker) run(open func() (*State, error), stop func(*State) error, initialized chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(w.done)
 
-	state, err := initialize(ordinal)
+	state, err := open()
 	initialized <- err
 	if err != nil {
 		return
@@ -210,7 +223,7 @@ func (w *Worker) run(ordinal int, initialized chan<- error) {
 			case req := <-w.requests:
 				serve(req)
 			case result := <-w.stop:
-				result <- shutdown(state)
+				result <- stop(state)
 				return
 			default:
 			}
@@ -220,7 +233,7 @@ func (w *Worker) run(ordinal int, initialized chan<- error) {
 		case req := <-w.requests:
 			serve(req)
 		case result := <-w.stop:
-			result <- shutdown(state)
+			result <- stop(state)
 			return
 		}
 	}

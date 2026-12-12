@@ -591,10 +591,10 @@ func (p *ResidentImagePipeline) encodeBlocks(ctx context.Context, embed referenc
 			return
 		}
 		if !kept(rows) {
-			err = errors.Join(err, rows.outputs.Release(context.WithoutCancel(ctx)))
+			err = errors.Join(err, rows.outputs.Release(ctx))
 		}
 		for _, held := range selected {
-			err = errors.Join(err, held.outputs.Release(context.WithoutCancel(ctx)))
+			err = errors.Join(err, held.outputs.Release(ctx))
 		}
 	}()
 	for layer := range p.Encoder.E.SelectLayers[len(p.Encoder.E.SelectLayers)-1] {
@@ -751,11 +751,11 @@ func (p *ResidentImagePipeline) DecodeHWC(ctx context.Context) ([]float32, int, 
 	}
 	value, ok := bridged.Value(p.vaeOutput)
 	if !ok {
-		_ = bridged.Release(context.WithoutCancel(ctx))
+		_ = bridged.Release(ctx)
 		return nil, 0, 0, errors.New("resident image pipeline: VAE latent is unavailable")
 	}
 	results, err := p.runtime.ExecuteDevice(ctx, p.vae, nil, []driver.DevicePtr{value.Pointer})
-	releaseErr := bridged.Release(context.WithoutCancel(ctx))
+	releaseErr := bridged.Release(ctx)
 	if err != nil || releaseErr != nil {
 		return nil, 0, 0, errors.Join(err, releaseErr)
 	}
@@ -773,9 +773,7 @@ func (p *ResidentImagePipeline) Finish(ctx context.Context) error {
 		return errors.New("resident image pipeline: generation is unavailable")
 	}
 	err := p.latent.outputs.Release(ctx)
-	if err == nil {
-		p.latent = nil
-	}
+	p.latent = nil
 	return err
 }
 
@@ -789,14 +787,9 @@ func (c *ResidentConditioning) Release(ctx context.Context) error {
 	if pipeline.conditioning != c || c.outputs == nil {
 		return nil
 	}
-	err := c.outputs.Release(ctx)
-	if err == nil {
-		pipeline.conditioning = nil
-		c.outputs = nil
-		c.value = executor.DeviceValue{}
-		c.pipeline = nil
-	}
-	return err
+	// A release gives the outputs back whatever it reports (executor.RetainedOutputs.Release).
+	pipeline.conditioning = nil
+	return c.release(ctx)
 }
 
 func (p *ResidentImagePipeline) Close(ctx context.Context) error {

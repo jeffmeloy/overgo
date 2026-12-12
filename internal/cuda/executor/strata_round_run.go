@@ -284,7 +284,7 @@ func (e *Executor) RunStrataRound(ctx context.Context, r *StrataRound, tokens []
 	}
 	served := r.serve(ctx, e, tokens, pool)
 	// out_ is the mapped h_out_: synced, it is readable
-	synced := e.worker.Do(context.WithoutCancel(ctx), func(state *device.State) error { return state.Driver.StreamSynchronize(r.cs) })
+	synced := e.worker.Cleanup(func(state *device.State) error { return state.Driver.StreamSynchronize(r.cs) })
 	if err := errors.Join(served, synced); err != nil {
 		return err
 	}

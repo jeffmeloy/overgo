@@ -101,6 +101,20 @@ func declaredInt8(directory string, layers int, projections, attention bool) (he
 	return held, declared, nil
 }
 
+// handOver releases the programs a session's last sampling left it (previous); they stay previous's, which the sampling
+// releases as it ends, until their release has run: cleared before it, a release that failed had left them on the
+// card until the session closed (SQA-782).
+func handOver(ctx context.Context, runtime *graphruntime.ResidentSession, previous *[]*graphruntime.ResidentProgram) error {
+	if len(*previous) == 0 {
+		return nil
+	}
+	if err := runtime.Release(ctx, *previous...); err != nil {
+		return err
+	}
+	*previous = nil
+	return nil
+}
+
 // runRotarySampling retains latents through guidance and Euler updates.
 // The caller owns the session and returned latent, and observations alone download intermediate values.
 // Where kept holds the programs a session's last sampling left it, their transformer weights stay on the card for this
@@ -130,9 +144,9 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		} else {
 			*kept = programs
 		}
-		err = errors.Join(err, runtime.Release(context.WithoutCancel(ctx), released...))
+		err = errors.Join(err, runtime.Release(ctx, released...))
 		if err != nil && result != nil {
-			err = errors.Join(err, result.outputs.Release(context.WithoutCancel(ctx)))
+			err = errors.Join(err, result.outputs.Release(ctx))
 			result = nil
 		}
 	}()
@@ -185,12 +199,8 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			}
 		}
 		// The last sampling's programs go once this one holds the transformer's weights, before its adapters are read.
-		if len(previous) > 0 {
-			released := previous
-			previous = nil
-			if e := runtime.Release(ctx, released...); e != nil {
-				return branch{}, e
-			}
+		if e := handOver(ctx, runtime, &previous); e != nil {
+			return branch{}, e
 		}
 		for index, adapter := range settings.adapters {
 			if e := bindAdapterInputs(ctx, runtime, program, "rotary sampling "+name, adapter, p.adapterInputs[index]); e != nil {
@@ -214,7 +224,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 				return branch{}, e
 			}
 			rows, e := out.CopyToHost(ctx, refiner.output)
-			out.Release(context.WithoutCancel(ctx))
+			out.Release(ctx)
 			if e != nil {
 				return branch{}, e
 			}
@@ -305,7 +315,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			}
 			value, ok := out.Value(held)
 			if !ok {
-				out.Release(context.WithoutCancel(ctx))
+				out.Release(ctx)
 				return nil, errors.New("rotary sampling: held value missing")
 			}
 			return &residentLatent{outputs: out, node: held, value: value}, nil
@@ -360,7 +370,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 	defer func() {
 		for _, value := range held {
 			if value != nil {
-				err = errors.Join(err, value.outputs.Release(context.WithoutCancel(ctx)))
+				err = errors.Join(err, value.outputs.Release(ctx))
 			}
 		}
 	}()
@@ -391,7 +401,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		}
 		noise = torchrng.NewStream(settings.seed)
 		defer func() {
-			err = errors.Join(err, runtime.Do(context.WithoutCancel(ctx), func(state *device.State) error {
+			err = errors.Join(err, runtime.Cleanup(func(state *device.State) error {
 				return errors.Join(noise.Close(state), stepper.Close(state))
 			}))
 		}()
@@ -404,7 +414,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		}
 		released := lastPrediction
 		lastPrediction = nil
-		return released.outputs.Release(context.WithoutCancel(ctx))
+		return released.outputs.Release(ctx)
 	}
 	// buffer is a device value of the latent's shape the step writes into, made once from the current latent.
 	buffer := func(value **residentLatent) error {
@@ -420,7 +430,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 	stepped := func(prediction *residentLatent) (*residentLatent, error) {
 		plan, e := solver.Plan()
 		if e != nil {
-			return nil, errors.Join(e, prediction.outputs.Release(context.WithoutCancel(ctx)))
+			return nil, errors.Join(e, prediction.outputs.Release(ctx))
 		}
 		if plan.ToZero {
 			return prediction, forget()
@@ -431,9 +441,9 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		}
 		if e != nil {
 			if next != nil {
-				e = errors.Join(e, next.outputs.Release(context.WithoutCancel(ctx)))
+				e = errors.Join(e, next.outputs.Release(ctx))
 			}
-			return nil, errors.Join(e, prediction.outputs.Release(context.WithoutCancel(ctx)))
+			return nil, errors.Join(e, prediction.outputs.Release(ctx))
 		}
 		var last driver.DevicePtr
 		if lastPrediction != nil {
@@ -452,13 +462,13 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		e = errors.Join(e, forget())
 		lastPrediction = prediction
 		if e != nil {
-			return nil, errors.Join(e, next.outputs.Release(context.WithoutCancel(ctx)))
+			return nil, errors.Join(e, next.outputs.Release(ctx))
 		}
 		return next, nil
 	}
 	defer func() {
 		if current != nil {
-			err = errors.Join(err, current.outputs.Release(context.WithoutCancel(ctx)))
+			err = errors.Join(err, current.outputs.Release(ctx))
 		}
 	}()
 	if observe != nil {
@@ -531,7 +541,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 				}
 				value, ok := out.Value(v.plan.output)
 				if !ok {
-					out.Release(context.WithoutCancel(ctx))
+					out.Release(ctx)
 					return nil, errors.New("rotary sampling: prediction missing")
 				}
 				if observe != nil {
@@ -540,7 +550,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 						e = observe(fmt.Sprintf("prediction.%d", forwardIndex), host.Data)
 					}
 					if e != nil {
-						out.Release(context.WithoutCancel(ctx))
+						out.Release(ctx)
 						return nil, e
 					}
 				}
@@ -551,7 +561,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			if e != nil {
 				return e
 			}
-			defer pos.outputs.Release(context.WithoutCancel(ctx))
+			defer pos.outputs.Release(ctx)
 			// Outside the guidance interval the step steps by the conditioned prediction alone.
 			step, pointers := plain, []driver.DevicePtr{current.value.Pointer, pos.value.Pointer}
 			if at.Unconditional() {
@@ -567,14 +577,14 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 				if e != nil {
 					return e
 				}
-				defer neg.outputs.Release(context.WithoutCancel(ctx))
+				defer neg.outputs.Release(ctx)
 				step, pointers = guided, append(pointers, neg.value.Pointer)
 				if at.Guidance.Projected || at.Guidance.Adaptive.On() {
 					velocity, e := hosted(at, settings.schedule.Sigmas[index], pos, neg)
 					if e != nil {
 						return e
 					}
-					defer velocity.outputs.Release(context.WithoutCancel(ctx))
+					defer velocity.outputs.Release(ctx)
 					step, pointers = plain, []driver.DevicePtr{current.value.Pointer, velocity.value.Pointer}
 				}
 			}
@@ -589,7 +599,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			}
 			value, ok := next.Value(step.plan.next)
 			if !ok {
-				next.Release(context.WithoutCancel(ctx))
+				next.Release(ctx)
 				return errors.New("rotary sampling: next latent missing")
 			}
 			if observe != nil {
@@ -602,7 +612,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 						e = observe(item.name, host.Data)
 					}
 					if e != nil {
-						next.Release(context.WithoutCancel(ctx))
+						next.Release(ctx)
 						return e
 					}
 				}
@@ -613,8 +623,8 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 					return e
 				}
 			}
-			if e := current.outputs.Release(context.WithoutCancel(ctx)); e != nil {
-				following.outputs.Release(context.WithoutCancel(ctx))
+			if e := current.outputs.Release(ctx); e != nil {
+				following.outputs.Release(ctx)
 				return e
 			}
 			current = following

@@ -3,7 +3,6 @@
 package latentimage
 
 import (
-	"context"
 	"encoding/base64"
 	"math"
 	"os"
@@ -93,7 +92,7 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 		testcheck.Must(generator.integrate(ctx, session))(t)
 		final := testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t)
 		picture := testcheck.Must(generator.decode(ctx, session))(t)
-		closeReporting(t, context.WithoutCancel(ctx), generator)
+		closeReporting(t, ctx, generator)
 		if len(picture.Data) == 0 {
 			t.Fatalf("%s drew no picture on SFT", section.name)
 		}

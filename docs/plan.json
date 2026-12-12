@@ -334,6 +334,16 @@
       "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
       "steps": [
         {
+          "id": "calibration",
+          "title": "The host's dispatch costs are read from single ops, in milliseconds, not in batches held to a time floor",
+          "verify": "go test ./internal/hostmath -count=1 -run '^TestTimingAFastOpCostsLessThanOneSlowOp$'",
+          "files": [
+            "internal/hostmath/dispatch.go",
+            "internal/hostmath/dispatch_test.go"
+          ],
+          "rationale": "Cause of the three Un-0 first-output gaps (4f4c71f5, e1b6dd8e, 2af660c2), each +0.36 s: f0c6ee807 moved the oscillator decoder's convolution onto hostmath, whose first fan-out in a process measures the host's dispatch costs in 20 ms batches, 0.36 s, inside the timed request. Read single ops instead (about 1.5 ms). ViTXL_n08 first-output (+0.37 s) may share the cause; the next measurement says. Each gap keeps its own target and verifier."
+        },
+        {
           "id": "do",
           "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-4f4c71f5d82471cf -target 93.03873200000018",

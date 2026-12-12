@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. For each deterministic boundary identify the defensive branches, fixtures and duplicate runs it replaces. Remove them with the change once an invalid state is unrepresentable or the retained check catches the failure. Preserve distinct integration coverage. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Run reliability, capability and adaptation work independently through this plan. Use proven fixture readers for test selection and executed code for cell credit. Measure shared changes by distinct tests and wall time, counting overlaps once. Separate calibration from arithmetic, storage access from content interpretation and device lifetime from execution where actual reruns justify the split. Keep dataset parity and qwen4/contract independent on the host. During card holds prioritize offline dataset parity, recorded captures and CPU fits. Serialize live runs on one card and respect quiet periods. Keep Linux measurement independent of experiments. Group first-output and load-time investigations by metric, batch only proved common fixes, retain every target and verifier and reuse one matching measurement. Combine ready steps when they share a reversible change. Keep the full production constant census, tree-wide error enforcement and test migration mandatory outside Linux certification. Escalate any defect affecting Linux evidence before close. Use the pinned combine_sharegpt reference and existing readers, runners, receipts and scorecard. Start with one authorized local MOSS task and Qwen3.5-4B. Explore on cached fit and development data. Compare the next search with a fixed policy on unseen families at equal budgets. Keep all exploratory results out of qualification, serving and scorecard credit. Qualify on the proven handoff and final kernels, invalidate changed evidence and audit the frozen candidate once. For promotion check affected cells and require a current full campaign scorecard covering the candidate. File a measurement row when needed. Retain conservative reach on incomplete evidence. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
+  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. For each deterministic boundary identify the defensive branches, fixtures and duplicate runs it replaces. Remove them with the change once an invalid state is unrepresentable or the retained check catches the failure. Preserve distinct integration coverage. For load-time-targets-cold, check all seven named loads together before revising any target. Preserve old evidence and unrelated targets. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Run reliability, capability and adaptation work independently through this plan. Use proven fixture readers for test selection and executed code for cell credit. Rank test changes by observed rerun count times avoidable seconds per run. Use existing landing and lane records, count overlaps once and report wall time and GPU reservation time separately. Move CPU-only work off the card using existing host tests. Keep only measured savings with unchanged coverage. Separate calibration from arithmetic, storage access from content interpretation and device lifetime from execution where actual reruns justify the split. Keep dataset parity and qwen4/contract independent on the host. During card holds prioritize offline dataset parity, recorded captures and CPU fits. Serialize live runs on one card and respect quiet periods. Keep Linux measurement independent of experiments. Group first-output and load-time investigations by metric, batch only proved common fixes, retain every target and verifier except verified changes under load-time-targets-cold and reuse one matching measurement. Combine ready steps when they share a reversible change. Keep the full production constant census, tree-wide error enforcement and test migration mandatory outside Linux certification. Escalate any defect affecting Linux evidence before close. Use the pinned combine_sharegpt reference and existing readers, runners, receipts and scorecard. Limit the control study to local unpublished MOSS-Image-SFT and the verified serving Qwen3.5-4B on TIFA v1.0 under recorded terms. Explore on cached fit and development data. Compare GPU seconds to the fixed order's image quality on unseen families. Cap each search at one measured fixed-order pass. Quality at equal cost is secondary. Keep all exploratory results out of qualification, serving and scorecard credit. Qualify on the proven handoff and final kernels, invalidate changed evidence and audit the frozen candidate once. For promotion check affected cells and require a current full campaign scorecard covering the candidate. File a measurement row when needed. Retain conservative reach on incomplete evidence. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -52,18 +52,95 @@
       ]
     },
     {
+      "id": "census-unbound-readers",
+      "title": "An unproven document owes the packages that can read it, not its package's closure",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The lanes' reach of a document the census does not prove is its readers, its unbound readers and those of each manifest or prose that names it; the census measures tracked archives by name",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt$'",
+          "files": [
+            "internal/repoanalysis/tracked_documents.go",
+            "internal/landing/lanes.go",
+            "internal/landing/data_reads_test.go"
+          ],
+          "rationale": "Replay the same 300 commits to d4e5ee82c. Three fixture edits owed 1,928 model runs (11.8 h estimated) through unmeasured archives and storepolicy's computed reads of docs/verification/test-data-origins.json. Include direct, transitive and unbound readers. Retain package reach where readers cannot be bounded. Compare selected tests, misses and estimated time against current HEAD after c0d9744e3. Reject new misses and distinguish avoided obligations from measured wall savings."
+        }
+      ]
+    },
+    {
+      "id": "longest-model-tests",
+      "title": "The ten longest real-weight tests, half the models lane's time, each hold their regression at the least load that shows it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "For each of the ten longest real-weight tests, show what it alone catches and cut it to that, or hand a measurement to the cycle's cells",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/seq2seq",
+            "internal/latentvideo",
+            "cmd/train",
+            "cmd/evaluate",
+            "internal/inference",
+            "internal/adaptiveparity",
+            "internal/mediacapability"
+          ],
+          "rationale": "Ten of 273 tests cost 6,596 of 13,613 recorded seconds. Rank by repeated avoidable cost. Cover Needle calls, Wan 8-bit and both latent floors, TabFM objective, E4B route, Flash-Next prompts, judge repeat, bridge synthesis and depth redraw. Keep the least input that catches each restored fault. For Wan and inference, try existing reset across compatible cases only. Preserve cold runs, check reverse order, parity, release and peak memory. Keep reuse only on measured gain."
+        }
+      ]
+    },
+    {
+      "id": "image-test-cost",
+      "title": "Remove redundant MOSS sampling and Krea decoding while retaining numerical coverage",
+      "steps": [
+        {
+          "id": "moss",
+          "title": "Measure only the latent needed for each MOSS BF16 and merged INT8 comparison",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestMOSSAdapterSectionsMultiplyAsComfyUI$'",
+          "files": [
+            "internal/latentimage/int8_merge_model_test.go",
+            "internal/latentimage/golden_floor_model_test.go",
+            "internal/latentimage/sft_band_model_test.go"
+          ],
+          "rationale": "Four sections in two precisions currently draw eight extra controls and decode eight pictures. Compare one latent per section and precision. Preserve exact merge hashes, BF16 comparisons and separate golden-floor picture and changed-input controls. Reuse Generator.Reset only within compatible sessions and precision after cold and reversed-order parity. Measure loads, draws, decodes, elapsed time and peak VRAM. Assert one draw per pair and no picture decode here. Verify release."
+        },
+        {
+          "id": "krea",
+          "title": "Share one real Krea host reference with CUDA parity and check repeatability off the card",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^(TestVAEDecodeCUDARealModelMatchesHost|TestVAEProgramReferenceMatchesHost)$'",
+          "files": [
+            "internal/latentimage/krea_checkpoint_model_test.go",
+            "internal/latentimage/krea_checkpoint_cuda_model_test.go",
+            "internal/latentimage/vae_program_test.go"
+          ],
+          "rationale": "The synthetic-image test decodes the same seeded 32x32 latent twice and the CUDA comparison decodes it again. Fold size, range, finite values and pixel count into parity. Use the existing host fixture for exact repeatability if it catches the same fault, otherwise retain a real host repeat. Retire redundant work only after demonstrating equivalent checks. Check exact repeats in TestVAEProgramReferenceMatchesHost. Compare host decodes, elapsed time and card reservation."
+        }
+      ]
+    },
+    {
       "id": "control-study",
       "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
       "steps": [
         {
+          "id": "bind",
+          "title": "Bind local MOSS-Image-SFT, serving Qwen3.5-4B and TIFA v1.0 to the approved study protocol",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestControlSliceBindsApprovedLocalInputsAndSearchLimits$'",
+          "files": [
+            "internal/evaluation/moss_control_slice.json",
+            "internal/evaluation/control_slice.go",
+            "internal/evaluation/control_slice_test.go"
+          ],
+          "rationale": "Local unpublished evaluation only. Verify full 731de849 model and recipe lineage before recording its licence. Never copy the 958c4e9e edge by name. Record model and TIFA source digests, applicable terms and permits. Bind kernels, seeds, disjoint families, protected cases and sealed audit. Declare GPU seconds to matched quality primary. Freeze the one-pass cap rule and uncertainty test. Require measured fixed-order receipts for a live comparison. Decline missing evidence."
+        },
+        {
           "id": "compare",
-          "title": "Run a second matched search on fresh families and measure what the first search taught us",
+          "title": "Compare GPU seconds to the fixed order's image quality on unseen families",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
           "files": [
             "internal/evaluation",
             "internal/composition"
           ],
-          "rationale": "Run paired MOSS renders. Freeze a reproducible ordering from first-round receipts including failures. Compare against fixed order on unseen families with identical candidates, seeds, initial cache state, stop rule and budgets. Charge capture, fits and evaluation. Report elapsed and GPU time, memory and human input. Require lower cost to matched quality or higher yield at fixed cost with retention intact. Keep fixed order on loss or uncertainty. Decline explicitly if inputs are unavailable.",
+          "rationale": "Freeze order from first-round receipts including failures. Pair MOSS renders on fresh families with identical pool, seeds, cache and stop rule. Cap each search at one measured fixed-order pass in GPU seconds including capture, fits and evaluation. Missing the quality target by the cap is a loss. Require lower cost with retention and confidence. Keep fixed order on loss or doubt. Report quality at fixed cost, CPU and wall time, peak memory and human input. Decline missing inputs.",
           "depends_on": [
             "planokeys-pilot/select",
             "cell-credit-by-executed-code/do",
@@ -74,7 +151,8 @@
             "no-magic-numbers/device-waits",
             "implicit-invariants/results",
             "review-regressions/sampler",
-            "review-regressions/output-exclusions"
+            "review-regressions/output-exclusions",
+            "control-study/bind"
           ]
         }
       ]
@@ -97,44 +175,6 @@
             "cell-credit-by-executed-code/do",
             "no-magic-numbers/media-bounds"
           ]
-        }
-      ]
-    },
-    {
-      "id": "census-unbound-readers",
-      "title": "An unproven document owes the packages that can read it, not its package's closure",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The lanes' reach of a document the census does not prove is its readers, its unbound readers and those of each manifest or prose that names it; the census measures tracked archives by name",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt$'",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/landing/lanes.go",
-            "internal/landing/data_reads_test.go"
-          ],
-          "rationale": "Replay of 300 commits to d4e5ee82c: three testdata changes (the combine_sharegpt identity and intake archives, an eval reference, a tensorstats jsonl) owed 1,928 models-lane runs, 11.8 h, none with a changed result: docs/verification/test-data-origins.json is walked unbound by storepolicy and archives are unmeasured, so each fell back to its package's closure. Unbound readers are known packages: owe them, and make nothing proven."
-        }
-      ]
-    },
-    {
-      "id": "longest-model-tests",
-      "title": "The ten longest real-weight tests, half the models lane's time, each hold their regression at the least load that shows it",
-      "steps": [
-        {
-          "id": "do",
-          "title": "For each of the ten longest real-weight tests, show what it alone catches and cut it to that, or hand a measurement to the cycle's cells",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
-          "files": [
-            "internal/seq2seq",
-            "internal/latentvideo",
-            "cmd/train",
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/adaptiveparity",
-            "internal/mediacapability"
-          ],
-          "rationale": "synthetic-plumbing/do's inventory: 273 real-weight tests record 13,613 s a full run; ten record 6,596 s (Needle upstream calls 1,305, Wan eight-bit bound 903, TabFM objective 901, E4B route 734, Flash-Next prompt lengths 697, judge repeat 603, bridge synthesis 396, depth redraw 389, two Wan latent floors 668). Every landing that touches code they run owes them again. For each: what regression only it catches, the smallest input that still shows it, proven by restoring the production it guards."
         }
       ]
     },
@@ -359,12 +399,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore Un-0 image-gen load-time to 0.165166 ms",
+          "title": "Validate Un-0 image-gen load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-d9a7ba3852c25253 -target 0.16516599999999998",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.10469 to 0.263459 (+0.158769, +151.7%, allowed 0.060476; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.10469 to 0.263459 (+0.158769, +151.7%, allowed 0.060476; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -377,12 +417,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore Fractale-350M-base generation load-time to 598.337992 ms",
+          "title": "Validate Fractale-350M-base generation load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-fb612229ac2031f5 -target 598.3379920000001",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Fractale-350M-base load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:2ed5f2eadfb749508e69d0e78e298d311cabbcff517af6f201025430cb48d4ea}: 513.941508 to 794.314784 (+280.373276, +54.6%, allowed 84.396484; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- Fractale-350M-base load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:2ed5f2eadfb749508e69d0e78e298d311cabbcff517af6f201025430cb48d4ea}: 513.941508 to 794.314784 (+280.373276, +54.6%, allowed 84.396484; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -395,12 +435,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore ViTXL_n08 reconstruction load-time to 695.408383 ms",
+          "title": "Validate ViTXL_n08 reconstruction load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7a6124fa2df88a0c -target 695.4083829999997",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 519.931887 to 821.017593 (+301.085706, +57.9%, allowed 175.476496; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 519.931887 to 821.017593 (+301.085706, +57.9%, allowed 175.476496; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -413,12 +453,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore needle seq2seq load-time to 22.891669 ms",
+          "title": "Validate needle seq2seq load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a6e51eccf48eac72 -target 22.891668999999997",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- needle load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:39a6dd0e08e92af95336a3676aebde026946b88dcd98a6fb763de704834e5d2a}: 18.637013 to 39.475335 (+20.838322, +111.8%, allowed 4.254656; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- needle load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:39a6dd0e08e92af95336a3676aebde026946b88dcd98a6fb763de704834e5d2a}: 18.637013 to 39.475335 (+20.838322, +111.8%, allowed 4.254656; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -431,12 +471,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore pocket-tts speech load-time to 171.412041 ms",
+          "title": "Validate pocket-tts speech load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- pocket-tts load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:353213be1a91a29530711460da9a2cd8de4e44f43c97e824d029881a74d0f403}: 132.470121 to 178.85079 (+46.380669, +35.0%, allowed 38.94192; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- pocket-tts load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:353213be1a91a29530711460da9a2cd8de4e44f43c97e824d029881a74d0f403}: 132.470121 to 178.85079 (+46.380669, +35.0%, allowed 38.94192; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -449,12 +489,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore timesfm-2.5-200m-transformers forecast load-time to 184.20542 ms",
+          "title": "Validate timesfm-2.5-200m-transformers forecast load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e80f77f702781302 -target 184.20542",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- timesfm-2.5-200m-transformers load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bfebea0c7c6ba6f37e92c9dfa56fbe5c31595d9c23fe606015dfb2dbd55db763}: 115.514516 to 211.48608 (+95.971564, +83.1%, allowed 68.690904; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- timesfm-2.5-200m-transformers load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bfebea0c7c6ba6f37e92c9dfa56fbe5c31595d9c23fe606015dfb2dbd55db763}: 115.514516 to 211.48608 (+95.971564, +83.1%, allowed 68.690904; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -467,12 +507,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Restore webssl-dino-to-rae-bridge reconstruction load-time to 1013.39019 ms",
+          "title": "Validate webssl-dino-to-rae-bridge reconstruction load-time against the unprimed Linux baseline and retain the original target on mismatch",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2bcc4d785f84f473 -target 1013.3901929999997",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- webssl-dino-to-rae-bridge load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:d649df7f77dcfc72357ef4f52d8e7b5b49fc2a5ea3e12153afaef255300ff969}: 550.538881 to 1072.9885 (+522.449619, +94.9%, allowed 462.851312; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "rationale": "- webssl-dino-to-rae-bridge load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:d649df7f77dcfc72357ef4f52d8e7b5b49fc2a5ea3e12153afaef255300ff969}: 550.538881 to 1072.9885 (+522.449619, +94.9%, allowed 462.851312; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Apply load-time-targets-cold per linux-close/measure before revising the target and its verifier.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -1067,7 +1107,7 @@
           "files": [
             "internal/composition"
           ],
-          "rationale": "Study https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer selection and UTF-8 span alignment. Replay recorded pairs offline. At control-study/compare capture encoders sequentially on identical fit prompts. Bind templates, token roles, special tokens, masks, positions and layers. Compare exact and cross-tokenizer alignment, report exclusions and reject ambiguous pairs. Reuse one immutable capture per pairing or record a scoped decline.",
+          "rationale": "Use https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer choice and UTF-8 alignment. Replay offline. For live work require control-study/bind and charge sequential captures on identical fit prompts to the search. Bind templates, token roles, special tokens, masks, positions and layers. Compare exact and cross-tokenizer spans, report exclusions and reject ambiguity. Reuse one immutable capture per pair or decline.",
           "depends_on": [
             "forward-fit/capture-path"
           ]
@@ -1385,7 +1425,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Before the full cycle, reconcile new gaps and verify every original cell target. Diagnose first-output and load-time by stage, inputs and environment. Batch only proven common causes and keep separate checks. Compare with linux-rebaseline/measure under matching identities. Require serving, memory, numerical and evidence integrity. Recheck repairs on publication. Report waits, stage costs, first-pass rate, refusals, coverage and net savings.",
+          "rationale": "Before the cycle, batch the seven load-time-targets-cold checks against linux-rebaseline/measure. Match model, recipe, inputs, environment, repeats and load boundary. Verify removal of pre-read alone explains each shift. Unprimed does not guarantee cold pages. Record both targets and sources, update and verify each supported row only. Keep every other gap and check. Publish all cells and recheck performance, memory, numerics and evidence integrity. Report waits, refusals, coverage and net savings.",
           "depends_on": [
             "linux-integrity/feedback",
             "linux-integrity/scratch",
@@ -2078,84 +2118,6 @@
           ]
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "control-slice-permits",
-      "question": "The control slice declines because no record permits local evaluation use of MOSS-Image-SFT or Qwen3.5-4B, and TIFA v1.0 (the only case source in the tree) has no terms recorded. May both models be used for local, unpublished evaluation in the control study, and which case source supplies the cases?",
-      "options": [
-        "Permit both models for local evaluation and record TIFA v1.0's terms as the case source",
-        "Permit both models and name another case source",
-        "Do not permit; retire control-study/compare"
-      ],
-      "recommendation": "Permit both models for local evaluation and record TIFA v1.0's terms as the case source",
-      "blocks": [
-        "control-study"
-      ],
-      "asked": "2026-12-12",
-      "owners_act": "scope-change"
-    },
-    {
-      "id": "control-slice-control-identity",
-      "question": "Two Qwen3.5-4B identities are in the store: model:sha256:958c4e9e... carries the licence record and has no recipe, and model:sha256:731de849... is the one that serves and has no licence edge. Which is the control?",
-      "options": [
-        "731de849 (servable), with the licence edge recorded to it",
-        "958c4e9e, with a recipe bound to it"
-      ],
-      "recommendation": "731de849 (servable), with the licence edge recorded to it",
-      "blocks": [
-        "control-study"
-      ],
-      "asked": "2026-12-12"
-    },
-    {
-      "id": "control-slice-primary-endpoint",
-      "question": "Which one endpoint decides control-study/compare: the cost to reach the fixed order's generated-image task quality, or the task quality reached at a fixed cost?",
-      "options": [
-        "Cost to reach the fixed order's quality",
-        "Quality reached at a fixed cost"
-      ],
-      "recommendation": "Cost to reach the fixed order's quality",
-      "blocks": [
-        "control-study"
-      ],
-      "asked": "2026-12-12"
-    },
-    {
-      "id": "control-slice-budget",
-      "question": "What may one search spend, charging capture, fits and evaluation alike: in which unit (renders, judged questions or card seconds) and how much, the same for the first search and the fixed order?",
-      "options": [
-        "Card seconds, the amount being what one full pass of the fixed order measures",
-        "Card seconds, an amount the owner names",
-        "Renders or judged questions, an amount the owner names"
-      ],
-      "recommendation": "Card seconds, the amount being what one full pass of the fixed order measures",
-      "blocks": [
-        "control-study"
-      ],
-      "asked": "2026-12-12",
-      "owners_act": "budget"
-    },
-    {
-      "id": "load-time-targets-cold",
-      "question": "Seven load-time targets (needle, Un-0, Fractale, ViTXL, pocket-tts, timesfm, webssl bridge) were measured warm: until 793695fbd the measuring process hashed the weights just before the load clock, which left them in memory. Every reading since, the published Linux baseline included, is a cold load, and the pre-read that hid it is deleted (SQA-789). Accept the cold readings as the targets, or make load readings warm again by measurement order?",
-      "options": [
-        "Accept cold: re-reference the seven rows to the published Linux baseline and close them",
-        "Warm by order: run each cell's attempts back to back and re-baseline every load reading"
-      ],
-      "recommendation": "Accept cold: re-reference the seven rows to the published Linux baseline and close them",
-      "blocks": [
-        "scorecard-regressed-a6e51eccf48eac72",
-        "scorecard-regressed-d9a7ba3852c25253",
-        "scorecard-regressed-fb612229ac2031f5",
-        "scorecard-regressed-7a6124fa2df88a0c",
-        "scorecard-regressed-dbb460b2b672d2ab",
-        "scorecard-regressed-e80f77f702781302",
-        "scorecard-regressed-2bcc4d785f84f473"
-      ],
-      "asked": "2026-12-12",
-      "owners_act": "scope-change"
     }
   ]
 }

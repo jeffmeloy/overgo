@@ -74,8 +74,9 @@ func run(args []string) error {
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
 	runTests := flags.Bool("run-tests", false, "run named packages or tests in the landing's own environment without stopping at the first failure and record every result into test_passes.json")
 	runTestsPackages := flags.String("packages", "", "with -run-tests: comma-separated package patterns (default ./...)")
+	runTestsSelection := flags.String("run", "", "with -run-tests: go test's -run pattern selecting the tests of the packages to run (default all); a selection that runs no test is an error")
 	runTestsTags := flags.String("tags", "", "with -run-tests: Go build tags such as modeltest,integration or cudatest")
-	runTestsCard := flags.Bool("card", false, "with -run-tests: run with OVERGO_CUDA_TEST=1 on the GPU card")
+	runTestsCard := flags.Bool("card", false, "with -run-tests: the run uses the GPU card: queue for the card's turn as the cycle's card lanes do, then start go test with OVERGO_CUDA_TEST=1 holding it, so its tests ride the turn and time execution alone; an interrupt while queued starts nothing")
 	publishScorecard := flags.Bool("publish-scorecard", false, "publish the scorecard of what the store holds at HEAD and file its gaps as rows, as a measurement run's publication does; cmd/validate publishes only for the loop")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
@@ -101,7 +102,8 @@ func run(args []string) error {
 		return err
 	}
 	if *runTests {
-		return runTestsCommand(signalled, loopWorktree, *runTestsCard, *runTestsTags, *runTestsPackages, os.Stdout, os.Stderr)
+		return runTestsCommand(signalled, landing.RunLikeOptions{Repo: loopWorktree, Run: *runTestsSelection, Tags: *runTestsTags, Card: *runTestsCard,
+			Log: os.Stderr}, *runTestsPackages, os.Stdout)
 	}
 	if *landReference != "" {
 		sweepGateTemp(os.Stdout)
@@ -289,22 +291,16 @@ func loopEnvironment() []string {
 // The loop executes against its current registered checkout.
 const loopWorktree = "."
 
-// runTestsCommand runs named packages or tests in the landing's own environment
-// without stopping at the first failure and writes the JSON report to output.
-func runTestsCommand(ctx context.Context, root string, card bool, tags, packagesArg string, output, progress io.Writer) error {
-	var packages []string
+// runTestsCommand runs named packages or tests, the comma-separated packagesArg as run's packages, in the landing's
+// own environment without stopping at the first failure and writes the JSON report to output, how long the run queued
+// for the card and how long it executed among it.
+func runTestsCommand(ctx context.Context, run landing.RunLikeOptions, packagesArg string, output io.Writer) error {
 	for part := range strings.SplitSeq(packagesArg, ",") {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			packages = append(packages, trimmed)
+			run.Packages = append(run.Packages, trimmed)
 		}
 	}
-	report, runErr := landing.RunLikeLanding(ctx, landing.RunLikeOptions{
-		Repo:     root,
-		Packages: packages,
-		Tags:     tags,
-		Card:     card,
-		Log:      progress,
-	})
+	report, runErr := landing.RunLikeLanding(ctx, run)
 	encodeErr := json.NewEncoder(output).Encode(report)
 	return errors.Join(runErr, encodeErr)
 }

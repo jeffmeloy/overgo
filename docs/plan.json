@@ -81,21 +81,6 @@
       "title": "Cut time spent waiting for the card and reloading compatible models during verification",
       "steps": [
         {
-          "id": "turn",
-          "title": "Reserve the card before a targeted GPU test starts its execution clock",
-          "verify": "go test ./internal/landing -count=1 -run '^TestARunLikeALandingRecordsWhatItRan$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestARunLikeALandingRecordsWhatItRan$'",
-          "files": [
-            "cmd/loop/main.go",
-            "cmd/loop/run_like_landing_test.go",
-            "internal/landing/run_like_landing.go",
-            "internal/landing/run_like_landing_test.go",
-            "internal/landing/lanes.go",
-            "internal/processcontrol/card.go",
-            "internal/processcontrol/turn.go"
-          ],
-          "rationale": "Support named cudatest checks through cmd/loop -run-tests -card using Go test selection. Reuse lane admission. Separate queue time from execution and honor explicit deadlines. Extend existing fixtures with a fake turn. Cancel while queued without launching. On release start the target once and inherit the turn. Leave host work independent. Reject empty selections, propagate failures and credit only complete tests on clean inputs. Keep cycle tags and timeout defaults unchanged."
-        },
-        {
           "id": "moss-reuse",
           "title": "Measure resident MOSS reuse across compatible workflow sections while preserving cold-start coverage",
           "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestServedMossCompletesEveryUltraSection$'",

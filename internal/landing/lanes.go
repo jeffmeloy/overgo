@@ -509,11 +509,24 @@ func takeLaneTurn(ctx context.Context, purpose string, share bool, output io.Wri
 // measurement run's phases that use the device hold it, so a landing beside the run runs its host stages and its lanes
 // wait for the device in code, where every build, test and commit was once held for the run by a written rule.
 func HoldLaneTurn(ctx context.Context, purpose string, work func() error) error {
-	release, _, err := takeLaneTurn(ctx, purpose, false, os.Stderr)
+	release, err := laneCardTurn(ctx).Take(purpose, os.Stderr)
 	if err != nil {
 		return err
 	}
 	return errors.Join(work(), release())
+}
+
+// laneCardTurn is the admission HoldLaneTurn holds the card by, the lane turn of the run under ctx with the whole card
+// its own (takeLaneTurn), as a CardTurn a run that starts its target only once it holds the turn queues through
+// (RunLikeLanding): its holders are the processes other than this one that hold the turn now.
+func laneCardTurn(ctx context.Context) CardTurn {
+	return CardTurn{
+		Take: func(purpose string, output io.Writer) (func() error, error) {
+			release, _, err := takeLaneTurn(ctx, purpose, false, output)
+			return release, err
+		},
+		Holders: func() ([]string, error) { return readLaneTurn(ctx, processcontrol.TurnsHeld) },
+	}
 }
 
 // ShareLaneTurn runs work in the lane turn of the run under ctx (laneTurn) for purpose, holding a share of the card
@@ -531,7 +544,8 @@ func ShareLaneTurn(ctx context.Context, purpose string, work func() error) error
 	ran := work()
 	refused, err := false, error(nil)
 	if shared {
-		refused, err = laneRefused(ctx)
+		// Whether a process under the share was refused memory since it was last asked (processcontrol.CardRefused).
+		refused, err = readLaneTurn(ctx, processcontrol.CardRefused)
 	}
 	if err := errors.Join(err, release()); err != nil {
 		return errors.Join(ran, err)
@@ -543,14 +557,15 @@ func ShareLaneTurn(ctx context.Context, purpose string, work func() error) error
 	return HoldLaneTurn(ctx, purpose, work)
 }
 
-// laneRefused says whether a process under the share of the card this process holds, in the lane turn of the run under
-// ctx, was refused memory since it was last asked (processcontrol.CardRefused).
-func laneRefused(ctx context.Context) (bool, error) {
+// readLaneTurn reads, of the lane turn of the run under ctx (laneTurn), what read reads of a turn by its name: whether a
+// process under this process's share of it was refused memory, or which other processes hold it.
+func readLaneTurn[T any](ctx context.Context, read func(name string) (T, error)) (T, error) {
 	name, err := laneTurn(ctx)
 	if err != nil {
-		return false, err
+		var none T
+		return none, err
 	}
-	return processcontrol.CardRefused(name)
+	return read(name)
 }
 
 // letGo frees the checkout while the lanes wait for a lane turn another holds, a measurement run's above all: on

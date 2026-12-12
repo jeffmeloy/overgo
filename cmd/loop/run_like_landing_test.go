@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/landing"
@@ -15,7 +19,12 @@ import (
 
 // TestARunLikeALandingRecordsWhatItRan verifies cmd/loop's -run-tests command
 // runs packages in the landing's environment, emits a structured report, and
-// records passing and failing results in test_passes.json.
+// records passing and failing results in test_passes.json; that -run selects
+// the tests by go test's own selection, one that runs none refused; and that
+// with -card it queues for the card's turn first (device-checks/turn): a run
+// cancelled while queued starts and keeps nothing, and one let in reports how
+// long it queued apart from how long it executed, while a run off the card
+// never asks for the turn.
 func TestARunLikeALandingRecordsWhatItRan(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
@@ -33,8 +42,51 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 	gitFixture(t, repo, "init", "-q")
 	gitFixture(t, repo, "add", "-A")
 	gitFixture(t, repo, "commit", "-q", "-m", "the fixture")
+	unasked := landing.CardTurn{Take: func(string, io.Writer) (func() error, error) {
+		t.Error("a run off the card asked for the card's turn")
+		return nil, errors.New("asked")
+	}, Holders: func() ([]string, error) { return nil, nil }}
+	asked, let := make(chan struct{}, 1), make(chan struct{})
+	queued := landing.CardTurn{Take: func(string, io.Writer) (func() error, error) {
+		asked <- struct{}{}
+		<-let
+		return func() error { return nil }, nil
+	}, Holders: func() ([]string, error) { return []string{"the lane on the card"}, nil }}
+
+	// Interrupted while queued: the command returns the cancellation, and no test runs or is kept.
+	ctx, cancel := context.WithCancel(t.Context())
+	var cancelledOut bytes.Buffer
+	cancelled := make(chan error, 1)
+	go func() {
+		cancelled <- runTestsCommand(ctx, landing.RunLikeOptions{Repo: repo, Card: true, Turn: queued, Log: io.Discard}, "./pkg", &cancelledOut)
+	}()
+	select {
+	case <-asked:
+	case err := <-cancelled:
+		t.Fatalf("-run-tests -card ended without queueing for the card's turn: %v", err)
+	}
+	cancel()
+	if err := <-cancelled; !errors.Is(err, context.Canceled) || len(testcheck.Must(plan.ReadTestResults(repo))(t)) != 0 {
+		t.Fatalf("-run-tests -card interrupted while queued returned %v; want the cancellation and nothing kept", err)
+	}
+	close(let)
+
+	// -run selects by go test's own selection; one that runs no test is refused.
+	var selected bytes.Buffer
+	if err := runTestsCommand(t.Context(), landing.RunLikeOptions{Repo: repo, Run: "^TestGood$", Turn: unasked, Log: io.Discard}, "./pkg", &selected); err != nil {
+		t.Fatalf("-run-tests -run ^TestGood$: %v", err)
+	}
+	var good landing.RunLikeReport
+	testcheck.NoError(t, json.Unmarshal(selected.Bytes(), &good))
+	if !slices.Equal(good.Passed, []string{"loopfixture/pkg TestGood"}) || len(good.Failed) != 0 || good.Queued != 0 {
+		t.Fatalf("-run ^TestGood$ reported %+v; want TestGood alone, unqueued", good)
+	}
+	if err := runTestsCommand(t.Context(), landing.RunLikeOptions{Repo: repo, Run: "^TestNoneSuch$", Turn: unasked, Log: io.Discard}, "./pkg", io.Discard); err == nil {
+		t.Fatal("-run-tests with a selection that runs no test succeeded")
+	}
+
 	var stdout, stderr bytes.Buffer
-	err := runTestsCommand(t.Context(), repo, false, "", "./pkg", &stdout, &stderr)
+	err := runTestsCommand(t.Context(), landing.RunLikeOptions{Repo: repo, Card: true, Turn: queued, Log: &stderr}, "./pkg", &stdout)
 	if err == nil {
 		t.Fatal("runTestsCommand succeeded despite failing test")
 	}
@@ -42,6 +94,9 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 	testcheck.NoError(t, json.Unmarshal(stdout.Bytes(), &report))
 	if !slices.Equal(report.Passed, []string{"loopfixture/pkg TestGood"}) || !slices.Equal(report.Failed, []string{"loopfixture/pkg TestBad"}) {
 		t.Fatalf("report = %+v; want TestGood passed and TestBad failed", report)
+	}
+	if report.Executed <= 0 || !strings.Contains(stderr.String(), "queued") {
+		t.Fatalf("report = %+v, progress %s; want the execution timed and the queue said apart", report, stderr.String())
 	}
 	results := testcheck.Must(plan.ReadTestResults(repo))(t)
 	if res, ok := results["loopfixture/pkg TestGood"]; !ok || res.Failed {

@@ -26,27 +26,50 @@ import (
 type RunLikeOptions struct {
 	Repo     string
 	Packages []string
-	Tags     string
-	Card     bool
-	Log      io.Writer
+	// Run is go test's -run pattern over Packages: the tests selected, all of them where it is empty.
+	Run  string
+	Tags string
+	// Card says the run uses the card: it queues for the card's turn and starts go test only once it holds it.
+	Card bool
+	// Turn is the card's admission a run with Card queues through; its zero value is the one the cycle's lanes on the
+	// card take (laneCardTurn).
+	Turn CardTurn
+	Log  io.Writer
+}
+
+// CardTurn is how a run on the card queues for the card's turn: Take waits for it for purpose, saying on output whom it
+// waits behind, and returns its release; Holders names the processes that hold it now. A process the holder starts
+// rides its place and queues no more (processcontrol.TakeCard).
+type CardTurn struct {
+	Take    func(purpose string, output io.Writer) (release func() error, err error)
+	Holders func() ([]string, error)
 }
 
 // RunLikeReport summarizes one RunLikeLanding invocation.
 type RunLikeReport struct {
-	Commit   string   `json:"commit,omitzero"`
-	Passed   []string `json:"passed,omitempty"`
-	Failed   []string `json:"failed,omitempty"`
-	TempDir  string   `json:"temp_dir"`
-	Recorded int      `json:"recorded"`
+	Commit string   `json:"commit,omitzero"`
+	Passed []string `json:"passed,omitempty"`
+	Failed []string `json:"failed,omitempty"`
+	// Unfinished names the selected tests that started and never ended, which nothing records.
+	Unfinished []string `json:"unfinished,omitempty"`
+	TempDir    string   `json:"temp_dir"`
+	Recorded   int      `json:"recorded"`
+	// Queued is how long the run waited for the card's turn before go test started, and Executed how long go test ran
+	// from then: a test's own time and the run's deadline cover the queue no more. Queued is only reported here; a
+	// result test_passes.json keeps holds no time of the queue.
+	Queued   time.Duration `json:"queued_ns,omitzero"`
+	Executed time.Duration `json:"executed_ns,omitzero"`
 	// Unkept says why nothing ran was recorded, where nothing was.
 	Unkept string `json:"unkept,omitzero"`
 }
 
-// RunLikeLanding runs go test over opts.Packages (defaulting to ./...) in the
-// landing's own stable environment (TMPDIR, PATH, driver identity, and
-// OVERGO_CUDA_TEST=1 when opts.Card is true) without -failfast, recording every
-// top-level pass and failure in test_passes.json, held to the data as its
-// build tags say (plan.DataHeld) (tools-not-hands/run-like-a-landing).
+// RunLikeLanding runs go test over opts.Packages (defaulting to ./...), the tests opts.Run selects, in the landing's
+// own stable environment (TMPDIR, PATH, driver identity, and OVERGO_CUDA_TEST=1 when opts.Card is true) without
+// -failfast, recording every top-level pass and failure in test_passes.json, held to the data as its build tags say
+// (plan.DataHeld) (tools-not-hands/run-like-a-landing). A run on the card queues for the card's turn first and starts
+// go test only once it holds it, so go test, the test binary and what it starts ride that turn and queue no more, and
+// only execution is timed (device-checks/turn). A selection that runs no test, and a test that fails or never ends, is
+// an error.
 func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, err error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
@@ -57,6 +80,28 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		return RunLikeReport{}, err
 	}
 	defer func() { err = errors.Join(err, gateTemp.Release()) }()
+	log := cmp.Or[io.Writer](opts.Log, io.Discard)
+	packages := opts.Packages
+	if len(packages) == 0 {
+		packages = []string{"./..."}
+	}
+	var queued time.Duration
+	if opts.Card {
+		// The turn is taken before the environment is read: holding it names this process its holder to the processes
+		// it starts (processcontrol.TakeTurn), so go test and its test binary ride the turn where they had queued for it
+		// inside the binary, behind go test's -timeout clock (device-checks/turn).
+		turn := opts.Turn
+		if turn.Take == nil {
+			turn = laneCardTurn(ctx)
+		}
+		release, waited, err := queueForCard(ctx, turn, runPurpose(packages, opts.Run), log)
+		queued = waited
+		if err != nil {
+			return RunLikeReport{TempDir: gateTemp.Dir(), Queued: queued}, err
+		}
+		defer func() { err = errors.Join(err, release()) }()
+		_, _ = fmt.Fprintf(log, "run-tests: holds the card's turn after queueing %s\n", queued.Round(time.Millisecond))
+	}
 	env, tempDir := stableTestEnvironment(gateTemp, nil), gateTemp.Dir()
 	// The data a run's results are held to is read as it starts, and none for a run built without the cycle's tags.
 	reads, digest, err := plan.DataHeld(opts.Tags, plan.CurrentDataDigest)
@@ -74,9 +119,8 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	if tags := strings.TrimSpace(opts.Tags); tags != "" {
 		args = append(args, "-tags", tags)
 	}
-	packages := opts.Packages
-	if len(packages) == 0 {
-		packages = []string{"./..."}
+	if opts.Run != "" {
+		args = append(args, "-run", opts.Run)
 	}
 	args = append(args, packages...)
 
@@ -87,18 +131,21 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	if err != nil {
 		return RunLikeReport{}, err
 	}
+	started := time.Now()
 	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
 		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Tests: testProgress(opts.Log, "run-tests")})
+	executed := time.Since(started)
+	// Only a test that ran to its end is kept: one a deadline, a cancel or a panic beside it cut off reports no end
+	// (report.Unfinished) and is neither passed nor failed.
 	passed, failed, _ := plan.ReportResults(report)
 	slices.Sort(passed)
 	slices.Sort(failed)
-	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, TempDir: tempDir}
+	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, Unfinished: report.Unfinished, TempDir: tempDir, Queued: queued, Executed: executed}
+	_, _ = fmt.Fprintf(log, "run-tests: queued %s, executed %s\n", queued.Round(time.Millisecond), executed.Round(time.Millisecond))
 	var recordErr error
 	if !clean {
 		ran.Unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + ran.Commit + "'s"
-		if opts.Log != nil {
-			_, _ = fmt.Fprintln(opts.Log, "run-tests: "+ran.Unkept)
-		}
+		_, _ = fmt.Fprintln(log, "run-tests: "+ran.Unkept)
 	} else {
 		trunk, err := gitauthority.TrunkCheckout(ctx, repo)
 		if err != nil {
@@ -117,18 +164,80 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 			ran.Recorded = len(each)
 		}
 	}
-	if runErr != nil {
+	switch {
+	case runErr != nil:
 		// What failed and why, a failing test's assertion tail or the compiler's diagnostic, comes from the run's own
 		// report, so no separate raw go test is needed to read it.
 		detail := strings.Join(report.Diagnostics, "\n")
-		if opts.Log != nil && detail != "" {
-			_, _ = fmt.Fprintln(opts.Log, detail)
+		if detail != "" {
+			_, _ = fmt.Fprintln(log, detail)
 		}
-		failure := fmt.Errorf("go test: %w (%d passed, %d failed)", runErr, len(passed), len(failed))
+		failure := fmt.Errorf("go test: %w (%d passed, %d failed, %d did not finish)", runErr, len(passed), len(failed), len(report.Unfinished))
 		if detail != "" {
 			failure = fmt.Errorf("%w\n%s", failure, detail)
 		}
 		return ran, errors.Join(failure, recordErr)
+	case len(report.Unfinished) > 0:
+		return ran, errors.Join(fmt.Errorf("go test: %s did not finish", strings.Join(report.Unfinished, ", ")), recordErr)
+	case len(report.TestCosts()) == 0:
+		// go test passes a selection that matches nothing ("no tests to run", or no test files): it checked nothing.
+		return ran, errors.Join(fmt.Errorf("go test: %s ran no test: the selection matches none", runPurpose(packages, opts.Run)), recordErr)
 	}
 	return ran, recordErr
+}
+
+// runPurpose is what a run of packages, its tests selected by run, holds the card's turn for, as a waiter reads it.
+func runPurpose(packages []string, run string) string {
+	purpose := "loop -run-tests " + strings.Join(packages, " ")
+	if run != "" {
+		purpose += " -run " + run
+	}
+	return purpose
+}
+
+// queueForCard waits for the card's turn through turn for purpose, saying on output whom it waits behind, and returns
+// its release and how long it queued. A turn is a lock the system hands over and its wait cannot be broken off, so a
+// context that ends while the run waits ends the run at once, the target never started, and the place, should it be
+// handed over later, is given straight back; a process that ends meanwhile gives it up with its end. A turn the run
+// cannot take is an error: the target never runs without it.
+func queueForCard(ctx context.Context, turn CardTurn, purpose string, output io.Writer) (release func() error, queued time.Duration, err error) {
+	type taken struct {
+		release func() error
+		err     error
+	}
+	started, got := time.Now(), make(chan taken, 1)
+	go func() {
+		release, err := turn.Take(purpose, output)
+		got <- taken{release, err}
+	}()
+	giveBack := func(took taken) {
+		if took.err != nil {
+			return
+		}
+		if err := took.release(); err != nil {
+			_, _ = fmt.Fprintf(output, "run-tests: giving the card's turn back: %v\n", err)
+		}
+	}
+	select {
+	case took := <-got:
+		queued = time.Since(started)
+		if took.err != nil {
+			return nil, queued, fmt.Errorf("%s could not take the card's turn, so it was never started: %w", purpose, took.err)
+		}
+		if cause := context.Cause(ctx); cause != nil {
+			giveBack(took)
+			return nil, queued, fmt.Errorf("%s ended as it took the card's turn, so it was never started: %w", purpose, cause)
+		}
+		return took.release, queued, nil
+	case <-ctx.Done():
+		queued = time.Since(started)
+		go func() { giveBack(<-got) }()
+		holders, holdersErr := turn.Holders()
+		behind := "a process that has written no record"
+		if len(holders) > 0 {
+			behind = strings.Join(holders, "; ")
+		}
+		return nil, queued, errors.Join(fmt.Errorf("%s was still queued for the card's turn after %s, behind %s, and was never started: %w",
+			purpose, queued.Round(time.Millisecond), behind, context.Cause(ctx)), holdersErr)
+	}
 }

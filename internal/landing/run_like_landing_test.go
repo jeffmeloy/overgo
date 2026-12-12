@@ -2,12 +2,16 @@ package landing
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/plan"
@@ -21,6 +25,13 @@ import (
 // passing and failing results in test_passes.json under the commit it ran; and
 // that a checkout holding uncommitted changes keeps nothing of what it ran,
 // saying why, as its results kept under HEAD would read as HEAD's (SQA-684).
+// A run on the card queues for the card's turn before go test starts
+// (device-checks/turn): through a fake turn, a run queued and then let in
+// starts its target once, after the release, its execution timed apart from
+// its queue; one cancelled while queued starts nothing and records nothing; one
+// whose deadline passes while queued says it was still queued, behind whom;
+// a selection that runs no test is refused; and a run off the card never asks
+// for the turn.
 func TestARunLikeALandingRecordsWhatItRan(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
@@ -51,20 +62,72 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	if os.Getenv("OVERGO_CUDA_TEST") != "1" {
 		t.Fatal("missing OVERGO_CUDA_TEST=1")
 	}
+	if err := os.WriteFile("started.marker", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 `,
+		".gitignore": "*.marker\n",
 	})
 	git := fixtureGit(t, repo)
 	git("init", "-q")
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
+	marker := filepath.Join(repo, "p", "started.marker")
+	started := func() bool {
+		_, statErr := os.Stat(marker)
+		return statErr == nil
+	}
+	results := func() map[string]plan.TestResult { return testcheck.Must(plan.ReadTestResults(repo))(t) }
+
+	// Cancelled while queued: nothing starts, nothing is kept, and the place, handed over later, is given straight back.
+	turn := newQueuedTurn()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancelled := runLikeAsync(ctx, RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: io.Discard})
+	turn.awaitAsked(t, cancelled)
+	cancel()
+	ran := <-cancelled
+	if !errors.Is(ran.err, context.Canceled) || ran.report.Commit != "" || len(ran.report.Passed)+len(ran.report.Failed) != 0 || started() || len(results()) != 0 {
+		t.Fatalf("a run cancelled while queued returned %+v, %v, started=%t, kept %v; want the cancellation, nothing started and nothing kept", ran.report, ran.err, started(), results())
+	}
+	close(turn.let)
+	<-turn.gave
+	if turn.taken.Load() != 1 || started() {
+		t.Fatalf("a cancelled run took the turn %d times and started=%t; want its place given back once taken and no target", turn.taken.Load(), started())
+	}
+
+	// A deadline that passes while queued ends the run saying it was still queued, behind whom, never started.
+	turn = newQueuedTurn()
+	ctx, cancel = context.WithDeadline(t.Context(), time.Now())
+	defer cancel()
+	ran = <-runLikeAsync(ctx, RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: io.Discard})
+	if !errors.Is(ran.err, context.DeadlineExceeded) || !strings.Contains(ran.err.Error(), "still queued") ||
+		!strings.Contains(ran.err.Error(), turnHolderSaid) || !strings.Contains(ran.err.Error(), "never started") || started() || len(results()) != 0 {
+		t.Fatalf("a run whose deadline passed while queued returned %v, started=%t; want it still queued behind %q and never started", ran.err, started(), turnHolderSaid)
+	}
+	close(turn.let)
+	<-turn.gave
+
+	// Queued, then let in: the target starts once, holding the turn, and what is timed as its execution began after.
+	turn = newQueuedTurn()
 	var log bytes.Buffer
-	report, err := RunLikeLanding(t.Context(), RunLikeOptions{
-		Repo:     repo,
-		Packages: []string{"./p"},
-		Card:     true,
-		Log:      &log,
-	})
+	queuedRun := runLikeAsync(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: &log})
+	turn.awaitAsked(t, queuedRun)
+	queuing := time.Now()
+	if started() {
+		t.Fatal("go test started while the run was queued for the card's turn")
+	}
+	waited := time.Since(queuing)
+	letIn := time.Now()
+	close(turn.let)
+	ran = <-queuedRun
+	report, err := ran.report, ran.err
+	if turn.taken.Load() != 1 || turn.given.Load() != 1 || !started() {
+		t.Fatalf("the run took the turn %d times, gave it %d times, started=%t; want once each and the target started", turn.taken.Load(), turn.given.Load(), started())
+	}
+	if report.Queued < waited || report.Executed <= 0 || report.Executed > time.Since(letIn) || !strings.Contains(log.String(), "queued") {
+		t.Fatalf("report queued %s and executed %s; want the queue at least %s and the execution begun after the turn was let in (log %s)", report.Queued, report.Executed, waited, log.String())
+	}
 	if err == nil {
 		t.Fatal("RunLikeLanding returned nil error despite failing test")
 	}
@@ -80,21 +143,32 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	if report.Recorded != 2 || !strings.Contains(report.TempDir, "overgo-gate-tmp") {
 		t.Fatalf("report = %+v; want Recorded=2 and landing TempDir", report)
 	}
-	results := testcheck.Must(plan.ReadTestResults(repo))(t)
-	if passRes, ok := results["fixture/p TestSecondStillRunsAndPasses"]; !ok || passRes.Failed {
-		t.Fatalf("test_passes.json missing pass record: %+v", results)
+	kept := results()
+	if passRes, ok := kept["fixture/p TestSecondStillRunsAndPasses"]; !ok || passRes.Failed {
+		t.Fatalf("test_passes.json missing pass record: %+v", kept)
 	}
-	if failRes, ok := results["fixture/p TestFirstFails"]; !ok || !failRes.Failed {
-		t.Fatalf("test_passes.json missing fail record: %+v", results)
+	if failRes, ok := kept["fixture/p TestFirstFails"]; !ok || !failRes.Failed {
+		t.Fatalf("test_passes.json missing fail record: %+v", kept)
 	}
 	if _, statErr := os.Stat(report.TempDir); statErr != nil {
 		testcheck.NoError(t, statErr)
 	}
-	kept := testcheck.Must(os.ReadFile(filepath.Join(repo, processlock.StateDirectory, processlock.TestResults.Name())))(t)
+	keptFile := testcheck.Must(os.ReadFile(filepath.Join(repo, processlock.StateDirectory, processlock.TestResults.Name())))(t)
+
+	// A selection that runs no test is refused, and a run off the card never asks for the card's turn.
+	unasked := CardTurn{Take: func(string, io.Writer) (func() error, error) {
+		t.Error("a run off the card asked for the card's turn")
+		return nil, errors.New("asked")
+	}, Holders: func() ([]string, error) { return nil, nil }}
+	empty, emptyErr := RunLikeLanding(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Run: "^TestNoneSuch$", Turn: unasked, Log: io.Discard})
+	if emptyErr == nil || !strings.Contains(emptyErr.Error(), "ran no test") || empty.Recorded != 0 {
+		t.Fatalf("a selection matching no test returned %+v, %v; want it refused, nothing kept", empty, emptyErr)
+	}
+
 	testcheck.WriteTextFile(t, repo, "p/extra_test.go", "package p\n\nimport \"testing\"\n\nfunc TestUncommitted(t *testing.T) {}\n")
-	dirty, _ := RunLikeLanding(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Log: io.Discard})
+	dirty, _ := RunLikeLanding(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: openTurn(), Log: io.Discard})
 	if dirty.Recorded != 0 || dirty.Unkept == "" || !slices.Contains(dirty.Passed, "fixture/p TestUncommitted") ||
-		string(testcheck.Must(os.ReadFile(filepath.Join(repo, processlock.StateDirectory, processlock.TestResults.Name())))(t)) != string(kept) {
+		string(testcheck.Must(os.ReadFile(filepath.Join(repo, processlock.StateDirectory, processlock.TestResults.Name())))(t)) != string(keptFile) {
 		t.Fatalf("a run of a checkout holding uncommitted changes reported %+v and kept its results; want them run and none kept, saying why", dirty)
 	}
 
@@ -121,4 +195,69 @@ func TestBroken(t *testing.T) { _ = missingSymbol }
 	if buildErr == nil || !strings.Contains(buildLog.String(), "undefined: missingSymbol") || !strings.Contains(buildErr.Error(), "undefined: missingSymbol") {
 		t.Fatalf("build stderr missing compiler diagnostic:\nlog=%s\nerr=%v", buildLog.String(), buildErr)
 	}
+}
+
+// turnHolderSaid is the holder a queuedTurn names, as a waiter reads it.
+const turnHolderSaid = "process 4242 for a lane on the card"
+
+// queuedTurn is a card's turn a test holds: Take says it was asked on asked and waits until let closes, and each
+// release it hands out is counted in given and said on gave.
+type queuedTurn struct {
+	CardTurn
+	asked, gave  chan struct{}
+	let          chan struct{}
+	taken, given atomic.Int32
+}
+
+// newQueuedTurn is a queuedTurn its test has not yet let in.
+func newQueuedTurn() *queuedTurn {
+	turn := &queuedTurn{asked: make(chan struct{}, 1), gave: make(chan struct{}, 1), let: make(chan struct{})}
+	turn.CardTurn = CardTurn{
+		Take: func(string, io.Writer) (func() error, error) {
+			turn.asked <- struct{}{}
+			<-turn.let
+			turn.taken.Add(1)
+			return func() error {
+				turn.given.Add(1)
+				turn.gave <- struct{}{}
+				return nil
+			}, nil
+		},
+		Holders: func() ([]string, error) { return []string{turnHolderSaid}, nil },
+	}
+	return turn
+}
+
+// awaitAsked waits until the run asks for the turn, failing where the run ends without asking: it started its target
+// without queueing for the card.
+func (turn *queuedTurn) awaitAsked(t *testing.T, run <-chan ranLike) {
+	t.Helper()
+	select {
+	case <-turn.asked:
+	case ran := <-run:
+		t.Fatalf("the run on the card ended without queueing for the card's turn: %+v, %v", ran.report, ran.err)
+	}
+}
+
+// openTurn is a card's turn no one holds, taken at once.
+func openTurn() CardTurn {
+	turn := newQueuedTurn()
+	close(turn.let)
+	return turn.CardTurn
+}
+
+// ranLike is what RunLikeLanding returned.
+type ranLike struct {
+	report RunLikeReport
+	err    error
+}
+
+// runLikeAsync runs RunLikeLanding beside its caller, which can then hold or let in the run's turn.
+func runLikeAsync(ctx context.Context, opts RunLikeOptions) <-chan ranLike {
+	done := make(chan ranLike, 1)
+	go func() {
+		report, err := RunLikeLanding(ctx, opts)
+		done <- ranLike{report, err}
+	}()
+	return done
 }

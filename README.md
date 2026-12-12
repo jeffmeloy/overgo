@@ -555,6 +555,13 @@ go run ./cmd/loop -run-tests -packages ./internal/recipe
 go run ./cmd/validate -tests ./internal/recipe
 ```
 
+A named device check queues for the card's turn first and starts go test only once it holds it, so no
+`-timeout` has to outlast the queue; the report gives the time queued apart from the time executed:
+
+```bash
+go run ./cmd/loop -run-tests -card -tags cudatest -packages ./internal/inference -run '^TestNextNMTPDeviceSpeculationLossless$'
+```
+
 Device checks are the `cudatest` tests the landing's cuda lane runs, browser checks
 are the page acceptances its webui lane runs under go test with
 `OVERGO_WEBUI_LANE=1`, and installed models are checked with `go run ./cmd/validate -smoke`.

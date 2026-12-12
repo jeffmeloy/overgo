@@ -16,6 +16,34 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "parked-run-on-card",
+      "title": "A run that parks the served model is proven on the real card, handler and runner together",
+      "steps": [
+        {
+          "id": "boundary",
+          "title": "A release refused before parking loses nothing, and no card state is read outside the runner's lock",
+          "verify": "go test ./internal/capabilityruntime ./internal/inference -count=1 -run '^(TestAReleaseRefusedBeforeParkingLeavesAdmissionHealthy|TestNoCardStateIsReadOutsideTheRunnersLock)$'",
+          "files": [
+            "internal/capabilityruntime",
+            "internal/inference",
+            "internal/server"
+          ],
+          "rationale": "SQA-794. A ReleaseDevice that refuses before the runner leaves the card (errSequencesHeld, a deferred cache cleanup failure) is followed by an unconditional RestoreDevice whose \"not parked\" error becomes c.lost: a healthy served model is lost for good. Ten exported Runner methods read cardState or realizedResidency outside r.mu while RestoreDevice writes them. Make the unlocked read impossible to write, not merely absent; the refusal reopens admission with nothing lost."
+        },
+        {
+          "id": "do",
+          "title": "A parked run trains on the card through the handler and a real runner, and the model serves again after it",
+          "verify": "go test -tags modeltest ./internal/server -count=1 -run '^TestAParkedRunTrainsOnTheCardAndTheModelServesAgain$'",
+          "files": [
+            "internal/server",
+            "internal/inference",
+            "internal/capabilityruntime"
+          ],
+          "rationale": "Runner-release (734aa0ba4) broke every parked run (\"runner is nil\"): the park is tested on a fake model, the release on a bare runner, nothing through both. e85d9d0e3 removed the read. Also: a second run submitted during a park is admitted unweighed, and Runner.ReserveDeviceMemory reads r.cuda unlocked against a release. Smallest served model and run that park."
+        }
+      ]
+    },
+    {
       "id": "type-change-reach",
       "title": "A type's change owes the tests that could see it, not every test that executed a function naming a type that names it",
       "steps": [
@@ -29,6 +57,25 @@
             "internal/gosource"
           ],
           "rationale": "e85d9d0e3 added one unexported int field (residentReads) to ModelSessionDirector. nameUsers followed the type's name through Observer and routeSession to 528 functions, and the cuda lane owed 445 of its 494 tests (174 the commit before). Measure the closure's share of the replay's 41,505 runs; narrow soundly; replay finds no recorded failure missed. Keep today's reach wherever the narrower rule cannot be shown sound."
+        }
+      ]
+    },
+    {
+      "id": "worktree-cycle-state",
+      "title": "A measurement run and its cycle have one home per repository, the trunk's, from any checkout",
+      "steps": [
+        {
+          "id": "do",
+          "title": "MeasurementRun, Cycle, CycleLock, CycleState and CycleCredit are trunk entries, and every reader resolves the trunk",
+          "verify": "go test ./internal/plan ./cmd/loop -count=1 -run '^(TestDispatchFromALinkedWorktreeSeesTheTrunksMeasurementRun|TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk)$'",
+          "files": [
+            "internal/processlock",
+            "internal/plan",
+            "internal/landing",
+            "cmd/loop",
+            "cmd/loophook"
+          ],
+          "rationale": "SQA-795. d3e9bafb4 moved 17 process-state entries to the trunk and left these five per checkout, though landing's space floor already reads the run from the trunk: from a linked worktree, dispatch and admission miss a live measurement run and hand out card steps, status, hooks and preflight hide it, and a cycle started there takes its own lock and leaks a nested worktree. Sweep every caller in the same change."
         }
       ]
     },
@@ -1312,23 +1359,6 @@
             "linux-integrity/assembly",
             "fixture-reach/do"
           ]
-        }
-      ]
-    },
-    {
-      "id": "parked-run-on-card",
-      "title": "A run that parks the served model is proven on the real card, handler and runner together",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A parked run trains on the card through the handler and a real runner, and the model serves again after it",
-          "verify": "go test -tags modeltest ./internal/server -count=1 -run '^TestAParkedRunTrainsOnTheCardAndTheModelServesAgain$'",
-          "files": [
-            "internal/server",
-            "internal/inference",
-            "internal/capabilityruntime"
-          ],
-          "rationale": "Runner-release (734aa0ba4) broke every parked run (\"runner is nil\"): the park is tested on a fake model, the release on a bare runner, nothing through both. e85d9d0e3 removed the read. Also: a second run submitted during a park is admitted unweighed, and Runner.ReserveDeviceMemory reads r.cuda unlocked against a release. Smallest served model and run that park."
         }
       ]
     },

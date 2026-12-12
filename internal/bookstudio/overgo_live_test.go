@@ -217,6 +217,31 @@ func TestLiveOvergoBackendStageBatchedSwapsAndFFmpeg(t *testing.T) {
 	}
 }
 
+func TestOvergoProbeIdleSwapProxy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Overgo-Swap-Proxy", "")
+		switch r.URL.Path {
+		case "/health":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","model":""}`))
+		case "/catalog/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"models":[{"name":"Qwen2.5-0.5B"},{"name":"pocket-tts"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	probe := NewOvergoClient().Probe(context.Background(), srv.URL, "")
+	if !probe.Reachable || !probe.SwapProxy || probe.Error != "" {
+		t.Fatalf("unexpected idle swap probe: %+v", probe)
+	}
+	if len(probe.Models) != 2 {
+		t.Fatalf("expected 2 catalog models from idle swap proxy, got %v", probe.Models)
+	}
+}
+
 func makeTinyPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

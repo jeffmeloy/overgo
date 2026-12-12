@@ -55,6 +55,8 @@ func authHeaders(req *http.Request, apiKey string) {
 }
 
 // Probe checks connectivity, detects overgo-swap proxy capability, and lists available models.
+// It probes /health first so an idle overgo-swap proxy (no active child model yet) is detected
+// cleanly, then merges registered models from /catalog/models and active models from /v1/models.
 func (c *OvergoClient) Probe(ctx context.Context, baseURL, apiKey string) OvergoProbe {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
@@ -64,52 +66,56 @@ func (c *OvergoClient) Probe(ctx context.Context, baseURL, apiKey string) Overgo
 	defer cancel()
 
 	out := OvergoProbe{URL: base}
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, base+"/v1/models", nil)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	authHeaders(req, apiKey)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	defer resp.Body.Close()
-
-	if proxyHdr, ok := resp.Header["X-Overgo-Swap-Proxy"]; ok {
-		out.SwapProxy = true
-		if len(proxyHdr) > 0 {
-			out.ActiveModel = strings.TrimSpace(proxyHdr[0])
+	seen := map[string]bool{}
+	addModel := func(name string) {
+		name = strings.TrimSpace(name)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			out.Models = append(out.Models, name)
 		}
 	}
-	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		out.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+
+	// 1. Check /health first (supported by both idle overgo-swap and active overgo-server).
+	healthReq, err := http.NewRequestWithContext(probeCtx, http.MethodGet, base+"/health", nil)
+	if err != nil {
+		out.Error = err.Error()
 		return out
 	}
-	out.Reachable = true
-
-	var v1 struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&v1); err == nil {
-		for _, m := range v1.Data {
-			if m.ID != "" {
-				out.Models = append(out.Models, m.ID)
+	authHeaders(healthReq, apiKey)
+	if hResp, err := c.http.Do(healthReq); err == nil {
+		if proxyHdr, ok := hResp.Header["X-Overgo-Swap-Proxy"]; ok {
+			out.SwapProxy = true
+			if len(proxyHdr) > 0 {
+				out.ActiveModel = strings.TrimSpace(proxyHdr[0])
 			}
 		}
+		if hResp.StatusCode >= 200 && hResp.StatusCode < 300 {
+			out.Reachable = true
+			var hBody struct {
+				Model string `json:"model"`
+			}
+			if err := json.NewDecoder(hResp.Body).Decode(&hBody); err == nil && hBody.Model != "" && out.ActiveModel == "" {
+				out.ActiveModel = strings.TrimSpace(hBody.Model)
+			}
+		}
+		hResp.Body.Close()
+	} else {
+		out.Error = err.Error()
+		return out
 	}
 
-	// Also merge registered models from /catalog/models if accessible.
-	catReq, err := http.NewRequestWithContext(probeCtx, http.MethodGet, base+"/catalog/models", nil)
-	if err == nil {
+	// 2. Merge registered models from /catalog/models (works even while overgo-swap is idle).
+	if catReq, err := http.NewRequestWithContext(probeCtx, http.MethodGet, base+"/catalog/models", nil); err == nil {
 		authHeaders(catReq, apiKey)
 		if catResp, err := c.http.Do(catReq); err == nil {
-			defer catResp.Body.Close()
+			if proxyHdr, ok := catResp.Header["X-Overgo-Swap-Proxy"]; ok {
+				out.SwapProxy = true
+				if len(proxyHdr) > 0 && out.ActiveModel == "" {
+					out.ActiveModel = strings.TrimSpace(proxyHdr[0])
+				}
+			}
 			if catResp.StatusCode == http.StatusOK {
+				out.Reachable = true
 				var cat struct {
 					Models []struct {
 						Name  string `json:"name"`
@@ -117,19 +123,45 @@ func (c *OvergoClient) Probe(ctx context.Context, baseURL, apiKey string) Overgo
 					} `json:"models"`
 				}
 				if err := json.NewDecoder(catResp.Body).Decode(&cat); err == nil {
-					seen := map[string]bool{}
-					for _, m := range out.Models {
-						seen[m] = true
-					}
 					for _, entry := range cat.Models {
-						name := nonEmpty(entry.Name, entry.Model)
-						if name != "" && !seen[name] {
-							seen[name] = true
-							out.Models = append(out.Models, name)
-						}
+						addModel(nonEmpty(entry.Name, entry.Model))
 					}
 				}
 			}
+			catResp.Body.Close()
+		}
+	}
+
+	// 3. Query /v1/models (active child or standalone OpenAI-compatible server).
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, base+"/v1/models", nil)
+	if err == nil {
+		authHeaders(req, apiKey)
+		if resp, err := c.http.Do(req); err == nil {
+			if proxyHdr, ok := resp.Header["X-Overgo-Swap-Proxy"]; ok {
+				out.SwapProxy = true
+				if len(proxyHdr) > 0 && out.ActiveModel == "" {
+					out.ActiveModel = strings.TrimSpace(proxyHdr[0])
+				}
+			}
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				out.Reachable = true
+				var v1 struct {
+					Data []struct {
+						ID string `json:"id"`
+					} `json:"data"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&v1); err == nil {
+					for _, m := range v1.Data {
+						addModel(m.ID)
+					}
+				}
+			} else if !out.Reachable {
+				body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+				out.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+			}
+			resp.Body.Close()
+		} else if !out.Reachable {
+			out.Error = err.Error()
 		}
 	}
 	return out

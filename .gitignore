@@ -27,3 +27,6 @@ local-models.json
 # The independent SQA review: an outside input its reviewer rewrites, not a
 # ship-set file.
 docs/sqa_findings.json
+# BookStudio generated media deliverables & per-shot assets (kept locally, not tracked in git).
+/assets/
+/final_output/

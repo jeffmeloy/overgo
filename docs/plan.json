@@ -31,7 +31,38 @@
             "cmd/loop/lanes_on_close.go",
             "cmd/loop/lanes_run_test.go"
           ],
-          "rationale": "SQA-801. Stopping the re-test by SIGTERM at 11:48 recorded TestUMT5EncodesOnTheCardAsTheHostDoes and lane models failed at d32c1f5f6, wiped its executed reach and turned the trunk red. Sweep the class: unfinished(), the lane loop, cells, repeats, credit and laterDue. In the existing test files cancel after go test -json emits start/run and assert test_passes, test_reach, measurement_run and cycle_credit record no failure and no later run starts."
+          "rationale": "SQA-801. SIGTERM after go test -json start/run marked the UMT5 test and models lane failed and erased reach. Stop before answered, results or reach. Yield the lane, leave cells and repeats due and skip both laterDue calls on cancellation. In existing host tests check test_passes, test_reach, measurement_run and cycle_credit. Preserve prior reach, genuine failures and completed work. Resume any outstanding UMT5 check through the due lane. Never edit records to clear red."
+        }
+      ]
+    },
+    {
+      "id": "strata-output-repeatable",
+      "title": "The Strata round gives the same tokens for the same request whatever the timing",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Find which decision of a Strata round varies between runs of the same greedy request, and make it a function of the request and the session alone",
+          "verify": "go test ./internal/inference -count=1 -run '^TestAStrataRoundPlansByItsRequestAlone$'",
+          "files": [
+            "internal/inference",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Found measuring strata-wait-cost: eight runs of TestFlashNextDecodeRoundIsStratas on the same code logged three different outputs (agreement with Overgo's decoding 48, 52 or 58 of 83 tokens; a follow-up turn agreeing with its fresh read for 142, 144 or 167 of 167), on a quiet machine and under load alike (overgo_lead/evidence/strata_repeat_2026-12-12.log). A greedy request's text must not depend on scheduling. Name the timing-dependent decision, prove it on the host, fix it at its source."
+        }
+      ]
+    },
+    {
+      "id": "host-expert-row-scratch",
+      "title": "The host expert row kernel allocates nothing per row",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Reuse caller scratch for the host expert row pointers and products. Verify allocation and throughput on the host before the shared Strata measurement.",
+          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$'",
+          "files": [
+            "internal/hostexpert"
+          ],
+          "rationale": "SQA-802. TestFlashNextDecodeRoundIsStratas attributed 519,943,680 of 556,220,244 objects and 11.9 of 22.8 GB to hostexpert.vectorKernel.func1. Inspect assembly call escapes with go build -gcflags=-m ./internal/hostexpert. Prove zero allocations per row, bitwise parity and rows per second. Batch with the repeatability fix when ready. Confirm end-to-end cost in strata-wait-cost/do."
         }
       ]
     },
@@ -41,8 +72,9 @@
       "steps": [
         {
           "id": "do",
-          "title": "Profile first draft, round and MoE waits and keep only proven Flash-Next decode gains",
+          "title": "SQA-802. Profile first draft, round and MoE waits only after repeatable greedy tokens and allocation-free host rows. Share one matched Flash-Next decode baseline with both fixes.",
           "verify": "go test ./internal/cuda/executor ./internal/cuda/device -count=1 -run '^(TestStrataWaitQueryCost|TestWorkerHandoffCost)$'",
+          "card_work": true,
           "files": [
             "internal/cuda/device/worker.go",
             "internal/cuda/device/worker_test.go",
@@ -53,7 +85,7 @@
             "internal/cuda/executor/strata_round_run.go",
             "internal/inference/strata_round_generate.go"
           ],
-          "rationale": "SQA-799. Measure queries, allocations, CPU and blocked handoffs per token first. Test bounded query backoff apart from cancellation, a serialized reusable handoff and scoped spin before first draft only where costly. Preserve initial flush, wrap, completion, error, cleanup and cancellation latency. Compare matched Flash-Next output, latency, throughput and peak memory. Extend existing host checks. Keep only measured gains or record no change with evidence.",
+          "rationale": "SQA-799. Measure queries, allocations, CPU and blocked handoffs per token. Isolate bounded query backoff, serialized handoff reuse and first-draft spin only where costly. Preserve flush, wrap, completion, error, cleanup and cancellation latency. Require identical greedy tokens and compare latency, throughput and peak-device-memory under matched load. Extend host checks. Keep measured gains or record no change.",
           "depends_on": [
             "strata-output-repeatable/do",
             "host-expert-row-scratch/do"
@@ -145,37 +177,6 @@
       ]
     },
     {
-      "id": "strata-output-repeatable",
-      "title": "The Strata round gives the same tokens for the same request whatever the timing",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Find which decision of a Strata round varies between runs of the same greedy request, and make it a function of the request and the session alone",
-          "verify": "go test ./internal/inference -count=1 -run '^TestAStrataRoundPlansByItsRequestAlone$'",
-          "files": [
-            "internal/inference",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Found measuring strata-wait-cost: eight runs of TestFlashNextDecodeRoundIsStratas on the same code logged three different outputs (agreement with Overgo's decoding 48, 52 or 58 of 83 tokens; a follow-up turn agreeing with its fresh read for 142, 144 or 167 of 167), on a quiet machine and under load alike (overgo_lead/evidence/strata_repeat_2026-12-12.log). A greedy request's text must not depend on scheduling. Name the timing-dependent decision, prove it on the host, fix it at its source."
-        }
-      ]
-    },
-    {
-      "id": "host-expert-row-scratch",
-      "title": "The host expert row kernel allocates nothing per row",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A row kernel's pointer and product arrays live in scratch the caller holds, so decoding a window's host experts makes no garbage",
-          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$'",
-          "files": [
-            "internal/hostexpert"
-          ],
-          "rationale": "Found profiling strata-wait-cost: in one run of TestFlashNextDecodeRoundIsStratas hostexpert.vectorKernel.func1 made 519,943,680 of 556,220,244 heap objects (93.5%) and 11.9 of 22.8 GB: its two arrays escape through the assembly kernels' function values, once per row call (rows_amd64.go:150-154). Hold them in the caller's scratch. Measure rows per second and allocations on the host, then Flash-Next decode on the card. Keep the arithmetic bit for bit."
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -208,13 +209,7 @@
             "no-magic-numbers/reference-bounds",
             "no-magic-numbers/serving-bounds",
             "scorecard-uncompared-inference-20261207t042856z/do",
-            "scorecard-regressed-d9a7ba3852c25253/do",
-            "scorecard-regressed-fb612229ac2031f5/do",
-            "scorecard-regressed-7a6124fa2df88a0c/do",
-            "scorecard-regressed-a6e51eccf48eac72/do",
             "scorecard-regressed-dbb460b2b672d2ab/do",
-            "scorecard-regressed-e80f77f702781302/do",
-            "scorecard-regressed-2bcc4d785f84f473/do",
             "scorecard-regressed-4f4c71f5d82471cf/do",
             "scorecard-regressed-e1b6dd8ef99a22ad/do",
             "scorecard-regressed-2af660c27dcb3d51/do",
@@ -427,7 +422,7 @@
       "steps": [
         {
           "id": "levels",
-          "title": "Record TIFA v1.0's terms, bind the cases and confirm the levels grow harder on native MOSS's development results",
+          "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
           "card_work": true,
           "files": [
@@ -435,10 +430,7 @@
             "internal/evaluation/control_slice.go",
             "internal/evaluation/control_slice_test.go"
           ],
-          "rationale": "Left by bind (50323c7dd): the real slice declines on two records. TIFA v1.0 (content b793c519) has no recorded terms: record them from its source at a pinned revision before any prompt enters the tree. Then bind cases, seeds, disjoint families, protected cases and the sealed audit, replay native MOSS on the development families by level on the card, confirm each level is harder and merge levels it cannot tell apart. Local unpublished evaluation only.",
-          "depends_on": [
-            "control-study/bind"
-          ]
+          "rationale": "Local unpublished use only. Record TIFA v1.0 terms for b793c519 before using prompts. Bind disjoint families, protected cases and sealed audit. Keep source categories and observable input facts separate from recipe telemetry. Freeze paired seed splits before scoring. Reuse native development runs to merge indistinguishable levels. If independent repeats or families are insufficient, mark specialization inconclusive without expanding the budget or blocking fixed-order evaluation."
         },
         {
           "id": "compare",
@@ -451,7 +443,6 @@
           "rationale": "Require valid permits and the bound protocol before live capture. Decline incomplete evidence. Match fit prompts, candidate pool, seeds, cache and stop rule. Charge all sequential captures, fits, failures and evaluation to each search within one fixed-order pass of GPU seconds across all levels. Require confidently lower GPU seconds to matched image quality with retention. Keep fixed order on doubt or miss. Report fixed-cost quality, CPU, wall, peak memory and human input. No automatic promotion.",
           "depends_on": [
             "planokeys-pilot/select",
-            "control-study/bind",
             "control-study/levels"
           ]
         }
@@ -1006,12 +997,12 @@
         },
         {
           "id": "select",
-          "title": "Replay paired development cases offline and automatically choose the next problem and candidate. Compare native MOSS, the small donor, shuffled matches, scaled Procrustes, ridge and robust fits. Isolate layer and token alignment effects at matched seeds.",
+          "title": "Replay paired development results offline. Compare native MOSS, small donor, shuffled matches, scaled Procrustes, ridge and robust fits at matched seeds. For each family select on one seed split, score on the other and swap. Never maximize over noisy per-example scores. Isolate layer and token alignment effects. Select the next unmet problem and untried fit from recorded failures.",
           "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$'",
           "files": [
             "internal/composition"
           ],
-          "rationale": "Start at the first unmet level. Advance one level on image quality meeting frozen targets and uncertainty rules with prior levels, relation swaps and rare cases retained. On a miss use the failed constraint to select an untried fit or stop. Include first-output and peak-device-memory with fallback. Replay every choice from attempt receipts. Stop on missing evidence, exhausted options or budget. Exclude comparison and audit data. Return a provisional choice or decline. Similarity alone cannot qualify.",
+          "rationale": "Advance one level on confident image quality at target with prior levels, swaps and rare cases retained. Charge first-output, fallback and peak-device-memory. Replay choices from all attempts. Stop on missing evidence, exhaustion or cap. Exclude comparison and audit data. Record a provisional choice or decline. Similarity cannot qualify. Separate repeatable recipe disagreement from seed noise using the same development results.",
           "depends_on": [
             "planokeys-pilot/capture"
           ]
@@ -1134,49 +1125,49 @@
       "steps": [
         {
           "id": "qualify-options",
-          "title": "Publish what each available component combination can do",
-          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$'",
+          "title": "Screen for reproducible specialization before building a router. Reuse the split-seed development comparison against fixed and category choices selected on separate data. Keep recipe telemetry out of dataset labels.",
+          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$'",
           "files": [
             "internal/modelrecipe"
           ],
-          "rationale": "At least two compatible, qualified options for one task must be available by exit. One task has a qualified baseline and alternative with comparable outcomes by context, resolvable dependencies and measured costs. If a pilot declines, take the next qualified pair from the pool. A single available option supports fallback and leaves the two-option demonstration open.",
+          "rationale": "Estimate repeatability within families. Report paired uncertainty, coverage and costs by task, recipe and context. Require two qualified compatible options with resolved dependencies and gain after switching, latency and memory costs. With one option, inadequate data or no gain, retain fixed and retire learn-when, invoke and served-audit with evidence. Redirect dependents to the recorded verdict. With none report unavailable.",
           "depends_on": [
             "composition-admission/bind"
           ]
         },
         {
           "id": "learn-when",
-          "title": "Learn when each behavior and recipe earns its cost",
+          "title": "After a positive screen, compare request-time selection to the best fixed and category policies on disjoint development families. Batch with qualification when the same receipts suffice.",
           "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$'",
           "files": [
             "internal/modelrecipe"
           ],
-          "rationale": "A reproducible policy identifies the requested behavior and maps the observed context and eligible inventory to a qualified recipe, fallback or explicit unavailable result.",
+          "rationale": "Freeze choices before scoring unseen families. Use only request-visible features and resident inventory. Exclude answer labels, unavailable source tags, family IDs and post-execution telemetry. Try resident conditioning before component swaps or reloads. Include load, switching, fallback, first-output and peak-device-memory. On doubt or no gain keep fixed and retire dependent routing trials. Emit a replayable qualified identity, fallback or unavailable outcome. Keep ranking outside the execution binder.",
           "depends_on": [
             "behavior-routing/qualify-options"
           ]
         },
         {
           "id": "invoke",
-          "title": "Select and execute the bound recipe for a real request",
+          "title": "Only for a policy that beats fixed selection offline, resolve and execute the chosen qualified recipe through the existing binder",
           "verify": "go test -tags=modeltest ./internal/capabilityruntime -count=1 -run '^TestBoundRouteHandlesOverridesMissingComponentsAndRetries$'",
           "files": [
             "internal/capabilityruntime"
           ],
-          "rationale": "Normal task requests execute qualified alternatives through their bound programs, and the resulting runs identify what actually served them. Exercise two contexts, an explicit recipe request, a missing component and a retry through that same path.",
+          "rationale": "Keep ResolveCapabilityEvidenceSelector deterministic. Check the resolved recipe, resources and policy against the frozen choice before execution. Reject stale aliases or use a qualified fallback. Replay two contexts, explicit override, component loss and retry on normal requests. Record the actual selection, costs and served identity for the audit.",
           "depends_on": [
             "behavior-routing/learn-when"
           ]
         },
         {
           "id": "served-audit",
-          "title": "Demonstrate the working router and decide whether to enable its policy",
+          "title": "Compare the frozen router with the best fixed recipe and coarse selector on fresh families and realistic request sequences. Decide activation separately.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestServedRouteAuditComparesFallbackAndBestFixedRecipe$'",
           "card_work": true,
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Demonstrate two qualified contextual choices for the same task, fallback after component loss, replayable execution and comparison to the best fixed recipe. Include the two-site MOSS intervention, localized image and Wan replays, protected losses and serving cost. Decide activation separately. Include switching, load, fallback and memory costs. Keep the simpler fixed policy if routing earns no held-out benefit.",
+          "rationale": "Require two qualified contextual choices, replay and fallback on component loss. Pair prompts and seeds. Include the two-site MOSS intervention, local image and Wan replays, protected losses, failure-rate, throughput, first-output and peak-device-memory. Charge cold loads, switches, parking and fallback. Retain fixed on doubt or no net gain. Defer token and execution routing until simpler policies earn a held-out gain.",
           "depends_on": [
             "behavior-routing/invoke",
             "forward-fit/media-latent-inspection"
@@ -1458,12 +1449,12 @@
         },
         {
           "id": "next-experiment",
-          "title": "Use pilot verdicts to propose one harder problem within scope, isolate a remaining failure or close the branch",
+          "title": "Use development receipts to propose one harder problem or isolate one failure. Generate diagnostic variants only from development families. Keep them in that view with their family, paired with a fixed native control.",
           "verify": "go test ./internal/composition -count=1 -run '^TestFollowOnRequiresMeasuredPilotEvidenceOrClosure$'",
           "files": [
             "internal/composition"
           ],
-          "rationale": "Replay the development progression. For a verified gain, add one independently scorable constraint with a matched control, earlier retention cases and a stop rule. For failure, isolate one cause. Stop if authority, evidence, budget or an untried option is missing. Never reuse audit examples. Send qualified recipes and evidence to behavior-routing/qualify-options. Prefer the smallest sufficient recipe and remove equivalent paths after parity. Leave training and activation to the owner.",
+          "rationale": "Prioritize reproducible disagreements for specialization, shared failures for repair, seed instability for diagnosis and equal quality for lower cost. Add one independently scored constraint, retention checks and a stop rule. Never feed variants or relatives into comparison or audit. Send qualified evidence to routing. Remove equivalent paths after parity. Stop if scope, budget, evidence or options run out. Keep training and activation separate.",
           "depends_on": [
             "composition-follow-ons/concept-probe",
             "composition-follow-ons/combined-recipe"

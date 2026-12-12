@@ -1,7 +1,6 @@
 package landing
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -28,28 +27,28 @@ type spaceNeeds struct {
 // floor is the least free space a commit's checks may start with.
 func (n spaceNeeds) floor() uint64 { return n.landing + n.measurement }
 
-// recordedSpaceNeeds reads the falls the checkout at root, and the trunk's checkout trunk, recorded: on 2026-11-15
+// recordedSpaceNeeds reads the falls the trunk's checkout recorded, whichever worktree a landing ran in: on 2026-11-15
 // dispatch-next/do was refused at 34.1 GiB free below a floor of two figures measured by hand a month before, while a
 // runaway's page file had taken the disk, 268 GB free fifteen minutes later (space-record/do).
-func recordedSpaceNeeds(root, trunk string, now time.Time) (spaceNeeds, error) {
-	landing, err := WeekLandingFall(root, now)
+func recordedSpaceNeeds(trunk processlock.Trunk, now time.Time) (spaceNeeds, error) {
+	landing, err := WeekLandingFall(trunk, now)
 	if err != nil {
 		return spaceNeeds{}, err
 	}
 	needs := spaceNeeds{landing: landing}
-	run, read, err := plan.ReadMeasurementRun(cmp.Or(trunk, root))
+	run, read, err := plan.ReadMeasurementRun(trunk.Checkout())
 	if read {
 		needs.measurement = run.Fall
 	}
 	return needs, err
 }
 
-// WeekLandingFall is the greatest fall of free space a landing that landed in the checkout at root recorded in the
+// WeekLandingFall is the greatest fall of free space a landing of the repository, kept by its trunk's checkout, recorded in the
 // week before now, the window the gate's pace is read over; zero where none did. The last one alone let a change to the
 // plan, which lands falling almost nothing, set the floor near zero for the landing after it (2026-11-16: 0.0 GiB),
 // and the greatest ever would hold one run's fall for good, a runaway's page file among it (space-week/do).
-func WeekLandingFall(root string, now time.Time) (uint64, error) {
-	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+func WeekLandingFall(trunk processlock.Trunk, now time.Time) (uint64, error) {
+	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
 	if err != nil {
 		return 0, err
 	}
@@ -67,7 +66,7 @@ func WeekLandingFall(root string, now time.Time) (uint64, error) {
 // fails every later stage for a reason no stage names. A read that failed is said as that, with no figure: the
 // reader's zero is not a reading.
 func (l *landing) space(context.Context) error {
-	needs, err := recordedSpaceNeeds(l.Repo, l.trunk, time.Now())
+	needs, err := recordedSpaceNeeds(l.home, time.Now())
 	if err != nil {
 		return err
 	}

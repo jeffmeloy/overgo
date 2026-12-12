@@ -170,7 +170,7 @@ type laneRun struct {
 // it runs in (laneRuntimes); a runtime that cannot start fails the lane as a test does.
 func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string, runtimes *laneRuntimes) (laneRun, error) {
 	module := gomodule.Declared(l.stageRoot())
-	known, err := plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
+	known, err := plan.ReadTestReach(l.home.Checkout())
 	if err != nil {
 		return laneRun{}, err
 	}

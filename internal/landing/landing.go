@@ -18,7 +18,7 @@
 // that tree by the tip's terms and published onto the trunk, whose checkout
 // follows. A refusal names the stage that refused it; the loop
 // classes it, an antivirus quarantine as an external prerequisite, and
-// records its class in the checkout's process state, where a recurrence shows.
+// records its class in the trunk's process state, where a recurrence shows.
 // The landing command's checks open by reading free space, and refuse to
 // start below a floor (space).
 package landing
@@ -50,9 +50,11 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/testevidence"
@@ -131,10 +133,11 @@ type landing struct {
 	sliceMeasured string
 	// changedTerms are the trailers that state each row's check and count this change alters.
 	changedTerms []string
-	// trunk is the directory of the repository's main worktree and branch the
-	// branch it has checked out; onto is that branch when this checkout is
-	// not the one that has it, and the commit publishes onto it.
-	trunk, branch, onto string
+	// home is the trunk's checkout, resolved once as the run starts, where every lock, record and helper worktree of
+	// the landing is kept whichever worktree it runs in (SQA-792); branch is the trunk's branch, and onto is that branch
+	// when this checkout is not the one that has it, and the commit publishes onto it.
+	home         processlock.Trunk
+	branch, onto string
 	// moved says what the trunk's plan changed of the rows' terms between
 	// the commit the change was written on and the tip it was brought up to.
 	moved string
@@ -176,7 +179,7 @@ type landing struct {
 	// change wrote among them for that check alone (undo-every-check/per-step). A check one of whose steps lists no
 	// files is held to every file the change wrote, as that step's landing takes every changed path; it maps to nil.
 	checkFiles map[string][]string
-	// spent is where the run's time went, for the checkout's record.
+	// spent is where the run's time went, for the trunk's record.
 	spent spent
 	// fall reads the greatest fall of free space since the run started, nil where nothing reads free space.
 	fall func() uint64
@@ -230,6 +233,12 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if err := creditsNoCoAuthor(options.Message); err != nil {
 		return "", err
 	}
+	// The trunk's checkout keeps what the run records and holds, a preflight's and a linked worktree's among them; it is
+	// read whatever ended the run, as the record of how the run ended is kept after the signal that ended it.
+	home, err := processlock.TrunkOf(context.WithoutCancel(ctx), root)
+	if err != nil {
+		return "", err
+	}
 	// The trees a landing makes fresh build trimmed, so they share the cache (gate-trimpath/do).
 	if err := TrimBuilds(); err != nil {
 		return "", err
@@ -246,7 +255,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
-	l := &landing{Options: options, scratch: scratch, details: map[string]string{}}
+	l := &landing{Options: options, home: home, scratch: scratch, details: map[string]string{}}
 	// A non-preflight attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a
 	// landing starts) finds it and starts nothing new until it ends (turn-priority).
 	if !options.Preflight {
@@ -275,7 +284,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// Where the run's time went is recorded as it starts, as each stage starts, and as it ends however it ends; a run
 	// ended from outside is read from where it was last heard (settled).
 	l.spent = spent{Reference: options.Ref, Started: time.Now(), Outcome: gateClass, Kind: runKind(options.Preflight), Stages: map[string]time.Duration{},
-		Process: os.Getpid()}
+		Process: os.Getpid(), Worktree: root}
+	if canonical, err := pathidentity.Canonical(root); err == nil {
+		l.spent.Worktree = canonical
+	}
 	l.spent.Began, _ = processcontrol.ProcessStart(l.spent.Process)
 	l.writeSpent(ctx)
 	defer func() {
@@ -293,7 +305,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}
 			refusal.DryRun = options.Preflight
 			refusal.RunStarted = l.spent.Started
-			if _, recErr := RecordRefusal(ended, l.Repo, refusal); recErr != nil {
+			if _, recErr := RecordRefusal(ended, l.home, refusal); recErr != nil {
 				fmt.Fprintf(options.Log, "land: the refusal was not recorded: %v\n", recErr)
 			}
 		}
@@ -456,10 +468,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
-		if kept := l.recordPasses(ctx, cmp.Or(l.trunk, l.Repo), landed); kept != nil {
+		if kept := l.recordPasses(ctx, l.home.Checkout(), landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: the passes of %s's tests are not kept: %v\n", l.Ref, kept)
 		}
-		if kept := l.recordReaches(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
+		if kept := l.recordReaches(l.home.Checkout(), landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
 		}
 	}
@@ -1442,7 +1454,7 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 		}
 		published = landed
 		if followed = follow(true); followed != nil {
-			followed = fmt.Errorf("land: %s landed as %.12s, but the trunk's checkout %s did not follow it and holds the files of %.12s: %w", l.Ref, landed, l.trunk, l.head, followed)
+			followed = fmt.Errorf("land: %s landed as %.12s, but the trunk's checkout %s did not follow it and holds the files of %.12s: %w", l.Ref, landed, l.home.Checkout(), l.head, followed)
 		}
 	}
 	if _, err := l.moveRef(ctx, "-m", "land "+l.Ref, "HEAD", landed, l.head); err != nil {

@@ -1,11 +1,15 @@
 package processlock
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"overgo/internal/gitauthority"
 )
 
 const (
@@ -56,3 +60,21 @@ func placeIgnoreRule(directory, ignore string) error {
 	}
 	return nil
 }
+
+// Trunk is the trunk's checkout of a repository (gitauthority.TrunkCheckout), the one home of what its landings, lanes
+// and loop keep (TrunkEntry). Only TrunkOf makes one, so a path of such state is never built from the directory a
+// process happens to stand in.
+type Trunk struct{ checkout string }
+
+// TrunkOf resolves the trunk's checkout of the repository root is a checkout of; outside a repository, root is its own.
+func TrunkOf(ctx context.Context, root string) (Trunk, error) {
+	checkout, err := gitauthority.TrunkCheckout(ctx, root)
+	if err != nil {
+		return Trunk{}, err
+	}
+	checkout, err = filepath.Abs(cmp.Or(checkout, root))
+	return Trunk{checkout: checkout}, err
+}
+
+// Checkout is the directory of the trunk's checkout.
+func (trunk Trunk) Checkout() string { return trunk.checkout }

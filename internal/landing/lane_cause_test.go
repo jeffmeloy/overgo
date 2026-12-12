@@ -33,8 +33,8 @@ func TestALanesRefusalNamesTheLaneThatFailedFirst(t *testing.T) {
 		t.Fatalf("the lanes refused with %q (%v), want the web UI lane and its failed test, not the card lane it cancelled", refusal.Cause, err)
 	}
 	root := t.TempDir()
-	testcheck.Must(RecordRefusal(ctx, root, refusal))(t)
-	if listed := testcheck.Must(Worklist(root))(t); len(listed) != 1 || listed[0].By != failed {
+	testcheck.Must(RecordRefusal(ctx, trunkAt(t, root), refusal))(t)
+	if listed := testcheck.Must(Worklist(trunkAt(t, root)))(t); len(listed) != 1 || listed[0].By != failed {
 		t.Errorf("the worklist lists the refusal as %+v, want it by %s", listed, failed)
 	}
 }

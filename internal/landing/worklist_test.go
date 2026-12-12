@@ -23,12 +23,12 @@ func TestRefusalsAreListedByTheRuleThatRefusedThem(t *testing.T) {
 		"gate: land: test: failed tests/packages: overgo/internal/q: TestA, overgo/internal/q: TestB/sub, overgo/internal/q: TestB, " +
 			"overgo/internal/r: TestR/sub, overgo/internal/r: TestR, overgo/internal/q, overgo/internal/r",
 	} {
-		testcheck.Must(RecordRefusal(t.Context(), root, Classify("row/do", refused)))(t)
+		testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Classify("row/do", refused)))(t)
 	}
-	testcheck.Must(RecordRefusal(t.Context(), root, Refusal{Reference: "row/do", Class: "lanes"}))(t)
-	testcheck.Must(RecordRefusal(t.Context(), root, Refusal{Reference: "row/do", Class: "lanes", Cause: "lanes: failed tests/packages: overgo/internal/q: TestC, overgo/internal/q: TestD",
+	testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "row/do", Class: "lanes"}))(t)
+	testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "row/do", Class: "lanes", Cause: "lanes: failed tests/packages: overgo/internal/q: TestC, overgo/internal/q: TestD",
 		By: []string{"overgo/internal/q: TestC", "overgo/internal/q: TestD"}}))(t)
-	listed := testcheck.Must(Worklist(root))(t)
+	listed := testcheck.Must(Worklist(trunkAt(t, root)))(t)
 	got := make([][3]any, 0, len(listed))
 	for _, item := range listed {
 		got = append(got, [3]any{item.By, item.Refusals, item.Edits})

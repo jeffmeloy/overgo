@@ -47,14 +47,14 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 		}
 	}
 
-	first := &landing{Options: Options{Repo: fixture.repo, Log: io.Discard}}
+	first := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Log: io.Discard}}
 	held, err := first.holdTurn(ctx)
 	if err != nil || first.spent.Queue != 0 {
 		t.Fatalf("the first commit took the turn after waiting %s (%v), want it free", first.spent.Queue, err)
 	}
 	waiting := make(chan struct{})
 	said := sync.OnceFunc(func() { close(waiting) })
-	second := &landing{Options: Options{Repo: linked.repo, Log: firstWrite{said}}}
+	second := &landing{home: trunkAt(t, linked.repo), Options: Options{Repo: linked.repo, Log: firstWrite{said}}}
 	var group sync.WaitGroup
 	group.Go(func() {
 		<-waiting
@@ -98,10 +98,10 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 		t.Fatalf("a commit in the linked worktree = %q (%v), the turn held while its stages ran %t; want it landed there under the turn", landed, err, during)
 	}
 	var runs []spent
-	if err := jsonfile.Decode(filepath.Join(linked.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs); err != nil || len(runs) != 1 || runs[0].Outcome != outcomeLanded || runs[0].Queue != 0 {
+	if err := jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs); err != nil || len(runs) != 1 || runs[0].Outcome != outcomeLanded || runs[0].Queue != 0 {
 		t.Fatalf("the commit's record is %+v (%v), want one landed run that waited for no one", runs, err)
 	}
-	after := &landing{Options: Options{Repo: fixture.repo, Log: io.Discard}}
+	after := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Log: io.Discard}}
 	free, err := after.holdTurn(ctx)
 	if err != nil || after.spent.Queue != 0 {
 		t.Fatalf("after the commit the turn was taken after waiting %s (%v), want it given back", after.spent.Queue, err)

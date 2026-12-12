@@ -76,14 +76,14 @@ func TestALandingEndedFromOutsideLeavesItsAttempt(t *testing.T) {
 	}
 	var runs []spent
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs))
-	if running := testcheck.Must(WeekPace(fixture.repo, time.Now()))(t); len(runs) != 1 || !runs[0].Ended.IsZero() || running.RefusedShare != 0 {
+	if running := testcheck.Must(WeekPace(trunkAt(t, fixture.repo), time.Now()))(t); len(runs) != 1 || !runs[0].Ended.IsZero() || running.RefusedShare != 0 {
 		t.Errorf("while the landing waits its record reads %+v and the week's pace %+v; want one run with no end, left out of the pace", runs, running)
 	}
 
 	testcheck.NoError(t, landing.Process.Kill())
 	_ = landing.Wait()
 	now := time.Now()
-	if pace := testcheck.Must(WeekPace(fixture.repo, now))(t); pace.RefusedShare != 1 {
+	if pace := testcheck.Must(WeekPace(trunkAt(t, fixture.repo), now))(t); pace.RefusedShare != 1 {
 		t.Errorf("the week's pace after the landing was ended from outside reads %+v; want its one attempt refused", pace)
 	}
 	if day := testcheck.Must(DayDelivery(ctx, fixture.repo, now, ""))(t); day.Refused["verify"] != 1 || day.GateHours <= 0 {

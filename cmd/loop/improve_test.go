@@ -148,7 +148,7 @@ func TestAGapThatOpensAgainIsFiledUnderANewID(t *testing.T) {
 	repository := t.TempDir()
 	gitFixture(t, repository, "init", "-q", "-b", "master")
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "scorecard-unmeasured-inference/do: measured\n\nLanded-Row: scorecard-unmeasured-inference/do")
-	improver := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t)}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t)}
 	published := scorecard.Record{Name: "scorecard-20261128T121402Z.json"}
 	gaps := []scorecard.Gap{{Key: "scorecard-unmeasured-inference", Title: "Measure inference's unmeasured cells"}, {Key: "scorecard-unmeasured-training", Title: "Measure training's unmeasured cells"}}
 	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 2 {
@@ -191,7 +191,7 @@ func TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain(t *testing.T) {
 		return err
 	}
 	testcheck.NoError(t, publish(0.5))
-	improver := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, measure: func(string, func() error) error { return publish(0.4) }, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, measure: func(string, func() error) error { return publish(0.4) }, fill: func(string) error { return nil }}
 	added, err := loop.Improve(improver)
 	if err != nil || added != 1 {
 		t.Fatalf("a cycle against the record before it proposed %d row(s), %v; want the one decline", added, err)
@@ -226,7 +226,7 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 	store := judgingStore(t)
 	records := scorecard.Directory(store)
 	published := time.Date(2026, time.October, 2, 12, 0, 0, 0, time.UTC)
-	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: store}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store}
 	var cycle string
 	for round, failure := range []error{nil, errors.New("a background suite failed")} {
 		measured := git(repository, "rev-parse", "HEAD")
@@ -349,7 +349,7 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	cut := errors.New("the run was cut short")
 	var measured []string
-	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: store, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store, fill: func(string) error { return nil }}
 	improver.measure = func(checkout string, _ func() error) error {
 		at := git(checkout, "rev-parse", "HEAD")
 		measured = append(measured, at)
@@ -415,7 +415,7 @@ func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 	testcheck.Must(scorecard.Publish(records, time.Date(2026, time.November, 24, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: commit}))(t)
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	failed := errors.New("cycle lane models: test process exited with status 1")
-	world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, fill: func(string) error { return nil },
+	world := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, fill: func(string) error { return nil },
 		measure: func(checkout string, _ func() error) error {
 			credit := fmt.Sprintf(`{"commit": %q, "store": "store", "cells": ["a measured cell"]}`, commit)
 			return errors.Join(failed, os.WriteFile(kept, []byte(credit), cycleStateMode))
@@ -438,7 +438,7 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 	planPath := filepath.Join(root, filepath.FromSlash(plan.Path))
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(planPath), 0o755))
 	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "fixture"}))
-	w := improvement{ctx: t.Context(), root: root, plan: planPath}
+	w := improvement{ctx: t.Context(), root: root, trunk: trunkAt(t, root), plan: planPath}
 	added := testcheck.Must(w.Propose(scorecard.Record{Name: "scorecard-abc123.json"}, []scorecard.Gap{{
 		Key:    "scorecard-regressed-long-detail",
 		Title:  "Restore throughput on fixture model",
@@ -513,9 +513,9 @@ func TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets(t *testing.T) {
 	repository := t.TempDir()
 	gitFixture(t, repository, "init", "-q", "-b", "master")
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "the trunk as the run starts")
-	runner := testcheck.Must(processlock.Acquire(testcheck.Must(processlock.LanesLock.Place(repository))(t), clioptions.PrivateFileMode))(t)
+	runner := testcheck.Must(processlock.Acquire(testcheck.Must(processlock.LanesLock.Place(trunkAt(t, repository)))(t), clioptions.PrivateFileMode))(t)
 	measured := make(chan string, 1)
-	world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: judgingStore(t), fill: func(string) error { return nil },
+	world := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: judgingStore(t), fill: func(string) error { return nil },
 		measure: func(checkout string, _ func() error) error {
 			head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
 			measured <- strings.TrimSpace(string(head))

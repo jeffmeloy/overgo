@@ -27,13 +27,13 @@ func TestACommitRefusesAtOnceWhereTheStoreDoesNotOpen(t *testing.T) {
 	t.Setenv(dataroot.Env, "")
 
 	// A fixture repository reads no store.
-	testcheck.NoError(t, commitReady(loopWorktree))
+	testcheck.NoError(t, commitReady(loopWorktree, trunkAt(t, loopWorktree)))
 
 	// The repository's own checkout does, and has none: the commit refuses before the checker is built. Nothing here is
 	// a git repository, so a commit that went on to build its checker would fail on that instead.
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "internal", "overgodb"), 0o755))
 	var outcome bytes.Buffer
-	err := landCommand(t.Context(), "row/step", "", strings.NewReader(""), &outcome)
+	err := landCommand(t.Context(), trunkAt(t, loopWorktree), "row/step", "", strings.NewReader(""), &outcome)
 	if err == nil || !strings.Contains(err.Error(), "store") || !strings.Contains(err.Error(), "go run ./cmd/loop -init") || strings.Contains(err.Error(), "git") {
 		t.Fatalf("a commit with no store = %v; want it refused at once, naming the store and -init", err)
 	}
@@ -44,20 +44,20 @@ func TestACommitRefusesAtOnceWhereTheStoreDoesNotOpen(t *testing.T) {
 	// The session names a folder whose store opens.
 	folder, _ := storeUnder(t)
 	t.Setenv(dataroot.Env, folder)
-	testcheck.NoError(t, commitReady(loopWorktree))
+	testcheck.NoError(t, commitReady(loopWorktree, trunkAt(t, loopWorktree)))
 
 	// The configuration names it and the session does not: a commit's tools run with the configuration's.
 	t.Setenv(dataroot.Env, "")
 	configuration := testcheck.Must(json.Marshal(map[string]any{"name": "fixture", "environment": map[string]string{dataroot.Env: folder}}))(t)
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processlock.LoopConfig.Name()), configuration, 0o600))
-	testcheck.NoError(t, commitReady(loopWorktree))
+	testcheck.NoError(t, commitReady(loopWorktree, trunkAt(t, loopWorktree)))
 
 	// A configured folder that holds no store is refused, the folder named.
 	empty := t.TempDir()
 	configuration = testcheck.Must(json.Marshal(map[string]any{"name": "fixture", "environment": map[string]string{dataroot.Env: empty}}))(t)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processlock.LoopConfig.Name()), configuration, 0o600))
-	if err := commitReady(loopWorktree); err == nil || !strings.Contains(err.Error(), filepath.Base(empty)) {
+	if err := commitReady(loopWorktree, trunkAt(t, loopWorktree)); err == nil || !strings.Contains(err.Error(), filepath.Base(empty)) {
 		t.Fatalf("a commit whose configured data folder holds no store = %v; want it refused, the folder named", err)
 	}
 }

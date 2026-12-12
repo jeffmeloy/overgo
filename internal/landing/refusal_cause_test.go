@@ -26,7 +26,7 @@ func TestARefusalKeepsItsCause(t *testing.T) {
 		"gate: land: rules: new sort.Slice (use slices.SortFunc) in internal/p/p.go",
 		long,
 	} {
-		testcheck.Must(RecordRefusal(t.Context(), root, Classify("row/do", text)))(t)
+		testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Classify("row/do", text)))(t)
 	}
 	data := testcheck.Must(os.ReadFile(filepath.Join(root, processlock.StateDirectory, processlock.LandingRefusals.Name())))(t)
 	var kept []struct {

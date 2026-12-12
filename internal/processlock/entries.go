@@ -1,7 +1,9 @@
 package processlock
 
 import (
+	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -29,14 +31,38 @@ func (entry StateEntry) Place(root string, suffix ...string) (string, error) {
 	return entry.Path(root, suffix...), ensureStateDirectory(root)
 }
 
+// TrunkEntry is one name the repository's landings, lanes and loop keep in the state directory of its trunk's checkout
+// (Trunk), wherever the process that keeps it stands: its path is made from a Trunk alone, which only TrunkOf makes, so
+// no caller keeps one in a linked worktree it happens to stand in (SQA-792: landings from linked worktrees kept their
+// records, locks and helper worktrees in each worktree, apart from the trunk's, and started a second lanes runner).
+type TrunkEntry StateEntry
+
+// Name is the entry's name in the state directory; a prefix's entry is named by what follows the prefix.
+func (entry TrunkEntry) Name(suffix ...string) string { return StateEntry(entry).Name(suffix...) }
+
+// Path is the entry's path in the state directory of the trunk's checkout.
+func (entry TrunkEntry) Path(trunk Trunk, suffix ...string) string {
+	return StateEntry(entry).Path(trunk.checkout, suffix...)
+}
+
+// Place is the entry's path in the state directory of the trunk's checkout, the directory made where it is missing. A
+// Trunk TrunkOf did not make names no checkout, and is refused.
+func (entry TrunkEntry) Place(trunk Trunk, suffix ...string) (string, error) {
+	if trunk.checkout == "" {
+		return "", errors.New("process state: no trunk checkout was resolved (processlock.TrunkOf)")
+	}
+	return StateEntry(entry).Place(trunk.checkout, suffix...)
+}
+
 // Kept says whether a declared entry names name, an entry of a checkout's state directory.
 func Kept(name string) bool {
-	for _, entry := range keptEntries {
-		if name == entry.name || entry.prefix && strings.HasPrefix(name, entry.name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(keptEntries, func(entry StateEntry) bool { return entry.names(name) }) ||
+		slices.ContainsFunc(keptTrunkEntries, func(entry TrunkEntry) bool { return StateEntry(entry).names(name) })
+}
+
+// names says whether the entry names name.
+func (entry StateEntry) names(name string) bool {
+	return name == entry.name || entry.prefix && strings.HasPrefix(name, entry.name)
 }
 
 // The entries of a checkout's state directory, by the package that keeps each.
@@ -48,17 +74,17 @@ var (
 	GateLock = StateEntry{name: "gate.lock"}
 
 	// LandingWaits is the record of its waits each run of a commit's checks adds to as it ends (internal/landing).
-	LandingWaits = StateEntry{name: "landing_waits.json"}
+	LandingWaits = TrunkEntry{name: "landing_waits.json"}
 	// LandingRefusals is the record of the landings refused (internal/landing).
-	LandingRefusals = StateEntry{name: "landing_refusals.json"}
+	LandingRefusals = TrunkEntry{name: "landing_refusals.json"}
 	// LandingRecordsLock is the lock every writer of the landing's two records takes (internal/landing).
-	LandingRecordsLock = StateEntry{name: "landing_records.lock"}
+	LandingRecordsLock = TrunkEntry{name: "landing_records.lock"}
 	// LandingTurnLock is the lock of the trunk's commit-attempt turn (internal/landing).
-	LandingTurnLock = StateEntry{name: "landing_turn.lock"}
+	LandingTurnLock = TrunkEntry{name: "landing_turn.lock"}
 	// LandingCandidate names the checkouts a landing's candidate stands in, each with its lock (internal/landing).
-	LandingCandidate = StateEntry{name: "landing-candidate-", prefix: true}
+	LandingCandidate = TrunkEntry{name: "landing-candidate-", prefix: true}
 	// PlanAside is the lead's plan a landing sets aside while the file holds the tip's (internal/landing).
-	PlanAside = StateEntry{name: "plan.following"}
+	PlanAside = TrunkEntry{name: "plan.following"}
 
 	// StopRecord is the dispatch's stop or resume (internal/plan).
 	StopRecord = StateEntry{name: "stop.json"}
@@ -74,7 +100,7 @@ var (
 	TestReach = StateEntry{name: "test_reach.json"}
 
 	// LoopConfig is the machine's loop configuration (cmd/loop).
-	LoopConfig = StateEntry{name: "loop.json"}
+	LoopConfig = TrunkEntry{name: "loop.json"}
 
 	// SessionState names what the hooks keep of each session, its end and its block, beginning with the one file all
 	// sessions shared before they were told apart (internal/guard, cmd/loophook).
@@ -93,47 +119,40 @@ var (
 	// CycleState is where the cycle stands (cmd/loop).
 	CycleState = StateEntry{name: "cycle_state.json"}
 	// Lanes is the checkout the re-test runs the lanes in (cmd/loop).
-	Lanes = StateEntry{name: "lanes"}
+	Lanes = TrunkEntry{name: "lanes"}
 	// LanesLock is the lock a re-test runner holds while it runs the lanes (cmd/loop).
-	LanesLock = StateEntry{name: "lanes.lock"}
+	LanesLock = TrunkEntry{name: "lanes.lock"}
 	// LanesDue is the commit the re-test runs at next (cmd/loop).
-	LanesDue = StateEntry{name: "lanes_due.json"}
+	LanesDue = TrunkEntry{name: "lanes_due.json"}
 	// LanesRun is how the re-test's last run went or ended (cmd/loop).
-	LanesRun = StateEntry{name: "lanes_run.json"}
+	LanesRun = TrunkEntry{name: "lanes_run.json"}
 	// LanesLog is what the re-test runners said (cmd/loop).
-	LanesLog = StateEntry{name: "lanes.log"}
+	LanesLog = TrunkEntry{name: "lanes.log"}
 	// LanesRunner names the directories the re-test runners are built into (cmd/loop).
-	LanesRunner = StateEntry{name: "lanes-runner-", prefix: true}
+	LanesRunner = TrunkEntry{name: "lanes-runner-", prefix: true}
 	// Checker is the checkout the gate and the runner are built in (cmd/loop).
-	Checker = StateEntry{name: "checker"}
+	Checker = TrunkEntry{name: "checker"}
 	// CheckerLock is the lock of the checker's checkout (cmd/loop).
-	CheckerLock = StateEntry{name: "checker.lock"}
+	CheckerLock = TrunkEntry{name: "checker.lock"}
 	// Leftovers names the receipts of the leftovers' listings, the record of their removals and its lock (cmd/loop).
-	Leftovers = StateEntry{name: "leftovers-", prefix: true}
+	Leftovers = TrunkEntry{name: "leftovers-", prefix: true}
 	// Status is the work's state as status last read it (cmd/loop).
-	Status = StateEntry{name: "status.json"}
+	Status = TrunkEntry{name: "status.json"}
 )
 
-// keptEntries are the entries this package declares, every one of them: a composite of names, so a change of one
-// entry reaches what names it and Kept, and not every test of a package that imports this one (SQA-700: each entry
-// had been declared by a call that added it here, and adding one made 941 of 1,076 recorded lane tests owed). Every
-// entry the package declares is among them (TestEveryStateEntryIsKept).
+// keptEntries are the entries this package declares in each checkout, every one of them: a composite of names, so a
+// change of one entry reaches what names it and Kept, and not every test of a package that imports this one (SQA-700:
+// each entry had been declared by a call that added it here, and adding one made 941 of 1,076 recorded lane tests
+// owed). Every entry the package declares is among them or keptTrunkEntries (TestEveryStateEntryIsKept).
 var keptEntries = []StateEntry{
 	StateIgnore,
 	GateLock,
-	LandingWaits,
-	LandingRefusals,
-	LandingRecordsLock,
-	LandingTurnLock,
-	LandingCandidate,
-	PlanAside,
 	StopRecord,
 	StopLock,
 	StopRequest,
 	MeasurementRun,
 	TestResults,
 	TestReach,
-	LoopConfig,
 	SessionState,
 	WorktreeHolder,
 	Implementers,
@@ -141,6 +160,18 @@ var keptEntries = []StateEntry{
 	CycleLock,
 	CycleCredit,
 	CycleState,
+}
+
+// keptTrunkEntries are the entries this package declares in the trunk's checkout (TrunkEntry), every one of them, a
+// composite of names as keptEntries is (TestEveryStateEntryIsKept).
+var keptTrunkEntries = []TrunkEntry{
+	LandingWaits,
+	LandingRefusals,
+	LandingRecordsLock,
+	LandingTurnLock,
+	LandingCandidate,
+	PlanAside,
+	LoopConfig,
 	Lanes,
 	LanesLock,
 	LanesDue,

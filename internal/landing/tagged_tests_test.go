@@ -23,8 +23,8 @@ func TestOrderFailFastPackages(t *testing.T) {
 		t.Fatalf("orderFailFastPackages = %v, want %v", got, want)
 	}
 	root := t.TempDir()
-	testcheck.Must(RecordRefusal(t.Context(), root, Classify("row/do", "gate: land: lanes: lane models: failed tests/packages: overgo/internal/inference: TestSlow, overgo/internal/inference")))(t)
-	refused := testcheck.Must(lastRefusedPackages(root, "row/do"))(t)
+	testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Classify("row/do", "gate: land: lanes: lane models: failed tests/packages: overgo/internal/inference: TestSlow, overgo/internal/inference")))(t)
+	refused := testcheck.Must(lastRefusedPackages(trunkAt(t, root), "row/do"))(t)
 	gotRetry := orderFailFastPackages(pkgs, pkgTests, []string{"internal/inference/runner_generation.go", "internal/server/generation_store_workspace_model_test.go"}, refused)
 	wantRetry := []string{"./internal/inference", "./internal/server", "./internal/modelcli", "./cmd/recipe", "./cmd/evaluate"}
 	if !slices.Equal(gotRetry, wantRetry) {

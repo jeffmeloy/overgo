@@ -34,7 +34,7 @@ func TestLandReadsStructuredVerdict(t *testing.T) {
 		}
 		os.Exit(1)
 	}
-	world := execRowWorld{ctx: t.Context(), message: []byte("Cause: on standard input")}
+	world := execRowWorld{ctx: t.Context(), message: []byte("Cause: on standard input"), trunk: trunkAt(t, loopWorktree)}
 	arguments := []string{os.Args[0], "-test.run=^TestLandReadsStructuredVerdict$"}
 	temporary := t.TempDir()
 	for _, variable := range []string{"TMP", "TEMP", "TMPDIR"} {

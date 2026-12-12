@@ -120,7 +120,7 @@ func TestTwoWorktreesLandThroughOneQueue(t *testing.T) {
 
 	// Stopped while it waits for its turn.
 	one.write("a.txt", "the first worktree's\n")
-	holder := &landing{Options: Options{Repo: fixture.repo, Log: io.Discard}}
+	holder := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Log: io.Discard}}
 	held := testcheck.Must(holder.holdTurn(ctx))(t)
 	stopping, stop := context.WithCancel(ctx)
 	defer stop()

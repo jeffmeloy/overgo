@@ -34,9 +34,9 @@ func TestEveryFailingCheckSaysItsEdit(t *testing.T) {
 	}
 	root := t.TempDir()
 	for _, refusal := range []Refusal{failed, pinned} {
-		testcheck.Must(RecordRefusal(t.Context(), root, refusal))(t)
+		testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), refusal))(t)
 	}
-	for _, item := range testcheck.Must(Worklist(root))(t) {
+	for _, item := range testcheck.Must(Worklist(trunkAt(t, root)))(t) {
 		if item.Edits != item.Refusals {
 			t.Errorf("the worklist counts %d of %s's %d refusals as saying their edit; want every one", item.Edits, item.By, item.Refusals)
 		}

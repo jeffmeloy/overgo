@@ -44,11 +44,11 @@ type lanesDue struct {
 // gate says it on its standard error, so a landing that put model tests off started no re-test (SQA-680). What the
 // landings put off is recorded nowhere: the runner runs every lane, and a test put off is owed because it is not
 // current (landing.RetestLanes).
-func lanesAfterLanding(root, reference, commit string, start func() error) (string, error) {
+func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start func() error) (string, error) {
 	if landing.IsPlanOnlyRef(reference) {
 		return "", nil
 	}
-	earlier, completed, err := lanesRecords(root)
+	earlier, completed, err := lanesRecords(trunk)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
@@ -58,17 +58,17 @@ func lanesAfterLanding(root, reference, commit string, start func() error) (stri
 	}
 	// The due record keeps the commit the lanes run at next; the run record (processlock.LanesRun) says the commit a
 	// runner last completed and how, so a run killed before reaching a verdict leaves the commit due.
-	due, err := processlock.LanesDue.Place(root)
+	due, err := processlock.LanesDue.Place(trunk)
 	if err != nil {
 		return "", err
 	}
 	if err := jsonfile.Write(due, lanesDue{Commit: commit}, clioptions.PrivateFileMode); err != nil {
 		return "", err
 	}
-	said := fmt.Sprintf("%s: the cycle's lanes run at %.12s in %s", label, commit, processlock.Lanes.Path(root))
-	lock, err := processlock.Acquire(processlock.LanesLock.Path(root), clioptions.PrivateFileMode)
+	said := fmt.Sprintf("%s: the cycle's lanes run at %.12s in %s", label, commit, processlock.Lanes.Path(trunk))
+	lock, err := processlock.Acquire(processlock.LanesLock.Path(trunk), clioptions.PrivateFileMode)
 	if errors.Is(err, processlock.ErrBusy) {
-		return said + " once the run going there ends, said in " + processlock.LanesLog.Path(root), nil
+		return said + " once the run going there ends, said in " + processlock.LanesLog.Path(trunk), nil
 	}
 	if err != nil {
 		return "", err
@@ -76,18 +76,16 @@ func lanesAfterLanding(root, reference, commit string, start func() error) (stri
 	if err := lock.Close(); err != nil {
 		return "", err
 	}
-	return said + ", said in " + processlock.LanesLog.Path(root), start()
+	return said + ", said in " + processlock.LanesLog.Path(trunk), start()
 }
 
 // startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the landing
 // (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
-// process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the lanes log.
-// The build runs under ctx, the run's: a run a signal ended starts no runner after it (SQA-736).
-func startLanesRunner(ctx context.Context) (err error) {
-	trunk, err := filepath.Abs(loopWorktree)
-	if err != nil {
-		return err
-	}
+// trunk's process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the
+// lanes log. It runs in the trunk's checkout, so a landing from a linked worktree starts the trunk's runner, which its
+// one lanes lock keeps to one (SQA-792: one started in the worktree took a lock of its own and ran beside the
+// trunk's). The build runs under ctx, the run's: a run a signal ended starts no runner after it (SQA-736).
+func startLanesRunner(ctx context.Context, trunk processlock.Trunk) (err error) {
 	// Each runner's program is built into a directory of its own. Windows keeps a running program's file: the programs
 	// of runners that ended are removed here, and one still running is left for a later start to remove.
 	runners, err := processlock.LanesRunner.Place(trunk, "*")
@@ -107,13 +105,13 @@ func startLanesRunner(ctx context.Context) (err error) {
 	}
 	runner := filepath.Join(directory, artifact.ExecutableName("loop"))
 	var said bytes.Buffer
-	if refusal, err := buildChecker(ctx, loopWorktree, runner, "./cmd/loop", func(arguments ...string) (string, error) {
+	if refusal, err := buildChecker(ctx, trunk, trunk.Checkout(), runner, "./cmd/loop", func(arguments ...string) (string, error) {
 		err := runToolEnv(ctx, os.Environ(), nil, io.Discard, &said, arguments...)
 		return strings.TrimSpace(said.String()), err
 	}); err != nil {
 		return fmt.Errorf("the lanes runner does not build: %s", refusal)
 	}
-	configured, err := configuredEnvironment()
+	configured, err := configuredEnvironment(trunk)
 	if err != nil {
 		return err
 	}
@@ -131,7 +129,7 @@ func startLanesRunner(ctx context.Context) (err error) {
 		return err
 	}
 	_, err = processcontrol.StartDetached(processcontrol.Command{
-		Path: runner, Args: []string{"-lanes-due"}, Dir: trunk, Env: environment, Stdout: log, Stderr: log,
+		Path: runner, Args: []string{"-lanes-due"}, Dir: trunk.Checkout(), Env: environment, Stdout: log, Stderr: log,
 	})
 	return errors.Join(err, log.Close())
 }
@@ -143,12 +141,9 @@ func startLanesRunner(ctx context.Context) (err error) {
 // replaced (lanes-runner-current). Where another runner holds the lanes it runs nothing: that runner starts the next
 // once its run ends. A run that fails is said, and the next commit due still runs. The checkout is moved under ctx, the
 // run's (SQA-736).
-func runLanesDue(ctx context.Context, root string, output io.Writer, run func(checkout string) error, next func() error) error {
-	checkout, err := filepath.Abs(processlock.Lanes.Path(root))
-	if err != nil {
-		return err
-	}
-	locked, err := processlock.LanesLock.Place(root)
+func runLanesDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, run func(checkout string) error, next func() error) error {
+	checkout := processlock.Lanes.Path(trunk)
+	locked, err := processlock.LanesLock.Place(trunk)
 	if err != nil {
 		return err
 	}
@@ -166,17 +161,17 @@ func runLanesDue(ctx context.Context, root string, output io.Writer, run func(ch
 			_ = lock.Close()
 		}
 	}()
-	due, completed, err := lanesRecords(root)
+	due, completed, err := lanesRecords(trunk)
 	if err == nil && due.Commit != completed.Commit {
 		// The commit is marked completed only after its run reaches a verdict (pass or fail), so both a failed setup
 		// (SQA-496) and a runner killed mid-run (SQA-551) leave it due for the next runner.
-		err = runLanesAt(ctx, root, checkout, due, lanesRunnerBuild(), output, run)
+		err = runLanesAt(ctx, trunk, checkout, due, lanesRunnerBuild(), output, run)
 	}
 	lockClosed = true
 	if err = errors.Join(err, lock.Close()); err != nil {
 		return err
 	}
-	return laterDue(root, output, next)
+	return laterDue(trunk, output, next)
 }
 
 // lanesHow is how a run of the lanes that returned runErr ended (lanesRun.How): passed, yielded, ended by a signal
@@ -196,8 +191,8 @@ func lanesHow(runErr error) string {
 
 // laterDue starts the runner (next) for a commit named due that no run began: a close that named its commit while the
 // lanes were held left its run to it. Nothing is due where no close named one.
-func laterDue(root string, output io.Writer, next func() error) error {
-	switch due, began, err := lanesRecords(root); {
+func laterDue(trunk processlock.Trunk, output io.Writer, next func() error) error {
+	switch due, began, err := lanesRecords(trunk); {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	case err != nil || due.Commit == began.Commit:
@@ -215,8 +210,8 @@ func laterDue(root string, output io.Writer, next func() error) error {
 // held beside it, its own lane tests 1 h 48 min of 4 h 50 min. The wait is the run's (ctx): a signal that ends the run
 // ends the wait, and work never starts; under no context, a SIGTERM to a measurement waiting on a re-test was swallowed
 // and the measurement began once the lock freed (SQA-736).
-func holdingTheLanes(ctx context.Context, root string, output io.Writer, work, next func() error) error {
-	locked, err := processlock.LanesLock.Place(root)
+func holdingTheLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, work, next func() error) error {
+	locked, err := processlock.LanesLock.Place(trunk)
 	if err != nil {
 		return err
 	}
@@ -225,7 +220,7 @@ func holdingTheLanes(ctx context.Context, root string, output io.Writer, work, n
 		// A wait for the re-test says whose it is, as it starts: the Linux baseline's run of 2026-12-09 sat behind the
 		// re-test of c7d16c843 with its log empty.
 		holder := "a run of the lanes"
-		if run, found, readErr := lastLanesRun(root); readErr == nil && found && run.running() {
+		if run, found, readErr := lastLanesRun(trunk); readErr == nil && found && run.running() {
 			holder = "the " + run.said(time.Now())
 		}
 		fmt.Fprintf(output, "loop: the measurement waits for %s, which holds the lanes, to finish\n", holder)
@@ -238,16 +233,16 @@ func holdingTheLanes(ctx context.Context, root string, output io.Writer, work, n
 	if ended := context.Cause(ctx); ended != nil {
 		return errors.Join(ended, lock.Close())
 	}
-	return errors.Join(work(), lock.Close(), laterDue(root, output, next))
+	return errors.Join(work(), lock.Close(), laterDue(trunk, output, next))
 }
 
 // lanesRecords reads the commit due and the run that last completed one (lanesRun.completed), none where the last run
 // reached no verdict: a runner started as another let the lock go, after it ran the commit due, does not run it again
 // once its run completed. Whether the trunk is red is the tests' records' to say (landing.FailingTests), not the run's.
-func lanesRecords(root string) (due lanesDue, completed lanesRun, err error) {
-	err = jsonfile.Decode(processlock.LanesDue.Path(root), &due)
+func lanesRecords(trunk processlock.Trunk) (due lanesDue, completed lanesRun, err error) {
+	err = jsonfile.Decode(processlock.LanesDue.Path(trunk), &due)
 	var last lanesRun
-	if runErr := jsonfile.Decode(processlock.LanesRun.Path(root), &last); !errors.Is(runErr, fs.ErrNotExist) {
+	if runErr := jsonfile.Decode(processlock.LanesRun.Path(trunk), &last); !errors.Is(runErr, fs.ErrNotExist) {
 		err = errors.Join(err, runErr)
 	}
 	if last.completed() {
@@ -300,13 +295,13 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 // under the runner's build (lanesRunnerBuild), and how they ended, which the run record keeps (processlock.LanesRun): passed, not
 // passed with what failed, or yielded to a later commit, which leaves the commit due (SQA-551); only a checkout that
 // cannot be moved or a run record that cannot be written fails it. Each test it ran is kept as it ended (lanes-record).
-func runLanesAt(ctx context.Context, root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error) error {
-	if err := moveTree(ctx, root, checkout, due.Commit); err != nil {
+func runLanesAt(ctx context.Context, trunk processlock.Trunk, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error) error {
+	if err := moveTree(ctx, trunk.Checkout(), checkout, due.Commit); err != nil {
 		return err
 	}
 	began := time.Now()
-	sayLastLanesRun(root, output)
-	end, err := beginLanesRun(root, due.Commit, runner, began)
+	sayLastLanesRun(trunk, output)
+	end, err := beginLanesRun(trunk, due.Commit, runner, began)
 	if err != nil {
 		return err
 	}

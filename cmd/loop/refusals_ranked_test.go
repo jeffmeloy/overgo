@@ -28,12 +28,12 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 		"land: invariants: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/repoanalysis: TestATestChecksAnErrorInOneCall, overgo/internal/webuilane\n"+
 		"    review_test.go:141: silent fallbacks = 1, ceiling 0")
 	dry.DryRun = true
-	testcheck.Must(landing.RecordRefusal(t.Context(), root, dry))(t)
-	attempt := testcheck.Must(landing.RecordRefusal(t.Context(), root, landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")))(t)
+	testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), dry))(t)
+	attempt := testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")))(t)
 	if attempt.Recurrences != 0 {
 		t.Fatalf("a commit attempt's first refusal counts %d before it, and the dry run's is none of them", attempt.Recurrences)
 	}
-	listed := testcheck.Must(landing.Worklist(root))(t)
+	listed := testcheck.Must(landing.Worklist(trunkAt(t, root)))(t)
 	got := make([][3]any, 0, len(listed))
 	for _, item := range listed {
 		got = append(got, [3]any{item.By, item.Refusals, item.DryRuns})
@@ -48,16 +48,16 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 	}
 	blowup := "gate: land: test: failed tests/packages: overgo/internal/cuda/executor: TestAdd, overgo/internal/cuda/executor: TestScale, overgo/internal/cuda/executor"
 	for range 2 {
-		testcheck.Must(landing.RecordRefusal(t.Context(), root, landing.Classify("other/do", blowup)))(t)
+		testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), landing.Classify("other/do", blowup)))(t)
 	}
 	var said strings.Builder
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	lines := strings.Split(said.String(), "\n")
 	at := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "refused ") })
 	if at < 0 || !slices.Equal(lines[at:], []string{
 		"refused by overgo/internal/webuilane: TestWebUIReviewRatchet: 2 (1 in dry runs, 1 said its edit); latest: " + attempt.Cause,
 		"refused by overgo/internal/cuda/executor: 2 (0 in dry runs, 0 said its edit); latest: test: failed tests/packages: overgo/internal/cuda/executor: TestAdd, overgo/internal/cuda/executor: TestScale, overgo/internal/cuda/executor",
-		"refused once: 2 more, listed in " + testcheck.Must(processlock.Status.Place(root))(t),
+		"refused once: 2 more, listed in " + testcheck.Must(processlock.Status.Place(trunkAt(t, root)))(t),
 		"",
 	}) {
 		t.Fatalf("status says\n%s\nwant the entries two refusals made, the package's failing tests as one, and the count of the rest last", said.String())

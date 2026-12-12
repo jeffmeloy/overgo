@@ -52,7 +52,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	published, accuracy := time.Date(2026, time.October, 30, 12, 0, 0, 0, time.UTC), 0.5
 	run := &runRecorder{root: repository}
 	runs := 0
-	improver := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: run, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, run: run, fill: func(string) error { return nil }}
 	improver.measure = func(_ string, filed func() error) error {
 		return measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), "commit|store|obligations", io.Discard, filed, run, func(environment []string, arguments ...string) error {
 			switch strings.Join(arguments, " ") {

@@ -104,16 +104,16 @@ func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 	_ = proc.Wait()
 
 	// The worklist reads the killed run as a refusal with its stage and cause, and a second read reads it once.
-	items := testcheck.Must(Worklist(fixture.repo))(t)
+	items := testcheck.Must(Worklist(trunkAt(t, fixture.repo)))(t)
 	if len(items) == 0 {
 		t.Fatal("Worklist returned no items after killed landing")
 	}
-	refusals := testcheck.Must(ReadRefusals(fixture.repo))(t)
+	refusals := testcheck.Must(ReadRefusals(trunkAt(t, fixture.repo)))(t)
 	if len(refusals) != 1 || refusals[0].Reference != "row/do" || refusals[0].Class != "verify" || !strings.Contains(refusals[0].Cause, "verify") {
 		t.Fatalf("after killed landing, the refusals read %+v; want 1 verify refusal with cause", refusals)
 	}
-	testcheck.Must(Worklist(fixture.repo))(t)
-	if refusals = testcheck.Must(ReadRefusals(fixture.repo))(t); len(refusals) != 1 {
+	testcheck.Must(Worklist(trunkAt(t, fixture.repo)))(t)
+	if refusals = testcheck.Must(ReadRefusals(trunkAt(t, fixture.repo)))(t); len(refusals) != 1 {
 		t.Fatalf("a second read duplicated the killed refusal: %d entries", len(refusals))
 	}
 }

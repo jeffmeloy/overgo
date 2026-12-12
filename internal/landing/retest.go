@@ -1,7 +1,6 @@
 package landing
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -102,7 +101,7 @@ func (l *landing) checkRedRetest(ctx context.Context) error {
 	if l.planOnly() {
 		return nil
 	}
-	failing, err := FailingTests(ctx, cmp.Or(l.trunk, l.Repo))
+	failing, err := FailingTests(ctx, l.home.Checkout())
 	if err != nil || len(failing) == 0 {
 		return err
 	}

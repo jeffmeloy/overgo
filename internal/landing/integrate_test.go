@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/jsonfile"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -280,5 +283,57 @@ func TestCleanWorktreeWidensItsStepInOneCommit(t *testing.T) {
 	}
 	if heldFile(fixture, "cmd/x/lead.go") == "" || heldFile(fixture, "a.txt") != "the lead's\n" {
 		t.Fatal("the lead's edits left the trunk's checkout")
+	}
+}
+
+// TestALinkedWorktreeLandingKeepsItsStateInTheTrunk holds every lock, record and helper worktree a landing from a
+// linked worktree keeps to the trunk's checkout (SQA-792): a confirmed landing, a refused one and a refused preflight
+// from a linked worktree each record their run in the trunk's landing_waits.json, naming the worktree, the refusals in
+// its landing_refusals.json, and check their candidate in its landing-candidate-0, while the linked worktree's process
+// state holds nothing beside its ignore rule and the lock of its own plan (authoritylock), and git registers no
+// worktree inside it. Landings from linked worktrees had kept all of it in each worktree, apart from the trunk's.
+func TestALinkedWorktreeLandingKeepsItsStateInTheTrunk(t *testing.T) {
+	t.Parallel()
+	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "// Package p is the fixture.\npackage p\n"})
+	fixture.git("branch", "-M", "trunk")
+	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{{ID: "row", Title: "row", Steps: []plan.Step{
+		{ID: "do", Title: "do", Verify: "test -f internal/p/q.go", Files: []string{"internal/p"}},
+		{ID: "bad", Title: "bad", Verify: "test -f internal/p/never.go", Files: []string{"internal/p"}}}}}})
+	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
+	linked := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "linked")}
+	fixture.git("worktree", "add", "-q", "--detach", linked.repo, fixture.git("rev-parse", "HEAD"))
+
+	linked.write("internal/p/q.go", "package p\n")
+	if landed, err := Run(t.Context(), Options{Repo: linked.repo, Ref: "row/do", Message: message, Log: io.Discard}); err != nil || landed == "" {
+		t.Fatalf("the linked worktree's landing = %q (%v), want it landed", landed, err)
+	}
+	linked.write("internal/p/r.go", "package p\n")
+	for _, preflight := range []bool{true, false} {
+		if _, err := Run(t.Context(), Options{Repo: linked.repo, Ref: "row/bad", Message: message, Log: io.Discard, Preflight: preflight}); err == nil {
+			t.Fatalf("the linked worktree's landing of a failing check (preflight %t) landed, want it refused", preflight)
+		}
+	}
+
+	state := filepath.Join(fixture.repo, processlock.StateDirectory)
+	var runs []map[string]any
+	var refusals []Refusal
+	ranErr := jsonfile.Decode(filepath.Join(state, processlock.LandingWaits.Name()), &runs)
+	refusedErr := jsonfile.Decode(filepath.Join(state, processlock.LandingRefusals.Name()), &refusals)
+	worktree := testcheck.Must(pathidentity.Canonical(linked.repo))(t)
+	if ranErr != nil || refusedErr != nil || len(runs) != 3 || slices.ContainsFunc(runs, func(run map[string]any) bool { return run["worktree"] != worktree }) ||
+		len(refusals) != 2 || refusals[0].Reference != "row/bad" {
+		t.Fatalf("the trunk's records hold the runs %v (%v) and the refusals %+v (%v), want the linked worktree's 3 runs, each naming it, and its 2 refusals of row/bad", runs, ranErr, refusals, refusedErr)
+	}
+	if _, err := os.Stat(filepath.Join(state, processlock.LandingCandidate.Name("0"), ".git")); err != nil {
+		t.Fatalf("the trunk's process state holds no candidate worktree: %v", err)
+	}
+	var kept []string
+	for _, entry := range testcheck.Must(os.ReadDir(filepath.Join(linked.repo, processlock.StateDirectory)))(t) {
+		if name := entry.Name(); name != processlock.StateIgnore.Name() && name != processlock.GateLock.Name() {
+			kept = append(kept, name)
+		}
+	}
+	if nested := filepath.Join(linked.repo, processlock.StateDirectory); len(kept) != 0 || strings.Contains(fixture.git("worktree", "list", "--porcelain"), nested) {
+		t.Fatalf("the linked worktree keeps %v in its process state, and git lists\n%s\nwant nothing of a landing kept or registered under %s", kept, fixture.git("worktree", "list", "--porcelain"), nested)
 	}
 }

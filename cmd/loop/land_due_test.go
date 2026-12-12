@@ -1,16 +1,26 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
+
+// trunkAt is the trunk's checkout of the repository root is a checkout of, or root outside one (processlock.TrunkOf).
+func trunkAt(t *testing.T, root string) processlock.Trunk {
+	t.Helper()
+	return testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+}
 
 // TestTheCommitDueIsNamedBeforeTheTurnGoes verifies that a landing names its commit due (lanes_due.json) before it
 // gives back the commit-attempt turn it took before the gate took its own, so no re-test waiting on the turns starts a
@@ -26,7 +36,7 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 	const startCall = "start"
 
 	refused := &fakeRowWorld{gate: "land: test: failed tests/packages: p"}
-	outcome, err := landNamingDue(root, refused, "closing/do", "message.txt", func() error { return errors.New("a refused landing started the runner") })
+	outcome, err := landNamingDue(trunkAt(t, root), refused, "closing/do", "message.txt", func() error { return errors.New("a refused landing started the runner") })
 	if _, statErr := os.Stat(filepath.Join(state, processlock.LanesDue.Name())); err != nil || outcome.Outcome != outcomeRefused ||
 		!slices.Equal(refused.calls, []string{attemptCall, phaseGate, givenCall}) || !errors.Is(statErr, fs.ErrNotExist) {
 		t.Fatalf("a refused landing ended %+v (%v) with calls %v and a due record (%v); want refused, the turn given back, nothing named", outcome, err, refused.calls, statErr)
@@ -35,11 +45,11 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 	world := &fakeRowWorld{commit: closed}
 	var named string
 	world.given = func() {
-		due, _, readErr := lanesRecords(root)
+		due, _, readErr := lanesRecords(trunkAt(t, root))
 		testcheck.NoError(t, readErr)
 		named = due.Commit
 	}
-	outcome, err = landNamingDue(root, world, "closing/do", "message.txt", func() error {
+	outcome, err = landNamingDue(trunkAt(t, root), world, "closing/do", "message.txt", func() error {
 		world.calls = append(world.calls, startCall)
 		return nil
 	})
@@ -52,9 +62,58 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 	// plan written during 2fa12ad07's landing left its deferred re-tests unnamed).
 	testcheck.NoError(t, os.Remove(filepath.Join(state, processlock.LanesDue.Name())))
 	after := &fakeRowWorld{commit: closed, after: "the plan could not follow"}
-	outcome, err = landNamingDue(root, after, "closing/do", "message.txt", func() error { return nil })
-	due, _, readErr := lanesRecords(root)
+	outcome, err = landNamingDue(trunkAt(t, root), after, "closing/do", "message.txt", func() error { return nil })
+	due, _, readErr := lanesRecords(trunkAt(t, root))
 	if err != nil || readErr != nil || outcome.Outcome != outcomeReady || outcome.After == "" || due.Commit != closed {
 		t.Fatalf("a landing with a failure after it ended %+v (%v), the due record naming %q (%v); want it landed and %.12s named due", outcome, err, due.Commit, readErr, closed)
+	}
+}
+
+// TestALinkedWorktreeLandingStartsNoSecondRunner holds a landing the loop runs from a linked worktree to the trunk's
+// process state (SQA-792): a confirmed landing names its commit due in the trunk's lanes_due.json and, while the
+// trunk's runner holds the one lanes.lock, starts no runner of its own, which it starts once the lanes are free; a
+// refused landing, its checker built in the trunk's process state, is recorded in the trunk's landing_refusals.json;
+// and the linked worktree keeps no process state at all. Landings from linked worktrees had kept the due record, the
+// checker and the refusals in each worktree, and started a second runner on a lanes.lock of its own beside the
+// trunk's.
+func TestALinkedWorktreeLandingStartsNoSecondRunner(t *testing.T) {
+	// Serial: it changes the process's directory.
+	root, commitPlan := closingFixture(t, "")
+	commitPlan("kept", "closing")
+	closed := commitPlan("kept")
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitFixture(t, root, "worktree", "add", "-q", "--detach", linked, closed)
+	t.Chdir(linked)
+	trunk := trunkAt(t, loopWorktree)
+	state := filepath.Join(root, processlock.StateDirectory)
+	testcheck.NoError(t, os.MkdirAll(state, 0o700))
+	running := testcheck.Must(processlock.Acquire(filepath.Join(state, processlock.LanesLock.Name()), 0o600))(t)
+
+	started := 0
+	start := func() error { started++; return nil }
+	outcome, err := landNamingDue(trunk, &fakeRowWorld{commit: closed}, "closing/do", "", start)
+	var due lanesDue
+	dueErr := jsonfile.Decode(filepath.Join(state, processlock.LanesDue.Name()), &due)
+	if err != nil || outcome.Outcome != outcomeReady || dueErr != nil || due.Commit != closed || started != 0 {
+		t.Fatalf("a landing from a linked worktree while the trunk's runner ran ended %+v (%v), the trunk's due record %+v (%v), %d runners started; want %.12s due there and no second runner", outcome, err, due, dueErr, started, closed)
+	}
+	testcheck.NoError(t, running.Close())
+	if _, err := landNamingDue(trunk, &fakeRowWorld{commit: closed}, "closing/do", "", start); err != nil || started != 1 {
+		t.Fatalf("a landing from a linked worktree with the trunk's lanes free started %d runners (%v), want the one", started, err)
+	}
+
+	// The fixture holds no command to build, so the checker refuses the landing.
+	var said bytes.Buffer
+	if err := landCommand(t.Context(), trunk, "closing/do", "", strings.NewReader(""), &said); err == nil {
+		t.Fatalf("a landing whose checker cannot build landed: %s", said.String())
+	}
+	var refusals []landing.Refusal
+	refusedErr := jsonfile.Decode(filepath.Join(state, processlock.LandingRefusals.Name()), &refusals)
+	_, checkerErr := os.Stat(filepath.Join(state, processlock.Checker.Name(), ".git"))
+	if refusedErr != nil || len(refusals) != 1 || refusals[0].Reference != "closing/do" || checkerErr != nil {
+		t.Fatalf("the trunk's process state holds the refusals %+v (%v) and its checker (%v); want the refusal and the checker there", refusals, refusedErr, checkerErr)
+	}
+	if kept, err := os.ReadDir(filepath.Join(linked, processlock.StateDirectory)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the linked worktree keeps the process state %v (%v), want none", kept, err)
 	}
 }

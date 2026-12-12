@@ -117,18 +117,18 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 			if failing := testcheck.Must(FailingTests(ctx, root))(t); (len(failing) > 0) != row.red || row.red && !slices.Equal(failing, []string{key}) {
 				t.Fatalf("the trunk fails %v; want red %t on %s", failing, row.red, key)
 			}
-			unrelated := &landing{Options: Options{Repo: root, Ref: "other/do"}, paths: []string{"unrelated/unrelated.go"}}
+			unrelated := &landing{home: trunkAt(t, root), Options: Options{Repo: root, Ref: "other/do"}, paths: []string{"unrelated/unrelated.go"}}
 			if err := unrelated.checkRedRetest(ctx); (err != nil) != row.red || row.red && !strings.Contains(err.Error(), key) {
 				t.Fatalf("a change reaching no failing test reads %v; want it refused %t, naming %s", err, row.red, key)
 			}
-			planOnly := &landing{Options: Options{Repo: root, Ref: PlanOnlyRef}, paths: []string{plan.Path}}
+			planOnly := &landing{home: trunkAt(t, root), Options: Options{Repo: root, Ref: PlanOnlyRef}, paths: []string{plan.Path}}
 			if err := planOnly.checkRedRetest(ctx); err != nil {
 				t.Fatalf("a plan-only change was refused: %v", err)
 			}
 			if !row.red {
 				return
 			}
-			fix := &landing{Options: Options{Repo: root, Ref: "fix/do", Log: &bytes.Buffer{}}, paths: []string{"shared/shared.go"}, details: map[string]string{}}
+			fix := &landing{home: trunkAt(t, root), Options: Options{Repo: root, Ref: "fix/do", Log: &bytes.Buffer{}}, paths: []string{"shared/shared.go"}, details: map[string]string{}}
 			testcheck.NoError(t, fix.checkRedRetest(ctx))
 		})
 	}

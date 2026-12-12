@@ -46,7 +46,7 @@ func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 	}
 	// The next change edits what the browser test did not run: the one rule finds its kept pass current.
 	fixture.write("internal/p/p.go", source("shipped again"))
-	next := &landing{Options: Options{Repo: fixture.repo, Ref: "row/next", Log: io.Discard}, paths: []string{"internal/p/p.go"}, details: map[string]string{}}
+	next := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: "row/next", Log: io.Discard}, paths: []string{"internal/p/p.go"}, details: map[string]string{}}
 	resolved, skipped, err := next.resolveLanes(ctx)
 	if err != nil || len(resolved) != 0 || !slices.Contains(skipped, "webui") {
 		t.Errorf("a change to what the browser test did not run resolved the lanes %+v, skipping %v (%v); want the webui lane skipped", resolved, skipped, err)

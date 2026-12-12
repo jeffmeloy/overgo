@@ -33,7 +33,7 @@ func TestLanesRunFixture(t *testing.T) {
 	}
 	signalled, stop := processcontrol.SignalContext(t.Context())
 	defer stop()
-	end := testcheck.Must(beginLanesRun(root, "signalled", "fixture", time.Now()))(t)
+	end := testcheck.Must(beginLanesRun(trunkAt(t, root), "signalled", "fixture", time.Now()))(t)
 	os.Stdout.WriteString("begun\n")
 	<-signalled.Done()
 	testcheck.NoError(t, end(lanesHow(context.Cause(signalled))))
@@ -51,9 +51,9 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	commitPlan("kept", "other")
 	first := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", first, start))(t)
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &bytes.Buffer{}, func(string) error { return errors.New("a lane failed") }, start))
-	if run, found, err := lastLanesRun(root); err != nil || !found || run.Commit != first || !strings.HasPrefix(run.How, "did not pass") || run.String() != "" {
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first, start))(t)
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return errors.New("a lane failed") }, start))
+	if run, found, err := lastLanesRun(trunkAt(t, root)); err != nil || !found || run.Commit != first || !strings.HasPrefix(run.How, "did not pass") || run.String() != "" {
 		t.Fatalf("a run that reached a verdict is recorded as %+v (%v), want its verdict and nothing said", run, err)
 	}
 
@@ -61,14 +61,14 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	path := filepath.Join(root, processlock.StateDirectory, processlock.LanesRun.Name())
 	testcheck.NoError(t, jsonfile.Write(path, lanesRun{Commit: first, Runner: "fixture", Process: os.Getpid(), Start: 1, Began: time.Now()}, clioptions.PrivateFileMode))
 	var said bytes.Buffer
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if !strings.Contains(said.String(), "re-test run: the lanes at "+first[:12]) || !strings.Contains(said.String(), "its process is gone") {
 		t.Fatalf("status after a runner died says\n%s\nwant the run that ended without a verdict", said.String())
 	}
 	second := commitPlan("kept", "third")
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second, start))(t)
 	said.Reset()
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &said, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &said, func(string) error { return nil }, start))
 	if !strings.Contains(said.String(), "ended without a verdict: its process is gone") || !strings.Contains(said.String(), first[:12]+" stays due") {
 		t.Fatalf("the next runner says\n%s\nwant the run before it that ended without a verdict", said.String())
 	}
@@ -84,7 +84,7 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	}
 	testcheck.NoError(t, runner.Process.Signal(syscall.SIGTERM))
 	_ = runner.Wait()
-	if run, found, err := lastLanesRun(signalled); err != nil || !found || run.How != endedWithoutVerdict+": terminated" || run.Ended.IsZero() {
+	if run, found, err := lastLanesRun(trunkAt(t, signalled)); err != nil || !found || run.How != endedWithoutVerdict+": terminated" || run.Ended.IsZero() {
 		t.Fatalf("a runner ended by SIGTERM is recorded as %+v (%v), want the signal", run, err)
 	}
 }
@@ -99,15 +99,15 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	commitPlan("kept", "other")
 	closed := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, start))(t)
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", closed, start))(t)
 	var said bytes.Buffer
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if want := "re-test owes what is not current: no re-test has read what the lanes owe; due at " + closed[:12]; !strings.Contains(said.String(), want) {
 		t.Fatalf("status with a re-test due says\n%s\nwant %q", said.String(), want)
 	}
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &bytes.Buffer{}, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return nil }, start))
 	said.Reset()
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if strings.Contains(said.String(), "re-test owes") {
 		t.Fatalf("status after the re-test passed at the commit due says\n%s\nwant nothing owed", said.String())
 	}

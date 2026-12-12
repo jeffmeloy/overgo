@@ -36,7 +36,7 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	runs := []map[string]any{run(200, 199.9, "landed"), run(50, 49.9, "landed"), run(48, 47.9, "rules"), run(47, 46.95, "preflight"), run(10, 9.9, "landed")}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, "landing_waits.json"), runs, clioptions.PrivateFileMode))
-	pace := testcheck.Must(landing.WeekPace(root, now))(t)
+	pace := testcheck.Must(landing.WeekPace(trunkAt(t, root), now))(t)
 	// From the week's start to the first run, between the runs, and from the last to now, each gap past an hour.
 	idle := (168 - 50) + (49.9 - 48) + (47.9 - 10) + 9.9
 	if math.Abs(pace.LandingsPerDay-2.0/7) > 1e-9 || math.Abs(pace.RefusedShare-1.0/3) > 1e-9 || math.Abs(pace.IdleHours-idle) > 1e-6 {
@@ -68,13 +68,13 @@ func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
 		t.Fatal("this process's start cannot be read")
 	}
 	began := time.Now().Add(-90 * time.Second)
-	lanesPath := testcheck.Must(processlock.LanesRun.Place(root))(t)
+	lanesPath := testcheck.Must(processlock.LanesRun.Place(trunkAt(t, root)))(t)
 	testcheck.NoError(t, jsonfile.Write(lanesPath, lanesRun{Commit: "c7d16c8438c6dcc6", Runner: "fixture", Process: os.Getpid(), Start: start, Began: began}, clioptions.PrivateFileMode))
 	measured := testcheck.Must(processlock.MeasurementRun.Place(root))(t)
 	testcheck.NoError(t, jsonfile.Write(measured, plan.MeasurementRun{Commit: "fc0a24612d07aaaa", Process: os.Getpid(), ProcessStart: start, Started: began,
 		Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
 	var said bytes.Buffer
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	running := fmt.Sprintf("re-test running at c7d16c8438c6 since %s (pid %d, 1m3", began.Format(time.DateTime), os.Getpid())
 	if !strings.Contains(said.String(), running) {
 		t.Fatalf("status with a re-test running says\n%s\nwant %q", said.String(), running)
@@ -83,7 +83,7 @@ func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
 		t.Fatalf("status with a measurement running says\n%s\nwant the measurement run", said.String())
 	}
 	var kept map[string]any
-	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(root), &kept))
+	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(trunkAt(t, root)), &kept))
 	if retest, _ := kept["retest"].(string); !strings.HasPrefix(retest, "re-test running at c7d16c8438c6") {
 		t.Fatalf("status.json keeps the re-test as %q; want it running", kept["retest"])
 	}
@@ -94,7 +94,7 @@ func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
 	yielded := lanesYielded + "exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\nthe last of what validate printed"
 	testcheck.NoError(t, jsonfile.Write(lanesPath, lanesRun{Commit: "c7d16c8438c6dcc6", Runner: "fixture", Process: os.Getpid(), Start: start, Began: began, Ended: time.Now(), How: yielded}, clioptions.PrivateFileMode))
 	said.Reset()
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if want := "re-test at c7d16c8438c6: stopped incomplete (yielded): exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\n"; !strings.Contains(said.String(), want) {
 		t.Fatalf("status after a re-test yielded says\n%s\nwant %q", said.String(), want)
 	}

@@ -22,10 +22,12 @@ import (
 	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/guard"
 	"overgo/internal/hostoptimizer"
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/recipe"
@@ -161,10 +163,9 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	for _, file := range tracked {
 		testcheck.NoError(t, os.Remove(filepath.Join(emptied, filepath.FromSlash(file))))
 	}
-	// A commit ran in the emptied copy, and left the record of its run in its process state: the
-	// copy with none is of unknown state.
-	testcheck.Must(processlock.StateIgnore.Place(emptied))(t)
-	write("temporary/sessions/s1/scratchpad/emptied/"+processlock.StateDirectory+"/landing_waits.json", "[]\n")
+	// A commit ran in the emptied copy, and the trunk's record of its runs names it: a copy it names
+	// none in is of unknown state.
+	recordRanIn(t, repo, emptied)
 	// As many changed paths as tracked files, one of them a file added: not an emptied copy.
 	replaced := copyAt("temporary/sessions/s1/scratchpad/replaced", "--detach")
 	for _, file := range tracked[1:] {
@@ -278,8 +279,8 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	]`, filepath.ToSlash(at("backups/sealed")), filepath.ToSlash(at("data/overgodb-store.superseded-1")))
 	var storesReturned, processesReadEarly bool
 	h := hygiene{
-		ctx:      t.Context(),
-		checkout: repo, data: at("data"), sessions: at("temporary/sessions"), temporary: at("temporary"),
+		ctx:   t.Context(),
+		trunk: trunkAt(t, repo), checkout: repo, data: at("data"), sessions: at("temporary/sessions"), temporary: at("temporary"),
 		executable: executable,
 		kept:       []string{storePath, at("data/models"), ""},
 		stores: func() ([]leftover, error) {
@@ -439,8 +440,8 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 			{"bin", "repo/bin/slashed.exe", "scripts/hook.txt:2"},
 			{"bin", "repo/bin/two words.exe", "no line that names it could be found"},
 			{"experiment", "data/experiments/kept/run", "outside a store field"},
-			{"helper-copy", "temporary/sessions/s1/scratchpad/clean", "no process state"},
-			{"helper-copy", "repo/.claude/worktrees/agent-clean", "no process state"},
+			{"helper-copy", "temporary/sessions/s1/scratchpad/clean", "names no run in it"},
+			{"helper-copy", "repo/.claude/worktrees/agent-clean", "names no run in it"},
 			{"helper-copy", "temporary/sessions/s2/scratchpad/ahead", aheadCommit[:12]},
 			{"helper-copy", "temporary/sessions/s2/scratchpad/held", "s9"},
 			{"helper-copy", "temporary/sessions/s1/scratchpad/ignored", "overgodb-store/"},
@@ -563,8 +564,8 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 
 	t.Run("with the main worktree on no branch nothing is on the trunk, and a checkout that is its data root is read once", func(t *testing.T) {
 		detached := hygiene{
-			ctx:      t.Context(),
-			checkout: second, data: second, sessions: at("second-sessions"), temporary: at("second-temporary"),
+			ctx:   t.Context(),
+			trunk: trunkAt(t, second), checkout: second, data: second, sessions: at("second-sessions"), temporary: at("second-temporary"),
 			stores:     func() ([]leftover, error) { return nil, nil },
 			registered: func() ([]string, error) { return nil, nil },
 			processes:  func() ([]string, error) { return nil, nil },
@@ -729,8 +730,8 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	// that was never a row's, a file of the scratch folder itself, and one that is no scratch entry's.
 	locations := []string{at("repo/tmp/registered-row/model.bin"), at("repo/tmp/outputs/run.bin"), at("repo/tmp/weights.bin"), at("data/elsewhere.bin")}
 	h := hygiene{
-		ctx:      t.Context(),
-		checkout: repo, data: folder("data"), sessions: folder("sessions"), temporary: folder("temporary"),
+		ctx:   t.Context(),
+		trunk: trunkAt(t, repo), checkout: repo, data: folder("data"), sessions: folder("sessions"), temporary: folder("temporary"),
 		executable: at("temporary/loop.exe"),
 		stores:     func() ([]leftover, error) { return nil, nil },
 		registered: func() ([]string, error) { return locations, nil },
@@ -956,8 +957,8 @@ func (s sandbox) write(slash, content string) {
 }
 
 // landedCopy makes a helper copy of the trunk's checkout as a session does, makes one commit in
-// it, moves the trunk up to that commit, and leaves in the copy's process state what a commit run
-// there writes: the ignore rule, the gate's lock and the records of its waits and its refusals.
+// it, moves the trunk up to that commit, and leaves what a commit run there writes: in the copy's
+// process state the ignore rule and the gate's lock, and in the trunk's the record of its run.
 func (s sandbox) landedCopy(repo, slash string) string {
 	s.t.Helper()
 	helper := s.at(slash)
@@ -969,10 +970,22 @@ func (s sandbox) landedCopy(repo, slash string) string {
 	if _, err := processlock.StateIgnore.Place(helper); err != nil {
 		s.t.Fatal(err)
 	}
-	for _, written := range []string{"gate.lock", "landing_waits.json", "landing_refusals.json"} {
-		s.write(slash+"/"+processlock.StateDirectory+"/"+written, "{}\n")
-	}
+	s.write(slash+"/"+processlock.StateDirectory+"/"+processlock.GateLock.Name(), "")
+	recordRanIn(s.t, repo, helper)
 	return helper
+}
+
+// recordRanIn adds to the record of a commit's runs the trunk's checkout of repo keeps a run that started in the
+// checkout at helper, as a landing there writes it.
+func recordRanIn(t *testing.T, repo, helper string) {
+	t.Helper()
+	path := testcheck.Must(processlock.LandingWaits.Place(testcheck.Must(processlock.TrunkOf(t.Context(), repo))(t)))(t)
+	var runs []map[string]any
+	if err := jsonfile.Decode(path, &runs); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	runs = append(runs, map[string]any{"reference": "row/do", "outcome": "landed", "worktree": testcheck.Must(pathidentity.Canonical(helper))(t)})
+	testcheck.NoError(t, jsonfile.Write(path, runs, 0o600))
 }
 
 // seen walks the sandbox and returns every path beneath it, by its slash path from the root, with
@@ -1180,8 +1193,8 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 	running := []string(nil)
 	var listing error
 	h := hygiene{
-		ctx:      t.Context(),
-		checkout: repo, running: repo, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
+		ctx:   t.Context(),
+		trunk: trunkAt(t, repo), checkout: repo, running: repo, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
 		executable: s.at("temporary/go-build2/b001/exe/loop.exe"),
 		kept:       []string{storePath, s.at("data/models")},
 		stores: func() ([]leftover, error) {
@@ -1612,8 +1625,8 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 
 	running := []string(nil)
 	h := hygiene{
-		ctx:      t.Context(),
-		checkout: repo, running: committing, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
+		ctx:   t.Context(),
+		trunk: trunkAt(t, repo), checkout: repo, running: committing, data: s.at("data"), sessions: s.at("temporary/sessions"), temporary: s.at("temporary"),
 		executable: s.at("temporary/go-build2/b001/exe/loop.exe"),
 		kept:       []string{s.at("data/overgodb-store"), s.at("data/models")},
 		stores:     func() ([]leftover, error) { return nil, nil },
@@ -1890,8 +1903,8 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 		return nil, nil
 	}
 	h := hygiene{
-		ctx:      t.Context(),
-		checkout: repo, running: repo, temporary: s.at("temporary"), removeTree: fsatomic.RemoveTree, registered: unread, processes: unread,
+		ctx:   t.Context(),
+		trunk: trunkAt(t, repo), checkout: repo, running: repo, temporary: s.at("temporary"), removeTree: fsatomic.RemoveTree, registered: unread, processes: unread,
 		stores: func() ([]leftover, error) {
 			t.Error("the removal of helper copies asked the store for its backups")
 			return nil, nil
@@ -1961,8 +1974,8 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 			{"ahead", "kept", "is not on the trunk"},
 			{"locked", "kept", "a commit is running in it"},
 			{"reserved", "kept", "git holds it locked against removal: its session keeps it"},
-			{"fresh", "kept", "unknown: it has no process state"},
-			{"prepared", "kept", "unknown: it has no process state that holds the record of a commit's run"},
+			{"fresh", "kept", "unknown: the trunk's record of a commit's runs"},
+			{"prepared", "kept", "unknown: the trunk's record of a commit's runs, landing_waits.json, names no run in it"},
 			{"gone", "kept", "unknown: "},
 		} {
 			s.ruled(lines, copies+entry.name, entry.verb, entry.text)
@@ -2451,8 +2464,8 @@ func TestWithdrawalTakesOnlyARunsCheckpointRegistrations(t *testing.T) {
 	testcheck.NoError(t, store.Close())
 
 	h := hygiene{
-		ctx:      t.Context(),
-		checkout: repo, running: repo, data: s.at("data"), store: storePath, temporary: s.at("temporary"),
+		ctx:   t.Context(),
+		trunk: trunkAt(t, repo), checkout: repo, running: repo, data: s.at("data"), store: storePath, temporary: s.at("temporary"),
 		kept:       []string{storePath, s.at("data/models")},
 		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
 		removeTree: fsatomic.RemoveTree,
@@ -2828,7 +2841,7 @@ func TestLeftoversKeepRemoteTrackingBranches(t *testing.T) {
 
 	head := strings.TrimSpace(gitFixture(t, repo, "rev-parse", "HEAD"))
 	f := &facts{
-		hygiene: hygiene{ctx: t.Context(), checkout: repo},
+		hygiene: hygiene{ctx: t.Context(), trunk: trunkAt(t, repo), checkout: repo},
 		trees:   []landing.Worktree{{Head: head, Branch: "refs/heads/side-trunk"}},
 	}
 	var branchPlace place

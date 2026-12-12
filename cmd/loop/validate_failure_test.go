@@ -81,7 +81,7 @@ func TestARedRetestIsSaidOnceNamingItsFailure(t *testing.T) {
 	// The log is a file, as the runner's is (processlock.LanesLog), which validate's two streams write side by side.
 	path := filepath.Join(t.TempDir(), "lanes.log")
 	log := testcheck.Must(os.Create(path))(t)
-	testcheck.NoError(t, runLanesAt(t.Context(), root, checkout, lanesDue{Commit: commit}, "a fixture build", log, func(string) error {
+	testcheck.NoError(t, runLanesAt(t.Context(), trunkAt(t, root), checkout, lanesDue{Commit: commit}, "a fixture build", log, func(string) error {
 		return runStandIn(t, 1, log)
 	}))
 	testcheck.NoError(t, log.Close())
@@ -92,7 +92,7 @@ func TestARedRetestIsSaidOnceNamingItsFailure(t *testing.T) {
 	if !strings.Contains(said, "did not pass: exit status 1: validate: validate -run: re-acquired 1 cell(s); 1 failed: failed tests/packages: overgo/internal/foo: TestBar after ") {
 		t.Fatalf("the runner's line does not name the failed test:\n%s", said)
 	}
-	run, found, err := lastLanesRun(root)
+	run, found, err := lastLanesRun(trunkAt(t, root))
 	testcheck.NoError(t, err)
 	if first, _, _ := strings.Cut(run.How, "\n"); !found || !strings.HasSuffix(first, "overgo/internal/foo: TestBar") || !strings.Contains(run.How, "FAIL\tovergo/internal/foo") {
 		t.Fatalf("the run's record keeps %q; want its first line naming TestBar and validate's FAIL line after", run.How)

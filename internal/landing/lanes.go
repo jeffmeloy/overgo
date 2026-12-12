@@ -697,7 +697,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	if err != nil {
 		return nil, nil, err
 	}
-	kept := cmp.Or(l.trunk, l.Repo)
+	kept := l.home.Checkout()
 	current := sync.OnceValues(func() (func(lane, pkg, key string) bool, error) {
 		results, err := plan.ReadTestResults(kept)
 		if err != nil {
@@ -859,7 +859,7 @@ func (l *landing) lanes(ctx context.Context) error {
 		l.details["lanes"] = describeLanes(discovery, nil, skipped)
 		return nil
 	}
-	refusedPkgs, err := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
+	refusedPkgs, err := lastRefusedPackages(l.home, l.Ref)
 	if err != nil {
 		return err
 	}

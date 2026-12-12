@@ -162,8 +162,8 @@ func (run spent) overheadDuration() time.Duration {
 	return total - model
 }
 
-// DayDelivery reads the delivery of the day before now in the checkout at root, its report's rows those reportFiling
-// added to the plan. It writes nothing.
+// DayDelivery reads the delivery of the day before now in the repository of the checkout at root, its runs from its
+// trunk's record, its report's rows those reportFiling added to the plan. It writes nothing.
 func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling string) (Delivery, error) {
 	delivery := Delivery{Since: now.Add(-deliveryWindow), ReportLandings: unknownCount, Refused: map[string]int{}, UnknownKind: map[string]int{}}
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "--short", "HEAD")
@@ -209,12 +209,16 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 			}
 		}
 	}
-	return delivery, delivery.readRuns(root)
+	trunk, err := processlock.TrunkOf(ctx, root)
+	if err != nil {
+		return Delivery{}, err
+	}
+	return delivery, delivery.readRuns(trunk)
 }
 
-// readRuns counts the gate's runs that started in the window, from its run records, read and never created.
-func (delivery *Delivery) readRuns(root string) error {
-	data, err := os.ReadFile(processlock.LandingWaits.Path(root))
+// readRuns counts the gate's runs that started in the window, from the trunk's run records, read and never created.
+func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
+	data, err := os.ReadFile(processlock.LandingWaits.Path(trunk))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

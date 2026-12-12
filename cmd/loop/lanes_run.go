@@ -43,8 +43,8 @@ type lanesRun struct {
 // older verdict (SQA-646: four runners in a row ended without a line, three of them paused by hand). A signal ends the
 // run through its context (processcontrol.SignalContext), once validate has kept what it ran, and end records it
 // (lanesHow).
-func beginLanesRun(root, commit, runner string, began time.Time) (end func(how string) error, err error) {
-	path, err := processlock.LanesRun.Place(root)
+func beginLanesRun(trunk processlock.Trunk, commit, runner string, began time.Time) (end func(how string) error, err error) {
+	path, err := processlock.LanesRun.Place(trunk)
 	if err != nil {
 		return nil, err
 	}
@@ -60,11 +60,11 @@ func beginLanesRun(root, commit, runner string, began time.Time) (end func(how s
 	return end, nil
 }
 
-// lastLanesRun reads the run of the lanes last begun at root, saying how a run whose process is gone without its end
+// lastLanesRun reads the run of the lanes last begun, as the trunk's checkout keeps it, saying how a run whose process is gone without its end
 // recorded ended; none where no run began.
-func lastLanesRun(root string) (lanesRun, bool, error) {
+func lastLanesRun(trunk processlock.Trunk) (lanesRun, bool, error) {
 	var run lanesRun
-	err := jsonfile.Decode(processlock.LanesRun.Path(root), &run)
+	err := jsonfile.Decode(processlock.LanesRun.Path(trunk), &run)
 	if errors.Is(err, fs.ErrNotExist) {
 		return lanesRun{}, false, nil
 	}
@@ -115,8 +115,8 @@ func (run lanesRun) running() bool {
 }
 
 // sayLastLanesRun says on output how the last run ended where it reached no verdict.
-func sayLastLanesRun(root string, output io.Writer) {
-	if run, found, err := lastLanesRun(root); err == nil && found && run.String() != "" {
+func sayLastLanesRun(trunk processlock.Trunk, output io.Writer) {
+	if run, found, err := lastLanesRun(trunk); err == nil && found && run.String() != "" {
 		fmt.Fprintf(output, "loop: %s\n", run)
 	}
 }

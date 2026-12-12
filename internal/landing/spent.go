@@ -1,17 +1,19 @@
 package landing
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"time"
 
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
 
 // spent is where the time of one run of the gate went, a landing or a
-// preflight, landed or refused. The checkout's process state keeps one for
+// preflight, landed or refused. The trunk's process state keeps one for
 // each run, so a week of them says what limits the pace: the checks
 // themselves, a wait for a measurement, a turn or the device, or runs lost to
 // a tree that moved. From Started to Ended the tree may not be edited; from
@@ -59,6 +61,10 @@ type spent struct {
 	ModelVerify bool `json:"model_verify,omitzero"`
 	// Commit is the commit a landed run landed as.
 	Commit string `json:"commit,omitempty"`
+	// Worktree is the checkout the run started in, its links resolved: the trunk's checkout keeps every worktree's
+	// runs, and this says which ran where (GateRunning, RanIn); none in a record from before (SQA-792), which the
+	// trunk's checkout kept of its own runs.
+	Worktree string `json:"worktree,omitempty"`
 }
 
 // reachedLane reports whether the run's change reached a card or browser lane.
@@ -94,7 +100,7 @@ func (l *landing) writeSpent(ctx context.Context) {
 	if l.fall != nil {
 		l.spent.Fall = l.fall()
 	}
-	err := keptRecords(ctx, l.Repo, processlock.LandingWaits, func(earlier []spent) []spent {
+	err := keptRecords(ctx, l.home, processlock.LandingWaits, func(earlier []spent) []spent {
 		earlier = slices.DeleteFunc(earlier, func(run spent) bool { return run.Process == l.spent.Process && run.Started.Equal(l.spent.Started) })
 		return append(earlier, l.spent)
 	})
@@ -121,12 +127,38 @@ func settled(runs []spent) []spent {
 	return kept
 }
 
-// GateRunning says a gate runs now in the checkout at root: a run of its record that has not ended, whose process
-// runs. The Stop hook had asked tasklist, and pgrep -f, for a process named gate.exe, which on Linux never matched a
-// gate (SQA-706).
+// GateRunning says a gate runs now in the checkout at root: a run the trunk's record holds of that checkout that has
+// not ended, whose process runs. The Stop hook had asked tasklist, and pgrep -f, for a process named gate.exe, which on
+// Linux never matched a gate (SQA-706).
 func GateRunning(root string) bool {
-	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+	trunk, err := processlock.TrunkOf(context.Background(), root)
+	var runs []spent
+	if err == nil {
+		runs, err = ranIn(trunk, root)
+	}
 	return err == nil && slices.ContainsFunc(runs, func(run spent) bool {
 		return run.Ended.IsZero() && processcontrol.Running(run.Process, run.Began)
 	})
+}
+
+// RanIn says a run of a commit's checks started in the checkout at root, as the trunk's record keeps it: a helper copy
+// is finished only once one did (cmd/loop -leftovers).
+func RanIn(trunk processlock.Trunk, root string) (bool, error) {
+	runs, err := ranIn(trunk, root)
+	return len(runs) != 0, err
+}
+
+// ranIn are the runs the trunk's record keeps that started in the checkout at root, a run recorded before runs named
+// their worktree counted as the trunk's own.
+func ranIn(trunk processlock.Trunk, root string) ([]spent, error) {
+	checkout, err := pathidentity.Canonical(root)
+	if err != nil {
+		return nil, err
+	}
+	own, err := pathidentity.Canonical(trunk.Checkout())
+	if err != nil {
+		return nil, err
+	}
+	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
+	return slices.DeleteFunc(runs, func(run spent) bool { return cmp.Or(run.Worktree, own) != checkout }), err
 }

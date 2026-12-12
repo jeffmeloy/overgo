@@ -90,13 +90,11 @@ func trunkOf(ctx context.Context, repo string) (root, branch string, err error) 
 // run ends, and the wait for it is the run's to record. A repository with one
 // worktree has no one to wait for.
 func (l *landing) holdTurn(ctx context.Context) (release func() error, err error) {
-	root, branch, err := trunkOf(ctx, l.Repo)
-	if err != nil {
+	if _, l.branch, err = trunkOf(ctx, l.Repo); err != nil {
 		return nil, err
 	}
-	l.trunk, l.branch = root, branch
 	// The lock of a repository's one commit turn is in the process state of its trunk's checkout.
-	path, err := processlock.LandingTurnLock.Place(root)
+	path, err := processlock.LandingTurnLock.Place(l.home)
 	if err != nil {
 		return nil, err
 	}

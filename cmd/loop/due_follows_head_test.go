@@ -27,24 +27,24 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 	start := func() error { return nil }
 	read := func() lanesDue {
 		t.Helper()
-		held, _, err := lanesRecords(root)
+		held, _, err := lanesRecords(trunkAt(t, root))
 		testcheck.NoError(t, err)
 		return held
 	}
 
-	testcheck.Must(lanesAfterLanding(root, "kept/do", first, start))(t)
-	if said := testcheck.Must(lanesAfterLanding(root, landing.PlanOnlyRef, second, start))(t); said != "" || read().Commit != first {
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first, start))(t)
+	if said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), landing.PlanOnlyRef, second, start))(t); said != "" || read().Commit != first {
 		t.Fatalf("a plan-only landing said %q and left %.12s due; want nothing said and %.12s due", said, read().Commit, first)
 	}
-	said := testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
+	said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second, start))(t)
 	moved := read()
 	if moved.Commit != second || !strings.Contains(said, "moving the unfinished re-test") {
 		t.Fatalf("a landing beside an unfinished re-test said %q and left due %+v; want %.12s due", said, moved, second)
 	}
 
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n"), 0o644))
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &bytes.Buffer{}, func(string) error { return nil }, start))
-	if said := testcheck.Must(lanesAfterLanding(root, "kept/do", third, start))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return nil }, start))
+	if said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", third, start))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
 		t.Fatalf("after a passing re-test a landing of code said %q and left %.12s due; want %.12s due", said, read().Commit, third)
 	}
 }

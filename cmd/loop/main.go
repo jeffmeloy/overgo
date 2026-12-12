@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"overgo/internal/dataroot"
@@ -81,7 +80,7 @@ func run(args []string) error {
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
 	sessionPrompt := flags.Bool("session-prompt", false, "print the instructions a session the Claude app's scheduled task starts follows, with the environment its commands run in from loop.json; runs nothing")
-	initialize := flags.Bool("init", false, "set this checkout up: in a clone of the repository, switch the commit hook on and refuse, naming everything to give, where git holds no name and email or no data folder holds a store that opens; then write the driver's machine configuration, loop.json and its worker's prompt, into the checkout's process state from the defaults the repository holds, leaving both where they stand")
+	initialize := flags.Bool("init", false, "set this checkout up: in a clone of the repository, switch the commit hook on and refuse, naming everything to give, where git holds no name and email or no data folder holds a store that opens; then write the driver's machine configuration, loop.json and its worker's prompt, into the trunk checkout's process state from the defaults the repository holds, leaving both where they stand")
 	pushCommit := flags.String("push", "", "the owner's command: push the named commit to origin's main, fast-forward only; refused from a worker's environment and without -confirm-push")
 	confirmPush := flags.Bool("confirm-push", false, "with -push: say the push is wanted")
 	leftovers := flags.Bool("leftovers", false, "list every place files accumulate (helper copies, worktrees, branches, stashes, experiment outputs, temporary folders, bin, tmp, store backups), one line an entry with its bytes and the rule that decided it, and every directory no line of the table names; writes the same listing to the trunk checkout's process state and removes nothing")
@@ -101,13 +100,19 @@ func run(args []string) error {
 	if err := removalFlags(*leftovers, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
 	}
+	// The trunk's checkout keeps the loop's configuration, the lanes' records and their runner, resolved once whichever
+	// worktree the loop runs in (SQA-792).
+	trunk, err := processlock.TrunkOf(signalled, loopWorktree)
+	if err != nil {
+		return err
+	}
 	if *runTests {
 		return runTestsCommand(signalled, landing.RunLikeOptions{Repo: loopWorktree, Run: *runTestsSelection, Tags: *runTestsTags, Card: *runTestsCard,
 			Log: os.Stderr}, *runTestsPackages, os.Stdout)
 	}
 	if *landReference != "" {
 		sweepGateTemp(os.Stdout)
-		return landCommand(signalled, *landReference, *landMessage, os.Stdin, os.Stdout)
+		return landCommand(signalled, trunk, *landReference, *landMessage, os.Stdin, os.Stdout)
 	}
 	if *endSession != "" {
 		if !*leftovers {
@@ -120,11 +125,11 @@ func run(args []string) error {
 		return nil
 	}
 	if *leftovers {
-		return leftoversFor(signalled, *deletePlace, *withdrawRun, *confirmToken, os.Stdout)
+		return leftoversFor(signalled, trunk, *deletePlace, *withdrawRun, *confirmToken, os.Stdout)
 	}
 	if *initialize {
 		if *configPath == "" {
-			*configPath, _ = processlock.LoopConfig.Place(".")
+			*configPath, _ = processlock.LoopConfig.Place(trunk)
 		}
 		return writeDefaultConfig(signalled, *configPath, os.Stdout)
 	}
@@ -141,18 +146,15 @@ func run(args []string) error {
 		}
 		// A signal asks validate to end and waits while it keeps what it ran, and the run records that the signal ended
 		// it (SQA-723).
-		ran := runLanesDue(signalled, loopWorktree, os.Stdout, func(checkout string) error {
+		ran := runLanesDue(signalled, trunk, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
-			due, err := filepath.Abs(processlock.LanesDue.Path(loopWorktree))
-			if err != nil {
-				return err
-			}
+			due := processlock.LanesDue.Path(trunk)
 			// The run is work no one waits on: it and each process it starts take no new turn while a commit attempt
 			// exists (turn-priority).
 			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
 				processcontrol.BackgroundEnvironment + "=" + landing.AttemptTurnsOf(loopWorktree)}, "-run", "-lanes", "-reached")
 			return errors.Join(ran, context.Cause(signalled))
-		}, func() error { return startLanesRunner(signalled) })
+		}, func() error { return startLanesRunner(signalled, trunk) })
 		return errors.Join(ran, gateTemp.Release())
 	}
 	if *pushCommit != "" {
@@ -171,7 +173,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		world := improvementFor(signalled, roots.Store)
+		world := improvementFor(signalled, trunk, roots.Store)
 		return publishThenFile(strings.TrimSpace(string(head)), func(environment []string) error {
 			return validateTo(signalled, os.Stdout, loopWorktree, roots.Store, environment, "-scorecard", "-publish")
 		}, world.file)
@@ -183,9 +185,9 @@ func run(args []string) error {
 		}
 		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue),
 		// and lands the dispatched measurement row once the cycle publishes (SQA-632).
-		world := improvementFor(signalled, roots.Store)
+		world := improvementFor(signalled, trunk, roots.Store)
 		return runImproveOnce(&world, func() (plan.Dispatch, error) { return dispatched(signalled) }, func(reference string) error {
-			return landCommand(signalled, reference, "", strings.NewReader(""), os.Stdout)
+			return landCommand(signalled, trunk, reference, "", strings.NewReader(""), os.Stdout)
 		}, os.Stdout)
 	}
 	for _, door := range []struct {
@@ -209,13 +211,13 @@ func run(args []string) error {
 	}
 	if *configPath == "" {
 		// A state directory that cannot be made leaves no path; reading it fails.
-		*configPath, _ = processlock.LoopConfig.Place(".")
+		*configPath, _ = processlock.LoopConfig.Place(trunk)
 	}
 	switch {
 	case *sessionPrompt:
 		return writeSessionPrompt(*configPath, os.Stdout)
 	case *statusView:
-		return writeStatus(signalled, loopWorktree, os.Stdout)
+		return writeStatus(signalled, loopWorktree, trunk, os.Stdout)
 	}
 	return errors.New("loop: name an operation, such as -land <item>/<step>, -lanes-due, -improve, -status or -leftovers; go run ./cmd/loop -h lists them")
 }

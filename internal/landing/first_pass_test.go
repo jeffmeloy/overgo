@@ -38,7 +38,7 @@ func TestTheFirstPassRateCountsAttemptsToEachLanding(t *testing.T) {
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.LandingWaits.Name()), runs, clioptions.PrivateFileMode))
 	delivery := Delivery{Since: now.Add(-deliveryWindow), Refused: map[string]int{}, UnknownKind: map[string]int{}}
-	testcheck.NoError(t, delivery.readRuns(root))
+	testcheck.NoError(t, delivery.readRuns(trunkAt(t, root)))
 	if delivery.FirstPass != 2 || delivery.Landings != 3 || delivery.FirstPassAll != 2 || delivery.LandingsAll != 4 ||
 		delivery.Worst != 3 || delivery.WorstReference != "a/do" || !delivery.RecordSince.Equal(before) {
 		t.Fatalf("the record reads first pass %d of %d, %d of %d since %v, the most %d (%s); want 2 of 3, 2 of 4 since %v, 3 (a/do)",

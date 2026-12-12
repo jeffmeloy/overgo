@@ -70,12 +70,11 @@ const (
 )
 
 // commitFiles are what a commit writes in the process state of the checkout it runs in: the
-// ignore rule (internal/processlock), the gate's lock, and the records of its waits and of its
-// refusals (internal/landing). Any other entry there is a session's or a loop's, and holds the copy.
-// The record of its waits, which every run of a commit's checks adds to as it ends, is the one file
-// there that says a commit ran; the ignore rule and the gate's lock do not: a command that only takes
-// that lock leaves both.
-var commitFiles = []processlock.StateEntry{processlock.StateIgnore, processlock.GateLock, processlock.LandingWaits, processlock.LandingRefusals}
+// ignore rule (internal/processlock) and the gate's lock. Any other entry there is a session's or a loop's, and holds
+// the copy. The records of a commit's runs are the trunk's checkout's (processlock.TrunkEntry), which names the
+// checkout each run started in (landing.RanIn): that a commit ran in a copy is read there, and neither file here says
+// it, since a command that only takes the gate's lock leaves both.
+var commitFiles = []processlock.StateEntry{processlock.StateIgnore, processlock.GateLock}
 
 // place is one line of the table: somewhere files accumulate, what it holds,
 // the state that makes an entry finished, the action, the function that lists
@@ -111,7 +110,10 @@ type leftover struct {
 // a directory away, which a test replaces with one that fails. ctx is the run's: a signal that ends it ends each tool
 // a listing or a removal runs (SQA-736).
 type hygiene struct {
-	ctx                                                             context.Context
+	ctx context.Context
+	// trunk is the trunk's checkout, whose process state keeps the listings' receipts and the record of the commits'
+	// runs; checkout is its directory.
+	trunk                                                           processlock.Trunk
 	checkout, running, data, store, sessions, temporary, executable string
 	kept                                                            []string
 	stores                                                          func() ([]leftover, error)
@@ -402,7 +404,11 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 			if !slices.ContainsFunc(commitFiles, func(written processlock.StateEntry) bool { return written.Name() == entry.Name() }) {
 				return stateHeld, "its process state holds " + entry.Name() + ", which no commit writes"
 			}
-			locked, ran = locked || entry.Name() == processlock.GateLock.Name(), ran || entry.Name() == processlock.LandingWaits.Name()
+			locked = locked || entry.Name() == processlock.GateLock.Name()
+		}
+		var err error
+		if ran, err = landing.RanIn(f.trunk, tree.Root); err != nil {
+			return stateUnknown, "the trunk's record of a commit's runs cannot be read: " + err.Error()
 		}
 	}
 	status, err := gitRead(f.ctx, tree.Root, "status", "--porcelain=v1", "-z", "--ignored")
@@ -433,7 +439,7 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 		}
 	}
 	if !ran {
-		return stateUnknown, "it has no process state that holds the record of a commit's run, " + processlock.LandingWaits.Name() + ", so nothing says a commit ran in it"
+		return stateUnknown, "the trunk's record of a commit's runs, " + processlock.LandingWaits.Name() + ", names no run in it, so nothing says a commit ran in it"
 	}
 	if helper && tree.Locked {
 		return stateHeld, "git holds it locked against removal: " + tree.Lock
@@ -1157,7 +1163,7 @@ func goProcesses(listed []landing.Process, parent int) (running []string, err er
 func leftoversCommand(h hygiene, output io.Writer) error {
 	found, err := listLeftovers(h)
 	head, headErr := gitRead(h.ctx, h.checkout, "rev-parse", "HEAD")
-	receipt, placeErr := processlock.Leftovers.Place(h.checkout, head[:min(len(head), commitAbbreviation)]+".txt")
+	receipt, placeErr := processlock.Leftovers.Place(h.trunk, head[:min(len(head), commitAbbreviation)]+".txt")
 	if err = errors.Join(err, headErr, placeErr); err != nil {
 		return err
 	}
@@ -1251,7 +1257,7 @@ func removeBranch(h hygiene, name string) error {
 // removing takes the lock of the one removal that runs at a time, without
 // waiting: a second removal is refused, since each acts on a listing of its own.
 func (h hygiene) removing() (*processlock.Lock, error) {
-	locked, err := processlock.Leftovers.Place(h.checkout, removalLock)
+	locked, err := processlock.Leftovers.Place(h.trunk, removalLock)
 	if err != nil {
 		return nil, err
 	}
@@ -1271,7 +1277,11 @@ func (h hygiene) removing() (*processlock.Lock, error) {
 // gone, or stands under the other name the failure gives. A failure goes on
 // to the next entry; the failures are returned together.
 func (h hygiene) removeFinished(remove func(h hygiene, path string) error, commit func() error, done string, found []leftover, output io.Writer) error {
-	receipt, err := os.OpenFile(processlock.Leftovers.Path(h.checkout, removalReceipt), os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
+	kept, err := processlock.Leftovers.Place(h.trunk, removalReceipt)
+	if err != nil {
+		return err
+	}
+	receipt, err := os.OpenFile(kept, os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
 	if err != nil {
 		return err
 	}
@@ -1404,7 +1414,7 @@ func clearFinished(h hygiene, landed []string) string {
 		err = errors.Join(err, failure)
 	}
 	text := fmt.Sprintf("cleared %d of %d finished entries of %s, a line for each in %s", strings.Count("\n"+said.String(), "\nremoved\t"),
-		strings.Count(said.String(), "\n"), strings.Join(deletingPlaces(), ", "), processlock.Leftovers.Path(h.checkout, removalReceipt))
+		strings.Count(said.String(), "\n"), strings.Join(deletingPlaces(), ", "), processlock.Leftovers.Path(h.trunk, removalReceipt))
 	if unclaimed > 0 {
 		text += fmt.Sprintf("; %s keeps %d entries no landed row is named for, listed by -leftovers", scratchPlace, unclaimed)
 	}
@@ -1622,16 +1632,15 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 
 // realMachine reads, for the repository the current directory is a worktree
 // of, the real machine a listing, a removal and a commit's clearing act on.
-// The checkout is the trunk's, which git lists first, so a listing, a removal
+// The checkout is the trunk's (processlock.TrunkOf), so a listing, a removal
 // and their receipts are the same from any worktree; the store comes from
 // OVERGO_DATA_ROOT. Its tools run under ctx, the run's.
-func realMachine(ctx context.Context) (h hygiene, err error) {
-	trees, err := landing.Worktrees(ctx, loopWorktree)
-	running, absErr := filepath.Abs(loopWorktree)
-	if err = errors.Join(err, absErr); err != nil {
+func realMachine(ctx context.Context, trunk processlock.Trunk) (h hygiene, err error) {
+	running, err := filepath.Abs(loopWorktree)
+	if err != nil {
 		return h, err
 	}
-	h = hygiene{ctx: ctx, checkout: trees[0].Root, running: running, temporary: os.TempDir(), removeTree: fsatomic.RemoveTree}
+	h = hygiene{ctx: ctx, trunk: trunk, checkout: trunk.Checkout(), running: running, temporary: os.TempDir(), removeTree: fsatomic.RemoveTree}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return h, err
@@ -1667,8 +1676,8 @@ func realMachine(ctx context.Context) (h hygiene, err error) {
 // removes that place's finished entries as deleteLeftovers does, or, named a
 // run's directory, withdraws its checkpoints' locations as
 // withdrawRegistrations does.
-func leftoversFor(ctx context.Context, deleting, withdrawing, token string, output io.Writer) error {
-	h, err := realMachine(ctx)
+func leftoversFor(ctx context.Context, trunk processlock.Trunk, deleting, withdrawing, token string, output io.Writer) error {
+	h, err := realMachine(ctx, trunk)
 	switch {
 	case err != nil:
 		return err

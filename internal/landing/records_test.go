@@ -25,26 +25,26 @@ func TestRecordsKeepEveryConcurrentWrite(t *testing.T) {
 	var group sync.WaitGroup
 	for writer := range writers {
 		group.Go(func() {
-			_, err := RecordRefusal(t.Context(), root, Refusal{Reference: fmt.Sprintf("row/%d", writer), Class: "test", RunStarted: time.Now()})
+			_, err := RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: fmt.Sprintf("row/%d", writer), Class: "test", RunStarted: time.Now()})
 			testcheck.NoError(t, err)
 		})
 		group.Go(func() {
-			l := &landing{Options: Options{Repo: root, Log: testWriter{t}}, spent: spent{Reference: fmt.Sprintf("row/%d", writer), Started: time.Now(), Process: writer + 1, Ended: time.Now()}}
+			l := &landing{home: trunkAt(t, root), Options: Options{Repo: root, Log: testWriter{t}}, spent: spent{Reference: fmt.Sprintf("row/%d", writer), Started: time.Now(), Process: writer + 1, Ended: time.Now()}}
 			l.writeSpent(t.Context())
 		})
 	}
 	group.Wait()
-	refusals := testcheck.Must(ReadRefusals(root))(t)
-	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+	refusals := testcheck.Must(ReadRefusals(trunkAt(t, root)))(t)
+	_, runs, err := stateRecords[spent](trunkAt(t, root), processlock.LandingWaits)
 	if err != nil || len(refusals) != writers || len(runs) != writers {
 		t.Fatalf("%d writers each at once kept %d refusals and %d runs (%v); want every one", writers, len(refusals), len(runs), err)
 	}
 
 	// A run whose process has gone without an end reads as refused at its stage, and the read changes no record.
 	killed := spent{Reference: "killed/do", Started: time.Now(), Outcome: "lanes", Kind: kindCommit, Process: 1 << 22}
-	testcheck.NoError(t, keptRecords(t.Context(), root, processlock.LandingWaits, func(earlier []spent) []spent { return append(earlier, killed) }))
+	testcheck.NoError(t, keptRecords(t.Context(), trunkAt(t, root), processlock.LandingWaits, func(earlier []spent) []spent { return append(earlier, killed) }))
 	before := recordBytes(t, root)
-	refusals = testcheck.Must(ReadRefusals(root))(t)
+	refusals = testcheck.Must(ReadRefusals(trunkAt(t, root)))(t)
 	if last := refusals[len(refusals)-1]; len(refusals) != writers+1 || last.Reference != "killed/do" || last.Class != "lanes" || !last.RunStarted.Equal(killed.Started) {
 		t.Fatalf("a killed run reads as %+v among %d refusals; want its lanes refusal, read", last, len(refusals))
 	}
@@ -52,8 +52,8 @@ func TestRecordsKeepEveryConcurrentWrite(t *testing.T) {
 		t.Fatal("reading the refusals wrote the records")
 	}
 	// Recorded by the gate's own run, it is read once.
-	testcheck.Must(RecordRefusal(t.Context(), root, Refusal{Reference: "killed/do", Class: "lanes", RunStarted: killed.Started}))(t)
-	if refusals = testcheck.Must(ReadRefusals(root))(t); len(refusals) != writers+1 {
+	testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "killed/do", Class: "lanes", RunStarted: killed.Started}))(t)
+	if refusals = testcheck.Must(ReadRefusals(trunkAt(t, root)))(t); len(refusals) != writers+1 {
 		t.Fatalf("a killed run recorded by its own run reads %d refusals; want it once among %d", len(refusals), writers+1)
 	}
 }
@@ -62,11 +62,17 @@ func TestRecordsKeepEveryConcurrentWrite(t *testing.T) {
 func recordBytes(t *testing.T, root string) string {
 	t.Helper()
 	var said string
-	for _, entry := range []processlock.StateEntry{processlock.LandingWaits, processlock.LandingRefusals} {
-		data := testcheck.Must(os.ReadFile(entry.Path(root)))(t)
+	for _, entry := range []processlock.TrunkEntry{processlock.LandingWaits, processlock.LandingRefusals} {
+		data := testcheck.Must(os.ReadFile(entry.Path(trunkAt(t, root))))(t)
 		said += string(data)
 	}
 	return said
+}
+
+// trunkAt is the trunk's checkout of the repository root is a checkout of, or root outside one (processlock.TrunkOf).
+func trunkAt(t *testing.T, root string) processlock.Trunk {
+	t.Helper()
+	return testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
 }
 
 // testWriter says a writer's line in the test's log.
@@ -114,8 +120,8 @@ func TestARetriedRowCountsItsAttemptsWhateverItsBatch(t *testing.T) {
 		t.Fatalf("a batch landed again with a row more reads %d landings, %d first passes, worst %d by %s; want 2, 1, 2 by a/x,b/y,c/z",
 			day.Landings, day.FirstPass, day.Worst, day.WorstReference)
 	}
-	testcheck.Must(RecordRefusal(t.Context(), root, Refusal{Reference: "a/x,b/y", Class: "test", RunStarted: recent}))(t)
-	again := testcheck.Must(RecordRefusal(t.Context(), root, Refusal{Reference: "b/y", Class: "test", RunStarted: recent.Add(time.Minute)}))(t)
+	testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "a/x,b/y", Class: "test", RunStarted: recent}))(t)
+	again := testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "b/y", Class: "test", RunStarted: recent.Add(time.Minute)}))(t)
 	if again.Recurrences != 1 {
 		t.Fatalf("a row's refusal after its batch's counts %d recurrences; want 1", again.Recurrences)
 	}

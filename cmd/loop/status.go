@@ -217,7 +217,7 @@ func statusOf(read time.Time, dispatched, lastCommit string, document plan.Plan,
 }
 
 // writeStatus reads the status of the checkout at root under ctx, keeps it in the process state and says it.
-func writeStatus(ctx context.Context, root string, said io.Writer) error {
+func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said io.Writer) error {
 	dispatch, err := plan.ResolveDispatch(ctx, root, plan.DispatchRequest{}, landing.FailingTests)
 	dispatched := dispatch.Line
 	if err != nil {
@@ -232,7 +232,7 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 		return err
 	}
 	now := time.Now()
-	pace, err := landing.WeekPace(root, now)
+	pace, err := landing.WeekPace(trunk, now)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 	if status.Day, err = landing.DayDelivery(ctx, root, now, landing.ReportFiling); err != nil {
 		return err
 	}
-	if status.Worklist, err = landing.Worklist(root); err != nil {
+	if status.Worklist, err = landing.Worklist(trunk); err != nil {
 		return err
 	}
 	if status.Lanes, err = laneStandings(ctx, root); err != nil {
@@ -249,14 +249,14 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 	if status.Failing, err = landing.FailingTests(ctx, root); err != nil {
 		return err
 	}
-	switch run, found, err := lastLanesRun(root); {
+	switch run, found, err := lastLanesRun(trunk); {
 	case err != nil:
 		status.Retest = "re-test run: its record cannot be read: " + err.Error()
 	case found:
 		status.RetestRun, status.Retest = &run, run.said(now)
 	}
 	status.MeasurementRun = plan.MeasurementRunNotice(root)
-	due, completed, err := lanesRecords(root)
+	due, completed, err := lanesRecords(trunk)
 	if err != nil || completed.Commit == due.Commit && completed.passed() {
 		due.Commit = ""
 	}
@@ -266,8 +266,8 @@ func writeStatus(ctx context.Context, root string, said io.Writer) error {
 			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
 		}
 	}
-	// What it last read is kept in the checkout's process state.
-	path, err := processlock.Status.Place(root)
+	// What it last read is kept in the trunk's process state.
+	path, err := processlock.Status.Place(trunk)
 	if err != nil {
 		return err
 	}

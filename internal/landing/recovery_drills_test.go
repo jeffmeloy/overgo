@@ -61,7 +61,7 @@ func TestRecoveryDrills(t *testing.T) {
 		var last Refusal
 		for _, refused := range drill.refused {
 			var err error
-			if last, err = RecordRefusal(t.Context(), root, Classify(refused[0], refused[1])); err != nil {
+			if last, err = RecordRefusal(t.Context(), trunkAt(t, root), Classify(refused[0], refused[1])); err != nil {
 				t.Fatalf("%s: %v", drill.name, err)
 			}
 		}

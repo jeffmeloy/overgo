@@ -24,10 +24,10 @@ const (
 	paceDay    = 24 * time.Hour
 )
 
-// WeekPace reads the pace of the week before now from the gate's runs the checkout at root records; a preflight is
+// WeekPace reads the pace of the week before now from the gate's runs the trunk's checkout records; a preflight is
 // no commit attempt and is left out.
-func WeekPace(root string, now time.Time) (Pace, error) {
-	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+func WeekPace(trunk processlock.Trunk, now time.Time) (Pace, error) {
+	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
 	if err != nil {
 		return Pace{}, err
 	}

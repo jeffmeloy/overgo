@@ -26,24 +26,24 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	start := func() error { starts++; return nil }
 
 	// The post-commit re-test starts even when the row stays open.
-	said := testcheck.Must(lanesAfterLanding(root, "kept/do", first, start))(t)
+	said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first, start))(t)
 	if starts != 1 || !strings.Contains(said, "landed code") || !strings.Contains(said, first[:12]) {
 		t.Fatalf("a landing of code said %q starts=%d; want the re-test at %s", said, starts, first[:12])
 	}
 
 	// A failing re-test completes its commit, not passing, in the run record.
 	var log bytes.Buffer
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &log, func(string) error {
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &log, func(string) error {
 		return errors.New("failed tests/packages: overgo/internal/latentvideo: TestWan, overgo/internal/latentvideo")
 	}, start))
-	if _, completed, err := lanesRecords(root); err != nil || completed.Commit != first || completed.passed() {
+	if _, completed, err := lanesRecords(trunkAt(t, root)); err != nil || completed.Commit != first || completed.passed() {
 		t.Fatalf("the run record after a failing re-test reads %+v (%v); want %s completed, not passing", completed, err, first)
 	}
 
 	// A subsequent passing re-test completes its commit passing.
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &log, func(string) error { return nil }, start))
-	due, completed, err := lanesRecords(root)
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second, start))(t)
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &log, func(string) error { return nil }, start))
+	due, completed, err := lanesRecords(trunkAt(t, root))
 	testcheck.NoError(t, err)
 	if !completed.passed() {
 		t.Fatalf("the run record after a passing re-test reads %+v; want it passed", completed)

@@ -23,7 +23,7 @@ var folderStages = []string{spaceClass, "format", "fix"}
 
 // checkOut checks the candidate out in a worktree of its own, where every stage after format and fix reads it: on
 // 2026-11-08 another session's document in the lead's checkout refused every landing, since the stages read the
-// folder, which holds more than the commit. The worktree is kept in the checkout's process state from one landing to
+// folder, which holds more than the commit. The worktree is kept in the trunk's process state from one landing to
 // the next, as the cycle's checkout is (cmd/loop), since go build and go test key what they cache by a package's
 // directory: a worktree under a new name would build and test everything again. A landing takes the first one no other
 // landing or preflight holds, and gives it back as it ends (Run). A candidate taken again, once the generators derived
@@ -46,9 +46,9 @@ func (l *landing) checkOut(ctx context.Context) error {
 
 // takeTree takes the first kept worktree no other landing or preflight holds.
 func (l *landing) takeTree() error {
-	// The worktrees the stages read candidates in are numbered, each with its lock, in the checkout's process state.
+	// The worktrees the stages read candidates in are numbered, each with its lock, in the trunk's process state.
 	for slot := 0; ; slot++ {
-		tree, err := processlock.LandingCandidate.Place(l.Repo, strconv.Itoa(slot))
+		tree, err := processlock.LandingCandidate.Place(l.home, strconv.Itoa(slot))
 		if err != nil {
 			return err
 		}

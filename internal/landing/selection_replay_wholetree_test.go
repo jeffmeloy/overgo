@@ -321,7 +321,7 @@ type loggedResult struct {
 // read once.
 func loggedResults(t *testing.T, records string) map[string][]loggedResult {
 	t.Helper()
-	file := testcheck.Must(os.Open(processlock.LanesLog.Path(records)))(t)
+	file := testcheck.Must(os.Open(processlock.LanesLog.Path(testcheck.Must(processlock.TrunkOf(t.Context(), records))(t))))(t)
 	defer func() { _ = file.Close() }()
 	logged := map[string][]loggedResult{}
 	var commit, running, runningPackage string

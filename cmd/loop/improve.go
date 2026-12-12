@@ -42,6 +42,8 @@ type improvement struct {
 	// ctx is the run's: a signal that ends it ends each lock the cycle waits for and each tool it runs (SQA-736).
 	ctx               context.Context
 	root, plan, store string
+	// trunk is the trunk's checkout, whose lanes the cycle holds as a runner does (holdingTheLanes).
+	trunk processlock.Trunk
 	// measure runs the stale validations the scorecard compares and publishes
 	// it; fill runs the stale ones it does not compare. Each runs
 	// in the cycle checkout it is given.
@@ -265,10 +267,10 @@ func onTheHost(work func() error) error { return work() }
 
 // improvementFor builds the loop's improvement world over store: this checkout's plan, the store's published
 // scorecards, the scorecard run and the background validations.
-func improvementFor(ctx context.Context, store string) improvement {
+func improvementFor(ctx context.Context, trunk processlock.Trunk, store string) improvement {
 	run := &runRecorder{root: loopWorktree}
 	return improvement{
-		ctx: ctx, watch: true, root: loopWorktree, plan: plan.Path, store: store, run: run,
+		ctx: ctx, watch: true, root: loopWorktree, trunk: trunk, plan: plan.Path, store: store, run: run,
 		measure: func(checkout string, published func() error) error {
 			return measureScorecard(ctx, checkout, store, published, run, loopWorktree, validateTo, cardTurn(ctx))
 		},
@@ -294,7 +296,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	var commit string
 	before := 0
 	announced := false
-	measured := holdingTheLanes(w.ctx, w.root, os.Stdout, func() error {
+	measured := holdingTheLanes(w.ctx, w.trunk, os.Stdout, func() error {
 		head, err := gitauthority.Query(w.ctx, w.root, "rev-parse", "HEAD")
 		if err != nil {
 			return err
@@ -305,7 +307,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 		return w.inCycle(commit, func(checkout string) error {
 			return w.measure(checkout, func() error { announced = true; return w.file(commit) })
 		})
-	}, func() error { return startLanesRunner(w.ctx) })
+	}, func() error { return startLanesRunner(w.ctx, w.trunk) })
 	if commit == "" {
 		return nil, nil, measured
 	}

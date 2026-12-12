@@ -110,7 +110,7 @@ func TestALandingTakesWhatItsGeneratorsDerive(t *testing.T) {
 		fixture.git("commit", "-q", "-m", "a step that lists its files")
 		fixture.write("cmd/x/x.go", "package main\n\nfunc main() {}\n")
 		fixture.write("docs/api_manifest.json", "{\"binaries\": []}\n")
-		l := &landing{Options: Options{Repo: fixture.repo, Ref: "row/do", Log: io.Discard}, scratch: t.TempDir(), details: map[string]string{}}
+		l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: "row/do", Log: io.Discard}, scratch: t.TempDir(), details: map[string]string{}}
 		testcheck.NoError(t, l.parents(t.Context()))
 		testcheck.NoError(t, l.shipSet(t.Context()))
 		if held := fixture.git("show", l.candidate+":docs/api_manifest.json"); held != "{}" {

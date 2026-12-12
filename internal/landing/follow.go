@@ -161,17 +161,17 @@ func samePlans(one, other plan.Plan) (bool, error) {
 // and the follow do not write the plan at once; while the plan's file holds
 // the tip's for the merge, the lead's is kept beside it (planAside).
 func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved bool) error, error) {
-	lock, err := authoritylock.AcquireContext(ctx, l.trunk)
+	lock, err := authoritylock.AcquireContext(ctx, l.home.Checkout())
 	if err != nil {
 		return nil, err
 	}
 	refuse := func(err error) (func(bool) error, error) { return nil, errors.Join(err, lock.Close()) }
 	environment := append(gitauthority.RepositoryEnvironment(), "GIT_INDEX_FILE="+filepath.Join(l.scratch, "trunk-index"))
 	there := func(arguments ...string) (string, error) {
-		output, err := l.run(ctx, environment, "git", gitauthority.WriterArguments(append([]string{"-C", l.trunk}, arguments...)...)...)
+		output, err := l.run(ctx, environment, "git", gitauthority.WriterArguments(append([]string{"-C", l.home.Checkout()}, arguments...)...)...)
 		return strings.TrimSpace(output), err
 	}
-	planPath := filepath.Join(l.trunk, filepath.FromSlash(plan.Path))
+	planPath := filepath.Join(l.home.Checkout(), filepath.FromSlash(plan.Path))
 	working, err := os.ReadFile(planPath)
 	if err != nil {
 		return refuse(err)
@@ -184,7 +184,7 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 	if !bytes.Equal(working, held) {
 		document, err := l.followedPlan(working, held)
 		if err != nil {
-			return refuse(fmt.Errorf("land: the trunk's checkout %s holds an edited plan that %s cannot be applied to; it is committed or put back there first: %w", l.trunk, l.Ref, err))
+			return refuse(fmt.Errorf("land: the trunk's checkout %s holds an edited plan that %s cannot be applied to; it is committed or put back there first: %w", l.home.Checkout(), l.Ref, err))
 		}
 		written := filepath.Join(l.scratch, "trunk-plan.json")
 		if err := plan.Save(written, document); err != nil {
@@ -223,7 +223,7 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 	}
 	if err != nil {
 		contested, _, _ = strings.Cut(contested, "\n\n")
-		return refuse(fmt.Errorf("land: the trunk's checkout %s has uncommitted changes of its own to files %s also changes: %s; they are committed or put aside there first", l.trunk, l.Ref, strings.ReplaceAll(contested, "\n", ", ")))
+		return refuse(fmt.Errorf("land: the trunk's checkout %s has uncommitted changes of its own to files %s also changes: %s; they are committed or put aside there first", l.home.Checkout(), l.Ref, strings.ReplaceAll(contested, "\n", ", ")))
 	}
 	return func(moved bool) (err error) {
 		defer func() { err = errors.Join(err, lock.Close()) }()
@@ -231,7 +231,7 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 			return nil
 		}
 		// The lead's edited plan is kept aside in the trunk checkout's process state for the moment its file holds the tip's.
-		aside := processlock.PlanAside.Path(l.trunk)
+		aside := processlock.PlanAside.Path(l.home)
 		if edited != nil {
 			// The merge reads the plan's file as the tip's; the lead's waits beside it, kept there before the tip's
 			// replaces it, so a failure to keep it leaves the lead's plan as it was.
@@ -258,7 +258,7 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 				return err
 			}
 		}
-		_, err = l.git(ctx, "-C", l.trunk, "reset", "-q")
+		_, err = l.git(ctx, "-C", l.home.Checkout(), "reset", "-q")
 		return err
 	}, nil
 }

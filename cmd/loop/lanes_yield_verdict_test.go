@@ -33,7 +33,7 @@ func TestAYieldedRunSaysItsFailures(t *testing.T) {
 	checkout := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	ended := func(err error) string {
 		var output bytes.Buffer
-		testcheck.NoError(t, runLanesAt(t.Context(), root, checkout, lanesDue{Commit: commit}, "a fixture build", &output, func(string) error {
+		testcheck.NoError(t, runLanesAt(t.Context(), trunkAt(t, root), checkout, lanesDue{Commit: commit}, "a fixture build", &output, func(string) error {
 			return err
 		}))
 		return output.String()
@@ -64,17 +64,17 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "/tmp/fixture"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, func() error { return nil }))(t)
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "closing/do", closed, func() error { return nil }))(t)
 
 	var out bytes.Buffer
 	nextCalled := 0
-	testcheck.NoError(t, runLanesDue(t.Context(), root, &out, func(string) error {
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &out, func(string) error {
 		return incomplete
 	}, func() error {
 		nextCalled++
 		return nil
 	}))
-	due, completed, err := lanesRecords(root)
+	due, completed, err := lanesRecords(trunkAt(t, root))
 	if err != nil || due.Commit != closed || completed.Commit == closed {
 		t.Fatalf("lanesRecords after incomplete run = due:%s completed:%s err:%v; want commit still due", due.Commit, completed.Commit, err)
 	}
@@ -148,10 +148,10 @@ func main() {
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, processlock.LanesDue.Name()), due, 0o600))
 	checkout := filepath.Join(state, processlock.Lanes.Name())
 	var log bytes.Buffer
-	testcheck.NoError(t, runLanesAt(t.Context(), root, checkout, due, "fixture", &log, func(dir string) error {
+	testcheck.NoError(t, runLanesAt(t.Context(), trunkAt(t, root), checkout, due, "fixture", &log, func(dir string) error {
 		return validateTo(t.Context(), &log, dir, store, nil, "76")
 	}))
-	if _, completed, err := lanesRecords(root); err != nil || completed.Commit == commit {
+	if _, completed, err := lanesRecords(trunkAt(t, root)); err != nil || completed.Commit == commit {
 		t.Fatalf("a yield on exit 76 completed %+v (%v); want its commit left due", completed, err)
 	}
 	if !strings.Contains(log.String(), "stopped incomplete") || strings.Contains(log.String(), "did not pass") {

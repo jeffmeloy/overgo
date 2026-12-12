@@ -37,7 +37,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Write(path, record, clioptions.PrivateFileMode))
 
 	var said bytes.Buffer
-	testcheck.NoError(t, writeStatus(t.Context(), root, &said))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	at := func(commit string, ended time.Time) string {
 		return "at " + commit + ", " + ended.Local().Format("Jan 2 15:04")
 	}
@@ -65,7 +65,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 			Lanes map[string]int `json:"lanes"`
 		} `json:"retest_owes"`
 	}
-	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(root), &kept))
+	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(trunkAt(t, root)), &kept))
 	found := false
 	for _, lane := range kept.Lanes {
 		if lane.Lane == "cuda" {

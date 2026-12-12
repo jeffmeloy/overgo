@@ -46,7 +46,7 @@ func TestAFailedCycleKeepsItsCredit(t *testing.T) {
 	surface := func(context.Context, string) (map[string]bool, error) {
 		return map[string]bool{"internal/evaluation": true}, nil
 	}
-	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: store, surface: surface, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store, surface: surface, fill: func(string) error { return nil }}
 	improver.measure = func(checkout string, _ func() error) error {
 		// The cycle passes its lanes, keeps its cells' ends and publishes what it measured, as measureCyclePhases does.
 		credit := `{"store": "store", "cells": {"a passing cell's inputs": {"ended": "2026-12-08T00:00:00Z"}}}`
@@ -104,7 +104,7 @@ func TestFailedCycleFillStrandsNoState(t *testing.T) {
 	state := filepath.Join(repository, processlock.StateDirectory, processlock.CycleState.Name())
 	published := `{"key": "measured", "lanes": true, "cells": true, "published": true, "chosen": null}`
 	var duringFill error
-	improver := improvement{ctx: t.Context(), root: repository, plan: planPath, store: store,
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store,
 		surface: func(context.Context, string) (map[string]bool, error) {
 			return map[string]bool{"internal/evaluation": true}, nil
 		},

@@ -38,7 +38,7 @@ func TestRefactorCampaignCloseShowsBaselineWithoutRefusing(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(cwd) })
 
 	var out bytes.Buffer
-	testcheck.NoError(t, writeStatus(t.Context(), root, &out))
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &out))
 	if text := out.String(); !strings.Contains(text, "campaign size: production ") || !strings.Contains(text, "(+") {
 		t.Fatalf("writeStatus omitted campaign size pressure line:\n%s", text)
 	}

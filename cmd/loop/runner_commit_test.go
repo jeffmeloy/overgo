@@ -37,7 +37,7 @@ func TestTheLanesRunnerIsBuiltFromTheCommitItRuns(t *testing.T) {
 	head := gitFixture(t, root, "rev-parse", "HEAD")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "cmd/loop/main.go"), []byte(runner("uncommitted")), 0o644))
 	built := filepath.Join(t.TempDir(), "loop.exe")
-	if refusal, err := buildChecker(t.Context(), root, built, "./cmd/loop", runBuild); err != nil {
+	if refusal, err := buildChecker(t.Context(), trunkAt(t, root), root, built, "./cmd/loop", runBuild); err != nil {
 		t.Fatalf("the runner was not built: %v: %s", err, refusal)
 	}
 	if said := string(testcheck.Must(exec.Command(built).Output())(t)); said != "committed "+head {
@@ -71,12 +71,12 @@ func TestACommitWhoseSetupFailedRunsOnceRepaired(t *testing.T) {
 	runs := 0
 	run := func(string) error { runs++; return nil }
 	none := func() error { return nil }
-	if err := runLanesDue(t.Context(), root, io.Discard, run, none); err == nil || runs != 0 {
+	if err := runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run, none); err == nil || runs != 0 {
 		t.Fatalf("a runner whose checkout setup failed ended as %v after %d runs; want it to fail and run no lane", err, runs)
 	}
 	testcheck.NoError(t, os.Remove(blocker))
-	testcheck.NoError(t, runLanesDue(t.Context(), root, io.Discard, run, none))
-	testcheck.NoError(t, runLanesDue(t.Context(), root, io.Discard, run, none))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run, none))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run, none))
 	if runs != 1 {
 		t.Errorf("once the setup was repaired the lanes ran %d times at the commit due; want once", runs)
 	}

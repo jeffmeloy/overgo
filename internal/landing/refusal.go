@@ -219,11 +219,11 @@ func saidFirst(first, rest string) string {
 	return first
 }
 
-// stateRecords reads the list the checkout at root keeps as entry in its
+// stateRecords reads the list the trunk's checkout keeps as entry in its
 // process state: where the list is kept, and the records it holds, none when
 // it was never written.
-func stateRecords[Record any](root string, entry processlock.StateEntry) (record string, earlier []Record, err error) {
-	if record, err = entry.Place(root); err != nil {
+func stateRecords[Record any](trunk processlock.Trunk, entry processlock.TrunkEntry) (record string, earlier []Record, err error) {
+	if record, err = entry.Place(trunk); err != nil {
 		return "", nil, err
 	}
 	if err := jsonfile.Decode(record, &earlier); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -232,12 +232,12 @@ func stateRecords[Record any](root string, entry processlock.StateEntry) (record
 	return record, earlier, nil
 }
 
-// keptRecords changes the list the checkout at root keeps as entry, one of the landing's two records, under the lock
+// keptRecords changes the list the trunk's checkout keeps as entry, one of the landing's two records, under the lock
 // every writer of them takes (processlock.LandingRecordsLock): each writer had read the list, changed it and written
 // it whole, so a landing, a dry run and the loop beside one another lost each other's entries (2026-12-08). The lock is
 // waited for under ctx, the writer's run's, so a signal that ends the run ends the wait (SQA-736).
-func keptRecords[Record any](ctx context.Context, root string, entry processlock.StateEntry, change func(earlier []Record) []Record) error {
-	path, err := processlock.LandingRecordsLock.Place(root)
+func keptRecords[Record any](ctx context.Context, trunk processlock.Trunk, entry processlock.TrunkEntry, change func(earlier []Record) []Record) error {
+	path, err := processlock.LandingRecordsLock.Place(trunk)
 	if err != nil {
 		return err
 	}
@@ -245,22 +245,22 @@ func keptRecords[Record any](ctx context.Context, root string, entry processlock
 	if err != nil {
 		return err
 	}
-	record, earlier, err := stateRecords[Record](root, entry)
+	record, earlier, err := stateRecords[Record](trunk, entry)
 	if err == nil {
 		err = jsonfile.Write(record, change(earlier), clioptions.PrivateFileMode)
 	}
 	return errors.Join(err, lock.Close())
 }
 
-// RecordRefusal adds the refusal, its recurrences counted, to the record of the checkout at root. A refusal carrying
+// RecordRefusal adds the refusal, its recurrences counted, to the trunk's record. A refusal carrying
 // a RunStarted already recorded for the same reference is returned as recorded without adding a duplicate. The record
 // is waited for under ctx.
-func RecordRefusal(ctx context.Context, root string, refusal Refusal) (Refusal, error) {
-	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+func RecordRefusal(ctx context.Context, trunk processlock.Trunk, refusal Refusal) (Refusal, error) {
+	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
 	if err != nil {
 		return refusal, err
 	}
-	err = keptRecords(ctx, root, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
+	err = keptRecords(ctx, trunk, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
 		if at := slices.IndexFunc(earlier, refusal.sameRun); at >= 0 {
 			refusal = earlier[at]
 			return earlier
@@ -322,14 +322,14 @@ func killedRefusals(runs []spent, recorded []Refusal) []Refusal {
 	return killed
 }
 
-// ReadRefusals returns the refusals recorded for the checkout at root, and one for each run ended without finishing
+// ReadRefusals returns the refusals the trunk's checkout records, and one for each run ended without finishing
 // (killedRefusals). It writes nothing.
-func ReadRefusals(root string) ([]Refusal, error) {
-	_, refusals, err := stateRecords[Refusal](root, processlock.LandingRefusals)
+func ReadRefusals(trunk processlock.Trunk) ([]Refusal, error) {
+	_, refusals, err := stateRecords[Refusal](trunk, processlock.LandingRefusals)
 	if err != nil {
 		return nil, err
 	}
-	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
+	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
 	if err != nil {
 		return nil, err
 	}
@@ -347,13 +347,13 @@ type WorkItem struct {
 	Latest  string `json:"latest"`
 }
 
-// Worklist lists the refusals the record at root keeps a cause for by what made each, most first: a refusal of the
+// Worklist lists the refusals the trunk's record keeps a cause for by what made each, most first: a refusal of the
 // rules stage by its rules, one of failed tests by each test, or by the package where more than one of its tests
 // failed (rolledUp), and any other by its stage. Of each the question is what its refusals prevented: if nothing, it
 // goes; otherwise its fix moves into the fix stage (the owner's review, 2026-11-12). The record kept no cause before
 // session-leftovers/ended-session, so those refusals are not listed.
-func Worklist(root string) ([]WorkItem, error) {
-	refusals, err := ReadRefusals(root)
+func Worklist(trunk processlock.Trunk) ([]WorkItem, error) {
+	refusals, err := ReadRefusals(trunk)
 	if err != nil {
 		return nil, err
 	}
@@ -409,12 +409,12 @@ func refusedBy(refusal Refusal) []string {
 
 // lastRefusedPackages returns the module-relative package paths (such as
 // "./internal/latentimage") named by the most recent lanes refusal for
-// reference in root's refusal record, so fail-fast ordering retries them first.
-func lastRefusedPackages(root, reference string) (map[string]bool, error) {
-	if root == "" || reference == "" {
+// reference in the trunk's refusal record, so fail-fast ordering retries them first.
+func lastRefusedPackages(trunk processlock.Trunk, reference string) (map[string]bool, error) {
+	if reference == "" {
 		return nil, nil
 	}
-	_, refusals, err := stateRecords[Refusal](root, processlock.LandingRefusals)
+	_, refusals, err := stateRecords[Refusal](trunk, processlock.LandingRefusals)
 	if err != nil {
 		return nil, err
 	}

@@ -1299,6 +1299,44 @@
       ]
     },
     {
+      "id": "parked-run-on-card",
+      "title": "A run that parks the served model is proven on the real card, handler and runner together",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A parked run trains on the card through the handler and a real runner, and the model serves again after it",
+          "verify": "go test -tags modeltest ./internal/server -count=1 -run '^TestAParkedRunTrainsOnTheCardAndTheModelServesAgain$'",
+          "files": [
+            "internal/server",
+            "internal/inference",
+            "internal/capabilityruntime"
+          ],
+          "rationale": "Runner-release (734aa0ba4) broke every parked run (\"runner is nil\"): the park is tested on a fake model, the release on a bare runner, nothing through both. e85d9d0e3 removed the read. Also: a second run submitted during a park is admitted unweighed, and Runner.ReserveDeviceMemory reads r.cuda unlocked against a release. Smallest served model and run that park."
+        }
+      ]
+    },
+    {
+      "id": "one-reference-formatter",
+      "title": "One leaf formats a float as Python's repr and a digest as hex",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The three Python-repr float formatters and three SHA-256 hex helpers become one each",
+          "verify": "go test ./internal/pyrepr -count=1 -run '^TestFloatMatchesPythonsRepr$'",
+          "files": [
+            "internal/pyrepr",
+            "internal/evaluation",
+            "internal/jinja",
+            "internal/tensorstats",
+            "internal/artifact",
+            "internal/modelrecipe",
+            "internal/adaptiveparity"
+          ],
+          "rationale": "Found by the bind ports: pythonFloat (evaluation/credit_g_requests.go), formatFloat (jinja/value.go) and the calibration port's referenceFloat format one thing three ways; artifact, modelrecipe and adaptiveparity each hash to hex privately. One leaf each, callers migrated, copies deleted; production shrinks. Name the leaf by what exists if a fitting one does."
+        }
+      ]
+    },
+    {
       "id": "fixture-reach-unbound-gaps",
       "title": "A fixture read by a name the census cannot follow is never proven",
       "steps": [

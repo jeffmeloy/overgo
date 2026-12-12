@@ -134,15 +134,6 @@
       "title": "Resolve reproduced errors before relying on affected serving and evaluation paths",
       "steps": [
         {
-          "id": "error-flow",
-          "title": "Detect a swallowed loop error",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestFallbackSeesLoopErrorLostAfterBreak$'",
-          "files": [
-            "internal/repoanalysis/error_fallback_test.go"
-          ],
-          "rationale": "SQA-775. An outer loopErr followed by break and return nil escaped the fallback checker. Exercise propagation, a named absence and unrelated break as controls. Check the pending analysis edit and migrate affected callers before enforcement. Keep unrelated changes outside this landing."
-        },
-        {
           "id": "stream",
           "title": "Preserve tool arguments at every stream boundary",
           "verify": "go test -count=1 ./internal/inference -run '^TestHermesArgumentsSurviveEveryChunkBoundary$'",

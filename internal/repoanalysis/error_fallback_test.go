@@ -22,26 +22,137 @@ import (
 // loud.
 func unnamedErrorBranches(fset *token.FileSet, file *ast.File) []int {
 	var lines []int
-	var visit func(node ast.Node, results *ast.FieldList) bool
-	visit = func(node ast.Node, results *ast.FieldList) bool {
-		switch typed := node.(type) {
+	var stack []ast.Node
+	ast.Inspect(file, func(node ast.Node) bool {
+		if node == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		if statement, isIf := node.(*ast.IfStmt); isIf && unnamedErrorBranch(statement, enclosingResults(stack)) && !carriedOut(stack, statement) {
+			lines = append(lines, fset.Position(statement.Pos()).Line)
+		}
+		stack = append(stack, node)
+		return true
+	})
+	return lines
+}
+
+// enclosingResults are the results of the innermost function stack holds, none outside one.
+func enclosingResults(stack []ast.Node) *ast.FieldList {
+	for _, s := range slices.Backward(stack) {
+		switch typed := s.(type) {
 		case *ast.FuncDecl:
-			if typed.Body != nil {
-				ast.Inspect(typed.Body, func(inner ast.Node) bool { return inner == typed.Body || visit(inner, typed.Type.Results) })
-			}
-			return false
+			return typed.Type.Results
 		case *ast.FuncLit:
-			ast.Inspect(typed.Body, func(inner ast.Node) bool { return inner == typed.Body || visit(inner, typed.Type.Results) })
+			return typed.Type.Results
+		}
+	}
+	return nil
+}
+
+// carriedOut says a branch stops what it is in with the error held in a variable declared outside it, which carries
+// the error to what follows: a break out of the loop, switch or select it is in, or a bare return from a visitor's
+// function literal that returns nothing (`if loopErr = step(); loopErr != nil { break }`, the loop's error answered after
+// it). The error is carried only to a function that reads it after what the branch stops; one that goes on to return nil
+// without reading it drops the error as surely as the branch would (SQA-775). An error declared within what the branch
+// stops dies with it, and is no carried error.
+func carriedOut(stack []ast.Node, statement *ast.IfStmt) bool {
+	name, _ := comparedWithNil(statement.Cond, true)
+	if name == "" || statement.Else != nil || len(statement.Body.List) != 1 {
+		return false
+	}
+	scope := -1
+	switch stop := statement.Body.List[0].(type) {
+	case *ast.BranchStmt:
+		if stop.Tok != token.BREAK || stop.Label != nil {
 			return false
-		case *ast.IfStmt:
-			if unnamedErrorBranch(typed, results) {
-				lines = append(lines, fset.Position(typed.Pos()).Line)
+		}
+		for index := len(stack) - 1; index >= 0 && scope < 0; index-- {
+			switch stack[index].(type) {
+			case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+				scope = index
+			case *ast.FuncDecl, *ast.FuncLit:
+				return false
 			}
 		}
-		return true
+	case *ast.ReturnStmt:
+		for index := len(stack) - 1; index >= 0 && scope < 0; index-- {
+			switch typed := stack[index].(type) {
+			case *ast.FuncLit:
+				if len(stop.Results) != 0 || typed.Type.Results != nil && len(typed.Type.Results.List) != 0 {
+					return false
+				}
+				scope = index
+			case *ast.FuncDecl:
+				return false
+			}
+		}
 	}
-	ast.Inspect(file, func(node ast.Node) bool { return visit(node, nil) })
-	return lines
+	return scope >= 0 && !declares(stack[scope], name) && readAfter(stack[:scope], name, stack[scope].End())
+}
+
+// readAfter says the innermost function outer holds reads name after end: names it anywhere but as the target of a
+// plain assignment, which overwrites the error rather than answering it.
+func readAfter(outer []ast.Node, name string, end token.Pos) bool {
+	var body *ast.BlockStmt
+	for _, node := range slices.Backward(outer) {
+		switch typed := node.(type) {
+		case *ast.FuncDecl:
+			body = typed.Body
+		case *ast.FuncLit:
+			body = typed.Body
+		}
+		if body != nil {
+			break
+		}
+	}
+	read := false
+	targets := map[*ast.Ident]bool{}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.AssignStmt:
+			for _, target := range typed.Lhs {
+				if identifier, isIdent := target.(*ast.Ident); isIdent {
+					targets[identifier] = true
+				}
+			}
+		case *ast.Ident:
+			read = read || typed.Pos() >= end && typed.Name == name && !targets[typed]
+		}
+		return !read
+	})
+	return read
+}
+
+// declares says scope declares name: a variable or parameter it introduces, which does not outlive it.
+func declares(scope ast.Node, name string) bool {
+	declared := false
+	ast.Inspect(scope, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.AssignStmt:
+			if typed.Tok == token.DEFINE {
+				for _, target := range typed.Lhs {
+					identifier, isIdent := target.(*ast.Ident)
+					declared = declared || isIdent && identifier.Name == name
+				}
+			}
+		case *ast.ValueSpec:
+			for _, identifier := range typed.Names {
+				declared = declared || identifier.Name == name
+			}
+		case *ast.Field:
+			for _, identifier := range typed.Names {
+				declared = declared || identifier.Name == name
+			}
+		case *ast.RangeStmt:
+			for _, target := range []ast.Expr{typed.Key, typed.Value} {
+				identifier, isIdent := target.(*ast.Ident)
+				declared = declared || typed.Tok == token.DEFINE && isIdent && identifier.Name == name
+			}
+		}
+		return !declared
+	})
+	return declared
 }
 
 // unnamedErrorBranch says statement compares an error with nil and its body neither names it nor fails loud, in a
@@ -181,5 +292,89 @@ func read() (int, error) {
 	t.Logf("%sunnamed_error_branch=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {
 		t.Errorf("%s:%d: answers an error without naming it; return, wrap, test (errors.Is) or say it", site.file, site.line)
+	}
+}
+
+// TestFallbackSeesLoopErrorLostAfterBreak keeps a loop's error carried out by a break, or by a visitor's bare return,
+// an answered one only where the function reads it after (SQA-775): `if loopErr = step(); loopErr != nil { break }`
+// followed by `return nil` dropped the error and passed. Propagation, a named absence and a break on no error stand.
+func TestFallbackSeesLoopErrorLostAfterBreak(t *testing.T) {
+	t.Parallel()
+	const fixture = `package p
+
+func dropped() error {
+	var loopErr error
+	for range items {
+		if loopErr = step(); loopErr != nil {
+			break
+		}
+	}
+	return nil
+}
+
+func overwritten() error {
+	var loopErr error
+	for range items {
+		if loopErr = step(); loopErr != nil {
+			break
+		}
+	}
+	loopErr = nil
+	return nil
+}
+
+func visited() error {
+	var loopErr error
+	visit(func() {
+		if loopErr != nil {
+			return
+		}
+	})
+	return nil
+}
+
+func propagated() error {
+	var loopErr error
+	for range items {
+		if loopErr = step(); loopErr != nil {
+			break
+		}
+	}
+	return loopErr
+}
+
+func visitedPropagated() error {
+	var loopErr error
+	visit(func() {
+		if loopErr != nil {
+			return
+		}
+	})
+	return fmt.Errorf("visit: %w", loopErr)
+}
+
+func absent() error {
+	var loopErr error
+	for range items {
+		if loopErr = step(); errors.Is(loopErr, fs.ErrNotExist) {
+			break
+		}
+	}
+	return nil
+}
+
+func unrelated() error {
+	for range items {
+		if done() {
+			break
+		}
+	}
+	return nil
+}
+`
+	fset := token.NewFileSet()
+	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
+	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{6, 16, 27}) {
+		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the break whose error is returned as nil, the one whose error is overwritten and the visitor's return whose error is never read, 6, 16 and 27; a propagated error, a named absence and a break on no error are none", got)
 	}
 }

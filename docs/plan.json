@@ -1414,8 +1414,14 @@
           "title": "The park's tests live with the lifecycle they test, share their fixtures, and wait on events, not spins",
           "verify": "go test -race ./internal/capabilityruntime ./internal/server -count=1 -run '^(TestParkedResidentModel|TestARunThatFitsAloneParksTheServedModel)$'",
           "files": [
-            "internal/capabilityruntime",
-            "internal/server"
+            "internal/capabilityruntime/resident_park_test.go",
+            "internal/capabilityruntime/session_admission_test.go",
+            "internal/server/resident_admission_test.go",
+            "internal/server/resident_fit_test.go",
+            "internal/server/resident_park_test.go",
+            "internal/server/reward_workspace_test.go",
+            "internal/server/webui_browser_parked_model_test.go",
+            "internal/testcheck/record.go"
           ],
           "rationale": "SQA-772. resident_park_test.go files in capabilityruntime and server duplicate the admission and resident-fit fixtures; parkTrail.steps is read from a live goroutine unlocked; Parked and Closed waits spin on runtime.Gosched. Fold the tests into session_admission_test.go and resident_fit_test.go, lock the trail, wait on director.changed and the test's context.",
           "depends_on": [

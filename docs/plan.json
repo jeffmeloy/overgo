@@ -67,7 +67,8 @@
           "files": [
             "internal/repoanalysis/tracked_documents.go",
             "internal/landing/lanes.go",
-            "internal/landing/data_reads_test.go"
+            "internal/landing/data_reads_test.go",
+            "internal/landing/reach_invariants_wholetree_test.go"
           ],
           "rationale": "Replay the same 300 commits to d4e5ee82c. Three fixture edits owed 1,928 model runs (11.8 h estimated) through unmeasured archives and storepolicy's computed reads of docs/verification/test-data-origins.json. Include direct, transitive and unbound readers. Retain package reach where readers cannot be bounded. Compare selected tests, misses and estimated time against current HEAD after c0d9744e3. Reject new misses and distinguish avoided obligations from measured wall savings."
         }
@@ -127,13 +128,13 @@
           "title": "For each of the ten longest real-weight tests, show what it alone catches and cut it to that, or hand a measurement to the cycle's cells",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
           "files": [
-            "internal/seq2seq",
-            "internal/latentvideo",
-            "cmd/train",
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/adaptiveparity",
-            "internal/mediacapability"
+            "internal/adaptiveparity/bridge_synthesis_test.go",
+            "internal/inference/flash_next_homes_model_test.go",
+            "internal/inference/flash_next_prompt_lengths_model_test.go",
+            "internal/latentvideo/eight_bit_attention_model_test.go",
+            "internal/latentvideo/wan_control_sample_modeltest_test.go",
+            "internal/seq2seq/upstream_calls_model_test.go",
+            "internal/trainingworkflow/graft_test.go"
           ],
           "rationale": "Ten of 273 tests cost 6,596 of 13,613 recorded seconds. Rank by repeated avoidable cost. Cover Needle calls, Wan 8-bit and both latent floors, TabFM objective, E4B route, Flash-Next prompts, judge repeat, bridge synthesis and depth redraw. Keep the least input that catches each restored fault. For Wan and inference, try existing reset across compatible cases only. Preserve cold runs, check reverse order, parity, release and peak memory. Keep reuse only on measured gain."
         }

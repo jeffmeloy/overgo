@@ -35,6 +35,7 @@ type ContinuousGenerator struct {
 type continuousBatchAPI interface {
 	Step(context.Context, []SequenceBatchInput) ([]SequenceBatchOutput, error)
 	Remove(context.Context, SequenceID) error
+	ReleaseDevice(context.Context) error
 	Close(context.Context) error
 }
 
@@ -154,6 +155,21 @@ func (r *Runner) hasInvocationLoRA() bool {
 		}
 	}
 	return false
+}
+
+// ReleaseDevice gives back the card memory of the generator's batch and its runner (ContinuousBatch.ReleaseDevice);
+// it is refused while a request holds a sequence.
+func (g *ContinuousGenerator) ReleaseDevice(ctx context.Context) error {
+	if g == nil || g.batch == nil {
+		return errors.New("inference: continuous generator is nil")
+	}
+	return g.batch.ReleaseDevice(ctx)
+}
+
+// RestoreDevice loads the generator's runner back (Runner.RestoreDevice); its batch takes its sequences' caches again
+// as requests come.
+func (g *ContinuousGenerator) RestoreDevice(ctx context.Context) error {
+	return g.runner.RestoreDevice(ctx)
 }
 
 // Close: stop scheduler and release active caches.

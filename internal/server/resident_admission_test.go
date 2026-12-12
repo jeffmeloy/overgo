@@ -107,7 +107,7 @@ func requested(step, method, path, body string) residentOperation {
 // and state analysis, adapter scales, embeddings, ranking and an evaluation run) waits for the model's admission and
 // runs nothing on it: cancelled while it waits, it never reaches the model. Once the model is restored each reaches it
 // through its lease. Under continuous generation (MaxConcurrent > 1) the park acts on what requests run on, the
-// ContinuousGenerator: one that cannot park leaves a run that fits only alone refused, and the model under it is never
+// ContinuousGenerator, which parks (an empty one here, whose release fails the run), and the model under it is never
 // released from beneath the requests' batch.
 func TestEveryResidentOperationTakesAnAdmission(t *testing.T) {
 	t.Parallel()
@@ -198,8 +198,14 @@ func TestEveryResidentOperationTakesAnAdmission(t *testing.T) {
 
 	continuous := &continuousParkingGenerator{&admittedGenerator{&parkingGenerator{memoryOwnersGenerator: &memoryOwnersGenerator{fakeGenerator: &fakeGenerator{}, memory: testDeviceMemory()}}}}
 	served := newResidentFitFixture(t, continuous, configure, func(config *Config) { config.MaxConcurrent = 2 })
-	served.refused(t, "", 10*gibibyte, "would fit, but the served model cannot be parked", "a run that fits only alone beside continuous generation")
+	code, body, run = served.post(t, "/training/run", served.measured, "")
+	if code != http.StatusAccepted {
+		t.Fatalf("a run that fits only alone beside continuous generation: status=%d body=%s, want it accepted with the generator parked", code, body)
+	}
+	if status := settled(t, served.handler, run); status.State != operation.StateFailed || !strings.Contains(status.Failure, "continuous generator") {
+		t.Fatalf("the run beside an empty continuous generator ended %s (%s), want it failed by the generator's release", status.State, status.Failure)
+	}
 	if steps := continuous.trail(); len(steps) != 0 {
-		t.Fatalf("a run beside continuous generation took the steps %v on the model under it, want the model left serving its batch", steps)
+		t.Fatalf("a run beside continuous generation took the steps %v on the model under it, want the park to act on the generator", steps)
 	}
 }

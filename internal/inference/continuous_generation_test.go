@@ -69,6 +69,8 @@ func (f *fakeContinuousBatch) Remove(_ context.Context, id SequenceID) error {
 
 func (*fakeContinuousBatch) Close(context.Context) error { return nil }
 
+func (*fakeContinuousBatch) ReleaseDevice(context.Context) error { return nil }
+
 func TestContinuousGeneratorFusesAndShrinksActiveSet(t *testing.T) {
 	vocab := &tokenizer.Vocab{
 		Tokens: []tokenizer.Token{
@@ -375,6 +377,8 @@ func (b *codebookBatch) outputs(inputs []SequenceBatchInput, fill func(*Sequence
 func (*codebookBatch) Remove(context.Context, SequenceID) error { return nil }
 
 func (*codebookBatch) Close(context.Context) error { return nil }
+
+func (*codebookBatch) ReleaseDevice(context.Context) error { return nil }
 
 // TestDeviceSelectionHonorsOutputExclusions gives the excluded codebook token 2 the highest raw logit (SQA-784): on a
 // runner that excludes it, every path that would select on the card reads the masked row instead and chooses text

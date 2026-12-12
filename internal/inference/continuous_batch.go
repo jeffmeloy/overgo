@@ -346,7 +346,42 @@ func (b *ContinuousBatch) Remove(ctx context.Context, id SequenceID) error {
 	return nil
 }
 
-// Snapshot: sorted sequence-cache metadata.
+// errSequencesHeld refuses a release of a batch whose sequences hold caches on the card: their requests are running.
+var errSequencesHeld = errors.New("inference: a continuous batch holds running sequences and cannot release the card")
+
+// ReleaseDevice gives back the batch's card memory and its runner's (Runner.ReleaseDevice): the caches its removed
+// sequences left. It is refused while a sequence is held, whose request still runs, and no step starts until it ends.
+func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) error {
+	if b == nil || b.runner == nil {
+		return errors.New("inference: continuous batch is nil")
+	}
+	b.operation.Lock()
+	defer b.operation.Unlock()
+	b.mu.Lock()
+	if len(b.sequences) != 0 {
+		b.mu.Unlock()
+		return fmt.Errorf("%w: %d", errSequencesHeld, len(b.sequences))
+	}
+	deferred := b.deferred
+	b.deferred = nil
+	b.mu.Unlock()
+	failed := deferred[:0]
+	var errs []error
+	for _, cache := range deferred {
+		if err := cache.Release(ctx); err != nil {
+			errs = append(errs, err)
+			failed = append(failed, cache)
+		}
+	}
+	if len(failed) != 0 {
+		b.mu.Lock()
+		b.deferred = append(b.deferred, failed...)
+		b.mu.Unlock()
+		return errors.Join(errs...)
+	}
+	return b.runner.ReleaseDevice(ctx)
+}
+
 // Close: releases all sequence caches.
 func (b *ContinuousBatch) Close(ctx context.Context) error {
 	if b == nil {

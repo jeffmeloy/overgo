@@ -97,22 +97,16 @@ const (
 	ownDraftProbeTokens = 16
 )
 
-// judgeOwnDrafts decodes ownDraftProbe plainly and then drafted through the model's own next-token layer, greedy on the
+// JudgeOwnDrafts decodes ownDraftProbe plainly and then drafted through the model's own next-token layer, greedy on the
 // card, and refuses the layer's drafting by default where its tokens come slower than plain decoding's. A window's cost
 // against a plain step is the model's: Qwen3.8-27B's trunk dominates a window, which costs about a plain step, and the
 // probe decodes at 42 to 54 tok/s drafted against 37 plainly; Qwen3.5-4B's four-token verify costs about two plain steps
 // beside its three 2 ms draft steps, so keeping half its drafts it decodes at about 57 tok/s drafted against 95
 // plainly. Each decoding's first use of the card is the open's, not a request's: 0.64 s of the 4B's load and 1.0 s of
 // the 27B's, its first request's first output 133 ms sooner on the 4B and 99 ms on the 27B. A refusal's open ends with
-// a third, plain decoding (judgeOwnDraftsBy).
-func (r *Runner) judgeOwnDrafts(ctx context.Context) error {
-	_, _, err := r.JudgeOwnDrafts(ctx, nil)
-	return err
-}
-
-// JudgeOwnDrafts judges the model's own next-token layer as judgeOwnDrafts does, unless recorded holds the verdict
-// a judgement on this model, build and card reached (true where drafting was refused): then it decodes the probe once in
-// the mode the verdict serves, which keeps the first use of the card the open's, and probes nothing. It reports
+// a third, plain decoding (judgeOwnDraftsBy). Where recorded holds the verdict a judgement on this model, build and
+// card reached (true where drafting was refused), as a restore's load holds its first load's (readyCard), it decodes
+// the probe once in the mode the verdict serves, which keeps the first use of the card the load's, and probes nothing. It reports
 // whether drafting is refused and whether this call judged it; a model without its own layer is neither.
 func (r *Runner) JudgeOwnDrafts(ctx context.Context, recorded *bool) (refused, judged bool, err error) {
 	if !r.ownDraftLayer() {

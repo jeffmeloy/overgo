@@ -451,26 +451,6 @@
       ]
     },
     {
-      "id": "park-served-model",
-      "title": "A device run that fits only once the served model's memory is released parks the served model, runs, and restores it, even when the run fails; one that fits neither way is refused at once with its measured budget",
-      "steps": [
-        {
-          "id": "runner-release",
-          "title": "inference.Runner and its continuous generator release their card memory and load back without reopening the model, so the park is real in production: memory after release equals memory before load, and generation after restore matches generation before",
-          "verify": "go test ./internal/inference -count=1 -run '^TestARunnerReleasesAndRestoresItsDevice$'",
-          "files": [
-            "internal/inference",
-            "internal/server",
-            "internal/capabilityruntime"
-          ],
-          "rationale": "park-served-model/do built the lifecycle: ParkResident on the session director closes admission, releases, runs and restores whatever the run's end. But nothing in production implements the release: inference.Runner and its continuous generator cannot leave the card and load back (OpenWithProgram mixes host setup with card loading), so a run that fits only alone is still refused. Proven on the card: memory after release equals before load, and generation after restore matches before.",
-          "depends_on": [
-            "park-served-model/one-admission-owner"
-          ]
-        }
-      ]
-    },
-    {
       "id": "norm-rounding",
       "title": "Every normalization kernel names the rounding of each step",
       "steps": [

@@ -203,11 +203,6 @@ type preparedModel struct {
 	modelState          modelrecipe.ModelState
 	weights             model.Weights
 	vocab               *tokenizer.Vocab
-	cuda                *executor.Executor
-	worker              *device.Worker
-	deviceWeights       *modeldevice.DeviceConvertedWeights
-	rawWeights          *modeldevice.DeviceWeights
-	decodeWeights       *modeldevice.DeviceConvertedWeights
 	hostWeights         *model.HostTensorStore
 	outputBias          []float32
 	outputExclusions    []tokenizer.TokenRange
@@ -235,13 +230,24 @@ type preparedModel struct {
 
 	grammarVocabulary   func() (*sampling.GBNFVocabulary, error)
 	grammarVocabularyMu sync.Mutex
+
+	// card is what the runner's card load takes beside the model (loadCard), the open's and every restore's.
+	card cardLoad
 }
 
-// runnerState: mutable LoRA and prompt-cache state.
-type runnerState struct {
-	closed       bool
-	promptCaches []*cachedPrompt
-	loraAdapters []loadedLoRA
+// cardState is everything the runner holds on the card, and all a park gives back (ReleaseDevice): the device worker
+// and its context, the executor with its compiled kernels and captured graphs, the weight stores, and the state requests
+// build on them. A runner before its card load holds the zero cardState, and a released one holds it again;
+// RestoreDevice loads it back through the load the open takes (loadCard). What is made on first use (decode sessions,
+// span slots, QSA tables and cells, the Strata round's tier) is made again on first use after a restore; the prompt
+// caches are dropped, so a request after a restore reads its prompt as one past the cache's capacity does.
+type cardState struct {
+	cuda          *executor.Executor
+	worker        *device.Worker
+	deviceWeights *modeldevice.DeviceConvertedWeights
+	rawWeights    *modeldevice.DeviceWeights
+	decodeWeights *modeldevice.DeviceConvertedWeights
+	promptCaches  []*cachedPrompt
 	// decodeSession is the last multi-branch decode session, which serves only the pasts it produced.
 	decodeSession *deviceDecodeSession
 	// decodeSessions keeps the single-branch decode sessions by identity, so each capacity page and span length compiles once a process.
@@ -256,13 +262,6 @@ type runnerState struct {
 	qsaRope *qsaRope
 	// qsaStage is the QSA layers' staging pool for a streamed prompt read, built at the first one.
 	qsaStage *qsaStage
-	// qsaRing is the cells a QSA layer keeps on the card once its sequence streams; zero for qsaRingCells.
-	qsaRing uint32
-	// qsaStreamed holds a request's sequences at the context from their first token (qsaSequenceCapacity), set while a
-	// request decoding through Strata's round runs.
-	qsaStreamed bool
-	// qsaStreamedContext is the cells such a sequence holds (Strata's --max-context), zero for the model's context.
-	qsaStreamedContext uint32
 	// qsaSession is the session cells a round request's sequences take in turn (newQSACells), kept at fixed addresses
 	// for the runner's life as Strata's one session is; nil before the first.
 	qsaSession *qsaCells
@@ -270,14 +269,33 @@ type runnerState struct {
 	// window (qsa_window.go); qsaCommits are the compiled commits, a window size and cell layout each.
 	qsaWindow  *qsaWindowScratch
 	qsaCommits map[qsaCommitKey]*qsaCommitGraph
-	// qsaWindows holds whether the runner decodes through Strata's verifier (qsaWindowSet).
-	qsaWindows bool
 	// strata is the runner's Strata decode round, made at its first decode (strata_round.go); nil before.
 	strata *strataRound
 	// strataDraft is the round's draft layer on the card as Strata's rt pack holds it, placed at open (OpenOptions.StrataRound);
 	// strataPrompt the prompt read's rows the round's drafter takes, while a round request reads its prompt.
 	strataDraft  *strataDraftPack
 	strataPrompt *strataDraftPrompt
+	// qsaWindowLayouts are the rows a window of each size keeps a layer, recorded as its graph is built, which its commit
+	// reads.
+	qsaWindowLayouts map[int][]model.LayerWindow
+}
+
+// runnerState: the runner's mutable host state, which a park keeps (ReleaseDevice).
+type runnerState struct {
+	closed bool
+	// parked is set while the runner's card state is released (ReleaseDevice): every operation is refused until
+	// RestoreDevice loads it back.
+	parked       bool
+	loraAdapters []loadedLoRA
+	// qsaRing is the cells a QSA layer keeps on the card once its sequence streams; zero for qsaRingCells.
+	qsaRing uint32
+	// qsaStreamed holds a request's sequences at the context from their first token (qsaSequenceCapacity), set while a
+	// request decoding through Strata's round runs.
+	qsaStreamed bool
+	// qsaStreamedContext is the cells such a sequence holds (Strata's --max-context), zero for the model's context.
+	qsaStreamedContext uint32
+	// qsaWindows holds whether the runner decodes through Strata's verifier (qsaWindowSet).
+	qsaWindows bool
 	// strataSuffix and strataPolicy are the round's suffix drafter and draft policy, made at its first drafting request.
 	strataSuffix *strataspec.SuffixDrafter
 	strataPolicy *strataspec.DraftPolicy
@@ -290,9 +308,6 @@ type runnerState struct {
 	// strataTestRows takes each round window's final residual rows, its streams over the hidden width a row, where a
 	// check holds them: the window's first position and its rows.
 	strataTestRows func(position int64, rows []float32)
-	// qsaWindowLayouts are the rows a window of each size keeps a layer, recorded as its graph is built, which its commit
-	// reads.
-	qsaWindowLayouts map[int][]model.LayerWindow
 	// ownDraftsRefused, once set by the open's measured verdict (JudgeOwnDrafts), ends drafting through the model's own
 	// next-token layer by default.
 	ownDraftsRefused atomic.Bool
@@ -302,6 +317,7 @@ type runnerState struct {
 type Runner struct {
 	preparedModel
 	runnerState
+	cardState
 	mu sync.Mutex
 }
 
@@ -462,6 +478,8 @@ func (r *Runner) Vocab() *tokenizer.Vocab {
 var (
 	errRunnerNil    = errors.New("inference: runner is nil")
 	errRunnerClosed = errors.New("inference: runner is closed")
+	// errRunnerParked refuses an operation on a runner whose card state is released (ReleaseDevice).
+	errRunnerParked = errors.New("inference: runner is parked off the card")
 )
 
 func (r *Runner) lockOpen() error {
@@ -472,6 +490,10 @@ func (r *Runner) lockOpen() error {
 	if r.closed {
 		r.mu.Unlock()
 		return errRunnerClosed
+	}
+	if r.parked {
+		r.mu.Unlock()
+		return errRunnerParked
 	}
 	return nil
 }

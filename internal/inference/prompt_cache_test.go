@@ -14,6 +14,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
 
@@ -61,7 +62,8 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 		Tokens: []tokenizer.TokenID{3, 4},
 		Cache:  &KVCache{},
 	}
-	runner := &Runner{preparedModel: preparedModel{promptCacheCapacity: 2}, runnerState: runnerState{promptCaches: []*cachedPrompt{first, second}}}
+	runner := &Runner{preparedModel: preparedModel{promptCacheCapacity: 2}}
+	runner.promptCaches = []*cachedPrompt{first, second}
 	selected, common := runner.selectPromptCache(
 		[]tokenizer.TokenID{3, 4, 5},
 		2,
@@ -75,9 +77,7 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 		Tokens: []tokenizer.TokenID{6, 7},
 		Cache:  &KVCache{},
 	}
-	if err := runner.storePromptCache(t.Context(), third); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runner.storePromptCache(t.Context(), third))
 	if len(runner.promptCaches) != 2 ||
 		runner.promptCaches[0] != third ||
 		runner.promptCaches[1] != second {
@@ -103,14 +103,10 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 	// An evicted entry's host rows go with it while the runner serves on.
 	rows := func() weak.Pointer[float32] {
 		evicted := &cachedPrompt{Tokens: []tokenizer.TokenID{8}, Cache: &KVCache{}, Hidden: reference.Value{Data: make([]float32, 4)}}
-		if err := runner.storePromptCache(t.Context(), evicted); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, runner.storePromptCache(t.Context(), evicted))
 		return weak.Make(&evicted.Hidden.Data[0])
 	}()
-	if err := runner.storePromptCache(t.Context(), &cachedPrompt{Tokens: []tokenizer.TokenID{9}, Cache: &KVCache{}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runner.storePromptCache(t.Context(), &cachedPrompt{Tokens: []tokenizer.TokenID{9}, Cache: &KVCache{}}))
 	runtime.GC()
 	if rows.Value() != nil {
 		t.Fatal("an evicted entry's host rows are still held")
@@ -126,7 +122,8 @@ func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
 		Tokens: []tokenizer.TokenID{1, 2}, Cache: &KVCache{},
 		HasProjection: true, ProjectionSignature: signature,
 	}
-	runner := &Runner{runnerState: runnerState{promptCaches: []*cachedPrompt{entry}}}
+	runner := &Runner{}
+	runner.promptCaches = []*cachedPrompt{entry}
 	selected, cached := runner.selectProjectedPromptCache(
 		[]tokenizer.TokenID{1, 2}, signature, 2,
 	)
@@ -149,13 +146,11 @@ func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
 }
 
 func TestT5SourceCacheRequiresExactSequence(t *testing.T) {
-	hidden, err := reference.NewValue(tensor.MustShape(2, 2), []float32{1, 2, 3, 4})
-	if err != nil {
-		t.Fatal(err)
-	}
+	hidden := testcheck.Must(reference.NewValue(tensor.MustShape(2, 2), []float32{1, 2, 3, 4}))(t)
 	first := &cachedPrompt{Tokens: []tokenizer.TokenID{1, 2}, Hidden: hidden}
 	second := &cachedPrompt{Tokens: []tokenizer.TokenID{3, 4}, Hidden: hidden}
-	runner := &Runner{runnerState: runnerState{promptCaches: []*cachedPrompt{first, second}}}
+	runner := &Runner{}
+	runner.promptCaches = []*cachedPrompt{first, second}
 	selected, reused := runner.selectEncoderSourceCache([]tokenizer.TokenID{3, 4}, 2)
 	if selected != second || reused != 2 || runner.promptCaches[0] != second {
 		t.Fatalf("selected/reused/cache order = %p/%d/%p", selected, reused, runner.promptCaches[0])
@@ -174,23 +169,17 @@ func TestTrimHostPromptCache(t *testing.T) {
 		tensor.MustShape(2, 1, 4),
 		[]float32{1, 2, 3, 4, 5, 6, 7, 8},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	value, err := reference.NewValue(
 		tensor.MustShape(3, 1, 4),
 		[]float32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	hidden, err := reference.NewValue(
 		tensor.MustShape(2, 4),
 		[]float32{10, 11, 20, 21, 30, 31, 40, 41},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	trimmedHidden, trimmedCache, err := runner.trimHostPromptCache(
 		hidden,
 		&KVCache{
@@ -200,9 +189,7 @@ func TestTrimHostPromptCache(t *testing.T) {
 		},
 		2,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !reflect.DeepEqual(trimmedHidden.Data, []float32{10, 11, 20, 21}) ||
 		trimmedHidden.Shape.Dims[1] != 2 ||
 		trimmedCache.Tokens != 2 ||
@@ -228,9 +215,7 @@ func TestTrimDeviceCacheSuffix(t *testing.T) {
 	cache := fixture.cache()
 	cache.Position = fixtureTokens
 	cache.Logits = []float32{1, 2}
-	if err := trimDeviceCacheSuffix(cache, fixtureKeptTokens, recipe.SessionCapacity, dtype.F32); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, trimDeviceCacheSuffix(cache, fixtureKeptTokens, recipe.SessionCapacity, dtype.F32))
 	if cache.Tokens != fixtureKeptTokens ||
 		cache.Position != fixtureKeptTokens ||
 		cache.Keys[0] != fixture.value(fixtureKeyPointer, fixtureWidth, fixtureKeptTokens) ||
@@ -261,9 +246,7 @@ func TestShiftDeviceCacheForAppendUsesPointerView(t *testing.T) {
 	}
 	cache := fixture.cache()
 	cache.Position = fixturePosition
-	if err := runner.shiftDeviceCacheForAppendPolicy(cache, fixtureDiscard, -1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runner.shiftDeviceCacheForAppendPolicy(cache, fixtureDiscard, -1))
 	wantTokens := fixtureTokens - fixtureDiscard
 	wantKey := fixture.value(
 		fixture.advanced(fixtureKeyPointer, fixtureWidth, fixtureDiscard), fixtureWidth, wantTokens,
@@ -291,9 +274,7 @@ func TestShiftDeviceCachePreservesRecurrentState(t *testing.T) {
 		Tokens:   2,
 		Position: 5,
 	}
-	if err := runner.shiftDeviceCacheForAppendPolicy(cache, 1, -1); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runner.shiftDeviceCacheForAppendPolicy(cache, 1, -1))
 	if cache.Tokens != 1 ||
 		cache.Keys[0].Pointer != 1000 ||
 		cache.Values[0].Pointer != 2000 ||

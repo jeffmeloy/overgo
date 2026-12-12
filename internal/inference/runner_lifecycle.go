@@ -23,7 +23,9 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-// OpenWithProgram binds hardware to the recipe-owned serving program.
+// OpenWithProgram binds hardware to the recipe-owned serving program: it sets up what the runner keeps on the host (the
+// model file, its tokenizer, program, adapters and draft layer) and then loads the card (loadCard), as a restore loads
+// it again (RestoreDevice).
 func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, options OpenOptions) (*Runner, error) {
 	if ctx == nil {
 		return nil, errors.New("inference: model-open context is nil")
@@ -62,21 +64,9 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 	if err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
-	var cuda *executor.Executor
-	var worker *device.Worker
-	var deviceWeights *modeldevice.DeviceConvertedWeights
-	var rawWeights *modeldevice.DeviceWeights
-	var decodeWeights *modeldevice.DeviceConvertedWeights
 	var draft *hyperDraft
-	var strataDraft *strataDraftPack
 	fail := func(openErr error) (*Runner, error) {
-		return nil, errors.Join(
-			openErr,
-			strataDraft.close(context.Background()),
-			closeAcceleratorResources(decodeWeights, rawWeights, deviceWeights, cuda, worker),
-			draft.close(),
-			file.Close(),
-		)
+		return nil, errors.Join(openErr, draft.close(), file.Close())
 	}
 	// A served open asks for Strata's round (OpenOptions.StrataRound), which a model takes where its facts are the
 	// round's: Flash-Next's geometry, its experts offloaded natively, and a qwen4exp-mtp draft whose experts the pack
@@ -107,9 +97,9 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		}
 	}
 	// The parts of the open name themselves to a request that keeps a ledger of
-	// them (processmeasure): the tokenizer here, and below the device worker
-	// with its context, the executor, and the one pass that reads, proves and
-	// uploads the weights.
+	// them (processmeasure): the tokenizer here, and in the card's load the
+	// device worker with its context, the executor, and the one pass that
+	// reads, proves and uploads the weights.
 	tokenized := processmeasure.Stage(ctx, "tokenizer")
 	vocab, err := tokenizer.Load(file)
 	tokenized()
@@ -145,27 +135,95 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 	if residency.hostCache {
 		hostWeights = model.NewHostTensorStore()
 	}
+	runner := &Runner{preparedModel: preparedModel{
+		file: file, path: path, spec: spec, program: program, runtimePolicy: runtimePolicy, modelState: modelState,
+		weights: weights, vocab: vocab,
+		hostWeights:         hostWeights,
+		hyperDraft:          draft,
+		outputBias:          outputBias,
+		outputExclusions:    vocab.NonTextGenerationRanges(),
+		promptCacheCapacity: promptCacheCapacity, promptBoundaryTokens: promptBoundaryTokens, promptChunkTokens: devicePromptChunkTokens,
+		card: cardLoad{
+			residency: residency, deviceOrdinal: options.DeviceOrdinal, claims: claims, expertProfile: expertProfile,
+			strataRound: strataRound, strataDraft: options.Draft, holdExperts: options.HoldExperts,
+			spanKernels: options.SpanKernels, f32Cache: options.F32Cache, judgeOwnDrafts: options.JudgeOwnDrafts,
+		},
+	}, runnerState: runnerState{loraAdapters: loraAdapters, parked: true}}
+	if err := runner.loadCard(ctx); err != nil {
+		return nil, errors.Join(err, runner.Close())
+	}
+	return runner, nil
+}
+
+// cardLoad is what the runner's card load takes beside the model the runner keeps on the host (loadCard): the open's
+// options that bear on the card, and what the first load measured of this machine, which a restore binds again.
+type cardLoad struct {
+	residency                          residencyBinding
+	deviceOrdinal                      int
+	claims                             []artifact.ID
+	expertProfile                      *modeldevice.ExpertProfile
+	strataRound                        bool
+	strataDraft                        string
+	holdExperts, spanKernels, f32Cache bool
+	judgeOwnDrafts                     bool
+	// machineCosts are the host-expert costs the first load measured, nil before it or for a runner without host experts.
+	machineCosts *executor.MachineCosts
+	// ownDraftVerdict is the verdict the first load's judgement reached (JudgeOwnDrafts), nil before it.
+	ownDraftVerdict *bool
+}
+
+// loadCard loads the runner's card state, the one load of it: the open's first and every restore's (RestoreDevice).
+// A load that fails gives back what it made, and the runner stays parked; a restore whose realized residency is not
+// the first load's is refused, as a model that would serve otherwise than it was opened to.
+func (r *Runner) loadCard(ctx context.Context) error {
+	r.mu.Lock()
+	err := r.loadCardLocked(ctx)
+	if err != nil {
+		err = errors.Join(err, r.releaseCardLocked(context.WithoutCancel(ctx)))
+	} else {
+		r.parked = false
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := r.readyCard(ctx); err != nil {
+		r.mu.Lock()
+		r.parked = true
+		err = errors.Join(err, r.releaseCardLocked(context.WithoutCancel(ctx)))
+		r.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// loadCardLocked binds the device worker, the executor and the weight stores, and decides the layers' cache layout on
+// them.
+func (r *Runner) loadCardLocked(ctx context.Context) error {
+	plan := &r.card
+	residency, file, weights, program, claims := plan.residency, r.file, r.weights, r.program, plan.claims
+	var err error
 	recovered := false
 	if residency.deviceF32 || residency.deviceNative {
 		started := processmeasure.Stage(ctx, "device worker")
-		worker, err = device.New(options.DeviceOrdinal)
+		r.worker, err = device.New(plan.deviceOrdinal)
 		started()
 		if err != nil {
-			return fail(err)
+			return err
 		}
 		built := processmeasure.Stage(ctx, "executor")
-		cuda, err = executor.NewWithWorker(worker)
+		r.cuda, err = executor.NewWithWorker(r.worker)
 		built()
 		if err != nil {
-			return fail(err)
+			return err
 		}
 		// The round's drafter is placed before the experts, as Strata loads its drafter before it sizes its expert tier.
-		if strataRound {
+		if plan.strataRound {
 			drafter := processmeasure.Stage(ctx, "round drafter")
-			strataDraft, err = openStrataDraftFile(ctx, cuda, options.Draft)
+			r.strataDraft, err = openStrataDraftFile(ctx, r.cuda, plan.strataDraft)
 			drafter()
 			if err != nil {
-				return fail(err)
+				return err
 			}
 		}
 		// Resolve tied or dedicated output projection before residency selection.
@@ -176,113 +234,149 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		// A model of dense float weights takes its products on cuBLAS and sets it up beside the upload, where its first
 		// request had: Qwen2.5-0.5B's (f16) first output came 51 ms after the process's first load, 5 to 7 once loaded.
 		if slices.Contains([]dtype.Type{dtype.F16, dtype.BF16, dtype.F32}, outputProjection.Type) {
-			cuda.PreloadBLAS()
+			r.cuda.PreloadBLAS()
 		}
 		uploaded := processmeasure.Stage(ctx, "weights")
-		recovered, err = loadWithHostRecovery(residency.hostRecovery, strataRound, func() error {
+		recovered, err = loadWithHostRecovery(residency.hostRecovery, plan.strataRound, func() error {
 			return loadResidentWeights(
-				ctx, file, weights, outputProjection, loraAdapters, residency, worker, claims, draft, expertProfile, strataRound,
-				&deviceWeights, &rawWeights, &decodeWeights,
+				ctx, file, weights, outputProjection, r.loraAdapters, residency, r.worker, claims, r.hyperDraft, plan.expertProfile,
+				plan.strataRound, &r.deviceWeights, &r.rawWeights, &r.decodeWeights,
 			)
 		}, func() error {
-			return releasePartialStores(&decodeWeights, &rawWeights, &deviceWeights)
+			return releasePartialStores(&r.decodeWeights, &r.rawWeights, &r.deviceWeights)
 		})
 		uploaded()
 		if err != nil {
-			return fail(err)
+			return err
 		}
-		if options.HoldExperts {
-			rawWeights.HoldExperts()
+		if plan.holdExperts {
+			r.rawWeights.HoldExperts()
 		}
 		// The round's adaptive tier places the experts, as Strata's.
-		if strataRound {
-			rawWeights.TierExperts()
+		if plan.strataRound {
+			r.rawWeights.TierExperts()
 		}
 		// The pass that fell back to streaming stopped before it hashed the whole file.
 		if recovered && len(claims) != 0 {
 			if err := modelartifact.VerifyClaims(file, claims); err != nil {
-				return fail(err)
+				return err
 			}
 		}
 	} else if !residency.hostReference {
-		cuda, err = executor.New(options.DeviceOrdinal)
+		r.cuda, err = executor.New(plan.deviceOrdinal)
 		if err != nil {
-			return fail(err)
+			return err
 		}
 	}
-	if options.SpanKernels && cuda != nil {
-		if err := cuda.KeepSpanKernels(); err != nil {
-			return fail(err)
+	if plan.spanKernels && r.cuda != nil {
+		if err := r.cuda.KeepSpanKernels(); err != nil {
+			return err
 		}
 	}
-	realized, err := realizedResidencyForOpen(program.Residency, deviceWeights != nil, recovered, rawWeights.HasExpertResidency())
+	realized, err := realizedResidencyForOpen(program.Residency, r.deviceWeights != nil, recovered, r.rawWeights.HasExpertResidency())
 	if err != nil {
-		return fail(err)
+		return err
 	}
-	if rawWeights.HasExpertResidency() {
-		if err := cuda.SetExpertBanks(rawWeights); err != nil {
-			return fail(err)
+	if r.realizedResidency != "" && realized != r.realizedResidency {
+		return fmt.Errorf("inference: the card's load realized %s residency where the model was opened with %s", realized, r.realizedResidency)
+	}
+	r.realizedResidency = realized
+	if r.rawWeights.HasExpertResidency() {
+		if err := r.cuda.SetExpertBanks(r.rawWeights); err != nil {
+			return err
 		}
-		// This machine's costs, measured on one of the model's experts in host memory, choose what the CPU computes.
-		if sample, formats, hidden, intermediate, found := rawWeights.HostExpertSample(); found && hostexpert.Supported(formats, hidden, intermediate) {
-			costs, err := cuda.MeasureHostExpertCosts(ctx, sample, formats, hidden, intermediate)
-			if err == nil {
-				err = cuda.SetMachineCosts(costs)
+		// This machine's costs, measured on one of the model's experts in host memory at the first load, choose what the
+		// CPU computes.
+		if sample, formats, hidden, intermediate, found := r.rawWeights.HostExpertSample(); found && hostexpert.Supported(formats, hidden, intermediate) {
+			if plan.machineCosts == nil {
+				costs, err := r.cuda.MeasureHostExpertCosts(ctx, sample, formats, hidden, intermediate)
+				if err != nil {
+					return err
+				}
+				plan.machineCosts = &costs
 			}
-			if err != nil {
-				return fail(err)
+			if err := r.cuda.SetMachineCosts(*plan.machineCosts); err != nil {
+				return err
 			}
 		}
 	}
-	runner := &Runner{preparedModel: preparedModel{
-		file: file, path: path, spec: spec, program: program, runtimePolicy: runtimePolicy, modelState: modelState,
-		realizedResidency: realized,
-		weights:           weights, vocab: vocab,
-		cuda: cuda, worker: worker, deviceWeights: deviceWeights, rawWeights: rawWeights, decodeWeights: decodeWeights,
-		hostWeights:         hostWeights,
-		hyperDraft:          draft,
-		outputBias:          outputBias,
-		outputExclusions:    vocab.NonTextGenerationRanges(),
-		promptCacheCapacity: promptCacheCapacity, promptBoundaryTokens: promptBoundaryTokens, promptChunkTokens: devicePromptChunkTokens,
-	}, runnerState: runnerState{loraAdapters: loraAdapters}}
-	runner.strataDraft = strataDraft
-	runner.qsaLayers = runner.qsaLayerSet()
-	if !options.F32Cache {
-		runner.cellLayers = runner.cellLayerSet()
+	r.qsaLayers = r.qsaLayerSet()
+	r.cellLayers = nil
+	if !plan.f32Cache {
+		r.cellLayers = r.cellLayerSet()
 	}
-	runner.cacheType = runner.cacheTypeOf(options.F32Cache)
-	runner.qsaWindows = runner.qsaWindowSet()
-	if runner.strataDraft != nil {
+	r.cacheType = r.cacheTypeOf(plan.f32Cache)
+	r.qsaWindows = r.qsaWindowSet()
+	return nil
+}
+
+// readyCard makes at the load what a first request would otherwise make on the card: the Strata round's stores, the
+// judgement of the model's own drafts (a restore decodes once in the mode the first load's verdict serves), and the
+// experts' copies in host memory.
+func (r *Runner) readyCard(ctx context.Context) error {
+	plan := &r.card
+	if r.strataDraft != nil {
 		readied := processmeasure.Stage(ctx, "strata round")
-		err := runner.readyStrataRound(ctx)
+		err := r.readyStrataRound(ctx)
 		readied()
 		if err != nil {
-			return nil, errors.Join(err, runner.Close())
+			return err
 		}
 	}
-	if options.JudgeOwnDrafts {
+	if plan.judgeOwnDrafts {
 		judged := processmeasure.Stage(ctx, "draft judgement")
-		err := runner.judgeOwnDrafts(ctx)
+		refused, _, err := r.JudgeOwnDrafts(ctx, plan.ownDraftVerdict)
 		judged()
 		if err != nil {
-			return nil, errors.Join(err, runner.Close())
+			return err
 		}
+		plan.ownDraftVerdict = &refused
 	}
 	// The card's experts get their copies in host memory last, from the machine's commit the rest of the open left:
 	// Windows counts a card byte against it as it counts a pinned one, and Flash-Next's every expert pinned beside its
 	// card share, the round's staging for the full context and the drafter outran a 98 GB machine's (flash-next-load).
-	if rawWeights.HasExpertResidency() {
+	if r.rawWeights.HasExpertResidency() {
 		homed := processmeasure.Stage(ctx, "expert copies")
-		err := worker.Do(ctx, func(state *device.State) error {
-			_, err := rawWeights.HomeExperts(ctx, state)
+		err := r.worker.Do(ctx, func(state *device.State) error {
+			_, err := r.rawWeights.HomeExperts(ctx, state)
 			return err
 		})
 		homed()
 		if err != nil {
-			return nil, errors.Join(err, runner.Close())
+			return err
 		}
 	}
-	return runner, nil
+	return nil
+}
+
+// ReleaseDevice gives back everything the runner holds on the card (cardState), its device context with it, and keeps
+// what it holds on the host; every operation after it is refused until RestoreDevice. It waits for an operation in
+// progress, and is refused on a runner already parked or closed.
+func (r *Runner) ReleaseDevice(ctx context.Context) error {
+	if err := r.lockOpen(); err != nil {
+		return err
+	}
+	defer r.mu.Unlock()
+	r.parked = true
+	return r.releaseCardLocked(ctx)
+}
+
+// RestoreDevice loads the card state of a parked runner back through the open's load (loadCard), from the model the
+// runner keeps on the host, which it neither reopens nor reads again but for the weights the card takes.
+func (r *Runner) RestoreDevice(ctx context.Context) error {
+	if r == nil {
+		return errRunnerNil
+	}
+	r.mu.Lock()
+	closed, parked := r.closed, r.parked
+	r.mu.Unlock()
+	if closed {
+		return errRunnerClosed
+	}
+	if !parked {
+		return errors.New("inference: the runner is not parked")
+	}
+	return r.loadCard(ctx)
 }
 
 type residencyBinding struct {
@@ -553,23 +647,32 @@ func (r *Runner) Close() error {
 		r.mu.Unlock()
 		return nil
 	}
-	r.closed = true
-	caches := r.detachPromptCaches()
-	resources := r.preparedModel.detachResources()
+	r.closed, r.parked = true, true
+	cardErr := r.releaseCardLocked(context.Background())
+	host := r.preparedModel.detachHost()
 	r.mu.Unlock()
-	_, cacheErr := releasePromptCaches(context.Background(), caches)
-	return errors.Join(
+	return errors.Join(cardErr, host.close())
+}
+
+// releaseCardLocked gives back the card state, its prompt caches and what requests made on the card first and the
+// weight stores, executor and device worker last, and leaves the runner the zero cardState it had before its load.
+func (r *Runner) releaseCardLocked(ctx context.Context) error {
+	caches := r.detachPromptCaches()
+	_, cacheErr := releasePromptCaches(ctx, caches)
+	err := errors.Join(
 		cacheErr,
-		r.releaseSpanSlots(context.Background()),
-		r.releaseHyperDraftHistory(context.Background()),
-		r.releaseQSARope(context.Background()),
-		r.releaseQSAStage(context.Background()),
-		r.freeQSASession(context.Background()),
-		r.qsaWindow.release(context.Background()),
-		r.strata.close(context.Background(), resources.cuda),
-		r.strataDraft.close(context.Background()),
-		resources.close(),
+		r.releaseSpanSlots(ctx),
+		r.releaseHyperDraftHistory(ctx),
+		r.releaseQSARope(ctx),
+		r.releaseQSAStage(ctx),
+		r.freeQSASession(ctx),
+		r.qsaWindow.release(ctx),
+		r.strata.close(ctx, r.cuda),
+		r.strataDraft.close(ctx),
+		closeAcceleratorResources(r.decodeWeights, r.rawWeights, r.deviceWeights, r.cuda, r.worker),
 	)
+	r.cardState = cardState{}
+	return err
 }
 
 // ReserveDeviceMemory makes room on the runner's card for another owner's allocation of bytes (a projector's beside it),
@@ -581,7 +684,7 @@ func (r *Runner) ReserveDeviceMemory(ctx context.Context, bytes uint64) error {
 	return r.cuda.ReserveMemory(ctx, bytes)
 }
 
-func (s *runnerState) detachPromptCaches() []*cachedPrompt {
+func (s *cardState) detachPromptCaches() []*cachedPrompt {
 	caches := s.promptCaches
 	s.promptCaches = nil
 	s.decodeSession, s.decodeSessions = nil, nil
@@ -642,40 +745,26 @@ func closeAcceleratorResources(
 	return errors.Join(errs...)
 }
 
-type preparedResources struct {
-	file          *gguf.File
-	hostWeights   *model.HostTensorStore
-	decodeWeights *modeldevice.DeviceConvertedWeights
-	rawWeights    *modeldevice.DeviceWeights
-	deviceWeights *modeldevice.DeviceConvertedWeights
-	cuda          *executor.Executor
-	worker        *device.Worker
-	draft         *hyperDraft
-	ngramRows     *model.HostRows
+// hostResources is what the runner keeps on the host and closes last (Close).
+type hostResources struct {
+	file        *gguf.File
+	hostWeights *model.HostTensorStore
+	draft       *hyperDraft
+	ngramRows   *model.HostRows
 }
 
-func (m *preparedModel) detachResources() preparedResources {
-	resources := preparedResources{
-		file: m.file, hostWeights: m.hostWeights,
-		decodeWeights: m.decodeWeights, rawWeights: m.rawWeights,
-		deviceWeights: m.deviceWeights, cuda: m.cuda, worker: m.worker, draft: m.hyperDraft, ngramRows: m.ngramRows,
-	}
-	m.file, m.hostWeights = nil, nil
-	m.decodeWeights, m.rawWeights, m.deviceWeights = nil, nil, nil
-	m.cuda, m.worker, m.hyperDraft, m.ngramRows = nil, nil, nil, nil
+func (m *preparedModel) detachHost() hostResources {
+	resources := hostResources{file: m.file, hostWeights: m.hostWeights, draft: m.hyperDraft, ngramRows: m.ngramRows}
+	m.file, m.hostWeights, m.hyperDraft, m.ngramRows = nil, nil, nil, nil
 	return resources
 }
 
-func (m *preparedResources) close() error {
-	var errs []error
+func (m *hostResources) close() error {
 	if m.hostWeights != nil {
 		m.hostWeights.Release()
 		m.hostWeights = nil
 	}
-	errs = append(errs, closeAcceleratorResources(
-		m.decodeWeights, m.rawWeights, m.deviceWeights, m.cuda, m.worker,
-	))
-	errs = append(errs, m.draft.close(), m.ngramRows.Close())
+	errs := []error{m.draft.close(), m.ngramRows.Close()}
 	if m.file != nil {
 		errs = append(errs, m.file.Close())
 	}

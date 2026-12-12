@@ -63,8 +63,12 @@ import (
 // Options names the row a landing serves, its authored message, and where
 // progress goes.
 type Options struct {
-	Repo    string
-	Ref     string
+	Repo string
+	Ref  string
+	// From names a ref whose change the landing takes in place of the checkout's: a revision the repository resolves,
+	// or <clone directory>[:<revision>] fetched from a clone. The change is landed in a worktree of its own, brought up
+	// to the trunk and published onto it, and the checkout's own edits stay as they are (enterFrom).
+	From    string
 	Message []byte
 	Log     io.Writer
 	// Preflight runs only the stages that are cheap, over the same candidate
@@ -332,6 +336,20 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}()
 		}
 	}
+	// A change from a ref is landed in a worktree of its own, given back as the run ends (enterFrom).
+	if options.From != "" {
+		release, err := l.enterFrom(ctx)
+		if release != nil {
+			defer func() {
+				if released := release(); released != nil {
+					fmt.Fprintf(options.Log, "land: the worktree of %s is still held: %v\n", options.From, released)
+				}
+			}()
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 	// A run that may commit takes the repository's one turn first, and holds it to its end.
 	if !options.Preflight {
 		if l.turn, err = l.holdTurn(ctx); err != nil {
@@ -342,7 +360,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 				_ = l.turn()
 			}
 		}()
-		// Under the turn the trunk stands still: a worktree that is behind it is brought up to it.
+	}
+	// Under the turn the trunk stands still: a worktree that is behind it is brought up to it. A change from a ref is
+	// brought up to it for a preflight too, which would otherwise read nothing of it.
+	if !options.Preflight || options.From != "" {
 		if err := l.integrate(ctx); err != nil {
 			return "", err
 		}
@@ -809,9 +830,12 @@ func (l *landing) row(ctx context.Context) error {
 			return fmt.Errorf("land: %w", err)
 		}
 	}
+	// A step is judged by the files it was widened to (widen): the undo run restores the production its change wrote
+	// beyond its list too, and the message says the widened list as the plan's change.
+	judged := l.widenedTerms(document)
 	l.advanced, l.verifiers, l.checkFiles = document, nil, map[string][]string{}
 	for _, row := range named {
-		step, found := plan.ExactStep(document, row.item, row.step)
+		step, found := plan.ExactStep(judged, row.item, row.step)
 		if !found {
 			return fmt.Errorf("land: %s is not a step of the plan this change carries", row)
 		}
@@ -823,7 +847,7 @@ func (l *landing) row(ctx context.Context) error {
 	// The message says the retirements, so the plan the commit publishes holds them no more.
 	l.spent.ModelVerify = slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	l.advanced.Retired, l.advanced.Answered, l.planned = nil, nil, data
-	l.composed, err = l.compose(ctx, before, document, named)
+	l.composed, err = l.compose(ctx, before, judged, named)
 	return err
 }
 
@@ -1476,8 +1500,12 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 		}
 	}
 	derivedErr := l.syncDerived(ctx)
-	// The checkout's index follows the commit, and a merge it concluded ends.
-	_, synced := l.git(ctx, "reset", "-q")
+	// The checkout's index follows the commit in the commit's paths (indexFollows), and a merge it concluded ends with
+	// the whole index following it.
+	synced := l.indexFollows(ctx, l.Repo, landed)
+	if len(l.merging) > 0 {
+		_, synced = l.git(ctx, "reset", "-q")
+	}
 	return landed, errors.Join(err, derivedErr, followed, synced)
 }
 

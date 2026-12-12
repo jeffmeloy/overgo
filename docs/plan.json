@@ -35,37 +35,6 @@
       ]
     },
     {
-      "id": "land-from-ref",
-      "title": "A landing takes a clean delegate ref and records its files in the same commit (SQA-804)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "SQA-804. Accept one clean branch or worktree ref in the existing landing and remove the obsolete gap prompt for a separate file-list edit.",
-          "verify": "go test ./internal/landing -count=1 -run '^(TestALandingTakesACleanRefDirectly|TestWideningAStepsFilesLandsInTheSameCommit)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestGapRowsDoNotAskForSetfiles$'",
-          "files": [
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/loop/land.go",
-            "cmd/loop/main.go",
-            "internal/landing/integrate_test.go",
-            "internal/landing/scope.go",
-            "internal/landing/scope_test.go",
-            "internal/landing/turn.go",
-            "cmd/gate/main.go",
-            "cmd/gate/land.go",
-            "cmd/gate/preflight_holders_test.go",
-            "cmd/loop/land_due_test.go",
-            "cmd/loop/land_ready_test.go",
-            "internal/landing/landing.go",
-            "internal/landing/follow.go",
-            "internal/plan/plan.go",
-            "skill.md"
-          ],
-          "rationale": "Note: Reuse integrate and widen. Pin the source commit, integrate onto the current trunk once and record Changed-Files with the code. Refuse dirty sources or conflicts without touching unrelated edits. Keep changed-check admission and undo proof. Remove the prompt in conciseGapRationale. Reuse existing scope and integration tests. Check subsequent files-only plan commits against the 18 in 123 from SQA-804 using Git. Investigate recurrences without a new queue or report."
-        }
-      ]
-    },
-    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [

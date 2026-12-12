@@ -114,7 +114,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	})
 
 	t.Chdir(repo)
-	err := land("row/do", "", true)
+	err := land("row/do", "", "", true)
 	os.Stderr = savedStderr
 	testcheck.NoError(t, err)
 

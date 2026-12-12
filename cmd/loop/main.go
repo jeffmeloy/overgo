@@ -3,6 +3,11 @@
 // state of the work, and -session-prompt prints what a scheduled session follows. The small-model loop's driver,
 // which ran a worker over the plan, was retired on 2026-12-07 (delete-dead-code/retire-the-driver).
 //
+//	go run ./cmd/loop -land <item>/<step> -from <clone directory>:<branch>
+//
+// lands the change a delegate's clone holds on that branch in one commit, its step's files widened by what it writes
+// beyond them, and leaves this checkout's own edits as they are.
+//
 //	go run ./cmd/loop -leftovers
 //
 // lists every place files accumulate and removes nothing.
@@ -70,6 +75,7 @@ func run(args []string) error {
 	publishTaskSpec := flags.String("publish-task", "", "publish one agent task contract from this spec")
 	publishDelegationSpec := flags.String("publish-delegation", "", "publish one delegated agent invocation from this spec")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
+	landFrom := flags.String("from", "", "with -land: land the change a ref holds in place of this checkout's, its step's files widened by what it writes beyond them in the same commit: a branch or commit of this repository, a ref fetched into refs/landing/, or <clone directory>[:<branch>] fetched from a delegate's clone; this checkout's own edits stay as they are")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
 	runTests := flags.Bool("run-tests", false, "run named packages or tests in the landing's own environment without stopping at the first failure and record every result into test_passes.json")
 	runTestsPackages := flags.String("packages", "", "with -run-tests: comma-separated package patterns (default ./...)")
@@ -110,9 +116,12 @@ func run(args []string) error {
 		return runTestsCommand(signalled, landing.RunLikeOptions{Repo: loopWorktree, Run: *runTestsSelection, Tags: *runTestsTags, Card: *runTestsCard,
 			Log: os.Stderr}, *runTestsPackages, os.Stdout)
 	}
+	if *landFrom != "" && *landReference == "" {
+		return errors.New("usage: loop -land <item>/<step> -from <ref, or clone directory[:branch]>: -from names the change a landing takes")
+	}
 	if *landReference != "" {
 		sweepGateTemp(os.Stdout)
-		return landCommand(signalled, trunk, *landReference, *landMessage, os.Stdin, os.Stdout)
+		return landCommand(signalled, trunk, *landReference, *landFrom, *landMessage, os.Stdin, os.Stdout)
 	}
 	if *endSession != "" {
 		if !*leftovers {
@@ -187,7 +196,7 @@ func run(args []string) error {
 		// and lands the dispatched measurement row once the cycle publishes (SQA-632).
 		world := improvementFor(signalled, trunk, roots.Store)
 		return runImproveOnce(&world, func() (plan.Dispatch, error) { return dispatched(signalled) }, func(reference string) error {
-			return landCommand(signalled, trunk, reference, "", strings.NewReader(""), os.Stdout)
+			return landCommand(signalled, trunk, reference, "", "", strings.NewReader(""), os.Stdout)
 		}, os.Stdout)
 	}
 	for _, door := range []struct {

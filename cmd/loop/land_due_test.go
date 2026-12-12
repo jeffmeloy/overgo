@@ -104,7 +104,7 @@ func TestALinkedWorktreeLandingStartsNoSecondRunner(t *testing.T) {
 
 	// The fixture holds no command to build, so the checker refuses the landing.
 	var said bytes.Buffer
-	if err := landCommand(t.Context(), trunk, "closing/do", "", strings.NewReader(""), &said); err == nil {
+	if err := landCommand(t.Context(), trunk, "closing/do", "", "", strings.NewReader(""), &said); err == nil {
 		t.Fatalf("a landing whose checker cannot build landed: %s", said.String())
 	}
 	var refusals []landing.Refusal

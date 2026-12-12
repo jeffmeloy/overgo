@@ -452,9 +452,11 @@ func leftBecause(document plan.Plan, gap scorecard.Gap) string {
 
 // conciseGapRationale formats a proposed gap step's rationale within
 // plan.MaxStepRationaleBytes, leaving full detail to the published scorecard
-// that the step's verifier reads (SQA-574).
+// that the step's verifier reads (SQA-574). It asks for no plan edit before
+// work: the landing of the change widens the step's files by what it writes in
+// the same commit (SQA-804).
 func conciseGapRationale(detail, scorecardName string) string {
-	suffix := "Scorecard " + scorecardName + "; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+	suffix := "Scorecard " + scorecardName + "; verifier reads the stored scorecard."
 	detail = strings.TrimSpace(detail)
 	if detail == "" {
 		return truncateUTF8(suffix, plan.MaxStepRationaleBytes)

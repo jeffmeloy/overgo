@@ -62,8 +62,14 @@ func TestALandingCommitsOnlyItsStepsFiles(t *testing.T) {
 	unscoped := &landing{Options: Options{Repo: open.repo, Ref: "row/do", Log: io.Discard}, scratch: t.TempDir(), details: map[string]string{}}
 	testcheck.NoError(t, unscoped.parents(t.Context()))
 	err := unscoped.shipSet(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "lists no files") || !strings.Contains(err.Error(), "plan -setfiles") {
-		t.Fatalf("a step that lists no files gave %v; want refusal requiring explicit files via plan -setfiles", err)
+	if err == nil || !strings.Contains(err.Error(), "lists no files") || !strings.Contains(err.Error(), "go run ./cmd/loop -land row/do -from") ||
+		strings.Contains(err.Error(), "setfiles") || strings.Contains(err.Error(), "git add") {
+		t.Fatalf("a step that lists no files gave %v; want a refusal naming the landing from a clean ref, and no plan -setfiles or git add", err)
+	}
+	// Staged, the change is still not told from another session's staged edits, and is refused the same way.
+	open.git("add", "internal/y/y.go")
+	if err := unscoped.shipSet(t.Context()); err == nil || !strings.Contains(err.Error(), "lists no files") {
+		t.Fatalf("a staged change under a step that lists no files gave %v; want it refused, the index being shared", err)
 	}
 }
 
@@ -124,71 +130,79 @@ func TestALandingTakesWhatItsGeneratorsDerive(t *testing.T) {
 	}
 }
 
-// TestAFailedLandingNamesThePathsItLeftOut holds a landing that left out what its change needs to saying so: on
-// 2026-11-08 seven steps were retired and filed again because their lists left out a directory the change needed, and
-// since a landing commits only its steps' files such a change fails a check that names no path. A change to cmd/x calls
-// a function it adds to internal/y, which the step does not list: the refusal names internal/y/y.go and the plan
-// -setfiles command that lists internal/y, and once the plan lists it the change lands with it.
-func TestAFailedLandingNamesThePathsItLeftOut(t *testing.T) {
-	t.Parallel()
-	// The module is overgo's, whose import paths the rule that an export has a consumer reads.
-	fixture := newCheckedFixture(t, map[string]string{"go.mod": "module overgo\n\ngo 1.26\n", "cmd/x/x.go": "package main\n\nfunc main() {}\n", "internal/y/y.go": "package y\n"}, "grep -q Name internal/y/y.go")
-	editPlan(t, fixture, func(document *plan.Plan) { document.Items[0].Steps[0].Files = []string{"cmd/x"} })
-	fixture.git("add", "-A")
-	fixture.git("commit", "-q", "-m", "a step that lists its files")
-	fixture.write("internal/y/y.go", "package y\n\n// Name is what x prints.\nfunc Name() string { return \"y\" }\n")
-	fixture.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name()) }\n")
-	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
-	_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard, Preflight: true})
-	command := `go run ./cmd/plan -setfiles -files cmd/x,internal/y row do`
-	if err == nil || !strings.Contains(err.Error(), "left out internal/y/y.go") || !strings.Contains(err.Error(), command) {
-		t.Fatalf("the landing ended as %v, want it refused naming internal/y/y.go and %s", err, command)
-	}
-	editPlan(t, fixture, func(document *plan.Plan) { document.Items[0].Steps[0].Files = []string{"cmd/x", "internal/y"} })
-	fixture.git("add", plan.Path)
-	fixture.git("commit", "-q", "-m", "widen row/do files")
-	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard}))(t)
-	if !strings.Contains(fixture.git("show", landed+":internal/y/y.go"), "func Name") {
-		t.Fatal("once the plan listed internal/y, the landing did not take it")
-	}
-}
-
-// TestWideningAStepsFilesLandsInTheSameCommit holds SQA-611: a landing commits the files the plan
-// it carries gives its step and records old and new lists in its own commit message and
-// Changed-Files trailer, while the step's verify check stays judged by HEAD's plan.
+// TestWideningAStepsFilesLandsInTheSameCommit holds a change that needs a file its step does not list to landing in
+// one commit from a clean ref, its step's list widened by what the change writes (SQA-804, after SQA-611): such a
+// change had been refused naming plan -setfiles, and its list was committed first in a plan-only commit of its own, 18
+// of them in a day. A delegate's clone changes cmd/x to call a function it adds to internal/y, which the step does not
+// list, while another session has an edit staged in the trunk's checkout and a note untracked there. Landed with -from,
+// the change is the one commit past HEAD, with internal/y/y.go, the step's list recorded old and new in its message
+// and Changed-Files trailer, its check judged with the widened file restored too, and the other session's edits as they
+// were, the staged one still staged. In the trunk's own checkout, whose index is shared, the scope stays the step's
+// list: a change there lands without the other session's staged path, which stays staged, and what the landing says
+// of the path it left out names the landing from a clean ref, never plan -setfiles or git add.
 func TestWideningAStepsFilesLandsInTheSameCommit(t *testing.T) {
 	t.Parallel()
-	fixture := newCheckedFixture(t, map[string]string{
+	// The module is overgo's, whose import paths the rule that an export has a consumer reads.
+	fixture := newRowFixture(t, map[string]string{
 		"go.mod":          "module overgo\n\ngo 1.26\n",
 		"cmd/x/x.go":      "package main\n\nfunc main() {}\n",
 		"internal/y/y.go": "package y\n",
-	}, "grep -q Name internal/y/y.go")
-	editPlan(t, fixture, func(document *plan.Plan) {
-		document.Items[0].Steps[0].Files = []string{"cmd/x"}
 	})
-	fixture.git("add", "-A")
-	fixture.git("commit", "-q", "-m", "initial narrow files")
-
-	// Widening row/do's files in docs/plan.json admits internal/y/y.go in the same landing
-	// and records both old and new lists in the commit message and Changed-Files trailer.
-	fixture.write("internal/y/y.go", "package y\n\n// Name is what x prints.\nfunc Name() string { return \"y\" }\n")
-	fixture.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name()) }\n")
-	editPlan(t, fixture, func(document *plan.Plan) {
-		document.Items[0].Steps[0].Files = []string{"cmd/x", "internal/y"}
-	})
+	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{{ID: "row", Title: "row", Steps: []plan.Step{
+		{ID: "do", Title: "do", Verify: "grep -q Name internal/y/y.go", Files: []string{"cmd/x"}},
+		{ID: "here", Title: "here", Verify: "grep -q 'y.Name(), 1' cmd/x/x.go", Files: []string{"cmd/x"}},
+	}}}})
+	clone := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "clone")}
+	fixture.git("clone", "-q", "--shared", fixture.repo, clone.repo)
+	clone.write("internal/y/y.go", "package y\n\n// Name is what x prints.\nfunc Name() string { return \"y\" }\n")
+	clone.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name()) }\n")
+	clone.git("commit", "-q", "-am", "a change beyond its step")
+	fixture.write("docs/readme.md", "another session's staged edit\n")
+	fixture.git("add", "docs/readme.md")
+	fixture.write("internal/y/notes.md", "another session's note\n")
+	dirty, before := fixture.git("status", "--porcelain"), fixture.git("rev-parse", "HEAD")
 	message := []byte("Change the fixture\n\nCause: the fixture needs internal/y.\nPredicted effect: first-output holds.\n")
-	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard}))(t)
-	if !strings.Contains(fixture.git("show", landed+":internal/y/y.go"), "func Name") {
-		t.Fatal("widening row/do's files in the same landing did not take internal/y/y.go")
+
+	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", From: clone.repo, Message: message, Log: io.Discard}))(t)
+	if changed := strings.Fields(fixture.git("diff-tree", "-r", "--name-only", before, landed)); fixture.git("rev-list", "--count", before+".."+landed) != "1" ||
+		!slices.Equal(changed, []string{"cmd/x/x.go", plan.Path, "internal/y/y.go"}) {
+		t.Fatalf("the clone's change landed as %.12s changing %v, want one commit past %.12s of the change and the plan alone", landed, changed, before)
 	}
 	landedMsg := fixture.git("log", "-1", "--format=%B", landed)
 	for _, want := range []string{
-		`row/do's files set from cmd/x to cmd/x, internal/y`,
-		`Changed-Files: row/do: "cmd/x" -> "cmd/x, internal/y"`,
+		`row/do's files set from cmd/x to cmd/x, internal/y/y.go`,
+		`Changed-Files: row/do: "cmd/x" -> "cmd/x, internal/y/y.go"`,
+		"internal/y/y.go restored",
 	} {
 		if !strings.Contains(landedMsg, want) {
 			t.Fatalf("landing message missing %q:\n%s", want, landedMsg)
 		}
+	}
+	if status := fixture.git("status", "--porcelain"); status != dirty || fixture.git("diff", "--cached", "--name-only") != "docs/readme.md" {
+		t.Fatalf("after the landing the checkout holds %q uncommitted, want the other session's edits %q as they were, its edit still staged", status, dirty)
+	}
+
+	// In the trunk's own checkout the scope stays the list, whatever another session stages beside the change.
+	before = landed
+	fixture.write("internal/y/y.go", "package y\n\n// Name is what x prints.\nfunc Name() string { return \"why\" }\n\n// Other is what x prints next.\nfunc Other() int { return 1 }\n")
+	fixture.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name(), y.Other()) }\n")
+	_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/here", Message: message, Log: io.Discard, Preflight: true})
+	if err == nil || !strings.Contains(err.Error(), "left out") || !strings.Contains(err.Error(), "go run ./cmd/loop -land row/here -from") ||
+		strings.Contains(err.Error(), "setfiles") || strings.Contains(err.Error(), "git add") {
+		t.Fatalf("a change needing a path its step does not list ended as %v, want it refused naming the path and the landing from a clean ref, and no plan -setfiles or git add", err)
+	}
+	fixture.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name(), 1) }\n")
+	var said strings.Builder
+	landed = testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/here", Message: message, Log: &said}))(t)
+	if changed := strings.Fields(fixture.git("diff-tree", "-r", "--name-only", before, landed)); !slices.Equal(changed, []string{"cmd/x/x.go", plan.Path}) {
+		t.Fatalf("the trunk checkout's landing changes %v, want its step's file and the plan alone", changed)
+	}
+	if fixture.git("diff", "--cached", "--name-only") != "docs/readme.md" || strings.Contains(fixture.git("log", "-1", "--format=%B", landed), "Changed-Files") {
+		t.Fatal("the trunk checkout's landing unstaged the other session's edit or widened its step")
+	}
+	if !strings.Contains(said.String(), "internal/y/y.go") || !strings.Contains(said.String(), "go run ./cmd/loop -land row/here -from") ||
+		strings.Contains(said.String(), "setfiles") || strings.Contains(said.String(), "git add") {
+		t.Fatalf("the landing said\n%s\nwant the paths it left out named with the landing from a clean ref, and no plan -setfiles or git add", said.String())
 	}
 }
 

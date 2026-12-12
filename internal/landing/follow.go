@@ -159,7 +159,8 @@ func samePlans(one, other plan.Plan) (bool, error) {
 // other way while the lead's is edited, is refused. The checkout's plan
 // lock is held from here until the checkout is written, so the plan command
 // and the follow do not write the plan at once; while the plan's file holds
-// the tip's for the merge, the lead's is kept beside it (planAside).
+// the tip's for the merge, the lead's is kept beside it (planAside). The
+// checkout's index follows the commit in the commit's paths alone.
 func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved bool) error, error) {
 	lock, err := authoritylock.AcquireContext(ctx, l.home.Checkout())
 	if err != nil {
@@ -258,7 +259,22 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 				return err
 			}
 		}
-		_, err = l.git(ctx, "-C", l.home.Checkout(), "reset", "-q")
-		return err
+		return l.indexFollows(ctx, l.home.Checkout(), landed)
 	}, nil
+}
+
+// indexFollows makes the index of the checkout at checkout follow the commit landed in the paths the commit changed
+// alone: what it stages of any other path, another session's, stays staged (SQA-804). The trunk's checkout and its
+// index are shared, and a reset of the whole index had unstaged another session's staged batch.
+func (l *landing) indexFollows(ctx context.Context, checkout, landed string) error {
+	changed, err := l.git(ctx, "diff-tree", "-r", "-z", "--name-only", "--no-renames", l.head, landed)
+	if err != nil {
+		return err
+	}
+	paths := filepath.Join(l.scratch, "followed-paths")
+	if err := os.WriteFile(paths, []byte(changed), clioptions.PrivateFileMode); err != nil {
+		return err
+	}
+	_, err = l.git(ctx, "--literal-pathspecs", "-C", checkout, "reset", "-q", "--pathspec-from-file="+paths, "--pathspec-file-nul")
+	return err
 }

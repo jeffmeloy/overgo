@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -115,7 +116,8 @@ func (l *landing) holdTurn(ctx context.Context) (release func() error, err error
 }
 
 // integrate brings the trunk's tip into a worktree that is not the trunk's
-// own checkout, before anything of the commit is read. Such a worktree's
+// own checkout, before anything of the commit is read: a linked worktree's,
+// or the one a change from a ref is landed in (enterFrom). Such a worktree's
 // change was written on an earlier commit of the trunk; committed onto the
 // tip as it stands in the working tree, it would undo what landed between.
 // The change is what the worktree holds beyond its base (candidateBase): its
@@ -170,8 +172,12 @@ func (l *landing) integrate(ctx context.Context) error {
 			return err
 		}
 		contested, _, _ = strings.Cut(contested, "\n\n")
-		return fmt.Errorf("land: the trunk %s changed since %.12s, which this change was written on, files this change also changes: %s; bring the trunk's %.12s into this worktree and settle them, then commit again",
-			l.onto, head, strings.ReplaceAll(contested, "\n", ", "), tip)
+		settle := fmt.Sprintf("bring the trunk's %.12s into this worktree and settle them, then commit again", tip)
+		if l.From != "" {
+			settle = fmt.Sprintf("rebase %s onto the trunk's %.12s where it was written and settle them (git rebase %.12s in that clone, after git fetch of the trunk), then land it again", l.From, tip, tip)
+		}
+		return fmt.Errorf("land: the trunk %s changed since %.12s, which this change was written on, files this change also changes: %s; %s",
+			l.onto, head, strings.ReplaceAll(contested, "\n", ", "), settle)
 	}
 	if _, err := l.staged(ctx, "read-tree", "-m", "-u", candidate, tree); err != nil {
 		return err
@@ -262,4 +268,112 @@ func (l *landing) landedAs(ctx context.Context) string {
 		}
 	}
 	return commit
+}
+
+// fromDirectory is the worktree, in the landing's scratch, that a change from a ref is landed in (enterFrom).
+const fromDirectory = "from"
+
+// enterFrom makes the change a ref holds (Options.From) the landing's: the ref is resolved, fetched from a clone's
+// directory where it names one, checked, and checked out on no branch in a worktree of the trunk's repository in the
+// landing's scratch, which the landing then runs in as it does in any linked worktree: brought up to the trunk's tip
+// (integrate), its whole change taken with its step's list widened by what it wrote beyond it (widen), and published
+// onto the trunk, whose checkout follows (trunkFollows). The trunk's checkout is neither read nor written for the
+// change before that follow, so another session's edits there stay as they are. The ref is a revision the trunk's
+// repository resolves (a branch, a commit, a ref fetched into refs/landing/), or the directory of a clean clone or
+// worktree, with :<revision> where it is not HEAD there, fetched into refs/landing/<item>/<step> and removed with the
+// worktree; either is pinned to the one commit it names as the landing starts. Refused, each with what to do next: a
+// ref for a landing of the plan alone, a directory that holds uncommitted changes, a ref that names no commit, one that
+// shares no single nearest commit with the trunk, and one whose change edits the plan or the review's files, which the
+// lead lands from the trunk's checkout: a changed check lands before its step (plan -setverify, then loop -land plan),
+// and a step's files widen by themselves.
+func (l *landing) enterFrom(ctx context.Context) (release func() error, err error) {
+	if IsPlanOnlyRef(l.Ref) {
+		return nil, fmt.Errorf("land: -from %s lands a step's change, and %q names no step; land the plan alone from the trunk's checkout: go run ./cmd/loop -land %s", l.From, l.Ref, PlanOnlyRef)
+	}
+	if _, l.branch, err = trunkOf(ctx, l.Repo); err != nil {
+		return nil, err
+	}
+	if l.branch == "" {
+		return nil, fmt.Errorf("land: the trunk's checkout %s is on no branch, so a change from %s has nothing to land onto; check the trunk's branch out there: git switch <branch>", l.home.Checkout(), l.From)
+	}
+	trunk := l.Repo
+	var fetched string
+	release = func() error {
+		var errs []error
+		if l.Repo != trunk {
+			_, removed := l.runIn(context.WithoutCancel(ctx), trunk, gitauthority.RepositoryEnvironment(), "git", gitauthority.WriterArguments("worktree", "remove", "--force", l.Repo)...)
+			errs = append(errs, removed)
+		}
+		if fetched != "" {
+			_, deleted := l.runIn(context.WithoutCancel(ctx), trunk, gitauthority.RepositoryEnvironment(), "git", gitauthority.WriterArguments("update-ref", "-d", fetched)...)
+			errs = append(errs, deleted)
+		}
+		return errors.Join(errs...)
+	}
+	revision := l.From
+	if directory, there := cloneOf(l.From); directory != "" {
+		dirty, err := dirtyTree(ctx, directory)
+		if err != nil {
+			return release, fmt.Errorf("land: -from %s: %s is no checkout git reads: %w; name <clone directory>:<branch> of a clone that holds the change", l.From, directory, err)
+		}
+		if len(dirty) > 0 {
+			var paths []string
+			for _, entry := range dirty {
+				paths = append(paths, entry.Path)
+			}
+			return release, fmt.Errorf("land: -from %s: %s holds uncommitted changes, %s, which a landing of its commit would leave behind; commit them there or put them aside (git -C %s status), then land again", l.From, directory, strings.Join(paths, ", "), directory)
+		}
+		named, _ := rows(l.Ref)
+		fetched = "refs/landing/" + named[0].String()
+		if _, err := l.git(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", directory, "+"+there+":"+fetched); err != nil {
+			fetched = ""
+			return release, fmt.Errorf("land: -from %s: %s holds no %s to fetch: %w; name <clone directory>:<branch> of a clone that holds the change", l.From, directory, there, err)
+		}
+		revision = fetched
+	}
+	read := func(arguments ...string) (string, error) {
+		output, err := gitauthority.Query(ctx, trunk, arguments...)
+		return strings.TrimSpace(string(output)), err
+	}
+	commit, err := read("rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
+	if err != nil {
+		return release, fmt.Errorf("land: -from %s names no commit the trunk's repository holds: %w; name a branch or commit of it, a ref fetched into refs/landing/, or <clone directory>:<branch>", l.From, err)
+	}
+	shared, err := read("merge-base", "--all", commit, l.branch)
+	if bases := strings.Fields(shared); err != nil || len(bases) != 1 {
+		return release, fmt.Errorf("land: -from %s is on %.12s, which shares %d nearest commits with the trunk %s (%v): a change lands from a ref written on one commit of the trunk; rebase it onto the trunk in its clone (git rebase %s) and land it again", l.From, commit, len(bases), l.branch, err, l.branch)
+	}
+	edited, err := read(append([]string{"diff", "--name-only", shared, commit, "--"}, reviewerFiles...)...)
+	if err != nil {
+		return release, err
+	}
+	if edited != "" {
+		return release, fmt.Errorf("land: -from %s changes %s since %.12s, which it was written on: the plan and the review's files are the trunk checkout's, and a step's files widen by themselves; take them out of the change in its clone (git checkout %.12s -- %s, then commit) and land it again, and land a changed check first from the trunk's checkout: go run ./cmd/plan -setverify <item> <step> -vcmd <check>, then go run ./cmd/loop -land %s",
+			l.From, strings.ReplaceAll(edited, "\n", ", "), shared, shared, strings.ReplaceAll(edited, "\n", " "), PlanOnlyRef)
+	}
+	tree := filepath.Join(l.scratch, fromDirectory)
+	if _, err := l.git(ctx, "worktree", "add", "--quiet", "--detach", tree, commit); err != nil {
+		return release, err
+	}
+	l.Repo = tree
+	fmt.Fprintf(l.Log, "land: %s is %.12s, written on the trunk's %.12s; it lands from %s\n", l.From, commit, shared, tree)
+	return release, nil
+}
+
+// cloneOf reads a -from that names a checkout's directory, a clone's or a worktree's, alone or followed by
+// :<revision>, and gives the directory and the revision it names there, HEAD where none is named; a -from that names no
+// checkout gives none. A checkout's directory holds its .git, so a folder of the repository is no checkout.
+func cloneOf(from string) (directory, revision string) {
+	checkout := func(directory string) bool {
+		_, err := os.Stat(filepath.Join(directory, ".git"))
+		return err == nil
+	}
+	directory, revision = from, "HEAD"
+	if at := strings.LastIndex(from, ":"); at > 0 && !checkout(from) {
+		directory, revision = from[:at], from[at+1:]
+	}
+	if revision == "" || !checkout(directory) {
+		return "", ""
+	}
+	return directory, revision
 }

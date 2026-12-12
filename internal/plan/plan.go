@@ -45,9 +45,10 @@ type Step struct {
 	// driver runs it and lands the record with no worker.
 	Run    string `json:"run,omitzero"`
 	Record string `json:"record,omitzero"`
-	// Files, of a code step, are the files and directories its change may write: its landing commits only them, the plan
-	// and what the build regenerates, and a refused one names a changed path it left out with the plan -setfiles command
-	// that lists it. A step that lists none may write anywhere a landing admits.
+	// Files, of a code step, are the files and directories its change may write: its landing commits them, the plan and
+	// what the build regenerates, widened in the same commit by what a worktree's or ref's change writes beyond them, and
+	// a refused one names a changed path it left out with the landing from a clean ref that takes it. A step that lists
+	// none may write anywhere a landing admits.
 	Files []string `json:"files,omitempty"`
 	// Campaign detail carried from the merged design record (owner directive
 	// 2026-08-16: one plan document). Rationale says why the row exists;

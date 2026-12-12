@@ -457,6 +457,27 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 	}
 }
 
+// TestGapRowsDoNotAskForSetfiles holds the rows a measurement files to asking no plan edit before their work (SQA-804):
+// every gap row had said "Triage and scope with plan -setfiles before edits.", and 18 of 123 commits in a day were the
+// plan-only commits that set a step's files before its change landed. A landing widens its step's files by what its
+// change writes in the same commit, so a gap row's rationale, short or cut to the cap, names its scorecard and no
+// plan -setfiles.
+func TestGapRowsDoNotAskForSetfiles(t *testing.T) {
+	t.Parallel()
+	for _, detail := range []string{"", "held-out quality fell", strings.Repeat("verbose scorecard breakdown detail ", 80)} {
+		improver := improvement{ctx: t.Context(), root: t.TempDir(), plan: emptyPlan(t)}
+		gap := scorecard.Gap{Key: "scorecard-regressed-fixture", Title: "Restore the fixture", Detail: detail}
+		if added := testcheck.Must(improver.Propose(scorecard.Record{Name: "scorecard-fixture.json"}, []scorecard.Gap{gap}))(t); added != 1 {
+			t.Fatalf("the gap filed %d rows, want one", added)
+		}
+		document := testcheck.Must(plan.Load(improver.plan))(t)
+		rationale := document.Items[0].Steps[0].Rationale
+		if strings.Contains(rationale, "setfiles") || !strings.Contains(rationale, "scorecard-fixture.json") {
+			t.Fatalf("a gap row with %d bytes of detail says\n%s\nwant its scorecard named and no plan -setfiles asked before its work", len(detail), rationale)
+		}
+	}
+}
+
 // TestAMeasurementIsRefusedOnlyWhileATestFails holds SQA-633 and SQA-694: a run holding the lanes stops before its dry
 // run while a test fails on the trunk, and the plan's dispatch names that test, both by the one rule a kept result is
 // judged by (landing.FailingTests); once a fix changes what the failure ran, the run goes on and the dispatch names

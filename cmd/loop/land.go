@@ -106,6 +106,9 @@ type execRowWorld struct {
 	// ctx is the run's: its end asks each tool to end (runToolEnv) and ends each lock the landing waits for (SQA-736).
 	ctx     context.Context
 	message []byte
+	// from is the ref whose change the gate lands in place of the checkout's (landing.Options.From), none for the
+	// checkout's own.
+	from string
 	// trunk is the trunk's checkout, which keeps the checker, the configuration and the records (processlock.TrunkOf).
 	trunk processlock.Trunk
 	// configured is what the loop's configuration sets, read once, by the landing's first tool (tool).
@@ -228,6 +231,9 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, string, erro
 	if err == nil {
 		var said bytes.Buffer
 		arguments := []string{gate, "-plan", reference}
+		if w.from != "" {
+			arguments = append(arguments, "-from", w.from)
+		}
 		if messageFile != "" {
 			arguments = append(arguments, "-message-file", messageFile)
 		}
@@ -289,10 +295,11 @@ const standardInput = "-"
 // short of a confirmed landing is a failure exit. A refusal is classed and
 // recorded in the trunk's process state, so the outcome says whether the
 // change or a cause outside it refused the landing, and how often that
-// class of refusal recurred.
-func landCommand(ctx context.Context, trunk processlock.Trunk, reference, messageFile string, input io.Reader, output io.Writer) error {
+// class of refusal recurred. With from, the gate lands the change that ref holds in place of the checkout's
+// (landing.Options.From).
+func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, messageFile string, input io.Reader, output io.Writer) error {
 	if !landing.IsPlanOnlyRef(reference) && strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
-		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...]|%s [-message-file <file, or - for standard input>]", landing.PlanOnlyRef)
+		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...]|%s [-from <ref, or clone directory[:branch]>] [-message-file <file, or - for standard input>]", landing.PlanOnlyRef)
 	}
 	if err := commitReady(loopWorktree, trunk); err != nil {
 		return err
@@ -305,7 +312,7 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, messag
 		}
 	}
 	started := time.Now()
-	outcome, err := landNamingDue(trunk, &execRowWorld{ctx: ctx, message: message, trunk: trunk}, reference, messageFile, func() error { return startLanesRunner(ctx, trunk) })
+	outcome, err := landNamingDue(trunk, &execRowWorld{ctx: ctx, message: message, from: from, trunk: trunk}, reference, messageFile, func() error { return startLanesRunner(ctx, trunk) })
 	if outcome.Detail != "" {
 		// The refusal is the record of how the landing ended, a signal among the causes, so it is kept after the signal
 		// that ended the run: a second signal ends the process (processcontrol.SignalContext).

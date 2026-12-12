@@ -33,7 +33,7 @@ func TestACommitRefusesAtOnceWhereTheStoreDoesNotOpen(t *testing.T) {
 	// a git repository, so a commit that went on to build its checker would fail on that instead.
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "internal", "overgodb"), 0o755))
 	var outcome bytes.Buffer
-	err := landCommand(t.Context(), trunkAt(t, loopWorktree), "row/step", "", strings.NewReader(""), &outcome)
+	err := landCommand(t.Context(), trunkAt(t, loopWorktree), "row/step", "", "", strings.NewReader(""), &outcome)
 	if err == nil || !strings.Contains(err.Error(), "store") || !strings.Contains(err.Error(), "go run ./cmd/loop -init") || strings.Contains(err.Error(), "git") {
 		t.Fatalf("a commit with no store = %v; want it refused at once, naming the store and -init", err)
 	}

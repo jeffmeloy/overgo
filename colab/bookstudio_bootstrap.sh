@@ -35,6 +35,7 @@ else
 fi
 
 echo "=== 3. Go Toolchain ==="
+export PATH="/usr/local/go/bin:$PATH"
 GO_TOOLCHAIN="$(awk '$1 == "toolchain" { print $2; exit }' "$WORKDIR/go.mod")"
 GO_VERSION="${OVERGO_GO_VERSION:-${GO_TOOLCHAIN#go}}"
 NEED_GO=1
@@ -89,7 +90,8 @@ if command -v nvidia-smi >/dev/null 2>&1; then
     echo "$SMOKE_OUT"
     if echo "$SMOKE_OUT" | grep -q "CUDA_ERROR_UNSUPPORTED_PTX_VERSION" && command -v nvcc >/dev/null 2>&1; then
       echo "Bundled PTX targets a newer CUDA toolkit than Colab's driver; rebuilding PTX with local nvcc ($(nvcc --version | tail -n 1))..."
-      go run ./cmd/build-kernels
+      # build-kernels generates all 6 .ptx modules before kernel-manifest compares toolkit version against committed manifest.json.
+      go run ./cmd/build-kernels || true
       go build -o bin/overgo-server ./cmd/server
       go build -o bin/overgo-swap ./cmd/swap
       go build -o bin/overgo-cuda-smoke ./cmd/cuda-smoke

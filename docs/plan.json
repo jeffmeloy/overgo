@@ -33,7 +33,8 @@
             "internal/inference/strata_round_ready_model_test.go",
             "internal/inference/strata_round_tier.go",
             "internal/repoanalysis/tuning_table_test.go",
-            "internal/strataspec/draft_policy.go"
+            "internal/strataspec/draft_policy.go",
+            "internal/inference/strata_round_model_test.go"
           ],
           "rationale": "ProbeLinkGBps scales the PCIe share by a timed 1.28 GB copy and falls back silently on four CUDA errors. strataAdapt fires every four windows whose sizes follow time.Since, over usage that counts rejected drafts. Delete the probe and TimeCopiesHtoD. Count usage and adapt at a fixed committed-token cadence. Prove on host that different window splits and rejected drafts give identical usage, swap sets and share. Sweep inference and executor for other timed placement."
         }
@@ -56,7 +57,9 @@
             "internal/cuda/executor/ring_wait_test.go",
             "internal/cuda/executor/strata_drafter_run.go",
             "internal/cuda/executor/strata_round_run.go",
-            "internal/inference/strata_round_generate.go"
+            "internal/inference/strata_round_generate.go",
+            "internal/cuda/executor/strata_round.go",
+            "internal/cuda/executor/strata_drafter.go"
           ],
           "rationale": "SQA-799. Measure queries, CPU and blocked handoffs per token. Isolate bounded query backoff, serialized handoff reuse and first-draft spin only where costly. Preserve flush, wrap, completion, error, cleanup and cancellation latency. Verify identical greedy output, first-output, throughput and peak-device-memory in uninstrumented paired runs. Profile allocations separately. Keep host checks and measured gains or record no change."
         }
@@ -454,7 +457,16 @@
           "title": "Prove import to SFT on pinned M1 and measure repeated preparation of a small selected view.",
           "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestImportedSFTInventoryMatchesTheAdmittedM1Rows$'",
           "files": [
-            "internal/trainingworkflow"
+            "internal/trainingworkflow",
+            "internal/dataset/register.go",
+            "internal/dataset/register_test.go",
+            "internal/dataset/catalog_retention_test.go",
+            "cmd/overgodb/query_test.go",
+            "cmd/train/route_seriesforecast_objective_test.go",
+            "cmd/train/route_tabular_test.go",
+            "internal/audioparity/cpu_baseline_test.go",
+            "internal/server/browse_datasets_test.go",
+            "internal/trainingdata/inventory_asset_test.go"
           ],
           "rationale": "Use the existing crosswalk and combine_sharegpt pin at 6dfb8ff. Match admitted IDs, exclusions, source occurrences and inventory under the normal Go reader. Require identical artifacts on unchanged replay. Compare interrupted resume with a clean import. Preserve exact order, digests and groups across batch sizes. Report bytes read, scanned records, allocations and time to first batch. Reuse receipts only for matching inputs, configuration and producer identity."
         },
@@ -1203,7 +1215,9 @@
           "verify": "go test ./internal/latentimage -count=1 -run '^TestMOSSVerifierFailsExactBoundaries$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestLiveEditReferenceParity$'",
           "files": [
             "internal/latentimage",
-            "internal/latentvideo"
+            "internal/latentvideo",
+            "internal/sampling/edit_flow.go",
+            "internal/sampling/schedules.go"
           ],
           "rationale": "Use dtype and reduction geometry or measured spread from matched reference pins. Preserve ComfyUI and upstream checks. Extend the nearest comparison to catch stale pins and show the previously hidden relative L2 and MAE regressions remain detectable. Derive oversized Wan test inputs from the available budget. Check the committed pins in read-only mode before admitting Wan results. Refresh affected evidence after rounding changes."
         },

@@ -16,6 +16,44 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "retest-failed-first",
+      "title": "A lane holding a due test that last failed is re-tested before lanes whose owed tests all passed",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The one lane order puts a failed due test first, then the oldest owed pass",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst$'",
+          "files": [
+            "cmd/validate/lane_reach.go",
+            "cmd/validate/lane_starve_test.go",
+            "internal/plan/test_passes.go"
+          ],
+          "rationale": "SQA-797. d52af7e99 replaced the lane order with plan.CompareWaited, which reads only whether a lane owes and its oldest owed pass, and deleted the failed-first rule (SQA-720): a lane holding a due test that last failed now waits behind hours of older passing lanes (models owes 401 tests since Dec 11 02:17). LaneOwed records whether an owed step last failed; CompareWaited orders owing lanes with a failed due test first, then oldest pass. The finding stands as written in docs/sqa_findings.json."
+        }
+      ]
+    },
+    {
+      "id": "worktree-test-records",
+      "title": "Each test's last result and reach have one home per repository, the trunk's, from any checkout",
+      "steps": [
+        {
+          "id": "do",
+          "title": "TestResults and TestReach are trunk entries and every reader and writer takes the Trunk",
+          "verify": "go test ./internal/plan ./cmd/loop -count=1 -run '^(TestDispatchFromALinkedWorktreeNamesTheTrunksFailingTests|TestStatusFromALinkedWorktreeKeepsTheTrunksLaneStandings|TestACycleFromALinkedWorktreeIsRefusedByARedTrunk)$'",
+          "files": [
+            "cmd/loop",
+            "cmd/loophook",
+            "cmd/plan",
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan",
+            "internal/processlock"
+          ],
+          "rationale": "SQA-796. TestResults and TestReach are still checkout-local StateEntry values though the trunk keeps them: from a linked worktree FailingTests, ResolveDispatch, loop -improve and loop -status miss a red trunk, and loop -status overwrites the trunk's status.json with empty lane standings. Make both processlock.TrunkEntry, readers and writers take the Trunk, delete the cmp.Or(trunk, root) workarounds, sweep every caller. The finding stands as written in docs/sqa_findings.json."
+        }
+      ]
+    },
+    {
       "id": "parked-run-on-card",
       "title": "A run that parks the served model is proven on the real card, handler and runner together",
       "steps": [

@@ -118,9 +118,13 @@ type ProjectConfig struct {
 	UpscaleScale    int           `json:"upscale_scale"`
 	MaxShotsPerChap int           `json:"max_shots_per_chapter"`
 	TargetBeatWords int           `json:"target_beat_words,omitempty"`
-	VideoSteps      int           `json:"video_steps,omitempty"`
-	FlavourSkill    string        `json:"flavour_skill,omitempty"`
-	CrossfadeSec    float64       `json:"crossfade_sec,omitempty"`
+	VideoSteps         int           `json:"video_steps,omitempty"`
+	FlavourSkill       string        `json:"flavour_skill,omitempty"`
+	CrossfadeSec       float64       `json:"crossfade_sec,omitempty"`
+	LatentUpscale      bool          `json:"latent_upscale,omitempty"`
+	RefineWidth        int           `json:"refine_width,omitempty"`
+	RefineHeight       int           `json:"refine_height,omitempty"`
+	UseSparseAttention bool          `json:"use_sparse_attention,omitempty"`
 }
 
 // LoRASelection binds one catalog or custom LoRA with a weight.
@@ -155,14 +159,17 @@ type CharacterCard struct {
 	Tags            []string `json:"tags,omitempty"`
 }
 
-// AssetCard holds a canonical location or prop reference image.
+// AssetCard holds a canonical location or prop reference image (plus optional reverse angle
+// for Filmworkbench-style two-view room consistency across shot and reverse-shot cuts).
 type AssetCard struct {
-	ID           string `json:"id"`
-	Kind         string `json:"kind"` // "location" or "prop"
-	Name         string `json:"name"`
-	VisualPrompt string `json:"visual_prompt"`
-	ImagePath    string `json:"image_path,omitempty"`
-	SlotIndex    int    `json:"slot_index"`
+	ID                  string `json:"id"`
+	Kind                string `json:"kind"` // "location" or "prop"
+	Name                string `json:"name"`
+	VisualPrompt        string `json:"visual_prompt"`
+	ReverseVisualPrompt string `json:"reverse_visual_prompt,omitempty"`
+	ImagePath           string `json:"image_path,omitempty"`
+	ReverseImagePath    string `json:"reverse_image_path,omitempty"`
+	SlotIndex           int    `json:"slot_index"`
 }
 
 // Chapter groups ordered scenes derived from the source book.

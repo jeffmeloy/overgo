@@ -903,21 +903,52 @@ func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, promp
 	return rel, nil
 }
 
-// generateStillViaComfyH3 renders a crisp 5-frame MiniMax H3 still (minimum 17*0+5 grid)
-// in the exact same Qwen3-VL + H3 visual VAE latent space and extracts a clean PNG reference card.
+// freeComfyVRAM asks ComfyUI to drop cached diffusion/encoder weights before running
+// a heavy LLM/VLM pass (e.g. Qwen4-35B-A3B) on the same 24 GB GPU.
+func freeComfyVRAM(ctx context.Context, p *Project) {
+	if p == nil || strings.TrimSpace(p.Config.ComfyURL) == "" {
+		return
+	}
+	_ = h3.NewComfyWorker(p.Config.ComfyURL).FreeMemory(ctx)
+}
+
+// generateStillViaComfyH3 generates a crisp cinema reference card PNG via dedicated
+// MiniMax-H3-Image (1344x768 INT8 ConvRot, 8-step euler) when installed on ComfyUI,
+// falling back to a 5-frame MiniMax H3 Ref2VA still if H3-Image weights are absent.
 func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
+	worker := h3.NewComfyWorker(p.Config.ComfyURL)
+	seed := seedFromString(outRel)
+	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".png"
+	absPNG, relPNG, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return "", err
+	}
+
+	// Primary: Dedicated MiniMax-H3-Image (sharp 1344x768 studio photography in shared Qwen3-VL space).
+	if imgBytes, err := worker.RenderImage(ctx, h3.ImageSpec{
+		Prompt: "Ultra-sharp 35mm cinema reference photograph, natural film grain, balanced studio key lighting, crisp facial skin texture and fabric weave: " + prompt,
+		Width:  1344,
+		Height: 768,
+		Steps:  8,
+		Seed:   seed,
+	}); err == nil && len(imgBytes) > 1024 {
+		if err := os.WriteFile(absPNG, imgBytes, 0o644); err != nil {
+			return "", err
+		}
+		return relPNG, nil
+	}
+
+	// Fallback: 5-frame Ref2VA still when dedicated MiniMax-H3-Image checkpoint is not installed.
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return "", err
 	}
-	worker := h3.NewComfyWorker(p.Config.ComfyURL)
-	seed := seedFromString(outRel)
 	w := p.Config.Width
 	h := p.Config.Height
 	if w <= 0 {
-		w = 832
+		w = 960
 	}
 	if h <= 0 {
-		h = 480
+		h = 544
 	}
 	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
 		Graph:        "ref2va",
@@ -926,7 +957,7 @@ func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Proj
 		Height:       h,
 		Frames:       5,
 		FPS:          24,
-		Steps:        6,
+		Steps:        8,
 		Seed:         seed,
 		UseSpeedLoRA: p.Config.UseSpeedLoRA,
 	})
@@ -939,11 +970,6 @@ func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Proj
 	}
 	defer os.Remove(tmpMP4)
 
-	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".png"
-	absPNG, relPNG, err := b.store.ArtifactPath(p.ID, outRel)
-	if err != nil {
-		return "", err
-	}
 	if err := ExtractLastFramePNG(ctx, tmpMP4, absPNG); err != nil {
 		return "", err
 	}
@@ -1341,7 +1367,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	}
 
 	// Collect photorealistic visual reference files in exact <Picture 1..N> order matching
-	// DirectorPrompt bindings: Character Face Cards -> Scene Location Card -> [Optional Closing Frame of previous shot].
+	// DirectorPrompt bindings: Character Face Cards -> Dual Empty Room Views -> Prop Cards.
 	var refPaths []string
 	addRef := func(rel string) {
 		rel = strings.TrimSpace(rel)
@@ -1366,37 +1392,75 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		for _, loc := range p.Locations {
 			if loc.ID == sc.LocationID {
 				addRef(loc.ImagePath)
-				break
+				if strings.TrimSpace(loc.ReverseImagePath) != "" {
+					addRef(loc.ReverseImagePath)
+				}
+			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" {
+				addRef(loc.ImagePath)
 			}
 		}
 	}
+
+	// True seamless continuity: for continuous_latent shots, anchor the previous shot's
+	// exact closing frame at frame_idx=0 inside MiniMax H3's Video VAE latent space via MiniMaxH3AddGuide!
+	var startGuideAbs string
 	if parentLastFrameRel != "" {
-		before := len(refPaths)
-		addRef(parentLastFrameRel)
-		if len(refPaths) > before {
-			slot := len(refPaths)
-			if !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
-				prompt = fmt.Sprintf("CONTINUITY ANCHOR: <Picture %d> is the exact closing frame of the previous shot; begin seamlessly from <Picture %d> preserving lighting, wardrobe, and camera momentum.\n", slot, slot) + prompt
+		cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentLastFrameRel))
+		if _, err := os.Stat(cand); err == nil {
+			if shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent" {
+				startGuideAbs = cand
+			} else {
+				// On intentional cuts (match_cut/dissolve), keep closing frame as trailing reference only.
+				before := len(refPaths)
+				addRef(parentLastFrameRel)
+				if len(refPaths) > before {
+					slot := len(refPaths)
+					if !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
+						prompt = fmt.Sprintf("CONTINUITY REFERENCE: <Picture %d> shows the lighting and wardrobe from the preceding shot.\n", slot) + prompt
+					}
+				}
 			}
 		}
 	}
-	// NOTE: 3D Action Director clay/pose/depth passes (shot.BlockingPasses) are baked for
-	// ControlNet / 3D stage blocking preview — do NOT feed grey clay renders into Ref2VA's
-	// photorealistic appearance ref_images slots, which must stay pure photo cards + previous closing frame.
+
+	steps := p.Config.VideoSteps
+	if steps <= 0 {
+		if p.Config.UseSpeedLoRA {
+			steps = 8
+		} else {
+			steps = 20
+		}
+	}
+	latentUpscaler := ""
+	refW, refH := p.Config.RefineWidth, p.Config.RefineHeight
+	if p.Config.LatentUpscale {
+		latentUpscaler = "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+		if refW <= 0 {
+			refW = 1600
+		}
+		if refH <= 0 {
+			refH = 896
+		}
+	}
 
 	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
-		Graph:          graph,
-		Prompt:         prompt,
-		Width:          p.Config.Width,
-		Height:         p.Config.Height,
-		Frames:         frames,
-		FPS:            fps,
-		Steps:          p.VRAMPlan.RecommendedSteps,
-		Seed:           shot.Seed,
-		UseSpeedLoRA:   p.Config.UseSpeedLoRA,
-		LoRAs:          loraNodes,
-		RefImagePaths:  refPaths,
-		ParentTailFile: validatedTail,
+		Graph:               graph,
+		Prompt:              prompt,
+		Width:               p.Config.Width,
+		Height:              p.Config.Height,
+		Frames:              frames,
+		FPS:                 fps,
+		Steps:               steps,
+		Seed:                shot.Seed,
+		UseSpeedLoRA:        p.Config.UseSpeedLoRA,
+		LoRAs:               loraNodes,
+		RefImagePaths:       refPaths,
+		StartGuideImagePath: startGuideAbs,
+		ParentTailFile:      validatedTail,
+		LatentUpscaleModel:  latentUpscaler,
+		RefineWidth:         refW,
+		RefineHeight:        refH,
+		UseSparseAttention:  p.Config.UseSparseAttention,
 	})
 	if err != nil {
 		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)
@@ -1443,6 +1507,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 }
 
 func (b *OvergoHTTPBackend) DirectShot(ctx context.Context, p *Project, req director.DirectRequest) (director.DirectResult, error) {
+	freeComfyVRAM(ctx, p)
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	ctrlModel := b.client.ResolveModel(p.ControllingModel())
 	chatFn := func(callCtx context.Context, sysPrompt, userPrompt string) (string, error) {
@@ -1475,6 +1540,7 @@ func (b *OvergoHTTPBackend) DirectShot(ctx context.Context, p *Project, req dire
 }
 
 func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error) {
+	freeComfyVRAM(ctx, p)
 	round := maxInt(1, in.Round)
 	ctrlModel := p.ControllingModel()
 	now := time.Now().UTC()

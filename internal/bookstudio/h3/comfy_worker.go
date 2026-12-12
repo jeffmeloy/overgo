@@ -21,24 +21,50 @@ type LoRANodeSpec struct {
 	Strength float64 `json:"strength"`
 }
 
+// ImageSpec specifies one dedicated MiniMax-H3-Image studio asset (character portrait,
+// dual-view empty room, or prop sheet) rendered via ComfyUI's MiniMaxH3ImageConditioning.
+type ImageSpec struct {
+	UNETFile      string   // default: minimax_h3_image_pruned_int8_convrot.safetensors
+	EncoderFile   string   // default: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+	ImageVAEFile  string   // default: minimax_h3_image_vae_fp16.safetensors
+	Prompt        string
+	Width         int      // default: 1344 (multiple of 32)
+	Height        int      // default: 768 (multiple of 32)
+	Steps         int      // default: 8 (euler + simple)
+	Seed          int64
+	RefImagePaths []string // optional <Picture 1..N> references (e.g., face portrait for full-body, View A for reverse room)
+}
+
 // RenderSpec specifies one MiniMax H3 shot submitted to a ComfyUI H3 worker.
 type RenderSpec struct {
-	Graph          string         // "fl2va" or "ref2va"
-	UNETFile       string         // e.g. minimax_h3_ref2va_pruned_int8_convrot.safetensors
-	EncoderFile    string         // e.g. qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
-	VisualVAEFile  string         // e.g. minimax_h3_video_vae_fp16.safetensors
-	AudioVAEFile   string         // e.g. minimax_h3_audio_vae_fp32.safetensors
-	Prompt         string
-	Width          int
-	Height         int
-	Frames         int
-	FPS            int
-	Steps          int
-	Seed           int64
-	UseSpeedLoRA   bool
-	LoRAs          []LoRANodeSpec
-	RefImagePaths  []string // local PNG/JPG character/location sheets uploaded via /upload/image
-	ParentTailFile string
+	Graph               string         // "fl2va" or "ref2va"
+	UNETFile            string         // default: minimax_h3_ref2va_pruned_int8_convrot.safetensors
+	EncoderFile         string         // default: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+	VisualVAEFile       string         // default: minimax_h3_video_vae_fp16.safetensors
+	AudioVAEFile        string         // default: minimax_h3_audio_vae_fp32.safetensors
+	Prompt              string
+	Width               int            // default: 960 (multiple of 32; 16:9 sweet spot for Pass 1)
+	Height              int            // default: 544 (multiple of 32)
+	Frames              int            // snapped to 17*k + 5
+	FPS                 int
+	Steps               int            // default: 8 with Turbo-8 (er_sde+beta) or 20 native (res_multistep+simple)
+	Seed                int64
+	UseSpeedLoRA        bool           // true = Turbo-8 v1.1 768p (er_sde+beta, 8 steps); false = native 20-step res_multistep+simple
+	SpeedLoRAFile       string         // optional override; default minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors
+	SamplerName         string         // optional override
+	SchedulerName       string         // optional override
+	ShiftVideo          float64        // optional override (>0 enables MiniMaxH3SigmaShift)
+	ShiftAudio          float64        // optional override
+	LoRAs               []LoRANodeSpec
+	RefImagePaths       []string       // local PNG/JPG character/room/prop sheets uploaded via /upload/image
+	StartGuideImagePath string         // optional closing frame of previous shot anchored at frame_idx=0 via MiniMaxH3AddGuide
+	ParentTailFile      string
+	LatentUpscaleModel  string         // optional e.g. minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors
+	RefineWidth         int            // Stage-2 latent upscale width (e.g. 1536 or 1920, multiple of 32)
+	RefineHeight        int            // Stage-2 latent upscale height (e.g. 864 or 1088, multiple of 32)
+	RefineSteps         int            // Stage-2 denoise refinement steps (default 4)
+	RefineDenoise       float64        // Stage-2 denoise strength (default 0.50 "faithful detail")
+	UseSparseAttention  bool           // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=20%, start=0.2)
 }
 
 // ComfyWorker bridges BookStudio to an isolated ComfyUI + MiniMax H3 worker
@@ -121,17 +147,135 @@ func (w *ComfyWorker) UploadImage(ctx context.Context, localPath string) (string
 	return parsed.Name, nil
 }
 
-// BuildWorkflowGraph builds a real ComfyUI API graph using ComfyUI's native
-// MiniMaxH3ReferenceToVideo + SamplerCustomAdvanced + VAEDecode + VAEDecodeAudio +
-// CreateVideo + SaveVideo nodes (plus chained LoRA loaders for Pika H3 Flex 6-step LCM
-// and up to 3 curated film LoRAs).
+// BuildImageWorkflowGraph builds a dedicated ComfyUI MiniMax-H3-Image API graph
+// using minimax_h3_image_pruned_int8_convrot + MiniMaxH3ImageConditioning + euler/simple
+// for razor-sharp studio character portraits, dual empty room views, and prop sheets.
+func BuildImageWorkflowGraph(spec ImageSpec, uploadedRefs []string) map[string]any {
+	unet := spec.UNETFile
+	if unet == "" {
+		unet = "minimax_h3_image_pruned_int8_convrot.safetensors"
+	}
+	enc := spec.EncoderFile
+	if enc == "" {
+		enc = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+	}
+	vae := spec.ImageVAEFile
+	if vae == "" {
+		vae = "minimax_h3_image_vae_fp16.safetensors"
+	}
+	width := snap32(spec.Width, 1344)
+	height := snap32(spec.Height, 768)
+	steps := spec.Steps
+	if steps <= 0 {
+		steps = 8
+	}
+
+	graph := map[string]any{
+		"1": map[string]any{
+			"class_type": "UNETLoader",
+			"inputs":     map[string]any{"unet_name": unet, "weight_dtype": "default"},
+		},
+		"2": map[string]any{
+			"class_type": "CLIPLoader",
+			"inputs":     map[string]any{"clip_name": enc, "type": "minimax", "device": "default"},
+		},
+		"3": map[string]any{
+			"class_type": "VAELoader",
+			"inputs":     map[string]any{"vae_name": vae},
+		},
+	}
+
+	condInputs := map[string]any{
+		"clip":   []any{"2", 0},
+		"vae":    []any{"3", 0},
+		"prompt": spec.Prompt,
+		"width":  width,
+		"height": height,
+	}
+	nextID := 10
+	for i, name := range uploadedRefs {
+		if i >= 6 {
+			break
+		}
+		id := fmt.Sprintf("%d", nextID)
+		nextID++
+		graph[id] = map[string]any{
+			"class_type": "LoadImage",
+			"inputs":     map[string]any{"image": name},
+		}
+		condInputs[fmt.Sprintf("images.image_%d", i)] = []any{id, 0}
+	}
+	graph["50"] = map[string]any{
+		"class_type": "MiniMaxH3ImageConditioning",
+		"inputs":     condInputs,
+	}
+	graph["55"] = map[string]any{
+		"class_type": "RandomNoise",
+		"inputs":     map[string]any{"noise_seed": spec.Seed},
+	}
+	graph["56"] = map[string]any{
+		"class_type": "BasicGuider",
+		"inputs":     map[string]any{"model": []any{"1", 0}, "conditioning": []any{"50", 0}},
+	}
+	graph["57"] = map[string]any{
+		"class_type": "KSamplerSelect",
+		"inputs":     map[string]any{"sampler_name": "euler"},
+	}
+	graph["58"] = map[string]any{
+		"class_type": "BasicScheduler",
+		"inputs":     map[string]any{"model": []any{"1", 0}, "scheduler": "simple", "steps": steps, "denoise": 1.0},
+	}
+	graph["60"] = map[string]any{
+		"class_type": "SamplerCustomAdvanced",
+		"inputs": map[string]any{
+			"noise":        []any{"55", 0},
+			"guider":       []any{"56", 0},
+			"sampler":      []any{"57", 0},
+			"sigmas":       []any{"58", 0},
+			"latent_image": []any{"50", 1},
+		},
+	}
+	graph["65"] = map[string]any{
+		"class_type": "VAEDecode",
+		"inputs":     map[string]any{"samples": []any{"60", 0}, "vae": []any{"3", 0}},
+	}
+	graph["70"] = map[string]any{
+		"class_type": "SaveImage",
+		"inputs":     map[string]any{"images": []any{"65", 0}, "filename_prefix": "bookstudio_h3_asset"},
+	}
+	return graph
+}
+
+func snap32(v, fallback int) int {
+	if v <= 0 {
+		v = fallback
+	}
+	v = ((v + 16) / 32) * 32
+	if v < 32 {
+		v = 32
+	}
+	return v
+}
+
+// BuildWorkflowGraph builds a production ComfyUI API graph using:
+//   - INT8 ConvRot precision checkpoint (preferred by Comfy-Org on cu130)
+//   - Optimal sampling: Turbo-8 v1.1 768p (er_sde + beta, 8 steps) or Native 20-step (res_multistep + simple)
+//   - MiniMaxH3AddGuide(frame_idx=0) for exact last-frame -> latent-beginning continuity across shots
+//   - Optional Stage-2 3D-Conv Latent Upscale + Detail Refinement (MiniMaxH3LatentUpscaleWithModel)
+//   - High-bitrate CRF 17 H.264 + untouched 32 kHz stereo AudioVAE output
 func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
+	return BuildWorkflowGraphWithGuide(spec, uploadedRefs, "")
+}
+
+// BuildWorkflowGraphWithGuide builds the full MiniMax H3 workflow graph with an optional
+// uploaded closing-frame image anchored at frame_idx=0 via MiniMaxH3AddGuide.
+func BuildWorkflowGraphWithGuide(spec RenderSpec, uploadedRefs []string, uploadedGuideImage string) map[string]any {
 	unet := spec.UNETFile
 	if unet == "" {
 		if spec.Graph == "fl2va" {
-			unet = "minimax_h3_fl2va_pruned_fp8_scaled.safetensors"
+			unet = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 		} else {
-			unet = "minimax_h3_ref2va_pruned_fp8_scaled.safetensors"
+			unet = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
 		}
 	}
 	enc := spec.EncoderFile
@@ -150,38 +294,37 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 	if fps <= 0 {
 		fps = 24
 	}
-	width := spec.Width
-	if width <= 0 {
-		width = 832
-	}
-	width = ((width + 16) / 32) * 32
-	if width < 32 {
-		width = 32
-	}
-	height := spec.Height
-	if height <= 0 {
-		height = 480
-	}
-	height = ((height + 16) / 32) * 32
-	if height < 32 {
-		height = 32
-	}
-	// MiniMax H3 temporal VAE requires length == 17*k + 5 (e.g. 5, 22, 39, 56, 73, 90, 107, 124).
+	width := snap32(spec.Width, 960)
+	height := snap32(spec.Height, 544)
+	// MiniMax H3 temporal VAE requires length == 17*k + 5 (e.g. 5, 22, 39, 56, 73, 90, 107, 124, 141, 158).
 	length := spec.Frames
 	if length < 5 {
-		length = 56
+		length = 107
 	}
 	length = length + (5-(length%17)+17)%17
 
-	sampler := "res_multistep"
+	sampler := spec.SamplerName
+	scheduler := spec.SchedulerName
 	steps := spec.Steps
-	if steps <= 0 {
-		steps = 20
-	}
 	if spec.UseSpeedLoRA {
-		sampler = "lcm"
-		if spec.Steps <= 0 || spec.Steps > 12 {
-			steps = 6
+		if sampler == "" {
+			sampler = "er_sde"
+		}
+		if scheduler == "" {
+			scheduler = "beta"
+		}
+		if steps <= 0 || steps > 12 {
+			steps = 8
+		}
+	} else {
+		if sampler == "" {
+			sampler = "res_multistep"
+		}
+		if scheduler == "" {
+			scheduler = "simple"
+		}
+		if steps <= 0 {
+			steps = 20
 		}
 	}
 
@@ -216,14 +359,18 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		},
 	}
 
-	// Chain LoRAs (optional Pika H3 Flex 6-step LCM + up to 3 curated LoRAs) onto model output.
+	// Chain LoRAs (optional Turbo-8 v1.1 768p + up to 3 curated film LoRAs) onto model output.
 	modelRef := []any{"5", 0}
 	nextID := 10
 	loras := make([]LoRANodeSpec, 0, len(spec.LoRAs)+1)
 	if spec.UseSpeedLoRA {
-		speedFile := "pika_h3_flex_ref2va_v1_bf16.safetensors"
-		if spec.Graph == "fl2va" {
-			speedFile = "pika_h3_flex_fl2va_v1_bf16.safetensors"
+		speedFile := spec.SpeedLoRAFile
+		if speedFile == "" {
+			if spec.Graph == "fl2va" {
+				speedFile = "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"
+			} else {
+				speedFile = "minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors"
+			}
 		}
 		loras = append(loras, LoRANodeSpec{File: speedFile, Strength: 1.0})
 	}
@@ -242,18 +389,55 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		modelRef = []any{id, 0}
 	}
 
-	// Apply MiniMax H3 video/audio dual sigma shift (12.0 video / 3.0 audio).
-	graph["45"] = map[string]any{
-		"class_type": "MiniMaxH3SigmaShift",
-		"inputs": map[string]any{
-			"model":       modelRef,
-			"shift_video": 12.0,
-			"shift_audio": 3.0,
-		},
+	// Only override built-in sigma shifts when explicitly configured.
+	if spec.ShiftVideo > 0 || spec.ShiftAudio > 0 {
+		sv := spec.ShiftVideo
+		if sv <= 0 {
+			sv = 12.0
+		}
+		sa := spec.ShiftAudio
+		if sa <= 0 {
+			sa = 3.0
+		}
+		graph["45"] = map[string]any{
+			"class_type": "MiniMaxH3SigmaShift",
+			"inputs": map[string]any{
+				"model":       modelRef,
+				"shift_video": sv,
+				"shift_audio": sa,
+			},
+		}
+		modelRef = []any{"45", 0}
 	}
-	modelRef = []any{"45", 0}
 
-	// Upload & wire up to 9 reference images in exact <Picture 1..N> order into MiniMaxH3ReferenceToVideo.
+	// Optional Comfy Kitchen INT8 attention + BlockSparseAttention (SLA 20% after 20% dense prefix,
+	// preserving exact_kv_and_rows on all reference conditioning tokens for 2x+ high-res speedup).
+	if spec.UseSparseAttention {
+		graph["46"] = map[string]any{
+			"class_type": "ModelAttentionBackend",
+			"inputs": map[string]any{
+				"model":     modelRef,
+				"attention": "comfy kitchen attention",
+			},
+		}
+		graph["47"] = map[string]any{
+			"class_type": "BlockSparseAttention",
+			"inputs": map[string]any{
+				"model":                  []any{"46", 0},
+				"selection":              "sla",
+				"selection.keep_percent": 20.0,
+				"start_percent":          0.2,
+				"end_percent":            1.0,
+				"dense_blocks":           "",
+				"min_tokens":             12288,
+				"extra_tokens":           256,
+				"sink_conditioning":      "exact_kv_and_rows",
+			},
+		}
+		modelRef = []any{"47", 0}
+	}
+
+	// Upload & wire up to 9 photorealistic reference images in exact <Picture 1..N> order.
 	condInputs := map[string]any{
 		"clip":           []any{"2", 0},
 		"vae":            []any{"3", 0},
@@ -264,6 +448,7 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		"length":         length,
 		"ref_image_size": "match",
 	}
+	refLoadIDs := make([]string, 0, len(uploadedRefs))
 	for i, name := range uploadedRefs {
 		if i >= 9 {
 			break
@@ -275,10 +460,35 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 			"inputs":     map[string]any{"image": name},
 		}
 		condInputs[fmt.Sprintf("ref_images.ref_image_%d", i)] = []any{id, 0}
+		refLoadIDs = append(refLoadIDs, id)
 	}
 	graph["50"] = map[string]any{
 		"class_type": "MiniMaxH3ReferenceToVideo",
 		"inputs":     condInputs,
+	}
+
+	// True seamless clip continuity: anchor the previous shot's closing frame directly at frame_idx=0
+	// inside MiniMax H3's Video VAE latent space via MiniMaxH3AddGuide!
+	condRef := []any{"50", 0}
+	var guideLoadID string
+	if strings.TrimSpace(uploadedGuideImage) != "" {
+		guideLoadID = fmt.Sprintf("%d", nextID)
+		nextID++
+		graph[guideLoadID] = map[string]any{
+			"class_type": "LoadImage",
+			"inputs":     map[string]any{"image": uploadedGuideImage},
+		}
+		graph["52"] = map[string]any{
+			"class_type": "MiniMaxH3AddGuide",
+			"inputs": map[string]any{
+				"positive":  condRef,
+				"vae":       []any{"3", 0},
+				"latent":    []any{"50", 1},
+				"image":     []any{guideLoadID, 0},
+				"frame_idx": 0,
+			},
+		}
+		condRef = []any{"52", 0}
 	}
 
 	graph["55"] = map[string]any{
@@ -289,7 +499,7 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		"class_type": "BasicGuider",
 		"inputs": map[string]any{
 			"model":        modelRef,
-			"conditioning": []any{"50", 0},
+			"conditioning": condRef,
 		},
 	}
 	graph["57"] = map[string]any{
@@ -300,7 +510,7 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		"class_type": "BasicScheduler",
 		"inputs": map[string]any{
 			"model":     modelRef,
-			"scheduler": "simple",
+			"scheduler": scheduler,
 			"steps":     steps,
 			"denoise":   1.0,
 		},
@@ -315,12 +525,111 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 			"latent_image": []any{"50", 1},
 		},
 	}
-	// Separate H3's nested AV latent pair into [0]=video_latent and [1]=audio_latent.
+
+	finalAVLatent := []any{"60", 0}
+	audioSourceAV := []any{"60", 0}
+
+	// Optional Stage-2 Learned 3D-Conv Latent Upscale + Detail Refinement:
+	// Upscales ONLY the 3D video latent to RefineWidth x RefineHeight while keeping
+	// Pass-1's exact 32 kHz lip-synced stereo audio latent intact, then runs a crisp 4-step detail pass.
+	if strings.TrimSpace(spec.LatentUpscaleModel) != "" && spec.RefineWidth > width && spec.RefineHeight > height {
+		refW := snap32(spec.RefineWidth, 1536)
+		refH := snap32(spec.RefineHeight, 864)
+		refSteps := spec.RefineSteps
+		if refSteps <= 0 {
+			refSteps = 4
+		}
+		refDenoise := spec.RefineDenoise
+		if refDenoise <= 0 || refDenoise >= 1.0 {
+			refDenoise = 0.50
+		}
+		graph["80"] = map[string]any{
+			"class_type": "LatentUpscaleModelLoader",
+			"inputs":     map[string]any{"model_name": spec.LatentUpscaleModel},
+		}
+		graph["81"] = map[string]any{
+			"class_type": "MiniMaxH3LatentUpscaleWithModel",
+			"inputs": map[string]any{
+				"model":   []any{"80", 0},
+				"samples": []any{"60", 0},
+				"width":   refW,
+				"height":  refH,
+			},
+		}
+		cond2Inputs := map[string]any{
+			"clip":           []any{"2", 0},
+			"vae":            []any{"3", 0},
+			"audio_vae":      []any{"4", 0},
+			"prompt":         spec.Prompt,
+			"width":          refW,
+			"height":         refH,
+			"length":         length,
+			"ref_image_size": "match",
+		}
+		for i, loadID := range refLoadIDs {
+			cond2Inputs[fmt.Sprintf("ref_images.ref_image_%d", i)] = []any{loadID, 0}
+		}
+		graph["82"] = map[string]any{
+			"class_type": "MiniMaxH3ReferenceToVideo",
+			"inputs":     cond2Inputs,
+		}
+		cond2Ref := []any{"82", 0}
+		if guideLoadID != "" {
+			graph["83"] = map[string]any{
+				"class_type": "MiniMaxH3AddGuide",
+				"inputs": map[string]any{
+					"positive":  cond2Ref,
+					"vae":       []any{"3", 0},
+					"latent":    []any{"81", 0},
+					"image":     []any{guideLoadID, 0},
+					"frame_idx": 0,
+				},
+			}
+			cond2Ref = []any{"83", 0}
+		}
+		graph["84"] = map[string]any{
+			"class_type": "RandomNoise",
+			"inputs":     map[string]any{"noise_seed": spec.Seed + 777},
+		}
+		graph["85"] = map[string]any{
+			"class_type": "BasicGuider",
+			"inputs":     map[string]any{"model": modelRef, "conditioning": cond2Ref},
+		}
+		graph["86"] = map[string]any{
+			"class_type": "BasicScheduler",
+			"inputs": map[string]any{
+				"model":     modelRef,
+				"scheduler": scheduler,
+				"steps":     refSteps,
+				"denoise":   refDenoise,
+			},
+		}
+		graph["87"] = map[string]any{
+			"class_type": "SamplerCustomAdvanced",
+			"inputs": map[string]any{
+				"noise":        []any{"84", 0},
+				"guider":       []any{"85", 0},
+				"sampler":      []any{"57", 0},
+				"sigmas":       []any{"86", 0},
+				"latent_image": []any{"81", 0},
+			},
+		}
+		finalAVLatent = []any{"87", 0}
+	}
+
+	// Separate H3's nested AV latent pair: video from final (optionally refined) pass,
+	// audio from Pass-1 so lip-synced stereo voice stays razor-clean and unperturbed.
 	graph["62"] = map[string]any{
 		"class_type": "LTXVSeparateAVLatent",
-		"inputs": map[string]any{
-			"av_latent": []any{"60", 0},
-		},
+		"inputs":     map[string]any{"av_latent": finalAVLatent},
+	}
+	audioLatentRef := []any{"62", 1}
+	if finalAVLatent[0] != audioSourceAV[0] {
+		graph["63"] = map[string]any{
+			"class_type": "LTXVSeparateAVLatent",
+			"inputs":     map[string]any{"av_latent": audioSourceAV},
+		}
+		audioLatentRef = []any{"63", 1}
 	}
 	graph["65"] = map[string]any{
 		"class_type": "VAEDecode",
@@ -332,7 +641,7 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 	graph["66"] = map[string]any{
 		"class_type": "VAEDecodeAudio",
 		"inputs": map[string]any{
-			"samples": []any{"62", 1},
+			"samples": audioLatentRef,
 			"vae":     []any{"4", 0},
 		},
 	}
@@ -347,17 +656,44 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 	graph["70"] = map[string]any{
 		"class_type": "SaveVideo",
 		"inputs": map[string]any{
-			"video":           []any{"68", 0},
-			"filename_prefix": "bookstudio_h3",
-			"format":          "mp4",
-			"codec":           "h264",
+			"video":                      []any{"68", 0},
+			"filename_prefix":            "bookstudio_h3",
+			"format":                     "mp4",
+			"format.codec":               "h264",
+			"format.codec.encoding":      "re-encode",
+			"format.codec.encoding.crf":  17,
+			"codec":                      "h264",
 		},
 	}
 	return graph
 }
 
-// Render uploads any local reference images, queues the H3 workflow graph on ComfyUI,
-// polls /history/{prompt_id} until finished, and downloads the resulting MP4 bytes.
+// RenderImage uploads optional reference images, queues MiniMax-H3-Image on ComfyUI,
+// and downloads the resulting high-resolution PNG bytes.
+func (w *ComfyWorker) RenderImage(ctx context.Context, spec ImageSpec) ([]byte, error) {
+	if w.BaseURL == "" {
+		return nil, fmt.Errorf("comfy worker URL is empty")
+	}
+	var uploaded []string
+	for _, p := range spec.RefImagePaths {
+		if strings.HasSuffix(strings.ToLower(p), ".svg") {
+			continue
+		}
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		name, err := w.UploadImage(ctx, p)
+		if err != nil {
+			return nil, fmt.Errorf("upload image reference %s: %w", p, err)
+		}
+		uploaded = append(uploaded, name)
+	}
+	graph := BuildImageWorkflowGraph(spec, uploaded)
+	return w.queueAndDownload(ctx, graph)
+}
+
+// Render uploads any local reference images + optional closing-frame continuity guide,
+// queues the H3 workflow graph on ComfyUI, polls /history/{prompt_id}, and returns MP4 bytes.
 func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, error) {
 	if w.BaseURL == "" {
 		return nil, fmt.Errorf("comfy worker URL is empty")
@@ -376,8 +712,21 @@ func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, erro
 		}
 		uploaded = append(uploaded, name)
 	}
+	var uploadedGuide string
+	if p := strings.TrimSpace(spec.StartGuideImagePath); p != "" && !strings.HasSuffix(strings.ToLower(p), ".svg") {
+		if _, err := os.Stat(p); err == nil {
+			name, err := w.UploadImage(ctx, p)
+			if err != nil {
+				return nil, fmt.Errorf("upload start guide %s: %w", p, err)
+			}
+			uploadedGuide = name
+		}
+	}
+	graph := BuildWorkflowGraphWithGuide(spec, uploaded, uploadedGuide)
+	return w.queueAndDownload(ctx, graph)
+}
 
-	graph := BuildWorkflowGraph(spec, uploaded)
+func (w *ComfyWorker) queueAndDownload(ctx context.Context, graph map[string]any) ([]byte, error) {
 	payload, err := json.Marshal(map[string]any{"prompt": graph})
 	if err != nil {
 		return nil, err
@@ -406,7 +755,6 @@ func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, erro
 		return nil, fmt.Errorf("comfy /prompt returned no prompt_id: %s", string(raw))
 	}
 
-	// Poll /history/{prompt_id} until outputs appear.
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	for {

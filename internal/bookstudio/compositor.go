@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -17,8 +18,9 @@ type ShotTimelineItem struct {
 	AudioAbs           string
 	DialogText         string
 	DurationSec        float64
-	TransitionIn       string // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
-	PreserveVideoAudio bool   // true for MiniMax H3 native lip-synced joint AV clips
+	TransitionIn       string  // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
+	PreserveVideoAudio bool    // true for MiniMax H3 native lip-synced joint AV clips
+	TrimStartSec       float64 // optional head trim (e.g. 0.042s = 1 frame) to eliminate anchor-frame duplicate on continuous_latent joins
 }
 
 // WriteSubtitlesSRT writes a standard SubRip (.srt) file aligned to cumulative shot durations.
@@ -105,7 +107,11 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		if ext == ".gif" {
 			args = append(args, "-y", "-stream_loop", "-1", "-i", it.VideoAbs)
 		} else if ext == ".mp4" || ext == ".mov" || ext == ".webm" || ext == ".mkv" {
-			args = append(args, "-y", "-i", it.VideoAbs)
+			args = append(args, "-y")
+			if it.TrimStartSec > 0 {
+				args = append(args, "-ss", fmt.Sprintf("%.3f", it.TrimStartSec))
+			}
+			args = append(args, "-i", it.VideoAbs)
 		} else if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
 			args = append(args, "-y", "-loop", "1", "-i", it.VideoAbs)
 		} else {
@@ -118,14 +124,14 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"
 			}
 			fadeOutStart := math.Max(0.1, dur-0.05)
-			af += fmt.Sprintf(",afade=t=in:st=0:d=0.035,afade=t=out:st=%.3f:d=0.045", fadeOutStart)
+			af += fmt.Sprintf(",afade=t=in:st=0:d=0.030,afade=t=out:st=%.3f:d=0.040", fadeOutStart)
 			args = append(args,
 				"-map", "0:v:0", "-map", "0:a:0?",
 				"-vf", vf,
 				"-af", af,
 				"-t", fmt.Sprintf("%.3f", dur),
-				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+				"-c:v", "libx264", "-preset", "medium", "-crf", "17",
+				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k",
 				segOut,
 			)
 		} else if it.AudioAbs != "" {
@@ -250,6 +256,23 @@ func ExtractKeyframePNG(ctx context.Context, videoPath, outPNG string) error {
 		return fmt.Errorf("ffmpeg keyframe extract: %v (%s)", err, truncateText(string(out), 200))
 	}
 	return nil
+}
+
+// probeMediaDuration returns the exact duration in seconds of an MP4/WAV via ffprobe.
+func probeMediaDuration(ctx context.Context, mediaPath string) float64 {
+	ffprobePath, err := exec.LookPath("ffprobe")
+	if err != nil {
+		return 0
+	}
+	out, err := exec.CommandContext(ctx, ffprobePath, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", mediaPath).Output()
+	if err != nil {
+		return 0
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	return v
 }
 
 // ExtractLastFramePNG extracts the final frame of a rendered clip for explicit last_frame_handoff

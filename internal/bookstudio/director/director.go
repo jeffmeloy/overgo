@@ -12,6 +12,32 @@ import (
 // over Overgo HTTP, direct local runners, or zero-GPU deterministic tests.
 type ChatFunc func(ctx context.Context, systemPrompt, userPrompt string) (string, error)
 
+// RecommendShotDuration computes a natural MiniMax H3 clip duration (snapped to the
+// 17*k + 5 frame grid at 24 fps) from spoken dialogue word count (~0.32s/word + 1.35s reaction)
+// so actors never speak a short line and freeze silently for several robotic seconds.
+func RecommendShotDuration(dialogText string, baseSec float64) float64 {
+	words := len(strings.Fields(strings.TrimSpace(dialogText)))
+	target := baseSec
+	if words > 0 {
+		paced := float64(words)*0.32 + 1.35
+		if paced < 3.75 {
+			paced = 3.75
+		}
+		if paced > 7.30 {
+			paced = 7.30
+		}
+		target = paced
+	} else if target <= 0 {
+		target = 4.46
+	}
+	frames := int(target*24.0 + 0.5)
+	if frames < 90 {
+		frames = 90 // 3.75s (17*5 + 5)
+	}
+	frames = frames + (5-(frames%17)+17)%17
+	return float64(frames) / 24.0
+}
+
 // TwoPassDirect runs the complete Two-Pass Directing + Contract Validation pipeline:
 //
 //   Pass 1 (Analyst):  Inspects screenplay beat, cast/environment bindings, 3D blocking notes,
@@ -30,10 +56,15 @@ func TwoPassDirect(ctx context.Context, chat ChatFunc, req DirectRequest) (Direc
 	analysis := defaultSceneAnalysis(req)
 	passes := 0
 	if chat != nil {
-		analystSys := `You are Pass 1 (Scene Analyst) of a MiniMax H3 Film Director.
-Analyze the screenplay beat, reference bindings, 3D spatial blocking, and cut continuity.
+		analystSys := `You are Pass 1 (Scene Analyst) of a MiniMax H3 Cinema Director.
+Analyze the screenplay beat, character/room reference bindings, 3D spatial blocking, and cut continuity.
+Apply disciplined filmmaking rules:
+1. ACTING & CAUSE: Express emotion through visible physical micro-actions first (eyes shift -> breath/posture -> lip articulation -> voice), never generic labels like "sad" or "angry".
+2. DIALOGUE RHYTHM: Fill every second before and after speech with motivated physical action or reaction so no actor stands frozen waiting for the clip to end.
+3. ROOM GEOMETRY: Anchor actors cleanly inside the bound room views (<Picture N>), keeping furniture heights, hearth/window placement, and eyelines consistent across cuts.
+4. AUDIO SEPARATION: Foreground speech belongs in <d> tags; diegetic foley/weather/room tone belongs ONLY in soundscape_cue; audience-only score belongs ONLY in music_cue.
 Return ONLY valid JSON:
-{"participating_subjects":[1],"blocking_summary":"...","camera_plan":"...","lighting_continuity":"...","action_beats":["..."],"facial_performance":"...","soundscape_cue":"...","music_cue":"..."}`
+{"participating_subjects":[1],"blocking_summary":"...","camera_plan":"...","lighting_continuity":"...","action_beats":["[0.0s-1.5s] ...","[1.5s-3.5s] ...","[3.5s-end] ..."],"facial_performance":"...","soundscape_cue":"...","music_cue":"..."}`
 		analystUser := buildAnalystPrompt(req, skill)
 		if raw, err := chat(ctx, analystSys, analystUser); err == nil {
 			passes++
@@ -74,7 +105,7 @@ Return ONLY valid JSON:
 	if chat != nil {
 		composerSys := fmt.Sprintf(`You are Pass 2 (MiniMax H3 Prompt Composer) operating under Flavour Skill "%s".
 %s
-Output EXACTLY the six canonical sections in order:
+Output EXACTLY the six canonical sections in order (no markdown fences, no extra preamble):
 subject_definitions:
 summary:
 retention_analysis:
@@ -85,7 +116,9 @@ non_diegetic_music:
 STRICT CONTRACTS:
 - Every bound <Subject N> MUST be defined in subject_definitions citing its exact <Picture M>.
 - Never invent extra <Subject K> indices beyond the provided bindings.
-- Every authoritative dialogue line MUST appear verbatim inside detailed_description as <d>[SN, vocal_cue] exact text</d> for accurate joint audio-video lip-sync.`, skill.Label, skill.Directives)
+- Write detailed_description as a vivid 250-400 word second-by-second cinema choreography (35mm lens, motivated lighting, continuous motion from opening frame to closing frame, eyes/hands/breathing reactions) so no actor ever freezes silently.
+- Every authoritative dialogue line MUST appear verbatim inside detailed_description as <d>[SN, vocal_cue] exact text</d> for accurate joint audio-video lip-sync.
+- Keep diegetic room ambience & foley strictly in overall_soundscape, and audience-only score strictly in non_diegetic_music (or N/A if silent).`, skill.Label, skill.Directives)
 
 		composerUser := buildComposerPrompt(req, analysis)
 		if reply, err := chat(ctx, composerSys, composerUser); err == nil && strings.TrimSpace(reply) != "" {

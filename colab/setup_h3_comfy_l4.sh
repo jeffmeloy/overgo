@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# setup_h3_comfy_l4.sh: Provision ComfyUI + MiniMax H3 Ref2VA (Ada L4 FP8 scaled) +
-# Pika H3 Flex 6-step LCM LoRA + ComfyUI-MiniMaxH3-LowVRAM on Colab L4 (24 GB VRAM / 53 GB RAM).
+# setup_h3_comfy_l4.sh: Provision ComfyUI + MiniMax H3 Cinema Quality Stack on Colab L4 (24 GB VRAM / 53 GB RAM / cu130):
+#   - minimax_h3_ref2va_pruned_int8_convrot (Comfy-Org recommended cu130 precision quant!)
+#   - minimax_h3_image_pruned_int8_convrot + minimax_h3_image_vae_fp16 (dedicated 1344x768 studio asset generator!)
+#   - qwen3vl_32b_minimax_h3_nvfp4_awq (shared H3 multimodal encoder)
+#   - minimax_h3_video_vae_fp16 + minimax_h3_audio_vae_fp32
+#   - minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16 (er_sde + beta 8-step crisp turbo LoRA)
+#   - minimax_h3_latent_upscaler_3d_conv_v1_fp16 (Stage-2 learned 3D-Conv latent upscaler!)
+#   - ComfyUI-MiniMaxH3-LowVRAM
 set -euo pipefail
 
 COMFY_DIR="${COMFY_DIR:-/content/ComfyUI}"
@@ -19,8 +25,8 @@ fi
 echo "=== 2. Install ComfyUI Python dependencies (using Colab CUDA 13 torch) ==="
 pip install -q -r "$COMFY_DIR/requirements.txt"
 
-echo "=== 3. Download MiniMax H3 Ref2VA (L4 FP8 Scaled) + Qwen3-VL H3-Encoder + VAEs + Pika H3 Flex LoRA ==="
-mkdir -p "$MODELS_DIR/diffusion_models" "$MODELS_DIR/text_encoders" "$MODELS_DIR/vae" "$MODELS_DIR/loras"
+echo "=== 3. Download MiniMax H3 INT8 ConvRot Cinema Stack + H3-Image + Turbo-8 v1.1 + 3D Latent Upscaler ==="
+mkdir -p "$MODELS_DIR/diffusion_models" "$MODELS_DIR/text_encoders" "$MODELS_DIR/vae" "$MODELS_DIR/loras" "$MODELS_DIR/latent_upscale_models"
 
 fetch() {
   local dst="$1" url="$2"
@@ -35,26 +41,38 @@ fetch() {
   fi
 }
 
-# Install aria2 for 16-connection parallel HF downloads on Colab (~150-300 MB/s!)
 command -v aria2c >/dev/null 2>&1 || (apt-get -qq update && apt-get -qq install -y aria2)
 
-# H3-Encoder (15.7 GB NVFP4 AWQ — fits L4 24GB + 53GB host RAM cleanly)
+# Remove older lower-precision fp8_scaled if present to save 21 GB NVMe
+rm -f "$MODELS_DIR/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors"
+
+# Shared H3-Encoder (15.7 GB NVFP4 AWQ — shared by BOTH MiniMax-H3-Image and MiniMax-H3-Ref2VA!)
 fetch "$MODELS_DIR/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors" \
   "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
 
-# H3-VisualVAE (5.2 GB) + H3-AudioVAE (0.6 GB, 32kHz stereo joint AV lip-sync)
+# H3-VisualVAE (5.2 GB) + H3-AudioVAE (0.6 GB, 32kHz stereo) + H3-ImageVAE (1.2 GB)
 fetch "$MODELS_DIR/vae/minimax_h3_video_vae_fp16.safetensors" \
   "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors"
 fetch "$MODELS_DIR/vae/minimax_h3_audio_vae_fp32.safetensors" \
   "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors"
+fetch "$MODELS_DIR/vae/minimax_h3_image_vae_fp16.safetensors" \
+  "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors"
 
-# H3-Ref2VA Pruned FP8 Scaled (Ada sm_89 / L4 native FP8 Tensor Cores!)
-fetch "$MODELS_DIR/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors" \
-  "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors"
+# H3-Ref2VA Pruned INT8 ConvRot (21.0 GB — Comfy-Org #1 recommended quant for PyTorch cu130!)
+fetch "$MODELS_DIR/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors" \
+  "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors"
 
-# Pika H3 Flex 6-step LCM speed LoRA for Ref2VA
-fetch "$MODELS_DIR/loras/pika_h3_flex_ref2va_v1_bf16.safetensors" \
-  "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/pika_h3_flex_ref2va_v1_bf16.safetensors"
+# Dedicated MiniMax-H3-Image Pruned INT8 ConvRot (21.0 GB — crisp 1344x768 studio portraits/rooms/props!)
+fetch "$MODELS_DIR/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" \
+  "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors"
+
+# LightX2V Turbo-8 v1.1 768p LoRA (1.96 GB — crisp er_sde + beta 8-step sampling!)
+fetch "$MODELS_DIR/loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors" \
+  "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors"
+
+# Stage-2 Learned 3D-Conv Latent Upscaler (691 MB — crisp 960x544 -> 1600x896/1920x1088 latent refinement!)
+fetch "$MODELS_DIR/latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors" \
+  "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
 
 echo "=== 4. Launch ComfyUI H3 LowVRAM worker on 127.0.0.1:${PORT} ==="
 pkill -f "ComfyUI/main.py" 2>/dev/null || true
@@ -63,9 +81,7 @@ nohup python3 "$COMFY_DIR/main.py" --listen 127.0.0.1 --port "$PORT" --lowvram -
 
 for i in $(seq 1 45); do
   if curl -fsS "http://127.0.0.1:${PORT}/system_stats" >/dev/null 2>&1; then
-    echo "ComfyUI MiniMax H3 worker READY on http://127.0.0.1:${PORT}"
-    curl -sS "http://127.0.0.1:${PORT}/object_info/MiniMaxH3ReferenceToVideo" | head -c 300
-    echo ""
+    echo "ComfyUI MiniMax H3 Cinema Stack READY on http://127.0.0.1:${PORT}"
     exit 0
   fi
   sleep 2

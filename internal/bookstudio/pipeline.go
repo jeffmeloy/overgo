@@ -447,12 +447,18 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 				loc.ImagePath = rel
 			}
+			if loc.ReverseImagePath == "" && strings.TrimSpace(loc.ReverseVisualPrompt) != "" {
+				if rel, err := backend.GenerateImage(ctx, p, loc.ReverseVisualPrompt, fmt.Sprintf("assets/%s_reverse.png", loc.ID)); err == nil {
+					loc.ReverseImagePath = rel
+				}
+			}
 			done++
 			ss.Completed = done
 			p.StageStatus[st] = ss
 			_ = r.store.Save(p)
 		}
-		// Bake 3D Action Director spatial blocking passes (Pose, Depth, Shaded, End-Keyframe) for all shots.
+		// Bake 3D Action Director spatial blocking passes (Pose, Depth, Shaded, End-Keyframe)
+		// and compile deterministic baseline H3 prompts before Batch 2 VLM/Director pass.
 		bakedShots := 0
 		for ci := range p.Chapters {
 			for si := range p.Chapters[ci].Scenes {
@@ -461,15 +467,14 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					sh := &sc.Shots[hi]
 					if err := r.bakeShotBlocking(p, sh); err == nil {
 						bakedShots++
-						// Refresh H3 prompt bindings now that baked 3D blocking PNGs exist on disk.
-						req := buildDirectRequest(p, sc, sh)
-						if res, dErr := director.TwoPassDirect(ctx, nil, req); dErr == nil {
-							an := res.Analysis
-							val := res.Validation
-							sh.DirectorAnalysis = &an
-							sh.DirectorPrompt = res.PromptText
-							sh.DirectorValidation = &val
-						}
+					}
+					req := buildDirectRequest(p, sc, sh)
+					if res, dErr := director.TwoPassDirect(ctx, nil, req); dErr == nil {
+						an := res.Analysis
+						val := res.Validation
+						sh.DirectorAnalysis = &an
+						sh.DirectorPrompt = res.PromptText
+						sh.DirectorValidation = &val
 					}
 				}
 			}
@@ -477,8 +482,8 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		if bakedShots > 0 {
 			r.emit(p, st, "", "info", fmt.Sprintf("Baked 3D Action Director passes (Pose/Depth/Shaded/End-Keyframe) for %d shot(s)", bakedShots))
 		}
-		// Batch 2: swap ONCE to VLM and verify all character cards in one pass.
-		// If a live character card scores below 0.85, regenerate once for stronger identity fidelity.
+		// Batch 2: swap ONCE to VLM/Controlling model to verify all character cards
+		// and (for live MiniMax H3 runs) execute Two-Pass Directing under the same model residency.
 		if len(p.Characters) > 0 && strings.TrimSpace(p.Config.VLMModel) != "" {
 			if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err != nil {
 				return err
@@ -524,6 +529,30 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						c.ConsistencyPass = pass
 						c.ConsistencyNote = fmt.Sprintf("retry score %.2f: %s", score, note)
 					}
+				}
+			}
+			isH3 := p.Config.VideoEngine == EngineMiniMaxH3Ref2VA || p.Config.VideoEngine == EngineMiniMaxH3FL2VA
+			if !p.Config.DryRun && isH3 {
+				directed := 0
+				for ci := range p.Chapters {
+					for si := range p.Chapters[ci].Scenes {
+						sc := &p.Chapters[ci].Scenes[si]
+						for hi := range sc.Shots {
+							sh := &sc.Shots[hi]
+							req := buildDirectRequest(p, sc, sh)
+							if res, dErr := backend.DirectShot(ctx, p, req); dErr == nil {
+								an := res.Analysis
+								val := res.Validation
+								sh.DirectorAnalysis = &an
+								sh.DirectorPrompt = res.PromptText
+								sh.DirectorValidation = &val
+								directed++
+							}
+						}
+					}
+				}
+				if directed > 0 {
+					r.emit(p, st, "", "info", fmt.Sprintf("Live Two-Pass Director (%s) compiled %d H3 prompt(s)", p.ControllingModel(), directed))
 				}
 			}
 			_ = r.store.Save(p)
@@ -832,13 +861,28 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						dur = sh.TargetSeconds
 					}
 					isH3NativeAV := (att.Engine == EngineMiniMaxH3Ref2VA || att.Engine == EngineMiniMaxH3FL2VA) && strings.HasSuffix(strings.ToLower(att.VideoPath), ".mp4")
+					vidAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath))
+					trimStart := 0.0
+					if isH3NativeAV {
+						if actualDur := probeMediaDuration(ctx, vidAbs); actualDur > 0.5 {
+							dur = actualDur
+						}
+						if sh.Mode == "continue" && sh.TransitionIn == "continuous_latent" {
+							// Trim the single duplicated frame_idx=0 anchor frame for seamless single-take motion.
+							trimStart = 1.0 / float64(maxInt(1, p.Config.FPS))
+							if dur > trimStart+0.5 {
+								dur -= trimStart
+							}
+						}
+					}
 					item := ShotTimelineItem{
 						ShotID:             sh.ID,
-						VideoAbs:           filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
+						VideoAbs:           vidAbs,
 						DialogText:         sh.DialogText,
 						DurationSec:        dur,
 						TransitionIn:       sh.TransitionIn,
 						PreserveVideoAudio: isH3NativeAV,
+						TrimStartSec:       trimStart,
 					}
 					if sh.AudioPath != "" && !isH3NativeAV {
 						item.AudioAbs = filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(sh.AudioPath))
@@ -1112,7 +1156,31 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 					ImagePath:      loc.ImagePath,
 					RequiredInShot: true,
 				})
-				break
+				if strings.TrimSpace(loc.ReverseImagePath) != "" || strings.TrimSpace(loc.ReverseVisualPrompt) != "" {
+					picSlot++
+					subSlot++
+					bindings = append(bindings, director.ReferenceBinding{
+						Picture:        picSlot,
+						Subject:        subSlot,
+						Role:           director.RoleEnvironment,
+						Label:          loc.Name + " (Reverse Angle)",
+						IdentityPrompt: nonEmpty(loc.ReverseVisualPrompt, loc.VisualPrompt),
+						ImagePath:      loc.ReverseImagePath,
+						RequiredInShot: true,
+					})
+				}
+			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" {
+				picSlot++
+				subSlot++
+				bindings = append(bindings, director.ReferenceBinding{
+					Picture:        picSlot,
+					Subject:        subSlot,
+					Role:           director.RoleObject,
+					Label:          loc.Name,
+					IdentityPrompt: loc.VisualPrompt,
+					ImagePath:      loc.ImagePath,
+					RequiredInShot: true,
+				})
 			}
 		}
 	}

@@ -78,7 +78,7 @@ func TestAVTailStateSaveAndCompatibilityFallback(t *testing.T) {
 func TestComfyWorkerEndToEndMock(t *testing.T) {
 	var sawUpload, sawPrompt bool
 	var gotSteps, gotLength int
-	var gotSampler, gotCondClass string
+	var gotSampler, gotScheduler, gotCondClass, gotGuideClass, gotUpscaleClass string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/system_stats":
@@ -99,6 +99,9 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 			if s, ok := body.Prompt["58"].Inputs["steps"].(float64); ok {
 				gotSteps = int(s)
 			}
+			if sc, ok := body.Prompt["58"].Inputs["scheduler"].(string); ok {
+				gotScheduler = sc
+			}
 			if sm, ok := body.Prompt["57"].Inputs["sampler_name"].(string); ok {
 				gotSampler = sm
 			}
@@ -106,6 +109,8 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 			if l, ok := body.Prompt["50"].Inputs["length"].(float64); ok {
 				gotLength = int(l)
 			}
+			gotGuideClass = body.Prompt["52"].ClassType
+			gotUpscaleClass = body.Prompt["81"].ClassType
 			_, _ = w.Write([]byte(`{"prompt_id":"pid-42"}`))
 		case r.URL.Path == "/history/pid-42":
 			_, _ = w.Write([]byte(`{"pid-42":{"outputs":{"70":{"images":[{"filename":"clip.mp4","subfolder":"","type":"output"}]}}}}`))
@@ -118,24 +123,33 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 	defer srv.Close()
 
 	refPNG := filepath.Join(t.TempDir(), "ref.png")
+	guidePNG := filepath.Join(t.TempDir(), "last_frame.png")
 	_ = os.WriteFile(refPNG, []byte("png"), 0o644)
+	_ = os.WriteFile(guidePNG, []byte("png"), 0o644)
 
 	worker := NewComfyWorker(srv.URL)
 	if !worker.Ping(context.Background()) {
 		t.Fatalf("expected worker Ping=true")
 	}
 	mp4, err := worker.Render(context.Background(), RenderSpec{
-		Graph: "ref2va", Prompt: "Picture 1 is Mara", Width: 1280, Height: 720, Frames: 96, FPS: 24,
-		UseSpeedLoRA: true,
-		LoRAs:        []LoRANodeSpec{{File: "faceswap_ref2va.safetensors", Strength: 0.8}},
-		RefImagePaths: []string{refPNG},
+		Graph: "ref2va", Prompt: "Picture 1 is Mara", Width: 960, Height: 544, Frames: 107, FPS: 24,
+		UseSpeedLoRA:        true,
+		LoRAs:               []LoRANodeSpec{{File: "faceswap_ref2va.safetensors", Strength: 0.8}},
+		RefImagePaths:       []string{refPNG},
+		StartGuideImagePath: guidePNG,
+		LatentUpscaleModel:  "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+		RefineWidth:         1600,
+		RefineHeight:        896,
+		UseSparseAttention:  true,
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	if !sawUpload || !sawPrompt || gotSteps != 6 || gotSampler != "lcm" || gotCondClass != "MiniMaxH3ReferenceToVideo" || gotLength%17 != 5 || string(mp4) != "FAKE-MP4-BYTES" {
-		t.Fatalf("unexpected render state: upload=%v prompt=%v steps=%d sampler=%q cond=%q len=%d bytes=%q",
-			sawUpload, sawPrompt, gotSteps, gotSampler, gotCondClass, gotLength, string(mp4))
+	if !sawUpload || !sawPrompt || gotSteps != 8 || gotSampler != "er_sde" || gotScheduler != "beta" ||
+		gotCondClass != "MiniMaxH3ReferenceToVideo" || gotGuideClass != "MiniMaxH3AddGuide" ||
+		gotUpscaleClass != "MiniMaxH3LatentUpscaleWithModel" || gotLength%17 != 5 || string(mp4) != "FAKE-MP4-BYTES" {
+		t.Fatalf("unexpected render state: upload=%v prompt=%v steps=%d sampler=%q sched=%q cond=%q guide=%q upscale=%q len=%d bytes=%q",
+			sawUpload, sawPrompt, gotSteps, gotSampler, gotScheduler, gotCondClass, gotGuideClass, gotUpscaleClass, gotLength, string(mp4))
 	}
 }
 

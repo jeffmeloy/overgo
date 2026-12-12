@@ -103,3 +103,51 @@ Lightning split the horizon.`
 		t.Fatalf("unexpected chapter 2: %+v", chapters[1])
 	}
 }
+
+func TestTheMonkeysPawBuiltInStoryPipeline(t *testing.T) {
+	examples := BuiltinExamples()
+	if len(examples) < 2 {
+		t.Fatalf("expected >=2 built-in Monkey's Paw examples")
+	}
+	opening := examples[0]
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	runner := NewRunner(store)
+	cfg := DefaultConfig()
+	cfg.DryRun = true
+	proj, err := store.Create(opening.Title, opening.BookText, cfg)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := runner.RunSync(context.Background(), proj.ID, ""); err != nil {
+		t.Fatalf("RunSync: %v", err)
+	}
+	loaded, err := store.Load(proj.ID)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if loaded.Status != StatusCompleted || countShots(loaded) != 6 {
+		t.Fatalf("status=%q shots=%d (want completed, 6)", loaded.Status, countShots(loaded))
+	}
+	// Verify honorific character extraction ("Mr. White") and curly-quote dialog extraction.
+	foundMrWhite := false
+	for _, c := range loaded.Characters {
+		if c.Name == "Mr. White" {
+			foundMrWhite = true
+		}
+	}
+	if !foundMrWhite {
+		t.Fatalf("expected Mr. White in characters, got %+v", loaded.Characters)
+	}
+	if !strings.Contains(loaded.Chapters[0].Scenes[0].Shots[1].DialogText, "Hark at the wind") {
+		t.Fatalf("expected curly-quote dialog extraction on shot 2, got %q", loaded.Chapters[0].Scenes[0].Shots[1].DialogText)
+	}
+
+	// Verify full story splits into all 3 parts cleanly.
+	fullChapters := SplitBookChapters(examples[1].BookText, 20)
+	if len(fullChapters) < 3 {
+		t.Fatalf("expected >=3 chapters for full Monkey's Paw, got %d", len(fullChapters))
+	}
+}

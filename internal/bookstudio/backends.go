@@ -941,33 +941,50 @@ func extractCharacters(text string) []CharacterCard {
 	seen := map[string]bool{}
 	stop := map[string]bool{
 		"The": true, "And": true, "But": true, "When": true, "Then": true, "Chapter": true,
+		"Part": true, "Prologue": true, "Epilogue": true, "Without": true, "Hark": true,
+		"Father": true, "Mother": true, "Well": true, "There": true, "That": true, "This": true,
 		"She": true, "He": true, "They": true, "We": true, "Beyond": true, "After": true,
-		"Before": true, "Into": true, "Under": true, "Over": true, "Inside": true,
+		"Before": true, "Into": true, "Under": true, "Over": true, "Inside": true, "What": true,
 	}
+	words := strings.Fields(text)
 	var names []string
-	for _, tok := range strings.Fields(text) {
-		clean := strings.Trim(tok, "\"'.,!?;:()[]")
-		if len(clean) >= 3 && clean[0] >= 'A' && clean[0] <= 'Z' && !stop[clean] && !seen[clean] {
+	addName := func(n string) {
+		if n != "" && !seen[n] && len(names) < 4 {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	for i := 0; i < len(words); i++ {
+		tok := strings.Trim(words[i], "\"'\u201c\u201d\u2018\u2019.,!?;:()[]")
+		if (tok == "Mr" || tok == "Mrs" || tok == "Miss" || tok == "Dr" || tok == "Sergeant-Major") && i+1 < len(words) {
+			next := strings.Trim(words[i+1], "\"'\u201c\u201d\u2018\u2019.,!?;:()[]")
+			if len(next) >= 2 && next[0] >= 'A' && next[0] <= 'Z' {
+				prefix := tok
+				if tok == "Mr" || tok == "Mrs" || tok == "Dr" {
+					prefix += "."
+				}
+				addName(prefix + " " + next)
+				i++
+				continue
+			}
+		}
+		if len(tok) >= 4 && tok[0] >= 'A' && tok[0] <= 'Z' && !stop[tok] {
 			allLowerRest := true
-			for _, r := range clean[1:] {
+			for _, r := range tok[1:] {
 				if r < 'a' || r > 'z' {
 					allLowerRest = false
 					break
 				}
 			}
 			if allLowerRest {
-				seen[clean] = true
-				names = append(names, clean)
-				if len(names) >= 3 {
-					break
-				}
+				addName(tok)
 			}
 		}
 	}
 	if len(names) == 0 {
 		names = []string{"Mara", "Jonah"}
 	}
-	voices := []string{"warm-alto", "steady-baritone", "crisp-narrator"}
+	voices := []string{"warm-alto", "steady-baritone", "crisp-narrator", "deep-dramatic"}
 	cards := make([]CharacterCard, 0, len(names))
 	for i, name := range names {
 		cards = append(cards, CharacterCard{
@@ -995,11 +1012,15 @@ func extractLocations(text string) []AssetCard {
 }
 
 func extractDialogOrNarration(para string) string {
-	start := strings.Index(para, "\"")
-	if start >= 0 {
-		end := strings.Index(para[start+1:], "\"")
-		if end > 0 {
-			return para[start+1 : start+1+end]
+	// Support both straight quotes ("...") and literary curly quotes (“...”).
+	for _, pair := range [][2]string{{"\u201c", "\u201d"}, {"\"", "\""}} {
+		start := strings.Index(para, pair[0])
+		if start >= 0 {
+			rest := para[start+len(pair[0]):]
+			end := strings.Index(rest, pair[1])
+			if end > 0 {
+				return strings.TrimSpace(rest[:end])
+			}
 		}
 	}
 	return truncateText(para, 140)

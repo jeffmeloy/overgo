@@ -1,5 +1,6 @@
 const state = {
   catalog: null,
+  examples: [],
   projects: [],
   current: null,
   sse: null,
@@ -34,12 +35,14 @@ async function api(path, opts = {}) {
 }
 
 async function boot() {
-  const [health, catalog, list] = await Promise.all([
+  const [health, catalog, list, exRes] = await Promise.all([
     api('/api/health'),
     api('/api/catalog'),
     api('/api/projects'),
+    api('/api/examples'),
   ]);
   state.catalog = catalog;
+  state.examples = exRes.examples || [];
   state.projects = list.projects || [];
 
   const gpuBadge = document.getElementById('gpu-badge');
@@ -88,6 +91,20 @@ function bindControls() {
   document.getElementById('btn-fill-sample').addEventListener('click', () => {
     document.getElementById('new-title').value = 'The Lantern Pier — Chapter 1';
     document.getElementById('new-book').value = SAMPLE_BOOK;
+  });
+  document.getElementById('btn-fill-monkeys-paw').addEventListener('click', () => {
+    const ex = state.examples.find(e => e.id === 'monkeys-paw-opening');
+    if (ex) {
+      document.getElementById('new-title').value = ex.title;
+      document.getElementById('new-book').value = ex.book_text;
+    }
+  });
+  document.getElementById('btn-fill-monkeys-paw-full').addEventListener('click', () => {
+    const ex = state.examples.find(e => e.id === 'monkeys-paw-full');
+    if (ex) {
+      document.getElementById('new-title').value = ex.title;
+      document.getElementById('new-book').value = ex.book_text;
+    }
   });
 
   document.getElementById('new-project-form').addEventListener('submit', async (e) => {

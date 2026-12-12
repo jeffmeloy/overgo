@@ -52,6 +52,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/catalog", s.handleCatalog)
+	s.mux.HandleFunc("GET /api/examples", s.handleExamples)
 	s.mux.HandleFunc("GET /api/overgo/probe", s.handleOvergoProbe)
 	s.mux.HandleFunc("GET /api/h3/inspect", s.handleH3Inspect)
 	s.mux.HandleFunc("GET /api/h3/scan", s.handleH3Scan)
@@ -91,6 +92,10 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		"loras":   BuiltinH3LoRACatalog(),
 		"gpu":     s.gpu,
 	})
+}
+
+func (s *Server) handleExamples(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"examples": BuiltinExamples()})
 }
 
 func (s *Server) handleOvergoProbe(w http.ResponseWriter, r *http.Request) {

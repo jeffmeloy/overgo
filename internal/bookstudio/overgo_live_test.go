@@ -456,15 +456,19 @@ func TestControllingModelQwen4VideoReviewAndClosedLoopEdit(t *testing.T) {
 }
 
 func TestOvergoClientResolvesNestedCatalogAlias(t *testing.T) {
-	const wanCanonical = "model:sha256:9c63000e359054f67a0b0b32079da7766e7dea62a701fd12286af9a044031592"
+	const (
+		wanCanonical = "model:sha256:9c63000e359054f67a0b0b32079da7766e7dea62a701fd12286af9a044031592"
+		wanRecipe    = "recipe:sha256:fcc9f4087cd4c41fa6aaf6ddf8d3a89379ce4c5c995fb8166b2b67e450948b7a"
+		llmCanonical = "model:sha256:4fc2548db2b9b6c4c61c58393cf39fab1a11299406eb3d1374e203442cb6b2e6"
+	)
 	var swappedTo []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
 			target := r.URL.Query().Get("swap")
 			swappedTo = append(swappedTo, target)
-			if target == wanCanonical {
-				w.Header().Set("X-Overgo-Swap-Proxy", wanCanonical)
+			if target == llmCanonical {
+				w.Header().Set("X-Overgo-Swap-Proxy", llmCanonical)
 				writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 				return
 			}
@@ -476,6 +480,14 @@ func TestOvergoClientResolvesNestedCatalogAlias(t *testing.T) {
 						"model":        wanCanonical,
 						"location":     "/content/overgo_data/models/Wan2.1-T2V-1.3B/vae/wan_2.1_vae.safetensors",
 						"verification": "verified",
+						"capabilities": []map[string]any{
+							{"task": "video-gen", "recipe": wanRecipe, "tier": "verified"},
+						},
+					},
+					{
+						"model":        llmCanonical,
+						"location":     "/content/overgo_data/models/Qwen4-35B-A3B-Q8_0/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+						"verification": "verified",
 					},
 				},
 			})
@@ -486,12 +498,21 @@ func TestOvergoClientResolvesNestedCatalogAlias(t *testing.T) {
 	defer srv.Close()
 
 	client := NewOvergoClient()
+	// 1. Media-only Wan2.1 capability must resolve to its recipe ID WITHOUT triggering an inference child swap!
 	swapped, err := client.EnsureModel(context.Background(), srv.URL, "", "Wan2.1-T2V-1.3B")
-	if err != nil || !swapped {
-		t.Fatalf("EnsureModel alias resolution failed: swapped=%v err=%v (attempts=%v)", swapped, err, swappedTo)
+	if err != nil || swapped || len(swappedTo) != 0 {
+		t.Fatalf("EnsureModel on media-only Wan2.1 should not swap child: swapped=%v err=%v swappedTo=%v", swapped, err, swappedTo)
 	}
-	if got := client.ResolveModel("Wan2.1-T2V-1.3B"); got != wanCanonical {
-		t.Fatalf("ResolveModel=%q, want %q", got, wanCanonical)
+	if got := client.ResolveMediaRecipe(context.Background(), srv.URL, "", "Wan2.1-T2V-1.3B", "video-gen"); got != wanRecipe {
+		t.Fatalf("ResolveMediaRecipe=%q, want %q", got, wanRecipe)
+	}
+	// 2. Inference model in nested directory must resolve via /catalog/models and swap cleanly!
+	swapped, err = client.EnsureModel(context.Background(), srv.URL, "", "Qwen4-35B-A3B-Q8_0")
+	if err != nil || !swapped {
+		t.Fatalf("EnsureModel on nested LLM failed: swapped=%v err=%v (attempts=%v)", swapped, err, swappedTo)
+	}
+	if got := client.ResolveModel("Qwen4-35B-A3B-Q8_0"); got != llmCanonical {
+		t.Fatalf("ResolveModel=%q, want %q", got, llmCanonical)
 	}
 }
 

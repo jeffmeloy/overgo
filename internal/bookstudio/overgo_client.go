@@ -33,21 +33,23 @@ type OvergoProbe struct {
 type OvergoClient struct {
 	http *http.Client
 
-	mu          sync.Mutex
-	activeModel string
-	aliases     map[string]string
+	mu           sync.Mutex
+	activeModel  string
+	aliases      map[string]string
+	mediaRecipes map[string]string // key: task+"|"+target -> recipe:sha256:...
 }
 
 // NewOvergoClient creates an OvergoClient with generous timeouts for local/Colab GPU inference.
 func NewOvergoClient() *OvergoClient {
 	return &OvergoClient{
-		http:    &http.Client{Timeout: 30 * time.Minute},
-		aliases: map[string]string{},
+		http:         &http.Client{Timeout: 30 * time.Minute},
+		aliases:      map[string]string{},
+		mediaRecipes: map[string]string{},
 	}
 }
 
 // ResolveModel returns the canonical OvergoDB model identifier discovered via /catalog/models
-// for human-readable model names (e.g. "Wan2.1-T2V-1.3B" -> "model:sha256:..."), or model as-is.
+// for human-readable inference model names, or model as-is.
 func (c *OvergoClient) ResolveModel(model string) string {
 	key := strings.TrimSpace(model)
 	c.mu.Lock()
@@ -56,6 +58,34 @@ func (c *OvergoClient) ResolveModel(model string) string {
 		return alias
 	}
 	return key
+}
+
+// ResolveMediaRecipe resolves a human-readable media model name (e.g. "Wan2.1-T2V-1.3B")
+// to its verified OvergoDB generation-catalog recipe ID (e.g. "recipe:sha256:...") for
+// /v1/videos/generations, /v1/images/generations, or /v1/audio/speech.
+// If target is already a recipe ID or no matching capability recipe exists in /catalog/models,
+// target is returned unchanged.
+func (c *OvergoClient) ResolveMediaRecipe(ctx context.Context, baseURL, apiKey, target, task string) string {
+	t := strings.TrimSpace(target)
+	if t == "" || strings.HasPrefix(t, "recipe:") {
+		return t
+	}
+	cacheKey := task + "|" + t
+	c.mu.Lock()
+	if cached, ok := c.mediaRecipes[cacheKey]; ok && cached != "" {
+		c.mu.Unlock()
+		return cached
+	}
+	c.mu.Unlock()
+
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if recipeID, ok := c.lookupMediaRecipe(ctx, base, apiKey, t, task); ok && recipeID != "" {
+		c.mu.Lock()
+		c.mediaRecipes[cacheKey] = recipeID
+		c.mu.Unlock()
+		return recipeID
+	}
+	return t
 }
 
 func authHeaders(req *http.Request, apiKey string) {
@@ -188,6 +218,18 @@ func (c *OvergoClient) EnsureModel(ctx context.Context, baseURL, apiKey, targetM
 	if target == "" {
 		return false, nil
 	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+
+	// Media generation-catalog recipes (e.g. Wan2.1 video-gen) are served by the running
+	// overgo-server child via BindGenerationCatalog and must NOT trigger an inference child swap
+	// (which would fail trying to open a safetensors VAE as a GGUF LLM).
+	if strings.HasPrefix(target, "recipe:") {
+		return false, nil
+	}
+	if _, isMediaOnly := c.lookupMediaOnlyCapability(ctx, base, apiKey, target); isMediaOnly {
+		return false, nil
+	}
+
 	effective := c.ResolveModel(target)
 	c.mu.Lock()
 	already := c.activeModel == effective || c.activeModel == target
@@ -196,7 +238,6 @@ func (c *OvergoClient) EnsureModel(ctx context.Context, baseURL, apiKey, targetM
 		return false, nil
 	}
 
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	doSwap := func(swapName string) (int, string, error) {
 		swapURL := base + "/health?swap=" + url.QueryEscape(swapName)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, swapURL, nil)
@@ -245,59 +286,137 @@ func (c *OvergoClient) EnsureModel(ctx context.Context, baseURL, apiKey, targetM
 	return true, nil
 }
 
-func (c *OvergoClient) resolveFromCatalog(ctx context.Context, base, apiKey, target string) string {
+type overgoCatalogModel struct {
+	Name         string `json:"name"`
+	Model        string `json:"model"`
+	Location     string `json:"location"`
+	Verification string `json:"verification"`
+	Capabilities []struct {
+		Task   string `json:"task"`
+		Recipe string `json:"recipe"`
+		Tier   string `json:"tier"`
+	} `json:"capabilities"`
+}
+
+func (c *OvergoClient) fetchCatalog(ctx context.Context, base, apiKey string) []overgoCatalogModel {
+	if base == "" {
+		return nil
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/catalog/models", nil)
 	if err != nil {
-		return ""
+		return nil
 	}
 	authHeaders(req, apiKey)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		return nil
 	}
 	var cat struct {
-		Models []struct {
-			Name         string `json:"name"`
-			Model        string `json:"model"`
-			Location     string `json:"location"`
-			Verification string `json:"verification"`
-		} `json:"models"`
+		Models []overgoCatalogModel `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&cat); err != nil {
-		return ""
+		return nil
 	}
+	return cat.Models
+}
+
+func matchCatalogRank(m overgoCatalogModel, target string) int {
 	needle := strings.ToLower(strings.TrimSpace(target))
+	if needle == "" {
+		return -1
+	}
+	locLower := strings.ToLower(filepath.ToSlash(m.Location))
+	rank := -1
+	switch {
+	case strings.EqualFold(m.Model, target) || strings.EqualFold(m.Name, target):
+		rank = 10
+	case locLower != "" && strings.EqualFold(filepath.Base(locLower), needle):
+		rank = 8
+	case locLower != "" && strings.Contains(locLower, "/"+needle+"/"):
+		rank = 7
+	case locLower != "" && strings.Contains(locLower, needle):
+		rank = 5
+	}
+	if rank >= 0 && strings.EqualFold(m.Verification, "verified") {
+		rank += 2
+	}
+	return rank
+}
+
+func (c *OvergoClient) lookupMediaRecipe(ctx context.Context, base, apiKey, target, task string) (string, bool) {
+	models := c.fetchCatalog(ctx, base, apiKey)
+	bestRecipe := ""
+	bestRank := -1
+	for _, m := range models {
+		rank := matchCatalogRank(m, target)
+		if rank < 0 {
+			continue
+		}
+		for _, cap := range m.Capabilities {
+			if cap.Recipe == "" {
+				continue
+			}
+			if task != "" && !strings.EqualFold(cap.Task, task) {
+				continue
+			}
+			r := rank
+			if strings.EqualFold(cap.Tier, "verified") {
+				r += 3
+			}
+			if r > bestRank {
+				bestRank = r
+				bestRecipe = cap.Recipe
+			}
+		}
+	}
+	return bestRecipe, bestRecipe != ""
+}
+
+func (c *OvergoClient) lookupMediaOnlyCapability(ctx context.Context, base, apiKey, target string) (string, bool) {
+	models := c.fetchCatalog(ctx, base, apiKey)
+	bestRank := -1
+	var best overgoCatalogModel
+	for _, m := range models {
+		rank := matchCatalogRank(m, target)
+		if rank > bestRank {
+			bestRank = rank
+			best = m
+		}
+	}
+	if bestRank < 0 || len(best.Capabilities) == 0 {
+		return "", false
+	}
+	mediaRecipe := ""
+	for _, cap := range best.Capabilities {
+		if strings.EqualFold(cap.Task, "inference") {
+			return "", false
+		}
+		if cap.Recipe != "" && mediaRecipe == "" {
+			mediaRecipe = cap.Recipe
+		}
+	}
+	if mediaRecipe != "" {
+		return mediaRecipe, true
+	}
+	return "", false
+}
+
+func (c *OvergoClient) resolveFromCatalog(ctx context.Context, base, apiKey, target string) string {
+	models := c.fetchCatalog(ctx, base, apiKey)
 	best := ""
 	bestRank := -1
-	for _, m := range cat.Models {
+	for _, m := range models {
 		id := nonEmpty(m.Model, m.Name)
 		if id == "" {
 			continue
 		}
-		locLower := strings.ToLower(filepath.ToSlash(m.Location))
-		rank := -1
-		switch {
-		case strings.EqualFold(m.Model, target) || strings.EqualFold(m.Name, target):
-			rank = 10
-		case strings.EqualFold(filepath.Base(locLower), needle):
-			rank = 8
-		case strings.Contains(locLower, "/"+needle+"/"):
-			rank = 7
-		case strings.Contains(locLower, needle):
-			rank = 5
-		}
-		if rank < 0 {
-			continue
-		}
-		if strings.EqualFold(m.Verification, "verified") {
-			rank += 2
-		}
+		rank := matchCatalogRank(m, target)
 		if rank > bestRank {
 			bestRank = rank
 			best = id

@@ -511,6 +511,13 @@ func (b *OvergoHTTPBackend) EnsureStageModel(ctx context.Context, p *Project, mo
 	return swapped, err
 }
 
+func (b *OvergoHTTPBackend) ensureInferenceHost(ctx context.Context, p *Project) {
+	if strings.TrimSpace(p.Config.LLMModel) == "" {
+		return
+	}
+	_, _ = b.client.EnsureModel(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, p.Config.LLMModel)
+}
+
 // GenerateScreenPlan adapts a story or novel of arbitrary length into a complete,
 // continuous multi-chapter screen plan by chunking the manuscript via SplitBookChapters
 // (preserving 100% of prose across all acts/chapters/parts), maintaining a rolling
@@ -830,9 +837,13 @@ func (b *OvergoHTTPBackend) generateStillViaWan(ctx context.Context, p *Project,
 		return "", err
 	}
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	videoModel := b.client.ResolveMediaRecipe(ctx, base, p.Config.OvergoAPIKey, p.Config.VideoModel, "video-gen")
+	if strings.HasPrefix(videoModel, "recipe:") {
+		b.ensureInferenceHost(ctx, p)
+	}
 	seed := seedFromString(outRel)
 	payload := map[string]any{
-		"model":  b.client.ResolveModel(p.Config.VideoModel),
+		"model":  videoModel,
 		"prompt": prompt,
 		"width":  480,
 		"height": 480,
@@ -1040,8 +1051,12 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		}
 		wanFrames = ((wanFrames-1)/4)*4 + 1
 	}
+	videoModel := b.client.ResolveMediaRecipe(ctx, base, p.Config.OvergoAPIKey, nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine)), "video-gen")
+	if strings.HasPrefix(videoModel, "recipe:") {
+		b.ensureInferenceHost(ctx, p)
+	}
 	payload := map[string]any{
-		"model":  b.client.ResolveModel(nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine))),
+		"model":  videoModel,
 		"prompt": prompt,
 		"width":  p.Config.Width,
 		"height": p.Config.Height,

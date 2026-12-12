@@ -49,41 +49,6 @@
       ]
     },
     {
-      "id": "method-set-reach",
-      "title": "A method added or removed owes the tests of code that asks for its method set",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Executed reach follows a method-set change to the assertions, switches and conversions that can see it",
-          "verify": "go test ./internal/landing -count=1 -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet)$'",
-          "files": [
-            "internal/landing/executed_reach.go",
-            "internal/landing/method_set_reach.go",
-            "internal/landing/method_set_reach_test.go"
-          ],
-          "rationale": "Adding or removing a method changes its type's method set, but executed reach marks no name of the type changed: code that asserts or switches on an interface declaring the method (v.(interface{ M() })) can change what it does while no test that ran it is owed. An under-selection, so a red can stand unseen: mark the functions whose assertions, switches or conversions name an interface declaring the method."
-        }
-      ]
-    },
-    {
-      "id": "moved-code-reach",
-      "title": "A declaration moved with its text and bindings unchanged owes no test",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure what moves cost the re-test, then owe an unchanged moved declaration nothing where its bindings are shown the same",
-          "verify": "go test ./internal/landing -count=1 -run '^TestADataFileBeneathAPackageOwesWhatMayReadIt$'",
-          "files": [
-            "internal/landing/lanes.go",
-            "internal/landing/nested_data_reach_test.go",
-            "internal/landing/package_level_reach_test.go",
-            "internal/repoanalysis/tracked_documents.go"
-          ],
-          "rationale": "e8eee2345 moved nfc and nfd from internal/tokenizer to internal/unicodenorm with their bodies unchanged and the re-test's cuda lane then owed 444 of 494 tests, 173 the commit after (type-change-reach's replay; the row's own rationale had the two commits swapped). Measure first what moved declarations cost over the recorded commits, then owe a move nothing where the declaration's text and every name it resolves are the same; keep today's reach wherever that cannot be shown."
-        }
-      ]
-    },
-    {
       "id": "control-study",
       "title": "Test whether the first MOSS bridge search makes the next one cheaper or more effective",
       "steps": [

@@ -247,6 +247,9 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 	// named are the package-level names changed in each package directory, packages each directory's package name, and
 	// data the changed files that are no Go (dataChanges).
 	named, packages := map[string][]string{}, map[string]string{}
+	// sources are each package directory's changed Go files other than tests, on each side, whose methods
+	// methodSetChanges reads.
+	sources := [2]map[string]map[string][]byte{{}, {}}
 	var data []string
 	for line := range strings.Lines(string(listed)) {
 		status, path, found := strings.Cut(strings.TrimSpace(line), "\t")
@@ -299,6 +302,12 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
+			for side, source := range [][]byte{before, after} {
+				if sources[side][directory] == nil {
+					sources[side][directory] = map[string][]byte{}
+				}
+				sources[side][directory][path] = source
+			}
 			if len(imports) > 0 && !packageLevel {
 				if packageLevel, err = startupChanged(baseTree, tree, path, imports); err != nil {
 					return codeChanges{}, err
@@ -338,6 +347,17 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		return codeChanges{}, err
 	}
 	changes.elsewhere, changes.packageLevel = append(changes.elsewhere, elsewhere...), append(changes.packageLevel, packageLevel...)
+	methods, err := methodSetChanges(sources[0], sources[1], packages)
+	if err != nil {
+		return codeChanges{}, err
+	}
+	if len(methods) > 0 {
+		packageLevel, err := changes.methodSetUsers(tree, gomodule.Declared(root), methods, named, packages)
+		if err != nil {
+			return codeChanges{}, err
+		}
+		changes.packageLevel = append(changes.packageLevel, packageLevel...)
+	}
 	for directory, names := range named {
 		if len(names) == 0 {
 			delete(named, directory)
@@ -358,7 +378,8 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 // a build of its directory's package compiles by its name (assembly, C, a .syso: compiledByName) changes the package as
 // its Go would. Any other is data, read through what names it: a file a //go:embed directive of a package above it
 // fills variables with is read through them, which change as a constant does, by name (embedders, named, nameUsers); one
-// whose readers the document census proves changes them alone, as the lanes' reach reads it (census.changes); any other
+// whose readers the document census proves changes them alone, as the lanes' reach reads it (census.proven), and one in a
+// directory of no Go beneath a package that the census measures changes what may read it (census.known); any other
 // of a package's directory that nothing embeds is read by a name the package's code makes, so the package changes
 // (packages); and the declarations whose string literals spell its name read it by path wherever they are
 // (literalReaders), as latentimage's model tests read modelrecipe's moss_ultra_import.json. The module's files (go.mod,
@@ -390,10 +411,27 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		// A file no //go:embed fills whose readers the census proves changes them alone (census.proven): the packages that
 		// read it in production code at their level, as each function of theirs might, and the test code of those whose
 		// tests alone read it, as one rule with the lanes' reach.
-		if len(embedding) == 0 && tree.readers.changes(c, name) {
-			continue
+		if len(embedding) == 0 {
+			if reach, proven := tree.readers.proven(name); proven {
+				c.readBy(reach)
+				continue
+			}
 		}
 		if !goDirectory && len(embedding) == 0 {
+			// One in a directory of no Go beneath a package, as testdata is, that the census measures changes what may
+			// read it (census.known), never what imports the package it lies beneath: the lanes' reach had owed every
+			// test whose binary links that package (e8eee2345 moved unicodenorm's NormalizationTest corpus, which its
+			// own tests and the census's checks read, and the cuda lane owed 444 of its 494 tests).
+			beneath, err := beneathPackage(base, tree, directory)
+			if err != nil {
+				return nil, nil, err
+			}
+			if beneath {
+				if reach, known := tree.readers.known(name); known {
+					c.readBy(reach)
+					continue
+				}
+			}
 			elsewhere = append(elsewhere, name)
 			continue
 		}
@@ -414,6 +452,18 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 	}
 	read, err := c.literalReaders(tree, held, named, packages)
 	return elsewhere, append(packageLevel, read...), err
+}
+
+// beneathPackage says a directory above directory holds Go in either tree (holdsGo), whose package a file beneath it
+// lies in as the lanes' reach reads it.
+func beneathPackage(base, tree treeAt, directory string) (bool, error) {
+	for directory != "." {
+		directory = path.Dir(directory)
+		if held, err := holdsGo(base, tree, directory); err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
 }
 
 // holdsGo says either tree holds Go files in directory.
@@ -555,17 +605,9 @@ func (c codeChanges) literalReaders(tree treeAt, paths []string, named map[strin
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	arguments, bases := []string{"grep", "-l", "-F"}, make([]string, len(paths))
+	bases := make([]string, len(paths))
 	for index, name := range paths {
 		bases[index] = path.Base(name)
-		arguments = append(arguments, "-e", bases[index])
-	}
-	if tree.at != "" {
-		arguments = append(arguments, tree.at)
-	}
-	listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
-	if err != nil {
-		return nil, err
 	}
 	// spells says nodes hold a string literal that spells a base name.
 	spells := func(nodes ...ast.Node) bool {
@@ -582,19 +624,7 @@ func (c codeChanges) literalReaders(tree treeAt, paths []string, named map[strin
 		return found
 	}
 	helpers := testHelpers{}
-	for line := range strings.Lines(string(listed)) {
-		file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
-		source, err := tree.read(file)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
+	err = eachGoFileHolding(tree, "-F", bases, func(file string, parsed *ast.File) {
 		directory := path.Dir(file)
 		follow, level := c.usersIn(file, parsed, spells, func(names ...string) { helpers.add(directory, names...) })
 		if level {
@@ -604,8 +634,46 @@ func (c codeChanges) literalReaders(tree treeAt, paths []string, named map[strin
 			named[directory] = append(named[directory], follow...)
 			packages[directory] = cmp.Or(packages[directory], parsed.Name.Name)
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return packageLevel, c.owe(tree, helpers)
+}
+
+// eachGoFileHolding hands each Go file of the module at tree that holds one of patterns, as git grep finds them by
+// match (-w a word, -F a fixed string), parsed, to visit.
+func eachGoFileHolding(tree treeAt, match string, patterns []string, visit func(file string, parsed *ast.File)) error {
+	if len(patterns) == 0 {
+		return nil
+	}
+	arguments := []string{"grep", "-l", match}
+	for _, pattern := range patterns {
+		arguments = append(arguments, "-e", pattern)
+	}
+	if tree.at != "" {
+		arguments = append(arguments, tree.at)
+	}
+	listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
+	if err != nil {
+		return err
+	}
+	for line := range strings.Lines(string(listed)) {
+		file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
+		source, err := tree.read(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		visit(file, parsed)
+	}
+	return nil
 }
 
 // changedDeclarations are the functions of file whose declaration differs between before and after, read as their
@@ -869,31 +937,11 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 		for directory, names := range pending {
 			for _, name := range names {
 				seen[directory+" "+name] = true
-				words = append(words, "-e", name)
+				words = append(words, name)
 			}
-		}
-		arguments := append([]string{"grep", "-l", "-w"}, words...)
-		if tree.at != "" {
-			arguments = append(arguments, tree.at)
-		}
-		listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
-		if err != nil {
-			return nil, err
 		}
 		next := map[string][]string{}
-		for line := range strings.Lines(string(listed)) {
-			file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
-			source, err := tree.read(file)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
-			if err != nil {
-				return nil, err
-			}
+		err := eachGoFileHolding(tree, "-w", words, func(file string, parsed *ast.File) {
 			directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
 			if !test && packages[directory] == "" {
 				packages[directory] = parsed.Name.Name
@@ -957,6 +1005,9 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					next[directory] = append(next[directory], name)
 				}
 			}
+		})
+		if err != nil {
+			return nil, err
 		}
 		pending = next
 	}

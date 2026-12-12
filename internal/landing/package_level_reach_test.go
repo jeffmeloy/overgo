@@ -92,8 +92,8 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 				key(directory, test): {Functions: []string{function}, Commit: base, Machine: machine}}))
 		}
 	}
-	// every are the tests whose binary links kernel; tables those of table and of server, which imports it.
-	every, tables := []string{"TestLoad", "TestManifest", "TestModules", "TestServe", "TestVersion"}, []string{"TestManifest", "TestModules", "TestRows", "TestServe", "TestWalk"}
+	// every are the tests whose binary links kernel.
+	every := []string{"TestLoad", "TestManifest", "TestModules", "TestServe", "TestVersion"}
 	withImport := func(spec, load string) string {
 		return strings.Replace(strings.Replace(levelCode, "\n\n\t\"fixture/internal/hashing\"", "\n\n\t\"fixture/internal/hashing\"\n\t"+spec, 1), levelLoad, load, 1)
 	}
@@ -113,7 +113,7 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 		{name: "a data file of the package no Go embeds that its test may read by a name it computes", edits: map[string]string{"internal/kernel/notes.json": "{\"kept\": true}\n"},
 			owed: []string{"TestLoad", "TestVersion"}},
 		// A fixture whose readers the census proves owes their tests alone, never the tests of the packages that import
-		// the one it lies beneath (fixture-reach: the old rule owed tables, every test linking table), whoever reads it:
+		// the one it lies beneath (fixture-reach: the old rule owed every test linking table), whoever reads it:
 		// its own package's test, by path or through a manifest that names it, or another package's.
 		{name: "a fixture its package's test reads by path", edits: map[string]string{"internal/table/testdata/rows.json": "{\"rows\": 2}\n"},
 			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
@@ -121,8 +121,11 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
 		{name: "a fixture another package's test reads", edits: map[string]string{"internal/table/testdata/shared.json": "{\"rows\": 2}\n"},
 			owed: []string{"TestManifest", "TestModules", "TestServe"}, lane: []string{"./internal/server"}},
+		// One whose readers the census cannot prove, as a directory a test lists by a name it cannot follow, owes what may
+		// read it (census.known), table's tests and the tests that ran its code, and not server's, which only links table;
+		// the gate's lane, run by package reach, still takes in every package that imports table.
 		{name: "a fixture in a directory a test lists", edits: map[string]string{"internal/table/testdata/walked/a.json": "{\"rows\": 2}\n"},
-			owed: tables, lane: []string{"./internal/server", "./internal/table"}},
+			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/server", "./internal/table"}},
 		{name: "a deleted fixture its reader still names", deleted: []string{"internal/table/testdata/rows.json"},
 			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
 		{name: "a fixture moved and its reader with it", edits: map[string]string{

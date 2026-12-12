@@ -1184,8 +1184,10 @@ type documentCensus struct {
 	root      string
 	documents []repoanalysis.TrackedDocument
 	reaches   map[string]repoanalysis.DocumentReach
-	source    func() (gosyntax.Snapshot, error)
-	mu        sync.Mutex
+	// unmeasured are the paths the checkout no longer holds that the census does not measure (measure).
+	unmeasured map[string]bool
+	source     func() (gosyntax.Snapshot, error)
+	mu         sync.Mutex
 }
 
 // checkoutCensus is the document census of the checkout at repo, taken once when first asked for. A directory that is
@@ -1206,34 +1208,48 @@ func checkoutCensus(repo string) census {
 	})
 }
 
-// reach is what reads the document name: a held one's as the census measured it, and one the checkout no longer holds
-// as what still names it there (repoanalysis.AbsentReaches), measured once. A path the checkout holds that is no
-// document, as a kernel's .ptx, is read by nothing the census knows, and proves nothing.
+// reach is what reads the document name (measure).
 func (readers census) reach(name string) (repoanalysis.DocumentReach, error) {
+	reach, _, err := readers.measure(name)
+	return reach, err
+}
+
+// measure is what reads the document name, and whether the census measures it: a held one's as the census measured it,
+// and one the checkout no longer holds as what still names it there (repoanalysis.AbsentReaches), measured once. A path
+// that is no document, as a kernel's .ptx, is read by nothing the census knows, and proves nothing.
+func (readers census) measure(name string) (repoanalysis.DocumentReach, bool, error) {
 	taken, err := readers()
 	if err != nil {
-		return repoanalysis.DocumentReach{}, err
+		return repoanalysis.DocumentReach{}, false, err
 	}
 	taken.mu.Lock()
 	defer taken.mu.Unlock()
 	if reach, held := taken.reaches[name]; held || taken.documents == nil {
-		return reach, nil
+		return reach, held, nil
 	}
-	if _, err := os.Stat(filepath.Join(taken.root, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
-		return repoanalysis.DocumentReach{}, nil
+	if _, err := os.Stat(filepath.Join(taken.root, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) || taken.unmeasured[name] {
+		return repoanalysis.DocumentReach{}, false, nil
 	}
 	snapshot, err := taken.source()
 	if err != nil {
-		return repoanalysis.DocumentReach{}, err
+		return repoanalysis.DocumentReach{}, false, err
 	}
 	absent, err := repoanalysis.AbsentReaches(snapshot, taken.documents, []string{name}, func(document string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(taken.root, filepath.FromSlash(document)))
 	})
 	if err != nil {
-		return repoanalysis.DocumentReach{}, err
+		return repoanalysis.DocumentReach{}, false, err
 	}
-	taken.reaches[name] = absent[name]
-	return absent[name], nil
+	reach, measured := absent[name]
+	if !measured {
+		if taken.unmeasured == nil {
+			taken.unmeasured = map[string]bool{}
+		}
+		taken.unmeasured[name] = true
+		return reach, false, nil
+	}
+	taken.reaches[name] = reach
+	return reach, true, nil
 }
 
 // proven is the one rule over a changed data file whose readers the census proves, which the gate's lanes (discover)
@@ -1253,21 +1269,32 @@ func (readers census) proven(name string) (repoanalysis.DocumentReach, bool) {
 	return reach, err == nil && reach.Proven
 }
 
-// changes marks in c what a change to the data file name reaches where the census proves its readers (proven): the
-// packages that read it in production code at their level, as each function of theirs might, and the test code of
-// those whose tests alone read it; it says whether it did.
-func (readers census) changes(c codeChanges, name string) bool {
-	reach, proven := readers.proven(name)
-	if !proven {
-		return false
+// known is what may read the data file name where the census measures it (measure), neither Go nor a work record: its
+// readers where the census proves them (proven), and otherwise its readers with the packages that may read it unbound
+// (repoanalysis.DocumentReach.Unbound), each in its production code and its tests alike, since the census cannot say
+// which. A file the census does not measure, as a kernel's module or an archive, is not known.
+func (readers census) known(name string) (repoanalysis.DocumentReach, bool) {
+	if strings.HasSuffix(name, ".go") || slices.Contains(repoanalysis.WorkRecords, name) {
+		return repoanalysis.DocumentReach{}, false
 	}
+	reach, measured, err := readers.measure(name)
+	if err != nil || !measured || reach.Proven {
+		return reach, err == nil && measured
+	}
+	return repoanalysis.DocumentReach{Production: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, reach.Unbound)))),
+		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound))))}, true
+}
+
+// readBy marks in c what a change to a data file reaches whose readers reach holds (census.proven, census.known): the
+// packages that read it in production code at their level, as each function of theirs might, and the test code of
+// those whose tests read it.
+func (c codeChanges) readBy(reach repoanalysis.DocumentReach) {
 	for _, reader := range reach.Production {
 		c.packages[reader] = true
 	}
 	for _, reader := range reach.Tests {
 		c.testPackages[reader] = true
 	}
-	return true
 }
 
 // owns reports whether one of the lane's package patterns, ./directory or

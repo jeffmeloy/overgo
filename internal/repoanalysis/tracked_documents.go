@@ -993,10 +993,14 @@ func referencesOnto(referrers []string, targets []TrackedDocument, read func(doc
 }
 
 // DocumentReach is what reads one document, as the census proves it (DocumentReaches): the packages whose production
-// code reads it, directly or through a structured data manifest that names it, and those whose tests alone do; and
-// whether they are all its readers (Proven).
+// code reads it, directly or through a structured data manifest that names it, and those whose tests alone do; the
+// packages that may read it by a name the census cannot follow (Unbound); and whether they are all its readers (Proven).
 type DocumentReach struct {
 	Production, Tests []string
+	// Unbound are the packages that may read it though the census cannot show they do: those whose Go reads a directory
+	// above it, or above a manifest it is read through, by a name the census cannot follow, and those that read a prose
+	// document naming it, which a tool may follow.
+	Unbound []string
 	// Proven says no package reads it, nor any manifest it is read through, by a directory it reads unbound (Unbound), and
 	// no document a package reads other than through a manifest names it (prose a tool may follow): a change to it
 	// reaches its readers alone, none where nothing reads it. Where it is false, what reads it is not known.
@@ -1019,10 +1023,13 @@ func DocumentReaches(census []TrackedDocument) map[string]DocumentReach {
 
 // reachOf is what reads the document at path among byPath, following the manifests that name it (DocumentReach).
 func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
-	seen, pending, production, tests, proven := map[string]bool{document: true}, []string{document}, map[string]bool{}, map[string]bool{}, true
+	seen, pending, production, tests, unbound, proven := map[string]bool{document: true}, []string{document}, map[string]bool{}, map[string]bool{}, map[string]bool{}, true
 	for len(pending) > 0 {
 		named := byPath[pending[0]]
 		pending, proven = pending[1:], proven && len(named.Unbound) == 0
+		for _, reader := range named.Unbound {
+			unbound[reader] = true
+		}
 		for _, reader := range named.Readers {
 			if slices.Contains(named.Tests, reader) {
 				tests[reader] = true
@@ -1037,6 +1044,9 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 			if !slices.Contains(manifestExtensions, path.Ext(referrer)) {
 				prose := byPath[referrer]
 				proven = proven && len(prose.Readers)+len(prose.Unbound) == 0
+				for _, reader := range slices.Concat(prose.Readers, prose.Unbound) {
+					unbound[reader] = true
+				}
 				continue
 			}
 			seen[referrer] = true
@@ -1047,7 +1057,7 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 		delete(tests, reader)
 	}
 	return DocumentReach{Production: slices.Sorted(maps.Keys(production)), Tests: slices.Sorted(maps.Keys(tests)),
-		Proven: proven}
+		Unbound: slices.Sorted(maps.Keys(unbound)), Proven: proven}
 }
 
 // AbsentReaches returns what reads each of absent, documents the checkout no longer holds, against census, the

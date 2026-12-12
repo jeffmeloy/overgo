@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. Consolidate duplicates only when the remaining check still detects the regression. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Accept the Linux baseline only after checking command reach and the newest quality evidence. Protect measured inputs until publication. Prioritize child-process coverage, cell credit and test selection immediately afterward. Triage the Un-0 first-output results and load-time regressions by shared cause before repairs. Scope fixes after baseline acceptance. Batch related gaps with the repair, keeping each target and verifier. Reuse one matching measurement for all applicable checks. Narrow reruns only after proving complete coverage and net savings. During card holds, pin combine_sharegpt or work on independent tests. Defer changes to measured code, command builders and fixtures read by cells until baseline acceptance. Respect quiet periods for builds and verifiers. Use one multi-step landing when ready slices share a change and can be reverted together. Retain each verifier and receipt. Separate changes at independent failure, parity and publication boundaries. Fix storage, CUDA cleanup and serving regressions before Linux close. Keep test migration and remaining audits open independently. After linux-close/close, profile Wan, start Qwen4-35B-A3B and begin the Go port at bind/crosswalk independently. Share one device and requalify affected evidence on final kernels. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Prove the dataset handoff before fitting. Run the Qwen3.5-4B control first. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
+  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. Consolidate duplicates only when the remaining check still detects the regression. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Correct greedy input handling and protect live tools between phases. Account for compiled assembly and child execution before narrowing cell credit or test selection. Triage first-output and load-time regressions by shared cause before repairs. Batch related gaps with the repair, keeping each target and verifier. Reuse one matching measurement for all applicable checks. Narrow reruns only after proving complete coverage and net savings. During card holds, pin combine_sharegpt or work on independent tests. Respect quiet periods for builds and verifiers. Use one multi-step landing when ready slices share a change and can be reverted together. Retain each verifier and receipt. Separate changes at independent failure, parity and publication boundaries. Fix storage, CUDA cleanup and serving regressions before Linux close. Keep test migration and remaining audits open independently. After linux-close/close, profile Wan, start Qwen4-35B-A3B and begin the Go port at bind/crosswalk independently. Share one device and requalify affected evidence on final kernels. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Prove the dataset handoff before fitting. Run the Qwen3.5-4B control first. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -16,6 +16,61 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "linux-integrity",
+      "title": "Keep explicit token inputs, live work and compiled sources intact through Linux verification",
+      "steps": [
+        {
+          "id": "feedback",
+          "title": "Use greedy feedback only when it represents the supplied token and no embedding overrides it",
+          "verify": "go test ./internal/inference -count=1 -run '^TestGreedyFeedbackPreservesExplicitInputs$'",
+          "files": [
+            "internal/inference/device_cache.go",
+            "internal/inference/device_prefill.go",
+            "internal/inference/device_batch_packed.go",
+            "internal/inference/continuous_batch.go",
+            "internal/inference/device_prefill_test.go",
+            "internal/inference/device_batch_packed_test.go",
+            "internal/inference/continuous_batch_test.go",
+            "internal/inference/device_cache_fixture_test.go"
+          ],
+          "rationale": "SQA-786. Decide once per append before packing or replay. Require a live selection matching the single token in every sequence. Preserve prompt and projected rows without mutating shared cache state. With a host stub compare embeddings, n-gram inputs and resulting cache against explicit lookup for cached and recurrent one-token tails, StepGreedy, one mismatched packed member and an override. Retain matching F32 and Q8_0 decode feedback and exact cache hits."
+        },
+        {
+          "id": "scratch",
+          "title": "Keep cached tools and landing scratch alive between child processes",
+          "verify": "go test ./internal/landing -count=1 -run '^TestGateSweepPreservesLiveScratch$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestValidateSurvivesSweepBetweenPhases$'",
+          "files": [
+            "internal/landing/gate_temp.go",
+            "internal/landing/gate_temp_empty_test.go",
+            "internal/landing/landing.go",
+            "internal/gosource/binaries.go",
+            "internal/processlock",
+            "cmd/loop/lanes_run.go",
+            "cmd/loop/improve.go",
+            "cmd/loop/validate_builds_test.go"
+          ],
+          "rationale": "SQA-788. Replace the /proc TMPDIR scan with processlock ownership covering creation through release, including child use. Sweep only known abandoned entries under a nonblocking lock. Leave uncertain ownership alone. In an isolated gate directory sweep between phases with no child running. Reuse the same validate binary and landing scratch, then reclaim an orphan after owner exit. Preserve the published 0d367fde956a baseline. Retry only outstanding fill work on matching inputs."
+        },
+        {
+          "id": "assembly",
+          "title": "Count compiled assembly in execution identities, scorecard reach and landing undo",
+          "verify": "go test ./internal/inferencesurface -count=1 -run '^TestAssemblyChangesExecutionIdentity$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestAssemblyMovesTheSurface$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestAssemblyReachesLinkedCells$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestUndoRestoresAssembly$'",
+          "files": [
+            "internal/gosource",
+            "internal/inferencesurface",
+            "internal/scorecard/surface.go",
+            "internal/scorecard/surface_test.go",
+            "cmd/validate/reach.go",
+            "cmd/validate/reach_test.go",
+            "internal/landing/undo.go",
+            "internal/landing/undo_test.go",
+            "internal/landing/executed_reach.go"
+          ],
+          "rationale": "SQA-787. Carry go list SFiles through gosource.Package. Share compiled input handling with existing landing reach. Cover deleted and renamed sources using both trees. Keep package reach for assembly that Go coverage cannot observe. Change only a fixture kernel and prove digest invalidation, surface movement, selection of linked cells and complete undo. Check an unrelated command as a control. Confirm both hostexpert kernels on amd64."
+        }
+      ]
+    },
+    {
       "id": "cell-credit-by-executed-code",
       "title": "A measured cell keeps its credit until code its own run executed changes, so a fix re-measures only the cells it reached",
       "steps": [
@@ -30,7 +85,8 @@
           ],
           "rationale": "SQA-780. Narrow the corrected command closure only with complete untimed executed reach, including subprocesses and actual inputs, data, recipe and environment. Timed binaries stay uninstrumented. Rerun failed or affected cells. Fall back to the full command closure on missing evidence. Replay the same changes against full selection, require zero misses and measure time saved net of capture costs.",
           "depends_on": [
-            "selection-cleanup/real-children"
+            "selection-cleanup/real-children",
+            "linux-integrity/assembly"
           ]
         }
       ]
@@ -47,7 +103,7 @@
             "internal/landing",
             "cmd/validate"
           ],
-          "rationale": "SQA-785. Changes to the command builder in cmd/validate can affect every cell. Wait for baseline acceptance before changing it. Measure child coverage cost against saved package reruns for the 38 spawning tests, including audioparity fresh-process resume, server, validate, evaluate and train. Keep conservative selection when execution evidence is incomplete.",
+          "rationale": "SQA-785. Keep capture untimed and retain package reach for uninstrumented inputs. Measure child coverage cost against saved package reruns for the 38 spawning tests, including audioparity fresh-process resume, server, validate, evaluate and train. Keep conservative selection when execution evidence is incomplete.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -64,7 +120,8 @@
           ],
           "rationale": "Compare the existing broad selection with executed reach on real changes before narrowing. Include child processes, non-Go reads, changed data and environment, and unknown reach. A missed affected test blocks adoption. Run the conservative scope on incomplete evidence. Remove redundant selection only with complete lane coverage and measured savings including instrumentation cost.",
           "depends_on": [
-            "selection-cleanup/real-children"
+            "selection-cleanup/real-children",
+            "linux-integrity/assembly"
           ]
         }
       ]
@@ -202,7 +259,8 @@
           "depends_on": [
             "linux-rebaseline/measure",
             "review-regressions/stream",
-            "review-regressions/sampler"
+            "review-regressions/sampler",
+            "linux-integrity/feedback"
           ]
         }
       ]
@@ -258,6 +316,66 @@
           "depends_on": [
             "linux-rebaseline/measure"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-081dfaaf34e1c67a",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 58009.7972 to 64945.202 (+6935.40479, +12.0%, allowed 5322.89243; serving time to the whole output, at the size a person asks for, the median of its run's...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-255b61214e7f9bda",
+      "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-255b61214e7f9bda -target 3495.043034000001",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- ViTXL_n08 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 3141.36199 to 3508.95532 (+367.593322, +11.7%, allowed 353.68104; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-32302de5df125913",
+      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 125150.974 to 132867.177 (+7716.20329, +6.2%, allowed 4429.14183; serving time to the whole output, at the size a person asks for, t...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-59d564ead45b5f58",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 15938.401498999994",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 14191.9037 to 15980.2265 (+1788.32281, +12.6%, allowed 1746.49783; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     },
@@ -384,6 +502,51 @@
           "depends_on": [
             "linux-rebaseline/measure"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-7c1f81e862bd12f9",
+      "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-c24f1dc88d442313",
+      "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-ff9470d1916d140b",
+      "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     },
@@ -876,8 +1039,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Verify the ten regression targets on the affected cells before starting the full cycle. Recheck repairs against the publication and compare with linux-rebaseline/measure in the same environment. Resolve serving defects and unsupported bounds. Reuse evidence only under matching identities and contracts. Keep unrelated audits independent. Compare stage times, waits, first-pass rate and refusals from landing records. Verify retained regression coverage and net savings.",
+          "rationale": "Before the full cycle, add any new regressions as prerequisites and verify each original cell target. Recheck repairs against the publication and compare with linux-rebaseline/measure in the same environment. Resolve serving defects and unsupported bounds. Reuse evidence only under matching identities and contracts. Keep unrelated audits independent. Compare stage times, waits, first-pass rate and refusals from landing records. Verify retained regression coverage and net savings.",
           "depends_on": [
+            "linux-integrity/feedback",
+            "linux-integrity/scratch",
             "cell-credit-by-executed-code/do",
             "selection-cleanup/do",
             "exact-pins-by-environment/test-fallbacks",
@@ -913,7 +1078,14 @@
             "scorecard-regressed-a6e51eccf48eac72/do",
             "scorecard-regressed-dbb460b2b672d2ab/do",
             "scorecard-regressed-e80f77f702781302/do",
-            "scorecard-regressed-2bcc4d785f84f473/do"
+            "scorecard-regressed-2bcc4d785f84f473/do",
+            "scorecard-regressed-081dfaaf34e1c67a/do",
+            "scorecard-regressed-255b61214e7f9bda/do",
+            "scorecard-regressed-32302de5df125913/do",
+            "scorecard-regressed-59d564ead45b5f58/do",
+            "scorecard-regressed-7c1f81e862bd12f9/do",
+            "scorecard-regressed-c24f1dc88d442313/do",
+            "scorecard-regressed-ff9470d1916d140b/do"
           ]
         },
         {
@@ -2368,111 +2540,6 @@
             "forward-fit/measure-path",
             "behavior-routing/served-audit"
           ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-081dfaaf34e1c67a",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 58009.7972 to 64945.202 (+6935.40479, +12.0%, allowed 5322.89243; serving time to the whole output, at the size a person asks for, the median of its run's...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-255b61214e7f9bda",
-      "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-255b61214e7f9bda -target 3495.043034000001",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- ViTXL_n08 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 3141.36199 to 3508.95532 (+367.593322, +11.7%, allowed 353.68104; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-32302de5df125913",
-      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 125150.974 to 132867.177 (+7716.20329, +6.2%, allowed 4429.14183; serving time to the whole output, at the size a person asks for, t...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-59d564ead45b5f58",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 15938.401498999994",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 14191.9037 to 15980.2265 (+1788.32281, +12.6%, allowed 1746.49783; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-7c1f81e862bd12f9",
-      "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-c24f1dc88d442313",
-      "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-ff9470d1916d140b",
-      "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     }

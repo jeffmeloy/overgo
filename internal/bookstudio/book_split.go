@@ -14,6 +14,14 @@ type BookChapterInput struct {
 // SplitBookChapters breaks a multi-chapter book manuscript into ordered chapters and
 // bounded paragraph beats (capped at maxShotsPerChap per chapter) without silently dropping chapters.
 func SplitBookChapters(text string, maxShotsPerChap int) []BookChapterInput {
+	return SplitBookChaptersWithBeatWords(text, maxShotsPerChap, 0)
+}
+
+// SplitBookChaptersWithBeatWords parses a multi-chapter book into ordered chapters and beats.
+// When targetBeatWords > 0, consecutive short dialogue/narration paragraphs within a chapter
+// are coalesced up to targetBeatWords so every word of a full novel or short story is preserved
+// in cohesive cinematic shots without fragmenting 4-word dialogue replies into separate clips.
+func SplitBookChaptersWithBeatWords(text string, maxShotsPerChap, targetBeatWords int) []BookChapterInput {
 	if maxShotsPerChap <= 0 {
 		maxShotsPerChap = 6
 	}
@@ -32,6 +40,9 @@ func SplitBookChapters(text string, maxShotsPerChap int) []BookChapterInput {
 			return
 		}
 		beats := splitParagraphs(body)
+		if targetBeatWords > 0 {
+			beats = coalesceParagraphBeats(beats, targetBeatWords)
+		}
 		if len(beats) == 0 {
 			return
 		}
@@ -65,6 +76,29 @@ func SplitBookChapters(text string, maxShotsPerChap int) []BookChapterInput {
 	}
 	flush()
 	return chapters
+}
+
+func coalesceParagraphBeats(paras []string, targetWords int) []string {
+	if targetWords <= 0 || len(paras) <= 1 {
+		return paras
+	}
+	var out []string
+	var cur []string
+	curWords := 0
+	for _, p := range paras {
+		w := len(strings.Fields(p))
+		if len(cur) > 0 && curWords+w > targetWords {
+			out = append(out, strings.Join(cur, " "))
+			cur = nil
+			curWords = 0
+		}
+		cur = append(cur, p)
+		curWords += w
+	}
+	if len(cur) > 0 {
+		out = append(out, strings.Join(cur, " "))
+	}
+	return out
 }
 
 func isChapterHeading(line string) bool {

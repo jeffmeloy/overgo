@@ -7,6 +7,10 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"math"
 	"os"
 	"os/exec"
@@ -99,7 +103,7 @@ func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (Scr
 	if err := ctx.Err(); err != nil {
 		return ScreenPlanResult{}, err
 	}
-	bookChapters := SplitBookChapters(p.BookText, maxInt(1, p.Config.MaxShotsPerChap))
+	bookChapters := SplitBookChaptersWithBeatWords(p.BookText, maxInt(1, p.Config.MaxShotsPerChap), p.Config.TargetBeatWords)
 	if len(bookChapters) == 0 {
 		bookChapters = []BookChapterInput{{
 			Title: "Chapter 1: " + truncateText(p.Title, 48),
@@ -518,7 +522,7 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 	if chunkSize <= 0 {
 		chunkSize = 6
 	}
-	bookChunks := SplitBookChapters(p.BookText, chunkSize)
+	bookChunks := SplitBookChaptersWithBeatWords(p.BookText, chunkSize, p.Config.TargetBeatWords)
 	if len(bookChunks) == 0 {
 		return b.dry.GenerateScreenPlan(ctx, p)
 	}
@@ -826,6 +830,7 @@ func (b *OvergoHTTPBackend) generateStillViaWan(ctx context.Context, p *Project,
 		return "", err
 	}
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	seed := seedFromString(outRel)
 	payload := map[string]any{
 		"model":  p.Config.VideoModel,
 		"prompt": prompt,
@@ -833,7 +838,7 @@ func (b *OvergoHTTPBackend) generateStillViaWan(ctx context.Context, p *Project,
 		"height": 480,
 		"frames": 1,
 		"steps":  12,
-		"seed":   int64(4242),
+		"seed":   seed,
 		"format": "mp4",
 	}
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
@@ -1277,6 +1282,13 @@ func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in 
 		}
 	}
 
+	// Include objective pixel/luminance/palette telemetry from extracted PNGs so both
+	// multimodal VLMs (Qwen4-35B-A3B-Q8_0) and text-only controlling LLMs can inspect real frame metrics.
+	if telemetry := b.measureVisualTelemetry(p.ID, in); telemetry != "" {
+		textBuf.WriteString("\nMEASURED FRAME & CARD VISUAL TELEMETRY:\n")
+		textBuf.WriteString(telemetry)
+	}
+
 	textBuf.WriteString(`
 EVALUATION RUBRIC:
 1. character_score (0.0-1.0): Do visible faces, age, hair, and wardrobe match the canonical character cards?
@@ -1307,6 +1319,22 @@ Return ONLY valid JSON:
 	}
 
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
+	if err != nil && len(attached) > 0 {
+		// If the active controlling model is text-only (no vision projector loaded yet),
+		// retry with text-only prompt + measured visual telemetry so the live GPU LLM still reviews the shot.
+		textOnlyPayload := map[string]any{
+			"model": ctrlModel,
+			"messages": []map[string]string{
+				{"role": "user", "content": textBuf.String()},
+			},
+			"temperature": 0.0,
+			"max_tokens":  512,
+		}
+		if retryRaw, _, retryErr := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, textOnlyPayload); retryErr == nil {
+			raw = retryRaw
+			err = nil
+		}
+	}
 	if err != nil {
 		rev := ShotReview{
 			Pass:            true,
@@ -1450,9 +1478,23 @@ func synthesizeEditInstruction(findings []ConsistencyFinding, fallback string) s
 }
 
 func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error) {
+	editModel := nonEmpty(p.Config.EditModel, "LiveEdit")
+	// When edit_model targets the active Wan 2.1 video diffusion model directly, re-render a real
+	// corrected GPU MP4 clip using the controlling model's edit instruction + shifted seed.
+	if p.Config.VideoEngine == EngineOvergoWan && editModel == p.Config.VideoModel && strings.TrimSpace(p.Config.VideoModel) != "" {
+		editedShot := shot
+		editedShot.Seed = shot.Seed + 101
+		res, err := b.RenderShotVideo(ctx, p, editedShot, attemptID, instruction, p.Config.LoRAs, shot.LatentTailPath)
+		if err != nil {
+			return VideoResult{}, err
+		}
+		res.QANotes = fmt.Sprintf("Edited/re-rendered via %s: %s", editModel, truncateText(instruction, 140))
+		return res, nil
+	}
+
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
 	payload := map[string]any{
-		"model":  nonEmpty(p.Config.EditModel, "LiveEdit"),
+		"model":  editModel,
 		"prompt": instruction,
 		"seed":   shot.Seed,
 	}
@@ -1461,10 +1503,20 @@ func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot 
 	}
 	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {
+		// In hybrid mode with live Wan 2.1 available, perform a real GPU corrective re-render
+		// instead of dropping back to a synthetic dry-run JSON placeholder.
+		if p.Config.HybridFallback && p.Config.VideoEngine == EngineOvergoWan && strings.TrimSpace(p.Config.VideoModel) != "" {
+			editedShot := shot
+			editedShot.Seed = shot.Seed + 101
+			if res, rErr := b.RenderShotVideo(ctx, p, editedShot, attemptID, instruction, p.Config.LoRAs, shot.LatentTailPath); rErr == nil {
+				res.QANotes = fmt.Sprintf("Corrected via %s fallback: %s", p.Config.VideoModel, truncateText(instruction, 140))
+				return res, nil
+			}
+		}
 		if p.Config.HybridFallback {
 			return b.dry.EditShotVideo(ctx, p, shot, attemptID, instruction)
 		}
-		return VideoResult{}, fmt.Errorf("overgo video edit (%s): %w", nonEmpty(p.Config.EditModel, "LiveEdit"), err)
+		return VideoResult{}, fmt.Errorf("overgo video edit (%s): %w", editModel, err)
 	}
 	defaultExt := ".mp4"
 	if strings.Contains(contentType, "gif") {
@@ -1773,6 +1825,106 @@ func writeSyntheticWAV(path string, seconds, freqHz float64) error {
 		_ = binary.Write(&buf, binary.LittleEndian, sample)
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+func seedFromString(s string) int64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(s))
+	return int64(1000 + (h.Sum64() % 900000))
+}
+
+type imgRGBStats struct {
+	R, G, B float64
+	Luma    float64
+	StdLuma float64
+	W, H    int
+}
+
+func measureImageStats(absPath string) (imgRGBStats, bool) {
+	f, err := os.Open(absPath)
+	if err != nil {
+		return imgRGBStats{}, false
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return imgRGBStats{}, false
+	}
+	bounds := img.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 {
+		return imgRGBStats{}, false
+	}
+	stepX := maxInt(1, w/32)
+	stepY := maxInt(1, h/32)
+	var sumR, sumG, sumB, sumL, sumL2, n float64
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += stepY {
+		for x := bounds.Min.X; x < bounds.Max.X; x += stepX {
+			r16, g16, b16, _ := img.At(x, y).RGBA()
+			r := float64(r16>>8) / 255.0
+			g := float64(g16>>8) / 255.0
+			bl := float64(b16>>8) / 255.0
+			l := 0.299*r + 0.587*g + 0.114*bl
+			sumR += r
+			sumG += g
+			sumB += bl
+			sumL += l
+			sumL2 += l * l
+			n++
+		}
+	}
+	if n == 0 {
+		return imgRGBStats{}, false
+	}
+	meanL := sumL / n
+	variance := math.Max(0, sumL2/n-meanL*meanL)
+	return imgRGBStats{
+		R:       sumR / n,
+		G:       sumG / n,
+		B:       sumB / n,
+		Luma:    meanL,
+		StdLuma: math.Sqrt(variance),
+		W:       w,
+		H:       h,
+	}, true
+}
+
+func (b *OvergoHTTPBackend) measureVisualTelemetry(projectID string, in ShotReviewInput) string {
+	projDir := b.store.ProjectDir(projectID)
+	var out strings.Builder
+	kfStats, hasKF := imgRGBStats{}, false
+	if in.KeyframeRel != "" {
+		kfStats, hasKF = measureImageStats(filepath.Join(projDir, filepath.FromSlash(in.KeyframeRel)))
+		if hasKF {
+			fmt.Fprintf(&out, "- Output Keyframe (%dx%d): mean_luma=%.2f contrast=%.2f rgb=(%.2f,%.2f,%.2f)\n",
+				kfStats.W, kfStats.H, kfStats.Luma, kfStats.StdLuma, kfStats.R, kfStats.G, kfStats.B)
+		}
+	}
+	if in.LastFrameRel != "" && in.LastFrameRel != in.KeyframeRel {
+		if lf, ok := measureImageStats(filepath.Join(projDir, filepath.FromSlash(in.LastFrameRel))); ok {
+			drift := math.Abs(lf.Luma-kfStats.Luma) + (math.Abs(lf.R-kfStats.R)+math.Abs(lf.G-kfStats.G)+math.Abs(lf.B-kfStats.B))/3.0
+			fmt.Fprintf(&out, "- Output Final Frame (%dx%d): mean_luma=%.2f contrast=%.2f rgb=(%.2f,%.2f,%.2f) temporal_drift=%.2f\n",
+				lf.W, lf.H, lf.Luma, lf.StdLuma, lf.R, lf.G, lf.B, drift)
+		}
+	}
+	if hasKF {
+		for _, c := range in.Characters {
+			if c.FaceImagePath == "" {
+				continue
+			}
+			if cs, ok := measureImageStats(filepath.Join(projDir, filepath.FromSlash(c.FaceImagePath))); ok {
+				paletteDelta := (math.Abs(cs.R-kfStats.R) + math.Abs(cs.G-kfStats.G) + math.Abs(cs.B-kfStats.B)) / 3.0
+				fmt.Fprintf(&out, "- Character Card %s: mean_luma=%.2f palette_delta_vs_clip=%.2f\n", c.Name, cs.Luma, paletteDelta)
+			}
+		}
+		if in.Location != nil && in.Location.ImagePath != "" {
+			if ls, ok := measureImageStats(filepath.Join(projDir, filepath.FromSlash(in.Location.ImagePath))); ok {
+				paletteDelta := (math.Abs(ls.R-kfStats.R) + math.Abs(ls.G-kfStats.G) + math.Abs(ls.B-kfStats.B)) / 3.0
+				fmt.Fprintf(&out, "- Location Card %s: mean_luma=%.2f palette_delta_vs_clip=%.2f\n", in.Location.Name, ls.Luma, paletteDelta)
+			}
+		}
+	}
+	return out.String()
 }
 
 func probeWAVDuration(wav []byte) float64 {

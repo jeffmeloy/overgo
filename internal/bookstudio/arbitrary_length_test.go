@@ -53,6 +53,23 @@ func TestArbitraryLengthStoryPlansEveryActAndBeat(t *testing.T) {
 	if totalBeats < 80 {
 		t.Fatalf("expected >= 80 prose beats across full story, got %d", totalBeats)
 	}
+	// Verify cinematic beat coalescing preserves 100% of words across all 3 parts while grouping
+	// short dialogue replies into cohesive film shots (~18-28 shots at targetBeatWords=200).
+	coalesced := SplitBookChaptersWithBeatWords(fullStory, 10, 200)
+	coalBeats := 0
+	coalWords := 0
+	for _, ch := range coalesced {
+		coalBeats += len(ch.Beats)
+		for _, b := range ch.Beats {
+			coalWords += len(strings.Fields(b))
+		}
+	}
+	if coalBeats < 15 || coalBeats > 30 {
+		t.Fatalf("expected 15-30 coalesced cinematic beats for full Monkey's Paw, got %d", coalBeats)
+	}
+	if coalWords < 3800 {
+		t.Fatalf("coalescing must preserve all story words, got %d", coalWords)
+	}
 
 	// 2. Simulate a small LLM that only emits 1 shot per chunk (testing our full-beat coverage guarantee
 	// and rolling character-bible deduplication across arbitrary-length multi-chunk calls).

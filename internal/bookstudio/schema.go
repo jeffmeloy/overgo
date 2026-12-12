@@ -112,6 +112,8 @@ type ProjectConfig struct {
 	LoRAs           []LoRASelection `json:"loras"`
 	UpscaleScale    int           `json:"upscale_scale"`
 	MaxShotsPerChap int           `json:"max_shots_per_chapter"`
+	TargetBeatWords int           `json:"target_beat_words,omitempty"`
+	VideoSteps      int           `json:"video_steps,omitempty"`
 }
 
 // LoRASelection binds one catalog or custom LoRA with a weight.

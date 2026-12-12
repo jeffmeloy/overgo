@@ -122,6 +122,9 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 	if cfg.UseSpeedLoRA {
 		plan.RecommendedSteps = 6
 	}
+	if cfg.VideoSteps > 0 {
+		plan.RecommendedSteps = cfg.VideoSteps
+	}
 
 	// Resolution scaling factor relative to 720p (1280x720 = 921,600 px).
 	pixelRatio := float64(width*height) / (1280.0 * 720.0)

@@ -32,6 +32,8 @@ type AVTailState struct {
 	TensorFile       string    `json:"tensor_file,omitempty"`
 	TensorSHA256     string    `json:"tensor_sha256,omitempty"`
 	LastFramePNGPath string    `json:"last_frame_png_path,omitempty"`
+	TailFramePaths   []string  `json:"tail_frame_paths,omitempty"`  // 5 closing PNG frames (17*0+5) for MiniMaxH3AddGuide motion continuity
+	TailAudioWAVPath string    `json:"tail_audio_wav_path,omitempty"` // closing ~0.21s 32kHz audio tail for MiniMaxH3AddGuide audio continuity
 	CreatedAt        time.Time `json:"created_at"`
 }
 

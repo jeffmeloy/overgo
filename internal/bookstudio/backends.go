@@ -1351,6 +1351,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	contMode := "new_clip"
 	validatedTail := ""
 	parentLastFrameRel := ""
+	var parentTailFramesRel []string
+	parentTailAudioRel := ""
 	if shot.Mode == "continue" {
 		parentAbs := ""
 		if parentTailPath != "" {
@@ -1360,6 +1362,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		contMode = res.Mode
 		if res.State != nil {
 			parentLastFrameRel = strings.TrimSpace(res.State.LastFramePNGPath)
+			parentTailFramesRel = append([]string(nil), res.State.TailFramePaths...)
+			parentTailAudioRel = strings.TrimSpace(res.State.TailAudioWAVPath)
 		}
 		if res.Mode == "native_latent_tail" {
 			validatedTail = parentAbs
@@ -1402,23 +1406,46 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	}
 
 	// True seamless continuity: for continuous_latent shots, anchor the previous shot's
-	// exact closing frame at frame_idx=0 inside MiniMax H3's Video VAE latent space via MiniMaxH3AddGuide!
+	// closing 5-frame motion clip + 0.21s audio tail (or closing frame) at frame_idx=0
+	// inside MiniMax H3's Video+Audio VAE latent space via MiniMaxH3AddGuide!
 	var startGuideAbs string
-	if parentLastFrameRel != "" {
-		cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentLastFrameRel))
-		if _, err := os.Stat(cand); err == nil {
-			if shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent" {
-				startGuideAbs = cand
-			} else {
-				// On intentional cuts (match_cut/dissolve), keep closing frame as trailing reference only.
-				before := len(refPaths)
-				addRef(parentLastFrameRel)
-				if len(refPaths) > before {
-					slot := len(refPaths)
-					if !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
-						prompt = fmt.Sprintf("CONTINUITY REFERENCE: <Picture %d> shows the lighting and wardrobe from the preceding shot.\n", slot) + prompt
-					}
+	var startGuideFramesAbs []string
+	var startGuideAudioAbs string
+	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
+		if len(parentTailFramesRel) == 5 {
+			allOK := true
+			for _, rel := range parentTailFramesRel {
+				cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
+				if _, err := os.Stat(cand); err != nil {
+					allOK = false
+					break
 				}
+				startGuideFramesAbs = append(startGuideFramesAbs, cand)
+			}
+			if !allOK {
+				startGuideFramesAbs = nil
+			}
+		}
+		if len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
+			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentLastFrameRel))
+			if _, err := os.Stat(cand); err == nil {
+				startGuideAbs = cand
+			}
+		}
+		if parentTailAudioRel != "" {
+			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailAudioRel))
+			if _, err := os.Stat(cand); err == nil {
+				startGuideAudioAbs = cand
+			}
+		}
+	} else if parentLastFrameRel != "" {
+		// On intentional cuts (match_cut/dissolve), keep closing frame as trailing reference only.
+		before := len(refPaths)
+		addRef(parentLastFrameRel)
+		if len(refPaths) > before {
+			slot := len(refPaths)
+			if !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
+				prompt = fmt.Sprintf("CONTINUITY REFERENCE: <Picture %d> shows the lighting and wardrobe from the preceding shot.\n", slot) + prompt
 			}
 		}
 	}
@@ -1456,6 +1483,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		LoRAs:               loraNodes,
 		RefImagePaths:       refPaths,
 		StartGuideImagePath: startGuideAbs,
+		StartGuideFrames:    startGuideFramesAbs,
+		StartGuideAudioPath: startGuideAudioAbs,
 		ParentTailFile:      validatedTail,
 		LatentUpscaleModel:  latentUpscaler,
 		RefineWidth:         refW,
@@ -1474,11 +1503,26 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		return VideoResult{}, err
 	}
 
-	// Extract final frame so the next continuous shot can anchor directly onto this clip's closing frame.
+	// Extract final frame AND final 5-frame motion clip + 0.21s 32kHz audio tail
+	// so the next continuous_latent shot anchors motion velocity & acoustics seamlessly!
 	lastFrameRel := fmt.Sprintf("video/%s/%s_last_frame.png", shot.ID, attemptID)
 	lastFrameAbs, cleanLastFrame, _ := b.store.ArtifactPath(p.ID, lastFrameRel)
 	if err := ExtractLastFramePNG(ctx, abs, lastFrameAbs); err != nil {
 		cleanLastFrame = ""
+	}
+	tailFramesAbs, tailAudioAbs := ExtractTailClip5Frames(ctx, abs, filepath.Dir(abs), attemptID)
+	projDir := b.store.ProjectDir(p.ID)
+	var tailFramesRel []string
+	for _, tf := range tailFramesAbs {
+		if r, rErr := filepath.Rel(projDir, tf); rErr == nil {
+			tailFramesRel = append(tailFramesRel, filepath.ToSlash(r))
+		}
+	}
+	tailAudioRel := ""
+	if tailAudioAbs != "" {
+		if r, rErr := filepath.Rel(projDir, tailAudioAbs); rErr == nil {
+			tailAudioRel = filepath.ToSlash(r)
+		}
 	}
 	tailRel := fmt.Sprintf("video/%s/%s_tail.json", shot.ID, attemptID)
 	absTail, cleanTail, err := b.store.ArtifactPath(p.ID, tailRel)
@@ -1492,6 +1536,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			FPS:              fps,
 			HasAudioLatent:   true,
 			LastFramePNGPath: cleanLastFrame,
+			TailFramePaths:   tailFramesRel,
+			TailAudioWAVPath: tailAudioRel,
 		}, nil)
 	}
 

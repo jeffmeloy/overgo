@@ -868,8 +868,8 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 							dur = actualDur
 						}
 						if sh.Mode == "continue" && sh.TransitionIn == "continuous_latent" {
-							// Trim the single duplicated frame_idx=0 anchor frame for seamless single-take motion.
-							trimStart = 1.0 / float64(maxInt(1, p.Config.FPS))
+							// Trim the 5 overlapped motion-tail anchor frames (5/24s = 0.208s) so Shot N -> Shot N+1 flows with zero repeat.
+							trimStart = 5.0 / float64(maxInt(1, p.Config.FPS))
 							if dur > trimStart+0.5 {
 								dur -= trimStart
 							}

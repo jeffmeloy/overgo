@@ -275,6 +275,45 @@ func probeMediaDuration(ctx context.Context, mediaPath string) float64 {
 	return v
 }
 
+// ExtractTailClip5Frames extracts the final 5 frames (valid MiniMax H3 17*0+5 guide length)
+// and final 0.21s 32 kHz stereo WAV audio tail of a rendered clip so the next continuous_latent
+// shot can anchor BOTH motion velocity and room acoustics at frame_idx=0 via MiniMaxH3AddGuide.
+func ExtractTailClip5Frames(ctx context.Context, videoPath, outDir, prefix string) ([]string, string) {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return nil, ""
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return nil, ""
+	}
+	dur := probeMediaDuration(ctx, videoPath)
+	seekSec := dur - 0.25
+	if seekSec < 0 {
+		seekSec = 0
+	}
+	pattern := filepath.Join(outDir, prefix+"_tail_%02d.png")
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", seekSec), "-i", videoPath, "-vsync", "0", pattern)
+	if _, err := cmd.CombinedOutput(); err != nil {
+		return nil, ""
+	}
+	matches, _ := filepath.Glob(filepath.Join(outDir, prefix+"_tail_*.png"))
+	if len(matches) < 5 {
+		return nil, ""
+	}
+	// Take the exact final 5 frames in chronological order.
+	tail5 := matches[len(matches)-5:]
+	wavOut := filepath.Join(outDir, prefix+"_tail_audio.wav")
+	audStart := dur - 0.22
+	if audStart < 0 {
+		audStart = 0
+	}
+	audCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", audStart), "-i", videoPath, "-vn", "-ar", "32000", "-ac", "2", "-c:a", "pcm_s16le", wavOut)
+	if _, err := audCmd.CombinedOutput(); err != nil {
+		wavOut = ""
+	}
+	return tail5, wavOut
+}
+
 // ExtractLastFramePNG extracts the final frame of a rendered clip for explicit last_frame_handoff
 // visual continuity into the next continuation shot.
 func ExtractLastFramePNG(ctx context.Context, videoPath, outPNG string) error {

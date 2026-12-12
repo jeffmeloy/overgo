@@ -57,7 +57,9 @@ type RenderSpec struct {
 	ShiftAudio          float64        // optional override
 	LoRAs               []LoRANodeSpec
 	RefImagePaths       []string       // local PNG/JPG character/room/prop sheets uploaded via /upload/image
-	StartGuideImagePath string         // optional closing frame of previous shot anchored at frame_idx=0 via MiniMaxH3AddGuide
+	StartGuideImagePath string         // optional single closing frame of previous shot anchored at frame_idx=0
+	StartGuideFrames    []string       // optional 5-frame closing clip (17*0+5) anchored via ImageBatch -> MiniMaxH3AddGuide(frame_idx=0) for full motion-vector continuity!
+	StartGuideAudioPath string         // optional closing 0.21s audio tail WAV anchored at frame_idx=0 via LoadAudio -> MiniMaxH3AddGuide
 	ParentTailFile      string
 	LatentUpscaleModel  string         // optional e.g. minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors
 	RefineWidth         int            // Stage-2 latent upscale width (e.g. 1536 or 1920, multiple of 32)
@@ -257,6 +259,12 @@ func snap32(v, fallback int) int {
 	return v
 }
 
+// UploadAudio uploads one local WAV/MP3 audio tail clip to ComfyUI's /upload/image
+// (ComfyUI's upload endpoint accepts audio into the input directory for LoadAudio).
+func (w *ComfyWorker) UploadAudio(ctx context.Context, localPath string) (string, error) {
+	return w.UploadImage(ctx, localPath)
+}
+
 // BuildWorkflowGraph builds a production ComfyUI API graph using:
 //   - INT8 ConvRot precision checkpoint (preferred by Comfy-Org on cu130)
 //   - Optimal sampling: Turbo-8 v1.1 768p (er_sde + beta, 8 steps) or Native 20-step (res_multistep + simple)
@@ -268,8 +276,20 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 }
 
 // BuildWorkflowGraphWithGuide builds the full MiniMax H3 workflow graph with an optional
-// uploaded closing-frame image anchored at frame_idx=0 via MiniMaxH3AddGuide.
+// uploaded closing-frame image (or 5-frame motion tail + audio tail) anchored at frame_idx=0
+// via MiniMaxH3AddGuide for true pixel + motion-vector + audio latent continuity.
 func BuildWorkflowGraphWithGuide(spec RenderSpec, uploadedRefs []string, uploadedGuideImage string) map[string]any {
+	var guideFrames []string
+	if strings.TrimSpace(uploadedGuideImage) != "" {
+		guideFrames = []string{uploadedGuideImage}
+	}
+	return BuildWorkflowGraphWithTail(spec, uploadedRefs, guideFrames, "")
+}
+
+// BuildWorkflowGraphWithTail builds the full MiniMax H3 workflow graph anchoring either
+// a single closing frame or a 5-frame motion tail (17*0+5) + optional closing audio tail
+// directly into MiniMax H3's AV latent at frame_idx=0 via MiniMaxH3AddGuide.
+func BuildWorkflowGraphWithTail(spec RenderSpec, uploadedRefs []string, uploadedGuideFrames []string, uploadedGuideAudio string) map[string]any {
 	unet := spec.UNETFile
 	if unet == "" {
 		if spec.Graph == "fl2va" {
@@ -467,26 +487,71 @@ func BuildWorkflowGraphWithGuide(spec RenderSpec, uploadedRefs []string, uploade
 		"inputs":     condInputs,
 	}
 
-	// True seamless clip continuity: anchor the previous shot's closing frame directly at frame_idx=0
-	// inside MiniMax H3's Video VAE latent space via MiniMaxH3AddGuide!
+	// True seamless clip continuity: anchor either a 5-frame closing motion clip (17*0+5)
+	// or single closing frame + optional closing audio tail at frame_idx=0 inside MiniMax H3's
+	// Video+Audio VAE latent space via MiniMaxH3AddGuide!
 	condRef := []any{"50", 0}
-	var guideLoadID string
-	if strings.TrimSpace(uploadedGuideImage) != "" {
-		guideLoadID = fmt.Sprintf("%d", nextID)
+	var guideImageRef []any
+	var guideAudioRef []any
+	if len(uploadedGuideFrames) > 0 {
+		var frameRefs [][]any
+		for _, fname := range uploadedGuideFrames {
+			if strings.TrimSpace(fname) == "" {
+				continue
+			}
+			id := fmt.Sprintf("%d", nextID)
+			nextID++
+			graph[id] = map[string]any{
+				"class_type": "LoadImage",
+				"inputs":     map[string]any{"image": fname},
+			}
+			frameRefs = append(frameRefs, []any{id, 0})
+		}
+		if len(frameRefs) == 1 {
+			guideImageRef = frameRefs[0]
+		} else if len(frameRefs) > 1 {
+			cur := frameRefs[0]
+			for _, nxt := range frameRefs[1:] {
+				bid := fmt.Sprintf("%d", nextID)
+				nextID++
+				graph[bid] = map[string]any{
+					"class_type": "ImageBatch",
+					"inputs": map[string]any{
+						"image1": cur,
+						"image2": nxt,
+					},
+				}
+				cur = []any{bid, 0}
+			}
+			guideImageRef = cur
+		}
+	}
+	if strings.TrimSpace(uploadedGuideAudio) != "" {
+		aid := fmt.Sprintf("%d", nextID)
 		nextID++
-		graph[guideLoadID] = map[string]any{
-			"class_type": "LoadImage",
-			"inputs":     map[string]any{"image": uploadedGuideImage},
+		graph[aid] = map[string]any{
+			"class_type": "LoadAudio",
+			"inputs":     map[string]any{"audio": uploadedGuideAudio},
+		}
+		guideAudioRef = []any{aid, 0}
+	}
+	if guideImageRef != nil || guideAudioRef != nil {
+		guideInputs := map[string]any{
+			"positive":  condRef,
+			"latent":    []any{"50", 1},
+			"frame_idx": 0,
+		}
+		if guideImageRef != nil {
+			guideInputs["vae"] = []any{"3", 0}
+			guideInputs["image"] = guideImageRef
+		}
+		if guideAudioRef != nil {
+			guideInputs["audio_vae"] = []any{"4", 0}
+			guideInputs["audio"] = guideAudioRef
 		}
 		graph["52"] = map[string]any{
 			"class_type": "MiniMaxH3AddGuide",
-			"inputs": map[string]any{
-				"positive":  condRef,
-				"vae":       []any{"3", 0},
-				"latent":    []any{"50", 1},
-				"image":     []any{guideLoadID, 0},
-				"frame_idx": 0,
-			},
+			"inputs":     guideInputs,
 		}
 		condRef = []any{"52", 0}
 	}
@@ -574,14 +639,14 @@ func BuildWorkflowGraphWithGuide(spec RenderSpec, uploadedRefs []string, uploade
 			"inputs":     cond2Inputs,
 		}
 		cond2Ref := []any{"82", 0}
-		if guideLoadID != "" {
+		if guideImageRef != nil {
 			graph["83"] = map[string]any{
 				"class_type": "MiniMaxH3AddGuide",
 				"inputs": map[string]any{
 					"positive":  cond2Ref,
 					"vae":       []any{"3", 0},
 					"latent":    []any{"81", 0},
-					"image":     []any{guideLoadID, 0},
+					"image":     guideImageRef,
 					"frame_idx": 0,
 				},
 			}
@@ -712,17 +777,39 @@ func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, erro
 		}
 		uploaded = append(uploaded, name)
 	}
-	var uploadedGuide string
-	if p := strings.TrimSpace(spec.StartGuideImagePath); p != "" && !strings.HasSuffix(strings.ToLower(p), ".svg") {
+	var uploadedGuideFrames []string
+	if len(spec.StartGuideFrames) > 0 {
+		for _, p := range spec.StartGuideFrames {
+			if strings.TrimSpace(p) == "" || strings.HasSuffix(strings.ToLower(p), ".svg") {
+				continue
+			}
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			name, err := w.UploadImage(ctx, p)
+			if err != nil {
+				return nil, fmt.Errorf("upload start guide frame %s: %w", p, err)
+			}
+			uploadedGuideFrames = append(uploadedGuideFrames, name)
+		}
+	} else if p := strings.TrimSpace(spec.StartGuideImagePath); p != "" && !strings.HasSuffix(strings.ToLower(p), ".svg") {
 		if _, err := os.Stat(p); err == nil {
 			name, err := w.UploadImage(ctx, p)
 			if err != nil {
 				return nil, fmt.Errorf("upload start guide %s: %w", p, err)
 			}
-			uploadedGuide = name
+			uploadedGuideFrames = []string{name}
 		}
 	}
-	graph := BuildWorkflowGraphWithGuide(spec, uploaded, uploadedGuide)
+	var uploadedGuideAudio string
+	if p := strings.TrimSpace(spec.StartGuideAudioPath); p != "" {
+		if _, err := os.Stat(p); err == nil {
+			if name, err := w.UploadAudio(ctx, p); err == nil {
+				uploadedGuideAudio = name
+			}
+		}
+	}
+	graph := BuildWorkflowGraphWithTail(spec, uploaded, uploadedGuideFrames, uploadedGuideAudio)
 	return w.queueAndDownload(ctx, graph)
 }
 

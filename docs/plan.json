@@ -151,6 +151,25 @@
       ]
     },
     {
+      "id": "observed-rerun-cost",
+      "title": "The tests the re-test ran most, by runs times seconds, hold their regression at less load or off the card",
+      "steps": [
+        {
+          "id": "do",
+          "title": "For each test at the head of the observed ranking, say why it reran and what only it catches, then cut it to the least input, move CPU work off the card, or keep it with the reason",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/server",
+            "internal/overgodb",
+            "internal/inference",
+            "internal/latentimage",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Lanes log since Dec 10: 32.8 h over 8,046 runs. By runs times seconds, beyond the ten longest and image-test-cost: the two model-journey page tests, 20 and 17 runs at 275 s (85 runs, 6.1 h since Dec 5); TestLongStoreLifecycles, 19 at 293 s with no card; continuation scoring, 4 at 745 s; six MOSS tests, 7 to 8 at 235 to 413 s; TestQSALayerMatchesStrata, 12 at 210 s. Name what each landing changed that owed them. Keep only measured savings with unchanged coverage."
+        }
+      ]
+    },
+    {
       "id": "history-list-one-head",
       "title": "The history list answers from one head of the store whatever commits beside it",
       "steps": [

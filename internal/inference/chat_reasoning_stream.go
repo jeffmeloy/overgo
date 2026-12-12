@@ -70,13 +70,7 @@ func (s *reasoningChannelStream) accept(piece string, final bool) (reasoning, co
 		} else {
 			end := len(s.pending)
 			if !final {
-				for size := min(end, len(s.markers.close)-1); size > 0; size-- {
-					if strings.HasSuffix(s.pending, s.markers.close[:size]) {
-						end -= size
-						break
-					}
-				}
-				end = reasoningUTF8Prefix(s.pending[:end])
+				end = settledPrefix(s.pending, s.markers.close)
 			}
 			end = len(strings.TrimRight(s.pending[:end], "\r\n"))
 			reasoning, s.pending = s.pending[:end], s.pending[end:]

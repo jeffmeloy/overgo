@@ -236,12 +236,7 @@ func (s *chatOutputStream) acceptChannel(piece string) ([]ChatToolCallDelta, err
 		var found bool
 		prefix, _, found = strings.Cut(body, toolCallOpen)
 		if !found {
-			for size := min(len(prefix), len(toolCallOpen)-1); size > 0; size-- {
-				if strings.HasSuffix(prefix, toolCallOpen[:size]) {
-					prefix = prefix[:len(prefix)-size]
-					break
-				}
-			}
+			prefix = prefix[:settledPrefix(prefix, toolCallOpen)]
 		}
 	}
 	content = prefix[s.contentSent:]
@@ -438,6 +433,19 @@ func jsonValuePrefixEnd(
 	}
 }
 
+// settledPrefix is how much of a stream's pending text stands whatever piece comes next: all of it but a trailing
+// proper prefix of delimiter, which the next piece may complete, and a trailing unfinished UTF-8 character.
+func settledPrefix(text, delimiter string) int {
+	end := len(text)
+	for size := min(end, len(delimiter)-1); size > 0; size-- {
+		if strings.HasSuffix(text, delimiter[:size]) {
+			end -= size
+			break
+		}
+	}
+	return reasoningUTF8Prefix(text[:end])
+}
+
 func skipJSONSpace(input string, index int) int {
 	for index < len(input) && strings.ContainsRune(" \t\r\n", rune(input[index])) {
 		index++
@@ -492,15 +500,13 @@ func hermesToolSnapshot(
 		encodedKey, _ := json.Marshal(key)
 		arguments.Write(encodedKey)
 		arguments.WriteByte(':')
-		valueStart := keyEnd + 1
-		valueEnd := strings.Index(remainder[valueStart:], "</parameter>")
-		complete := valueEnd >= 0
-		if complete {
-			valueEnd += valueStart
-		} else {
-			valueEnd = len(remainder)
+		value, rest, complete := strings.Cut(remainder[keyEnd+1:], "</parameter>")
+		if !complete {
+			// An unfinished value streams only what the whole call will hold: not a piece of the closing tag or an
+			// unfinished character, which the next piece may complete into something else (SQA-778).
+			value = value[:settledPrefix(value, "</parameter>")]
 		}
-		value := strings.Trim(remainder[valueStart:valueEnd], "\r\n")
+		value = strings.Trim(value, "\r\n")
 		kind := chatToolParameterType(tools, name, key)
 		if kind == "" || kind == "string" {
 			encodedValue, _ := json.Marshal(value)
@@ -516,7 +522,7 @@ func hermesToolSnapshot(
 		if !complete {
 			break
 		}
-		remainder = remainder[valueEnd+len("</parameter>"):]
+		remainder = rest
 	}
 	return chatToolSnapshot{name: name, arguments: arguments.String()}, nil
 }

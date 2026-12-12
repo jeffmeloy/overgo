@@ -134,20 +134,6 @@
       "title": "Resolve reproduced errors before relying on affected serving and evaluation paths",
       "steps": [
         {
-          "id": "stream",
-          "title": "Preserve tool arguments at every stream boundary",
-          "verify": "go test -count=1 ./internal/inference -run '^TestHermesArgumentsSurviveEveryChunkBoundary$'",
-          "files": [
-            "internal/inference/chat_stream.go",
-            "internal/inference/chat_reasoning_stream.go",
-            "internal/inference/chat_stream_test.go"
-          ],
-          "rationale": "SQA-778. Split the Hermes weather call at every byte, including inside \u003c/parameter\u003e and \u003c/function\u003e. Paris followed by a split after the opening angle bracket must not emit a spurious character. Preserve a literal less-than control. Concatenated deltas and whole-input parsing must agree.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        },
-        {
           "id": "sampler",
           "title": "Keep greedy, bounded and ordered sampling consistent for active and disabled filters",
           "verify": "go test -count=1 ./internal/sampling -run '^TestZeroBiasPreservesOrderedSampling$' \u0026\u0026 go test -count=1 ./internal/sampling -run '^TestDisabledFiltersPreserveBoundedSampling$'",

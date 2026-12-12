@@ -226,19 +226,19 @@
     async mount(panel, overgo) {
       const { el, fmt } = overgo;
       const limit = 50;
-      let cursor = "";
+      // shown is the page the table shows, asked the page the newest load reads: a page moves (cursor, offset, back
+      // stack) only when its answer arrives, so a failed or superseded read leaves the shown page's place as it was.
+      const top = { cursor: "", start: 0, prior: [] };
+      let shown = top, asked = top;
       let nextCursor = "";
-      let start = 0;
-      let prior = [];
       let baseline = null;
 
       const status = el("span", { class: "note" });
       const prev = overgo.action("secondary", { onclick: () => {
-        const page = prior.pop() || { cursor: "", start: 0 };
-        cursor = page.cursor; start = page.start; load();
+        asked = { ...(shown.prior.at(-1) || top), prior: shown.prior.slice(0, -1) }; load();
       }}, "Previous");
       const next = overgo.action("secondary", { onclick: () => {
-        prior.push({ cursor, start }); cursor = nextCursor; start += limit; load();
+        asked = { cursor: nextCursor, start: shown.start + limit, prior: [...shown.prior, { cursor: shown.cursor, start: shown.start }] }; load();
       }}, "Next");
       panel.append(
         el("div", { class: "row mb-s3" }, prev, next, status));
@@ -274,25 +274,32 @@
       // A listing that fails leaves its runs named by their recipes, and says why beside the count.
       let unnamed = "";
       const load = overgo.read(host, async (signal) => {
-        const query = new URLSearchParams({ limit: String(limit) });
-        if (cursor) query.set("cursor", cursor);
         unnamed = "";
         const capabilities = (scope) => overgo.api.get("/" + scope + "/capabilities", { signal }).catch((err) => {
           unnamed = "models of " + scope + " runs unnamed: " + overgo.friendlyError(err);
           return [];
         });
-        const [data, ...listed] = await Promise.all([overgo.api.get("/runs?" + query, { signal }).catch((err) => {
+        const runs = () => {
+          const query = new URLSearchParams({ limit: String(limit) });
+          if (asked.cursor) query.set("cursor", asked.cursor);
+          return overgo.api.get("/runs?" + query, { signal });
+        };
+        const [data, ...listed] = await Promise.all([runs().catch((err) => {
           if (err.status === 501) throw new Error("Run browsing is not configured on this server.");
-          throw err;
+          // A page the server no longer continues (410 view_expired) is read again from the top.
+          if (err.status !== 410 || !asked.cursor) throw err;
+          asked = top;
+          return runs();
         }), capabilities("generation"), capabilities("training")]);
         names = new Map(listed.flat().filter((capability) => capability.name).map((capability) => [capability.recipe, capability.name]));
         return data;
       }, (data) => {
+        shown = asked;
         nextCursor = data.next || "";
-        const first = data.count === 0 ? 0 : start + 1;
-        const last = start + data.runs.length;
+        const first = data.count === 0 ? 0 : shown.start + 1;
+        const last = shown.start + data.runs.length;
         status.textContent = first + "-" + last + " of " + fmt.grouped(data.count) + " runs" + (unnamed ? " · " + unnamed : "");
-        prev.disabled = prior.length === 0;
+        prev.disabled = shown.prior.length === 0;
         next.disabled = !nextCursor;
         // One page needs no paging: the count says it all; no runs at all says so instead of empty headers.
         prev.hidden = next.hidden = prev.disabled && next.disabled;

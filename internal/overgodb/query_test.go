@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -251,6 +252,58 @@ func TestQueryCursorBindsHeadAndContract(t *testing.T) {
 	}
 }
 
+// TestAPagedQueryAnswersEveryAliasAndEdgeOfItsRecords pages recipes one
+// to a page, each recipe holding more aliases and parent edges than a page
+// holds records. The cursor advances by record, so every binding and edge
+// of a page's records answers on that page: none is cut from it and left
+// behind the cursor.
+func TestAPagedQueryAnswersEveryAliasAndEdgeOfItsRecords(t *testing.T) {
+	t.Parallel()
+	store := testcheck.Must(Open(t.TempDir()))(t)
+	defer store.Close()
+	parents := []artifact.Descriptor{fixtureDescriptor(t, artifact.KindModel, "paged-parent-a"), fixtureDescriptor(t, artifact.KindModel, "paged-parent-b")}
+	batch := artifact.Batch{Key: "fixture/query/paged-attachments", Artifacts: slices.Clone(parents)}
+	var wantAliases []AliasView
+	var wantEdges []artifact.Lineage
+	for _, name := range []string{"a", "b", "c"} {
+		record := fixtureDescriptor(t, artifact.KindRecipe, "paged-recipe-"+name)
+		batch.Artifacts = append(batch.Artifacts, record)
+		for _, parent := range parents {
+			alias := "paged/" + name + "/" + parent.ID.String()
+			batch.Aliases = append(batch.Aliases, artifact.AliasMove(alias, record.ID, artifact.ID{}))
+			wantAliases = append(wantAliases, AliasView{Name: alias, Target: record.ID})
+			edge := artifact.Lineage{Child: record.ID, Parent: parent.ID, Relation: artifact.RelationDerivedFrom}
+			batch.Lineage = append(batch.Lineage, edge)
+			wantEdges = append(wantEdges, edge)
+		}
+	}
+	testcheck.Must(store.Commit(t.Context(), batch))(t)
+	query := Query{Kind: artifact.KindRecipe, MaxResults: 1, Projection: ProjectAliases | ProjectParents}
+	var aliases []AliasView
+	var edges []artifact.Lineage
+	for pages := 0; ; pages++ {
+		if pages > len(batch.Artifacts) {
+			t.Fatalf("paging does not end: %d pages", pages)
+		}
+		page := testcheck.Must(store.Query(t.Context(), query))(t)
+		aliases, edges = append(aliases, page.Aliases...), append(edges, page.Lineage...)
+		if page.Next == nil {
+			break
+		}
+		query.Cursor = page.Next
+	}
+	slices.SortFunc(aliases, func(left, right AliasView) int { return strings.Compare(left.Name, right.Name) })
+	slices.SortFunc(wantAliases, func(left, right AliasView) int { return strings.Compare(left.Name, right.Name) })
+	if !slices.Equal(aliases, wantAliases) {
+		t.Errorf("paged aliases are %+v, want %+v", aliases, wantAliases)
+	}
+	sortLineage(edges)
+	sortLineage(wantEdges)
+	if !slices.Equal(edges, wantEdges) {
+		t.Errorf("paged parent edges are %+v, want %+v", edges, wantEdges)
+	}
+}
+
 func TestQueryProjectionReturnsRequestedFactsOnly(t *testing.T) {
 	t.Parallel()
 	store := testcheck.Must(Open(t.TempDir()))(t)
@@ -281,7 +334,7 @@ func TestTypedDocumentScan(t *testing.T) {
 		got = append(got, view.Content.Descriptor.ID)
 		return nil
 	})
-	count, countErr := store.CountDocuments(t.Context(), query)
+	count, countErr := store.ReadAtHead().CountDocuments(t.Context(), query)
 	if err != nil || countErr != nil || !slices.Equal(got, []artifact.ID{contents[0].Descriptor.ID, contents[1].Descriptor.ID}) ||
 		count != len(contents) || page.Truncated {
 		t.Fatalf("document scan = (%v, %+v, %d, %v, %v)", got, page, count, err, countErr)
@@ -340,7 +393,7 @@ func TestAliasPrefix(t *testing.T) {
 		got = append(got, view)
 		return nil
 	})
-	count, countErr := store.CountDocuments(t.Context(), query)
+	count, countErr := store.ReadAtHead().CountDocuments(t.Context(), query)
 	if err != nil || countErr != nil || len(got) != 1 || got[0].Content.Descriptor.ID != contents[1].Descriptor.ID ||
 		!slices.Equal(got[0].Aliases, []string{"fixture/active/current"}) || count != 1 {
 		t.Fatalf("aliased documents = (%+v, %+v, %d, %v, %v)", got, page, count, err, countErr)

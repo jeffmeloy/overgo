@@ -28,32 +28,7 @@ func TestTensorInfoElementCount(t *testing.T) {
 }
 
 func TestWriteRoundTripsMetadataAndTensors(t *testing.T) {
-	metadata := []Metadata{
-		{Key: "u8", Value: Value{Type: ValueTypeUint8, Data: uint8(255)}},
-		{Key: "i8", Value: Value{Type: ValueTypeInt8, Data: int8(-12)}},
-		{Key: "u16", Value: Value{Type: ValueTypeUint16, Data: uint16(65530)}},
-		{Key: "i16", Value: Value{Type: ValueTypeInt16, Data: int16(-1234)}},
-		{Key: "u32", Value: Value{Type: ValueTypeUint32, Data: uint32(4_000_000_000)}},
-		{Key: "i32", Value: Value{Type: ValueTypeInt32, Data: int32(-2_000_000_000)}},
-		{Key: "f32", Value: Value{Type: ValueTypeFloat32, Data: float32(-1.25)}},
-		{Key: "bool", Value: Value{Type: ValueTypeBool, Data: true}},
-		{Key: "string", Value: Value{Type: ValueTypeString, Data: "hello\x00世界"}},
-		{Key: "u64", Value: Value{Type: ValueTypeUint64, Data: uint64(math.MaxUint64 - 1)}},
-		{Key: "i64", Value: Value{Type: ValueTypeInt64, Data: int64(math.MinInt64 + 1)}},
-		{Key: "f64", Value: Value{Type: ValueTypeFloat64, Data: math.Pi}},
-		{Key: "a_u8", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint8, Data: []uint8{0, 255}}},
-		{Key: "a_i8", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt8, Data: []int8{-128, 127}}},
-		{Key: "a_u16", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint16, Data: []uint16{0, 65535}}},
-		{Key: "a_i16", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt16, Data: []int16{-32768, 32767}}},
-		{Key: "a_u32", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint32, Data: []uint32{0, math.MaxUint32}}},
-		{Key: "a_i32", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt32, Data: []int32{math.MinInt32, math.MaxInt32}}},
-		{Key: "a_f32", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeFloat32, Data: []float32{-0, 1.5}}},
-		{Key: "a_bool", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeBool, Data: []bool{true, false}}},
-		{Key: "a_string", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeString, Data: []string{"", "x"}}},
-		{Key: "a_u64", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint64, Data: []uint64{0, math.MaxUint64}}},
-		{Key: "a_i64", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt64, Data: []int64{math.MinInt64, math.MaxInt64}}},
-		{Key: "a_f64", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeFloat64, Data: []float64{math.SmallestNonzeroFloat64, math.Inf(1)}}},
-	}
+	metadata := everyValueType()
 	f32Data := []byte{
 		0, 0, 0x80, 0x3f,
 		0, 0, 0, 0x40,
@@ -243,5 +218,36 @@ func TestFileWriteToMergesSplitSources(t *testing.T) {
 		if !bytes.Equal(got, bytes.Repeat([]byte{fill}, len(got))) {
 			t.Fatalf("merged tensor %d data = %x", index, got)
 		}
+	}
+}
+
+// everyValueType holds one scalar and one two-element array of every GGUF
+// value type, at their extremes.
+func everyValueType() []Metadata {
+	return []Metadata{
+		{Key: "u8", Value: Value{Type: ValueTypeUint8, Data: uint8(255)}},
+		{Key: "i8", Value: Value{Type: ValueTypeInt8, Data: int8(-12)}},
+		{Key: "u16", Value: Value{Type: ValueTypeUint16, Data: uint16(65530)}},
+		{Key: "i16", Value: Value{Type: ValueTypeInt16, Data: int16(-1234)}},
+		{Key: "u32", Value: Value{Type: ValueTypeUint32, Data: uint32(4_000_000_000)}},
+		{Key: "i32", Value: Value{Type: ValueTypeInt32, Data: int32(-2_000_000_000)}},
+		{Key: "f32", Value: Value{Type: ValueTypeFloat32, Data: float32(-1.25)}},
+		{Key: "bool", Value: Value{Type: ValueTypeBool, Data: true}},
+		{Key: "string", Value: Value{Type: ValueTypeString, Data: "hello\x00世界"}},
+		{Key: "u64", Value: Value{Type: ValueTypeUint64, Data: uint64(math.MaxUint64 - 1)}},
+		{Key: "i64", Value: Value{Type: ValueTypeInt64, Data: int64(math.MinInt64 + 1)}},
+		{Key: "f64", Value: Value{Type: ValueTypeFloat64, Data: math.Pi}},
+		{Key: "a_u8", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint8, Data: []uint8{0, 255}}},
+		{Key: "a_i8", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt8, Data: []int8{-128, 127}}},
+		{Key: "a_u16", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint16, Data: []uint16{0, 65535}}},
+		{Key: "a_i16", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt16, Data: []int16{-32768, 32767}}},
+		{Key: "a_u32", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint32, Data: []uint32{0, math.MaxUint32}}},
+		{Key: "a_i32", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt32, Data: []int32{math.MinInt32, math.MaxInt32}}},
+		{Key: "a_f32", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeFloat32, Data: []float32{-0, 1.5}}},
+		{Key: "a_bool", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeBool, Data: []bool{true, false}}},
+		{Key: "a_string", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeString, Data: []string{"", "x"}}},
+		{Key: "a_u64", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeUint64, Data: []uint64{0, math.MaxUint64}}},
+		{Key: "a_i64", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeInt64, Data: []int64{math.MinInt64, math.MaxInt64}}},
+		{Key: "a_f64", Value: Value{Type: ValueTypeArray, ArrayType: ValueTypeFloat64, Data: []float64{math.SmallestNonzeroFloat64, math.Inf(1)}}},
 	}
 }

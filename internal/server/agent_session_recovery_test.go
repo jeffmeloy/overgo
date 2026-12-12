@@ -1,19 +1,25 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
+	"overgo/internal/inference"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -203,5 +209,97 @@ func TestAgentThreadSurvivesRestart(t *testing.T) {
 	}
 	if step := serveTestRequest(second.handler, http.MethodPost, "/agents/step", `{"agent":"research-agent","session":"s1","tool":"store.head"}`); step.Code != http.StatusOK || !strings.Contains(step.Body.String(), `"steps":2`) {
 		t.Fatalf("resumed step status=%d body=%s", step.Code, step.Body.String())
+	}
+}
+
+// commitBeforeTheWalk is a request context that commits a turn the first
+// time a store read checks it: a read checks it before each lookup it
+// serves, so the turn lands after the handler takes its read and before the
+// walk uses it. Checks made outside a read (a route's store guard among
+// them) commit nothing.
+type commitBeforeTheWalk struct {
+	context.Context
+	once   sync.Once
+	commit func()
+}
+
+func (c *commitBeforeTheWalk) Err() error {
+	callers := make([]uintptr, 8)
+	frames := runtime.CallersFrames(callers[:runtime.Callers(2, callers)])
+	for frame, more := frames.Next(); ; frame, more = frames.Next() {
+		if strings.HasPrefix(frame.Function, "overgo/internal/overgodb.(*HeadRead).") {
+			c.once.Do(c.commit)
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	return c.Context.Err()
+}
+
+// TestTheAgentThreadAnswersWhileATurnCommits reads a session's thread while
+// a turn of the same session commits between the handler taking its read
+// and the walk using it: the thread answers 200 with the entries committed
+// at its head, the turn neither refused nor half-present, and a read begun
+// after the turn names it.
+func TestTheAgentThreadAnswersWhileATurnCommits(t *testing.T) {
+	t.Parallel()
+	fixture := newAgentWorkspaceFixture(t, overgodbtest.Open(t, t.TempDir()))
+	activateAgentFromAPI(t, fixture.handler, publishAgentFromAPI(t, fixture))
+	chat := func(message string) {
+		t.Helper()
+		body := testcheck.Must(json.Marshal(map[string]any{"agent": "research-agent", "session": "s1", "messages": []map[string]string{{"role": "user", "content": message}}}))(t)
+		if answered := serveTestRequest(fixture.handler, http.MethodPost, "/agents/chat", string(body)); answered.Code != http.StatusOK {
+			t.Fatalf("agent chat status=%d body=%s", answered.Code, answered.Body.String())
+		}
+	}
+	read := func(ctx context.Context) []string {
+		t.Helper()
+		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/agents/thread?agent=research-agent&session=s1", nil)
+		response := httptest.NewRecorder()
+		fixture.handler.ServeHTTP(response, request)
+		var thread agentThreadResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &thread); response.Code != http.StatusOK || err != nil {
+			t.Fatalf("/agents/thread status=%d body=%s", response.Code, response.Body.String())
+		}
+		users := make([]string, len(thread.Entries))
+		for index, entry := range thread.Entries {
+			users[index] = entry.User
+		}
+		return users
+	}
+	chat("hello")
+	committed := false
+	during := read(&commitBeforeTheWalk{Context: t.Context(), commit: func() { chat("beside the read"); committed = true }})
+	if !committed {
+		t.Fatal("no turn committed during the thread's read")
+	}
+	if !slices.Equal(during, []string{"hello"}) {
+		t.Fatalf("with a turn committed during its walk the thread is %q, want the entries at its head [hello]", during)
+	}
+	if after := read(t.Context()); !slices.Equal(after, []string{"hello", "beside the read"}) {
+		t.Fatalf("a thread read after the turn is %q, want [hello beside the read]", after)
+	}
+}
+
+// BenchmarkTheAgentThreadPage serves one /agents/thread read of a session
+// holding its bound of turns (the shipped serving policy's
+// stored_responses), each a user and an assistant message.
+func BenchmarkTheAgentThreadPage(b *testing.B) {
+	h := newTestHandlerForRepository(b, overgodbtest.Open(b, b.TempDir()), responseRecipeGenerator(b, &fakeGenerator{}))
+	sessionID := agentSessionID("research-agent", "s1")
+	for turn := range h.config.MaxStoredResponses {
+		said := "turn " + strconv.Itoa(turn)
+		testcheck.NoError(b, h.recordAgentTurn(b.Context(), sessionID,
+			inference.ChatMessage{Role: inference.ChatRoleUser, Content: said}, inference.ChatMessage{Role: inference.ChatRoleAssistant, Content: "answer to " + said}))
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		response := serveTestRequest(h, http.MethodGet, "/agents/thread?agent=research-agent&session=s1", "")
+		var thread agentThreadResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &thread); response.Code != http.StatusOK || err != nil || len(thread.Entries) != h.config.MaxStoredResponses {
+			b.Fatalf("/agents/thread status=%d entries=%d err=%v", response.Code, len(thread.Entries), err)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -150,5 +152,80 @@ func testCampaignPublication(t *testing.T, lifecycle lifecycle, failPublication 
 		entry.Recipe != identity.Recipe || entry.Dataset != suite.Descriptor().Dataset ||
 		entry.Outcome != runrecord.OutcomeSucceeded || len(entry.Metrics) != len(result.Metrics) {
 		t.Fatalf("indexed history = %+v; result = %+v", entry, result)
+	}
+}
+
+// TestEvaluationHistoryAcrossCommit walks a campaign's history over two
+// pages, the newest run being another recipe's, while a write commits
+// between the walk's reads: an unrelated artifact, or a newer run of the
+// campaign's own. The walk answers the history at the head it began at,
+// the same entries in the same order, and a walk begun after the write
+// reads the newer run first.
+func TestEvaluationHistoryAcrossCommit(t *testing.T) {
+	t.Parallel()
+	for _, write := range []string{"unrelated", "matching"} {
+		t.Run(write, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			store := overgodbtest.Open(t, t.TempDir())
+			identity := modelrecipe.ProgramIdentity{
+				Model:      planID(t, artifact.KindModel, "walked model"),
+				Definition: planID(t, artifact.KindModelDefinition, "walked definition"),
+				Recipe:     planID(t, artifact.KindRecipe, "walked recipe"),
+			}
+			other := identity
+			other.Recipe = planID(t, artifact.KindRecipe, "another recipe")
+			testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "fixture/walked", Artifacts: []artifact.Descriptor{
+				{ID: identity.Model}, {ID: identity.Definition}, {ID: identity.Recipe}, {ID: other.Recipe},
+			}}))(t)
+			environment := planEnvironment(t, "walked")
+			source := testcheck.Must(json.Marshal(exactFixture()))(t)
+			compile := func(identity modelrecipe.ProgramIdentity, commit string) (*Campaign, CompiledSuite) {
+				campaign := testcheck.Must(newCampaign(store, &observedRuntime{}, identity, environment, commit, LifecycleIsolated))(t)
+				return campaign, testcheck.Must(CompileSuite(source, campaign.Authorities()))(t)
+			}
+			campaign, suite := compile(identity, runtimeLedgerCommit)
+			first := testcheck.Must(campaign.Evaluate(ctx, suite))(t)
+			// The newest run is the other recipe's: the walk's first page,
+			// bounded to one run, holds nothing it keeps.
+			otherCampaign, otherSuite := compile(other, runtimeLedgerCommit)
+			testcheck.Must(otherCampaign.Evaluate(ctx, otherSuite))(t)
+			// The matching write runs the campaign's model and recipe at
+			// another commit, a plan of its own the walk also follows.
+			later, laterSuite := compile(identity, strings.Repeat("1", 40))
+			suites := []CompiledSuite{suite, laterSuite}
+			want := testcheck.Must(campaign.History(ctx, suites, 1))(t)
+			if len(want) != 1 || want[0].Run != first.Run {
+				t.Fatalf("history before the walk = %+v, want the run %s", want, first.Run)
+			}
+			expect := first.Run
+			walk, wrote := overgodbtest.CommitDuringWalk(t, func(ctx context.Context) {
+				if write == "unrelated" {
+					testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "fixture/unrelated", Artifacts: []artifact.Descriptor{
+						{ID: planID(t, artifact.KindDataset, "unrelated")},
+					}}))(t)
+					return
+				}
+				expect = testcheck.Must(later.Evaluate(ctx, laterSuite))(t).Run
+			})
+			walked, err := campaign.History(walk, suites, 1)
+			if !wrote() {
+				t.Fatal("the walk made fewer than two store reads")
+			}
+			if err != nil {
+				t.Fatalf("history across a commit: %v", err)
+			}
+			if !slices.EqualFunc(walked, want, func(left, right HistoryEntry) bool {
+				return left.Run == right.Run && left.Evaluation == right.Evaluation
+			}) {
+				t.Fatalf("history across a commit = %+v, want the history at its head %+v", walked, want)
+			}
+			if write == "matching" && (!expect.Valid() || expect == first.Run) {
+				t.Fatalf("the matching write published run %s beside %s", expect, first.Run)
+			}
+			if fresh := testcheck.Must(campaign.History(ctx, suites, 1))(t); len(fresh) != 1 || fresh[0].Run != expect {
+				t.Fatalf("history after the walk = %+v, want the run %s", fresh, expect)
+			}
+		})
 	}
 }

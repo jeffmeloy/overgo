@@ -75,7 +75,7 @@ func TestQueryScansProportionalToItsPage(t *testing.T) {
 			t.Fatalf("order %v paged %v, want %v", order, got, expected)
 		}
 	}
-	count, err := store.CountDocuments(t.Context(), DocumentQuery{Contracts: []artifact.DocumentContract{queried}, Order: DocumentOldestFirst})
+	count, err := store.ReadAtHead().CountDocuments(t.Context(), DocumentQuery{Contracts: []artifact.DocumentContract{queried}, Order: DocumentOldestFirst})
 	if err != nil || count != pagedCount {
 		t.Fatalf("census = %d, %v; want %d", count, err, pagedCount)
 	}

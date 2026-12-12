@@ -101,28 +101,30 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 		}
 		query.Cursor = &cursor
 	}
-	head, _ := h.repository.Head()
-	if query.Cursor != nil && query.Cursor.Head != head {
-		writeError(response, http.StatusConflict, "history_changed", "History changed. Reload the list to continue.")
+	// The whole list, every page of it, reads at one head: a turn that
+	// commits beside it changes nothing the list sees.
+	read, err := h.repository.ReadAtCursor(request.Context(), query.Cursor)
+	if err != nil {
+		writeReadError(response, err)
 		return
 	}
 	result := conversationListResponse{Conversations: []conversationSummary{}}
 	known := map[artifact.ID]runrecord.Interaction{}
 	for {
 		query.MaxResults = limit - len(result.Conversations)
-		page, err := overgodb.VisitDecodedDocuments(request.Context(), h.repository, query, runrecord.ParseInteraction,
+		page, err := overgodb.VisitDecodedDocuments(request.Context(), read, query, runrecord.ParseInteraction,
 			func(_ overgodb.DocumentView, interaction runrecord.Interaction) error {
-				leaf, err := h.conversationLeaf(request.Context(), interaction)
+				leaf, err := conversationLeaf(request.Context(), read, interaction)
 				if err != nil || !leaf {
 					return err
 				}
-				chain, err := h.conversationChain(request.Context(), interaction, known)
+				chain, err := conversationChain(request.Context(), read, interaction, known)
 				if err != nil {
 					return err
 				}
 				root := chain[len(chain)-1]
 				summary := conversationSummary{Root: root.Response, Latest: interaction.Response, Turns: len(chain), Model: interaction.Model, Recipe: interaction.Recipe}
-				label, found, err := conversationLabelCodec().Resolve(request.Context(), h.repository, conversationLabelAliasRoot+root.Response)
+				label, found, err := conversationLabelCodec().Resolve(request.Context(), read, conversationLabelAliasRoot+root.Response)
 				if err != nil {
 					return err
 				}
@@ -130,7 +132,7 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 					summary.Title, summary.Archived = label.Title, label.Archived
 				}
 				if summary.Title == "" {
-					summary.Title = h.conversationTitle(request.Context(), root)
+					summary.Title = conversationTitle(request.Context(), read, root)
 				}
 				if (view == "active" && summary.Archived) || (view == "archived" && !summary.Archived) || !strings.Contains(strings.ToLower(summary.Title), search) {
 					return nil
@@ -138,13 +140,8 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 				result.Conversations = append(result.Conversations, summary)
 				return nil
 			})
-		current, _ := h.repository.Head()
-		if current != head {
-			writeError(response, http.StatusConflict, "history_changed", "History changed. Reload the list to continue.")
-			return
-		}
 		if err != nil {
-			writeGenerationError(response, err)
+			writeReadError(response, err)
 			return
 		}
 		query.Cursor = page.Next
@@ -168,6 +165,33 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 	writeJSON(response, http.StatusOK, result)
 }
 
+// writeReadError answers a read that failed. A view the store no longer
+// serves (a cursor's head its chain does not hold at the cursor's sequence,
+// or a head further behind than a read reads back) is 410 view_expired: the
+// reader recovers by reading again from the top. A cursor of another query
+// is a refused request. Anything else is the storage error it is.
+func writeReadError(response http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, overgodb.ErrUnknownHead) || errors.Is(err, overgodb.ErrHeadReadExpired):
+		writeError(response, http.StatusGone, "view_expired", "This read began too long ago to continue. Read again from the top.")
+	case errors.Is(err, overgodb.ErrForeignCursor):
+		writeInvalidRequest(response, err)
+	default:
+		writeGenerationError(response, err)
+	}
+}
+
+// parsePageCursor parses a page's store cursor: the head its view was
+// taken at, that head's sequence and the query it continues. An empty
+// cursor asks for a first page.
+func parsePageCursor(value string) (*overgodb.QueryCursor, error) {
+	if value == "" {
+		return nil, nil
+	}
+	cursor, err := overgodb.ParseQueryCursor(value)
+	return &cursor, err
+}
+
 // Bind the store continuation to the server-side filters as well.
 type conversationCursor struct {
 	Search string `json:"q"`
@@ -185,8 +209,8 @@ func (h *Handler) conversationRepository(response http.ResponseWriter, request *
 }
 
 // conversationTitle derives a title from the chain's first user message.
-func (h *Handler) conversationTitle(ctx context.Context, root runrecord.Interaction) string {
-	transcript, err := runrecord.RequireInteractionTranscript(ctx, h.repository, root.Message)
+func conversationTitle(ctx context.Context, reader artifact.Reader, root runrecord.Interaction) string {
+	transcript, err := runrecord.RequireInteractionTranscript(ctx, reader, root.Message)
 	if err != nil {
 		return root.Response
 	}
@@ -207,35 +231,45 @@ func (h *Handler) conversationMessages(response http.ResponseWriter, request *ht
 		return
 	}
 	responseID := request.URL.Query().Get("response")
-	interaction, found, err := runrecord.ResolveInteraction(request.Context(), h.repository, responseID)
+	// The in-flight turn is looked at before the view is taken: a turn
+	// commits its terminal record before it finishes, so a turn seen
+	// finished is read finished, never as the reservation it replaced.
+	turn, inflight := h.inflight.lookup(responseID)
+	var snapshot responsesResponse
+	var failed string
+	if inflight {
+		_, _, snapshot, failed, _ = turn.snapshot()
+	}
+	// The alias, the chain, its transcripts and its trace read at one head.
+	read := h.repository.ReadAtHead()
+	interaction, found, err := runrecord.ResolveInteraction(request.Context(), read, responseID)
 	if err != nil {
-		writeGenerationError(response, err)
+		writeReadError(response, err)
 		return
 	}
 	if !found {
 		writeError(response, http.StatusNotFound, "not_found", "conversation not found")
 		return
 	}
-	chain, err := h.conversationChain(request.Context(), interaction, map[artifact.ID]runrecord.Interaction{})
+	chain, err := conversationChain(request.Context(), read, interaction, map[artifact.ID]runrecord.Interaction{})
 	if err != nil {
-		writeGenerationError(response, err)
+		writeReadError(response, err)
 		return
 	}
 	previous := ""
 	if len(chain) > 1 {
 		previous = chain[1].Response
 	}
-	messages, err := h.chainMessages(request.Context(), chain)
+	messages, err := chainMessages(request.Context(), read, chain)
 	if err != nil {
-		writeGenerationError(response, err)
+		writeReadError(response, err)
 		return
 	}
-	status, failure := h.responseTerminal(request.Context(), interaction)
+	status, failure := responseTerminal(request.Context(), read, interaction)
 	details := responseLimitDetails(interaction.TerminalReason)
-	if turn, found := h.inflight.lookup(responseID); found {
-		_, _, final, failed, _ := turn.snapshot()
-		status, failure = final.Status, failed
-		details = final.IncompleteDetails
+	if inflight {
+		status, failure = snapshot.Status, failed
+		details = snapshot.IncompleteDetails
 	}
 	writeJSON(response, http.StatusOK, conversationMessagesResponse{
 		Status: status, Previous: previous, Failure: failure, Response: responseID, Root: chain[len(chain)-1].Response,
@@ -435,7 +469,7 @@ func (h *Handler) conversationCancel(response http.ResponseWriter, request *http
 		writeGenerationError(response, err)
 		return
 	}
-	status, _ := h.responseTerminal(request.Context(), interaction)
+	status, _ := responseTerminal(request.Context(), h.repository, interaction)
 	writeJSON(response, http.StatusOK, responsesProgress{ID: body.Response, Object: "response", Status: status, IncompleteDetails: responseLimitDetails(interaction.TerminalReason)})
 }
 
@@ -463,7 +497,7 @@ func (h *Handler) conversationFollow(response http.ResponseWriter, request *http
 			writeGenerationError(response, err)
 			return
 		}
-		status, failure := h.responseTerminal(request.Context(), interaction)
+		status, failure := responseTerminal(request.Context(), h.repository, interaction)
 		flusher, ok := beginSSE(response)
 		if !ok {
 			return
@@ -584,20 +618,20 @@ func publishConversationLabel(ctx context.Context, repository artifact.Repositor
 // Parent membership is global, not relative to the current list page.
 // A terminal revision also depends on its reservation; only actual active
 // child turns make a response cease to be a conversation leaf.
-func (h *Handler) conversationLeaf(ctx context.Context, interaction runrecord.Interaction) (bool, error) {
-	edges, err := h.repository.Children(ctx, interaction.ID)
+func conversationLeaf(ctx context.Context, reader artifact.Reader, interaction runrecord.Interaction) (bool, error) {
+	edges, err := reader.Children(ctx, interaction.ID)
 	if err != nil {
 		return false, err
 	}
 	for _, edge := range edges {
-		descriptor, found, err := h.repository.Artifact(ctx, edge.Child)
+		descriptor, found, err := reader.Artifact(ctx, edge.Child)
 		if err != nil {
 			return false, err
 		}
 		if !found || descriptor.MediaType != runrecord.InteractionMediaType || descriptor.Schema != runrecord.InteractionSchema {
 			continue
 		}
-		child, err := runrecord.RequireInteraction(ctx, h.repository, edge.Child)
+		child, err := runrecord.RequireInteraction(ctx, reader, edge.Child)
 		if err != nil {
 			return false, err
 		}
@@ -605,11 +639,11 @@ func (h *Handler) conversationLeaf(ctx context.Context, interaction runrecord.In
 		if child.Parent != interaction.ID && child.Continues != interaction.ID {
 			continue
 		}
-		active, found, err := runrecord.ResolveInteraction(ctx, h.repository, child.Response)
+		active, found, err := artifact.ResolveAlias(ctx, reader, runrecord.InteractionResponseAliasRoot+child.Response)
 		if err != nil {
 			return false, err
 		}
-		if found && active.ID == child.ID {
+		if found && active == child.ID {
 			return false, nil
 		}
 	}
@@ -617,7 +651,7 @@ func (h *Handler) conversationLeaf(ctx context.Context, interaction runrecord.In
 }
 
 // conversationChain returns the exact immutable branch, newest first.
-func (h *Handler) conversationChain(ctx context.Context, latest runrecord.Interaction, known map[artifact.ID]runrecord.Interaction) ([]runrecord.Interaction, error) {
+func conversationChain(ctx context.Context, reader artifact.Reader, latest runrecord.Interaction, known map[artifact.ID]runrecord.Interaction) ([]runrecord.Interaction, error) {
 	var chain []runrecord.Interaction
 	seen := map[artifact.ID]bool{}
 	for current := latest; ; {
@@ -633,7 +667,7 @@ func (h *Handler) conversationChain(ctx context.Context, latest runrecord.Intera
 		parent, found := known[current.Parent]
 		if !found {
 			var err error
-			parent, err = runrecord.RequireInteraction(ctx, h.repository, current.Parent)
+			parent, err = runrecord.RequireInteraction(ctx, reader, current.Parent)
 			if err != nil {
 				return nil, err
 			}

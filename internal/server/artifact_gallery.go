@@ -72,9 +72,16 @@ func (h *Handler) artifactGallery(response http.ResponseWriter, request *http.Re
 		writeJSON(response, http.StatusOK, artifactGalleryResponse{Count: len(items), Limit: limit, Artifacts: items})
 		return
 	}
-	result, err := store.Query(request.Context(), query)
+	// A page's rows, total, producers and clip read at one view: a first
+	// page's at the current head, a continuation's at its cursor's.
+	read, err := store.ReadAtCursor(request.Context(), query.Cursor)
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		writeReadError(response, err)
+		return
+	}
+	result, err := read.Query(request.Context(), query)
+	if err != nil {
+		writeReadError(response, err)
 		return
 	}
 	next, err := encodeNextCursor(result.Next)
@@ -95,7 +102,7 @@ func (h *Handler) artifactGallery(response http.ResponseWriter, request *http.Re
 		}
 		var clip *artifactClipShape
 		if query.Artifact != nil && payload {
-			clip = clipShapeOf(request.Context(), store, descriptor)
+			clip = clipShapeOf(request.Context(), read, descriptor)
 		}
 		items = append(items, artifactSummary{Descriptor: descriptor, Producers: producers, Payload: payload, Clip: clip})
 	}
@@ -106,7 +113,7 @@ func (h *Handler) artifactGallery(response http.ResponseWriter, request *http.Re
 
 // clipShapeOf inspects stored MP4 or GIF bytes to report width, height, frame count, and frame rate.
 // Invalid or non-clip payloads return nil so artifact detail queries remain infallible.
-func clipShapeOf(ctx context.Context, store *overgodb.Store, descriptor artifact.Descriptor) *artifactClipShape {
+func clipShapeOf(ctx context.Context, store artifact.Reader, descriptor artifact.Descriptor) *artifactClipShape {
 	if descriptor.Size == 0 || descriptor.Size > maxClipShapeInspectBytes {
 		return nil
 	}
@@ -206,12 +213,8 @@ func (h *Handler) artifactQuery(request *http.Request) (overgodb.Query, int, err
 		Artifact: selected, MaxResults: limit,
 		Projection: overgodb.ProjectArtifacts | overgodb.ProjectContentPresence | overgodb.ProjectParents,
 	}
-	if value := values.Get("cursor"); value != "" {
-		cursor, err := overgodb.ParseQueryCursor(value)
-		if err != nil {
-			return overgodb.Query{}, 0, err
-		}
-		query.Cursor = &cursor
+	if query.Cursor, err = parsePageCursor(values.Get("cursor")); err != nil {
+		return overgodb.Query{}, 0, err
 	}
 	if selected == nil && values.Get("kind") != "" {
 		value := values.Get("kind")

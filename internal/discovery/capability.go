@@ -140,16 +140,19 @@ func CapabilityCatalogForTasks(ctx context.Context, store *overgodb.Store, limit
 // capabilityCatalog lists the catalog over memo, or, given none, over the store's own, kept (Remembered).
 func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) (entries []CatalogEntry, truncated bool, err error) {
 	if memo != nil {
-		return listCapabilities(ctx, store, limit, memo, includeInactive, tasks...)
+		return listCapabilities(ctx, store.ReadAtHead(), limit, memo, includeInactive, tasks...)
 	}
 	err = Remembered(ctx, store, func(memo *Memo) (err error) {
-		entries, truncated, err = listCapabilities(ctx, store, limit, memo, includeInactive, tasks...)
+		entries, truncated, err = listCapabilities(ctx, store.ReadAtHead(), limit, memo, includeInactive, tasks...)
 		return err
 	})
 	return entries, truncated, err
 }
 
-func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) ([]CatalogEntry, bool, error) {
+// listCapabilities reads every alias page, and each model's manifest,
+// locations, activation, policy, provider and candidates, through read: the
+// catalog is the one at read's head whatever commits beside it.
+func listCapabilities(ctx context.Context, read *overgodb.HeadRead, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) ([]CatalogEntry, bool, error) {
 	for _, task := range tasks {
 		if !task.Valid() {
 			return nil, false, fmt.Errorf("capability catalog: invalid task %q", task)
@@ -163,7 +166,7 @@ func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, mem
 	query := overgodb.Query{Kind: artifact.KindRecipe, MaxResults: limit, Projection: overgodb.ProjectAliases}
 	var aliases []overgodb.AliasView
 	for {
-		result, err := store.Query(ctx, query)
+		result, err := read.Query(ctx, query)
 		if err != nil {
 			return nil, false, err
 		}
@@ -175,7 +178,7 @@ func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, mem
 	}
 	tasksByModel := map[artifact.ID]map[recipe.Task]artifact.ID{}
 	if includeInactive {
-		registered, err := store.Query(ctx, overgodb.Query{
+		registered, err := read.Query(ctx, overgodb.Query{
 			Kind: artifact.KindModel, MaxResults: limit, Projection: overgodb.ProjectArtifacts,
 		})
 		if err != nil || registered.Truncated {
@@ -230,25 +233,25 @@ func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, mem
 			Model: model, State: modelrecipe.ModelState{Verification: modelrecipe.StateNotVerified},
 			Trained: trained[model], Measured: measured[model],
 		}
-		manifest, found, err := store.Manifest(ctx, model)
+		manifest, found, err := read.Manifest(ctx, model)
 		if err != nil {
 			return nil, false, err
 		}
 		if found {
-			entry.Location, entry.Present = presence(ctx, store, manifest, identities, memo)
-		} else if path, pathErr := artifact.AvailablePath(ctx, store, model, artifact.LocationFile); pathErr == nil {
+			entry.Location, entry.Present = presence(ctx, read, manifest, identities, memo)
+		} else if path, pathErr := artifact.AvailablePath(ctx, read, model, artifact.LocationFile); pathErr == nil {
 			// Models recorded through location records rather than piece
 			// manifests — safetensors directories and single-file weights —
 			// are present when a recorded location still resolves on disk.
 			entry.Location, entry.Present = path, true
-		} else if path, pathErr := artifact.AvailablePath(ctx, store, model, artifact.LocationDirectory); pathErr == nil {
+		} else if path, pathErr := artifact.AvailablePath(ctx, read, model, artifact.LocationDirectory); pathErr == nil {
 			entry.Location, entry.Present = path, true
 		}
 		tasks := slices.Collect(maps.Keys(tasksByModel[model]))
 		slices.Sort(tasks)
 		for _, task := range tasks {
 			capability := Capability{Task: task, Recipe: tasksByModel[model][task]}
-			activation, state, err := modelrecipe.ReadModelState(ctx, store, model, task)
+			activation, state, err := modelrecipe.ReadModelState(ctx, read, model, task)
 			if err != nil {
 				return nil, false, err
 			}
@@ -270,14 +273,14 @@ func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, mem
 				if _, supported, err := modelrecipe.CatalogRuntimePolicy(task); err != nil {
 					capability.Stale = fmt.Sprintf("runtime policy catalog cannot be read: %v", err)
 				} else if supported {
-					if _, err := modelrecipe.BoundRuntimePolicy(ctx, store, activation.Definition); err != nil {
+					if _, err := modelrecipe.BoundRuntimePolicy(ctx, read, activation.Definition); err != nil {
 						capability.Stale = fmt.Sprintf("not measured: %v (recipe policy <model> binds it)", err)
 					}
 				}
 				// A remote model's inference lists with its provider's
 				// refusal: the key its declaration names is absent.
 				if task == recipe.TaskInference && found {
-					if provider, remote, err := remoteprovider.Resolve(ctx, store, manifest); err != nil {
+					if provider, remote, err := remoteprovider.Resolve(ctx, read, manifest); err != nil {
 						capability.Stale = fmt.Sprintf("not servable: %v", err)
 					} else if remote {
 						entry.KeyEnvironment = provider.KeyEnvironment
@@ -293,7 +296,7 @@ func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, mem
 			continue
 		}
 		if len(entry.Capabilities) == 0 && entry.Present {
-			if entry.Candidates, err = candidates(ctx, store, model, limit); err != nil {
+			if entry.Candidates, err = candidates(ctx, read, model, limit); err != nil {
 				return nil, false, err
 			}
 		}
@@ -303,9 +306,9 @@ func listCapabilities(ctx context.Context, store *overgodb.Store, limit int, mem
 }
 
 // candidates reads the recipes the store holds over model, which every recipe names as its model dependency.
-func candidates(ctx context.Context, store *overgodb.Store, model artifact.ID, limit int) ([]recipe.Definition, error) {
+func candidates(ctx context.Context, read *overgodb.HeadRead, model artifact.ID, limit int) ([]recipe.Definition, error) {
 	contract := recipe.DefinitionDocumentContract()
-	found, err := store.Query(ctx, overgodb.Query{
+	found, err := read.Query(ctx, overgodb.Query{
 		Artifact: &model, Follow: overgodb.FollowChildren, MaxDepth: 1, Relation: artifact.RelationDependsOn,
 		MediaType: contract.MediaType, Schema: contract.Schema, Projection: overgodb.ProjectArtifacts, MaxResults: limit,
 	})
@@ -317,7 +320,7 @@ func candidates(ctx context.Context, store *overgodb.Store, model artifact.ID, l
 	}
 	var definitions []recipe.Definition
 	for _, descriptor := range found.Artifacts {
-		definition, err := recipe.RequireDefinition(ctx, store, descriptor.ID)
+		definition, err := recipe.RequireDefinition(ctx, read, descriptor.ID)
 		if err != nil {
 			return nil, err
 		}

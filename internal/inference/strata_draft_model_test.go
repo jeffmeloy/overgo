@@ -5,12 +5,14 @@ package inference
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"overgo/internal/cuda/executor"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
@@ -21,7 +23,7 @@ var strataDraftModel = filepath.Join("Qwen3.8-Flash-Next", "unsloth-UD-IQ4_XS", 
 
 // TestStrataDraftPackIsStratas holds the round's draft pack to Strata's own: made from Flash-Next's MTP file, its dense
 // tensors (dense.txt's names, kinds, shapes and offsets, and dense.bin's bytes) and its experts' blobs (experts.bin's
-// bytes, the first, a middle and the last chunk of experts) are the rt pack's that mtp_rt.py wrote from the same file.
+// bytes, every chunk as the pack's upload writes it) are the rt pack's that mtp_rt.py wrote from the same file.
 func TestStrataDraftPackIsStratas(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	rt := filepath.Join(roots.References(), "strata", "mtp", "rt")
@@ -67,23 +69,24 @@ func TestStrataDraftPackIsStratas(t *testing.T) {
 	if lines != len(tensors) {
 		t.Errorf("the pack holds %d dense tensors, dense.txt %d", len(tensors), lines)
 	}
+	read, count, err := strataDraftExpertRead(file)
+	testcheck.NoError(t, err)
 	experts := testcheck.Must(os.Open(filepath.Join(rt, "experts.bin")))(t)
 	defer experts.Close()
-	gateUp, _ := file.Tensor("mtp.layers.0.mlp.experts.gate_up_proj")
-	down, _ := file.Tensor("mtp.layers.0.mlp.experts.down_proj")
-	gateUpExpert, downExpert := gateUp.Size/strataDraftExperts, down.Size/strataDraftExperts
-	blob := strataDraftBlobBytes()
-	for _, first := range []int{0, strataDraftExperts / 2, strataDraftExperts - strataDraftExpertChunk} {
-		count := strataDraftExpertChunk
-		rows, downs := make([]byte, uint64(count)*gateUpExpert), make([]byte, uint64(count)*downExpert)
-		testcheck.NoError(t, file.ReadTensorRange(gateUp, uint64(first)*gateUpExpert, rows))
-		testcheck.NoError(t, file.ReadTensorRange(down, uint64(first)*downExpert, downs))
-		want := make([]byte, uint64(count)*blob)
-		if _, err := experts.ReadAt(want, int64(uint64(first)*blob)); err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(strataDraftBlobs(rows, downs, count), want) {
-			t.Errorf("experts %d to %d's blobs differ from experts.bin's", first, first+count-1)
-		}
+	if size := testcheck.Must(experts.Stat())(t).Size(); uint64(size) != uint64(count)*strataDraftBlobBytes() {
+		t.Errorf("the file holds %d experts, where experts.bin is %d bytes", count, size)
 	}
+	pack := &strataDraftPack{expertsBase: 1}
+	want := make([]byte, strataDraftExpertChunk*strataDraftBlobBytes())
+	write := func(_ context.Context, writes []executor.DeviceBytes) error {
+		offset := uint64(writes[0].Pointer - pack.expertsBase)
+		if _, err := experts.ReadAt(want[:len(writes[0].Data)], int64(offset)); err != nil {
+			return err
+		}
+		if !bytes.Equal(writes[0].Data, want[:len(writes[0].Data)]) {
+			t.Errorf("the blobs at experts.bin offset %d differ from experts.bin's", offset)
+		}
+		return nil
+	}
+	testcheck.NoError(t, pack.writeExperts(context.Background(), count, write, read))
 }

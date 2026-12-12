@@ -2552,6 +2552,8 @@
     "Heads": 1
    }
   },
+  "DraftKind": 1,
+  "DraftQueryCopies": 2,
   "Experts": {
    "Catalog": 1,
    "Composition": 4,
@@ -2559,7 +2561,9 @@
    "SharedCatalog": 3
   },
   "LayerTopology": 12,
-  "Metadata": {},
+  "Metadata": {
+   "DraftBeforeShape": true
+  },
   "MetadataDefaults": {
    "FullAttentionInterval": 4,
    "SharedExpert": 1

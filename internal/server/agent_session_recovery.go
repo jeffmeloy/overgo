@@ -160,6 +160,9 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 		AliasPrefixes: []string{runrecord.InteractionResponseAliasRoot + sessionID + "-"},
 		Order:         overgodb.DocumentOldestFirst,
 	}
+	// Every page of the thread reads at one head: a step that commits
+	// beside the read changes nothing it sees.
+	read := h.repository.ReadAtHead()
 	visit := func(_ overgodb.DocumentView, interaction runrecord.Interaction) error {
 		kind, number, named := strings.Cut(strings.TrimPrefix(interaction.Response, sessionID+"-"), "-")
 		if _, err := strconv.Atoi(number); !named || err != nil || (kind != agentTurnEntry && kind != agentStepEntry) {
@@ -169,7 +172,7 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 			thread.Truncated = true
 			return errAgentThreadFull
 		}
-		transcript, err := runrecord.RequireInteractionTranscript(request.Context(), h.repository, interaction.Message)
+		transcript, err := runrecord.RequireInteractionTranscript(request.Context(), read, interaction.Message)
 		if err != nil {
 			return err
 		}
@@ -195,19 +198,14 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 		thread.Entries = append(thread.Entries, entry)
 		return nil
 	}
-	head, _ := h.repository.Head()
 	for {
 		query.MaxResults = thread.Bound + 1 - len(thread.Entries)
-		page, err := overgodb.VisitDecodedDocuments(request.Context(), h.repository, query, runrecord.ParseInteraction, visit)
-		if current, _ := h.repository.Head(); current != head {
-			writeError(response, http.StatusConflict, "history_changed", "History changed. Reload the session to continue.")
-			return
-		}
+		page, err := overgodb.VisitDecodedDocuments(request.Context(), read, query, runrecord.ParseInteraction, visit)
 		if errors.Is(err, errAgentThreadFull) || err == nil && page.Next == nil {
 			break
 		}
 		if err != nil {
-			writeGenerationError(response, err)
+			writeReadError(response, err)
 			return
 		}
 		query.Cursor = page.Next

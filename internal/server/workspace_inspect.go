@@ -94,7 +94,7 @@ func (h *Handler) conversationInspect(response http.ResponseWriter, request *htt
 	if messages, _, found := h.loadResponseInteraction(request.Context(), responseID); found {
 		interaction, _, _ := runrecord.ResolveInteraction(request.Context(), h.repository, responseID)
 		if result.Status == "" {
-			status, failure := h.responseTerminal(request.Context(), interaction)
+			status, failure := responseTerminal(request.Context(), h.repository, interaction)
 			result.Status = turnStatusDone
 			if status == "cancelled" {
 				result.Status = turnStatusCancelled
@@ -140,11 +140,10 @@ type conversationMessage struct {
 
 // chainMessages materializes a chain root-first, attributing each message
 // to the response whose interaction introduced it.
-func (h *Handler) chainMessages(ctx context.Context, chain []runrecord.Interaction) ([]conversationMessage, error) {
+func chainMessages(ctx context.Context, reader artifact.Reader, chain []runrecord.Interaction) ([]conversationMessage, error) {
 	result := []conversationMessage{}
 	for _, interaction := range slices.Backward(chain) {
-
-		transcript, err := runrecord.RequireInteractionTranscript(ctx, h.repository, interaction.Message)
+		transcript, err := runrecord.RequireInteractionTranscript(ctx, reader, interaction.Message)
 		if err != nil {
 			return nil, err
 		}

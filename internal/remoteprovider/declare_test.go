@@ -1,6 +1,8 @@
 package remoteprovider
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 const testCodeCommit = "0123456789abcdef0123456789abcdef01234567"
@@ -109,5 +112,68 @@ func TestProviderValidation(t *testing.T) {
 		if _, err := New(invalid); err == nil {
 			t.Errorf("%s validated", name)
 		}
+	}
+}
+
+// TestRemoteListAcrossCommit lists remote models over more than one page of
+// model manifests, two retired declarations ahead of the active one, while
+// a write commits between the walk's reads: an unrelated artifact, or a
+// second active declaration. The walk answers the listing at the head it
+// began at, the same models in the same order, and a listing read after
+// the write names the second model.
+func TestRemoteListAcrossCommit(t *testing.T) {
+	for _, write := range []string{"unrelated", "matching"} {
+		t.Run(write, func(t *testing.T) {
+			store := overgodbtest.Open(t, t.TempDir())
+			provider := Provider{Name: "walked", KeyEnvironment: "WALKED_KEY", Model: "model"}
+			for _, endpoint := range []string{"https://old.example", "https://older.example"} {
+				provider.Endpoint = endpoint
+				declaration := testcheck.Must(Declare(t.Context(), store, provider, testCodeCommit))(t)
+				testcheck.NoError(t, Retire(t.Context(), store, 1, declaration.Location, testCodeCommit, "provider endpoint replaced"))
+			}
+			provider.Endpoint = "https://current.example"
+			current := testcheck.Must(Declare(t.Context(), store, provider, testCodeCommit))(t)
+			const bound = 2
+			want := testcheck.Must(List(t.Context(), store, bound))(t)
+			if len(want) != 1 || want[0].Model != current.Model {
+				t.Fatalf("listing before the walk = %+v, want the model %s", want, current.Model)
+			}
+			var second Declaration
+			walk, wrote := overgodbtest.CommitDuringWalk(t, func(ctx context.Context) {
+				if write == "unrelated" {
+					testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "fixture/remote/unrelated", Artifacts: []artifact.Descriptor{
+						{ID: testutil.ArtifactID(t, artifact.KindDataset, "walked-unrelated")},
+					}}))(t)
+					return
+				}
+				provider.Model = "another"
+				second = testcheck.Must(Declare(ctx, store, provider, testCodeCommit))(t)
+			})
+			walked, err := List(walk, store, bound)
+			if !wrote() {
+				t.Fatal("the walk made fewer than two store reads")
+			}
+			if err != nil {
+				t.Fatalf("listing across a commit: %v", err)
+			}
+			if !slices.Equal(walked, want) {
+				t.Fatalf("listing across a commit = %+v, want the listing at its head %+v", walked, want)
+			}
+			models := []artifact.ID{current.Model}
+			if write == "matching" {
+				models = append(models, second.Model)
+				slices.SortFunc(models, artifact.CompareID)
+			}
+			fresh := testcheck.Must(List(t.Context(), store, bound))(t)
+			if listed := slices.Collect(func(yield func(artifact.ID) bool) {
+				for _, model := range fresh {
+					if !yield(model.Model) {
+						return
+					}
+				}
+			}); !slices.Equal(listed, models) {
+				t.Fatalf("listing after the walk names %v, want %v", listed, models)
+			}
+		})
 	}
 }

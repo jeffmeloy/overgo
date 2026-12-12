@@ -19,7 +19,11 @@ import (
 // shows the entry inside the Artifacts tab, both when the tab first mounts
 // and when it is already open, where it once opened the bearer route in a
 // new tab that answered 401; the entry's image loads through the
-// authenticated client, and Load lists the whole gallery again.
+// authenticated client, and Load lists the whole gallery again, a page at a
+// time. A page moves only on its answer: after a Next that failed, Next
+// shows page two and Previous page one again (it had shown page two again,
+// the failed cursor pushed on the back stack); a page the server no longer
+// continues (410 view_expired) is read again from the top.
 func TestWebUIBrowserArtifactLinks(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "artifact links run through cmd/webui-lane")
@@ -39,6 +43,7 @@ func TestWebUIBrowserArtifactLinks(t *testing.T) {
 	}
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}))
 	handler.config.APIKey = testAPIKey
+	handler.config.MaxStoredResponses = 1
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	_, browser, check, settle := openBrowserLeg(t, server.URL)
@@ -47,11 +52,30 @@ func TestWebUIBrowserArtifactLinks(t *testing.T) {
 	check(`(() => { const key = document.getElementById('api-key'); key.value = ` + strconv.Quote(testAPIKey) + `; key.dispatchEvent(new Event('change')); return overgo.getKey() === key.value; })()`)
 	settle(keyRemounted)
 	// The page records every artifact read's status, so an unauthenticated one would show as 401.
+	// A fault set on the page spoils the next continuation it asks for: "bad"
+	// sends a cursor the server refuses, "expired" one whose sequence it
+	// dropped; its answer's status is kept apart.
 	check(`(() => {
   window.laneArtifactStatuses = [];
+  window.laneFaultStatuses = [];
+  window.laneArtifactFault = null;
   const original = window.fetch;
-  window.fetch = function (path) {
-    const answer = original.apply(this, arguments);
+  window.fetch = function (path, ...rest) {
+    if (window.laneArtifactFault && typeof path === 'string' && path.startsWith('/artifacts?') && path.includes('cursor=')) {
+      const url = new URL(path, location.origin);
+      if (window.laneArtifactFault === 'bad') url.searchParams.set('cursor', 'bad');
+      else {
+        const encoded = url.searchParams.get('cursor').replace(/-/g, '+').replace(/_/g, '/');
+        const cursor = JSON.parse(atob(encoded + '='.repeat((4 - encoded.length % 4) % 4)));
+        delete cursor.sequence;
+        url.searchParams.set('cursor', btoa(JSON.stringify(cursor)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+      }
+      window.laneArtifactFault = null;
+      const spoiled = original.call(this, url.pathname + url.search, ...rest);
+      spoiled.then((response) => window.laneFaultStatuses.push(response.status), () => {});
+      return spoiled;
+    }
+    const answer = original.call(this, path, ...rest);
     if (typeof path === 'string' && path.startsWith('/artifacts')) answer.then((response) => window.laneArtifactStatuses.push(response.status), () => {});
     return answer;
   };
@@ -76,10 +100,30 @@ func TestWebUIBrowserArtifactLinks(t *testing.T) {
 	check(`location.hash === '#artifacts'`)
 	open(ids[1])
 	settle(shows(ids[1]))
-	check(`(() => { const load = [...document.querySelectorAll('#panel-artifacts button')].find((button) => button.textContent === 'Load'); load.click(); return true; })()`)
-	// The gallery also lists what the handler stored itself, so both entries are looked for by name.
+	// Load lists the outputs again, one to a page.
+	check(`(() => {
+  window.laneListed = () => [...document.querySelectorAll('#panel-artifacts .artifact-gallery article .mono')].map((node) => node.title);
+  window.lanePress = (text) => { [...document.querySelectorAll('#panel-artifacts button')].find((button) => button.textContent === text).click(); return true; };
+  window.laneDisabled = (text) => [...document.querySelectorAll('#panel-artifacts button')].find((button) => button.textContent === text).disabled;
+  const kind = document.querySelector('#panel-artifacts input[placeholder="kind"]');
+  kind.value = 'output';
+  return lanePress('Load');
+})()`)
 	seeded := "[" + strconv.Quote(ids[0].String()) + ", " + strconv.Quote(ids[1].String()) + "]"
-	settle(`(() => { const listed = [...document.querySelectorAll('#panel-artifacts .artifact-gallery article .mono')].map((node) => node.title); return ` + seeded + `.every((id) => listed.includes(id)); })()`)
+	page := func(which string) string {
+		return `overgo.api.inFlight() === 0 && laneListed().length === 1 && ` + seeded + `.includes(laneListed()[0]) && laneListed()[0] ` + which
+	}
+	settle(page(`!== ''`) + ` && !laneDisabled('Next') && laneDisabled('Previous')`)
+	check(`(() => { window.lanePageOne = laneListed()[0]; window.laneStatus = document.querySelector('#panel-artifacts .row .note').textContent; window.laneArtifactFault = 'bad'; return lanePress('Next'); })()`)
+	settle(`overgo.api.inFlight() === 0 && window.laneFaultStatuses.length === 1`)
+	check(`window.laneFaultStatuses[0] === 400 && laneListed().length === 0 && laneDisabled('Previous') && document.querySelector('#panel-artifacts .row .note').textContent === window.laneStatus`)
+	check(`lanePress('Next')`)
+	settle(page(`!== window.lanePageOne`) + ` && !laneDisabled('Previous')`)
+	check(`lanePress('Previous')`)
+	settle(page(`=== window.lanePageOne`) + ` && laneDisabled('Previous')`)
+	check(`(() => { window.laneArtifactFault = 'expired'; return lanePress('Next'); })()`)
+	settle(`window.laneFaultStatuses.length === 2 && ` + page(`=== window.lanePageOne`) + ` && laneDisabled('Previous')`)
+	check(`window.laneFaultStatuses[1] === 410`)
 	settle(`overgo.api.inFlight() === 0 && window.laneArtifactStatuses.length > 0 && window.laneArtifactStatuses.every((status) => status === 200)`)
 	check(`!document.querySelector('#panel-artifacts .err-banner') && overgo.errors.length === 0`)
 }

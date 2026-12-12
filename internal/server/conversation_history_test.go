@@ -2,10 +2,17 @@ package server
 
 import (
 	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
+	"runtime/pprof"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,15 +30,7 @@ func conversationHistoryFixture(t testing.TB) (*Handler, string, string) {
 	store := overgodbtest.Open(t, t.TempDir())
 	h := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Stored answer"}}))
 	h.config.MaxStoredResponses = 2
-	respond := func(input, previous string) string {
-		body := testcheck.Must(json.Marshal(map[string]any{"input": input, "previous_response_id": previous, "max_output_tokens": 1}))(t)
-		response := serveTestRequest(h, http.MethodPost, "/v1/responses", string(body))
-		var result responsesResponse
-		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
-			t.Fatalf("seed response: %d %s", response.Code, response.Body)
-		}
-		return result.ID
-	}
+	respond := func(input, previous string) string { return storeTurn(t, h, input, previous) }
 	root := respond("Older title", "")
 	respond("Duplicate", "")
 	respond("Duplicate", "")
@@ -52,9 +51,42 @@ func conversationHistoryFixture(t testing.TB) (*Handler, string, string) {
 	return h, root, latest
 }
 
+// storeTurn stores one turn through /v1/responses, a reply to previous
+// when it names one, and returns its response id.
+func storeTurn(t testing.TB, h *Handler, input, previous string) string {
+	t.Helper()
+	body := testcheck.Must(json.Marshal(map[string]any{"input": input, "previous_response_id": previous, "max_output_tokens": 1}))(t)
+	response := serveTestRequest(h, http.MethodPost, "/v1/responses", string(body))
+	var result responsesResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+		t.Fatalf("seed response: %d %s", response.Code, response.Body)
+	}
+	return result.ID
+}
+
+// BenchmarkTheHistoryListPage serves one full /interactions page, the
+// rail's first read: the handler's default page (the shipped serving
+// policy's stored_responses) of conversations, each as long as the
+// fixture's longest chain, five turns of a user and an assistant message.
+func BenchmarkTheHistoryListPage(b *testing.B) {
+	h := newTestHandlerForRepository(b, overgodbtest.Open(b, b.TempDir()), responseRecipeGenerator(b, &fakeGenerator{pieces: []string{"Stored answer"}}))
+	for conversation := range h.config.MaxStoredResponses {
+		latest := ""
+		for range 5 {
+			latest = storeTurn(b, h, "Conversation "+strconv.Itoa(conversation), latest)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if listed := listedConversations(b, h); len(listed.Conversations) != h.config.MaxStoredResponses {
+			b.Fatalf("a page of %d conversations, want %d", len(listed.Conversations), h.config.MaxStoredResponses)
+		}
+	}
+}
+
 // listedConversations reads the first page of /interactions as the page
-// reads it; a refusal (a 409 history_changed among them) fails the test
-// with its status and body instead of decoding as an empty list.
+// reads it; a refusal fails the test with its status and body instead of
+// decoding as an empty list.
 func listedConversations(t testing.TB, handler http.Handler) conversationListResponse {
 	t.Helper()
 	response := serveTestRequest(handler, http.MethodGet, "/interactions", "")
@@ -113,6 +145,218 @@ func TestAnInteractionIsListedOnceItsResponseCompletes(t *testing.T) {
 	}
 }
 
+// TestTheHistoryListAnswersWhileATurnCommits walks the history list page by
+// page, as the rail does, and commits a turn between its pages: a reply to
+// the conversation the next page opens with, which makes that conversation's
+// listed turn no longer its latest. Every page answers 200, and the walk
+// names exactly the conversations committed at its first page's head, each
+// as it stood there: none dropped, none half-present. A list begun after
+// the reply names it as its conversation's latest turn.
+func TestTheHistoryListAnswersWhileATurnCommits(t *testing.T) {
+	t.Parallel()
+	h, _, _ := conversationHistoryFixture(t)
+	page := func(cursor string) conversationListResponse {
+		t.Helper()
+		response := serveTestRequest(h, http.MethodGet, "/interactions?view=active&cursor="+url.QueryEscape(cursor), "")
+		var listed conversationListResponse
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &listed) != nil {
+			t.Fatalf("/interactions page = %d %s", response.Code, response.Body)
+		}
+		return listed
+	}
+	// walk lists every page, running between after the first.
+	walk := func(between func(next conversationListResponse)) []conversationSummary {
+		t.Helper()
+		listed := page("")
+		conversations := listed.Conversations
+		if listed.Next == "" {
+			t.Fatalf("the fixture's list fits one page: %+v", listed)
+		}
+		between(listed)
+		for listed.Next != "" {
+			listed = page(listed.Next)
+			conversations = append(conversations, listed.Conversations...)
+		}
+		return conversations
+	}
+	before := walk(func(conversationListResponse) {})
+	if len(before) != 5 {
+		t.Fatalf("the fixture lists %d conversations, want 5: %+v", len(before), before)
+	}
+	var replied conversationSummary
+	var reply responsesResponse
+	during := walk(func(first conversationListResponse) {
+		replied = page(first.Next).Conversations[0]
+		body := testcheck.Must(json.Marshal(map[string]any{"input": "A turn beside the list", "previous_response_id": replied.Latest, "max_output_tokens": 1}))(t)
+		response := serveTestRequest(h, http.MethodPost, "/v1/responses", string(body))
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &reply) != nil {
+			t.Fatalf("the turn beside the list: %d %s", response.Code, response.Body)
+		}
+	})
+	if !slices.Equal(during, before) {
+		t.Fatalf("with a turn committed between its pages the list is\n%+v\nwant the conversations at its head\n%+v", during, before)
+	}
+	after := walk(func(conversationListResponse) {})
+	index := slices.IndexFunc(after, func(item conversationSummary) bool { return item.Root == replied.Root })
+	if len(after) != 5 || index < 0 || after[index].Latest != reply.ID || after[index].Turns != replied.Turns+1 {
+		t.Fatalf("a list begun after the turn is %+v, want %s as the latest of %s", after, reply.ID, replied.Root)
+	}
+	// served answers a request under ctx.
+	served := func(ctx context.Context, path string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		return response
+	}
+	// A turn that commits after the page takes its read and before the walk
+	// uses it changes nothing the page lists: the page is the one at its
+	// head, bounded by the configured page and truncated with a cursor.
+	head := page("")
+	committed := false
+	within := served(&commitBeforeTheWalk{Context: t.Context(), commit: func() {
+		body := testcheck.Must(json.Marshal(map[string]any{"input": "A turn within the page", "previous_response_id": head.Conversations[0].Latest, "max_output_tokens": 1}))(t)
+		if response := serveTestRequest(h, http.MethodPost, "/v1/responses", string(body)); response.Code != http.StatusOK {
+			t.Fatalf("the turn within the page: %d %s", response.Code, response.Body)
+		}
+		committed = true
+	}}, "/interactions?view=active&cursor=")
+	var listed conversationListResponse
+	if within.Code != http.StatusOK || json.Unmarshal(within.Body.Bytes(), &listed) != nil || !committed {
+		t.Fatalf("/interactions with a turn committed within it = %d %s (committed %v)", within.Code, within.Body, committed)
+	}
+	if !slices.Equal(listed.Conversations, head.Conversations) || len(listed.Conversations) != h.config.MaxStoredResponses || listed.Next == "" {
+		t.Fatalf("with a turn committed within it the page is %+v, want the page at its head %+v", listed, head)
+	}
+	if fresh := page(""); fresh.Conversations[0].Root != head.Conversations[0].Root || fresh.Conversations[0].Latest == head.Conversations[0].Latest {
+		t.Fatalf("a page begun after the turn is %+v, want %s with a new latest turn", fresh.Conversations, head.Conversations[0].Root)
+	}
+	// A cursor whose head the store does not hold at its sequence (one minted
+	// before cursors named it) is 410 view_expired; a cursor taken under
+	// another filter stays a refused request; a read cancelled during its walk
+	// lists nothing.
+	var stale, storeCursor map[string]any
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(base64.RawURLEncoding.DecodeString(listed.Next))(t), &stale))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(base64.RawURLEncoding.DecodeString(stale["page"].(string)))(t), &storeCursor))
+	delete(storeCursor, "sequence")
+	stale["page"] = base64.RawURLEncoding.EncodeToString(testcheck.Must(json.Marshal(storeCursor))(t))
+	expired := served(t.Context(), "/interactions?view=active&cursor="+base64.RawURLEncoding.EncodeToString(testcheck.Must(json.Marshal(stale))(t)))
+	if expired.Code != http.StatusGone || !strings.Contains(expired.Body.String(), `"type":"view_expired"`) {
+		t.Fatalf("an expired cursor = %d %s, want 410 view_expired", expired.Code, expired.Body)
+	}
+	if refused := served(t.Context(), "/interactions?view=archived&cursor="+url.QueryEscape(listed.Next)); refused.Code != http.StatusBadRequest {
+		t.Fatalf("a cursor under another filter = %d %s, want 400", refused.Code, refused.Body)
+	}
+	// The request is cancelled as the walk begins.
+	cancelled, cancel := context.WithCancel(t.Context())
+	if response := served(&commitBeforeTheWalk{Context: cancelled, commit: cancel}, "/interactions?view=active&cursor="+url.QueryEscape(listed.Next)); response.Code != http.StatusRequestTimeout {
+		t.Fatalf("a page cancelled during its walk = %d %s, want 408", response.Code, response.Body)
+	}
+}
+
+// TestTheStoredTranscriptReadsAtOneHead reads a conversation's stored
+// transcript while a reply to it commits during the read: the transcript
+// answers as at its head, its status unchanged, and the next read names the same chain
+// unchanged, since the reply is a new response of its own.
+func TestTheStoredTranscriptReadsAtOneHead(t *testing.T) {
+	t.Parallel()
+	h, _, latest := conversationHistoryFixture(t)
+	read := func(ctx context.Context) conversationMessagesResponse {
+		t.Helper()
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/interactions/messages?response="+url.QueryEscape(latest), nil))
+		var messages conversationMessagesResponse
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &messages) != nil {
+			t.Fatalf("/interactions/messages = %d %s", response.Code, response.Body)
+		}
+		return messages
+	}
+	before := read(t.Context())
+	committed := false
+	during := read(&commitBeforeTheWalk{Context: t.Context(), commit: func() {
+		body := testcheck.Must(json.Marshal(map[string]any{"input": "A reply beside the transcript", "previous_response_id": latest, "max_output_tokens": 1}))(t)
+		if response := serveTestRequest(h, http.MethodPost, "/v1/responses", string(body)); response.Code != http.StatusOK {
+			t.Fatalf("the reply beside the transcript: %d %s", response.Code, response.Body)
+		}
+		committed = true
+	}})
+	if !committed || during.Status != before.Status || during.Root != before.Root || during.Previous != before.Previous || len(during.Messages) != len(before.Messages) {
+		t.Fatalf("with a reply committed during the read the transcript is %+v, want %+v", during, before)
+	}
+	if after := read(t.Context()); after.Root != before.Root || len(after.Messages) != len(before.Messages) {
+		t.Fatalf("the transcript read after the reply is %+v, want %+v", after, before)
+	}
+}
+
+// TestTheStoredTranscriptLooksAtTheTurnBeforeItsView reads a held turn's
+// transcript while the turn finishes between the read's two looks: the
+// in-flight registry and the store's view. The registry is held while the
+// read waits on it; the turn then commits its final record, finishes and
+// leaves the registry (as a later turn at the bound evicts it). A read that
+// looks at the registry first takes its view after that and answers the
+// turn completed; one that took its view first (the old order) answered
+// the reservation the final record replaced.
+func TestTheStoredTranscriptLooksAtTheTurnBeforeItsView(t *testing.T) {
+	t.Parallel()
+	generator := &fakeGenerator{pieces: []string{"Held answer"}, started: make(chan struct{}), release: make(chan struct{})}
+	handler := newTestHandlerForRepository(t, overgodbtest.Open(t, t.TempDir()), responseRecipeGenerator(t, generator))
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	stream := testcheck.Must(http.Post(server.URL+"/v1/responses", "application/json", strings.NewReader(`{"input":"Hold me","stream":true,"store":true,"max_output_tokens":4}`)))(t)
+	defer stream.Body.Close()
+	events := bufio.NewScanner(stream.Body)
+	readThrough := func(event string) {
+		t.Helper()
+		for events.Scan() {
+			if events.Text() == "event: "+event {
+				return
+			}
+		}
+		t.Fatalf("the stream ended before %s: %d %v", event, stream.StatusCode, events.Err())
+	}
+	readThrough("response.created")
+	<-generator.started
+	id := listedConversations(t, handler).Conversations[0].Latest
+	turn, held := handler.inflight.lookup(id)
+	if !held {
+		t.Fatalf("the held turn %s is not in flight", id)
+	}
+	// waiting reports whether the read waits on the registry.
+	waiting := func() bool {
+		var stacks bytes.Buffer
+		testcheck.NoError(t, pprof.Lookup("goroutine").WriteTo(&stacks, 2))
+		for goroutine := range strings.SplitSeq(stacks.String(), "\n\n") {
+			if strings.Contains(goroutine, ".(*inflightRegistry).lookup") && strings.Contains(goroutine, ".(*Handler).conversationMessages") {
+				return true
+			}
+		}
+		return false
+	}
+	handler.inflight.mu.Lock()
+	read := make(chan *httptest.ResponseRecorder)
+	go func() { read <- serveTestRequest(handler, http.MethodGet, "/interactions/messages?response="+id, "") }()
+	for !waiting() {
+		runtime.Gosched()
+	}
+	close(generator.release)
+	readThrough("response.completed")
+	for {
+		_, done, _, _, changed := turn.snapshot()
+		if done {
+			break
+		}
+		<-changed
+	}
+	delete(handler.inflight.turns, id)
+	handler.inflight.mu.Unlock()
+	answer := <-read
+	var chain conversationMessagesResponse
+	if answer.Code != http.StatusOK || json.Unmarshal(answer.Body.Bytes(), &chain) != nil {
+		t.Fatalf("/interactions/messages = %d %s", answer.Code, answer.Body)
+	}
+	if chain.Status != "completed" || len(chain.Messages) != 2 || chain.Messages[1].Content != "Held answer" {
+		t.Fatalf("a turn that finished while the read waited on the registry reads %+v, want it completed", chain)
+	}
+}
+
 func TestConversationHistoryPaging(t *testing.T) {
 	t.Parallel()
 	h, root, latest := conversationHistoryFixture(t)
@@ -165,9 +409,6 @@ func TestConversationHistoryPaging(t *testing.T) {
 		if response := serveTestRequest(h, http.MethodPost, "/interactions/label", label); response.Code != http.StatusOK {
 			t.Fatalf("idempotent label: %d %s", response.Code, response.Body)
 		}
-	}
-	if response := serveTestRequest(h, http.MethodGet, "/interactions?view=active&cursor="+url.QueryEscape(first.Next), ""); response.Code != http.StatusConflict {
-		t.Fatalf("stale page accepted: %d", response.Code)
 	}
 	archived := list("/interactions?view=archived")
 	if len(archived.Conversations) != 1 || archived.Conversations[0].Root != root {

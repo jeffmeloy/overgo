@@ -1,6 +1,7 @@
 // Command gguf holds the model-file tools as subcommands, each with its own
 // flags: gguf <subcommand> [flags] [arguments]. They convert Hugging Face
 // checkpoints to GGUF, hash, inspect, merge, split or quantize GGUF files,
+// bind a pinned multi-file recipe from its headers,
 // convert a LoRA adapter to GGUF or merge it into a safetensors checkpoint,
 // and admit the audio files speech datasets are built from.
 package main
@@ -22,6 +23,7 @@ var subcommands = map[string]func(flags *flag.FlagSet, args []string) error{
 	"inspect":        inspectCommand,
 	"merge":          mergeCommand,
 	"merge-lora":     mergeLoRACommand,
+	"pinned":         pinnedCommand,
 	"quantize":       quantizeCommand,
 	"safetensors":    safetensorsCommand,
 	"split":          splitCommand,

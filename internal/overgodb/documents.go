@@ -5,12 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/checked"
-	"overgo/internal/extent"
 )
 
 // DocumentOrder selects introduction chronology.
@@ -30,10 +29,6 @@ type DocumentQuery struct {
 	Order         DocumentOrder
 	MaxResults    int
 	Cursor        *QueryCursor
-	// ThroughSequence limits selection to content durable at this journal
-	// sequence. Zero selects the current view. Mutable aliases are unavailable
-	// with a historical cutoff.
-	ThroughSequence uint64
 	// MaxContentBytes bounds the selected page's decoded payload bytes. Zero
 	// leaves the byte budget unrestricted. Exceeding it refuses the page before
 	// materializing content or invoking the visitor.
@@ -63,133 +58,15 @@ type DocumentReader interface {
 	VisitDocuments(context.Context, DocumentQuery, func(DocumentView) error) (DocumentPage, error)
 }
 
-// VisitDocuments streams exact-contract documents in introduction order.
+// VisitDocuments streams exact-contract documents at the current head: a
+// HeadRead's selection, bound to the head the lock its selection runs under
+// holds.
 func (s *Store) VisitDocuments(
 	ctx context.Context,
 	query DocumentQuery,
 	visit func(DocumentView) error,
 ) (DocumentPage, error) {
-	if err := validateDocumentQuery(query, visit); err != nil {
-		return DocumentPage{}, err
-	}
-	if err := contextError(ctx); err != nil {
-		return DocumentPage{}, err
-	}
-	s.mu.RLock()
-	if err := s.ready(false); err != nil {
-		s.mu.RUnlock()
-		return DocumentPage{}, err
-	}
-	if query.ThroughSequence > s.sequence {
-		s.mu.RUnlock()
-		return DocumentPage{}, errors.New("overgodb: document cutoff is in the future")
-	}
-	contract, err := documentQueryDigest(query)
-	if err != nil {
-		s.mu.RUnlock()
-		return DocumentPage{}, err
-	}
-	if query.Cursor != nil && (query.Cursor.Head != s.head || query.Cursor.Contract != contract) {
-		s.mu.RUnlock()
-		return DocumentPage{}, errors.New("overgodb: document cursor is stale or belongs to another query")
-	}
-	page := DocumentPage{Head: s.head, Sequence: s.sequence}
-	aliases := s.state.aliasesByTarget(query.AliasPrefixes)
-	// The read walks only its contracts' schemas, in commit order, from the
-	// cursor, and stops one match past the page: its cost follows the page,
-	// not the history.
-	window := s.state.artifacts.documentPositions(query.Contracts)
-	newestFirst := query.Order == DocumentNewestFirst
-	if query.Cursor != nil {
-		record, found := s.state.artifacts.record(query.Cursor.After)
-		if !found {
-			s.mu.RUnlock()
-			return DocumentPage{}, errors.New("overgodb: document cursor names no catalog record")
-		}
-		// The window holds what lies past the cursor in the read's order.
-		at, on := slices.BinarySearch(window, record.position)
-		switch {
-		case newestFirst:
-			window = window[:at]
-		case on:
-			// The cursor's own record was the previous page's last.
-			window = window[at+extent.SingletonExtent:]
-		default:
-			window = window[at:]
-		}
-	}
-	var entries []documentEntry
-	var last artifact.ID
-	var lastSequence uint64
-	var budgetErr error
-	// take files one matching document and reports whether the page has
-	// room for another look.
-	take := func(position int) bool {
-		entry, matched := s.state.documentAt(position, query, aliases)
-		if !matched {
-			return true
-		}
-		if query.MaxResults != 0 && len(entries) == query.MaxResults {
-			page.Truncated = true
-			return false
-		}
-		contentBytes, fits := checked.Add64(page.ContentBytes, entry.descriptor.Size)
-		if !fits || query.MaxContentBytes != 0 && contentBytes > query.MaxContentBytes {
-			budgetErr = errors.New("overgodb: document page exceeds its content byte budget")
-			return false
-		}
-		page.ContentBytes = contentBytes
-		entries = append(entries, entry)
-		last, lastSequence = entry.descriptor.ID, entry.sequence
-		return true
-	}
-	if newestFirst {
-		for _, position := range slices.Backward(window) {
-			if !take(position) {
-				break
-			}
-		}
-	} else {
-		for _, position := range window {
-			if !take(position) {
-				break
-			}
-		}
-	}
-	if budgetErr != nil {
-		s.mu.RUnlock()
-		return DocumentPage{}, budgetErr
-	}
-	if page.Truncated {
-		page.Next = &QueryCursor{
-			Head: page.Head, Contract: contract, After: last, AfterSequence: lastSequence,
-		}
-	}
-	s.mu.RUnlock()
-	for _, entry := range entries {
-		if err := contextError(ctx); err != nil {
-			return DocumentPage{}, err
-		}
-		// The page was chosen under an earlier lock; a seal since may have
-		// moved its inline bytes, so each is read from the locator current now.
-		s.mu.RLock()
-		read, _, err := s.contentLocked(entry.descriptor.ID)
-		s.mu.RUnlock()
-		if err != nil {
-			return DocumentPage{}, err
-		}
-		data, err := read.bytes()
-		if err != nil {
-			return DocumentPage{}, err
-		}
-		if err := visit(DocumentView{
-			Content:  artifact.Content{Descriptor: entry.descriptor, Data: data},
-			Sequence: entry.sequence, Aliases: entry.aliases,
-		}); err != nil {
-			return DocumentPage{}, err
-		}
-	}
-	return page, nil
+	return (&HeadRead{store: s}).VisitDocuments(ctx, query, visit)
 }
 
 type documentEntry struct {
@@ -219,14 +96,15 @@ func VisitDecodedDocuments[T any](
 }
 
 // documentAt is the one match rule of a document read: the record at a
-// bySequence position, when its content is held and live, a contract names
-// it, and any alias prefix selects it.
-func (s catalogState) documentAt(position int, query DocumentQuery, aliases map[artifact.ID][]string) (documentEntry, bool) {
+// bySequence position, when its content is held and live, was committed by
+// the commit at through, a contract names it, and any alias prefix selects
+// it.
+func (s catalogState) documentAt(position int, query DocumentQuery, through uint64, aliases map[artifact.ID][]string) (documentEntry, bool) {
 	id := s.artifacts.bySequence[position]
 	record, _ := s.artifacts.record(id)
 	locator, hasContent := s.contents.locator(id)
 	if !hasContent || locator.released != 0 ||
-		query.ThroughSequence != 0 && locator.sequence > query.ThroughSequence ||
+		locator.sequence > through ||
 		!matchesDocumentContract(record.descriptor, query.Contracts) {
 		return documentEntry{}, false
 	}
@@ -235,31 +113,6 @@ func (s catalogState) documentAt(position int, query DocumentQuery, aliases map[
 		return documentEntry{}, false
 	}
 	return documentEntry{descriptor: record.descriptor, sequence: record.sequence, aliases: slices.Clone(names)}, true
-}
-
-// CountDocuments is the explicit census of a document query: how many
-// documents it matches in all, a walk of its schemas that paging never
-// pays for.
-func (s *Store) CountDocuments(ctx context.Context, query DocumentQuery) (int, error) {
-	if err := validateDocumentQuery(query, func(DocumentView) error { return nil }); err != nil {
-		return 0, err
-	}
-	if err := contextError(ctx); err != nil {
-		return 0, err
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := s.ready(false); err != nil {
-		return 0, err
-	}
-	aliases := s.state.aliasesByTarget(query.AliasPrefixes)
-	count := 0
-	for _, position := range s.state.artifacts.documentPositions(query.Contracts) {
-		if _, matched := s.state.documentAt(position, query, aliases); matched {
-			count++
-		}
-	}
-	return count, nil
 }
 
 // documentPositions returns the ascending bySequence positions of every
@@ -301,9 +154,6 @@ func validateDocumentQuery(query DocumentQuery, visit func(DocumentView) error) 
 	if query.MaxResults < 0 || visit == nil {
 		return errors.New("overgodb: invalid document query bound or visitor")
 	}
-	if query.ThroughSequence != 0 && len(query.AliasPrefixes) != 0 {
-		return errors.New("overgodb: historical document query cannot use current aliases")
-	}
 	for index, prefix := range query.AliasPrefixes {
 		if prefix == "" || strings.TrimSpace(prefix) != prefix || strings.ContainsAny(prefix, "\r\n") ||
 			slices.Contains(query.AliasPrefixes[:index], prefix) {
@@ -311,18 +161,17 @@ func validateDocumentQuery(query DocumentQuery, visit func(DocumentView) error) 
 		}
 	}
 	if query.Cursor != nil && (!query.Cursor.After.Valid() || query.Cursor.AfterSequence == 0) {
-		return errors.New("overgodb: invalid document cursor")
+		return fmt.Errorf("%w: it names no document", ErrForeignCursor)
 	}
 	return nil
 }
 
 func documentQueryDigest(query DocumentQuery) ([sha256.Size]byte, error) {
 	payload, err := json.Marshal(struct {
-		Contracts       []artifact.DocumentContract
-		AliasPrefixes   []string
-		Order           DocumentOrder
-		ThroughSequence uint64 `json:",omitzero"`
-	}{query.Contracts, query.AliasPrefixes, query.Order, query.ThroughSequence})
+		Contracts     []artifact.DocumentContract
+		AliasPrefixes []string
+		Order         DocumentOrder
+	}{query.Contracts, query.AliasPrefixes, query.Order})
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}

@@ -31,7 +31,14 @@
   const historyError = el('div', { class: 'note', role: 'alert', hidden: true });
   const historySearch = el('input', { class: 'text', type: 'search', placeholder: 'Search titles', 'aria-label': 'Search conversation titles' });
   let historyQuery = '', historyArchived = false, historyNext = '', historyPaged = false, historyAttempt = 0, historyController = null;
-  const historyReload = action("quiet", { text: 'Reload history', hidden: true, onclick: () => refreshConversations({ force: true }) });
+  // Reload history hides itself once the list loads: focus it held goes to the title being edited,
+  // else the newest conversation, else the search field.
+  const historyReload = action("quiet", { text: 'Reload history', hidden: true, onclick: async () => {
+    await refreshConversations({ force: true });
+    if (document.activeElement === document.body && !historyHost.closest('[inert]')) {
+      (historyRows.querySelector('.history-editor input') || historyRows.querySelector('.conversation-open') || historySearch).focus();
+    }
+  } });
   const historyMore = action("tab", { text: 'Load older conversations', hidden: true, onclick: () => refreshConversations({ more: true }) });
   const historyArchive = action("chip", { text: 'Archived', 'aria-pressed': 'false', onclick: () => {
     historyArchived = !historyArchived; historyArchive.setAttribute('aria-pressed', String(historyArchived)); searchHistory();
@@ -110,10 +117,17 @@
       if (!force && !more && (historyRows.querySelector('form') || historyRows.contains(document.activeElement))) {
         historyStatus.textContent = 'History may have changed.'; historyReload.hidden = false; return;
       }
+      // A title being edited (its editor open and not saving) survives a reload when its
+      // conversation is still listed, and so does the focus within it.
+      const editing = more ? [] : [...historyRows.querySelectorAll('.conversation')].filter(row => row.querySelector('.history-editor input:not(:disabled)'));
+      const focused = document.activeElement;
       if (!more) { historyRows.replaceChildren(); historyPaged = false; }
       else historyPaged = true;
       const present = new Set([...historyRows.querySelectorAll('.conversation')].map(node => node.dataset.latest));
-      for (const item of listing.conversations || []) if (!present.has(item.latest)) { historyRows.appendChild(historyRow(item)); present.add(item.latest); }
+      for (const item of listing.conversations || []) if (!present.has(item.latest)) {
+        historyRows.appendChild(editing.find(row => row.dataset.latest === item.latest) || historyRow(item)); present.add(item.latest);
+      }
+      if (focused !== document.activeElement && historyRows.contains(focused)) focused.focus();
       historyNext = listing.next || ''; historyMore.hidden = !historyNext; historyReload.hidden = true;
       const empty = !historyRows.querySelector('.conversation');
       historyStatus.hidden = !empty;
@@ -121,6 +135,13 @@
       markConversation();
     } catch (err) {
       if (attempt !== historyAttempt) return;
+      // A page the server no longer continues (410 view_expired: its head is gone or too far
+      // behind) restarts the list from the newest conversations, as an automatic refresh does:
+      // postponed behind Reload history while a title is being edited or a row holds focus.
+      if (more && err.status === 410) {
+        historyNext = ''; historyMore.hidden = true; historyPaged = false;
+        return refreshConversations();
+      }
       historyStatus.hidden = true; historyError.textContent = friendlyError(err); historyError.hidden = false; historyReload.hidden = false;
     } finally { if (attempt === historyAttempt) historyMore.disabled = false; }
   }

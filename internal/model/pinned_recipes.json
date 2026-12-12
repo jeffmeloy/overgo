@@ -1,0 +1,77 @@
+[
+  {
+    "name": "Qwen4-35B-A3B",
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF.git",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "file_type": 7,
+    "draft_layers": 1,
+    "shards": [
+      {
+        "path": "Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+        "sha256": "6c05843b3969dfe5cddd363859390cbd3c945442feee71928c03a15ac539ba04",
+        "bytes": 38232743776,
+        "tensors": 911,
+        "table": "ddb79aca324f672aac828a54dc4d7e24f7394bf6165262d2b9fb4c84732858ba"
+      },
+      {
+        "path": "Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf",
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "bytes": 21760487616,
+        "tensors": 1,
+        "table": "ff0f5e331ac63f2d1957598352970672d1627bc5a388857c1983c2c52df81505"
+      }
+    ],
+    "projector": {
+      "path": "mmproj-BF16.gguf",
+      "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+      "bytes": 902822144,
+      "tensors": 334,
+      "table": "97625e16953181dbfb094e709034c7a55344b1329ae1241ae04de9a88471cd07"
+    },
+    "reference": {
+      "source": "https://huggingface.co/Qwen/Qwen4-35B-A3B.git",
+      "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "tokens": {
+        "<|endoftext|>": 248044,
+        "<|im_start|>": 248045,
+        "<|im_end|>": 248046,
+        "<|object_ref_start|>": 248047,
+        "<|object_ref_end|>": 248048,
+        "<|box_start|>": 248049,
+        "<|box_end|>": 248050,
+        "<|quad_start|>": 248051,
+        "<|quad_end|>": 248052,
+        "<|vision_start|>": 248053,
+        "<|vision_end|>": 248054,
+        "<|vision_pad|>": 248055,
+        "<|image_pad|>": 248056,
+        "<|video_pad|>": 248057,
+        "<tool_call>": 248058,
+        "</tool_call>": 248059,
+        "<|fim_prefix|>": 248060,
+        "<|fim_middle|>": 248061,
+        "<|fim_suffix|>": 248062,
+        "<|fim_pad|>": 248063,
+        "<|repo_name|>": 248064,
+        "<|file_sep|>": 248065,
+        "<tool_response>": 248066,
+        "</tool_response>": 248067,
+        "<think>": 248068,
+        "</think>": 248069,
+        "<|audio_start|>": 248070,
+        "<|audio_end|>": 248071,
+        "<tts_pad>": 248072,
+        "<tts_text_bos>": 248073,
+        "<tts_text_eod>": 248074,
+        "<tts_text_bos_single>": 248075,
+        "<|audio_pad|>": 248076
+      },
+      "roles": {
+        "tokenizer.ggml.eos_token_id": "<|im_end|>",
+        "tokenizer.ggml.padding_token_id": "<|endoftext|>",
+        "qwen4exp.ple.image_token_id": "<|image_pad|>",
+        "qwen4exp.ple.eos_token_id": "<|endoftext|>"
+      }
+    }
+  }
+]

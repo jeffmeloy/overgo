@@ -137,3 +137,15 @@ func (s Spec) NGramRows(tokens, previous []uint32) (rows, next []uint32, err err
 	}
 	return rows, history, nil
 }
+
+// ngramTable is the trunk's n-gram embedding table, its rows the spec's width and its extent covering every head's
+// range.
+func ngramTable(catalog weightCatalog, spec Spec) (gguf.TensorInfo, error) {
+	n := spec.NGram
+	info, ok := catalog.tensor("per_layer_token_embd.weight")
+	last := len(n.Offsets) - 1
+	if !ok || info.Dimensions != tensor.PairedExtent || info.Shape[0] != uint64(n.RowWidth) || info.Shape[1] < n.Offsets[last]+n.VocabSizes[last] {
+		return gguf.TensorInfo{}, errors.New("ngram embedding table shape does not cover declared head ranges")
+	}
+	return info, nil
+}

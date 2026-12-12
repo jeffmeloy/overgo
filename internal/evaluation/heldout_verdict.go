@@ -501,10 +501,23 @@ func ReadHeldoutVerdict(ctx context.Context, reader artifact.Reader, id artifact
 // refused whole and not cut short, since a proposer shown some of what was
 // tried cannot tell which part it was shown.
 func PastHeldoutVerdicts(ctx context.Context, store *overgodb.Store, through, budget uint64) ([]artifact.ID, uint64, error) {
+	reader := overgodb.DocumentReader(store)
+	if through != 0 {
+		commit, found, err := store.CommitAt(ctx, through)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !found {
+			return nil, 0, fmt.Errorf("evaluation: the journal has not reached sequence %d", through)
+		}
+		if reader, err = store.ReadAt(ctx, commit.ID, through); err != nil {
+			return nil, 0, err
+		}
+	}
 	var verdicts []artifact.ID
-	page, err := store.VisitDocuments(ctx, overgodb.DocumentQuery{
+	page, err := reader.VisitDocuments(ctx, overgodb.DocumentQuery{
 		Contracts: []artifact.DocumentContract{heldoutVerdictCodec().Contract}, Order: overgodb.DocumentOldestFirst,
-		ThroughSequence: through, MaxContentBytes: budget,
+		MaxContentBytes: budget,
 	}, func(view overgodb.DocumentView) error {
 		verdicts = append(verdicts, view.Content.Descriptor.ID)
 		return nil

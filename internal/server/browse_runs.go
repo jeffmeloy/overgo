@@ -61,7 +61,9 @@ type browseRunDetail struct {
 	Children []artifact.Lineage      `json:"children"`
 }
 
-// browseRuns lists run artifacts from the retained OvergoDB view.
+// browseRuns lists run artifacts from one OvergoDB view: a first page's
+// rows, its total and a run's detail read at the current head, a
+// continuation's at the head its cursor names.
 func (h *Handler) browseRuns(response http.ResponseWriter, request *http.Request) {
 	store, ok := h.requireBrowseStore(response, request)
 	if !ok {
@@ -73,9 +75,9 @@ func (h *Handler) browseRuns(response http.ResponseWriter, request *http.Request
 			writeInvalidRequestMessage(response, "invalid run identity")
 			return
 		}
-		detail, found, detailErr := loadRunDetail(request.Context(), store, id)
+		detail, found, detailErr := loadRunDetail(request.Context(), store.ReadAtHead(), id)
 		if detailErr != nil {
-			writeError(response, http.StatusInternalServerError, "overgodb_error", detailErr.Error())
+			writeReadError(response, detailErr)
 			return
 		}
 		if !found {
@@ -102,22 +104,23 @@ func (h *Handler) browseRuns(response http.ResponseWriter, request *http.Request
 		},
 		Order: overgodb.DocumentNewestFirst, MaxResults: limit,
 	}
-	if value := query.Get("cursor"); value != "" {
-		cursor, parseErr := overgodb.ParseQueryCursor(value)
-		if parseErr != nil {
-			writeInvalidRequest(response, parseErr)
-			return
-		}
-		documents.Cursor = &cursor
+	if documents.Cursor, err = parsePageCursor(query.Get("cursor")); err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
+	read, err := store.ReadAtCursor(request.Context(), documents.Cursor)
+	if err != nil {
+		writeReadError(response, err)
+		return
 	}
 	runs := make([]browseRunEntry, 0, limit)
-	result, err := overgodb.VisitDecodedDocuments(request.Context(), store, documents, runrecord.ParseRun,
+	result, err := overgodb.VisitDecodedDocuments(request.Context(), read, documents, runrecord.ParseRun,
 		func(_ overgodb.DocumentView, run runrecord.Run) error {
 			runs = append(runs, shapeRun(run))
 			return nil
 		})
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		writeReadError(response, err)
 		return
 	}
 
@@ -127,10 +130,10 @@ func (h *Handler) browseRuns(response http.ResponseWriter, request *http.Request
 		return
 	}
 	// The tab shows "x-y of n runs": the total is the explicit census the
-	// page read no longer pays for.
-	count, err := store.CountDocuments(request.Context(), documents)
+	// page read no longer pays for, at the page's view.
+	count, err := read.CountDocuments(request.Context(), documents)
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		writeReadError(response, err)
 		return
 	}
 
@@ -139,7 +142,7 @@ func (h *Handler) browseRuns(response http.ResponseWriter, request *http.Request
 	})
 }
 
-func loadRunDetail(ctx context.Context, store *overgodb.Store, id artifact.ID) (browseRunDetail, bool, error) {
+func loadRunDetail(ctx context.Context, store artifact.Reader, id artifact.ID) (browseRunDetail, bool, error) {
 	descriptor, reader, found, err := store.OpenContent(ctx, id)
 	if closer, ok := reader.(io.Closer); ok {
 		defer closer.Close()

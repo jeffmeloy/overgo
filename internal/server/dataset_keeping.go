@@ -87,11 +87,11 @@ func (h *Handler) keepExample(response http.ResponseWriter, request *http.Reques
 // as corrected. A conversation dataset holds words: a turn that carries a picture, a sound or a tool's work is
 // refused, and so is one that did not end in a reply.
 func (h *Handler) keptConversation(ctx context.Context, interaction runrecord.Interaction, corrected string) (dataset.Conversation, error) {
-	chain, err := h.conversationChain(ctx, interaction, map[artifact.ID]runrecord.Interaction{})
+	chain, err := conversationChain(ctx, h.repository, interaction, map[artifact.ID]runrecord.Interaction{})
 	if err != nil {
 		return dataset.Conversation{}, err
 	}
-	messages, err := h.chainMessages(ctx, chain)
+	messages, err := chainMessages(ctx, h.repository, chain)
 	if err != nil {
 		return dataset.Conversation{}, err
 	}

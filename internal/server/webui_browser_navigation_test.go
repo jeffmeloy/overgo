@@ -66,12 +66,41 @@ func TestWebUIBrowserConversationNavigation(t *testing.T) {
 	check(`document.querySelector('.chat-log')===historyTranscript && document.querySelector('.composer textarea').value==='Keep this unsent draft'`)
 	check(`(() => {document.querySelector('.history-search input').value='';historyButton('Archived').click();return true;})()`)
 	settle(`historyRows().length===2 && !historyButton('Load older conversations').hidden`)
-	// A real intervening store commit invalidates the continuation without discarding rows.
+	// A real store commit between pages changes nothing the list reads: the next page continues at the first page's head.
 	check(`(async () => {await historyPost.call(overgo.api,'/interactions/label',{root:historySelected.root,title:'Renamed again',archived:false});historyButton('Load older conversations').click();return true;})()`)
-	settle(`document.querySelector('#conversation-list [role=alert]').textContent.includes('History changed') && !historyButton('Reload history').hidden`)
-	check(`historyRows().length===2 && document.querySelector('.composer textarea').value==='Keep this unsent draft'`)
+	settle(`historyRows().length===4 && !historyButton('Load older conversations').disabled`)
+	check(`document.querySelector('#conversation-list [role=alert]').hidden && historyButton('Reload history').hidden && new Set(historyRows().map(row=>row.dataset.latest)).size===4 && document.querySelector('.composer textarea').value==='Keep this unsent draft'`)
+	// A continuation whose head the store no longer serves (here a cursor minted before cursors named their head's
+	// sequence) is 410 view_expired, and the list restarts from the newest conversations by itself.
+	check(`(() => {
+  window.historyAnswers=[];
+  overgo.api.get=async function(path,options){
+    const url=new URL(path,location.origin),cursor=url.searchParams.get('cursor');
+    if(url.pathname==='/interactions'&&cursor){
+      const decode=(text)=>JSON.parse(atob(text.replaceAll('-','+').replaceAll('_','/'))),encode=(value)=>btoa(JSON.stringify(value)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+      const old=decode(cursor),page=decode(old.page);delete page.sequence;old.page=encode(page);
+      url.searchParams.set('cursor',encode(old));path=url.pathname+url.search;
+    }
+    try{const listing=await historyGet.call(this,path,options);historyAnswers.push(200);return listing;}catch(err){historyAnswers.push(err.status);throw err;}
+  };
+  historyButton('Load older conversations').click();return true;
+})()`)
+	settle(`historyAnswers.join()==='410,200' && historyRows().length===2 && !historyButton('Load older conversations').disabled`)
+	check(`document.querySelector('#conversation-list [role=alert]').hidden && historyButton('Reload history').hidden && document.querySelector('.composer textarea').value==='Keep this unsent draft'`)
+	// An automatic refresh of a paged list with a title being edited is postponed behind Reload history; the reload
+	// restarts the list and keeps the edit, its focus and the composer's draft.
+	check(`(() => {overgo.api.get=historyGet;historyButton('Load older conversations').click();return true;})()`)
+	settle(`historyRows().length===4 && !historyButton('Load older conversations').disabled`)
+	check(`(() => {
+  historyRows()[0].querySelector('.history-options').click();historyRows()[0].querySelector('[aria-label="rename conversation"]').click();
+  document.querySelector('.history-editor input').value='Half-typed title';overgo.refreshConversations();return true;
+})()`)
+	settle(`document.querySelector('#conversation-list [role=status]').textContent==='History may have changed.' && !historyButton('Reload history').hidden && historyRows().length===4`)
 	check(`(() => {historyButton('Reload history').click();return true;})()`)
 	settle(`historyButton('Reload history').hidden && historyRows().length===2`)
+	check(`document.querySelector('.history-editor input').value==='Half-typed title' && document.activeElement===document.querySelector('.history-editor input') && document.querySelector('.composer textarea').value==='Keep this unsent draft'`)
+	check(`(() => {[...document.querySelectorAll('.history-editor button')].find(node=>node.textContent==='Cancel').click();return !document.querySelector('.history-editor');})()`)
+	// A failed read keeps the rows it has and offers Reload history.
 	check(`(() => {
   overgo.api.get=async function(path,options){if(path.startsWith('/interactions?'))throw new Error('History temporarily unavailable');return historyGet.call(this,path,options);};
   historySearch('Duplicate');return true;

@@ -25,9 +25,11 @@ type HistoryEntry struct {
 	Outputs    []artifact.ID      `json:"outputs,omitempty"`
 }
 
-// History follows this campaign's model index.
+// History follows this campaign's model index. Every page, and every run's
+// lineage and metric record, reads at the head the walk began at, so a
+// commit beside the walk refuses nothing and moves nothing it lists.
 func (campaign *Campaign) History(ctx context.Context, suites []CompiledSuite, maxResults int) ([]HistoryEntry, error) {
-	if campaign == nil || ctx == nil || campaign.repository == nil || campaign.documents == nil ||
+	if campaign == nil || ctx == nil || campaign.repository == nil || campaign.heads == nil ||
 		len(suites) == 0 || maxResults <= 0 {
 		return nil, errors.New("evaluation: history authorities are incomplete")
 	}
@@ -49,9 +51,10 @@ func (campaign *Campaign) History(ctx context.Context, suites []CompiledSuite, m
 		},
 		Order: overgodb.DocumentNewestFirst, MaxResults: maxResults,
 	}
+	read := campaign.heads.ReadAtHead()
 	entries := make([]HistoryEntry, 0, maxResults)
 	for len(entries) < maxResults {
-		page, err := overgodb.VisitDecodedDocuments(ctx, campaign.documents, query, runrecord.ParseRun,
+		page, err := overgodb.VisitDecodedDocuments(ctx, read, query, runrecord.ParseRun,
 			func(_ overgodb.DocumentView, run runrecord.Run) error {
 				if len(entries) == maxResults || run.Recipe != campaign.identity.Recipe || len(run.Inputs) == 0 {
 					return nil
@@ -60,11 +63,11 @@ func (campaign *Campaign) History(ctx context.Context, suites []CompiledSuite, m
 				if !admitted {
 					return nil
 				}
-				owned, err := campaign.runBelongsToModel(ctx, run.ID)
+				owned, err := campaign.runBelongsToModel(ctx, read, run.ID)
 				if err != nil || !owned {
 					return err
 				}
-				record, evaluated, err := campaign.evaluationForRun(ctx, run.ID)
+				record, evaluated, err := campaign.evaluationForRun(ctx, read, run.ID)
 				if err != nil {
 					return err
 				}
@@ -99,8 +102,8 @@ func (campaign *Campaign) History(ctx context.Context, suites []CompiledSuite, m
 	return entries, nil
 }
 
-func (campaign *Campaign) runBelongsToModel(ctx context.Context, run artifact.ID) (bool, error) {
-	parents, err := campaign.repository.Parents(ctx, run)
+func (campaign *Campaign) runBelongsToModel(ctx context.Context, read artifact.Reader, run artifact.ID) (bool, error) {
+	parents, err := read.Parents(ctx, run)
 	if err != nil {
 		return false, err
 	}
@@ -109,15 +112,15 @@ func (campaign *Campaign) runBelongsToModel(ctx context.Context, run artifact.ID
 	}), nil
 }
 
-func (campaign *Campaign) evaluationForRun(ctx context.Context, run artifact.ID) (runrecord.Evaluation, bool, error) {
-	id, found, err := artifact.ResolveAlias(ctx, campaign.repository, runrecord.EvaluationRunAlias(run))
+func (campaign *Campaign) evaluationForRun(ctx context.Context, read artifact.Reader, run artifact.ID) (runrecord.Evaluation, bool, error) {
+	id, found, err := artifact.ResolveAlias(ctx, read, runrecord.EvaluationRunAlias(run))
 	if err != nil {
 		return runrecord.Evaluation{}, false, err
 	}
 	if !found {
 		return runrecord.Evaluation{}, false, nil
 	}
-	record, err := runrecord.RequireEvaluation(ctx, campaign.repository, id)
+	record, err := runrecord.RequireEvaluation(ctx, read, id)
 	if err != nil || record.Run != run || record.Recipe != campaign.identity.Recipe {
 		return runrecord.Evaluation{}, false, errors.Join(err, errors.New("evaluation: indexed metric record is invalid"))
 	}

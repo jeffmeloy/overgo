@@ -1,6 +1,7 @@
 package overgodb
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestDocumentHistoricalContentCutoff reads documents through a read bound
+// to the commit that introduced a descriptor whose content a later commit
+// supplies: the later content is not selected, before or after a snapshot
+// replay, a cursor does not cross to a read bound elsewhere, and a sequence
+// the chain has not reached binds nothing.
 func TestDocumentHistoricalContentCutoff(t *testing.T) {
 	t.Parallel()
 	store, contract, contents := documentQueryFixture(t)
@@ -17,12 +23,12 @@ func TestDocumentHistoricalContentCutoff(t *testing.T) {
 	if _, err := store.Commit(t.Context(), artifact.Batch{Key: "cutoff/descriptor", Artifacts: []artifact.Descriptor{delayed.Descriptor}}); err != nil {
 		t.Fatal(err)
 	}
-	_, cutoff := store.Head()
-	query := DocumentQuery{Contracts: []artifact.DocumentContract{contract}, Order: DocumentOldestFirst, MaxResults: len(contents), ThroughSequence: cutoff}
+	head, cutoff := store.Head()
+	query := DocumentQuery{Contracts: []artifact.DocumentContract{contract}, Order: DocumentOldestFirst, MaxResults: len(contents)}
 	read := func() []artifact.ID {
 		t.Helper()
 		var ids []artifact.ID
-		page, err := store.VisitDocuments(t.Context(), query, func(view DocumentView) error {
+		page, err := testcheck.Must(store.ReadAt(t.Context(), head, cutoff))(t).VisitDocuments(t.Context(), query, func(view DocumentView) error {
 			ids = append(ids, view.Content.Descriptor.ID)
 			return nil
 		})
@@ -42,27 +48,23 @@ func TestDocumentHistoricalContentCutoff(t *testing.T) {
 		t.Fatalf("later content leaked through earlier descriptor=%v", got)
 	}
 	query.MaxResults = 1
-	page, err := store.VisitDocuments(t.Context(), query, func(DocumentView) error { return nil })
+	page, err := testcheck.Must(store.ReadAt(t.Context(), head, cutoff))(t).VisitDocuments(t.Context(), query, func(DocumentView) error { return nil })
 	if err != nil || !page.Truncated || page.Next == nil {
 		t.Fatalf("bounded page=%+v err=%v", page, err)
 	}
 	query.Cursor = page.Next
-	query.ThroughSequence--
-	if _, err := store.VisitDocuments(t.Context(), query, func(DocumentView) error { return nil }); err == nil {
+	earlier, found, err := store.CommitAt(t.Context(), cutoff-1)
+	if err != nil || !found {
+		t.Fatalf("commit before the cutoff found=%v err=%v", found, err)
+	}
+	if _, err := testcheck.Must(store.ReadAt(t.Context(), earlier.ID, cutoff-1))(t).VisitDocuments(t.Context(), query, func(DocumentView) error { return nil }); err == nil {
 		t.Fatal("cursor crossed historical cutoffs")
 	}
 	query.Cursor = nil
 	_, current := store.Head()
-	query.ThroughSequence = current + 1
-	if _, err := store.VisitDocuments(t.Context(), query, func(DocumentView) error { return nil }); err == nil {
-		t.Fatal("accepted a future cutoff")
+	if _, err := store.ReadAt(t.Context(), head, current+1); !errors.Is(err, ErrUnknownHead) {
+		t.Fatalf("bound a read past the chain: %v", err)
 	}
-	query.ThroughSequence = cutoff
-	query.AliasPrefixes = []string{"fixture/active/"}
-	if _, err := store.VisitDocuments(t.Context(), query, func(DocumentView) error { return nil }); err == nil {
-		t.Fatal("current aliases contaminated a historical selection")
-	}
-	query.AliasPrefixes = nil
 	query.MaxResults = len(contents)
 	root := store.root
 	if _, err := store.Snapshot(t.Context()); err != nil {

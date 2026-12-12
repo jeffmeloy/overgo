@@ -13,9 +13,11 @@
       panel.append(
         el("div", { class: "row" }, kind, loadButton, previous, next, status),
         gallery);
-      let cursor = "";
+      // shown is the page the gallery shows, asked the page the newest load reads: a page moves (cursor, back stack)
+      // only when its answer arrives, so a failed or superseded read leaves the shown page's place as it was.
+      const top = { cursor: "", prior: [] };
+      let shown = top, asked = top;
       let nextCursor = "";
-      let prior = [];
 
       // what: an item named by what it is, its media read plainly ("PNG picture", "Recipe", "Gate result"), else its kind;
       // its identity is the card's detail (moss-page/names).
@@ -46,20 +48,29 @@
       }
       // The newest load owns the gallery: a slower earlier answer does not replace it.
       const load = overgo.read(gallery, (signal) => {
-        const query = new URLSearchParams();
-        // A link elsewhere in the workbench shows one entry; Load lists the gallery again.
-        const focus = overgo.focusedArtifact();
-        if (focus) query.set("id", focus);
-        else {
-          if (cursor) query.set("cursor", cursor);
-          if (kind.value.trim()) query.set("kind", kind.value.trim());
-        }
-        return api.get("/artifacts?" + query, { signal });
+        const get = () => {
+          const query = new URLSearchParams();
+          // A link elsewhere in the workbench shows one entry; Load lists the gallery again.
+          const focus = overgo.focusedArtifact();
+          if (focus) query.set("id", focus);
+          else {
+            if (asked.cursor) query.set("cursor", asked.cursor);
+            if (kind.value.trim()) query.set("kind", kind.value.trim());
+          }
+          return api.get("/artifacts?" + query, { signal });
+        };
+        // A page the server no longer continues (410 view_expired) is read again from the top.
+        return get().catch((err) => {
+          if (err.status !== 410 || !asked.cursor) throw err;
+          asked = top;
+          return get();
+        });
       }, (result) => {
         const focus = overgo.focusedArtifact();
+        shown = asked;
         nextCursor = result.next || "";
         status.textContent = focus ? "showing " + fmt.shortID(focus) + "; Load lists every item" : result.artifacts.length + " of " + fmt.grouped(result.count) + " items";
-        previous.disabled = !!focus || prior.length === 0;
+        previous.disabled = !!focus || shown.prior.length === 0;
         next.disabled = !!focus || !result.truncated;
         gallery.replaceChildren(...result.artifacts.map((item) => el("article", { class: "artifact" + (item.payload ? "" : " bare") },
           media(item),
@@ -69,9 +80,9 @@
           (item.producers || []).length ? el("div", { class: "note", text: item.producers.map(fmt.shortID).join(", ") }) : null)));
       }, { loading: "Loading artifacts…" });
       loadButton.addEventListener("click", () => overgo.openArtifact(null));
-      next.addEventListener("click", () => { prior.push(cursor); cursor = nextCursor; load(); });
-      previous.addEventListener("click", () => { cursor = prior.pop() || ""; load(); });
-      const focused = () => { cursor = ""; prior = []; load(); };
+      next.addEventListener("click", () => { asked = { cursor: nextCursor, prior: [...shown.prior, shown.cursor] }; load(); });
+      previous.addEventListener("click", () => { asked = { cursor: shown.prior.at(-1) || "", prior: shown.prior.slice(0, -1) }; load(); });
+      const focused = () => { asked = top; load(); };
       overgo.listen(window, "overgo-artifact-focus", focused);
       await load();
     },

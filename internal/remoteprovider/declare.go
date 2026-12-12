@@ -262,26 +262,28 @@ type Declared struct {
 
 // List reads declared remote models with an active inference recipe;
 // retired declarations stay in history, unlisted. The limit bounds active
-// remote models, not the history scanned to find them.
+// remote models, not the history scanned to find them. Every page, and each
+// model's provider and activation, reads at the head the listing began at.
 func List(ctx context.Context, store *overgodb.Store, limit int) ([]Declared, error) {
 	query := overgodb.Query{
 		Kind: artifact.KindModel, MaxResults: limit, Projection: overgodb.ProjectManifests,
 	}
+	read := store.ReadAtHead()
 	var declared []Declared
 	for {
-		result, err := store.Query(ctx, query)
+		result, err := read.Query(ctx, query)
 		if err != nil {
 			return nil, err
 		}
 		for _, manifest := range result.Manifests {
-			provider, remote, err := Resolve(ctx, store, manifest)
+			provider, remote, err := Resolve(ctx, read, manifest)
 			if err != nil {
 				return nil, err
 			}
 			if !remote {
 				continue
 			}
-			active, err := modelrecipe.HasActiveRecipe(ctx, store, manifest.ID, recipe.TaskInference)
+			active, err := modelrecipe.HasActiveRecipe(ctx, read, manifest.ID, recipe.TaskInference)
 			if err != nil {
 				return nil, err
 			}

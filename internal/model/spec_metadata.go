@@ -1371,7 +1371,9 @@ func (m specMetadata) runMetadataProgram(spec Spec, state specReadState, program
 			err = m.readIndexerLayers(&spec)
 		case metadataOpCompressRatios:
 			if m.profile.LayerTopology == layerTopologyGatedHyper {
-				spec.CompressRatios, err = requiredLayerUint32Compatible(values, prefix+"attention.compress_ratios", spec.BlockCount)
+				// The schedule covers every declared block, an embedded draft layer's too (Qwen4's blk.40); the trunk keeps its own.
+				spec.CompressRatios, err = requiredLayerUint32Compatible(values, prefix+"attention.compress_ratios", spec.BlockCount+spec.NextNPredictLayers)
+				spec.CompressRatios = spec.CompressRatios[:min(len(spec.CompressRatios), int(spec.BlockCount))]
 				break
 			}
 			spec.CompressRatios, err = requiredArray[uint32](values, prefix+"attention.compress_ratios", gguf.ValueTypeUint32)

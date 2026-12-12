@@ -31,34 +31,6 @@
       ]
     },
     {
-      "id": "model-open-cost",
-      "title": "Remove redundant model-test reads and Flash Next packing allocations before the shared decode measurement",
-      "steps": [
-        {
-          "id": "fixture",
-          "title": "Reuse verified shard identities across servingtest publication and resolution. Prove the bytes before serving.",
-          "verify": "go test ./internal/servingtest -count=1 -run '^TestFixtureReusesShardClaimsWithoutSkippingVerification$' \u0026\u0026 go test ./internal/modeldevice -count=1 -run '^(TestLoaderRefusesATamperedByteAnywhere|TestLoaderVerifiesEverySplitShard)$'",
-          "files": [
-            "internal/servingtest/active_gguf.go",
-            "internal/servingtest/active_gguf_test.go",
-            "internal/repoanalysis/claimed_open_owner_test.go"
-          ],
-          "rationale": "Flash Next setup spent about 33 CPU seconds hashing in each of publication and resolution. Pass only matching staged shard claims to ResolveClaimedGGUF. Keep upload verification and VerifyClaims on host or fallback. Hash unknown inputs. No path-only trust or global cache. Use a small split fixture to count reads and reject replacement, reordered shards and tampering. Check setup wall separately from load-time on the next matched run."
-        },
-        {
-          "id": "draft-pack",
-          "title": "Range directly over slices.Chunk in all four strataDraftBlobs loops. Reuse caller-owned gate, down and destination buffers across uploads after each transfer completes.",
-          "verify": "go test ./internal/inference -count=1 -run '^TestDraftPackingReusesBuffersAndPreservesPlanes$'",
-          "files": [
-            "internal/inference/strata_draft.go",
-            "internal/inference/strata_draft_test.go",
-            "internal/inference/strata_draft_model_test.go"
-          ],
-          "rationale": "Collecting row slices allocated 6150 MiB cumulatively in the Flash Next profile. Use AllocsPerRun for zero warm packing allocations. Check byte order, tails and dirty buffer reuse. Derive aligned dense offsets before allocating if growth copies still matter. Preserve TestStrataDraftPackIsStratas for real dense and expert parity in the model lane. Report packing time, B/op and peak host memory separately. Batch ready setup changes with their own checks."
-        }
-      ]
-    },
-    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -81,89 +53,6 @@
           "depends_on": [
             "strata-output-repeatable/do",
             "host-expert-row-scratch/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "history-list-one-head",
-      "title": "SQA-800. Give each read a bounded OvergoDB view. Reuse it for pages and nested lookups, release it on every exit and let writers progress without retries or a store-wide lock across the walk. Preserve live updates, write conflicts and strict cursor checks outside that view.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Serve /interactions and /agents/thread from one view per request, including every page, leaf, chain, alias, label and transcript. Check stored /interactions/messages against the same rule while preserving in-flight status. Measure page B/op and allocations. Remove redundant copies within the view first. File a DeepCopy fast path only for measured value-only types after copyRefusal, preserving isolation and nil versus empty values.",
-          "verify": "go test ./internal/server -count=1 -run '^(TestTheHistoryListAnswersWhileATurnCommits|TestTheAgentThreadAnswersWhileATurnCommits)$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestAHeadReadMapsItsAliasesOnce$'",
-          "files": [
-            "internal/overgodb",
-            "internal/server/workspace_conversations.go",
-            "internal/server/conversation_history_test.go",
-            "internal/server/agent_session_recovery.go",
-            "internal/server/agent_session_recovery_test.go",
-            "internal/server/webui/rail.js",
-            "internal/server/webui/composer.js",
-            "internal/server/webui_browser_navigation_test.go",
-            "internal/server/webui_browser_firstrun_test.go",
-            "internal/server/webui_browser_agent_thread_test.go",
-            "internal/server/dataset_keeping.go",
-            "internal/server/response_interaction.go",
-            "internal/server/workspace_inspect.go",
-            "internal/evaluation/heldout_verdict.go",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "SQA-800. Both reads returned 409 history_changed after an unrelated model commit. Force a commit after page selection without sleeps. Require coherent 200s, no omissions or duplicates, correct order, bounds and truncation, then fresh results on the next read. Continue retained cursors at their head. Reject changed filters. Retain reload for expiry or real errors. Preserve drafts, edits and focus. Check cancellation and bound memory by page size. Extend existing host and UI tests."
-        },
-        {
-          "id": "browse",
-          "title": "Keep /runs and /artifacts pagination, totals and navigation consistent across unrelated writes",
-          "verify": "go test ./internal/server -count=1 -run '^TestBrowsePagesSurviveUnrelatedCommits$'",
-          "files": [
-            "internal/overgodb",
-            "internal/server/browse_runs.go",
-            "internal/server/browse_runs_test.go",
-            "internal/server/artifact_gallery.go",
-            "internal/server/artifact_gallery_test.go",
-            "internal/server/webui/mod/artifacts.js",
-            "internal/server/webui/mod/training.js",
-            "internal/server/workspace_conversations.go",
-            "internal/server/conversation_history_test.go",
-            "internal/server/webui_browser_navigation_test.go",
-            "internal/server/webui_browser_artifact_links_test.go",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Both valid page-two requests went from 200 to 500 after an unrelated model commit. Exercise both query types at limit one. Bind rows, counts and lookups to the retained view. Check concurrent insert, release and repeated navigation. Reject malformed or cross-query cursors and report expiration as recoverable, preserving real storage errors. Advance cursor, offset and back stack only on the latest successful response. Keep page cost bounded. Batch with do when ready.",
-          "depends_on": [
-            "history-list-one-head/do"
-          ]
-        },
-        {
-          "id": "interleave",
-          "title": "One test helper commits a write at a walk's second store read",
-          "verify": "go test ./internal/overgodbtest -count=1 -run '^TestCommitDuringWalkCommitsAtTheWalksSecondRead$'",
-          "files": [
-            "internal/overgodbtest/interleave.go",
-            "internal/overgodbtest/interleave_test.go"
-          ],
-          "rationale": "The walks' three checks force a commit between a walk's reads through one shared helper, overgodbtest.CommitDuringWalk (d31c69ae7). It is a non-test file, so it lands as its own step before walks: listed with walks, the gate's undo would remove it and the three checks would fail to compile, which is no evidence."
-        },
-        {
-          "id": "walks",
-          "title": "Check filtered evaluation history and local and remote model listings for the same cursor race before changing callers",
-          "verify": "go test ./internal/evaluation ./internal/discovery ./internal/remoteprovider -count=1 -run '^(TestEvaluationHistoryAcrossCommit|TestCapabilityCatalogAcrossCommit|TestRemoteListAcrossCommit)$'",
-          "files": [
-            "internal/evaluation/history.go",
-            "internal/evaluation/campaign.go",
-            "internal/evaluation/runtime_ledger_test.go",
-            "internal/discovery/capability.go",
-            "internal/discovery/servable.go",
-            "internal/discovery/capability_paging_test.go",
-            "internal/remoteprovider/declare.go",
-            "internal/remoteprovider/declare_test.go",
-            "internal/overgodb"
-          ],
-          "rationale": "In existing host fixtures force a second page in Campaign.History, listCapabilities and remoteprovider.List. Interleave an unrelated write and a matching change separately. For reproduced failures reuse the bounded view for pages and nested metrics, aliases and activation reads. Compare IDs, order and truncation to the original view, then check a fresh read. Keep model replacement checks, selection provenance and write preconditions strict. No blanket cursor relaxation or new harness.",
-          "depends_on": [
-            "history-list-one-head/do",
-            "history-list-one-head/interleave"
           ]
         }
       ]
@@ -462,23 +351,6 @@
       "id": "qwen4",
       "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
       "steps": [
-        {
-          "id": "contract",
-          "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe. Profile GGUF metadata reads while opening the shards. If cursor.bytes dominates, reuse fixed-width scratch. Borrow buffered bytes only until the next read. Preserve owned strings, bounds and short-read errors.",
-          "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$' \u0026\u0026 go test ./internal/gguf -count=1 -run '^TestParseAllocatesOnlyWhatItReturns$'",
-          "files": [
-            "internal/model",
-            "internal/modelrecipe",
-            "internal/tokenizer",
-            "internal/gguf",
-            "internal/hfconvert",
-            "internal/projector",
-            "cmd/gguf/pinned.go",
-            "cmd/gguf/main.go",
-            "cmd/gguf/main_test.go"
-          ],
-          "rationale": "Pin https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF at 3260a77d6f04ad2a5b227b1915b6a1d148140fad. Verify SHA-256, split metadata and tensor ownership for both Q8_0/ shards and mmproj-BF16.gguf. Bind embedded MTP, tokenizer and processor. Reject missing, mixed or incompatible components before allocation. Derive expert layout, residual streams and layer order from one immutable recipe for execution and capture. Check control, thinking, tool and image token IDs against the upstream reference."
-        },
         {
           "id": "ngrams",
           "title": "Read the bundled Engram table on demand and match reference bigram and trigram lookup",

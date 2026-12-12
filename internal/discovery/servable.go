@@ -184,7 +184,7 @@ type fileIdentity struct {
 // registered under sibling model directories.
 func presence(
 	ctx context.Context,
-	store *overgodb.Store,
+	store artifact.Reader,
 	manifest artifact.Manifest,
 	identities map[string]fileIdentity,
 	memo *Memo,

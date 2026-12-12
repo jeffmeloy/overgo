@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/gguf"
@@ -26,9 +27,8 @@ import (
 // the norms f32 with the Gemma one added; experts.bin: the 512 routed experts' Q2_0 rows relaid into S2 blobs (gate and
 // up rows interleaved, the codes in one plane and the fp16 scales in another, a lossless relayout).
 
-// The pack's geometry: the draft layer's experts (H, FF, NE), Q2_0's block, and the dense file's alignment.
+// The pack's geometry: the draft layer's experts (H, FF), Q2_0's block, and the dense file's alignment.
 const (
-	strataDraftExperts     = 512
 	strataDraftQ20Values   = 64 // a Q2_0 block's values: one fp16 scale and 16 code bytes
 	strataDraftQ20Bytes    = 18
 	strataDraftQ20Scale    = 2
@@ -77,11 +77,11 @@ func strataDraftShortName(name string) string {
 	return strings.TrimPrefix(short, "layers.0.")
 }
 
-// strataDraftQ80 is mtp_rt.py's q8_0 over rows of bf16 values: 32-value blocks, d = amax / 127 as fp16, each value
-// times 1 / d rounded half away from zero in float32 (numpy's sign * floor(|v| + 0.5)).
-func strataDraftQ80(values []byte) []byte {
+// strataDraftQ80 is mtp_rt.py's q8_0 over rows of bf16 values, written into out (strataDraftQ80Size(len(values))
+// bytes): 32-value blocks, d = amax / 127 as fp16, each value times 1 / d rounded half away from zero in float32
+// (numpy's sign * floor(|v| + 0.5)).
+func strataDraftQ80(out, values []byte) {
 	count := len(values) / strataDraftBF16Bytes
-	out := make([]byte, count/strataDraftQ80Values*strataDraftQ80Bytes)
 	var block [strataDraftQ80Values]float32
 	for b := range count / strataDraftQ80Values {
 		amax := float32(0)
@@ -106,76 +106,101 @@ func strataDraftQ80(values []byte) []byte {
 			destination[strataDraftF16Bytes+i] = byte(int8(rounded))
 		}
 	}
-	return out
+}
+
+// strataDraftQ80Size is the q8_0 bytes of bf16 bytes.
+func strataDraftQ80Size(bf16 uint64) uint64 {
+	return bf16 / strataDraftBF16Bytes / strataDraftQ80Values * strataDraftQ80Bytes
 }
 
 // strataDraftDense is mtp_rt.py's dense.bin and dense.txt over the draft file: its tensors but the experts and the
-// vocabulary, by name, each converted and 256-byte aligned.
+// vocabulary, by name, each converted and 256-byte aligned. Every tensor's place is derived before dense.bin is made
+// once; bf16 and f32 tensors are read into their place, q8_0 ones from one bf16 buffer of the largest.
 func strataDraftDense(file *gguf.File) ([]byte, map[string]strataDraftTensor, error) {
-	var names []string
+	var infos []gguf.TensorInfo
 	for _, info := range file.Tensors {
 		if strings.Contains(info.Name, "experts.") || info.Name == model.HyperDraftVocabulary {
 			continue
 		}
-		names = append(names, info.Name)
+		infos = append(infos, info)
 	}
-	slices.Sort(names)
-	var dense []byte
-	tensors := make(map[string]strataDraftTensor, len(names))
-	for _, name := range names {
-		info, _ := file.Tensor(name)
-		data := make([]byte, info.Size)
-		if err := file.ReadTensorData(info, data); err != nil {
-			return nil, nil, err
-		}
-		short := strataDraftShortName(name)
-		entry := strataDraftTensor{rows: 1, cols: info.Shape[0]}
+	slices.SortFunc(infos, func(a, b gguf.TensorInfo) int { return strings.Compare(a.Name, b.Name) })
+	tensors := make(map[string]strataDraftTensor, len(infos))
+	var end, largestQ80 uint64
+	for _, info := range infos {
+		entry := strataDraftTensor{rows: 1, cols: info.Shape[0], bytes: info.Size}
 		for _, dimension := range info.Shape[1:info.Dimensions] {
 			entry.rows *= dimension
 		}
-		var raw []byte
+		short := strataDraftShortName(info.Name)
 		switch {
 		case info.Type == dtype.F32: // the raw GemmaRMSNorm w -> 1 + w
-			raw = make([]byte, len(data))
-			for i := 0; i < len(data); i += strataDraftF32Bytes {
-				value := math.Float32frombits(binary.LittleEndian.Uint32(data[i:])) + 1
-				binary.LittleEndian.PutUint32(raw[i:], math.Float32bits(value))
-			}
 			entry.kind, entry.rows, entry.cols = "f32", 1, entry.rows*entry.cols
 		case info.Type != dtype.BF16:
-			return nil, nil, fmt.Errorf("strata draft: %s is %s, where the pack reads bf16", name, info.Type)
+			return nil, nil, fmt.Errorf("strata draft: %s is %s, where the pack reads bf16", info.Name, info.Type)
 		case slices.Contains(strataDraftQ80Names, short):
-			raw, entry.kind = strataDraftQ80(data), "q8_0"
+			entry.kind, entry.bytes, largestQ80 = "q8_0", strataDraftQ80Size(info.Size), max(largestQ80, info.Size)
 		default:
-			raw, entry.kind = data, "bf16"
+			entry.kind = "bf16"
 		}
-		dense = append(dense, make([]byte, (strataDraftDenseAlign-len(dense)%strataDraftDenseAlign)%strataDraftDenseAlign)...)
-		entry.offset, entry.bytes = uint64(len(dense)), uint64(len(raw))
-		dense = append(dense, raw...)
+		offset, aligned := checked.Align(end, strataDraftDenseAlign)
+		if !aligned {
+			return nil, nil, fmt.Errorf("strata draft: %s's offset past %d bytes overflows", info.Name, end)
+		}
+		entry.offset, end = offset, offset+entry.bytes
 		tensors[short] = entry
+	}
+	dense, values := make([]byte, end), make([]byte, largestQ80)
+	for _, info := range infos {
+		entry := tensors[strataDraftShortName(info.Name)]
+		place := dense[entry.offset:][:entry.bytes]
+		if entry.kind == "q8_0" {
+			if err := file.ReadTensorData(info, values[:info.Size]); err != nil {
+				return nil, nil, err
+			}
+			strataDraftQ80(place, values[:info.Size])
+			continue
+		}
+		if err := file.ReadTensorData(info, place); err != nil {
+			return nil, nil, err
+		}
+		if entry.kind == "f32" {
+			for i := 0; i < len(place); i += strataDraftF32Bytes {
+				value := math.Float32frombits(binary.LittleEndian.Uint32(place[i:])) + 1
+				binary.LittleEndian.PutUint32(place[i:], math.Float32bits(value))
+			}
+		}
 	}
 	return dense, tensors, nil
 }
 
-// strataDraftBlobBytes is an S2 blob's bytes: the gate and up rows' codes and scales and the down rows'.
-func strataDraftBlobBytes() uint64 {
+// strataDraftExpertBytes is one expert's Q2_0 bytes in the draft file: its gate-then-up rows' and its down rows'.
+func strataDraftExpertBytes() (gateUp, down uint64) {
 	gateUpRows, downRows := uint64(strataDraftGateUp*strataRoundExpertFF), uint64(strataRoundEmbedding)
 	gateUpBlocks, downBlocks := uint64(strataRoundEmbedding/strataDraftQ20Values), uint64(strataRoundExpertFF/strataDraftQ20Values)
-	return (gateUpRows*gateUpBlocks + downRows*downBlocks) * strataDraftQ20Bytes
+	return gateUpRows * gateUpBlocks * strataDraftQ20Bytes, downRows * downBlocks * strataDraftQ20Bytes
 }
 
-// strataDraftBlobs is mtp_rt.py's blob_of for count experts: gateUp holds each expert's 1,280 gate-then-up Q2_0 rows,
-// down its 2,560 down rows; each blob interleaves the gate and up rows (slot 2r gate r, 2r + 1 up r), then lays the
-// interleaved rows' codes, the down rows' codes, the interleaved rows' scales and the down rows' scales back to back.
-func strataDraftBlobs(gateUp, down []byte, count int) []byte {
+// strataDraftBlobBytes is an S2 blob's bytes: the gate and up rows' codes and scales and the down rows', the expert's
+// file bytes relaid.
+func strataDraftBlobBytes() uint64 {
+	gateUp, down := strataDraftExpertBytes()
+	return gateUp + down
+}
+
+// strataDraftBlobs is mtp_rt.py's blob_of for count experts, written over destination's first count blobs: gateUp
+// holds each expert's 1,280 gate-then-up Q2_0 rows, down its 2,560 down rows; each blob interleaves the gate and up
+// rows (slot 2r gate r, 2r + 1 up r), then lays the interleaved rows' codes, the down rows' codes, the interleaved
+// rows' scales and the down rows' scales back to back. Every byte of those blobs is written, so a reused destination
+// keeps nothing of an earlier pack.
+func strataDraftBlobs(destination, gateUp, down []byte, count int) {
 	ff, h := strataRoundExpertFF, strataRoundEmbedding
 	gateUpRow, downRow := h/strataDraftQ20Values*strataDraftQ20Bytes, ff/strataDraftQ20Values*strataDraftQ20Bytes
 	blob := strataDraftBlobBytes()
-	out := make([]byte, uint64(count)*blob)
 	for e := range count {
-		destination := out[uint64(e)*blob:]
+		blobBytes := destination[uint64(e)*blob:][:blob]
 		rows := gateUp[e*strataDraftGateUp*ff*gateUpRow:]
-		downs := down[e*h*downRow:]
+		downs := down[e*h*downRow:][:h*downRow]
 		slot := func(i int) []byte { // interleaved slot i: gate row i / 2, or up row (i - 1) / 2
 			if i%strataDraftGateUp == 0 {
 				return rows[(i/strataDraftGateUp)*gateUpRow:][:gateUpRow]
@@ -184,27 +209,48 @@ func strataDraftBlobs(gateUp, down []byte, count int) []byte {
 		}
 		at := 0
 		for i := range strataDraftGateUp * ff {
-			for _, block := range slices.Collect(slices.Chunk(slot(i), strataDraftQ20Bytes)) {
-				at += copy(destination[at:], block[strataDraftQ20Scale:])
+			for block := range slices.Chunk(slot(i), strataDraftQ20Bytes) {
+				at += copy(blobBytes[at:], block[strataDraftQ20Scale:])
 			}
 		}
-		for r := range h {
-			for _, block := range slices.Collect(slices.Chunk(downs[r*downRow:][:downRow], strataDraftQ20Bytes)) {
-				at += copy(destination[at:], block[strataDraftQ20Scale:])
-			}
+		for block := range slices.Chunk(downs, strataDraftQ20Bytes) {
+			at += copy(blobBytes[at:], block[strataDraftQ20Scale:])
 		}
 		for i := range strataDraftGateUp * ff {
-			for _, block := range slices.Collect(slices.Chunk(slot(i), strataDraftQ20Bytes)) {
-				at += copy(destination[at:], block[:strataDraftQ20Scale])
+			for block := range slices.Chunk(slot(i), strataDraftQ20Bytes) {
+				at += copy(blobBytes[at:], block[:strataDraftQ20Scale])
 			}
 		}
-		for r := range h {
-			for _, block := range slices.Collect(slices.Chunk(downs[r*downRow:][:downRow], strataDraftQ20Bytes)) {
-				at += copy(destination[at:], block[:strataDraftQ20Scale])
-			}
+		for block := range slices.Chunk(downs, strataDraftQ20Bytes) {
+			at += copy(blobBytes[at:], block[:strataDraftQ20Scale])
 		}
 	}
-	return out
+}
+
+// writeExperts relays the draft file's experts into the pack's experts buffer a chunk at a time: read fills the
+// chunk's gate-up and down rows from the file, write places its blobs on the card. The three host buffers are made
+// once and reused for every chunk; write is executor.WriteDeviceBytes, which returns only once the worker has run the
+// synchronous copy (device.Worker.Do waits on its result), so the next read and pack overwrite bytes the card already
+// holds.
+func (p *strataDraftPack) writeExperts(ctx context.Context, experts int,
+	write func(context.Context, []executor.DeviceBytes) error, read func(first int, gateUp, down []byte) error) error {
+	gateUpExpert, downExpert := strataDraftExpertBytes()
+	blob := strataDraftBlobBytes()
+	chunk := uint64(min(strataDraftExpertChunk, experts))
+	rows, downs, blobs := make([]byte, chunk*gateUpExpert), make([]byte, chunk*downExpert), make([]byte, chunk*blob)
+	for first := 0; first < experts; first += strataDraftExpertChunk {
+		count := uint64(min(strataDraftExpertChunk, experts-first))
+		chunkRows, chunkDowns, chunkBlobs := rows[:count*gateUpExpert], downs[:count*downExpert], blobs[:count*blob]
+		if err := read(first, chunkRows, chunkDowns); err != nil {
+			return err
+		}
+		strataDraftBlobs(chunkBlobs, chunkRows, chunkDowns, int(count))
+		pointer := p.expertsBase + driver.DevicePtr(uint64(first)*blob)
+		if err := write(ctx, []executor.DeviceBytes{{Pointer: pointer, Data: chunkBlobs}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // openStrataDraftPack makes the pack from the draft file and places it on the card: dense.bin in one buffer, the
@@ -234,33 +280,35 @@ func openStrataDraftPack(ctx context.Context, cuda *executor.Executor, file *ggu
 	if err := cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: pack.denseBase, Data: dense}}); err != nil {
 		return fail(err)
 	}
-	gateUp, gateUpFound := file.Tensor("mtp.layers.0.mlp.experts.gate_up_proj")
-	down, downFound := file.Tensor("mtp.layers.0.mlp.experts.down_proj")
-	if !gateUpFound || !downFound || gateUp.Type != dtype.Q2_0 || down.Type != dtype.Q2_0 {
-		return fail(errors.New("strata draft: the routed experts are not the Q2_0 banks the pack relays"))
-	}
-	blob := strataDraftBlobBytes()
-	if pack.experts, pack.expertsBase, err = strataDraftBuffer(ctx, cuda, strataDraftExperts*blob); err != nil {
+	read, experts, err := strataDraftExpertRead(file)
+	if err != nil {
 		return fail(err)
 	}
-	gateUpExpert, downExpert := gateUp.Size/strataDraftExperts, down.Size/strataDraftExperts
-	for first := 0; first < strataDraftExperts; first += strataDraftExpertChunk {
-		count := min(strataDraftExpertChunk, strataDraftExperts-first)
-		rows := make([]byte, uint64(count)*gateUpExpert)
-		downs := make([]byte, uint64(count)*downExpert)
-		if err := file.ReadTensorRange(gateUp, uint64(first)*gateUpExpert, rows); err != nil {
-			return fail(err)
-		}
-		if err := file.ReadTensorRange(down, uint64(first)*downExpert, downs); err != nil {
-			return fail(err)
-		}
-		if err := cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{{
-			Pointer: pack.expertsBase + driver.DevicePtr(uint64(first)*blob), Data: strataDraftBlobs(rows, downs, count),
-		}}); err != nil {
-			return fail(err)
-		}
+	if pack.experts, pack.expertsBase, err = strataDraftBuffer(ctx, cuda, uint64(experts)*strataDraftBlobBytes()); err != nil {
+		return fail(err)
+	}
+	if err := pack.writeExperts(ctx, experts, cuda.WriteDeviceBytes, read); err != nil {
+		return fail(err)
 	}
 	return pack, nil
+}
+
+// strataDraftExpertRead reads the draft file's routed experts from first into a chunk's gate-up and down rows, as
+// writeExperts reads them, and counts the experts by the banks' bytes; it is refused where the banks are not Q2_0
+// banks of the same whole experts of the pack's geometry.
+func strataDraftExpertRead(file *gguf.File) (func(first int, gateUp, down []byte) error, int, error) {
+	gateUp, gateUpFound := file.Tensor("mtp.layers.0.mlp.experts.gate_up_proj")
+	down, downFound := file.Tensor("mtp.layers.0.mlp.experts.down_proj")
+	gateUpExpert, downExpert := strataDraftExpertBytes()
+	experts := gateUp.Size / gateUpExpert
+	if !gateUpFound || !downFound || gateUp.Type != dtype.Q2_0 || down.Type != dtype.Q2_0 || experts == 0 ||
+		gateUp.Size != experts*gateUpExpert || down.Size != experts*downExpert {
+		return nil, 0, errors.New("strata draft: the routed experts are not the Q2_0 banks the pack relays")
+	}
+	return func(first int, rows, downs []byte) error {
+		return errors.Join(file.ReadTensorRange(gateUp, uint64(first)*gateUpExpert, rows),
+			file.ReadTensorRange(down, uint64(first)*downExpert, downs))
+	}, int(experts), nil
 }
 
 // strataDraftBuffer is card memory of bytes and its address.

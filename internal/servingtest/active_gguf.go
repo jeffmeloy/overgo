@@ -51,10 +51,14 @@ func ResolveActiveGGUFWithPolicy(
 	}
 	staged := overgodbtest.StageModel(t, roots, realPath)
 	ctx := t.Context()
-	if err := PublishActiveGGUFWithPolicy(ctx, store, staged, placement, session, residency); err != nil {
+	inventory, err := publishActiveGGUF(ctx, store, staged, placement, session, residency)
+	if err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
-	return modelrecipe.ResolveActiveGGUF(ctx, store, path, hfconvert.OpenDirectory)
+	// Resolution opens the staged files publication hashed: a shard still at the path and of the size publication
+	// recorded is claimed from its inventory, not hashed again, and the program carries the claims, which its open
+	// proves before serving (modelrecipe.LoadedProgram.Take). Any other input is hashed.
+	return modelrecipe.ResolveClaimedGGUF(ctx, store, staged, hfconvert.OpenDirectory, inventory.Claim)
 }
 
 // PublishActiveGGUFWithPolicy provisions one verified serving recipe.
@@ -66,45 +70,58 @@ func PublishActiveGGUFWithPolicy(
 	session modelrecipe.DecodeSessionPolicy,
 	residency recipe.ResidencyPolicy,
 ) error {
+	_, err := publishActiveGGUF(ctx, store, path, placement, session, residency)
+	return err
+}
+
+// publishActiveGGUF is PublishActiveGGUFWithPolicy returning the inventory it hashed.
+func publishActiveGGUF(
+	ctx context.Context,
+	store artifact.Repository,
+	path string,
+	placement recipe.Placement,
+	session modelrecipe.DecodeSessionPolicy,
+	residency recipe.ResidencyPolicy,
+) (modelartifact.Inventory, error) {
 	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
-		return err
+		return modelartifact.Inventory{}, err
 	}
 	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
 	if err != nil {
 		_ = file.Close()
-		return err
+		return modelartifact.Inventory{}, err
 	}
 	spec, err := model.ReadSpec(file)
 	if err != nil {
 		_ = file.Close()
-		return err
+		return modelartifact.Inventory{}, err
 	}
 	profile := spec.Profile()
 	profileDocument, err := modelrecipe.NewProfileDocument(profile)
 	if err != nil {
 		_ = file.Close()
-		return err
+		return modelartifact.Inventory{}, err
 	}
 	document, err := modelrecipe.NewModelDefinitionDocument(profileDocument, inventory.TensorInventory, spec)
 	closeErr := file.Close()
 	if err != nil || closeErr != nil {
-		return errors.Join(err, closeErr)
+		return modelartifact.Inventory{}, errors.Join(err, closeErr)
 	}
 	resolved, err := document.Resolve(profileDocument, inventory.TensorInventory)
 	if err != nil {
-		return err
+		return modelartifact.Inventory{}, err
 	}
 	prefix := "fixture/serving/" + inventory.Manifest.ID.String()
 	if err := modelrecipe.PublishResolvedModelDefinition(ctx, store, inventory, resolved); err != nil {
-		return err
+		return modelartifact.Inventory{}, err
 	}
 	definition, err := modelrecipe.InferenceWithModelDefinition(
 		inventory.Manifest.ID, profileDocument.ID, document.ID, placement,
 		session, residency,
 	)
 	if err != nil {
-		return err
+		return modelartifact.Inventory{}, err
 	}
-	return modelrecipetest.PublishActivation(ctx, store, prefix, definition)
+	return inventory, modelrecipetest.PublishActivation(ctx, store, prefix, definition)
 }

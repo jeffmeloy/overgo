@@ -188,8 +188,8 @@ func (h *Handler) observeResponseID(responseID string) {
 
 // responseTerminal projects the existing durable trace into Responses states.
 // Legacy immutable traces omitted Terminal and were published only on success.
-func (h *Handler) responseTerminal(ctx context.Context, interaction runrecord.Interaction) (string, string) {
-	trace, err := runrecord.RequireInteractionTrace(ctx, h.repository, interaction.Trace)
+func responseTerminal(ctx context.Context, reader artifact.Reader, interaction runrecord.Interaction) (string, string) {
+	trace, err := runrecord.RequireInteractionTrace(ctx, reader, interaction.Trace)
 	if err != nil {
 		return "failed", "The turn's terminal record could not be read: " + err.Error()
 	}

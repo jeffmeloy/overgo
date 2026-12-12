@@ -247,12 +247,17 @@ func Parse(source io.ReaderAt, size uint64, options Options) (*File, error) {
 	options = normalizeOptions(options)
 	cursor := newCursor(source, size, options)
 
-	magic, err := cursor.bytes(4)
+	var magic string
+	err := cursor.borrow(len(Magic), func(borrowed []byte) {
+		if string(borrowed) != Magic {
+			magic = string(borrowed)
+		}
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read GGUF magic: %w", err)
 	}
-	if string(magic) != Magic {
-		return nil, fmt.Errorf("invalid GGUF magic %q", string(magic))
+	if magic != "" {
+		return nil, fmt.Errorf("invalid GGUF magic %q", magic)
 	}
 	version, err := cursor.uint32()
 	if err != nil {
@@ -606,7 +611,30 @@ func newCursor(source io.ReaderAt, size uint64, options Options) *cursor {
 	return &cursor{source: buffered, size: size, options: options, schema: binaryschema.LittleEndian}
 }
 
-func (c *cursor) bytes(count uint64) ([]byte, error) {
+// borrow hands decode the next count bytes in place in the read buffer, then
+// consumes them. The bytes are valid only while decode runs: it copies what it
+// keeps, so no borrowed slice outlives the call. count is at most the buffer's
+// size.
+func (c *cursor) borrow(count int, decode func(borrowed []byte)) error {
+	if uint64(count) > c.size-c.offset {
+		return io.ErrUnexpectedEOF
+	}
+	data, err := c.source.Peek(count)
+	if len(data) < count {
+		if errors.Is(err, io.EOF) {
+			return io.ErrUnexpectedEOF
+		}
+		return err
+	}
+	decode(data)
+	discarded, err := c.source.Discard(count)
+	c.offset += uint64(discarded)
+	return err
+}
+
+// owned reads the next count bytes into a slice of their own, for runs longer
+// than the read buffer and for byte arrays the caller keeps.
+func (c *cursor) owned(count uint64) ([]byte, error) {
 	if count > c.size-c.offset {
 		return nil, io.ErrUnexpectedEOF
 	}
@@ -625,38 +653,50 @@ func (c *cursor) bytes(count uint64) ([]byte, error) {
 	return buffer, nil
 }
 
-func (c *cursor) uint8() (uint8, error) {
-	data, err := c.bytes(1)
-	if err != nil {
-		return 0, err
+// fixed decodes one fixed-width field in place in the read buffer.
+func fixed[T any](c *cursor, width int, decode func([]byte) T) (T, error) {
+	var value T
+	err := c.borrow(width, func(borrowed []byte) { value = decode(borrowed) })
+	return value, err
+}
+
+// fixedRun decodes a run of fixed-width fields into values, a buffer's worth
+// of fields per borrow.
+func fixedRun[T any](c *cursor, values []T, width int, decode func([]byte) T) error {
+	perBorrow := c.source.Size() / width
+	for run := range slices.Chunk(values, perBorrow) {
+		err := c.borrow(len(run)*width, func(borrowed []byte) {
+			for index := range run {
+				run[index] = decode(borrowed[index*width:])
+			}
+		})
+		if err != nil {
+			return err
+		}
 	}
-	return data[0], nil
+	return nil
+}
+
+func firstByte(data []byte) uint8 { return data[0] }
+
+func (c *cursor) uint8() (uint8, error) {
+	return fixed(c, binaryschema.Uint8Bytes, firstByte)
 }
 
 func (c *cursor) uint16() (uint16, error) {
-	data, err := c.bytes(binaryschema.Uint16Bytes)
-	if err != nil {
-		return 0, err
-	}
-	return c.schema.Uint16(data), nil
+	return fixed(c, binaryschema.Uint16Bytes, c.schema.Uint16)
 }
 
 func (c *cursor) uint32() (uint32, error) {
-	data, err := c.bytes(binaryschema.Uint32Bytes)
-	if err != nil {
-		return 0, err
-	}
-	return c.schema.Uint32(data), nil
+	return fixed(c, binaryschema.Uint32Bytes, c.schema.Uint32)
 }
 
 func (c *cursor) uint64() (uint64, error) {
-	data, err := c.bytes(binaryschema.Uint64Bytes)
-	if err != nil {
-		return 0, err
-	}
-	return c.schema.Uint64(data), nil
+	return fixed(c, binaryschema.Uint64Bytes, c.schema.Uint64)
 }
 
+// string returns an owned copy: a string read within the buffer is copied out
+// of it, a longer one is read into storage of its own.
 func (c *cursor) string() (string, error) {
 	length, err := c.uint64()
 	if err != nil {
@@ -665,7 +705,12 @@ func (c *cursor) string() (string, error) {
 	if length > c.options.MaxStringBytes {
 		return "", fmt.Errorf("string length %d exceeds limit %d", length, c.options.MaxStringBytes)
 	}
-	data, err := c.bytes(length)
+	if length <= uint64(c.source.Size()) {
+		var value string
+		err := c.borrow(int(length), func(borrowed []byte) { value = string(borrowed) })
+		return value, err
+	}
+	data, err := c.owned(length)
 	if err != nil {
 		return "", err
 	}
@@ -762,39 +807,28 @@ func (c *cursor) array(valueType ValueType, count int) (any, error) {
 	}
 	switch valueType {
 	case ValueTypeUint8:
-		return c.bytes(uint64(count))
+		return c.owned(uint64(count))
 	case ValueTypeInt8:
-		raw, err := c.bytes(uint64(count))
-		values := make([]int8, len(raw))
-		for i := range raw {
-			values[i] = int8(raw[i])
-		}
-		return values, err
+		values := make([]int8, count)
+		return values, fixedRun(c, values, binaryschema.Uint8Bytes, func(data []byte) int8 { return int8(data[0]) })
 	case ValueTypeUint16:
 		values := make([]uint16, count)
-		return values, readArray(values, c.uint16)
+		return values, fixedRun(c, values, binaryschema.Uint16Bytes, c.schema.Uint16)
 	case ValueTypeInt16:
 		values := make([]int16, count)
-		err := readArrayConvert(values, c.uint16, func(v uint16) int16 { return int16(v) })
-		return values, err
+		return values, fixedRun(c, values, binaryschema.Uint16Bytes, func(data []byte) int16 { return int16(c.schema.Uint16(data)) })
 	case ValueTypeUint32:
 		values := make([]uint32, count)
-		return values, readArray(values, c.uint32)
+		return values, fixedRun(c, values, binaryschema.Uint32Bytes, c.schema.Uint32)
 	case ValueTypeInt32:
 		values := make([]int32, count)
-		err := readArrayConvert(values, c.uint32, func(v uint32) int32 { return int32(v) })
-		return values, err
+		return values, fixedRun(c, values, binaryschema.Uint32Bytes, func(data []byte) int32 { return int32(c.schema.Uint32(data)) })
 	case ValueTypeFloat32:
 		values := make([]float32, count)
-		err := readArrayConvert(values, c.uint32, math.Float32frombits)
-		return values, err
+		return values, fixedRun(c, values, binaryschema.Uint32Bytes, c.schema.Float32)
 	case ValueTypeBool:
-		raw, err := c.bytes(uint64(count))
-		values := make([]bool, len(raw))
-		for i := range raw {
-			values[i] = raw[i] != 0
-		}
-		return values, err
+		values := make([]bool, count)
+		return values, fixedRun(c, values, binaryschema.Uint8Bytes, func(data []byte) bool { return data[0] != 0 })
 	case ValueTypeString:
 		if uint64(count) > math.MaxUint64/8 || uint64(count)*8 > c.size-c.offset {
 			return nil, io.ErrUnexpectedEOF
@@ -810,15 +844,15 @@ func (c *cursor) array(valueType ValueType, count int) (any, error) {
 		return values, nil
 	case ValueTypeUint64:
 		values := make([]uint64, count)
-		return values, readArray(values, c.uint64)
+		return values, fixedRun(c, values, binaryschema.Uint64Bytes, c.schema.Uint64)
 	case ValueTypeInt64:
 		values := make([]int64, count)
-		err := readArrayConvert(values, c.uint64, func(v uint64) int64 { return int64(v) })
-		return values, err
+		return values, fixedRun(c, values, binaryschema.Uint64Bytes, func(data []byte) int64 { return int64(c.schema.Uint64(data)) })
 	case ValueTypeFloat64:
 		values := make([]float64, count)
-		err := readArrayConvert(values, c.uint64, math.Float64frombits)
-		return values, err
+		return values, fixedRun(c, values, binaryschema.Uint64Bytes, func(data []byte) float64 {
+			return math.Float64frombits(c.schema.Uint64(data))
+		})
 	default:
 		return nil, fmt.Errorf("unsupported array type %s", valueType)
 	}
@@ -890,28 +924,6 @@ func fixedWidth(valueType ValueType) uint64 {
 	default:
 		return 0
 	}
-}
-
-func readArray[T any](values []T, read func() (T, error)) error {
-	for i := range values {
-		value, err := read()
-		if err != nil {
-			return err
-		}
-		values[i] = value
-	}
-	return nil
-}
-
-func readArrayConvert[T, U any](values []T, read func() (U, error), convert func(U) T) error {
-	for i := range values {
-		value, err := read()
-		if err != nil {
-			return err
-		}
-		values[i] = convert(value)
-	}
-	return nil
 }
 
 func isPowerOfTwo(value uint64) bool {

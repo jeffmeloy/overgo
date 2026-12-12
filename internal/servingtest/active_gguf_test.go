@@ -1,16 +1,24 @@
 package servingtest
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/gguf"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestResolveActiveGGUFStagesUnderDataRootScratch holds ResolveActiveGGUFWithPolicy
@@ -49,4 +57,86 @@ func TestResolveActiveGGUFStagesUnderDataRootScratch(t *testing.T) {
 			t.Fatalf("ResolveActiveGGUFWithPolicy(%s) error %q does not reference scratch %s", target, err, roots.Scratch())
 		}
 	}
+}
+
+// splitServingFixture writes the hermetic llama fixture as a two-shard split GGUF in the models folder of a data root
+// of its own, which the test takes as the live one, and returns its first shard.
+func splitServingFixture(t *testing.T) string {
+	t.Helper()
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, store.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	source := testcheck.Must(gguf.Open(testutil.HermeticLlamaGGUF(t, 32)))(t)
+	defer source.Close()
+	name := func(index, count uint16) string {
+		return filepath.Join(roots.Models, fmt.Sprintf("split-%05d-of-%05d.gguf", index+1, count))
+	}
+	testcheck.NoError(t, source.WriteSplit(func(index, count uint16) (io.WriteCloser, error) {
+		return os.Create(name(index, count))
+	}, gguf.SplitOptions{MaxTensors: len(source.Tensors) - 1}))
+	return name(0, 2)
+}
+
+// TestFixtureReusesShardClaimsWithoutSkippingVerification resolves a split serving fixture: publication hashes each
+// staged shard once, and resolution reads none again, claiming every shard with the identity publication found, in
+// shard order, so a resolved program carries one claim per shard for its taker to prove before serving. The proof
+// (modelartifact.VerifyClaims, the host's and the fallback's pass) reads each shard once and refuses a shard tampered in
+// place, replaced by other bytes or exchanged with its neighbour after resolution.
+func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
+	resolve := func(t *testing.T) (*gguf.File, []artifact.ID) {
+		t.Helper()
+		path := splitServingFixture(t)
+		hashed := testcheck.Must(modelartifact.FromGGUFPath(path, nil))(t)
+		loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
+			t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
+		))(t)
+		file, _, _, _, _, claims, err := loaded.Take()
+		testcheck.NoError(t, err)
+		t.Cleanup(func() { testcheck.NoError(t, file.Close()) })
+		var published []artifact.ID
+		for _, component := range hashed.Components {
+			published = append(published, component.ID)
+		}
+		if len(file.SourcePaths()) != len(published) || !slices.Equal(claims, published) {
+			t.Fatalf("resolution of %d shards claimed %v, want publication's identities %v", len(file.SourcePaths()), claims, published)
+		}
+		return file, claims
+	}
+	refused := func(t *testing.T, file *gguf.File, claims []artifact.ID) {
+		t.Helper()
+		if err := modelartifact.VerifyClaims(file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
+			t.Fatalf("the proof of changed shards returned %v, want %v", err, artifact.ErrContentMismatch)
+		}
+	}
+	t.Run("intact", func(t *testing.T) {
+		file, claims := resolve(t)
+		testcheck.NoError(t, modelartifact.VerifyClaims(file, claims))
+	})
+	t.Run("tampered", func(t *testing.T) {
+		file, claims := resolve(t)
+		shard := file.SourcePaths()[1]
+		data := testcheck.Must(os.ReadFile(shard))(t)
+		data[len(data)-1] ^= 1
+		testcheck.NoError(t, os.WriteFile(shard, data, 0o600))
+		refused(t, file, claims)
+	})
+	t.Run("replaced", func(t *testing.T) {
+		file, claims := resolve(t)
+		shard := file.SourcePaths()[1]
+		data := testcheck.Must(os.ReadFile(shard))(t)
+		data[len(data)-1] ^= 1
+		replacement := shard + ".new"
+		testcheck.NoError(t, os.WriteFile(replacement, data, 0o600))
+		testcheck.NoError(t, os.Rename(replacement, shard))
+		refused(t, file, claims)
+	})
+	t.Run("reordered", func(t *testing.T) {
+		file, claims := resolve(t)
+		paths := file.SourcePaths()
+		held := paths[0] + ".held"
+		testcheck.NoError(t, os.Rename(paths[0], held))
+		testcheck.NoError(t, os.Rename(paths[1], paths[0]))
+		testcheck.NoError(t, os.Rename(held, paths[1]))
+		refused(t, file, claims)
+	})
 }

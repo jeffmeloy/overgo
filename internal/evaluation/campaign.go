@@ -13,9 +13,14 @@ import (
 	runrecord "overgo/internal/runrecord"
 )
 
+// headReader binds a read to the store's current head (overgodb.Store).
+type headReader interface {
+	ReadAtHead() *overgodb.HeadRead
+}
+
 type Campaign struct {
 	repository  artifact.Repository
-	documents   overgodb.DocumentReader
+	heads       headReader
 	runtime     Runtime
 	identity    modelrecipe.ProgramIdentity
 	environment runrecord.Environment
@@ -102,9 +107,9 @@ func newCampaign(
 	if repository == nil {
 		return nil, errors.New("evaluation: campaign dependencies are absent")
 	}
-	documents, ok := repository.(overgodb.DocumentReader)
+	heads, ok := repository.(headReader)
 	if !ok {
-		return nil, errors.New("evaluation: repository lacks typed document projections")
+		return nil, errors.New("evaluation: repository lacks reads bound to one head")
 	}
 	if identity.Model.Kind() != artifact.KindModel || identity.Definition.Kind() != artifact.KindModelDefinition ||
 		identity.Recipe.Kind() != artifact.KindRecipe ||
@@ -113,7 +118,7 @@ func newCampaign(
 		return nil, errors.New("evaluation: invalid campaign authorities")
 	}
 	return &Campaign{
-		repository: repository, documents: documents, runtime: runtime, identity: identity,
+		repository: repository, heads: heads, runtime: runtime, identity: identity,
 		environment: environment, commit: commit, lifecycle: lifecycle,
 	}, nil
 }

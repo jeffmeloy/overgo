@@ -60,6 +60,23 @@ func TestFullSevenStageDryRunAndRegenerate(t *testing.T) {
 	if loaded.ReviewSummary == nil || loaded.ReviewSummary.TotalReviewed != 3 || loaded.ReviewSummary.EditedShots != 1 || loaded.ReviewSummary.PassedAfterEdit != 1 {
 		t.Fatalf("unexpected project review summary: %+v", loaded.ReviewSummary)
 	}
+	// Verify continuous-flow handoff, chained 3D Action Director blocking, baked Pose/Depth/Shaded PNGs,
+	// and validated 6-section MiniMax H3 Director prompt with <d>[S1, ...] verbatim dialogue.
+	if shots[1].EntryState == "" || shots[0].ExitState == "" {
+		t.Fatalf("expected continuous-flow EntryState/ExitState handoff between shot 1 and shot 2")
+	}
+	if shots[0].StageBlocking == nil || shots[1].StageBlocking == nil {
+		t.Fatalf("expected 3D StageBlocking on shots")
+	}
+	if shots[1].StageBlocking.Camera.StartPos != shots[0].StageBlocking.Camera.EndPos {
+		t.Fatalf("expected chained camera continuity: shot2 start=%+v, shot1 end=%+v", shots[1].StageBlocking.Camera.StartPos, shots[0].StageBlocking.Camera.EndPos)
+	}
+	if shots[0].BlockingPasses == nil || shots[0].BlockingPasses.PosePath == "" || shots[0].BlockingPasses.DepthPath == "" {
+		t.Fatalf("expected baked 3D Pose/Depth/Shaded passes, got %+v", shots[0].BlockingPasses)
+	}
+	if shots[0].DirectorValidation == nil || shots[0].DirectorValidation.Status != "PASS" || !strings.Contains(shots[0].DirectorPrompt, "<d>[S1,") {
+		t.Fatalf("expected PASS 6-section H3 Director prompt with <d> tag, got val=%+v prompt=%q", shots[0].DirectorValidation, shots[0].DirectorPrompt)
+	}
 	if !strings.Contains(shots[0].ReferenceLine, "Picture 1 is ") {
 		t.Fatalf("expected reference line on shot 1, got %q", shots[0].ReferenceLine)
 	}

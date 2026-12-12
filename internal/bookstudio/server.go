@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/bookstudio/action3d"
+	"overgo/internal/bookstudio/director"
 	"overgo/internal/bookstudio/drama3"
 	"overgo/internal/bookstudio/h3"
 	"overgo/internal/bookstudio/lowvram"
@@ -72,6 +74,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/review", s.handleReviewShot)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/direct", s.handleDirectShot)
+	s.mux.HandleFunc("PUT /api/projects/{id}/shots/{shotId}/blocking", s.handleUpdateBlocking)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/regenerate", s.handleRegenerateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/shots/{shotId}", s.handleUpdateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/characters/{charId}", s.handleUpdateCharacter)
@@ -94,10 +98,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"stages":  AllStages,
-		"engines": []VideoEngine{EngineMiniMaxH3Ref2VA, EngineMiniMaxH3FL2VA, EngineOvergoWan},
-		"loras":   BuiltinH3LoRACatalog(),
-		"gpu":     s.gpu,
+		"stages":         AllStages,
+		"engines":        []VideoEngine{EngineMiniMaxH3Ref2VA, EngineMiniMaxH3FL2VA, EngineOvergoWan},
+		"loras":          BuiltinH3LoRACatalog(),
+		"flavour_skills": director.BuiltinFlavourSkills(),
+		"gpu":            s.gpu,
 	})
 }
 
@@ -373,6 +378,29 @@ func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReviewShot(w http.ResponseWriter, r *http.Request) {
 	p, err := s.runner.ReviewShot(r.Context(), r.PathValue("id"), r.PathValue("shotId"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleDirectShot(w http.ResponseWriter, r *http.Request) {
+	p, err := s.runner.DirectShot(r.Context(), r.PathValue("id"), r.PathValue("shotId"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleUpdateBlocking(w http.ResponseWriter, r *http.Request) {
+	var scene action3d.StageScene
+	if err := json.NewDecoder(r.Body).Decode(&scene); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid 3D blocking JSON: "+err.Error())
+		return
+	}
+	p, err := s.runner.UpdateShotBlocking(r.Context(), r.PathValue("id"), r.PathValue("shotId"), &scene)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

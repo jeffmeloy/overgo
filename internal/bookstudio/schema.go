@@ -2,7 +2,12 @@
 // production pipeline and embedded HTML studio controller backed by Overgo.
 package bookstudio
 
-import "time"
+import (
+	"time"
+
+	"overgo/internal/bookstudio/action3d"
+	"overgo/internal/bookstudio/director"
+)
 
 // Stage identifies one of the eight production stages in the book-to-video pipeline.
 type Stage string
@@ -114,6 +119,8 @@ type ProjectConfig struct {
 	MaxShotsPerChap int           `json:"max_shots_per_chapter"`
 	TargetBeatWords int           `json:"target_beat_words,omitempty"`
 	VideoSteps      int           `json:"video_steps,omitempty"`
+	FlavourSkill    string        `json:"flavour_skill,omitempty"`
+	CrossfadeSec    float64       `json:"crossfade_sec,omitempty"`
 }
 
 // LoRASelection binds one catalog or custom LoRA with a weight.
@@ -167,44 +174,62 @@ type Chapter struct {
 	Scenes []Scene `json:"scenes"`
 }
 
-// Scene groups continuous shots sharing a location and continuity chain.
+// Scene groups continuous shots sharing a location, lighting anchor, and continuity chain.
 type Scene struct {
-	ID         string `json:"id"`
-	Index      int    `json:"index"`
-	Title      string `json:"title"`
-	LocationID string `json:"location_id"`
-	Mood       string `json:"mood"`
-	Shots      []Shot `json:"shots"`
+	ID              string `json:"id"`
+	Index           int    `json:"index"`
+	Title           string `json:"title"`
+	LocationID      string `json:"location_id"`
+	Mood            string `json:"mood"`
+	TimeOfDay       string `json:"time_of_day,omitempty"`
+	WeatherAmbience string `json:"weather_ambience,omitempty"`
+	LightingKey     string `json:"lighting_key,omitempty"`
+	ColorPalette    string `json:"color_palette,omitempty"`
+	MusicMotif      string `json:"music_motif,omitempty"`
+	Shots           []Shot `json:"shots"`
 }
 
-// Shot is one atomic renderable clip in the timeline with immutable attempt history.
+// Shot is one atomic renderable clip in the timeline with immutable attempt history,
+// continuous-flow screenplay handoff state, Two-Pass H3 Director prompt, and 3D blocking.
 type Shot struct {
-	ID                string        `json:"id"`
-	Index             int           `json:"index"`
-	Mode              string        `json:"mode"` // "t2v" or "continue"
-	ParentShotID      string        `json:"parent_shot_id,omitempty"`
-	VisualPrompt      string        `json:"visual_prompt"`
-	Camera            string        `json:"camera"`
-	CharacterIDs      []string      `json:"character_ids"`
-	ReferenceLine     string        `json:"reference_line,omitempty"`
-	SpeakerID         string        `json:"speaker_id,omitempty"`
-	DialogText        string        `json:"dialog_text,omitempty"`
-	AudioHint         string        `json:"audio_hint,omitempty"`
-	TargetSeconds     float64       `json:"target_seconds"`
-	MeasuredAudioSec  float64       `json:"measured_audio_sec,omitempty"`
-	AudioPath         string        `json:"audio_path,omitempty"`
-	AudioTranscript   string        `json:"audio_transcript,omitempty"`
-	Seed              int64         `json:"seed"`
-	Locked            bool          `json:"locked"`
-	NeedsEdit         bool          `json:"needs_edit"`
-	EditInstruction   string        `json:"edit_instruction,omitempty"`
-	QAScore           float64       `json:"qa_score,omitempty"`
-	QANotes           string        `json:"qa_notes,omitempty"`
-	Review            *ShotReview   `json:"review,omitempty"`
-	ContinuationMode  string        `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
-	LatentTailPath    string        `json:"latent_tail_path,omitempty"`
-	SelectedAttemptID string        `json:"selected_attempt_id,omitempty"`
-	Attempts          []ShotAttempt `json:"attempts,omitempty"`
+	ID                 string                     `json:"id"`
+	Index              int                        `json:"index"`
+	Mode               string                     `json:"mode"` // "t2v" or "continue"
+	ParentShotID       string                     `json:"parent_shot_id,omitempty"`
+	VisualPrompt       string                     `json:"visual_prompt"`
+	ActionBeats        []string                   `json:"action_beats,omitempty"`
+	EntryState         string                     `json:"entry_state,omitempty"`
+	ExitState          string                     `json:"exit_state,omitempty"`
+	TransitionIn       string                     `json:"transition_in,omitempty"`  // "continuous_latent", "match_cut", "j_cut", "l_cut", "dissolve"
+	TransitionOut      string                     `json:"transition_out,omitempty"`
+	Camera             string                     `json:"camera"`
+	CharacterIDs       []string                   `json:"character_ids"`
+	ReferenceLine      string                     `json:"reference_line,omitempty"`
+	SpeakerID          string                     `json:"speaker_id,omitempty"`
+	DialogText         string                     `json:"dialog_text,omitempty"`
+	VocalDirection     string                     `json:"vocal_direction,omitempty"`
+	Soundscape         string                     `json:"soundscape,omitempty"`
+	AudioHint          string                     `json:"audio_hint,omitempty"`
+	TargetSeconds      float64                    `json:"target_seconds"`
+	MeasuredAudioSec   float64                    `json:"measured_audio_sec,omitempty"`
+	AudioPath          string                     `json:"audio_path,omitempty"`
+	AudioTranscript    string                     `json:"audio_transcript,omitempty"`
+	Seed               int64                      `json:"seed"`
+	Locked             bool                       `json:"locked"`
+	NeedsEdit          bool                       `json:"needs_edit"`
+	EditInstruction    string                     `json:"edit_instruction,omitempty"`
+	QAScore            float64                    `json:"qa_score,omitempty"`
+	QANotes            string                     `json:"qa_notes,omitempty"`
+	Review             *ShotReview                `json:"review,omitempty"`
+	DirectorAnalysis   *director.SceneAnalysis    `json:"director_analysis,omitempty"`
+	DirectorPrompt     string                     `json:"director_prompt,omitempty"`
+	DirectorValidation *director.ValidationReport `json:"director_validation,omitempty"`
+	StageBlocking      *action3d.StageScene       `json:"stage_blocking,omitempty"`
+	BlockingPasses     *action3d.BakedPasses      `json:"blocking_passes,omitempty"`
+	ContinuationMode   string                     `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
+	LatentTailPath     string                     `json:"latent_tail_path,omitempty"`
+	SelectedAttemptID  string                     `json:"selected_attempt_id,omitempty"`
+	Attempts           []ShotAttempt              `json:"attempts,omitempty"`
 }
 
 // ConsistencyFinding records one concrete visual, character, setting, or screenplay mismatch
@@ -299,5 +324,7 @@ func DefaultConfig() ProjectConfig {
 		},
 		UpscaleScale:    2,
 		MaxShotsPerChap: 6,
+		FlavourSkill:    "gothic_suspense",
+		CrossfadeSec:    0.18,
 	}
 }

@@ -72,6 +72,16 @@
         </div>
 
         <label class="field">
+          <span>H3 Director Flavour Skill</span>
+          <select id="cfg-flavour">
+            <option value="gothic_suspense" selected>Gothic Suspense &amp; Period Drama</option>
+            <option value="cinematic_realism">Cinematic Realism (35mm)</option>
+            <option value="intimate_dialogue">Intimate Dialogue &amp; Lip-Sync</option>
+            <option value="action_choreography">Action &amp; 3D Spatial Blocking</option>
+          </select>
+        </label>
+
+        <label class="field">
           <span>Overgo Server URL</span>
           <div style="display:flex;gap:6px">
             <input id="cfg-overgo-url" type="text" value="http://127.0.0.1:8080" style="flex:1" />
@@ -144,12 +154,14 @@
 
       <nav class="tabs">
         <button class="tab active" data-tab="storyboard">Storyboard &amp; Shots</button>
+        <button class="tab" data-tab="director">3D Action Director &amp; H3 Prompt</button>
         <button class="tab" data-tab="assets">Character &amp; Asset Cards</button>
         <button class="tab" data-tab="vram">VRAM Scaling Plan</button>
         <button class="tab" data-tab="output">Composite, Upscale &amp; Live Log</button>
       </nav>
 
       <section id="tab-storyboard" class="tab-view active"></section>
+      <section id="tab-director" class="tab-view"></section>
       <section id="tab-assets" class="tab-view"></section>
       <section id="tab-vram" class="tab-view"></section>
       <section id="tab-output" class="tab-view"></section>

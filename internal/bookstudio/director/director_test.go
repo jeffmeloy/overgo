@@ -1,0 +1,79 @@
+package director
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestTwoPassDirectorValidatesAndRepairsH3Contracts(t *testing.T) {
+	req := DirectRequest{
+		ShotID:         "ch1-sc1-sh01",
+		SceneTitle:     "Laburnam Villa Parlor",
+		SceneMood:      "gothic warm firelight",
+		BeatPrompt:     "Mr. White studies the chess board nervously while storm wind batters the window.",
+		CameraHint:     "medium push-in, 35mm anamorphic",
+		BlockingNote:   "Actor 1 seated left of fireplace facing Actor 2 across chess table; camera pushes 1.2m toward Actor 1",
+		DurationSec:    4.5,
+		FlavourSkillID: "gothic_suspense",
+		Bindings: []ReferenceBinding{
+			{Picture: 1, Subject: 1, Role: RoleCharacter, Label: "Mr. White", IdentityPrompt: "elderly Victorian gentleman with silver beard and tweed jacket", RequiredInShot: true},
+			{Picture: 2, Subject: 2, Role: RoleEnvironment, Label: "Laburnam Villa Parlor", IdentityPrompt: "rainy Victorian parlor with glowing coal hearth", RequiredInShot: true},
+			{Picture: 3, Subject: 0, Role: RoleStoryboard, Label: "3D Action Blocking Guide", RequiredInShot: true},
+		},
+		Dialogue: []DialogueLine{
+			{SpeakerTag: "S1", SubjectIndex: 1, CharacterName: "Mr. White", VocalCue: "tense, gruff", Text: "Hark at the wind!"},
+		},
+		Continuity: ContinuityContext{Mode: "new_clip"},
+	}
+
+	// Simulate an LLM Pass 2 that drops <Picture 1>, hallucinates <Subject 9>, and paraphrases dialogue.
+	callCount := 0
+	mockChat := func(ctx context.Context, sys, user string) (string, error) {
+		callCount++
+		if callCount == 1 {
+			return `{"participating_subjects":[1,2],"blocking_summary":"Mr. White leans over chess board near hearth","camera_plan":"slow 35mm dolly push-in","lighting_continuity":"warm orange hearth glow against cold blue storm glass","action_beats":["studies chess board","glances toward window","speaks tensely"],"facial_performance":"furrowed brow, clear lip sync","soundscape_cue":"crackling fire and lashing rain","music_cue":"low solo cello drone"}`, nil
+		}
+		return `subject_definitions:
+<Subject 1> is Mr. White.
+
+summary:
+[dolly push-in] Mr. White plays chess.
+
+retention_analysis:
+Keep lighting warm.
+
+detailed_description:
+<Subject 9> walks across the room while Mr. White mutters about the storm.
+
+overall_soundscape:
+Rain and fire.
+
+non_diegetic_music:
+Quiet cello.`, nil
+	}
+
+	res, err := TwoPassDirect(context.Background(), mockChat, req)
+	if err != nil {
+		t.Fatalf("TwoPassDirect: %v", err)
+	}
+	if res.PassCount != 2 {
+		t.Fatalf("PassCount=%d, want 2", res.PassCount)
+	}
+	if !res.Validation.AutoRepaired || res.Validation.Status != ValidationPass {
+		t.Fatalf("expected auto-repaired PASS, got %+v\nprompt:\n%s", res.Validation, res.PromptText)
+	}
+	for _, want := range []string{
+		"<Subject 1> is Mr. White from <Picture 1>",
+		"<Subject 2> is Laburnam Villa Parlor from <Picture 2>",
+		"<Picture 3>",
+		"<d>[S1, tense, gruff] Hark at the wind!</d>",
+	} {
+		if !strings.Contains(res.PromptText, want) {
+			t.Fatalf("repaired prompt missing %q:\n%s", want, res.PromptText)
+		}
+	}
+	if strings.Contains(res.PromptText, "<Subject 9>") {
+		t.Fatalf("hallucinated <Subject 9> was not stripped:\n%s", res.PromptText)
+	}
+}

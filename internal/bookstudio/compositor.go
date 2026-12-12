@@ -12,11 +12,12 @@ import (
 
 // ShotTimelineItem represents one approved shot ready for FFmpeg assembly.
 type ShotTimelineItem struct {
-	ShotID      string
-	VideoAbs    string
-	AudioAbs    string
-	DialogText  string
-	DurationSec float64
+	ShotID       string
+	VideoAbs     string
+	AudioAbs     string
+	DialogText   string
+	DurationSec  float64
+	TransitionIn string // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
 }
 
 // WriteSubtitlesSRT writes a standard SubRip (.srt) file aligned to cumulative shot durations.
@@ -59,11 +60,13 @@ func formatSRTTime(sec float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", h, m, s, ms)
 }
 
-// CompositeOptions configures optional audio normalization, background music ducking, and subtitle burn-in.
+// CompositeOptions configures optional audio normalization, background music ducking,
+// smooth audio crossfade transitions, and subtitle burn-in.
 type CompositeOptions struct {
 	MusicTrackPath string
 	NormalizeAudio bool
 	BurnSubtitles  bool
+	CrossfadeSec   float64
 }
 
 // CompositeWithFFmpeg normalizes each shot (MP4 or GIF) to uniform WxH@FPS, muxes each shot's
@@ -112,6 +115,9 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			if opts.NormalizeAudio {
 				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"
 			}
+			// Gentle 35ms head/tail audio micro-fades eliminate hard click boundaries between clips.
+			fadeOutStart := math.Max(0.1, dur-0.05)
+			af += fmt.Sprintf(",afade=t=in:st=0:d=0.035,afade=t=out:st=%.3f:d=0.045", fadeOutStart)
 			args = append(args, "-i", it.AudioAbs,
 				"-map", "0:v:0", "-map", "1:a:0",
 				"-vf", vf,

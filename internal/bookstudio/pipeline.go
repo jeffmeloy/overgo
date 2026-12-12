@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"overgo/internal/bookstudio/action3d"
+	"overgo/internal/bookstudio/director"
 )
 
 // Runner executes stage-batched book-to-video pipelines with pause/resume,
@@ -220,6 +223,84 @@ func (r *Runner) ReviewShot(ctx context.Context, projectID, shotID string) (*Pro
 	return p, nil
 }
 
+// DirectShot runs the controlling model's Two-Pass H3 Director (Analyst -> Composer ->
+// Contract Validator & Repair) on one shot using its character cards, location card,
+// 3D blocking stage, and neighboring cut continuity.
+func (r *Runner) DirectShot(ctx context.Context, projectID, shotID string) (*Project, error) {
+	p, err := r.store.Load(projectID)
+	if err != nil {
+		return nil, err
+	}
+	shotPtr, scenePtr := findShotAndScene(p, shotID)
+	if shotPtr == nil {
+		return nil, fmt.Errorf("shot %q not found", shotID)
+	}
+	backend := r.backendFor(p)
+	ctrlModel := p.ControllingModel()
+	if _, err := backend.EnsureStageModel(ctx, p, ctrlModel); err != nil {
+		return nil, err
+	}
+	if shotPtr.StageBlocking == nil {
+		shotPtr.StageBlocking = buildShotStageBlocking(p, shotPtr, nil)
+	}
+	if shotPtr.BlockingPasses == nil {
+		_ = r.bakeShotBlocking(p, shotPtr)
+	}
+	req := buildDirectRequest(p, scenePtr, shotPtr)
+	res, err := backend.DirectShot(ctx, p, req)
+	if err != nil {
+		return nil, err
+	}
+	an := res.Analysis
+	val := res.Validation
+	shotPtr.DirectorAnalysis = &an
+	shotPtr.DirectorPrompt = res.PromptText
+	shotPtr.DirectorValidation = &val
+	r.emit(p, StageScreenPlan, shotPtr.ID, "info", fmt.Sprintf("Two-Pass H3 Director (%s) compiled %s [%s, %d pass(es)]", ctrlModel, shotPtr.ID, val.Status, res.PassCount))
+	if err := r.store.Save(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// UpdateShotBlocking persists interactive 3D Action Director scene edits, immediately
+// re-bakes OpenPose/Depth/Shaded/End-Keyframe PNGs, and refreshes the shot's H3 prompt contract.
+func (r *Runner) UpdateShotBlocking(ctx context.Context, projectID, shotID string, scene *action3d.StageScene) (*Project, error) {
+	p, err := r.store.Load(projectID)
+	if err != nil {
+		return nil, err
+	}
+	shotPtr, scenePtr := findShotAndScene(p, shotID)
+	if shotPtr == nil {
+		return nil, fmt.Errorf("shot %q not found", shotID)
+	}
+	scene.ShotID = shotPtr.ID
+	if scene.Width <= 0 {
+		scene.Width = maxInt(320, p.Config.Width/2)
+	}
+	if scene.Height <= 0 {
+		scene.Height = maxInt(180, p.Config.Height/2)
+	}
+	shotPtr.StageBlocking = scene
+	if err := r.bakeShotBlocking(p, shotPtr); err != nil {
+		return nil, err
+	}
+	// Deterministically refresh the 6-section H3 prompt with the updated 3D blocking description.
+	req := buildDirectRequest(p, scenePtr, shotPtr)
+	if res, err := director.TwoPassDirect(ctx, nil, req); err == nil {
+		an := res.Analysis
+		val := res.Validation
+		shotPtr.DirectorAnalysis = &an
+		shotPtr.DirectorPrompt = res.PromptText
+		shotPtr.DirectorValidation = &val
+	}
+	r.emit(p, StageAssets, shotPtr.ID, "info", fmt.Sprintf("Updated 3D Action Director blocking & baked Pose/Depth/Shaded/End-Keyframe for %s", shotPtr.ID))
+	if err := r.store.Save(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
 // RegenerateShot re-renders (or edits) one specific shot without touching upstream stages or other shots.
 func (r *Runner) RegenerateShot(ctx context.Context, projectID, shotID, editInstruction string, newSeed int64) (*Project, error) {
 	p, err := r.store.Load(projectID)
@@ -313,8 +394,9 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		p.Locations = res.Locations
 		p.Chapters = res.Chapters
 		assignReferenceLines(p)
+		linkContinuousFlow(ctx, p)
 		ss.Completed = 1
-		ss.Note = fmt.Sprintf("%d characters, %d locations, %d shots planned", len(p.Characters), len(p.Locations), countShots(p))
+		ss.Note = fmt.Sprintf("%d characters, %d locations, %d continuous-flow shots + 3D blocking & H3 prompts planned", len(p.Characters), len(p.Locations), countShots(p))
 
 	case StageAssets:
 		total := len(p.Characters)*2 + len(p.Locations)
@@ -370,7 +452,33 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 			p.StageStatus[st] = ss
 			_ = r.store.Save(p)
 		}
+		// Bake 3D Action Director spatial blocking passes (Pose, Depth, Shaded, End-Keyframe) for all shots.
+		bakedShots := 0
+		for ci := range p.Chapters {
+			for si := range p.Chapters[ci].Scenes {
+				sc := &p.Chapters[ci].Scenes[si]
+				for hi := range sc.Shots {
+					sh := &sc.Shots[hi]
+					if err := r.bakeShotBlocking(p, sh); err == nil {
+						bakedShots++
+						// Refresh H3 prompt bindings now that baked 3D blocking PNGs exist on disk.
+						req := buildDirectRequest(p, sc, sh)
+						if res, dErr := director.TwoPassDirect(ctx, nil, req); dErr == nil {
+							an := res.Analysis
+							val := res.Validation
+							sh.DirectorAnalysis = &an
+							sh.DirectorPrompt = res.PromptText
+							sh.DirectorValidation = &val
+						}
+					}
+				}
+			}
+		}
+		if bakedShots > 0 {
+			r.emit(p, st, "", "info", fmt.Sprintf("Baked 3D Action Director passes (Pose/Depth/Shaded/End-Keyframe) for %d shot(s)", bakedShots))
+		}
 		// Batch 2: swap ONCE to VLM and verify all character cards in one pass.
+		// If a live character card scores below 0.85, regenerate once for stronger identity fidelity.
 		if len(p.Characters) > 0 && strings.TrimSpace(p.Config.VLMModel) != "" {
 			if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err != nil {
 				return err
@@ -378,6 +486,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				ss.ModelSwaps++
 				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to VLM QA: %s", p.Config.VLMModel))
 			}
+			var retryChars []int
 			for i := range p.Characters {
 				if err := ctx.Err(); err != nil {
 					return err
@@ -389,11 +498,37 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 				c.ConsistencyPass = pass
 				c.ConsistencyNote = fmt.Sprintf("score %.2f: %s", score, note)
+				if !p.Config.DryRun && (!pass || score < 0.85) {
+					retryChars = append(retryChars, i)
+				}
 				r.emit(p, st, "", "info", fmt.Sprintf("Asset card verified: %s (Picture %d, consistency %.2f)", c.Name, c.SlotIndex, score))
+			}
+			if len(retryChars) > 0 {
+				if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.ImageModel); err == nil && swapped {
+					ss.ModelSwaps++
+				}
+				for _, idx := range retryChars {
+					c := &p.Characters[idx]
+					refinedPrompt := c.VisualPrompt + ", ultra-sharp studio cinema portrait, clear facial features, balanced three-point key lighting, clean background"
+					if rel, err := backend.GenerateImage(ctx, p, refinedPrompt, fmt.Sprintf("assets/%s_face_v2.png", c.ID)); err == nil {
+						c.FaceImagePath = rel
+						r.emit(p, st, "", "info", fmt.Sprintf("Regenerated low-QA character card for %s -> %s", c.Name, rel))
+					}
+				}
+				if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err == nil && swapped {
+					ss.ModelSwaps++
+				}
+				for _, idx := range retryChars {
+					c := &p.Characters[idx]
+					if pass, score, note, err := backend.CheckConsistency(ctx, p, c.Name, c.FaceImagePath, c.VisualPrompt); err == nil {
+						c.ConsistencyPass = pass
+						c.ConsistencyNote = fmt.Sprintf("retry score %.2f: %s", score, note)
+					}
+				}
 			}
 			_ = r.store.Save(p)
 		}
-		ss.Note = fmt.Sprintf("Batched %d images then VLM QA (%d model swaps)", done, ss.ModelSwaps)
+		ss.Note = fmt.Sprintf("Batched %d images + %d 3D blocking sets then VLM QA (%d model swaps)", done, bakedShots, ss.ModelSwaps)
 
 	case StageAudio:
 		ss.Total = countShots(p)
@@ -464,7 +599,11 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						continue
 					}
 					attemptID := fmt.Sprintf("take-%02d-%s", len(sh.Attempts)+1, randomHex(2))
+					isH3 := p.Config.VideoEngine == EngineMiniMaxH3Ref2VA || p.Config.VideoEngine == EngineMiniMaxH3FL2VA
 					fullPrompt := composeShotPrompt(p, *sh)
+					if isH3 && strings.TrimSpace(sh.DirectorPrompt) != "" {
+						fullPrompt = sh.DirectorPrompt
+					}
 					decorated, validLoRAs, err := ValidateAndDecoratePrompt(p.Config.VideoEngine, fullPrompt, p.Config.LoRAs)
 					if err != nil {
 						return err
@@ -693,10 +832,11 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						dur = sh.TargetSeconds
 					}
 					item := ShotTimelineItem{
-						ShotID:      sh.ID,
-						VideoAbs:    filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
-						DialogText:  sh.DialogText,
-						DurationSec: dur,
+						ShotID:       sh.ID,
+						VideoAbs:     filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
+						DialogText:   sh.DialogText,
+						DurationSec:  dur,
+						TransitionIn: sh.TransitionIn,
 					}
 					if sh.AudioPath != "" {
 						item.AudioAbs = filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(sh.AudioPath))
@@ -780,6 +920,20 @@ func composeShotPrompt(p *Project, sh Shot) string {
 		}
 	}
 	parts = append(parts, sh.VisualPrompt)
+	if strings.TrimSpace(sh.EntryState) != "" {
+		parts = append(parts, "Continuity entry: "+sh.EntryState)
+	}
+	if len(sh.ActionBeats) > 0 {
+		parts = append(parts, "Action sequence: "+strings.Join(sh.ActionBeats, " -> "))
+	}
+	if strings.TrimSpace(sh.ExitState) != "" {
+		parts = append(parts, "Continuity exit: "+sh.ExitState)
+	}
+	if sh.StageBlocking != nil {
+		if blk := sh.StageBlocking.DescribeBlocking(); blk != "" {
+			parts = append(parts, blk)
+		}
+	}
 	if sh.Camera != "" {
 		parts = append(parts, "Camera: "+sh.Camera)
 	}
@@ -787,6 +941,252 @@ func composeShotPrompt(p *Project, sh Shot) string {
 		parts = append(parts, fmt.Sprintf("Spoken dialog: %q", sh.DialogText))
 	}
 	return strings.Join(parts, ". ")
+}
+
+// linkContinuousFlow enriches a newly planned screenplay so consecutive shots share
+// EntryState <- ExitState handoffs, chained 3D spatial blocking (actors & camera start
+// where the previous shot ended), and validated 6-section MiniMax H3 Director prompts.
+func linkContinuousFlow(ctx context.Context, p *Project) {
+	for ci := range p.Chapters {
+		for si := range p.Chapters[ci].Scenes {
+			sc := &p.Chapters[ci].Scenes[si]
+			if sc.LightingKey == "" {
+				sc.LightingKey = nonEmpty(sc.Mood, "motivated practical cinema lighting")
+			}
+			var prevShot *Shot
+			for hi := range sc.Shots {
+				sh := &sc.Shots[hi]
+				if sh.TransitionIn == "" {
+					if hi == 0 {
+						sh.TransitionIn = "dissolve"
+					} else {
+						sh.TransitionIn = "continuous_latent"
+					}
+				}
+				if sh.TransitionOut == "" {
+					if hi == len(sc.Shots)-1 {
+						sh.TransitionOut = "dissolve"
+					} else {
+						sh.TransitionOut = "continuous_latent"
+					}
+				}
+				if prevShot != nil && strings.TrimSpace(sh.EntryState) == "" {
+					sh.EntryState = nonEmpty(prevShot.ExitState, "Continue smoothly from previous shot framing: "+prevShot.VisualPrompt)
+				}
+				if strings.TrimSpace(sh.ExitState) == "" {
+					sh.ExitState = fmt.Sprintf("Hold final pose and lighting key (%s) ready for seamless cut into next beat", sc.LightingKey)
+				}
+				if len(sh.ActionBeats) == 0 && strings.TrimSpace(sh.VisualPrompt) != "" {
+					sh.ActionBeats = []string{sh.VisualPrompt, "Carry physical gaze and motion seamlessly toward cut boundary"}
+				}
+				if sh.StageBlocking == nil {
+					var prevBlocking *action3d.StageScene
+					if prevShot != nil && sh.Mode == "continue" {
+						prevBlocking = prevShot.StageBlocking
+					}
+					sh.StageBlocking = buildShotStageBlocking(p, sh, prevBlocking)
+				}
+				req := buildDirectRequest(p, sc, sh)
+				if res, err := director.TwoPassDirect(ctx, nil, req); err == nil {
+					an := res.Analysis
+					val := res.Validation
+					sh.DirectorAnalysis = &an
+					sh.DirectorPrompt = res.PromptText
+					sh.DirectorValidation = &val
+				}
+				prevShot = sh
+			}
+		}
+	}
+}
+
+func buildShotStageBlocking(p *Project, sh *Shot, prev *action3d.StageScene) *action3d.StageScene {
+	byID := map[string]CharacterCard{}
+	for _, c := range p.Characters {
+		byID[c.ID] = c
+	}
+	names := make([]string, len(sh.CharacterIDs))
+	for i, cid := range sh.CharacterIDs {
+		if c, ok := byID[cid]; ok {
+			names[i] = c.Name
+		}
+	}
+	w, h := maxInt(320, p.Config.Width/2), maxInt(180, p.Config.Height/2)
+	if w > 640 {
+		w, h = 640, 360
+	}
+	fps := maxInt(12, p.Config.FPS)
+	frames := maxInt(25, int(sh.TargetSeconds*float64(fps)))
+	if frames > 120 {
+		frames = 120
+	}
+	scene := action3d.BuildDefaultScene(sh.ID, sh.VisualPrompt, sh.Camera, sh.CharacterIDs, names, sh.SpeakerID, w, h, fps, frames)
+	// Chain actor positions & camera start from previous continuous shot's end state to eliminate spatial jumps!
+	if prev != nil {
+		prevByChar := map[string]action3d.ActorTrack{}
+		for _, pa := range prev.Actors {
+			prevByChar[pa.CharacterID] = pa
+		}
+		for i := range scene.Actors {
+			if pa, ok := prevByChar[scene.Actors[i].CharacterID]; ok {
+				scene.Actors[i].StartPos = pa.EndPos
+				scene.Actors[i].YawDeg = pa.YawDeg
+			}
+		}
+		scene.Camera.StartPos = prev.Camera.EndPos
+		scene.Camera.StartTarget = prev.Camera.EndTarget
+	}
+	return scene
+}
+
+func (r *Runner) bakeShotBlocking(p *Project, sh *Shot) error {
+	if sh.StageBlocking == nil {
+		sh.StageBlocking = buildShotStageBlocking(p, sh, nil)
+	}
+	outDir := filepath.Join(r.store.ProjectDir(p.ID), "blocking")
+	bakedAbs, err := action3d.BakePasses(sh.StageBlocking, outDir, sh.ID)
+	if err != nil {
+		return err
+	}
+	projDir := r.store.ProjectDir(p.ID)
+	toRel := func(abs string) string {
+		if abs == "" {
+			return ""
+		}
+		if rel, err := filepath.Rel(projDir, abs); err == nil {
+			return filepath.ToSlash(rel)
+		}
+		return filepath.ToSlash(abs)
+	}
+	sh.BlockingPasses = &action3d.BakedPasses{
+		PosePath:        toRel(bakedAbs.PosePath),
+		DepthPath:       toRel(bakedAbs.DepthPath),
+		ShadedPath:      toRel(bakedAbs.ShadedPath),
+		EndKeyframePath: toRel(bakedAbs.EndKeyframePath),
+	}
+	return nil
+}
+
+func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest {
+	byID := map[string]CharacterCard{}
+	for _, c := range p.Characters {
+		byID[c.ID] = c
+	}
+	var bindings []director.ReferenceBinding
+	picSlot := 0
+	subSlot := 0
+	charToSub := map[string]int{}
+
+	for _, cid := range sh.CharacterIDs {
+		if c, ok := byID[cid]; ok {
+			picSlot++
+			subSlot++
+			charToSub[cid] = subSlot
+			bindings = append(bindings, director.ReferenceBinding{
+				Picture:        picSlot,
+				Subject:        subSlot,
+				Role:           director.RoleCharacter,
+				Label:          c.Name,
+				IdentityPrompt: c.VisualPrompt,
+				ImagePath:      c.FaceImagePath,
+				RequiredInShot: true,
+			})
+		}
+	}
+	var sceneTitle, sceneMood string
+	if sc != nil {
+		sceneTitle = sc.Title
+		sceneMood = nonEmpty(sc.LightingKey, sc.Mood)
+		for _, loc := range p.Locations {
+			if loc.ID == sc.LocationID {
+				picSlot++
+				subSlot++
+				bindings = append(bindings, director.ReferenceBinding{
+					Picture:        picSlot,
+					Subject:        subSlot,
+					Role:           director.RoleEnvironment,
+					Label:          loc.Name,
+					IdentityPrompt: loc.VisualPrompt,
+					ImagePath:      loc.ImagePath,
+					RequiredInShot: true,
+				})
+				break
+			}
+		}
+	}
+	if sh.BlockingPasses != nil && sh.BlockingPasses.ShadedPath != "" {
+		picSlot++
+		bindings = append(bindings, director.ReferenceBinding{
+			Picture:        picSlot,
+			Subject:        0,
+			Role:           director.RoleStoryboard,
+			Label:          "3D Action Director Blocking Guide",
+			ImagePath:      sh.BlockingPasses.ShadedPath,
+			RequiredInShot: true,
+		})
+	}
+	if sh.BlockingPasses != nil && sh.BlockingPasses.EndKeyframePath != "" && p.Config.VideoEngine == EngineMiniMaxH3FL2VA {
+		picSlot++
+		bindings = append(bindings, director.ReferenceBinding{
+			Picture:        picSlot,
+			Subject:        0,
+			Role:           director.RoleEndKeyframe,
+			Label:          "3D Action Director End Keyframe",
+			ImagePath:      sh.BlockingPasses.EndKeyframePath,
+			RequiredInShot: true,
+		})
+	}
+
+	var dialogue []director.DialogueLine
+	if strings.TrimSpace(sh.DialogText) != "" {
+		spkSub := charToSub[sh.SpeakerID]
+		if spkSub == 0 && len(sh.CharacterIDs) > 0 {
+			spkSub = charToSub[sh.CharacterIDs[0]]
+		}
+		spkName := "Narrator"
+		if c, ok := byID[sh.SpeakerID]; ok {
+			spkName = c.Name
+		}
+		tag := "S1"
+		if spkSub > 0 {
+			tag = fmt.Sprintf("S%d", spkSub)
+		}
+		dialogue = append(dialogue, director.DialogueLine{
+			SpeakerTag:    tag,
+			SubjectIndex:  spkSub,
+			CharacterName: spkName,
+			VocalCue:      nonEmpty(sh.VocalDirection, "natural dramatic delivery, clear lip sync"),
+			Text:          strings.TrimSpace(sh.DialogText),
+			AudioPath:     sh.AudioPath,
+		})
+	}
+
+	contMode := "new_clip"
+	if sh.Mode == "continue" {
+		contMode = "extend"
+	}
+	blockingNote := ""
+	if sh.StageBlocking != nil {
+		blockingNote = sh.StageBlocking.DescribeBlocking()
+	}
+	dur := sh.MeasuredAudioSec
+	if dur <= 0 {
+		dur = sh.TargetSeconds
+	}
+	return director.DirectRequest{
+		ShotID:           sh.ID,
+		SceneTitle:       sceneTitle,
+		SceneMood:        sceneMood,
+		BeatPrompt:       sh.VisualPrompt,
+		CameraHint:       sh.Camera,
+		BlockingNote:     blockingNote,
+		DurationSec:      dur,
+		FlavourSkillID:   nonEmpty(p.Config.FlavourSkill, "gothic_suspense"),
+		Bindings:         bindings,
+		Dialogue:         dialogue,
+		Continuity:       director.ContinuityContext{Mode: contMode, PreviousShotNote: sh.EntryState, NextShotNote: sh.ExitState},
+		ControllingModel: p.ControllingModel(),
+	}
 }
 
 func countShots(p *Project) int {

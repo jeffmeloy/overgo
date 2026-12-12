@@ -94,12 +94,27 @@ func TestServerEndToEndAPIAndUI(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	// Verify on-demand single-shot controlling-model review endpoint & workspace export endpoint.
+	// Verify on-demand single-shot controlling-model review, Two-Pass H3 Director, 3D blocking bake, & export endpoints.
 	revResp, err := http.Post(ts.URL+"/api/projects/"+proj.ID+"/shots/"+shot0.ID+"/review", "application/json", bytes.NewReader([]byte(`{}`)))
 	if err != nil || revResp.StatusCode != http.StatusOK {
 		t.Fatalf("POST shot review failed: err=%v resp=%v", err, revResp)
 	}
 	revResp.Body.Close()
+
+	dirResp, err := http.Post(ts.URL+"/api/projects/"+proj.ID+"/shots/"+shot0.ID+"/direct", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil || dirResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST shot direct failed: err=%v resp=%v", err, dirResp)
+	}
+	dirResp.Body.Close()
+
+	blkBody, _ := json.Marshal(shot0.StageBlocking)
+	blkReq, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/projects/"+proj.ID+"/shots/"+shot0.ID+"/blocking", bytes.NewReader(blkBody))
+	blkReq.Header.Set("Content-Type", "application/json")
+	blkResp, err := http.DefaultClient.Do(blkReq)
+	if err != nil || blkResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT shot blocking failed: err=%v resp=%v", err, blkResp)
+	}
+	blkResp.Body.Close()
 
 	exportDir := t.TempDir()
 	expBody, _ := json.Marshal(map[string]string{"workspace_dir": exportDir})

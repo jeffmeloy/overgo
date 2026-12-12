@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"overgo/internal/bookstudio/director"
 	"overgo/internal/bookstudio/drama3"
 	"overgo/internal/bookstudio/h3"
 )
@@ -77,6 +78,7 @@ type Backend interface {
 	CheckConsistency(ctx context.Context, p *Project, label, imageRel, expectedPrompt string) (bool, float64, string, error)
 	GenerateDialogAudio(ctx context.Context, p *Project, shot Shot, voice, outRel string) (AudioResult, error)
 	RenderShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, prompt string, loras []LoRASelection, parentTailPath string) (VideoResult, error)
+	DirectShot(ctx context.Context, p *Project, req director.DirectRequest) (director.DirectResult, error)
 	ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error)
 	EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error)
 	CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error)
@@ -149,19 +151,33 @@ func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (Scr
 				}
 			}
 
+			transIn := "dissolve"
+			if i > 0 {
+				transIn = "continuous_latent"
+			}
+			transOut := "continuous_latent"
+			if i == len(bc.Beats)-1 {
+				transOut = "dissolve"
+			}
 			shots = append(shots, Shot{
-				ID:            fmt.Sprintf("ch%d-sc1-sh%02d", ci+1, i+1),
-				Index:         globalShot,
-				Mode:          mode,
-				ParentShotID:  parentID,
-				VisualPrompt:  fmt.Sprintf("Cinematic film still of: %s", truncateText(para, 180)),
-				Camera:        cameras[(globalShot-1)%len(cameras)],
-				CharacterIDs:  charIDs,
-				SpeakerID:     speakerID,
-				DialogText:    dialog,
-				AudioHint:     "ambient cinematic room tone + clear spoken dialog",
-				TargetSeconds: round2(targetSec),
-				Seed:          int64(4200 + globalShot*137),
+				ID:             fmt.Sprintf("ch%d-sc1-sh%02d", ci+1, i+1),
+				Index:          globalShot,
+				Mode:           mode,
+				ParentShotID:   parentID,
+				VisualPrompt:   fmt.Sprintf("Cinematic film still of: %s", truncateText(para, 180)),
+				ActionBeats:    []string{truncateText(para, 110), "Hold eye-line and carry motion smoothly into the next cut"},
+				ExitState:      fmt.Sprintf("Characters hold framing from %s with matching lighting ready for seamless continuation", cameras[(globalShot-1)%len(cameras)]),
+				TransitionIn:   transIn,
+				TransitionOut:  transOut,
+				Camera:         cameras[(globalShot-1)%len(cameras)],
+				CharacterIDs:   charIDs,
+				SpeakerID:      speakerID,
+				DialogText:     dialog,
+				VocalDirection: "natural dramatic delivery, clear articulation",
+				Soundscape:     "continuous diegetic room tone, natural atmospheric foley",
+				AudioHint:      "ambient cinematic room tone + clear spoken dialog",
+				TargetSeconds:  round2(targetSec),
+				Seed:           int64(4200 + globalShot*137),
 			})
 		}
 		summary := ""
@@ -175,12 +191,16 @@ func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (Scr
 			Summary: summary,
 			Scenes: []Scene{
 				{
-					ID:         fmt.Sprintf("ch%d-sc1", ci+1),
-					Index:      1,
-					Title:      bc.Title,
-					LocationID: locs[0].ID,
-					Mood:       "cinematic, atmospheric, continuous lighting",
-					Shots:      shots,
+					ID:              fmt.Sprintf("ch%d-sc1", ci+1),
+					Index:           1,
+					Title:           bc.Title,
+					LocationID:      locs[0].ID,
+					Mood:            "cinematic, atmospheric, continuous lighting",
+					TimeOfDay:       "evening",
+					LightingKey:     "warm practical key light with soft cool atmospheric rim",
+					ColorPalette:    "rich amber highlights, deep slate shadows, natural skin tones",
+					MusicMotif:      "restrained cinematic strings underscore",
+					Shots:           shots,
 				},
 			},
 		})
@@ -346,6 +366,10 @@ func (b *DryRunBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot
 	res.QAScore = 0.95
 	res.QANotes = fmt.Sprintf("Corrected via %s: %s", nonEmpty(p.Config.EditModel, "LiveEdit"), instruction)
 	return res, nil
+}
+
+func (b *DryRunBackend) DirectShot(ctx context.Context, p *Project, req director.DirectRequest) (director.DirectResult, error) {
+	return director.TwoPassDirect(ctx, nil, req)
 }
 
 func (b *DryRunBackend) ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error) {
@@ -537,12 +561,13 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 		return b.dry.GenerateScreenPlan(ctx, p)
 	}
 
-	sysPrompt := `You are a film director adapting a book chapter section into a JSON screen plan.
-Create ONE distinct shot for EACH numbered beat so the entire story is adapted without skipping any beat.
+	sysPrompt := `You are a master film director adapting a book section into a structured, continuous-flow JSON screenplay.
+Create ONE distinct shot for EACH numbered beat so the entire story flows seamlessly from shot to shot without jarring jumps.
+For every shot, define ordered action_beats, entry_state (continuing smoothly from the prior shot's exit_state), exit_state (exact ending pose/camera/gaze for the next shot), transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction (for expressive lip-synced speech), and continuous soundscape.
 Return ONLY valid JSON matching:
 {"characters":[{"id":"char-1","name":"...","description":"...","visual_prompt":"...","voice_profile":"...","slot_index":1}],
  "locations":[{"id":"loc-1","kind":"location","name":"...","visual_prompt":"...","slot_index":1}],
- "chapters":[{"id":"ch1","index":1,"title":"...","summary":"...","scenes":[{"id":"ch1-sc1","index":1,"title":"...","location_id":"loc-1","mood":"...","shots":[{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","parent_shot_id":"","visual_prompt":"...","camera":"...","character_ids":["char-1"],"speaker_id":"char-1","dialog_text":"...","audio_hint":"...","target_seconds":5.0,"seed":4201}]}]}]}`
+ "chapters":[{"id":"ch1","index":1,"title":"...","summary":"...","scenes":[{"id":"ch1-sc1","index":1,"title":"...","location_id":"loc-1","mood":"...","time_of_day":"...","lighting_key":"...","color_palette":"...","music_motif":"...","shots":[{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","parent_shot_id":"","visual_prompt":"...","action_beats":["..."],"entry_state":"...","exit_state":"...","transition_in":"continuous_latent","transition_out":"continuous_latent","camera":"...","character_ids":["char-1"],"speaker_id":"char-1","dialog_text":"...","vocal_direction":"...","soundscape":"...","audio_hint":"...","target_seconds":5.0,"seed":4201}]}]}]}`
 
 	var (
 		allChars   []CharacterCard
@@ -590,6 +615,8 @@ Return ONLY valid JSON matching:
 
 	// Pre-seed deterministic fallback plan for beat-coverage fill if a small LLM drops beats.
 	dryFull, _ := b.dry.GenerateScreenPlan(ctx, p)
+	prevChunkExit := ""
+	prevLighting := ""
 
 	for ci, chunk := range bookChunks {
 		if err := ctx.Err(); err != nil {
@@ -598,6 +625,12 @@ Return ONLY valid JSON matching:
 		var beatText strings.Builder
 		fmt.Fprintf(&beatText, "Section %d of %d — %s (%d beats; emit %d shots, one per beat):\n",
 			ci+1, len(bookChunks), chunk.Title, len(chunk.Beats), len(chunk.Beats))
+		if prevChunkExit != "" {
+			fmt.Fprintf(&beatText, "PRIOR SECTION EXIT STATE (maintain continuous motion & camera flow): %s\n", prevChunkExit)
+		}
+		if prevLighting != "" {
+			fmt.Fprintf(&beatText, "PRIOR SCENE LIGHTING ANCHOR: %s\n", prevLighting)
+		}
 		if len(allChars) > 0 {
 			var names []string
 			for _, c := range allChars {
@@ -773,18 +806,42 @@ Return ONLY valid JSON matching:
 		if len(chunkRes.Chapters) > 0 && strings.TrimSpace(chunkRes.Chapters[0].Summary) != "" {
 			summary = chunkRes.Chapters[0].Summary
 		}
+		sceneMood := "cinematic storytelling"
+		sceneTime := "evening"
+		sceneLighting := prevLighting
+		scenePalette := ""
+		sceneMusic := ""
+		if len(chunkRes.Chapters) > 0 && len(chunkRes.Chapters[0].Scenes) > 0 {
+			sc0 := chunkRes.Chapters[0].Scenes[0]
+			sceneMood = nonEmpty(sc0.Mood, sceneMood)
+			sceneTime = nonEmpty(sc0.TimeOfDay, sceneTime)
+			sceneLighting = nonEmpty(sc0.LightingKey, sceneLighting)
+			scenePalette = sc0.ColorPalette
+			sceneMusic = sc0.MusicMotif
+		}
+		if len(normShots) > 0 {
+			last := normShots[len(normShots)-1]
+			prevChunkExit = nonEmpty(last.ExitState, last.VisualPrompt)
+		}
+		if sceneLighting != "" {
+			prevLighting = sceneLighting
+		}
 		allChaps = append(allChaps, Chapter{
 			ID:      chID,
 			Index:   ci + 1,
 			Title:   chunk.Title,
 			Summary: summary,
 			Scenes: []Scene{{
-				ID:         scID,
-				Index:      1,
-				Title:      chunk.Title,
-				LocationID: locID,
-				Mood:       "cinematic storytelling",
-				Shots:      normShots,
+				ID:           scID,
+				Index:        1,
+				Title:        chunk.Title,
+				LocationID:   locID,
+				Mood:         sceneMood,
+				TimeOfDay:    sceneTime,
+				LightingKey:  sceneLighting,
+				ColorPalette: scenePalette,
+				MusicMotif:   sceneMusic,
+				Shots:        normShots,
 			}},
 		})
 	}
@@ -945,7 +1002,8 @@ func (b *OvergoHTTPBackend) GenerateDialogAudio(ctx context.Context, p *Project,
 		if _, mmPath := drama3.DiscoverLocalDrama3(); mmPath != "" {
 			b.dramaMu.Lock()
 			if b.dramaSynth == nil || b.dramaPath != mmPath {
-				b.dramaSynth = drama3.NewSynthesizer(mmPath, drama3.ProsodyBackboneDriver{})
+				drv := drama3.NewOvergoBackboneDriver(p.Config.OvergoURL, p.Config.OvergoAPIKey, p.Config.TTSModel)
+				b.dramaSynth = drama3.NewSynthesizer(mmPath, drv)
 				b.dramaPath = mmPath
 			}
 			synth := b.dramaSynth
@@ -1187,21 +1245,57 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	if p.Config.VideoEngine == EngineMiniMaxH3FL2VA {
 		graph = "fl2va"
 	}
-	loraNodes := make([]h3.LoRANodeSpec, 0, len(loras))
+	loraNodes := make([]h3.LoRANodeSpec, 0, len(loras)+1)
+	hasLipSyncLoRA := false
 	for _, sel := range loras {
+		if sel.ID == "natural-face-speech" {
+			hasLipSyncLoRA = true
+		}
 		if entry, ok := FindLoRA(sel.ID); ok {
 			loraNodes = append(loraNodes, h3.LoRANodeSpec{File: entry.File, Strength: sel.Strength})
 		}
 	}
-	// Collect local character card image files referenced by this shot.
+	// On FL2VA with spoken dialog, automatically attach natural-face-speech LoRA for lip sync (max 3 LoRAs).
+	if graph == "fl2va" && strings.TrimSpace(shot.DialogText) != "" && !hasLipSyncLoRA && len(loraNodes) < 3 {
+		if entry, ok := FindLoRA("natural-face-speech"); ok {
+			loraNodes = append(loraNodes, h3.LoRANodeSpec{File: entry.File, Strength: entry.DefaultStrength})
+		}
+	}
+
+	// Collect visual reference files in exact <Picture 1..N> order:
+	// Character Face Cards -> Scene Location Card -> 3D Action Director Shaded / End-Keyframe Blocking PNGs.
 	var refPaths []string
+	addRef := func(rel string) {
+		rel = strings.TrimSpace(rel)
+		if rel == "" {
+			return
+		}
+		abs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
+		if _, err := os.Stat(abs); err == nil {
+			refPaths = append(refPaths, abs)
+		}
+	}
 	byID := map[string]CharacterCard{}
 	for _, c := range p.Characters {
 		byID[c.ID] = c
 	}
 	for _, cid := range shot.CharacterIDs {
-		if c, ok := byID[cid]; ok && c.FaceImagePath != "" {
-			refPaths = append(refPaths, filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(c.FaceImagePath)))
+		if c, ok := byID[cid]; ok {
+			addRef(c.FaceImagePath)
+		}
+	}
+	if _, sc := findShotAndScene(p, shot.ID); sc != nil {
+		for _, loc := range p.Locations {
+			if loc.ID == sc.LocationID {
+				addRef(loc.ImagePath)
+				break
+			}
+		}
+	}
+	if shot.BlockingPasses != nil {
+		addRef(shot.BlockingPasses.ShadedPath)
+		if graph == "fl2va" {
+			addRef(shot.BlockingPasses.EndKeyframePath)
 		}
 	}
 
@@ -1268,6 +1362,38 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		QAScore:          0.92,
 		QANotes:          fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %d LoRAs)", graph, len(loraNodes)),
 	}, nil
+}
+
+func (b *OvergoHTTPBackend) DirectShot(ctx context.Context, p *Project, req director.DirectRequest) (director.DirectResult, error) {
+	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	ctrlModel := b.client.ResolveModel(p.ControllingModel())
+	chatFn := func(callCtx context.Context, sysPrompt, userPrompt string) (string, error) {
+		payload := map[string]any{
+			"model": ctrlModel,
+			"messages": []map[string]string{
+				{"role": "system", "content": sysPrompt},
+				{"role": "user", "content": userPrompt},
+			},
+			"temperature": 0.2,
+			"max_tokens":  1536,
+		}
+		raw, _, err := b.client.PostJSON(callCtx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
+		if err != nil {
+			return "", err
+		}
+		var resp struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
+			return "", fmt.Errorf("empty director LLM response")
+		}
+		return resp.Choices[0].Message.Content, nil
+	}
+	return director.TwoPassDirect(ctx, chatFn, req)
 }
 
 func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error) {

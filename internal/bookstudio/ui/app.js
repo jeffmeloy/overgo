@@ -3,6 +3,7 @@ const state = {
   examples: [],
   projects: [],
   current: null,
+  selectedDirectorShotId: null,
   sse: null,
 };
 
@@ -167,6 +168,7 @@ function collectConfig(base) {
     width: w || 1280,
     height: h || 720,
     upscale_scale: Number(document.getElementById('cfg-upscale').value) || 2,
+    flavour_skill: document.getElementById('cfg-flavour')?.value || base.flavour_skill || 'gothic_suspense',
     overgo_url: document.getElementById('cfg-overgo-url').value.trim(),
     overgo_api_key: document.getElementById('cfg-api-key').value.trim(),
     comfy_url: document.getElementById('cfg-comfy-url').value.trim(),
@@ -260,6 +262,9 @@ function syncConfigForm(cfg) {
   document.getElementById('cfg-engine').value = cfg.video_engine;
   document.getElementById('cfg-res').value = `${cfg.width}x${cfg.height}`;
   document.getElementById('cfg-upscale').value = String(cfg.upscale_scale || 2);
+  if (document.getElementById('cfg-flavour')) {
+    document.getElementById('cfg-flavour').value = cfg.flavour_skill || 'gothic_suspense';
+  }
   document.getElementById('cfg-overgo-url').value = cfg.overgo_url || 'http://127.0.0.1:8080';
   document.getElementById('cfg-api-key').value = cfg.overgo_api_key || '';
   document.getElementById('cfg-comfy-url').value = cfg.comfy_url || '';
@@ -344,6 +349,7 @@ function renderAll() {
 
   renderStageRail(p);
   renderStoryboard(p);
+  renderDirectorTab(p);
   renderAssets(p);
   renderVRAMPlan(p);
   renderOutput(p);
@@ -506,6 +512,213 @@ function renderStoryboard(p) {
   el.innerHTML = '';
   frag.appendChild(grid);
   el.appendChild(frag);
+}
+
+function renderDirectorTab(p) {
+  const el = document.getElementById('tab-director');
+  if (!el) return;
+  const shots = [];
+  for (const ch of (p.chapters || [])) {
+    for (const sc of (ch.scenes || [])) {
+      for (const sh of (sc.shots || [])) shots.push({ ch, sc, sh });
+    }
+  }
+  if (!shots.length) {
+    el.innerHTML = `<div class="panel">Plan a book project first to open the interactive 3D Action Director &amp; Two-Pass H3 Prompt Inspector.</div>`;
+    return;
+  }
+  if (!state.selectedDirectorShotId || !shots.some(x => x.sh.id === state.selectedDirectorShotId)) {
+    state.selectedDirectorShotId = shots[0].sh.id;
+  }
+  const cur = shots.find(x => x.sh.id === state.selectedDirectorShotId) || shots[0];
+  const { sc, sh } = cur;
+  const blk = sh.stage_blocking || {
+    shot_id: sh.id, width: 640, height: 360, fps: 24, frames: 49, depth_near: 1.0, depth_far: 8.5,
+    actors: [{ id: 'actor-1', character_id: 'char-1', name: 'Lead', gender: 'M', start_pos: { x: 0, y: 0, z: 0 }, end_pos: { x: 0, y: 0, z: 0 }, yaw_deg: 0, action: 'standing_talk', speaking: true }],
+    props: [],
+    camera: { start_pos: { x: 0, y: 1.5, z: 4.2 }, start_target: { x: 0, y: 1.2, z: 0 }, end_pos: { x: 0, y: 1.5, z: 3.1 }, end_target: { x: 0, y: 1.2, z: 0 }, fov_deg: 48, easing: 'easeOut' },
+    lighting: { key_pos: { x: -2, y: 2.4, z: 1.5 }, warmth: 0.75, fill_intensity: 0.3 },
+  };
+  const val = sh.director_validation;
+  const valBadge = val
+    ? `<span class="badge ${val.status === 'PASS' ? 'ok' : val.status === 'WARNING' ? 'warn' : 'err'}">H3 Contract: ${escapeHTML(val.status)}${val.auto_repaired ? ' (repaired)' : ''}</span>`
+    : `<span class="badge">Not directed yet</span>`;
+  const shotOpts = shots.map(({ sh: s }) => `<option value="${s.id}" ${s.id === sh.id ? 'selected' : ''}>${s.id} (${s.mode}) — ${escapeHTML((s.dialog_text || s.visual_prompt || '').slice(0, 52))}</option>`).join('');
+
+  const passes = sh.blocking_passes || {};
+  const passImgs = [
+    ['OpenPose Skeleton', passes.pose_path],
+    ['Z-Depth Map', passes.depth_path],
+    ['Clay Shaded (Start)', passes.shaded_path],
+    ['End Keyframe (t=1.0)', passes.end_keyframe_path],
+  ].filter(([, rel]) => !!rel).map(([label, rel]) => `
+    <div style="flex:1;min-width:140px">
+      <div class="muted" style="font-size:11px;margin-bottom:4px">${label}</div>
+      <img src="/artifacts/${p.id}/${rel}?t=${Date.now()}" style="width:100%;border-radius:6px;border:1px solid var(--border)" alt="${label}" />
+    </div>
+  `).join('');
+
+  const actorRows = (blk.actors || []).map((a, idx) => `
+    <div class="lora-row" style="padding:8px">
+      <div class="lora-top">
+        <strong>${escapeHTML(a.name)}</strong>
+        <span class="badge">${a.gender || 'M'} · ${a.speaking ? 'Speaking' : 'Silent'}</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px">
+        <label>X <input class="act-x" data-idx="${idx}" type="number" step="0.2" value="${a.start_pos.x}" style="width:54px" /></label>
+        <label>Z <input class="act-z" data-idx="${idx}" type="number" step="0.2" value="${a.start_pos.z}" style="width:54px" /></label>
+        <label>Yaw° <input class="act-yaw" data-idx="${idx}" type="number" step="10" value="${a.yaw_deg}" style="width:56px" /></label>
+        <label>Action
+          <select class="act-action" data-idx="${idx}">
+            ${['seated', 'standing_talk', 'walking', 'reaching', 'startled'].map(act => `<option value="${act}" ${a.action === act ? 'selected' : ''}>${act}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+    </div>
+  `).join('');
+
+  el.innerHTML = `
+    <div class="panel" style="margin-bottom:12px">
+      <div class="panel-head" style="flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px;flex:1">
+          <h2>3D Action Director &amp; Two-Pass H3 Prompt</h2>
+          <select id="dir-shot-select" style="max-width:420px">${shotOpts}</select>
+        </div>
+        <div class="actions">
+          ${valBadge}
+          <button id="btn-run-director" class="btn btn-primary btn-sm">🎬 Run Two-Pass H3 Director</button>
+          <button id="btn-save-blocking" class="btn btn-secondary btn-sm">💾 Save 3D &amp; Bake Passes</button>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:6px;font-size:12px">
+        <strong>Continuous Flow (${escapeHTML(sh.transition_in || 'continuous_latent')} → ${escapeHTML(sh.transition_out || 'continuous_latent')}):</strong>
+        Entry: ${escapeHTML(sh.entry_state || 'Scene opening')} · Exit: ${escapeHTML(sh.exit_state || 'Carry motion smoothly')} · Lighting: ${escapeHTML(sc.lighting_key || sc.mood || '')}
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:12px;margin-bottom:12px">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Interactive 3D Blocking Viewport</h3>
+          <label class="muted" style="font-size:12px">Scrub t: <input id="dir-scrub" type="range" min="0" max="1" step="0.02" value="0.15" style="vertical-align:middle" /> <span id="dir-scrub-val">0.15</span></label>
+        </div>
+        <canvas id="dir-canvas" width="560" height="315" style="width:100%;border-radius:8px;border:1px solid var(--border);background:#0b1220"></canvas>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:12px">
+          <label>Cam Start Z <input id="cam-sz" type="number" step="0.3" value="${blk.camera.start_pos.z}" style="width:58px" /></label>
+          <label>Cam End Z <input id="cam-ez" type="number" step="0.3" value="${blk.camera.end_pos.z}" style="width:58px" /></label>
+          <label>FOV° <input id="cam-fov" type="number" step="2" value="${blk.camera.fov_deg}" style="width:54px" /></label>
+          <label>Easing
+            <select id="cam-easing">
+              ${['linear', 'easeOut', 'easeInOut'].map(e => `<option value="${e}" ${blk.camera.easing === e ? 'selected' : ''}>${e}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${actorRows}</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Compiled 6-Section MiniMax H3 Prompt</h3>
+          <span class="badge">${escapeHTML(p.config.flavour_skill || 'gothic_suspense')}</span>
+        </div>
+        <pre style="white-space:pre-wrap;font-size:12px;line-height:1.45;max-height:460px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px;border:1px solid var(--border)">${escapeHTML(sh.director_prompt || 'Click Run Two-Pass H3 Director to compile <Subject N> / <Picture N> / <d>[S1] ...</d> prompt.')}</pre>
+      </div>
+    </div>
+
+    ${passImgs ? `<div class="panel"><div class="panel-head"><h3>Baked 3D Multi-Pass Conditioning Guides (OpenPose · Z-Depth · Shaded · End Keyframe)</h3></div><div style="display:flex;gap:10px;flex-wrap:wrap">${passImgs}</div></div>` : ''}
+  `;
+
+  document.getElementById('dir-shot-select').addEventListener('change', (e) => {
+    state.selectedDirectorShotId = e.target.value;
+    renderDirectorTab(p);
+  });
+
+  const drawStage = (t) => {
+    const canvas = document.getElementById('dir-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, W, H);
+    const camZ = blk.camera.start_pos.z + (blk.camera.end_pos.z - blk.camera.start_pos.z) * t;
+    const camX = blk.camera.start_pos.x + (blk.camera.end_pos.x - blk.camera.start_pos.x) * t;
+    const camY = blk.camera.start_pos.y + (blk.camera.end_pos.y - blk.camera.start_pos.y) * t;
+    const focal = (H * 0.5) / Math.tan(((blk.camera.fov_deg || 48) * Math.PI / 180) * 0.5);
+    const proj = (pt) => {
+      const dz = camZ - pt.z;
+      if (dz <= 0.2) return null;
+      return [W * 0.5 + ((pt.x - camX) / dz) * focal, H * 0.5 - ((pt.y - camY) / dz) * focal, dz];
+    };
+    ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+    ctx.lineWidth = 1;
+    for (let g = -3; g <= 3; g += 0.75) {
+      const a = proj({ x: g, y: 0, z: -3 }), b = proj({ x: g, y: 0, z: 2 });
+      if (a && b) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+      const c = proj({ x: -3, y: 0, z: g }), d = proj({ x: 3, y: 0, z: g });
+      if (c && d) { ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke(); }
+    }
+    const colors = ['#f59e0b', '#38bdf8', '#f472b6', '#34d399'];
+    (blk.actors || []).forEach((a, i) => {
+      const ax = a.start_pos.x + (a.end_pos.x - a.start_pos.x) * t;
+      const az = a.start_pos.z + (a.end_pos.z - a.start_pos.z) * t;
+      const hipY = a.action === 'seated' ? 0.55 : 0.95;
+      const head = proj({ x: ax, y: hipY + 0.68, z: az });
+      const neck = proj({ x: ax, y: hipY + 0.50, z: az });
+      const hip = proj({ x: ax, y: hipY, z: az });
+      const foot = proj({ x: ax, y: 0.04, z: az });
+      if (!head || !neck || !hip || !foot) return;
+      ctx.strokeStyle = colors[i % colors.length];
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(neck[0], neck[1]); ctx.lineTo(hip[0], hip[1]); ctx.lineTo(foot[0], foot[1]); ctx.stroke();
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath(); ctx.arc(head[0], head[1], Math.max(7, (0.14 / head[2]) * focal), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(`${a.name} (${a.action})`, head[0] - 28, head[1] - 14);
+    });
+  };
+  drawStage(0.15);
+
+  const scrub = document.getElementById('dir-scrub');
+  scrub.addEventListener('input', () => {
+    const v = Number(scrub.value);
+    document.getElementById('dir-scrub-val').textContent = v.toFixed(2);
+    drawStage(v);
+  });
+
+  document.getElementById('btn-run-director').addEventListener('click', async () => {
+    state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/direct`, { method: 'POST', body: '{}' });
+    renderAll();
+  });
+
+  document.getElementById('btn-save-blocking').addEventListener('click', async () => {
+    const updated = JSON.parse(JSON.stringify(blk));
+    updated.camera.start_pos.z = Number(document.getElementById('cam-sz').value) || 4.2;
+    updated.camera.end_pos.z = Number(document.getElementById('cam-ez').value) || 3.1;
+    updated.camera.fov_deg = Number(document.getElementById('cam-fov').value) || 48;
+    updated.camera.easing = document.getElementById('cam-easing').value;
+    document.querySelectorAll('.act-x').forEach(inp => {
+      const idx = Number(inp.dataset.idx);
+      updated.actors[idx].start_pos.x = Number(inp.value) || 0;
+      updated.actors[idx].end_pos.x = Number(inp.value) || 0;
+    });
+    document.querySelectorAll('.act-z').forEach(inp => {
+      const idx = Number(inp.dataset.idx);
+      updated.actors[idx].start_pos.z = Number(inp.value) || 0;
+      updated.actors[idx].end_pos.z = Number(inp.value) || 0;
+    });
+    document.querySelectorAll('.act-yaw').forEach(inp => {
+      updated.actors[Number(inp.dataset.idx)].yaw_deg = Number(inp.value) || 0;
+    });
+    document.querySelectorAll('.act-action').forEach(sel => {
+      updated.actors[Number(sel.dataset.idx)].action = sel.value;
+    });
+    state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/blocking`, {
+      method: 'PUT',
+      body: JSON.stringify(updated),
+    });
+    renderAll();
+  });
 }
 
 function renderAssets(p) {

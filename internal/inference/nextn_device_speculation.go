@@ -103,7 +103,8 @@ const (
 // probe decodes at 42 to 54 tok/s drafted against 37 plainly; Qwen3.5-4B's four-token verify costs about two plain steps
 // beside its three 2 ms draft steps, so keeping half its drafts it decodes at about 57 tok/s drafted against 95
 // plainly. Each decoding's first use of the card is the open's, not a request's: 0.64 s of the 4B's load and 1.0 s of
-// the 27B's, its first request's first output 133 ms sooner on the 4B and 99 ms on the 27B.
+// the 27B's, its first request's first output 133 ms sooner on the 4B and 99 ms on the 27B. A refusal's open ends with
+// a third, plain decoding (judgeOwnDraftsBy).
 func (r *Runner) judgeOwnDrafts(ctx context.Context) error {
 	_, _, err := r.JudgeOwnDrafts(ctx, nil)
 	return err
@@ -117,11 +118,43 @@ func (r *Runner) JudgeOwnDrafts(ctx context.Context, recorded *bool) (refused, j
 	if !r.ownDraftLayer() {
 		return false, false, nil
 	}
-	refused, judged, err = judgeDrafts(recorded, func(plain bool) (float64, bool, error) { return r.probeDecodeRate(ctx, plain) })
-	if refused {
-		r.ownDraftsRefused.Store(true)
+	return r.judgeOwnDraftsBy(ctx, recorded, func(plain bool) (float64, bool, error) { return r.probeDecodeRate(ctx, plain) })
+}
+
+// errDraftProbeRelease: a judgement refused drafting and could not give back what its probes made (releaseDraftProbe).
+var errDraftProbeRelease = errors.New("inference: a refused judgement could not give back its drafted probe")
+
+// judgeOwnDraftsBy is JudgeOwnDrafts with probe, a decode of the probe text plainly or drafted (judgeDrafts).
+//   - a judgement that refuses drafting gives back what its probes made (releaseDraftProbe) and decodes the probe plainly
+//     once more, as an open given the recorded refusal decodes it, so the runner holds what that open holds whatever an
+//     earlier open recorded: Qwen3.5-4B's drafted probe had left about 149 MB in 9 allocations for the runner's life,
+//     its first open reading 9905024640 bytes at a 4096-token request's peak and every later one 9762234880
+//   - a judgement that keeps drafting keeps its drafted probe's state, through which its first request drafts
+func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, probe func(plain bool) (float64, bool, error)) (refused, judged bool, err error) {
+	refused, judged, err = judgeDrafts(recorded, probe)
+	if !refused {
+		return refused, judged, err
 	}
+	r.ownDraftsRefused.Store(true)
+	if !judged {
+		return refused, judged, err
+	}
+	if err = r.releaseDraftProbe(ctx); err != nil {
+		return refused, judged, errors.Join(errDraftProbeRelease, err)
+	}
+	_, _, err = probe(true)
 	return refused, judged, err
+}
+
+// releaseDraftProbe gives back what a judgement's probes made the runner hold: the drafted probe's speculation
+// (stopSpeculatingLocked) and what both probes' runs left the executor, its arena, staging and idle buffers
+// (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does.
+func (r *Runner) releaseDraftProbe(ctx context.Context) error {
+	if err := r.lockOpen(); err != nil {
+		return err
+	}
+	defer r.mu.Unlock()
+	return errors.Join(r.stopSpeculatingLocked(ctx), r.cuda.ReleaseStageMemory(ctx))
 }
 
 // judgeDrafts reaches the verdict on a model's own drafting from probe, a decode of the probe text plainly or drafted

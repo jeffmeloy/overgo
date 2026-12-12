@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"overgo/internal/checked"
 	"overgo/internal/cuda/executor"
@@ -43,7 +44,7 @@ type spanSlot struct {
 	refs   int
 }
 
-// startSpeculatingLocked gives the runner a speculating runner's frames when a request first speculates, so a runner never asked keeps the default executor and pool.
+// startSpeculatingLocked gives the runner a speculating runner's frames when a request first speculates, so a runner never asked keeps the default executor and pool; stopSpeculatingLocked gives them back.
 func (r *Runner) startSpeculatingLocked() error {
 	if r.speculating {
 		return nil
@@ -191,10 +192,41 @@ func holdSpanSlot(caches []*deviceKVCache, slot *spanSlot) {
 func (r *Runner) releaseSpanSlots(ctx context.Context) error {
 	var errs []error
 	for index, slot := range r.spanSlots {
-		if slot != nil && slot.refs == 0 && slot.buffer != nil {
-			errs = append(errs, slot.buffer.Release(ctx))
+		if slot != nil && slot.refs == 0 {
+			if slot.buffer != nil {
+				errs = append(errs, slot.buffer.Release(ctx))
+			}
 			r.spanSlots[index] = nil
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// errSpanSlotHeld: a runner stopped speculating while a cache still held a span slot, which then stays until the runner
+// closes.
+var errSpanSlotHeld = errors.New("inference: a cache holds a span slot past the runner's speculation")
+
+// stopSpeculatingLocked gives back what startSpeculatingLocked and the speculating requests after it made the runner
+// hold: the span slots, the verify spans' kept sessions, which write into them, the verify windows' rows and control
+// (qsaWindowControl) with the commits compiled over them, and the executor's kept frames and their
+// staging buffer, so a runner that no longer drafts holds what one that never drafted holds once its executor's pool is
+// trimmed. A later request that drafts starts speculating again through startSpeculatingLocked.
+func (r *Runner) stopSpeculatingLocked(ctx context.Context) error {
+	if !r.speculating {
+		return nil
+	}
+	r.speculating, r.spanned = false, spannedState{}
+	for identity := range r.decodeSessions {
+		if identity.output.span() {
+			delete(r.decodeSessions, identity)
+		}
+	}
+	// The kept frames go first: a captured span names its slot and its window's rows. The compiled commits go with the
+	// window, whose rows and words their feeds name (buildWindowCommit).
+	err := errors.Join(r.cuda.StopKeepingFrames(ctx), r.releaseSpanSlots(ctx), r.qsaWindow.release(ctx))
+	r.qsaWindow, r.qsaCommits = nil, nil
+	if slices.ContainsFunc(r.spanSlots[:], func(slot *spanSlot) bool { return slot != nil }) {
+		err = errors.Join(err, errSpanSlotHeld)
+	}
+	return err
 }

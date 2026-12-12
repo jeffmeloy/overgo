@@ -163,6 +163,34 @@ func (e *Executor) SetGraphExecCapacity(capacity int) error {
 	})
 }
 
+// StopKeepingFrames undoes SetGraphExecCapacity: the executor keeps the default captured graphs again, destroys the ones
+// it kept, whose frames may name the staging buffer, and gives that buffer back to the pool, so it holds what an executor
+// never raised holds, once the pool trims (ReleaseStageMemory). It runs whatever the caller's context says
+// (device.Worker.Cleanup).
+func (e *Executor) StopKeepingFrames(context.Context) error {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed || e.worker == nil {
+		return nil
+	}
+	return e.worker.Cleanup(func(state *device.State) error {
+		cache := &e.resources.graphExecs
+		if !cache.keepsFrames() && cache.staged.pointer == 0 {
+			return nil
+		}
+		cache.capacity = 0
+		if err := cache.drop(state); err != nil {
+			return err
+		}
+		staged := cache.staged
+		cache.staged = deviceBufferLease{}
+		return e.resources.buffers.release(state, staged)
+	})
+}
+
 // drop destroys every instantiated exec because device memory a captured
 // graph may reference has been freed: a replayed exec carries its kernel
 // parameters by value, so it would run over the freed range. The next

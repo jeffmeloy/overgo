@@ -666,28 +666,6 @@
       ]
     },
     {
-      "id": "draft-probe-release",
-      "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
-      "steps": [
-        {
-          "id": "do",
-          "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
-          "verify": "go test ./internal/inference -count=1 -run '^TestARefusedDraftLeavesNothingOnTheDevice$'",
-          "files": [
-            "internal/cuda/executor/graph_exec_cache.go",
-            "internal/inference/draft_probe_release_test.go",
-            "internal/inference/nextn_device_speculation.go",
-            "internal/inference/own_draft_judgement_model_test.go",
-            "internal/inference/span_slots.go"
-          ],
-          "rationale": "After judgeServedDrafts (modelcli/draft_verdict.go:88) refuses drafting, the drafted probe's ~149 MB in 9 allocations (nextn_device_speculation.go:116-145) stays for the runner's life on Qwen3.5-4B, whose verdict is always refused. A first open reads 9905024640 B at 4096 tokens, a second 9762234880: releasing it makes every open the lower one.\n\nNote: SQA-770: only attempt 1 carries it; peak reads the newest attempt, timing the median of five. Stays after linux-rebaseline.",
-          "depends_on": [
-            "linux-rebaseline/measure"
-          ]
-        }
-      ]
-    },
-    {
       "id": "norm-rounding",
       "title": "Every normalization kernel names the rounding of each step",
       "steps": [

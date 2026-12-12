@@ -12,12 +12,13 @@ import (
 
 // ShotTimelineItem represents one approved shot ready for FFmpeg assembly.
 type ShotTimelineItem struct {
-	ShotID       string
-	VideoAbs     string
-	AudioAbs     string
-	DialogText   string
-	DurationSec  float64
-	TransitionIn string // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
+	ShotID             string
+	VideoAbs           string
+	AudioAbs           string
+	DialogText         string
+	DurationSec        float64
+	TransitionIn       string // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
+	PreserveVideoAudio bool   // true for MiniMax H3 native lip-synced joint AV clips
 }
 
 // WriteSubtitlesSRT writes a standard SubRip (.srt) file aligned to cumulative shot durations.
@@ -110,7 +111,24 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		} else {
 			args = append(args, "-y", "-f", "lavfi", "-i", fmt.Sprintf("color=c=#0f172a:s=%dx%d:r=%d", width, height, fps))
 		}
-		if it.AudioAbs != "" {
+		if it.PreserveVideoAudio && (ext == ".mp4" || ext == ".mov" || ext == ".webm" || ext == ".mkv") {
+			// Preserve MiniMax H3's native 32 kHz lip-synced audio track directly from input 0.
+			af := "apad"
+			if opts.NormalizeAudio {
+				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"
+			}
+			fadeOutStart := math.Max(0.1, dur-0.05)
+			af += fmt.Sprintf(",afade=t=in:st=0:d=0.035,afade=t=out:st=%.3f:d=0.045", fadeOutStart)
+			args = append(args,
+				"-map", "0:v:0", "-map", "0:a:0?",
+				"-vf", vf,
+				"-af", af,
+				"-t", fmt.Sprintf("%.3f", dur),
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+				segOut,
+			)
+		} else if it.AudioAbs != "" {
 			af := "apad"
 			if opts.NormalizeAudio {
 				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"

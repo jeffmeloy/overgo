@@ -1262,8 +1262,26 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 
+	contMode := "new_clip"
+	validatedTail := ""
+	parentLastFrameRel := ""
+	if shot.Mode == "continue" {
+		parentAbs := ""
+		if parentTailPath != "" {
+			parentAbs = filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailPath))
+		}
+		res := h3.ResolveContinuation(parentAbs, p.Config.Width, p.Config.Height, fps, "")
+		contMode = res.Mode
+		if res.State != nil {
+			parentLastFrameRel = strings.TrimSpace(res.State.LastFramePNGPath)
+		}
+		if res.Mode == "native_latent_tail" {
+			validatedTail = parentAbs
+		}
+	}
+
 	// Collect visual reference files in exact <Picture 1..N> order:
-	// Character Face Cards -> Scene Location Card -> 3D Action Director Shaded / End-Keyframe Blocking PNGs.
+	// [Optional Previous Shot Final Frame for continuous flow] -> Character Face Cards -> Scene Location Card -> 3D Blocking.
 	var refPaths []string
 	addRef := func(rel string) {
 		rel = strings.TrimSpace(rel)
@@ -1273,6 +1291,12 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		abs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
 		if _, err := os.Stat(abs); err == nil {
 			refPaths = append(refPaths, abs)
+		}
+	}
+	if parentLastFrameRel != "" {
+		addRef(parentLastFrameRel)
+		if len(refPaths) == 1 && !strings.Contains(strings.ToLower(prompt), "closing frame of the previous shot") {
+			prompt = "CONTINUITY ANCHOR: Picture 1 is the exact closing frame of the previous shot; begin seamlessly from Picture 1 preserving lighting, wardrobe, and camera momentum.\n" + prompt
 		}
 	}
 	byID := map[string]CharacterCard{}
@@ -1296,20 +1320,6 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		addRef(shot.BlockingPasses.ShadedPath)
 		if graph == "fl2va" {
 			addRef(shot.BlockingPasses.EndKeyframePath)
-		}
-	}
-
-	contMode := "new_clip"
-	validatedTail := ""
-	if shot.Mode == "continue" {
-		parentAbs := ""
-		if parentTailPath != "" {
-			parentAbs = filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailPath))
-		}
-		res := h3.ResolveContinuation(parentAbs, p.Config.Width, p.Config.Height, fps, "")
-		contMode = res.Mode
-		if res.Mode == "native_latent_tail" {
-			validatedTail = parentAbs
 		}
 	}
 
@@ -1339,17 +1349,24 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		return VideoResult{}, err
 	}
 
+	// Extract final frame so the next continuous shot can anchor directly onto this clip's closing frame.
+	lastFrameRel := fmt.Sprintf("video/%s/%s_last_frame.png", shot.ID, attemptID)
+	lastFrameAbs, cleanLastFrame, _ := b.store.ArtifactPath(p.ID, lastFrameRel)
+	if err := ExtractLastFramePNG(ctx, abs, lastFrameAbs); err != nil {
+		cleanLastFrame = ""
+	}
 	tailRel := fmt.Sprintf("video/%s/%s_tail.json", shot.ID, attemptID)
 	absTail, cleanTail, err := b.store.ArtifactPath(p.ID, tailRel)
 	if err == nil {
 		_ = h3.SaveTailState(absTail, h3.AVTailState{
-			ShotID:         shot.ID,
-			AttemptID:      attemptID,
-			Engine:         string(p.Config.VideoEngine),
-			Width:          p.Config.Width,
-			Height:         p.Config.Height,
-			FPS:            fps,
-			HasAudioLatent: true,
+			ShotID:           shot.ID,
+			AttemptID:        attemptID,
+			Engine:           string(p.Config.VideoEngine),
+			Width:            p.Config.Width,
+			Height:           p.Config.Height,
+			FPS:              fps,
+			HasAudioLatent:   true,
+			LastFramePNGPath: cleanLastFrame,
 		}, nil)
 	}
 
@@ -1687,6 +1704,18 @@ func synthesizeEditInstruction(findings []ConsistencyFinding, fallback string) s
 
 func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error) {
 	editModel := nonEmpty(p.Config.EditModel, "LiveEdit")
+	// When MiniMax H3 ComfyUI worker is active, re-render a real corrected joint-AV clip via H3 Ref2VA/FL2VA.
+	isH3 := p.Config.VideoEngine == EngineMiniMaxH3FL2VA || p.Config.VideoEngine == EngineMiniMaxH3Ref2VA
+	if isH3 && strings.TrimSpace(p.Config.ComfyURL) != "" {
+		editedShot := shot
+		editedShot.Seed = shot.Seed + 101
+		res, err := b.RenderShotVideo(ctx, p, editedShot, attemptID, instruction, p.Config.LoRAs, shot.LatentTailPath)
+		if err != nil {
+			return VideoResult{}, err
+		}
+		res.QANotes = fmt.Sprintf("Edited/re-rendered via MiniMax H3 (%s): %s", p.Config.VideoEngine, truncateText(instruction, 140))
+		return res, nil
+	}
 	// When edit_model targets the active Wan 2.1 video diffusion model directly, re-render a real
 	// corrected GPU MP4 clip using the controlling model's edit instruction + shifted seed.
 	if p.Config.VideoEngine == EngineOvergoWan && editModel == p.Config.VideoModel && strings.TrimSpace(p.Config.VideoModel) != "" {

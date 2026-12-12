@@ -121,16 +121,17 @@ func (w *ComfyWorker) UploadImage(ctx context.Context, localPath string) (string
 	return parsed.Name, nil
 }
 
-// BuildWorkflowGraph builds a clean, deterministic ComfyUI API graph for MiniMax H3
-// with chained LoRA loaders (including optional Pika H3 Flex 6-step LCM), reference images,
-// and AV decode/save.
+// BuildWorkflowGraph builds a real ComfyUI API graph using ComfyUI's native
+// MiniMaxH3ReferenceToVideo + SamplerCustomAdvanced + VAEDecode + VAEDecodeAudio +
+// CreateVideo + SaveVideo nodes (plus chained LoRA loaders for Pika H3 Flex 6-step LCM
+// and up to 3 curated film LoRAs).
 func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 	unet := spec.UNETFile
 	if unet == "" {
 		if spec.Graph == "fl2va" {
-			unet = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+			unet = "minimax_h3_fl2va_pruned_fp8_scaled.safetensors"
 		} else {
-			unet = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+			unet = "minimax_h3_ref2va_pruned_fp8_scaled.safetensors"
 		}
 	}
 	enc := spec.EncoderFile
@@ -145,14 +146,35 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 	if avae == "" {
 		avae = "minimax_h3_audio_vae_fp32.safetensors"
 	}
-	sampler := "euler"
+	fps := spec.FPS
+	if fps <= 0 {
+		fps = 24
+	}
+	width := spec.Width
+	if width <= 0 {
+		width = 832
+	}
+	height := spec.Height
+	if height <= 0 {
+		height = 480
+	}
+	// MiniMax H3 temporal VAE requires length == 17*k + 5 (e.g. 56, 73, 90, 107, 124).
+	length := spec.Frames
+	if length < 22 {
+		length = 56
+	}
+	length = length + (5-(length%17)+17)%17
+
+	sampler := "res_multistep"
 	steps := spec.Steps
 	if steps <= 0 {
-		steps = 24
+		steps = 20
 	}
 	if spec.UseSpeedLoRA {
 		sampler = "lcm"
-		steps = 6
+		if spec.Steps <= 0 || spec.Steps > 12 {
+			steps = 6
+		}
 	}
 
 	graph := map[string]any{
@@ -162,7 +184,7 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		},
 		"2": map[string]any{
 			"class_type": "CLIPLoader",
-			"inputs":     map[string]any{"clip_name": enc, "type": "minimax_h3"},
+			"inputs":     map[string]any{"clip_name": enc, "type": "minimax", "device": "default"},
 		},
 		"3": map[string]any{
 			"class_type": "VAELoader",
@@ -174,12 +196,16 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		},
 	}
 
-	// Chain LoRAs (optional Pika H3 Flex + up to 3 curated LoRAs) onto model output.
+	// Chain LoRAs (optional Pika H3 Flex 6-step LCM + up to 3 curated LoRAs) onto model output.
 	modelRef := []any{"1", 0}
 	nextID := 10
 	loras := make([]LoRANodeSpec, 0, len(spec.LoRAs)+1)
 	if spec.UseSpeedLoRA {
-		loras = append(loras, LoRANodeSpec{File: "pika_h3_flex_lcm_lora.safetensors", Strength: 1.0})
+		speedFile := "pika_h3_flex_ref2va_v1_bf16.safetensors"
+		if spec.Graph == "fl2va" {
+			speedFile = "pika_h3_flex_fl2va_v1_bf16.safetensors"
+		}
+		loras = append(loras, LoRANodeSpec{File: speedFile, Strength: 1.0})
 	}
 	loras = append(loras, spec.LoRAs...)
 	for _, lr := range loras {
@@ -196,57 +222,97 @@ func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
 		modelRef = []any{id, 0}
 	}
 
-	// Reference images for Ref2VA / FL2VA conditioning.
-	refNodeIDs := make([][]any, 0, len(uploadedRefs))
-	for _, name := range uploadedRefs {
+	// Upload & wire up to 9 reference images in exact <Picture 1..N> order into MiniMaxH3ReferenceToVideo.
+	condInputs := map[string]any{
+		"clip":              []any{"2", 0},
+		"vae":               []any{"3", 0},
+		"audio_vae":         []any{"4", 0},
+		"prompt":            spec.Prompt,
+		"width":             width,
+		"height":            height,
+		"length":            length,
+		"aspect_ratio_mode": "match",
+	}
+	for i, name := range uploadedRefs {
+		if i >= 9 {
+			break
+		}
 		id := fmt.Sprintf("%d", nextID)
 		nextID++
 		graph[id] = map[string]any{
 			"class_type": "LoadImage",
 			"inputs":     map[string]any{"image": name},
 		}
-		refNodeIDs = append(refNodeIDs, []any{id, 0})
-	}
-
-	condInputs := map[string]any{
-		"clip":   []any{"2", 0},
-		"prompt": spec.Prompt,
-	}
-	for i, ref := range refNodeIDs {
-		condInputs[fmt.Sprintf("image_%d", i+1)] = ref
+		condInputs[fmt.Sprintf("ref_images.ref_image_%d", i)] = []any{id, 0}
 	}
 	graph["50"] = map[string]any{
-		"class_type": "MiniMaxH3Conditioning",
+		"class_type": "MiniMaxH3ReferenceToVideo",
 		"inputs":     condInputs,
 	}
 
-	sampleInputs := map[string]any{
-		"model":        modelRef,
-		"conditioning": []any{"50", 0},
-		"width":        spec.Width,
-		"height":       spec.Height,
-		"frames":       spec.Frames,
-		"fps":          spec.FPS,
-		"steps":        steps,
-		"sampler_name": sampler,
-		"seed":         spec.Seed,
+	graph["55"] = map[string]any{
+		"class_type": "RandomNoise",
+		"inputs":     map[string]any{"noise_seed": spec.Seed},
 	}
-	if spec.ParentTailFile != "" {
-		sampleInputs["tail_state"] = spec.ParentTailFile
+	graph["56"] = map[string]any{
+		"class_type": "BasicGuider",
+		"inputs": map[string]any{
+			"model":        modelRef,
+			"conditioning": []any{"50", 0},
+		},
+	}
+	graph["57"] = map[string]any{
+		"class_type": "KSamplerSelect",
+		"inputs":     map[string]any{"sampler_name": sampler},
+	}
+	graph["58"] = map[string]any{
+		"class_type": "BasicScheduler",
+		"inputs": map[string]any{
+			"model":     modelRef,
+			"scheduler": "simple",
+			"steps":     steps,
+			"denoise":   1.0,
+		},
 	}
 	graph["60"] = map[string]any{
-		"class_type": "MiniMaxH3AVSampler",
-		"inputs":     sampleInputs,
+		"class_type": "SamplerCustomAdvanced",
+		"inputs": map[string]any{
+			"noise":        []any{"55", 0},
+			"guider":       []any{"56", 0},
+			"sampler":      []any{"57", 0},
+			"sigmas":       []any{"58", 0},
+			"latent_image": []any{"50", 1},
+		},
+	}
+	graph["65"] = map[string]any{
+		"class_type": "VAEDecode",
+		"inputs": map[string]any{
+			"samples": []any{"60", 0},
+			"vae":     []any{"3", 0},
+		},
+	}
+	graph["66"] = map[string]any{
+		"class_type": "VAEDecodeAudio",
+		"inputs": map[string]any{
+			"samples": []any{"60", 0},
+			"vae":     []any{"4", 0},
+		},
+	}
+	graph["68"] = map[string]any{
+		"class_type": "CreateVideo",
+		"inputs": map[string]any{
+			"images": []any{"65", 0},
+			"audio":  []any{"66", 0},
+			"fps":    float64(fps),
+		},
 	}
 	graph["70"] = map[string]any{
-		"class_type": "MiniMaxH3AVDecodeSave",
+		"class_type": "SaveVideo",
 		"inputs": map[string]any{
-			"video_latent":    []any{"60", 0},
-			"audio_latent":    []any{"60", 1},
-			"video_vae":       []any{"3", 0},
-			"audio_vae":       []any{"4", 0},
-			"fps":             spec.FPS,
+			"video":           []any{"68", 0},
 			"filename_prefix": "bookstudio_h3",
+			"format":          "mp4",
+			"codec":           "h264",
 		},
 	}
 	return graph
@@ -321,6 +387,25 @@ func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, erro
 	}
 }
 
+// FreeMemory asks ComfyUI to unload cached models and reclaim GPU VRAM.
+func (w *ComfyWorker) FreeMemory(ctx context.Context) error {
+	if w.BaseURL == "" {
+		return nil
+	}
+	body := bytes.NewReader([]byte(`{"unload_models":true,"free_memory":true}`))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.BaseURL+"/free", body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := w.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
 func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filename, subfolder, mediaType string, ready bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.BaseURL+"/history/"+url.PathEscape(promptID), nil)
 	if err != nil {
@@ -335,18 +420,20 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 	if err != nil {
 		return "", "", "", false, err
 	}
+	type fileRef struct {
+		Filename  string `json:"filename"`
+		Subfolder string `json:"subfolder"`
+		Type      string `json:"type"`
+	}
 	var hist map[string]struct {
+		Status struct {
+			StatusStr string `json:"status_str"`
+			Messages  []any  `json:"messages"`
+		} `json:"status"`
 		Outputs map[string]struct {
-			Videos []struct {
-				Filename  string `json:"filename"`
-				Subfolder string `json:"subfolder"`
-				Type      string `json:"type"`
-			} `json:"videos"`
-			Gifs []struct {
-				Filename  string `json:"filename"`
-				Subfolder string `json:"subfolder"`
-				Type      string `json:"type"`
-			} `json:"gifs"`
+			Videos []fileRef `json:"videos"`
+			Gifs   []fileRef `json:"gifs"`
+			Images []fileRef `json:"images"`
 		} `json:"outputs"`
 	}
 	if err := json.Unmarshal(raw, &hist); err != nil {
@@ -356,6 +443,9 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 	if !ok {
 		return "", "", "", false, nil
 	}
+	if strings.EqualFold(entry.Status.StatusStr, "error") {
+		return "", "", "", false, fmt.Errorf("comfy execution error for %s: %v", promptID, entry.Status.Messages)
+	}
 	for _, node := range entry.Outputs {
 		if len(node.Videos) > 0 {
 			v := node.Videos[0]
@@ -363,6 +453,11 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 		}
 		if len(node.Gifs) > 0 {
 			v := node.Gifs[0]
+			return v.Filename, v.Subfolder, v.Type, true, nil
+		}
+		// Newer ComfyUI SaveVideo nodes emit MP4 files under outputs[node].images.
+		if len(node.Images) > 0 {
+			v := node.Images[0]
 			return v.Filename, v.Subfolder, v.Type, true, nil
 		}
 	}

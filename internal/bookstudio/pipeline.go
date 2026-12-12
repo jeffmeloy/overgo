@@ -831,14 +831,16 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					if dur <= 0 {
 						dur = sh.TargetSeconds
 					}
+					isH3NativeAV := (att.Engine == EngineMiniMaxH3Ref2VA || att.Engine == EngineMiniMaxH3FL2VA) && strings.HasSuffix(strings.ToLower(att.VideoPath), ".mp4")
 					item := ShotTimelineItem{
-						ShotID:       sh.ID,
-						VideoAbs:     filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
-						DialogText:   sh.DialogText,
-						DurationSec:  dur,
-						TransitionIn: sh.TransitionIn,
+						ShotID:             sh.ID,
+						VideoAbs:           filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
+						DialogText:         sh.DialogText,
+						DurationSec:        dur,
+						TransitionIn:       sh.TransitionIn,
+						PreserveVideoAudio: isH3NativeAV,
 					}
-					if sh.AudioPath != "" {
+					if sh.AudioPath != "" && !isH3NativeAV {
 						item.AudioAbs = filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(sh.AudioPath))
 					}
 					items = append(items, item)

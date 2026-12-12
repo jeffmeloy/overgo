@@ -77,7 +77,8 @@ func TestAVTailStateSaveAndCompatibilityFallback(t *testing.T) {
 
 func TestComfyWorkerEndToEndMock(t *testing.T) {
 	var sawUpload, sawPrompt bool
-	var gotSteps int
+	var gotSteps, gotLength int
+	var gotSampler, gotCondClass string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/system_stats":
@@ -95,12 +96,19 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 				} `json:"prompt"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if s, ok := body.Prompt["60"].Inputs["steps"].(float64); ok {
+			if s, ok := body.Prompt["58"].Inputs["steps"].(float64); ok {
 				gotSteps = int(s)
+			}
+			if sm, ok := body.Prompt["57"].Inputs["sampler_name"].(string); ok {
+				gotSampler = sm
+			}
+			gotCondClass = body.Prompt["50"].ClassType
+			if l, ok := body.Prompt["50"].Inputs["length"].(float64); ok {
+				gotLength = int(l)
 			}
 			_, _ = w.Write([]byte(`{"prompt_id":"pid-42"}`))
 		case r.URL.Path == "/history/pid-42":
-			_, _ = w.Write([]byte(`{"pid-42":{"outputs":{"70":{"videos":[{"filename":"clip.mp4","subfolder":"","type":"output"}]}}}}`))
+			_, _ = w.Write([]byte(`{"pid-42":{"outputs":{"70":{"images":[{"filename":"clip.mp4","subfolder":"","type":"output"}]}}}}`))
 		case r.URL.Path == "/view":
 			_, _ = w.Write([]byte("FAKE-MP4-BYTES"))
 		default:
@@ -125,8 +133,9 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	if !sawUpload || !sawPrompt || gotSteps != 6 || string(mp4) != "FAKE-MP4-BYTES" {
-		t.Fatalf("unexpected render state: upload=%v prompt=%v steps=%d bytes=%q", sawUpload, sawPrompt, gotSteps, string(mp4))
+	if !sawUpload || !sawPrompt || gotSteps != 6 || gotSampler != "lcm" || gotCondClass != "MiniMaxH3ReferenceToVideo" || gotLength%17 != 5 || string(mp4) != "FAKE-MP4-BYTES" {
+		t.Fatalf("unexpected render state: upload=%v prompt=%v steps=%d sampler=%q cond=%q len=%d bytes=%q",
+			sawUpload, sawPrompt, gotSteps, gotSampler, gotCondClass, gotLength, string(mp4))
 	}
 }
 

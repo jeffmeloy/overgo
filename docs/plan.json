@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. Consolidate duplicates only when the remaining check still detects the regression. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Run reliability, capability and adaptation work independently through this plan. Protect live tools, correct greedy input and cover assembly and child execution before narrowing credit. Start bind/crosswalk and qwen4/contract independently on the host. During card holds prioritize offline dataset parity, recorded captures and CPU fits. Serialize live runs on one card and respect quiet periods. Keep Linux measurement independent of experiments. Group first-output and load-time investigations by metric, batch only proved common fixes, retain every target and verifier and reuse one matching measurement. Combine ready steps when they share a reversible change. Keep the full production constant census, tree-wide error enforcement and test migration mandatory outside Linux certification. Escalate any defect affecting Linux evidence before close. Use the pinned combine_sharegpt reference and existing readers, runners, receipts and scorecard. Start with one authorized local MOSS task and Qwen3.5-4B. Explore on cached fit and development data. Compare the next search with a fixed policy on unseen families at equal budgets. Keep all exploratory results out of qualification, serving and scorecard credit. Qualify on the proven handoff and final kernels, invalidate changed evidence and audit the frozen candidate once. For promotion check affected cells and require a current full campaign scorecard covering the candidate. File a measurement row when needed. Retain conservative reach on incomplete evidence. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
+  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. For each deterministic boundary identify the defensive branches, fixtures and duplicate runs it replaces. Remove them with the change once an invalid state is unrepresentable or the retained check catches the failure. Preserve distinct integration coverage. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Preserve the published Linux baseline. Run reliability, capability and adaptation work independently through this plan. Use proven fixture readers for test selection and executed code for cell credit. Measure shared changes by distinct tests and wall time, counting overlaps once. Separate calibration from arithmetic, storage access from content interpretation and device lifetime from execution where actual reruns justify the split. Keep dataset parity and qwen4/contract independent on the host. During card holds prioritize offline dataset parity, recorded captures and CPU fits. Serialize live runs on one card and respect quiet periods. Keep Linux measurement independent of experiments. Group first-output and load-time investigations by metric, batch only proved common fixes, retain every target and verifier and reuse one matching measurement. Combine ready steps when they share a reversible change. Keep the full production constant census, tree-wide error enforcement and test migration mandatory outside Linux certification. Escalate any defect affecting Linux evidence before close. Use the pinned combine_sharegpt reference and existing readers, runners, receipts and scorecard. Start with one authorized local MOSS task and Qwen3.5-4B. Explore on cached fit and development data. Compare the next search with a fixed policy on unseen families at equal budgets. Keep all exploratory results out of qualification, serving and scorecard credit. Qualify on the proven handoff and final kernels, invalidate changed evidence and audit the frozen candidate once. For promotion check affected cells and require a current full campaign scorecard covering the candidate. File a measurement row when needed. Retain conservative reach on incomplete evidence. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -16,6 +16,25 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "fixture-reach",
+      "title": "A test-only fixture change reaches its readers without rerunning every importer of its directory",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A test-only fixture change reaches its readers without rerunning every importer of its directory",
+          "verify": "go test ./internal/landing -count=1 -run '^TestANonGoFileOrPureImportReachesOnlyItsPackagesTests$' \u0026\u0026 go test -tags=wholetree ./internal/landing -count=1 -run '^TestReachInvariants$'",
+          "files": [
+            "internal/landing/lanes.go",
+            "internal/landing/executed_reach.go",
+            "internal/landing/package_level_reach_test.go",
+            "internal/landing/reach_invariants_wholetree_test.go",
+            "internal/repoanalysis/tracked_documents.go"
+          ],
+          "rationale": "Replay e7acfe89b. The dataset pin reached 174 Web UI tests and alone invalidated 156 prior passes in replay. Use DocumentReaders for proven test fixtures in gate and re-test. Preserve direct, manifest, cross-package and embedded readers. Check additions, edits, moves and deletions across both trees. Keep broad reach on dynamic or unknown reads. Extend existing fixture cases and reach invariants. Require zero missed readers and net savings. No path exemptions."
+        }
+      ]
+    },
+    {
       "id": "cell-credit-by-executed-code",
       "title": "A measured cell keeps its credit until code its own run executed changes, so a fix re-measures only the cells it reached",
       "steps": [
@@ -28,10 +47,43 @@
             "internal/gosource",
             "internal/landing"
           ],
-          "rationale": "SQA-780. Narrow the corrected command closure only with complete untimed executed reach, including subprocesses and actual inputs, data, recipe and environment. Timed binaries stay uninstrumented. Rerun failed or affected cells. Fall back to the full command closure on missing evidence. Replay the same changes against full selection, require zero misses and measure time saved net of capture costs.",
+          "rationale": "SQA-780. Narrow the command closure only with complete untimed reach across executed code, children, assembly, reads, recipe and environment. Keep timed binaries uninstrumented. Rerun failures and affected cells. Use full reach on uncertainty. Replay reader-only fixtures and real changes to host calibration, CUDA lifetime and store reads. Compare with full selection for zero misses. Deduplicate overlapping reruns and report net savings after capture.",
           "depends_on": [
             "selection-cleanup/real-children",
             "linux-integrity/assembly"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "device-checks",
+      "title": "Cut time spent waiting for the card and reloading compatible models during verification",
+      "steps": [
+        {
+          "id": "turn",
+          "title": "Reserve the card before a targeted GPU test starts its execution clock",
+          "verify": "go test ./internal/landing -count=1 -run '^TestARunLikeALandingRecordsWhatItRan$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestARunLikeALandingRecordsWhatItRan$'",
+          "files": [
+            "cmd/loop/main.go",
+            "cmd/loop/run_like_landing_test.go",
+            "internal/landing/run_like_landing.go",
+            "internal/landing/run_like_landing_test.go",
+            "internal/landing/lanes.go",
+            "internal/processcontrol/card.go",
+            "internal/processcontrol/turn.go"
+          ],
+          "rationale": "Support named cudatest checks through cmd/loop -run-tests -card using Go test selection. Reuse lane admission. Separate queue time from execution and honor explicit deadlines. Extend existing fixtures with a fake turn. Cancel while queued without launching. On release start the target once and inherit the turn. Leave host work independent. Reject empty selections, propagate failures and credit only complete tests on clean inputs. Keep cycle tags and timeout defaults unchanged."
+        },
+        {
+          "id": "moss-reuse",
+          "title": "Measure resident MOSS reuse across compatible workflow sections while preserving cold-start coverage",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestServedMossCompletesEveryUltraSection$'",
+          "files": [
+            "internal/latentimage/sft_band_model_test.go"
+          ],
+          "rationale": "The SFT section check took 5m50s at e7acfe89b. Compare fresh loads with Generator.Reset for compatible sections under matched inputs. Preserve cold starts and every section. Reload on incompatibility, propagate other errors and close on all exits. Check latent and image parity against fresh runs, change order to expose state leaks and verify release. Count loads, elapsed time and peak-device-memory. Keep reuse only for measured savings within budget. Retain cold isolation otherwise.",
+          "depends_on": [
+            "cuda-cleanup/media"
           ]
         }
       ]
@@ -1533,10 +1585,11 @@
             "internal/plan",
             "internal/processcontrol"
           ],
-          "rationale": "Compare the existing broad selection with executed reach on real changes before narrowing. Include child processes, non-Go reads, changed data and environment, and unknown reach. A missed affected test blocks adoption. Run the conservative scope on incomplete evidence. Remove redundant selection only with complete lane coverage and measured savings including instrumentation cost.",
+          "rationale": "Compare full and executed selection on real changes to fixtures, children, calibration, CUDA workers and store reads. Count unique affected tests and elapsed time net of instrumentation. Keep conservative reach for missing inputs, data or environment evidence. Require complete coverage and zero misses before retiring broad selection. For unexplained reruns, isolate the smallest shared boundary with a reproducer before any refactor. Preserve every genuine dependency.",
           "depends_on": [
             "selection-cleanup/real-children",
-            "linux-integrity/assembly"
+            "linux-integrity/assembly",
+            "fixture-reach/do"
           ]
         }
       ]
@@ -1554,7 +1607,7 @@
             "cmd",
             "docs"
           ],
-          "rationale": "The first stage of server-split (e47b40ffb in overgo-split, 432 files): the types the web UI layer shares with the runtimes move beneath them (modelapi, devicestats, evidenceindex; devicelibraries names, dynlib loads), so capabilityruntime and eight packages' test binaries link no CUDA (cmd/release, cmd/sbom, agentloop, envsetting, inferencesurface, modelartifact, modelswap, remoterelay). Lands after the rows in flight, whose files it overlaps.",
+          "rationale": "Use e47b40ffb in overgo-split after overlapping work lands. Move shared types below UI and runtimes. Keep devicelibraries names separate from dynlib loading. Prove capabilityruntime and eight test binaries no longer link CUDA (cmd/release, cmd/sbom, agentloop, envsetting, inferencesurface, modelartifact, modelswap, remoterelay). Compare actual link and rerun sets. Keep acquisition and cleanup out of pure type consumers. Delete redundant forwarding as callers move.",
           "depends_on": [
             "linux-rebaseline/measure"
           ]
@@ -1980,7 +2033,7 @@
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "Search all packages, including tagged tests. Resolve uncovered plumbing in its owning package before final enforcement. Real weights require an upstream, ComfyUI or parity pin comparison. Preserve distinct device, integration, race and failure checks on the smallest faithful inputs. Retire duplicates only with a surviving regression proof or an impossible state. Compare suite cost, scope and coverage with the original inventory.",
+          "rationale": "Cover all packages and tags. Require an upstream, ComfyUI or parity pin for real-weight numeric checks. Keep distinct device, integration, race and failure coverage. For each replacement show the retained check catches the regression or the invalid state is impossible. Remove duplicate runs and fixtures. Compare production and test size, bytes of fixtures, model loads, elapsed time and coverage with the original inventory. Account for remaining costs by contract.",
           "depends_on": [
             "synthetic-plumbing/server",
             "synthetic-plumbing/cache",

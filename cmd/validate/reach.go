@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/scorecard"
 )
 
@@ -28,10 +29,12 @@ func reachedCells(ctx context.Context, root, storeRoot string, compared *scoreca
 	if compared == nil || compared.Commit == "" {
 		return func(ModelValidation) bool { return true }, nil
 	}
-	listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", "-z", compared.Commit, "HEAD")
+	listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", "--no-renames", "-z", compared.Commit, "HEAD")
 	if err != nil {
 		return nil, err
 	}
+	// A renamed file is listed under both its names (--no-renames): the name it leaves may be a source only the tree
+	// before held.
 	changed := strings.FieldsFunc(string(listed), func(separator rune) bool { return separator == 0 })
 	// Each build's closure is listed once. A checkout whose commands cannot be listed chooses no cells: its run stops
 	// on the refusal, and carries none unchosen.
@@ -83,9 +86,10 @@ func reaches(ctx context.Context, root, storeRoot string, cell ModelValidation, 
 	return false, nil
 }
 
-// buildsCommands says file is code of the package that builds cells' commands, compiled into validate.
+// buildsCommands says file is code of the package that builds cells' commands, compiled into validate: any file of its
+// directory but a test (gosource.Unlisted), its Go, its assembly were it to hold any, and what it embeds.
 func buildsCommands(file string) bool {
-	return path.Dir(file) == validateDirectory && strings.HasSuffix(file, ".go") && !strings.HasSuffix(file, "_test.go")
+	return path.Dir(file) == validateDirectory && gosource.Unlisted(file)
 }
 
 // readBy says file is one of reads, the paths a command reads, or stands under one read whole: a file deleted from a

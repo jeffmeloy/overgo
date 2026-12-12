@@ -283,3 +283,58 @@ func TestTheLibraryFactsNameTheLinuxLibraries(t *testing.T) {
 		t.Log("no NVIDIA library is installed here")
 	}
 }
+
+// TestAssemblyChangesExecutionIdentity holds the execution identities and the inference surface's digest to the
+// assembly a package of their closure compiles (SQA-787): in a tree whose picture capability and text runner link a
+// package of Go and an assembly kernel, and whose speech capability does not, an edit of the kernel alone, and then its
+// renaming, each move the picture's and the text runner's identities and the surface's digest, and leave the speech
+// identity where it was. Go files alone had been counted, and an edit of internal/hostexpert's AVX2 kernels kept every
+// identity.
+func TestAssemblyChangesExecutionIdentity(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content) }
+	kernel := func(body string) string {
+		return "#include \"textflag.h\"\n\nTEXT ·rows(SB), NOSPLIT, $0\n\t" + body + "\n"
+	}
+	write("go.mod", "module fixture\n\ngo 1.26\n")
+	write("internal/mediacapability/catalog.go", "package mediacapability\n\nimport (\n\t_ \"fixture/internal/capabilityruntime\"\n\t_ \"fixture/internal/picture\"\n\t_ \"fixture/internal/speech\"\n)\n")
+	write("internal/capabilityruntime/runtime.go", "package capabilityruntime\n")
+	write("internal/picture/picture.go", "package picture\n\nimport _ \"fixture/internal/hostkernel\"\n")
+	write("internal/speech/speech.go", "package speech\n")
+	write("internal/inference/inference.go", "package inference\n\nimport _ \"fixture/internal/hostkernel\"\n")
+	write("internal/cuda/executor/executor.go", "package executor\n")
+	write("internal/modelrecipe/recipe.go", "package modelrecipe\n")
+	write("internal/hostkernel/rows.go", "package hostkernel\n\nfunc rows()\n")
+	write("internal/hostkernel/rows.s", kernel("RET"))
+	write("kernels/manifest.json", "{}")
+	write("kernels/cuda/ops.cu", "")
+	const picture, speech, runner = "fixture/internal/picture", "fixture/internal/speech", "fixture/" + textRunner
+	count := func() (map[string]string, string) {
+		t.Helper()
+		counted, _, err := identities(t.Context(), root)
+		testcheck.NoError(t, err)
+		return counted, testcheck.Must(computeSurface(t.Context(), root))(t)
+	}
+	before, surface := count()
+	for _, change := range []struct {
+		what string
+		make func() error
+	}{
+		{"an edit of the kernel alone", func() error { write("internal/hostkernel/rows.s", kernel("MOVQ $0, AX\n\tRET")); return nil }},
+		{"the kernel renamed", func() error {
+			return os.Rename(filepath.Join(root, "internal/hostkernel/rows.s"), filepath.Join(root, "internal/hostkernel/rows_kernel.s"))
+		}},
+	} {
+		testcheck.NoError(t, change.make())
+		after, digest := count()
+		if after[picture] == before[picture] || after[runner] == before[runner] || digest == surface {
+			t.Errorf("%s left the picture's identity moved %t, the text runner's %t and the surface's digest %t: want all three moved",
+				change.what, after[picture] != before[picture], after[runner] != before[runner], digest != surface)
+		}
+		if after[speech] != before[speech] {
+			t.Errorf("%s moved the identity of the speech capability, which links no assembly", change.what)
+		}
+		before, surface = after, digest
+	}
+}

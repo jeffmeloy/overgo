@@ -241,10 +241,7 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 	if err != nil || receipt.ExitCode != 0 {
 		return nil, nil, fmt.Errorf("inference surface: go env: exit=%d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(failure.String()))
 	}
-	binding, err := packageFiles(catalog)
-	if err != nil {
-		return nil, nil, err
-	}
+	binding := packageFiles(catalog)
 	read := sources{}
 	counted, refused = map[string]string{}, map[string][]string{}
 	for _, entry := range append(slices.Clone(catalog.Imports), catalog.ImportPath, module+"/"+textRunner) {
@@ -254,11 +251,7 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 		packages, modules := reach(listed, module, entry, module+"/"+capabilityExecutor)
 		files := slices.Clone(binding)
 		for _, pkg := range packages {
-			own, err := packageFiles(pkg)
-			if err != nil {
-				return nil, nil, err
-			}
-			files = append(files, own...)
+			files = append(files, packageFiles(pkg)...)
 			if pkg.ImportPath != module+"/"+kernelPackage {
 				continue
 			}
@@ -285,11 +278,7 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 		if !found {
 			return counted, refused, nil
 		}
-		own, err := packageFiles(pkg)
-		if err != nil {
-			return nil, nil, err
-		}
-		binders = append(binders, own...)
+		binders = append(binders, packageFiles(pkg)...)
 	}
 	identity, undeclared, err := read.digest(root, binders, nil, "")
 	if err != nil {

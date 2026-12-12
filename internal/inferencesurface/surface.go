@@ -21,7 +21,7 @@ import (
 
 // surfaceRoots are the packages whose dependency closure is the
 // inference code surface: the runner, the CUDA executor, and the recipe
-// resolution that binds a model to them. Every Go file the closure
+// resolution that binds a model to them. Every source the closure
 // compiles is part of the surface.
 var surfaceRoots = []string{"./internal/inference", "./internal/cuda/executor", "./internal/modelrecipe"}
 
@@ -39,7 +39,7 @@ var surfaceKernels = []string{"kernels/manifest.json", "kernels/cuda"}
 var identityAddressed = []string{"internal/overgodb", "internal/runrecord"}
 
 // Digest digests the inference code surface of the tree at root: the
-// non-test Go sources and embedded files of every module-local package in
+// compiled sources and embedded files of every module-local package in
 // the closure of surfaceRoots, the kernel sources, and the version of every
 // other module the closure compiles. A long-form record keyed to
 // the surface survives commits that cannot move a rate or a long-context
@@ -87,11 +87,7 @@ func computeSurface(ctx context.Context, root string) (string, error) {
 	}
 	var files []string
 	for _, pkg := range packages {
-		sources, err := packageFiles(pkg)
-		if err != nil {
-			return "", err
-		}
-		files = append(files, sources...)
+		files = append(files, packageFiles(pkg)...)
 	}
 	kernels, err := kernelFiles(root)
 	if err != nil {
@@ -100,25 +96,14 @@ func computeSurface(ctx context.Context, root string) (string, error) {
 	return digestFiles(root, append(files, kernels...), modules...)
 }
 
-// packageFiles are the files of one package a build of it reads: its non-test
-// Go sources, generated ones among them, and the files it embeds.
-func packageFiles(pkg Package) ([]string, error) {
-	entries, err := os.ReadDir(pkg.Dir)
-	if err != nil {
-		return nil, err
-	}
+// packageFiles are the files of one package a build of it reads: the sources it compiles (gosource.Package.Compiled),
+// its assembly kernels among them, and the files it embeds.
+func packageFiles(pkg Package) []string {
 	var files []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
+	for _, name := range slices.Concat(pkg.Compiled(), pkg.EmbedFiles) {
 		files = append(files, filepath.Join(pkg.Dir, name))
 	}
-	for _, embedded := range pkg.EmbedFiles {
-		files = append(files, filepath.Join(pkg.Dir, embedded))
-	}
-	return files, nil
+	return files
 }
 
 // kernelFiles are the kernel sources of the tree at root: the manifest and

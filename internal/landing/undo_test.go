@@ -229,3 +229,36 @@ func TestUndoJudgesNonGoTestChecksFromTheirExecution(t *testing.T) {
 		t.Errorf("browser assertion failure ended as %v, message:\n%s", err, message)
 	}
 }
+
+// TestUndoRestoresAssembly undoes a change to the assembly a package compiles beside its Go, which changes what it does
+// as its Go would (SQA-787): an edit of a kernel, and a kernel renamed, which deletes it under its old name and adds it
+// under the new. With the kernel restored under both names the check fails, and the message says so. The undo had
+// restored production Go and embedded files alone, so host-expert-pairs/do (2b9db2e05) said its check failed with
+// internal/hostexpert/rows_amd64.go restored and both of its changed kernels kept.
+func TestUndoRestoresAssembly(t *testing.T) {
+	t.Parallel()
+	for _, change := range []struct {
+		name, check, restored string
+		make                  func(*repoFixture)
+	}{
+		{"an edited kernel", "grep -q shipped p/rows.s", "p/rows.s", func(fixture *repoFixture) { fixture.write("p/rows.s", "// shipped\n") }},
+		{"a renamed kernel", "test -f p/kernel.s && test ! -f p/rows.s", "p/kernel.s, p/rows.s", func(fixture *repoFixture) {
+			fixture.git("mv", "p/rows.s", "p/kernel.s")
+			fixture.write("p/kernel.s", "// shipped\n")
+		}},
+	} {
+		fixture := newRowFixture(t, map[string]string{"p/p.go": undoneValue, "p/rows.s": "// base\n"})
+		editPlan(t, fixture, func(document *plan.Plan) {
+			document.Items[0].Steps[0].Verify = change.check
+		})
+		fixture.git("add", "-A")
+		fixture.git("commit", "-q", "-m", "the row's check")
+		change.make(fixture)
+		l := fixture.candidate()
+		l.Log = &bytes.Buffer{}
+		err := l.verify(t.Context())
+		if undone := strings.Join(l.undone, "\n"); err != nil || !strings.Contains(undone, "with "+change.restored+" restored to ") || !strings.Contains(undone, change.check+" fails") {
+			t.Errorf("%s ended as %v, its undo:\n%s\nprinting:\n%s", change.name, err, undone, printed(l))
+		}
+	}
+}

@@ -127,16 +127,7 @@ func TestPublishedRecordCarryingOlderReadingLeavesSurfaceUncovered(t *testing.T)
 func surfaceRepository(t *testing.T) (root string, move func(version int) string) {
 	t.Helper()
 	root = t.TempDir()
-	runGit := func(args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = root
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	runGit := func(args ...string) string { return surfaceGit(t, root, args...) }
 	runGit("init", "-q", "-b", "master")
 	runGit("config", "user.email", "test@example.com")
 	runGit("config", "user.name", "Test")
@@ -151,6 +142,18 @@ func surfaceRepository(t *testing.T) (root string, move func(version int) string
 		runGit("commit", "-q", "-m", fmt.Sprintf("the model at %d", version))
 		return runGit("rev-parse", "HEAD")
 	}
+}
+
+// surfaceGit runs git with args in the repository at root and gives what it printed.
+func surfaceGit(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // servingRowAt gives a row whose one serving reading was taken at commit, carried or not, its newest attempt at newestNS.
@@ -203,5 +206,69 @@ func TestACyclesRecordCoversWhatItCredited(t *testing.T) {
 	}
 	if err := CheckPublishedCoversSurface(t.Context(), root, records); err == nil {
 		t.Fatal("a cycle's record covers HEAD after a later landing moved what a cycle measures")
+	}
+}
+
+// TestAssemblyMovesTheSurface holds what a cycle measures to the assembly its commands compile (SQA-787): in a module
+// whose every cycle command links a package of Go and an assembly kernel, an edit of the kernel alone, its renaming
+// (under both names, the one it left deleted) each touch the surface and count as a landing that moved it, a change to a test
+// of that package or a kernel of a package no command links does not, and a kernel renamed to a name no build compiles
+// still moves it by the name it left. Go files alone had been read, so an edit of internal/hostexpert's AVX2 kernels
+// counted no move.
+func TestAssemblyMovesTheSurface(t *testing.T) {
+	t.Parallel()
+	root, move := surfaceRepository(t)
+	git := func(args ...string) string { return surfaceGit(t, root, args...) }
+	testcheck.WriteTextFile(t, root, "internal/model/rows.s", "// base\n")
+	testcheck.WriteTextFile(t, root, "internal/model/model_test.go", "package model\n")
+	testcheck.WriteTextFile(t, root, "internal/model/wide.go", "package model\n")
+	testcheck.WriteTextFile(t, root, "internal/unlinked/unlinked.go", "package unlinked\n")
+	testcheck.WriteTextFile(t, root, "internal/unlinked/rows.s", "// base\n")
+	base := move(1)
+	records := t.TempDir()
+	row := servingRowAt(t)
+	taken := time.Date(2026, time.December, 11, 10, 0, 0, 0, time.UTC)
+	testcheck.Must(Publish(records, taken.Add(time.Minute), Record{Commit: base, Rows: []Row{row(base, false, taken.UnixNano())}}))(t)
+	moves := 0
+	for _, change := range []struct {
+		name    string
+		make    func()
+		touched []string
+		moved   bool
+	}{
+		{"an edit of the kernel alone", func() { testcheck.WriteTextFile(t, root, "internal/model/rows.s", "// shipped\n") },
+			[]string{"internal/model/rows.s"}, true},
+		{"the kernel renamed", func() { git("mv", "internal/model/rows.s", "internal/model/kernel.s") },
+			[]string{"internal/model/rows.s", "internal/model/kernel.s"}, true},
+		{"a test of the kernel's package", func() { testcheck.WriteTextFile(t, root, "internal/model/model_test.go", "package model // changed\n") },
+			nil, false},
+		{"a kernel of a package no command links", func() { testcheck.WriteTextFile(t, root, "internal/unlinked/rows.s", "// shipped\n") },
+			nil, false},
+		{"the kernel renamed to a name no build compiles", func() { git("mv", "internal/model/kernel.s", "internal/model/kernel.s.orig") },
+			[]string{"internal/model/kernel.s"}, true},
+		{"a source edited so its build constraint leaves it out", func() {
+			testcheck.WriteTextFile(t, root, "internal/model/wide.go", "//go:build never\n\npackage model\n")
+		}, []string{"internal/model/wide.go"}, true},
+	} {
+		change.make()
+		git("add", "-A")
+		git("commit", "-q", "-m", change.name)
+		closure := testcheck.Must(SurfaceClosure(t.Context(), root))(t)
+		for _, file := range change.touched {
+			if !TouchesSurface(root, file, closure) {
+				t.Errorf("after %s, %s does not touch what a cycle measures", change.name, file)
+			}
+		}
+		if change.moved {
+			moves++
+		}
+		if _, moved, err := LandingsThatMovedTheSurface(t.Context(), root, records, closure); err != nil || moved != moves {
+			t.Errorf("after %s, %d landings moved what a cycle measures (%v), want %d", change.name, moved, err, moves)
+		}
+	}
+	// A deleted kernel is a name only the tree before held, and a deleted test touches nothing a command compiles.
+	closure := testcheck.Must(SurfaceClosure(t.Context(), root))(t)
+	if !TouchesSurface(root, "internal/model/rows.s", closure) || TouchesSurface(root, "internal/model/gone_test.go", closure) {
+		t.Error("a deleted kernel of a package the commands link does not touch what a cycle measures, or a deleted test does")
 	}
 }

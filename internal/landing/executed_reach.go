@@ -416,9 +416,14 @@ func holdsGo(base, tree treeAt, directory string) (bool, error) {
 	return len(before)+len(after) > 0, err
 }
 
-// compiledByName says a build of its directory's package on this machine compiles the file name, no Go, by its name and
-// extension alone, as go/build chooses assembly, C and .syso files, whatever build lines it holds.
+// compiledByName says a build of its directory's package on this machine compiles the file at the slash path name by its
+// name and extension alone, as go/build chooses Go, assembly, C and .syso files, whatever build lines it holds: no test
+// and nothing under testdata (gosource.Unlisted). It reads no tree, so it judges a file either tree holds alike: one
+// the change deletes or renames away as well as one it adds or edits.
 func compiledByName(name string) bool {
+	if !gosource.Unlisted(name) {
+		return false
+	}
 	context := build.Default
 	context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }
 	matched, err := context.MatchFile(path.Dir(name), path.Base(name))

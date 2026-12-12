@@ -40,8 +40,9 @@ func SurfaceClosure(ctx context.Context, root string) (map[string]bool, error) {
 }
 
 // CommandClosure lists what the binary go builds for build, a go list's arguments, reads of the checkout at root: each
-// package it links, the files those embed and the patterns that named them, and, where build asks for a test binary
-// (-test), the test files compiled into it. It is the one closure a cycle's trigger (SurfaceClosure) and a cell's reach
+// package it links, the files each compiles (gosource.Package.Compiled: its Go and assembly among them, and, where
+// build asks for a test binary (-test), the test files compiled into it), its sources the build's constraints leave
+// out, the files those embed and the patterns that named them. It is the one closure a cycle's trigger (SurfaceClosure) and a cell's reach
 // (cmd/validate reachedCells) both read, each through TouchesSurface, so a change the trigger counts inside a cell's
 // command reaches that cell: reach had read a table of one package a task, which left out what cmd/evaluate and
 // cmd/recipe import beside it (SQA-780).
@@ -63,46 +64,41 @@ func CommandClosure(ctx context.Context, root string, build ...string) (map[stri
 			continue
 		}
 		closure[inside] = true
-		for _, file := range pkg.EmbedFiles {
+		// A test binary's variant of a package compiles its tests among its Go files. The sources this build's
+		// constraints leave out are named too: the closure is read against changed files, and one changed into being
+		// left out was compiled before (gosource.Package.Excluded).
+		for _, file := range slices.Concat(pkg.Compiled(), pkg.Excluded(), pkg.EmbedFiles) {
 			closure[path.Join(inside, file)] = true
 		}
 		for _, pattern := range pkg.EmbedPatterns {
 			closure["embed:"+path.Join(inside, strings.TrimPrefix(pattern, "all:"))] = true
 		}
-		if !variant {
-			continue
-		}
-		for _, file := range pkg.GoFiles {
-			if strings.HasSuffix(file, testFileSuffix) {
-				closure[path.Join(inside, file)] = true
-			}
-		}
 	}
 	return closure, nil
 }
 
-// testFileSuffix ends the name of a Go test file, testPackageSuffix the import path of a package's external tests, and
-// testBinarySuffix the bracketed name go list gives the test binary a package is compiled for.
+// testPackageSuffix ends the import path of a package's external tests, and testBinarySuffix the bracketed name go list
+// gives the test binary a package is compiled for.
 const (
-	testFileSuffix    = "_test.go"
 	testPackageSuffix = "_test"
 	testBinarySuffix  = ".test]"
 )
 
-// TouchesSurface reports whether a changed file moves what the commands of closure measure: a non-test Go file of a
-// package in the closure, a file the closure names as embedded or as a test compiled in, the module's requirements,
-// or a path under a surface prefix.
+// TouchesSurface reports whether a changed file moves what the commands of closure measure: a file the closure names as
+// compiled (its Go, assembly and every other source gosource.Package.Compiled names, tests a test binary compiles
+// among them) or embedded, the module's requirements, or a path under a surface prefix.
 func TouchesSurface(root, file string, closure map[string]bool) bool {
-	switch {
-	case closure[file], slices.Contains(surfaceFiles, file), slices.ContainsFunc(surfacePrefixes, func(prefix string) bool { return strings.HasPrefix(file, prefix) }):
-		return true
-	case strings.HasSuffix(file, ".go") && !strings.HasSuffix(file, testFileSuffix) && !strings.Contains(file, "/testdata/") && closure[path.Dir(file)]:
+	if closure[file] || slices.Contains(surfaceFiles, file) || slices.ContainsFunc(surfacePrefixes, func(prefix string) bool { return strings.HasPrefix(file, prefix) }) {
 		return true
 	}
-	// Existing files use the resolved list. Missing files may have matched a
-	// directory or glob before deletion, so retain that coverage conservatively.
+	// Existing files use the resolved list. A missing file, deleted or renamed away, is one only the tree before held:
+	// it may have been a source of a package in the closure, or matched a directory or glob before deletion, so that
+	// coverage is retained conservatively.
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(file))); !errors.Is(err, os.ErrNotExist) {
 		return err != nil
+	}
+	if closure[path.Dir(file)] && gosource.Unlisted(file) {
+		return true
 	}
 	for key := range closure {
 		pattern, embedded := strings.CutPrefix(key, "embed:")
@@ -151,9 +147,9 @@ func LandingsThatMovedTheSurface(ctx context.Context, root, records string, clos
 	return bestCommit, bestMoved, nil
 }
 
-// surfaceMovesSince counts commits in commit..HEAD that touch the measured surface.
+// surfaceMovesSince counts commits in commit..HEAD that touch the measured surface, a renamed file under both its names.
 func surfaceMovesSince(ctx context.Context, root, commit string, closure map[string]bool) (int, error) {
-	log, err := gitauthority.Query(ctx, root, "log", "--name-only", "-z", "--format=%x00%H", commit+"..HEAD")
+	log, err := gitauthority.Query(ctx, root, "log", "--name-only", "--no-renames", "-z", "--format=%x00%H", commit+"..HEAD")
 	if err != nil {
 		return 0, err
 	}

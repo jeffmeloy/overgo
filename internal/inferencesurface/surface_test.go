@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/gosource"
 	"overgo/internal/testcheck"
 )
 
@@ -45,8 +46,9 @@ func TestDigestFilesIsPathAndContentBound(t *testing.T) {
 }
 
 // Moves returns, of the repository-relative paths a change touches, the
-// ones that move the inference surface: a non-test Go source in a package of
-// the closure, a file one of them embeds, a kernel source, or go.mod, which
+// ones that move the inference surface: a source a package of the closure
+// compiles, a file deleted from such a package's directory that may have been
+// one (gosource.Unlisted), a file one of them embeds, a kernel source, or go.mod, which
 // pins the versions of the other modules the closure compiles. A record keyed
 // to the surface expires when one of them changes, so a landing can name what
 // it is about to expire before it commits rather than learn it from a review
@@ -62,7 +64,7 @@ func Moves(ctx context.Context, root string, paths []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	directories := map[string]bool{}
+	directories, compiled := map[string]bool{}, map[string]bool{}
 	embedded := map[string]bool{}
 	var patterns []embedPattern
 	for _, pkg := range packages {
@@ -71,6 +73,9 @@ func Moves(ctx context.Context, root string, paths []string) ([]string, error) {
 			return nil, err
 		}
 		directories[surfaceKey(directory)] = true
+		for _, name := range pkg.Compiled() {
+			compiled[surfaceKey(filepath.Join(directory, name))] = true
+		}
 		for _, name := range pkg.EmbedFiles {
 			embedded[surfaceKey(filepath.Join(directory, name))] = true
 		}
@@ -87,11 +92,12 @@ func Moves(ctx context.Context, root string, paths []string) ([]string, error) {
 		kernel := slices.ContainsFunc(surfaceKernels, func(source string) bool {
 			return key == surfaceKey(source) || strings.HasPrefix(key, surfaceKey(source)+"/")
 		})
-		source := strings.HasSuffix(key, ".go") && !strings.HasSuffix(key, "_test.go") && directories[surfaceKey(filepath.Dir(key))]
 		removed, err := removedEmbed(root, changed, key, patterns)
 		if err != nil {
 			return nil, err
 		}
+		_, absent := os.Stat(filepath.Join(root, changed))
+		source := compiled[key] || errors.Is(absent, fs.ErrNotExist) && directories[surfaceKey(filepath.Dir(key))] && gosource.Unlisted(key)
 		if kernel || source || embedded[key] || removed || key == surfaceKey("go.mod") {
 			moves = append(moves, filepath.ToSlash(changed))
 		}

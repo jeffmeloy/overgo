@@ -54,23 +54,19 @@ func overrunClock(bound time.Duration, say func()) (began, stop func()) {
 	return began, stop
 }
 
-// productionGo says a changed path is production Go, the code a change's behaviour lives in: a Go file, not a test,
-// not testdata.
-func productionGo(path string) bool {
-	return strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && !strings.Contains("/"+path, "/testdata/")
-}
-
-// production says which of the change's written and named paths are production: production Go, and a file a package
-// of the build embeds, as the kernels' PTX and a package's own records are. An undo run that restored the Go alone ran
-// the old Go on a change's new kernels, and the check of their fixed-order sums passed there (fixed-order/do). A file
-// is embedded only by a package in a directory above it, so those directories alone are listed.
+// production says which of the change's written and named paths are production: a source a package's build compiles,
+// by its name in either tree (compiledByName: its Go, and the assembly, C and .syso files beside it), and a file a
+// package of the build embeds, as the kernels' PTX and a package's own records are. An undo run that restored the Go
+// alone ran the old Go on a change's new kernels, and the check of their fixed-order sums passed there (fixed-order/do),
+// and the old Go on its new assembly kernels (SQA-787). A file is embedded only by a package in a directory above it,
+// so those directories alone are listed.
 func (l *landing) production(ctx context.Context) (map[string]bool, error) {
 	if l.produced != nil {
 		return l.produced, nil
 	}
 	produced, above := map[string]bool{}, map[string]bool{}
 	for _, path := range slices.Concat(l.written, l.paths) {
-		if productionGo(path) {
+		if compiledByName(path) {
 			produced[path] = true
 			continue
 		}

@@ -31,8 +31,9 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 		git("add", "-A")
 		git("commit", "-q", "-m", message)
 	}
+	// The closure names a package and each file it compiles, as scorecard.CommandClosure lists them.
 	surface := func(context.Context, string) (map[string]bool, error) {
-		return map[string]bool{"internal/evaluation": true}, nil
+		return map[string]bool{"internal/evaluation": true, "internal/evaluation/a.go": true}, nil
 	}
 	world := &improvement{ctx: t.Context(), watch: true, root: repository, store: store, surface: surface}
 	fix := plan.Dispatch{Item: "run-lanes", Step: "do", Verify: "go test ./internal/evaluation -run '^TestTheFix$'"}

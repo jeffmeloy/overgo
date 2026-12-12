@@ -198,3 +198,60 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		t.Error("with no scorecard record a serving cell is left unmeasured")
 	}
 }
+
+// TestAssemblyReachesLinkedCells holds a cell's reach to the assembly its command's binary compiles (SQA-787): in a
+// module whose evaluate command links a package of Go and an assembly kernel and whose recipe command does not, an edit
+// of the kernel alone, its renaming and its deletion each reach the benchmark cell evaluate runs and leave the serving
+// cell recipe runs standing, and a kernel of a package no command links reaches neither. Go files alone had been read,
+// so an edit of internal/hostexpert's AVX2 kernels chose no cell.
+func TestAssemblyReachesLinkedCells(t *testing.T) {
+	t.Parallel()
+	repository, _ := fixtureRepository(t)
+	git := func(args ...string) string {
+		return runTestGit(t, repository, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
+	}
+	write := func(file, text string) { testcheck.WriteTextFile(t, repository, file, text) }
+	write("go.mod", "module overgo\n\ngo 1.26\n")
+	write("cmd/evaluate/main.go", "package main\n\nimport _ \"overgo/internal/hostkernel\"\n\nfunc main() {}\n")
+	write("cmd/recipe/main.go", "package main\n\nimport _ \"overgo/internal/servingattempt\"\n\nfunc main() {}\n")
+	write("internal/servingattempt/doc.go", "package servingattempt\n")
+	write("internal/hostkernel/rows.go", "package hostkernel\n")
+	write("internal/hostkernel/rows.s", "// base\n")
+	write("internal/unlinked/doc.go", "package unlinked\n")
+	write("internal/unlinked/rows.s", "// base\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "the fixture's commands")
+	before := git("rev-parse", "HEAD")
+	cell := func(name string, task recipe.Task, validation string) ModelValidation {
+		return ModelValidation{
+			Model: testutil.ArtifactID(t, artifact.KindModel, name), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, name),
+			ModelName: name, Kind: task, Validation: validation, Location: "/models/" + name + ".gguf", Directory: "/models/" + name,
+		}
+	}
+	cells := []ModelValidation{cell("benchmark", recipe.TaskInference, "mmlu-pro"), cell("serving", recipe.TaskInference, servingValidation)}
+	for _, change := range []struct {
+		name string
+		make func()
+		want []string
+	}{
+		{"an edit of the kernel alone", func() { write("internal/hostkernel/rows.s", "// shipped\n") }, []string{"benchmark"}},
+		{"the kernel renamed", func() { git("mv", "internal/hostkernel/rows.s", "internal/hostkernel/kernel.s") }, []string{"benchmark"}},
+		{"the kernel deleted", func() { git("rm", "-q", "internal/hostkernel/kernel.s") }, []string{"benchmark"}},
+		{"a kernel of a package no command links", func() { write("internal/unlinked/rows.s", "// shipped\n") }, nil},
+	} {
+		change.make()
+		git("add", "-A")
+		git("commit", "-q", "-m", change.name)
+		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", &scorecard.Record{Commit: before}, cells))(t)
+		var got []string
+		for _, each := range cells {
+			if reached(each) {
+				got = append(got, each.ModelName)
+			}
+		}
+		if !slices.Equal(got, change.want) {
+			t.Errorf("%s reaches %v, want %v", change.name, got, change.want)
+		}
+		before = git("rev-parse", "HEAD")
+	}
+}

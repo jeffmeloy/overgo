@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -25,6 +26,39 @@ type Package struct {
 	Module                                                       *struct{ Path, Version string }
 	Error                                                        *struct{ Err string }
 	DepsErrors                                                   []struct{ Err string }
+
+	// The files beside its Go that a build compiles or links (Compiled).
+	CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles, SwigFiles, SwigCXXFiles, SysoFiles []string
+	// The sources beside its Go that this build's constraints leave out (Excluded).
+	IgnoredOtherFiles []string
+}
+
+// Compiled are the files, by name in Dir, that a build of the package compiles or links, as go list names them: its Go
+// and cgo sources, the assembly, C, C++, Objective-C, Fortran, header and SWIG files beside them, and its system
+// objects (.syso), which go build links whole. The C, C++, Objective-C, Fortran and SWIG ones a package holds only with
+// cgo; a non-cgo package compiles its Go, assembly (and the headers it includes) and .syso files. A file its build
+// constraints leave out, a test, and a file it embeds are none of them. Every code identity, a cycle's trigger and a
+// cell's reach read a package's sources here, so a change to a kernel in assembly counts as a change to its Go would
+// (SQA-787: they had read Go files alone, and an edit of internal/hostexpert's AVX2 kernels moved nothing).
+func (pkg Package) Compiled() []string {
+	return slices.Concat(pkg.GoFiles, pkg.CgoFiles, pkg.CFiles, pkg.CXXFiles, pkg.MFiles, pkg.HFiles, pkg.FFiles, pkg.SFiles,
+		pkg.SwigFiles, pkg.SwigCXXFiles, pkg.SysoFiles)
+}
+
+// Excluded are the package's sources this build's constraints leave out, as go list names them, tests aside. A build
+// compiles none of them, so no identity holds them; a list of changed files counts them (scorecard.CommandClosure),
+// since it says a file changed and not how: one edited so that its constraint now leaves it out was compiled until
+// that edit.
+func (pkg Package) Excluded() []string {
+	return slices.DeleteFunc(slices.Concat(pkg.IgnoredGoFiles, pkg.IgnoredOtherFiles), func(name string) bool { return !Unlisted(name) })
+}
+
+// Unlisted says a changed file that no listing at hand names counts as compiled by the package of its directory: any
+// but a Go test file or one under testdata, neither of which a package's build compiles. A file deleted from a tree or
+// renamed away in it is one: only the other tree held it, and without a listing of that tree what its build compiled is
+// unknown, so it is counted.
+func Unlisted(name string) bool {
+	return !strings.HasSuffix(name, "_test.go") && !strings.Contains("/"+name, "/testdata/")
 }
 
 // ListGraph is the package graph one go list of the checkout at root gives, in its order: the packages the arguments

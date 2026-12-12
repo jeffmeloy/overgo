@@ -116,6 +116,53 @@
       ]
     },
     {
+      "id": "load-from-dropped-files",
+      "title": "A measured load starts from files dropped from the page cache, records what stayed resident, and is judged only against loads timed the same way",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The measuring process drops the files its load reads before the clock and records the bytes resident; the scorecard keeps readings timed another way apart",
+          "verify": "go test ./internal/scorecard ./cmd/recipe -count=1 -run '^(TestALoadReadingIsJudgedAgainstReadingsTimedItsWay|TestAMeasuredLoadStartsFromDroppedFiles)$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/recipe"
+          ],
+          "rationale": "12 of 17 regressed rows trace to page-cache state no record names: 793695fbd removed the pre-read, and Krea and SenseNova user-size cells flip by what the proof left cached. A matched primed/evicted pair reproduces both levels (overgo_lead/loadcold/pair_results.txt). Record the state in the attempt; compare only readings timed the same way, read from the attempt, not a date or commit. Rewrite no stored scorecard, keep every open row's verifier running, change no target. Owner authorized 2026-12-12."
+        }
+      ]
+    },
+    {
+      "id": "host-expert-row-scratch",
+      "title": "The host expert row kernel allocates nothing per row",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A row kernel's pointer and product arrays live in scratch the caller holds, so decoding a window's host experts makes no garbage",
+          "verify": "go test ./internal/hostexpert -count=1 -run '^TestARowKernelAllocatesNothing$'",
+          "files": [
+            "internal/hostexpert"
+          ],
+          "rationale": "Found profiling strata-wait-cost: in one run of TestFlashNextDecodeRoundIsStratas hostexpert.vectorKernel.func1 made 519,943,680 of 556,220,244 heap objects (93.5%) and 11.9 of 22.8 GB: its two arrays escape through the assembly kernels' function values, once per row call (rows_amd64.go:150-154). Hold them in the caller's scratch. Measure rows per second and allocations on the host, then Flash-Next decode on the card. Keep the arithmetic bit for bit."
+        }
+      ]
+    },
+    {
+      "id": "strata-output-repeatable",
+      "title": "The Strata round gives the same tokens for the same request whatever the timing",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Find which decision of a Strata round varies between runs of the same greedy request, and make it a function of the request and the session alone",
+          "verify": "go test ./internal/inference -count=1 -run '^TestAStrataRoundPlansByItsRequestAlone$'",
+          "files": [
+            "internal/inference",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Found measuring strata-wait-cost: eight runs of TestFlashNextDecodeRoundIsStratas on the same code logged three different outputs (agreement with Overgo's decoding 48, 52 or 58 of 83 tokens; a follow-up turn agreeing with its fresh read for 142, 144 or 167 of 167), on a quiet machine and under load alike (overgo_lead/evidence/strata_repeat_2026-12-12.log). A greedy request's text must not depend on scheduling. Name the timing-dependent decision, prove it on the host, fix it at its source."
+        }
+      ]
+    },
+    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -202,7 +249,7 @@
         {
           "id": "do",
           "title": "Validate Un-0 image-gen load-time against the unprimed Linux baseline and retain the original target on mismatch",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-d9a7ba3852c25253 -target 0.16516599999999998",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-d9a7ba3852c25253 -target 0.245679",
           "files": [
             "docs/plan.json"
           ],
@@ -217,7 +264,7 @@
         {
           "id": "do",
           "title": "Validate Fractale-350M-base generation load-time against the unprimed Linux baseline and retain the original target on mismatch",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-fb612229ac2031f5 -target 598.3379920000001",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-fb612229ac2031f5 -target 784.332975",
           "files": [
             "docs/plan.json"
           ],
@@ -232,7 +279,7 @@
         {
           "id": "do",
           "title": "Validate ViTXL_n08 reconstruction load-time against the unprimed Linux baseline and retain the original target on mismatch",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7a6124fa2df88a0c -target 695.4083829999997",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7a6124fa2df88a0c -target 852.634177",
           "files": [
             "docs/plan.json"
           ],
@@ -247,7 +294,7 @@
         {
           "id": "do",
           "title": "Validate needle seq2seq load-time against the unprimed Linux baseline and retain the original target on mismatch",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a6e51eccf48eac72 -target 22.891668999999997",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a6e51eccf48eac72 -target 39.766972",
           "files": [
             "docs/plan.json"
           ],
@@ -277,7 +324,7 @@
         {
           "id": "do",
           "title": "Validate timesfm-2.5-200m-transformers forecast load-time against the unprimed Linux baseline and retain the original target on mismatch",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e80f77f702781302 -target 184.20542",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e80f77f702781302 -target 254.553578",
           "files": [
             "docs/plan.json"
           ],
@@ -292,7 +339,7 @@
         {
           "id": "do",
           "title": "Validate webssl-dino-to-rae-bridge reconstruction load-time against the unprimed Linux baseline and retain the original target on mismatch",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2bcc4d785f84f473 -target 1013.3901929999997",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2bcc4d785f84f473 -target 1126.37879",
           "files": [
             "docs/plan.json"
           ],

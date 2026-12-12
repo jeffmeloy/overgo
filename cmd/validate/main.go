@@ -415,7 +415,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		plan = plan.Chosen(chosen, compared)
 	}
 	if *reached {
-		chosen, err := reachedCells(ctx, *root, compared, registered)
+		chosen, err := reachedCells(ctx, *root, storeRoot, compared, registered)
 		if err != nil {
 			return err
 		}

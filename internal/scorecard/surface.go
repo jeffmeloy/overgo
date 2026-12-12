@@ -18,12 +18,16 @@ import (
 
 // A cycle measures what the commands its cells run execute, so a commit moves what it measures
 // only when it changes a Go package in the closure of one of them, a file such a package embeds,
-// or a file the kernels live in. The closure is what go list reports, not a list kept by hand.
+// the module's own requirements, or a file the kernels live in. The closure is what go list reports,
+// not a list kept by hand.
 var (
 	// surfaceCommands are the commands a cycle's cells run.
 	surfaceCommands = []string{"./cmd/evaluate", "./cmd/train", "./cmd/longform", "./cmd/recipe", "./cmd/server", "./cmd/validate"}
 	// surfacePrefixes are the paths outside Go packages a cell's computation reads.
 	surfacePrefixes = []string{"kernels/"}
+	// surfaceFiles are the module's requirements, which decide the build of every package a command links: a bumped
+	// dependency changes every binary, and had counted as no move of what a cycle measures.
+	surfaceFiles = []string{"go.mod", "go.sum"}
 )
 
 // surfaceCommitAbbreviation bounds the commit hash length printed in surface diagnostics.
@@ -32,32 +36,67 @@ const surfaceCommitAbbreviation = 12
 // SurfaceClosure lists cycle packages and resolved embedded files through the package graph.
 //   - declared patterns retain conservative coverage for deleted inputs
 func SurfaceClosure(ctx context.Context, root string) (map[string]bool, error) {
-	graph, err := gosource.ListGraph(ctx, root, true, surfaceCommands...)
+	return CommandClosure(ctx, root, surfaceCommands...)
+}
+
+// CommandClosure lists what the binary go builds for build, a go list's arguments, reads of the checkout at root: each
+// package it links, the files those embed and the patterns that named them, and, where build asks for a test binary
+// (-test), the test files compiled into it. It is the one closure a cycle's trigger (SurfaceClosure) and a cell's reach
+// (cmd/validate reachedCells) both read, each through TouchesSurface, so a change the trigger counts inside a cell's
+// command reaches that cell: reach had read a table of one package a task, which left out what cmd/evaluate and
+// cmd/recipe import beside it (SQA-780).
+func CommandClosure(ctx context.Context, root string, build ...string) (map[string]bool, error) {
+	graph, err := gosource.ListGraph(ctx, root, true, build...)
 	if err != nil {
 		return nil, fmt.Errorf("go list the cycle's commands: %w", err)
 	}
 	closure := map[string]bool{}
 	for _, pkg := range graph {
-		if inside, found := strings.CutPrefix(pkg.ImportPath, "overgo/"); found {
-			closure[inside] = true
-			for _, file := range pkg.EmbedFiles {
+		// A package compiled for a test binary is listed as "path [tested.test]", and the tested package's external
+		// tests as "tested_test [tested.test]", which stand in the tested package's directory.
+		imported, binary, variant := strings.Cut(pkg.ImportPath, " [")
+		if tested := strings.TrimSuffix(binary, testBinarySuffix); variant && imported == tested+testPackageSuffix {
+			imported = tested
+		}
+		inside, found := strings.CutPrefix(imported, "overgo/")
+		if !found {
+			continue
+		}
+		closure[inside] = true
+		for _, file := range pkg.EmbedFiles {
+			closure[path.Join(inside, file)] = true
+		}
+		for _, pattern := range pkg.EmbedPatterns {
+			closure["embed:"+path.Join(inside, strings.TrimPrefix(pattern, "all:"))] = true
+		}
+		if !variant {
+			continue
+		}
+		for _, file := range pkg.GoFiles {
+			if strings.HasSuffix(file, testFileSuffix) {
 				closure[path.Join(inside, file)] = true
-			}
-			for _, pattern := range pkg.EmbedPatterns {
-				closure["embed:"+path.Join(inside, strings.TrimPrefix(pattern, "all:"))] = true
 			}
 		}
 	}
 	return closure, nil
 }
 
-// touchesSurface reports whether a changed file moves what a cycle measures: a non-test Go file of a
-// package in the closure, a file the closure names as embedded, or a path under a surface prefix.
-func touchesSurface(root, file string, closure map[string]bool) bool {
+// testFileSuffix ends the name of a Go test file, testPackageSuffix the import path of a package's external tests, and
+// testBinarySuffix the bracketed name go list gives the test binary a package is compiled for.
+const (
+	testFileSuffix    = "_test.go"
+	testPackageSuffix = "_test"
+	testBinarySuffix  = ".test]"
+)
+
+// TouchesSurface reports whether a changed file moves what the commands of closure measure: a non-test Go file of a
+// package in the closure, a file the closure names as embedded or as a test compiled in, the module's requirements,
+// or a path under a surface prefix.
+func TouchesSurface(root, file string, closure map[string]bool) bool {
 	switch {
-	case closure[file], slices.ContainsFunc(surfacePrefixes, func(prefix string) bool { return strings.HasPrefix(file, prefix) }):
+	case closure[file], slices.Contains(surfaceFiles, file), slices.ContainsFunc(surfacePrefixes, func(prefix string) bool { return strings.HasPrefix(file, prefix) }):
 		return true
-	case strings.HasSuffix(file, ".go") && !strings.HasSuffix(file, "_test.go") && !strings.Contains(file, "/testdata/") && closure[path.Dir(file)]:
+	case strings.HasSuffix(file, ".go") && !strings.HasSuffix(file, testFileSuffix) && !strings.Contains(file, "/testdata/") && closure[path.Dir(file)]:
 		return true
 	}
 	// Existing files use the resolved list. Missing files may have matched a
@@ -121,7 +160,7 @@ func surfaceMovesSince(ctx context.Context, root, commit string, closure map[str
 	moved := 0
 	for entry := range strings.SplitSeq(strings.TrimPrefix(string(log), "\x00"), "\x00\x00") {
 		_, files, _ := strings.Cut(entry, "\x00")
-		if slices.ContainsFunc(strings.Split(strings.TrimPrefix(files, "\n"), "\x00"), func(file string) bool { return file != "" && touchesSurface(root, file, closure) }) {
+		if slices.ContainsFunc(strings.Split(strings.TrimPrefix(files, "\n"), "\x00"), func(file string) bool { return file != "" && TouchesSurface(root, file, closure) }) {
 			moved++
 		}
 	}

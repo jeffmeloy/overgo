@@ -506,26 +506,49 @@ func commandBuild(args []string) []string {
 // fixtureTree is where the checkout's committed fixtures are, which a test reads by its own path (testcheck.FixturePath).
 const fixtureTree = "fixtures"
 
-// repositoryInputs names, by their bytes, the files in the checkout at root a cell's command reads: each argument that
-// names one relative to root, a directory read whole, its grounding, and the committed files its producer reads by its
-// own path or through a manifest (producerReads); for go test, the fixture tree and each tested package's testdata,
-// which its tests read by their own paths. files keeps each file's digest for the run. A default directory, a
-// manifest's media and the smoke oracles had been left out, then every sibling of a file taken in, which missed a
-// suite's pictures in another directory and voided cells on an unrelated edit beside their grounding (SQA-687).
-func repositoryInputs(root string, cell ModelValidation, args []string, files map[string]string) (string, error) {
+// commandReads names the paths in the checkout at root a cell's command reads beside its binary, each relative to root
+// and whether or not it stands there now: each argument that names one, its grounding, the committed files its producer
+// reads by its own path or through a manifest (producerReads); for go test, the fixture tree and each tested package's
+// testdata, which its tests read by their own paths. A cell's credit digests the ones that stand (repositoryInputs), and
+// its reach reads a change at or under any of them (reachedCells), so the two name a cell's inputs from one list.
+func commandReads(root string, cell ModelValidation, args []string) ([]string, error) {
 	built := map[string]bool{}
 	for _, arg := range commandBuild(args) {
 		built[arg] = true
 	}
 	read, err := producerReads(root, cell)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var trees, paths []string
+	var named []string
 	for _, arg := range append(append(slices.Clone(args[1:]), cell.Grounding), read...) {
 		if arg == "" || built[arg] || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
 			continue
 		}
+		named = append(named, filepath.ToSlash(arg))
+	}
+	if args[0] == "test" {
+		named = append(named, fixtureTree)
+		for _, arg := range args[1:] {
+			if strings.HasPrefix(arg, "./") {
+				named = append(named, filepath.ToSlash(filepath.Join(arg, "testdata")))
+			}
+		}
+	}
+	return named, nil
+}
+
+// repositoryInputs names, by their bytes, the files in the checkout at root a cell's command reads (commandReads), a
+// directory read whole. files keeps each file's digest for the run. A default directory, a
+// manifest's media and the smoke oracles had been left out, then every sibling of a file taken in, which missed a
+// suite's pictures in another directory and voided cells on an unrelated edit beside their grounding (SQA-687).
+func repositoryInputs(root string, cell ModelValidation, args []string, files map[string]string) (string, error) {
+	reads, err := commandReads(root, cell, args)
+	if err != nil {
+		return "", err
+	}
+	var trees, paths []string
+	for _, arg := range reads {
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(arg)))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -537,15 +560,7 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 		case info.IsDir():
 			trees = append(trees, arg)
 		case info.Mode().IsRegular():
-			paths = append(paths, filepath.ToSlash(arg))
-		}
-	}
-	if args[0] == "test" {
-		trees = append(trees, fixtureTree)
-		for _, arg := range args[1:] {
-			if strings.HasPrefix(arg, "./") {
-				trees = append(trees, filepath.ToSlash(filepath.Join(arg, "testdata")))
-			}
+			paths = append(paths, arg)
 		}
 	}
 	for _, tree := range trees {

@@ -9,13 +9,6 @@ import "errors"
 // judge, question and picture are asked nothing again (evaluation.Answerer).
 const judgeCalibration = "judge-calibration"
 
-// judgeCalibrationPackages are the packages a judge's calibration runs: the runner and projector the judge answers
-// through and the code that opens them, the evaluation that asks and reads it, and the clip writer its degraded clips
-// are written by.
-var judgeCalibrationPackages = []string{
-	"overgo/internal/inference", "overgo/internal/projector", "overgo/internal/modelcli", "overgo/internal/evaluation", "overgo/internal/latentvideo",
-}
-
 // judgeCalibrationRun is the command that calibrates a judge's cell into the store the run selected: evaluate's
 // calibration of the judge's weights through the projector its active projection recipe binds.
 func judgeCalibrationRun(cell ModelValidation) ([]string, error) {

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -41,7 +40,8 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 	testcheck.NoError(t, testcheck.Must(overgodb.Create(roots.Store))(t).Close())
 	t.Setenv(dataroot.Env, base)
 
-	// A module whose packages are the ones cells are reached through, each a file alone, committed.
+	// A module whose evaluate, the command the reading runs, links the packages the reading runs, each a file alone,
+	// committed.
 	repository, _ := fixtureRepository(t)
 	git := func(args ...string) string {
 		return runTestGit(t, repository, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
@@ -52,12 +52,13 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 		return git("rev-parse", "HEAD")
 	}
 	testcheck.WriteTextFile(t, repository, "go.mod", "module overgo\n\ngo 1.26\n")
-	stubbed := append(slices.Concat(slices.Collect(maps.Values(cellPackages)), judgeCalibrationPackages), wholeCatalog,
-		"overgo/internal/latentvideo", "overgo/internal/cuda/nvvfx", "overgo/internal/cuda/device", "overgo/internal/media")
-	for _, stub := range stubbed {
-		directory := strings.TrimPrefix(stub, modulePrefix)
+	linked := []string{"internal/latentvideo", "internal/cuda/nvvfx", "internal/cuda/device", "internal/media"}
+	imports := ""
+	for _, directory := range linked {
 		testcheck.WriteTextFile(t, repository, directory+"/doc.go", "package "+path.Base(directory)+"\n")
+		imports += "import _ \"overgo/" + directory + "\"\n"
 	}
+	testcheck.WriteTextFile(t, repository, "cmd/evaluate/main.go", "package main\n\n"+imports+"\nfunc main() {}\n")
 	// The committed data a dry run's projection grounding reads.
 	testcheck.WriteTextFile(t, repository, protocolOracle, "fixture\n")
 	for _, suite := range projectionSuites {

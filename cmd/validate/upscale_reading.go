@@ -14,15 +14,9 @@ import (
 // upscaleReading is the cell that reads RTX Video Super Resolution's levels and repairs into the data root
 // (latentvideo.ReadUpscaleLevelsCommand), the reading the level an upscale naming none runs at is read from
 // (latentvideo.UpscaleReading). It is the machine's, of no model: measured when a change reaches the code it runs
-// (upscaleReadingPackages, reachedCells) or when the data root's reading was not read on the runtime and machine there
+// (reachedCells) or when the data root's reading was not read on the runtime and machine there
 // are now (upscaleReadingDue), and credited by its code, the machine and the runtime (cellCode, consumedFiles).
 const upscaleReading = "upscale-reading"
-
-// upscaleReadingPackages are the packages the reading runs: the finish whose levels it reads, the loader of the effect's
-// runtime, the card's worker it runs on, and the decoding and FFmpeg's VMAF it scores by.
-var upscaleReadingPackages = []string{
-	"overgo/internal/latentvideo", "overgo/internal/cuda/nvvfx", "overgo/internal/cuda/device", "overgo/internal/media",
-}
 
 // upscaleReadingName names the cell where a model's name would: the effect it reads.
 const upscaleReadingName = "RTX Video Super Resolution"

@@ -18,6 +18,9 @@ import (
 	"overgo/internal/testevidence"
 )
 
+// modulePrefix opens the repository's own import paths.
+const modulePrefix = "overgo/"
+
 // testKey is how a test of a lane's package, as its arguments name the package, is kept (plan.PassedTest), and, with no
 // package, how a lane run whole named test is kept (plan.LaneTest).
 func testKey(pkg, test string) string {

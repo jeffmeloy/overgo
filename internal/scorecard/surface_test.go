@@ -47,7 +47,7 @@ func TestCycleSurfaceNamesTheFilesItsCommandsEmbed(t *testing.T) {
 		"internal/model/notes.md":                   false,
 		"docs/notes.md":                             false,
 	} {
-		if got := touchesSurface(root, file, closure); got != want {
+		if got := TouchesSurface(root, file, closure); got != want {
 			t.Errorf("%s moves what a cycle measures = %t, want %t (closure %v)", file, got, want, closure)
 		}
 	}
@@ -64,7 +64,7 @@ func TestCycleSurfaceNamesTheFilesItsCommandsEmbed(t *testing.T) {
 		}
 		testcheck.NoError(t, err)
 		closure = testcheck.Must(SurfaceClosure(t.Context(), root))(t)
-		if !touchesSurface(root, "internal/model/"+change.old, closure) {
+		if !TouchesSurface(root, "internal/model/"+change.old, closure) {
 			t.Errorf("%s of an embedded directory child was excluded", change.name)
 		}
 	}

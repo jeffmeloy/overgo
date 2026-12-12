@@ -81,18 +81,6 @@
       "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
       "steps": [
         {
-          "id": "command-reach",
-          "title": "Cover the real commands behind every scorecard cell before accepting carried readings",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestReachedCellsCoverCommandDependencies$'",
-          "files": [
-            "cmd/validate",
-            "internal/loop",
-            "internal/scorecard/surface.go",
-            "internal/scorecard/surface_test.go"
-          ],
-          "rationale": "SQA-780. Derive reach from cellCommand, commandBuild and the actual build closure across all 12 mapped tasks and special paths. Test evaluate and recipe serving and benchmark paths through evaluation, modelcli, servingattempt, capabilityruntime, textgeneration, benchmarkrecord and server. Compare with SurfaceClosure. Cover unknown, deleted and unrelated paths. Remeasure on uncertainty. Exclude latentvideo from inference only with proof it is unrelated. Never carry an affected cell as Unchosen."
-        },
-        {
           "id": "measure",
           "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",
           "verify": "go run ./cmd/validate -scorecard",

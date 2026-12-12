@@ -76,6 +76,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/review", s.handleReviewShot)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/direct", s.handleDirectShot)
 	s.mux.HandleFunc("PUT /api/projects/{id}/shots/{shotId}/blocking", s.handleUpdateBlocking)
+	s.mux.HandleFunc("GET /api/projects/{id}/shots/{shotId}/yedp", s.handleExportYedp)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/regenerate", s.handleRegenerateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/shots/{shotId}", s.handleUpdateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/characters/{charId}", s.handleUpdateCharacter)
@@ -85,6 +86,31 @@ func (s *Server) routes() {
 	sub, _ := fs.Sub(uiFS, "ui")
 	fileServer := http.FileServer(http.FS(sub))
 	s.mux.Handle("/", fileServer)
+}
+
+func (s *Server) handleExportYedp(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	shotID := r.PathValue("shotId")
+	sh, sc := findShotAndScene(p, shotID)
+	if sh == nil {
+		writeErr(w, http.StatusNotFound, "shot not found")
+		return
+	}
+	var issues []DirectionIssue
+	if sc != nil && sc.SetLayout != nil && sh.Direction != nil {
+		_, issues = CompileSceneDirection(p, sc)
+	}
+	if sh.StageBlocking == nil {
+		sh.StageBlocking = buildShotStageBlocking(p, sh, nil)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"yedp":   action3d.ExportYedpPayload(sh.StageBlocking, nil),
+		"issues": issues,
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

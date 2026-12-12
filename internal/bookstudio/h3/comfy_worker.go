@@ -452,6 +452,7 @@ func BuildWorkflowGraphWithTail(spec RenderSpec, uploadedRefs []string, uploaded
 				"min_tokens":             12288,
 				"extra_tokens":           256,
 				"sink_conditioning":      "exact_kv_and_rows",
+				"verbose":                false,
 			},
 		}
 		modelRef = []any{"47", 0}

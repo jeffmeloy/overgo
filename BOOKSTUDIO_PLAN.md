@@ -36,6 +36,37 @@ Lightweight, pragmatic roadmap for building an automated **Book -> Video** studi
 - Built clean-room **Drama 3 quantized GGUF** recipe components (`internal/bookstudio/drama3`: zero fish-speech code copied) — verified live on Colab L4 against real 10.2 GB `LattifAI/Drama-3-GGUF` (`drama3-2bpw-k192.gguf` + `mmproj-drama3-q4_k.gguf`), decoding 13-layer Codebook-MTP (686 ms / 4 frames) + ModifiedDAC 44.1 kHz vocoder (7.05 s / 4 frames CPU parallelized) -> playable 44.1 kHz WAV.
 - Built VRAM-bounded **LRU MoE Expert Cache** (`internal/bookstudio/lowvram/moe_cache.go`) scaling 35B MoE Drama 3 & 14B–20B DiTs from 8 GB up to 24–80 GB VRAM, plus official `Wan2.1-T2V-1.3B` & Drama 3 `ffn_gate_inp_shexp.weight` `[width, 1]` intake support.
 
-### M5 — Clean Upstream Merge into Overgo `master`
+### M5 — Direct each performance from the screenplay (proposed)
+
+Use [Yedp Action Director](https://github.com/yedp123/ComfyUI-Yedp-Action-Director) as a reference for what a director can control. Keep the screenplay editable in BookStudio. A scene should still play correctly when a different renderer, rig or motion library is selected.
+
+#### Start with the five parlour shots
+
+The current project assigns one inferred action to everyone in a shot. Both men walk when Morris enters. Herbert and Mr. White swap seats when the cast list changes order. Every blocking preview stops at 120 frames, even for the 8.4-second warning. Use [the proposed parlour timeline](internal/bookstudio/examples/parlour_direction.json) as a test case. It illustrates new fields alongside existing shot IDs and has no effect on an active project.
+
+| Shot | Performance and sound | What must survive the cut |
+| --- | --- | --- |
+| 1. Wind | Mr. White looks from the king to the rattling window. Herbert watches him and reaches toward his knight. | Both seats, the moving hand, camera position and eyelines. |
+| 2. Mate | Herbert places the knight. Its tap lands on contact. Mr. White reacts without speaking. | The knight stays on its new square. The gate sound leads the reverse angle. |
+| 3. Gate | Mrs. White stops knitting, looks at the door and speaks. | The needles stay still. The door and hearth retain their world positions as the camera changes sides. |
+| 4. Arrival | Morris crosses the threshold, takes the paw from his coat and raises it. Mr. White stays by the table and follows it with his eyes. | The paw stays in Morris's right hand. The camera, wrist and light carry into the push-in. |
+| 5. Warning | Morris speaks while the camera moves closer. Mr. White remains silent. | The hand stays in frame and the final word is audible before the cut. |
+
+#### Who supplies which data
+
+1. **The writer defines the scene.** Extend `Scene` with a reusable set layout, named marks, practical lights, initial cast positions and prop ownership. Keep the existing character, location and prop cards as the identity source. Preserve real scene boundaries across manuscript chunks. Remap nested actor, prop, speaker and target IDs together. Keep props distinct from locations.
+2. **The director times the action.** Extend `Shot` with timed cues keyed by stable IDs. Each performer can have independent movement, posture, hand contact, gaze, expression and speech. Reference the authoritative dialogue by ID. Place foley on contact events. Specify framing, focus target, field of view, camera path and easing. Let Qwen propose these choices using named marks. BookStudio resolves coordinates, checks references and keeps manual edits when regenerating a prompt.
+3. **BookStudio resolves the timeline.** Use local time in seconds for writing, then resolve cues onto one frame clock after dialogue timing. Store half-open frame ranges and distinguish story duration, generation padding and overlapping guide frames. Fit the H3 frame grid per segment. Split long performances at a safe beat and carry state across segments. Limit preview sampling independently. Never shorten a spoken line to fit a preview or GPU limit.
+4. **The renderer binds available assets.** Compile the resolved timeline into the existing `action3d.StageScene`. Add keyed actor and camera tracks, optional rig and motion clip IDs, trim, loop, speed, crossfade, facial track and prop attachment points. Resolve IDs against a local catalog. Missing motion assets should give a named warning and a preview using the scripted poses. Keep file paths, imported camera axes and ComfyUI node IDs outside the screenplay.
+5. **Review uses the same cues.** Sample before, at and after significant events. Check identity, screen direction, mouth visibility, contact, prop ownership and speech timing against the script and reference cards. Report the shot, time, actor and discrepancy. Editing a cue invalidates its dependent guides, prompt and takes, plus downstream continuations until their entry state matches again. Keep approved takes available.
+
+#### Implementation order and checks
+
+- **First, make shots 4 and 5 work without a GPU.** Round-trip the example through the planner and editor. Reject unknown references, impossible attachment changes, conflicting actions on one channel and cues outside the shot. At the handoff, assert one owner for the paw, a stationary Mr. White and continuous camera, wrist and gaze. Reordering the cast must leave the result unchanged. Older projects without cues keep their existing blocking.
+- **Then cover shots 1 through 5.** Carry the entire physical state through a continuation. On a camera cut retain the set and actor state while allowing new framing. Treat sound bridges separately. Verify the knight move, the gate sound and the two continuous joins. Only trim frames that were actually used as overlap.
+- **Then preview and render.** Let the editor scrub named beats and inspect the start, contacts and final pose before generation. Bake timed pose, depth and shaded passes first. Add alpha, normals, edges and textured passes only for consumers that use them. Show which passes each backend consumed. Keep Ref2VA's photographic references separate from diagnostic renders and use supported H3 image and audio guides for continuity. A saved preview alone does not demonstrate control over the generated clip.
+- **Finally, verify the export.** Compare a short rendered pair with its timing sheet and check the final frame, audio and subtitles after overlap removal. Test an optional Yedp export separately with a real rig, camera and baked pass before claiming compatibility. No dependency on its browser editor is required for ordinary BookStudio projects.
+
+### M6 — Clean Upstream Merge into Overgo `master`
 - Rebase/sync cleanly with `upstream-local/master`.
 - Contribute reusable low-VRAM block-streaming, LRU MoE caching, tiled-VAE, and Drama 3 Codebook-MTP / ModifiedDAC CUDA primitives to Overgo `master`.

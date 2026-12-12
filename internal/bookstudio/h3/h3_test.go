@@ -96,6 +96,9 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 				} `json:"prompt"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			if sparse := body.Prompt["47"]; sparse.ClassType != "BlockSparseAttention" || sparse.Inputs["verbose"] != false {
+				t.Errorf("expected BlockSparseAttention with verbose=false, got %+v", sparse)
+			}
 			if s, ok := body.Prompt["58"].Inputs["steps"].(float64); ok {
 				gotSteps = int(s)
 			}

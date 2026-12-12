@@ -999,6 +999,11 @@ func linkContinuousFlow(ctx context.Context, p *Project) {
 			if sc.LightingKey == "" {
 				sc.LightingKey = nonEmpty(sc.Mood, "motivated practical cinema lighting")
 			}
+			// When a structured M5 SetLayout + per-shot Direction cues exist, compile them first
+			// so independent per-actor movement, gaze, prop ownership, and full frame clock apply.
+			if sc.SetLayout != nil {
+				_, _ = CompileSceneDirection(p, sc)
+			}
 			var prevShot *Shot
 			for hi := range sc.Shots {
 				sh := &sc.Shots[hi]
@@ -1062,10 +1067,7 @@ func buildShotStageBlocking(p *Project, sh *Shot, prev *action3d.StageScene) *ac
 		w, h = 640, 360
 	}
 	fps := maxInt(12, p.Config.FPS)
-	frames := maxInt(25, int(sh.TargetSeconds*float64(fps)))
-	if frames > 120 {
-		frames = 120
-	}
+	frames := maxInt(25, int(sh.TargetSeconds*float64(fps)+0.5))
 	scene := action3d.BuildDefaultScene(sh.ID, sh.VisualPrompt, sh.Camera, sh.CharacterIDs, names, sh.SpeakerID, w, h, fps, frames)
 	// Chain actor positions & camera start from previous continuous shot's end state to eliminate spatial jumps!
 	if prev != nil {

@@ -181,19 +181,20 @@ type Chapter struct {
 	Scenes []Scene `json:"scenes"`
 }
 
-// Scene groups continuous shots sharing a location, lighting anchor, and continuity chain.
+// Scene groups continuous shots sharing a location, lighting anchor, set layout, and continuity chain.
 type Scene struct {
-	ID              string `json:"id"`
-	Index           int    `json:"index"`
-	Title           string `json:"title"`
-	LocationID      string `json:"location_id"`
-	Mood            string `json:"mood"`
-	TimeOfDay       string `json:"time_of_day,omitempty"`
-	WeatherAmbience string `json:"weather_ambience,omitempty"`
-	LightingKey     string `json:"lighting_key,omitempty"`
-	ColorPalette    string `json:"color_palette,omitempty"`
-	MusicMotif      string `json:"music_motif,omitempty"`
-	Shots           []Shot `json:"shots"`
+	ID              string     `json:"id"`
+	Index           int        `json:"index"`
+	Title           string     `json:"title"`
+	LocationID      string     `json:"location_id"`
+	Mood            string     `json:"mood"`
+	TimeOfDay       string     `json:"time_of_day,omitempty"`
+	WeatherAmbience string     `json:"weather_ambience,omitempty"`
+	LightingKey     string     `json:"lighting_key,omitempty"`
+	ColorPalette    string     `json:"color_palette,omitempty"`
+	MusicMotif      string     `json:"music_motif,omitempty"`
+	SetLayout       *SetLayout `json:"set_layout,omitempty"`
+	Shots           []Shot     `json:"shots"`
 }
 
 // Shot is one atomic renderable clip in the timeline with immutable attempt history,
@@ -231,6 +232,7 @@ type Shot struct {
 	DirectorAnalysis   *director.SceneAnalysis    `json:"director_analysis,omitempty"`
 	DirectorPrompt     string                     `json:"director_prompt,omitempty"`
 	DirectorValidation *director.ValidationReport `json:"director_validation,omitempty"`
+	Direction          *ShotDirection             `json:"direction,omitempty"`
 	StageBlocking      *action3d.StageScene       `json:"stage_blocking,omitempty"`
 	BlockingPasses     *action3d.BakedPasses      `json:"blocking_passes,omitempty"`
 	ContinuationMode   string                     `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"

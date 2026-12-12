@@ -1,0 +1,224 @@
+{
+  "title": "The Monkey's Paw — Part I Parlour Structured Direction (M5 Reference)",
+  "characters": [
+    {
+      "id": "char-mr-white",
+      "name": "Mr. White",
+      "slot_index": 1,
+      "voice_profile": "warm gravelly 60-year-old British baritone, gently anxious",
+      "visual_prompt": "Mr. White, 60-year-old 1902 English gentleman with silver-white combed hair, thick white handlebar moustache, brown herringbone tweed jacket over burgundy waistcoat."
+    },
+    {
+      "id": "char-herbert",
+      "name": "Herbert White",
+      "slot_index": 2,
+      "voice_profile": "bright witty 24-year-old British tenor, warm amused charm",
+      "visual_prompt": "Herbert White, 24-year-old 1902 Englishman with neatly parted chestnut hair, charcoal wool waistcoat over crisp white shirt and dark silk cravat."
+    },
+    {
+      "id": "char-mrs-white",
+      "name": "Mrs. White",
+      "slot_index": 3,
+      "voice_profile": "gentle crisp 58-year-old English matron, calm and attentive",
+      "visual_prompt": "Mrs. White, 58-year-old 1902 English woman with silver-streaked hair in a neat Victorian bun, forest-green wool dress with lace collar and dark knitted shawl."
+    },
+    {
+      "id": "char-morris",
+      "name": "Sergeant-Major Morris",
+      "slot_index": 4,
+      "voice_profile": "deep weathered raspy 52-year-old British military bass, solemn haunted urgency",
+      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with close-cropped salt-and-pepper beard, dark haunted eyes, rain-slicked olive military trench coat."
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc-parlour",
+      "kind": "location",
+      "name": "Laburnam Villa Victorian Parlour",
+      "visual_prompt": "Empty 1902 Victorian parlour at night during a storm: roaring coal fireplace beneath carved mahogany mantel, wooden chessboard on mahogany table, red velvet drapes over blue storm windows.",
+      "reverse_visual_prompt": "Reverse-angle empty Victorian parlour looking toward the heavy dark mahogany front parlour door and rain-streaked leaded bay window."
+    },
+    {
+      "id": "prop-paw",
+      "kind": "prop",
+      "name": "The Cursed Mummified Monkey's Paw",
+      "visual_prompt": "Macro 35mm cinema prop photograph of a small ancient dried mummified monkey paw with three curled withered fingers."
+    }
+  ],
+  "scene": {
+    "id": "ch1-sc1",
+    "index": 1,
+    "title": "The Chess Game and the Arrival of the Paw",
+    "location_id": "loc-parlour",
+    "mood": "atmospheric Victorian gothic suspense",
+    "lighting_key": "warm amber coal hearth firelight contrasted against cold blue storm moonlight",
+    "set_layout": {
+      "marks": [
+        { "id": "hearth", "label": "Coal Fireplace Hearth", "kind": "fireplace", "pos": { "x": 0.0, "y": 0.9, "z": -1.8 }, "size": { "x": 1.4, "y": 1.8, "z": 0.5 } },
+        { "id": "chess_table", "label": "Mahogany Chess Table", "kind": "table", "pos": { "x": 0.0, "y": 0.4, "z": 0.2 }, "size": { "x": 1.0, "y": 0.78, "z": 0.7 } },
+        { "id": "chair_west", "label": "Mr. White Chair (West)", "kind": "seat", "pos": { "x": -0.85, "y": 0.0, "z": 0.2 }, "facing_yaw_deg": 90 },
+        { "id": "chair_east", "label": "Herbert Chair (East)", "kind": "seat", "pos": { "x": 0.85, "y": 0.0, "z": 0.2 }, "facing_yaw_deg": -90 },
+        { "id": "armchair_hearth", "label": "Mrs. White Hearth Armchair", "kind": "seat", "pos": { "x": 1.55, "y": 0.0, "z": -0.85 }, "facing_yaw_deg": -35 },
+        { "id": "parlour_door", "label": "Front Parlour Door", "kind": "door", "pos": { "x": -2.4, "y": 1.0, "z": 1.6 }, "size": { "x": 1.0, "y": 2.1, "z": 0.15 }, "facing_yaw_deg": 60 },
+        { "id": "hearth_standing", "label": "Morris Hearthside Mark", "kind": "standing_mark", "pos": { "x": -0.55, "y": 0.0, "z": -0.55 }, "facing_yaw_deg": 45 },
+        { "id": "table_standing", "label": "Mr. White Table-Side Mark", "kind": "standing_mark", "pos": { "x": 0.65, "y": 0.0, "z": -0.25 }, "facing_yaw_deg": -65 },
+        { "id": "storm_window", "label": "Leaded Storm Window", "kind": "window", "pos": { "x": -1.65, "y": 1.3, "z": -1.7 }, "size": { "x": 1.1, "y": 1.6, "z": 0.1 } }
+      ],
+      "practical_lights": [
+        { "id": "light-hearth", "label": "Coal Fire", "pos": { "x": 0.0, "y": 0.6, "z": -1.5 }, "warmth": 0.92, "intensity": 0.95, "color_temp_k": 2400 },
+        { "id": "light-storm", "label": "Storm Moonlight", "pos": { "x": -1.8, "y": 1.8, "z": -2.2 }, "warmth": 0.15, "intensity": 0.45, "color_temp_k": 7200 }
+      ],
+      "initial_cast": [
+        { "character_id": "char-mr-white", "mark": "chair_west", "posture": "seated", "facing_target": "chess_table" },
+        { "character_id": "char-herbert", "mark": "chair_east", "posture": "seated", "facing_target": "chess_table" },
+        { "character_id": "char-mrs-white", "mark": "armchair_hearth", "posture": "seated", "facing_target": "hearth" },
+        { "character_id": "char-morris", "mark": "parlour_door", "posture": "offscreen", "facing_target": "hearth" }
+      ],
+      "props": [
+        { "prop_id": "prop-paw", "label": "Dried Mummified Monkey's Paw", "owner_character_id": "char-morris", "attach_bone": "coat_pocket" }
+      ]
+    },
+    "shots": [
+      {
+        "id": "ch1-sc1-sh01",
+        "index": 1,
+        "mode": "t2v",
+        "transition_in": "dissolve",
+        "transition_out": "continuous_latent",
+        "character_ids": ["char-mr-white", "char-herbert"],
+        "speaker_id": "char-mr-white",
+        "target_seconds": 5.17,
+        "seed": 20421,
+        "camera": "medium two-shot across the wooden chessboard with a slow dolly-in",
+        "visual_prompt": "Mr. White looks from his cornered king to the rattling storm window and speaks; Herbert watches him calmly and reaches toward his chess knight.",
+        "dialog_text": "Hark at the wind! That is the worst of living so far out.",
+        "direction": {
+          "actor_cues": [
+            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 2.1, "action": "seated", "posture": "seated", "from_mark": "chair_west", "to_mark": "chair_west", "gaze_target": "chess_table", "expression": "frowning at trapped king" },
+            { "character_id": "char-mr-white", "start_sec": 2.1, "end_sec": 5.17, "action": "seated", "posture": "seated", "from_mark": "chair_west", "to_mark": "chair_west", "gaze_target": "storm_window", "expression": "rueful uneasy glance while speaking", "dialogue_id": "d-sh01" },
+            { "character_id": "char-herbert", "start_sec": 0.0, "end_sec": 3.0, "action": "seated", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "char-mr-white", "expression": "quiet amused watchfulness" },
+            { "character_id": "char-herbert", "start_sec": 3.0, "end_sec": 5.17, "action": "reaching", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "chess_table", "hand_contact": "fingers poised above wooden chess knight", "expression": "rising mischievous smile" }
+          ],
+          "camera_cues": [
+            { "start_sec": 0.0, "end_sec": 5.17, "framing": "medium_two_shot", "from_pos": { "x": 0.0, "y": 1.38, "z": 2.65 }, "to_pos": { "x": 0.15, "y": 1.35, "z": 2.25 }, "focus_target": "chess_table", "fov_deg": 40, "easing": "easeInOut" }
+          ],
+          "sound_cues": [
+            { "start_sec": 1.8, "event": "gust of storm rain rattles leaded windowpane", "source_mark": "storm_window" }
+          ]
+        }
+      },
+      {
+        "id": "ch1-sc1-sh02",
+        "index": 2,
+        "mode": "continue",
+        "parent_shot_id": "ch1-sc1-sh01",
+        "transition_in": "continuous_latent",
+        "transition_out": "match_cut",
+        "character_ids": ["char-herbert", "char-mr-white"],
+        "speaker_id": "char-herbert",
+        "target_seconds": 5.17,
+        "seed": 20422,
+        "camera": "continuous fluid arc gliding across the chessboard onto Herbert",
+        "visual_prompt": "Herbert places his wooden knight cleanly onto the winning square with a crisp tap and smiles warmly; Mr. White reacts silently.",
+        "dialog_text": "Never mind, dear. Mate! Perhaps you will win the next one.",
+        "direction": {
+          "actor_cues": [
+            { "character_id": "char-herbert", "start_sec": 0.0, "end_sec": 2.0, "action": "reaching", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "chess_table", "hand_contact": "places wooden knight cleanly onto winning square", "expression": "warm triumphant smirk" },
+            { "character_id": "char-herbert", "start_sec": 2.0, "end_sec": 5.17, "action": "seated", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "char-mr-white", "expression": "affectionate grin while speaking", "dialogue_id": "d-sh02" },
+            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 5.17, "action": "reacting", "posture": "seated", "from_mark": "chair_west", "to_mark": "chair_west", "gaze_target": "chess_table", "expression": "silent resigned eyebrows lifting at checkmate" }
+          ],
+          "camera_cues": [
+            { "start_sec": 0.0, "end_sec": 5.17, "framing": "medium_close_up", "from_pos": { "x": 0.15, "y": 1.35, "z": 2.25 }, "to_pos": { "x": 0.35, "y": 1.32, "z": 1.85 }, "focus_target": "char-herbert", "fov_deg": 38, "easing": "easeOut" }
+          ],
+          "sound_cues": [
+            { "start_sec": 1.75, "event": "crisp wooden chess knight tap on board", "source_mark": "chess_table" },
+            { "start_sec": 4.4, "event": "heavy wooden garden gate bangs violently in storm", "source_mark": "parlour_door", "is_sound_bridge": true }
+          ]
+        }
+      },
+      {
+        "id": "ch1-sc1-sh03",
+        "index": 3,
+        "mode": "continue",
+        "parent_shot_id": "ch1-sc1-sh02",
+        "transition_in": "match_cut",
+        "transition_out": "match_cut",
+        "character_ids": ["char-mrs-white"],
+        "speaker_id": "char-mrs-white",
+        "target_seconds": 5.17,
+        "seed": 20423,
+        "camera": "reverse-angle medium shot of Mrs. White by the hearth looking toward the parlour door",
+        "visual_prompt": "Mrs. White stills her wooden knitting needles, turns toward the mahogany front door as boots crunch on gravel outside, and speaks calmly.",
+        "dialog_text": "Listen! There is the gate. Here is Sergeant-Major Morris at last.",
+        "direction": {
+          "actor_cues": [
+            { "character_id": "char-mrs-white", "start_sec": 0.0, "end_sec": 1.4, "action": "knitting", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "hearth", "hand_contact": "knitting needles pause mid-stitch", "expression": "attentive pause" },
+            { "character_id": "char-mrs-white", "start_sec": 1.4, "end_sec": 5.17, "action": "seated", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "parlour_door", "hand_contact": "needles rest still in lap", "expression": "calm recognition while speaking", "dialogue_id": "d-sh03" }
+          ],
+          "camera_cues": [
+            { "start_sec": 0.0, "end_sec": 5.17, "framing": "reverse_angle", "from_pos": { "x": 0.65, "y": 1.35, "z": 1.15 }, "to_pos": { "x": 0.85, "y": 1.34, "z": 0.95 }, "focus_target": "char-mrs-white", "fov_deg": 40, "easing": "easeInOut" }
+          ],
+          "sound_cues": [
+            { "start_sec": 0.2, "event": "wet boots crunching up garden gravel path", "source_mark": "parlour_door" },
+            { "start_sec": 4.6, "event": "heavy measured knock on front parlour door", "source_mark": "parlour_door", "is_sound_bridge": true }
+          ]
+        }
+      },
+      {
+        "id": "ch1-sc1-sh04",
+        "index": 4,
+        "mode": "continue",
+        "parent_shot_id": "ch1-sc1-sh03",
+        "transition_in": "match_cut",
+        "transition_out": "continuous_latent",
+        "character_ids": ["char-morris", "char-mr-white"],
+        "speaker_id": "char-morris",
+        "target_seconds": 5.17,
+        "seed": 20424,
+        "camera": "slow tracking medium two-shot following Morris from doorway to hearthside opposite stationary Mr. White",
+        "visual_prompt": "Morris crosses from the stormy doorway to the hearth, draws the mummified monkey's paw from his coat pocket, and raises it in his right hand while Mr. White stays beside the table tracking the paw with his eyes.",
+        "dialog_text": "To look at, it is just an ordinary little paw, dried to a mummy.",
+        "direction": {
+          "actor_cues": [
+            { "character_id": "char-morris", "start_sec": 0.0, "end_sec": 2.4, "action": "walking", "posture": "standing", "from_mark": "parlour_door", "to_mark": "hearth_standing", "gaze_target": "char-mr-white", "expression": "grave weathered solemnity", "motion_clip_id": "walk_heavy_coat_in" },
+            { "character_id": "char-morris", "start_sec": 2.4, "end_sec": 5.17, "action": "holding_prop", "posture": "standing", "from_mark": "hearth_standing", "to_mark": "hearth_standing", "gaze_target": "prop-paw", "hand_contact": "raises dried mummified paw aloft in right hand", "prop_id": "prop-paw", "attach_bone": "right_hand", "expression": "haunted urgency while speaking", "dialogue_id": "d-sh04" },
+            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 5.17, "action": "standing_talk", "posture": "standing", "from_mark": "table_standing", "to_mark": "table_standing", "gaze_target": "prop-paw", "expression": "fascinated wary gaze fixed on the paw" }
+          ],
+          "camera_cues": [
+            { "start_sec": 0.0, "end_sec": 5.17, "framing": "medium_two_shot", "from_pos": { "x": -0.65, "y": 1.48, "z": 2.35 }, "to_pos": { "x": -0.10, "y": 1.44, "z": 1.75 }, "focus_target": "prop-paw", "fov_deg": 40, "easing": "easeInOut" }
+          ],
+          "sound_cues": [
+            { "start_sec": 0.1, "event": "cold rain gust as front door closes behind Morris", "source_mark": "parlour_door" }
+          ]
+        }
+      },
+      {
+        "id": "ch1-sc1-sh05",
+        "index": 5,
+        "mode": "continue",
+        "parent_shot_id": "ch1-sc1-sh04",
+        "transition_in": "continuous_latent",
+        "transition_out": "dissolve",
+        "character_ids": ["char-morris", "char-mr-white"],
+        "speaker_id": "char-morris",
+        "target_seconds": 8.40,
+        "seed": 20425,
+        "camera": "continuous slow push-in from the hearthside two-shot into a tight close-up of Morris and the paw",
+        "visual_prompt": "Continuing directly with the paw held in Morris's right hand, the camera pushes slowly closer as Morris delivers his solemn warning while Mr. White watches silently.",
+        "dialog_text": "He put a spell on it, so that three separate men could each have three wishes from it.",
+        "direction": {
+          "actor_cues": [
+            { "character_id": "char-morris", "start_sec": 0.0, "end_sec": 8.40, "action": "holding_prop", "posture": "standing", "from_mark": "hearth_standing", "to_mark": "hearth_standing", "gaze_target": "char-mr-white", "hand_contact": "keeps curled mummified paw held steady in right hand near hearth glow", "prop_id": "prop-paw", "attach_bone": "right_hand", "expression": "intense haunted dread while speaking", "dialogue_id": "d-sh05" },
+            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 8.40, "action": "reacting", "posture": "standing", "from_mark": "table_standing", "to_mark": "table_standing", "gaze_target": "prop-paw", "expression": "silent spellbound concentration" }
+          ],
+          "camera_cues": [
+            { "start_sec": 0.0, "end_sec": 8.40, "framing": "close_up", "from_pos": { "x": -0.10, "y": 1.44, "z": 1.75 }, "to_pos": { "x": -0.22, "y": 1.42, "z": 0.95 }, "focus_target": "char-morris", "fov_deg": 35, "easing": "easeOut" }
+          ],
+          "sound_cues": [
+            { "start_sec": 2.4, "event": "low distant thunder roll over the rainstorm", "source_mark": "storm_window" }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -16,17 +16,58 @@ type Vec3 struct {
 	Z float64 `json:"z"`
 }
 
-// ActorTrack defines one Mixamo/OpenPose-compatible character rig in the 3D blocking stage.
+// ActorKeyframe captures one resolved pose/position keyframe on the unified shot frame clock.
+type ActorKeyframe struct {
+	Frame      int     `json:"frame"`
+	Pos        Vec3    `json:"pos"`
+	YawDeg     float64 `json:"yaw_deg"`
+	Action     string  `json:"action"`
+	Expression string  `json:"expression,omitempty"`
+}
+
+// ActorTrack defines one Mixamo/OpenPose/Yedp-compatible character rig in the 3D blocking stage.
 type ActorTrack struct {
-	ID          string  `json:"id"`
-	CharacterID string  `json:"character_id"`
-	Name        string  `json:"name"`
-	Gender      string  `json:"gender"`      // "M" or "F"
-	StartPos    Vec3    `json:"start_pos"`
-	EndPos      Vec3    `json:"end_pos"`
-	YawDeg      float64 `json:"yaw_deg"`     // 0 = facing +Z (toward camera)
-	Action      string  `json:"action"`      // "seated", "standing_talk", "walking", "gesturing", "reaching", "startled"
-	Speaking    bool    `json:"speaking"`
+	ID           string          `json:"id"`
+	CharacterID  string          `json:"character_id"`
+	Name         string          `json:"name"`
+	Gender       string          `json:"gender"` // "M" or "F"
+	StartPos     Vec3            `json:"start_pos"`
+	EndPos       Vec3            `json:"end_pos"`
+	YawDeg       float64         `json:"yaw_deg"` // 0 = facing +Z (toward camera)
+	Action       string          `json:"action"`  // "seated", "standing_talk", "walking", "gesturing", "reaching", "startled", "knitting", "holding_prop"
+	Speaking     bool            `json:"speaking"`
+	GazeTargetID string          `json:"gaze_target_id,omitempty"`
+	GazeTarget   Vec3            `json:"gaze_target,omitempty"`
+	Expression   string          `json:"expression,omitempty"`
+	HandContact  string          `json:"hand_contact,omitempty"`
+	PropID       string          `json:"prop_id,omitempty"`
+	AttachBone   string          `json:"attach_bone,omitempty"` // e.g. "right_hand", "left_hand", "coat_pocket"
+	RigID        string          `json:"rig_id,omitempty"`
+	MotionClipID string          `json:"motion_clip_id,omitempty"`
+	TrimStartSec float64         `json:"trim_start_sec,omitempty"`
+	Loop         bool            `json:"loop,omitempty"`
+	Speed        float64         `json:"speed,omitempty"`
+	CrossfadeSec float64         `json:"crossfade_sec,omitempty"`
+	Keyframes    []ActorKeyframe `json:"keyframes,omitempty"`
+}
+
+// PropTrack tracks one hero prop's world position and character bone ownership across a shot.
+type PropTrack struct {
+	PropID           string `json:"prop_id"`
+	Label            string `json:"label"`
+	OwnerCharacterID string `json:"owner_character_id,omitempty"`
+	AttachBone       string `json:"attach_bone,omitempty"`
+	StartPos         Vec3   `json:"start_pos"`
+	EndPos           Vec3   `json:"end_pos"`
+}
+
+// CameraKeyframe captures one timed camera pose on the unified shot frame clock.
+type CameraKeyframe struct {
+	Frame  int     `json:"frame"`
+	Pos    Vec3    `json:"pos"`
+	Target Vec3    `json:"target"`
+	FOVDeg float64 `json:"fov_deg"`
+	Easing string  `json:"easing,omitempty"`
 }
 
 // EnvProxy represents a simplified 3D architectural or prop volume for depth & shading passes.
@@ -56,17 +97,20 @@ type LightRig struct {
 
 // StageScene is the complete, serializable 3D spatial blocking state for one shot.
 type StageScene struct {
-	ShotID    string       `json:"shot_id"`
-	Width     int          `json:"width"`
-	Height    int          `json:"height"`
-	FPS       int          `json:"fps"`
-	Frames    int          `json:"frames"`
-	DepthNear float64      `json:"depth_near"`
-	DepthFar  float64      `json:"depth_far"`
-	Actors    []ActorTrack `json:"actors"`
-	Props     []EnvProxy   `json:"props"`
-	Camera    CameraTrack  `json:"camera"`
-	Lighting  LightRig     `json:"lighting"`
+	ShotID          string           `json:"shot_id"`
+	Width           int              `json:"width"`
+	Height          int              `json:"height"`
+	FPS             int              `json:"fps"`
+	Frames          int              `json:"frames"`
+	DepthNear       float64          `json:"depth_near"`
+	DepthFar        float64          `json:"depth_far"`
+	Actors          []ActorTrack     `json:"actors"`
+	Props           []EnvProxy       `json:"props"`
+	HeroProps       []PropTrack      `json:"hero_props,omitempty"`
+	Camera          CameraTrack      `json:"camera"`
+	CameraKeyframes []CameraKeyframe `json:"camera_keyframes,omitempty"`
+	Lighting        LightRig         `json:"lighting"`
+	Warnings        []string         `json:"warnings,omitempty"`
 }
 
 // BakedPasses holds the relative artifact paths of the rendered multi-pass spatial guides.
@@ -206,8 +250,18 @@ func (s *StageScene) DescribeBlocking() string {
 		if a.Speaking {
 			speak = ", speaking directly with unobstructed mouth visibility"
 		}
-		parts = append(parts, fmt.Sprintf("Actor %d (%s) at %s (x=%.1fm, z=%.1fm, yaw=%.0f°, action=%s%s)",
-			i+1, a.Name, side, a.StartPos.X, a.StartPos.Z, a.YawDeg, a.Action, speak))
+		extra := ""
+		if a.GazeTargetID != "" {
+			extra += fmt.Sprintf(", gaze=%s", a.GazeTargetID)
+		}
+		if a.PropID != "" {
+			extra += fmt.Sprintf(", prop=%s(%s)", a.PropID, a.AttachBone)
+		}
+		if a.HandContact != "" {
+			extra += fmt.Sprintf(", hand=%s", a.HandContact)
+		}
+		parts = append(parts, fmt.Sprintf("Actor %d (%s) at %s (x=%.1fm, z=%.1fm->%.1fm, yaw=%.0f°, action=%s%s%s)",
+			i+1, a.Name, side, a.StartPos.X, a.StartPos.Z, a.EndPos.Z, a.YawDeg, a.Action, extra, speak))
 	}
 	dz := s.Camera.EndPos.Z - s.Camera.StartPos.Z
 	dx := s.Camera.EndPos.X - s.Camera.StartPos.X
@@ -220,8 +274,58 @@ func (s *StageScene) DescribeBlocking() string {
 	case math.Abs(dx) > 0.25:
 		camMove = fmt.Sprintf("lateral tracking %.1fm (%s)", dx, s.Camera.Easing)
 	}
-	return fmt.Sprintf("3D Stage Blocking (%dx%d, FOV %.0f°, camera %s): %s.",
-		s.Width, s.Height, s.Camera.FOVDeg, camMove, strings.Join(parts, "; "))
+	return fmt.Sprintf("3D Stage Blocking (%dx%d, %d frames @ %dfps, FOV %.0f°, camera %s): %s.",
+		s.Width, s.Height, s.Frames, s.FPS, s.Camera.FOVDeg, camMove, strings.Join(parts, "; "))
+}
+
+// YedpExportPayload is a clean-room renderer-agnostic export matching Yedp Action Director
+// rig/camera/keyframe capabilities without tying the screenplay to any browser plugin.
+type YedpExportPayload struct {
+	Format          string           `json:"format"`
+	ShotID          string           `json:"shot_id"`
+	Width           int              `json:"width"`
+	Height          int              `json:"height"`
+	FPS             int              `json:"fps"`
+	Frames          int              `json:"frames"`
+	Actors          []ActorTrack     `json:"actors"`
+	HeroProps       []PropTrack      `json:"hero_props,omitempty"`
+	CameraKeyframes []CameraKeyframe `json:"camera_keyframes"`
+	Lighting        LightRig         `json:"lighting"`
+	Warnings        []string         `json:"warnings,omitempty"`
+}
+
+// ExportYedpPayload builds a structured 3D action-director export payload from StageScene
+// and validates any requested rig/motion clip IDs against knownClips (optional).
+func ExportYedpPayload(s *StageScene, knownClips map[string]bool) YedpExportPayload {
+	if s == nil {
+		return YedpExportPayload{Format: "bookstudio-yedp-v1"}
+	}
+	warnings := append([]string(nil), s.Warnings...)
+	for _, a := range s.Actors {
+		if a.MotionClipID != "" && len(knownClips) > 0 && !knownClips[a.MotionClipID] {
+			warnings = append(warnings, fmt.Sprintf("actor %s (%s): motion clip %q not in local catalog; falling back to scripted pose %q", a.CharacterID, a.Name, a.MotionClipID, a.Action))
+		}
+	}
+	camKeys := append([]CameraKeyframe(nil), s.CameraKeyframes...)
+	if len(camKeys) == 0 {
+		camKeys = []CameraKeyframe{
+			{Frame: 0, Pos: s.Camera.StartPos, Target: s.Camera.StartTarget, FOVDeg: s.Camera.FOVDeg, Easing: s.Camera.Easing},
+			{Frame: maxInt(1, s.Frames-1), Pos: s.Camera.EndPos, Target: s.Camera.EndTarget, FOVDeg: s.Camera.FOVDeg, Easing: s.Camera.Easing},
+		}
+	}
+	return YedpExportPayload{
+		Format:          "bookstudio-yedp-v1",
+		ShotID:          s.ShotID,
+		Width:           s.Width,
+		Height:          s.Height,
+		FPS:             s.FPS,
+		Frames:          s.Frames,
+		Actors:          append([]ActorTrack(nil), s.Actors...),
+		HeroProps:       append([]PropTrack(nil), s.HeroProps...),
+		CameraKeyframes: camKeys,
+		Lighting:        s.Lighting,
+		Warnings:        warnings,
+	}
 }
 
 // SampleCamera evaluates interpolated camera position and look-at target at t in [0,1].

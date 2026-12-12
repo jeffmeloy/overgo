@@ -11,9 +11,10 @@ const STAGE_LABELS = {
   assets: '2. Assets & Cards',
   audio: '3. Sound & Dialog',
   video_render: '4. Video Render',
-  video_edit: '5. Edit / QA',
-  composite: '6. Composite',
-  upscale: '7. Upscale',
+  video_review: '5. Video Review (Qwen4)',
+  video_edit: '6. Edit & Re-Verify',
+  composite: '7. Composite',
+  upscale: '8. Upscale',
 };
 
 const SAMPLE_BOOK = `Mara stepped onto the rain-slicked harbor pier as the brass lantern flared amber against the dark water.
@@ -331,7 +332,7 @@ function renderProjectList() {
 }
 
 function renderEmpty() {
-  document.getElementById('tab-storyboard').innerHTML = `<div class="panel">Click <b>+ New</b> to paste a book chapter and run the 7-stage pipeline.</div>`;
+  document.getElementById('tab-storyboard').innerHTML = `<div class="panel">Click <b>+ New</b> to paste a book chapter and run the 8-stage pipeline.</div>`;
 }
 
 function renderAll() {
@@ -380,6 +381,25 @@ function renderStoryboard(p) {
     el.innerHTML = `<div class="panel">No shots planned yet. Click <b>▶ Run Pipeline</b> to convert the book excerpt into a screen plan and render all stages.</div>`;
     return;
   }
+  const frag = document.createDocumentFragment();
+  if (p.review_summary && p.review_summary.total_reviewed > 0) {
+    const rs = p.review_summary;
+    const banner = document.createElement('div');
+    banner.className = 'panel';
+    banner.style.marginBottom = '12px';
+    banner.innerHTML = `
+      <div class="card-head">
+        <strong>Controlling-Model Video Review (${escapeHTML(rs.controlling_model || p.config.vlm_model || p.config.llm_model)})</strong>
+        <div>
+          <span class="badge ok">Avg QA ${Number(rs.average_score || 0).toFixed(2)}</span>
+          <span class="badge">Reviewed ${rs.total_reviewed}</span>
+          <span class="badge ok">1st-Pass OK ${rs.passed_first_pass}</span>
+          ${rs.flagged_for_edit ? `<span class="badge warn">Flagged ${rs.flagged_for_edit} · Edited ${rs.edited_shots} · Fixed ${rs.passed_after_edit}</span>` : ''}
+        </div>
+      </div>
+    `;
+    frag.appendChild(banner);
+  }
   const grid = document.createElement('div');
   grid.className = 'card-grid';
   for (const { sh } of shots) {
@@ -395,6 +415,16 @@ function renderStoryboard(p) {
       `<option value="${a.id}" ${a.id === att?.id ? 'selected' : ''}>${a.id} (${a.kind}, QA ${a.qa_score.toFixed(2)})</option>`
     ).join('');
     const audioHTML = sh.audio_path ? `<audio controls style="width:100%;height:32px" src="/artifacts/${p.id}/${sh.audio_path}"></audio>` : '';
+    const rev = sh.review;
+    const reviewDelta = rev && rev.before_score > 0
+      ? `<span class="badge ${rev.pass ? 'ok' : 'warn'}">${rev.before_score.toFixed(2)} → ${rev.overall_score.toFixed(2)}</span>`
+      : '';
+    const reviewSub = rev
+      ? `<div class="muted" style="font-size:11px">🎬 Review (${escapeHTML(rev.reviewed_by_model || 'Qwen4')}, R${rev.round || 1}): Char ${Number(rev.character_score || 0).toFixed(2)} · Set ${Number(rev.setting_score || 0).toFixed(2)} · Act ${Number(rev.action_score || 0).toFixed(2)}</div>`
+      : '';
+    const findingsHTML = rev && (rev.findings || []).length
+      ? `<div style="display:flex;flex-direction:column;gap:3px">${rev.findings.map(f => `<div class="badge ${f.severity === 'critical' ? 'err' : 'warn'}" style="white-space:normal;text-align:left;border-radius:6px">[${escapeHTML(f.category)}/${escapeHTML(f.severity)}] ${escapeHTML(f.detail)}</div>`).join('')}</div>`
+      : '';
     card.innerHTML = `
       ${imgHTML}
       <div class="card-body">
@@ -402,6 +432,7 @@ function renderStoryboard(p) {
           <strong>${sh.id} · ${sh.mode.toUpperCase()}</strong>
           <div>
             ${sh.continuation_mode ? `<span class="badge">${sh.continuation_mode}</span>` : ''}
+            ${reviewDelta}
             ${sh.qa_score ? `<span class="badge ${sh.qa_score >= 0.8 ? 'ok' : 'warn'}">QA ${sh.qa_score.toFixed(2)}</span>` : ''}
           </div>
         </div>
@@ -411,10 +442,13 @@ function renderStoryboard(p) {
         ${takeOpts ? `<select class="take-select" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px">${takeOpts}</select>` : ''}
         ${sh.dialog_text ? `<div class="muted">💬 "${escapeHTML(sh.dialog_text)}"</div>` : ''}
         ${audioHTML}
+        ${reviewSub}
+        ${findingsHTML}
         ${sh.qa_notes ? `<div class="muted">${escapeHTML(sh.qa_notes)}</div>` : ''}
         <div class="actions" style="margin-top:4px;flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm btn-review">🔍 Review</button>
+          <button class="btn btn-secondary btn-sm btn-edit">✎ ${sh.needs_edit ? 'Apply Fix' : 'LiveEdit'}</button>
           <button class="btn btn-secondary btn-sm btn-regen">↻ Regenerate</button>
-          <button class="btn btn-secondary btn-sm btn-edit">✎ LiveEdit</button>
           <button class="btn btn-secondary btn-sm btn-edit-text">📝 Prompt/Dialog</button>
           <button class="btn btn-secondary btn-sm btn-lock">${sh.locked ? '🔒 Locked' : '🔓 Lock'}</button>
         </div>
@@ -443,6 +477,10 @@ function renderStoryboard(p) {
       });
       renderAll();
     });
+    card.querySelector('.btn-review').addEventListener('click', async () => {
+      state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/review`, { method: 'POST', body: '{}' });
+      renderAll();
+    });
     card.querySelector('.btn-regen').addEventListener('click', async () => {
       state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/regenerate`, { method: 'POST', body: '{}' });
       renderAll();
@@ -466,7 +504,8 @@ function renderStoryboard(p) {
     grid.appendChild(card);
   }
   el.innerHTML = '';
-  el.appendChild(grid);
+  frag.appendChild(grid);
+  el.appendChild(frag);
 }
 
 function renderAssets(p) {
@@ -524,7 +563,8 @@ function renderAssets(p) {
     grid.appendChild(card);
   }
   el.innerHTML = '';
-  el.appendChild(grid);
+  frag.appendChild(grid);
+  el.appendChild(frag);
 }
 
 function renderVRAMPlan(p) {
@@ -641,7 +681,10 @@ function renderOutput(p) {
   ).join('');
   el.innerHTML = `
     <div class="panel" style="margin-bottom:12px">
-      <div class="panel-head"><h2>Rendered Deliverables</h2></div>
+      <div class="panel-head">
+        <h2>Rendered Deliverables</h2>
+        <button id="btn-export-workspace" class="btn btn-secondary btn-sm">📁 Export to assets/ &amp; final_output/</button>
+      </div>
       <div class="actions" style="flex-wrap:wrap">${compLink} ${srtLink} ${upLink}</div>
       ${playerHTML}
     </div>
@@ -650,6 +693,17 @@ function renderOutput(p) {
       <div class="log-box">${logs || '<div class="muted">No events yet.</div>'}</div>
     </div>
   `;
+  const expBtn = document.getElementById('btn-export-workspace');
+  if (expBtn) {
+    expBtn.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/projects/${p.id}/export`, { method: 'POST', body: '{}' });
+        alert(`Exported ${res.images} images, ${res.audio} audio WAVs, ${res.clips} clips, and ${(res.final_outputs || []).length} final outputs into ${res.workspace_dir}`);
+      } catch (err) {
+        alert(`Export failed: ${err.message}`);
+      }
+    });
+  }
 }
 
 function badgeCls(st) {

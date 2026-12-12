@@ -4,7 +4,7 @@ package bookstudio
 
 import "time"
 
-// Stage identifies one of the seven production stages in the book-to-video pipeline.
+// Stage identifies one of the eight production stages in the book-to-video pipeline.
 type Stage string
 
 const (
@@ -12,6 +12,7 @@ const (
 	StageAssets      Stage = "assets"
 	StageAudio       Stage = "audio"
 	StageVideoRender Stage = "video_render"
+	StageVideoReview Stage = "video_review"
 	StageVideoEdit   Stage = "video_edit"
 	StageComposite   Stage = "composite"
 	StageUpscale     Stage = "upscale"
@@ -23,6 +24,7 @@ var AllStages = []Stage{
 	StageAssets,
 	StageAudio,
 	StageVideoRender,
+	StageVideoReview,
 	StageVideoEdit,
 	StageComposite,
 	StageUpscale,
@@ -67,7 +69,18 @@ type Project struct {
 	CompositePath string                  `json:"composite_path,omitempty"`
 	SubtitlesPath string                  `json:"subtitles_path,omitempty"`
 	UpscaledPath  string                  `json:"upscaled_path,omitempty"`
+	ReviewSummary *ReviewSummary          `json:"review_summary,omitempty"`
 	Events        []TimelineEvent         `json:"events,omitempty"`
+}
+
+// ControllingModel returns the project's primary controlling LLM/VLM (e.g. Qwen4-35B-A3B-Q8_0)
+// responsible for screen planning, character/location card QA, output-video consistency review,
+// and generating targeted correction instructions.
+func (p *Project) ControllingModel() string {
+	if p == nil {
+		return "Qwen4-35B-A3B-Q8_0"
+	}
+	return nonEmpty(p.Config.VLMModel, nonEmpty(p.Config.LLMModel, "Qwen4-35B-A3B-Q8_0"))
 }
 
 // ProjectConfig holds user-editable models, VRAM budget, LoRAs, and output settings.
@@ -185,10 +198,49 @@ type Shot struct {
 	EditInstruction   string        `json:"edit_instruction,omitempty"`
 	QAScore           float64       `json:"qa_score,omitempty"`
 	QANotes           string        `json:"qa_notes,omitempty"`
+	Review            *ShotReview   `json:"review,omitempty"`
 	ContinuationMode  string        `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
 	LatentTailPath    string        `json:"latent_tail_path,omitempty"`
 	SelectedAttemptID string        `json:"selected_attempt_id,omitempty"`
 	Attempts          []ShotAttempt `json:"attempts,omitempty"`
+}
+
+// ConsistencyFinding records one concrete visual, character, setting, or screenplay mismatch
+// detected by the controlling model (e.g. Qwen4-35B-A3B-Q8_0).
+type ConsistencyFinding struct {
+	Category string `json:"category"` // "character", "setting", "action", "lighting", "temporal", "dialog"
+	Severity string `json:"severity"` // "minor", "major", "critical"
+	Detail   string `json:"detail"`
+}
+
+// ShotReview stores the controlling model's multimodal consistency inspection for one shot,
+// including before/after scores across automated edit correction rounds.
+type ShotReview struct {
+	Pass            bool                 `json:"pass"`
+	OverallScore    float64              `json:"overall_score"`
+	CharacterScore  float64              `json:"character_score"`
+	SettingScore    float64              `json:"setting_score"`
+	ActionScore     float64              `json:"action_score"`
+	Findings        []ConsistencyFinding `json:"findings,omitempty"`
+	EditInstruction string               `json:"edit_instruction,omitempty"`
+	Summary         string               `json:"summary,omitempty"`
+	ReviewedByModel string               `json:"reviewed_by_model"`
+	Round           int                  `json:"round"`
+	BeforeScore     float64              `json:"before_score,omitempty"`
+	AfterScore      float64              `json:"after_score,omitempty"`
+	ReviewedAt      time.Time            `json:"reviewed_at"`
+}
+
+// ReviewSummary aggregates controlling-model consistency review & correction metrics for a project.
+type ReviewSummary struct {
+	ControllingModel string    `json:"controlling_model"`
+	TotalReviewed    int       `json:"total_reviewed"`
+	PassedFirstPass  int       `json:"passed_first_pass"`
+	FlaggedForEdit   int       `json:"flagged_for_edit"`
+	EditedShots      int       `json:"edited_shots"`
+	PassedAfterEdit  int       `json:"passed_after_edit"`
+	AverageScore     float64   `json:"average_score"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // ShotAttempt records one immutable render or edit take for a shot.

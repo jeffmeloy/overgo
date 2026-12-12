@@ -93,4 +93,26 @@ func TestServerEndToEndAPIAndUI(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
+
+	// Verify on-demand single-shot controlling-model review endpoint & workspace export endpoint.
+	revResp, err := http.Post(ts.URL+"/api/projects/"+proj.ID+"/shots/"+shot0.ID+"/review", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil || revResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST shot review failed: err=%v resp=%v", err, revResp)
+	}
+	revResp.Body.Close()
+
+	exportDir := t.TempDir()
+	expBody, _ := json.Marshal(map[string]string{"workspace_dir": exportDir})
+	expResp, err := http.Post(ts.URL+"/api/projects/"+proj.ID+"/export", "application/json", bytes.NewReader(expBody))
+	if err != nil || expResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST export failed: err=%v resp=%v", err, expResp)
+	}
+	var expRep ExportReport
+	if err := json.NewDecoder(expResp.Body).Decode(&expRep); err != nil {
+		t.Fatalf("decode export report: %v", err)
+	}
+	expResp.Body.Close()
+	if expRep.Images == 0 || expRep.Audio == 0 || expRep.Clips == 0 || len(expRep.FinalOutputs) < 2 {
+		t.Fatalf("unexpected export report: %+v", expRep)
+	}
 }

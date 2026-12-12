@@ -46,12 +46,19 @@ func TestFullSevenStageDryRunAndRegenerate(t *testing.T) {
 	}
 
 	shots := loaded.Chapters[0].Scenes[0].Shots
-	// Shot 2 must have received native_latent_tail from Shot 1 AND been auto-edited by StageVideoEdit.
+	// Shot 2 must have received native_latent_tail from Shot 1 AND been flagged by controlling-model
+	// StageVideoReview, auto-edited by StageVideoEdit, and re-verified to PASS.
 	if shots[1].ContinuationMode != "native_latent_tail" {
 		t.Fatalf("shot 2 continuation=%q, want native_latent_tail", shots[1].ContinuationMode)
 	}
 	if len(shots[1].Attempts) != 2 || shots[1].Attempts[1].Kind != "edit" {
 		t.Fatalf("expected shot 2 to have 1 render + 1 edit attempt, got %+v", shots[1].Attempts)
+	}
+	if shots[1].Review == nil || !shots[1].Review.Pass || shots[1].Review.Round != 2 || shots[1].Review.BeforeScore >= shots[1].Review.AfterScore {
+		t.Fatalf("expected shot 2 closed-loop review (round 2 pass with score improvement), got %+v", shots[1].Review)
+	}
+	if loaded.ReviewSummary == nil || loaded.ReviewSummary.TotalReviewed != 3 || loaded.ReviewSummary.EditedShots != 1 || loaded.ReviewSummary.PassedAfterEdit != 1 {
+		t.Fatalf("unexpected project review summary: %+v", loaded.ReviewSummary)
 	}
 	if !strings.Contains(shots[0].ReferenceLine, "Picture 1 is ") {
 		t.Fatalf("expected reference line on shot 1, got %q", shots[0].ReferenceLine)

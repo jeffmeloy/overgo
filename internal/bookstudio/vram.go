@@ -246,7 +246,34 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		plan.Warnings = append(plan.Warnings, "Ada sm_89 (L4/4090) runs native FP8/Q4/Q6 + SageAttention2 rather than Blackwell nvfp4_awq/convrot tensor instructions.")
 	}
 
-	// 5. Video Edit / Correction stage (LiveEdit or H3 Ref2VA face/character swap)
+	// 5. Controlling-Model Output-Video Consistency Review stage (Qwen4-35B-A3B Q8_0 multimodal VLM)
+	reviewModel := nonEmpty(cfg.VLMModel, nonEmpty(cfg.LLMModel, "Qwen4-35B-A3B-Q8_0"))
+	reviewPlan := StageMemoryPlan{
+		Stage:             StageVideoReview,
+		ModelClass:        reviewModel + " (Multimodal Consistency Review)",
+		Quantization:      llmPlan.Quantization,
+		EstimatedModelGB:  llmPlan.EstimatedModelGB,
+		ActivationArenaGB: llmPlan.ActivationArenaGB,
+		TotalBlocks:       llmPlan.TotalBlocks,
+		ResidentBlocks:    llmPlan.ResidentBlocks,
+		BlockStreaming:    llmPlan.BlockStreaming,
+		AsyncPrefetch:     llmPlan.AsyncPrefetch,
+		PeakVRAMGB:        llmPlan.PeakVRAMGB,
+		Notes:             "Compares rendered shot keyframes + last frames against canonical character cards, location card, and screenplay beat; emits targeted edit instructions for flagged clips.",
+	}
+	if !strings.Contains(strings.ToLower(reviewModel), "qwen4") {
+		rq, rgb := selectLLMQuant(usable)
+		reviewPlan.Quantization = rq
+		reviewPlan.EstimatedModelGB = rgb
+		reviewPlan.TotalBlocks = 0
+		reviewPlan.ResidentBlocks = 0
+		reviewPlan.BlockStreaming = false
+		reviewPlan.AsyncPrefetch = false
+		reviewPlan.ActivationArenaGB = round2(math.Min(3.0, usable*0.18))
+		reviewPlan.PeakVRAMGB = round2(math.Min(usable, rgb+reviewPlan.ActivationArenaGB))
+	}
+
+	// 6. Video Edit / Correction stage (LiveEdit or H3 Ref2VA face/character swap + controlling-model re-verify)
 	editGB := 3.4
 	editQuant := "BF16/FP8"
 	editBlocks, editResident := 30, 30
@@ -273,10 +300,10 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		BlockStreaming:    editStream,
 		AsyncPrefetch:     editStream,
 		PeakVRAMGB:        round2(math.Min(usable, editGB+1.8*math.Sqrt(pixelRatio)+loraGB)),
-		Notes:             "Runs only on shots flagged by VLM QA or user edit instructions.",
+		Notes:             "Applies controlling-model edit instructions to flagged shots, then re-verifies edited clips with one batched VLM pass.",
 	}
 
-	// 6. Composite / Merge stage (CPU FFmpeg + NVENC)
+	// 7. Composite / Merge stage (CPU FFmpeg + NVENC)
 	compPlan := StageMemoryPlan{
 		Stage:             StageComposite,
 		ModelClass:        "FFmpeg + NVENC",
@@ -287,7 +314,7 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		Notes:             "Timeline stitch, audio ducking/mux, and optional subtitle burn-in.",
 	}
 
-	// 7. Upscale stage (tiled spatial/temporal decode + upscale)
+	// 8. Upscale stage (tiled spatial/temporal decode + upscale)
 	tileW, tileH, tempTile, lightVAE := deriveVAETiling(usable, width, height)
 	upArena := round2(math.Min(usable*0.45, 1.5*float64(maxInt(1, cfg.UpscaleScale))*math.Sqrt(pixelRatio)))
 	upscalePlan := StageMemoryPlan{
@@ -304,7 +331,7 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		Notes:             "Runs once on approved clips/final edit with tiled spatial+temporal windows.",
 	}
 
-	plan.Stages = []StageMemoryPlan{llmPlan, assetPlan, audioPlan, renderPlan, editPlan, compPlan, upscalePlan}
+	plan.Stages = []StageMemoryPlan{llmPlan, assetPlan, audioPlan, renderPlan, reviewPlan, editPlan, compPlan, upscalePlan}
 	for _, s := range plan.Stages {
 		if s.PeakVRAMGB > plan.PeakAcrossStagesGB {
 			plan.PeakAcrossStagesGB = s.PeakVRAMGB

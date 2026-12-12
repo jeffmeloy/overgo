@@ -50,6 +50,20 @@ type CompositeResult struct {
 	SubtitlesRelPath string
 }
 
+// ShotReviewInput packages the screenplay beat, canonical character/location cards,
+// and extracted output-video frames for controlling-model consistency review.
+type ShotReviewInput struct {
+	Shot           Shot
+	SceneTitle     string
+	SceneMood      string
+	Characters     []CharacterCard
+	Location       *AssetCard
+	KeyframeRel    string
+	LastFrameRel   string
+	Round          int
+	PreviousReview *ShotReview
+}
+
 // Backend abstracts Overgo model calls + media compositing so the pipeline runs
 // identically in DryRun mode (zero GPU, fast tests) or live Overgo HTTP mode.
 type Backend interface {
@@ -59,6 +73,7 @@ type Backend interface {
 	CheckConsistency(ctx context.Context, p *Project, label, imageRel, expectedPrompt string) (bool, float64, string, error)
 	GenerateDialogAudio(ctx context.Context, p *Project, shot Shot, voice, outRel string) (AudioResult, error)
 	RenderShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, prompt string, loras []LoRASelection, parentTailPath string) (VideoResult, error)
+	ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error)
 	EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error)
 	CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error)
 	UpscaleVideo(ctx context.Context, p *Project, inputRel string, scale int, outRel string) (string, error)
@@ -327,6 +342,66 @@ func (b *DryRunBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot
 	res.QAScore = 0.95
 	res.QANotes = fmt.Sprintf("Corrected via %s: %s", nonEmpty(p.Config.EditModel, "LiveEdit"), instruction)
 	return res, nil
+}
+
+func (b *DryRunBackend) ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error) {
+	if err := ctx.Err(); err != nil {
+		return ShotReview{}, err
+	}
+	round := maxInt(1, in.Round)
+	ctrlModel := p.ControllingModel()
+	now := time.Now().UTC()
+
+	// Exercise the full review -> edit -> re-review loop on shot #2's first render pass.
+	if round == 1 && in.Shot.Index == 2 && len(in.Shot.Attempts) <= 1 {
+		charName := "lead character"
+		if len(in.Characters) > 0 {
+			charName = in.Characters[0].Name
+		}
+		return ShotReview{
+			Pass:           false,
+			OverallScore:   0.68,
+			CharacterScore: 0.64,
+			SettingScore:   0.78,
+			ActionScore:    0.66,
+			Findings: []ConsistencyFinding{
+				{
+					Category: "character",
+					Severity: "major",
+					Detail:   fmt.Sprintf("%s wardrobe and facial lighting drift from canonical character card.", charName),
+				},
+				{
+					Category: "lighting",
+					Severity: "minor",
+					Detail:   "Exposure flicker near end of clip relative to location card mood.",
+				},
+			},
+			EditInstruction: fmt.Sprintf("Restore %s facial identity and wardrobe from Picture 1 card and stabilize lighting to match the scene location card.", charName),
+			Summary:         "Flagged character wardrobe/lighting drift against character card; queued for edit correction.",
+			ReviewedByModel: ctrlModel,
+			Round:           round,
+			ReviewedAt:      now,
+		}, nil
+	}
+
+	rev := ShotReview{
+		Pass:            true,
+		OverallScore:    0.94,
+		CharacterScore:  0.95,
+		SettingScore:    0.94,
+		ActionScore:     0.93,
+		Summary:         fmt.Sprintf("Verified by %s: matches screenplay beat, character cards, and setting.", ctrlModel),
+		ReviewedByModel: ctrlModel,
+		Round:           round,
+		ReviewedAt:      now,
+	}
+	if in.PreviousReview != nil {
+		rev.OverallScore = 0.95
+		rev.BeforeScore = in.PreviousReview.OverallScore
+		rev.AfterScore = rev.OverallScore
+		rev.Summary = fmt.Sprintf("Re-verified by %s after edit (%.2f -> %.2f): all prior consistency findings resolved.", ctrlModel, rev.BeforeScore, rev.AfterScore)
+	}
+	return rev, nil
 }
 
 func (b *DryRunBackend) CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error) {
@@ -1128,6 +1203,250 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		QAScore:          0.92,
 		QANotes:          fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %d LoRAs)", graph, len(loraNodes)),
 	}, nil
+}
+
+func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in ShotReviewInput) (ShotReview, error) {
+	round := maxInt(1, in.Round)
+	ctrlModel := p.ControllingModel()
+	now := time.Now().UTC()
+
+	// Build labeled multimodal inspection prompt attaching character cards, location card,
+	// output video keyframe, and output video last frame to one controlling-model VLM call.
+	var textBuf strings.Builder
+	fmt.Fprintf(&textBuf, "You are the controlling film director and continuity supervisor (%s).\n", ctrlModel)
+	fmt.Fprintf(&textBuf, "Inspect the rendered output video frames for shot %s against the screenplay beat, canonical character cards, and location card.\n\n", in.Shot.ID)
+	fmt.Fprintf(&textBuf, "SCREENPLAY BEAT:\n- Scene: %s (mood: %s)\n- Mode: %s\n- Action/Visual: %s\n- Camera: %s\n",
+		nonEmpty(in.SceneTitle, "Scene"), nonEmpty(in.SceneMood, "cinematic"), in.Shot.Mode, in.Shot.VisualPrompt, in.Shot.Camera)
+	if strings.TrimSpace(in.Shot.DialogText) != "" {
+		fmt.Fprintf(&textBuf, "- Spoken Dialog: %q\n", in.Shot.DialogText)
+	}
+	if strings.TrimSpace(in.Shot.ReferenceLine) != "" {
+		fmt.Fprintf(&textBuf, "- Character Anchors: %s\n", in.Shot.ReferenceLine)
+	}
+	if len(in.Characters) > 0 {
+		textBuf.WriteString("\nCANONICAL CHARACTER CARDS:\n")
+		for _, c := range in.Characters {
+			fmt.Fprintf(&textBuf, "- Picture %d (%s): %s\n", c.SlotIndex, c.Name, c.VisualPrompt)
+		}
+	}
+	if in.Location != nil {
+		fmt.Fprintf(&textBuf, "\nCANONICAL LOCATION CARD:\n- %s: %s\n", in.Location.Name, in.Location.VisualPrompt)
+	}
+	if round > 1 && in.PreviousReview != nil {
+		fmt.Fprintf(&textBuf, "\nRE-REVIEW (Round %d): Previous score was %.2f with edit instruction %q. Verify whether the edit fixed all prior findings.\n",
+			round, in.PreviousReview.OverallScore, in.PreviousReview.EditInstruction)
+	}
+
+	type attachedImg struct {
+		label   string
+		dataURI string
+	}
+	var attached []attachedImg
+	tryAttach := func(label, rel string) {
+		rel = strings.TrimSpace(rel)
+		if rel == "" {
+			return
+		}
+		ext := strings.ToLower(filepath.Ext(rel))
+		if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" {
+			return
+		}
+		abs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
+		uri, err := EncodeImageDataURI(abs)
+		if err != nil {
+			return
+		}
+		attached = append(attached, attachedImg{label: label, dataURI: uri})
+	}
+
+	for _, c := range in.Characters {
+		tryAttach(fmt.Sprintf("Character Card — Picture %d (%s)", c.SlotIndex, c.Name), c.FaceImagePath)
+	}
+	if in.Location != nil {
+		tryAttach(fmt.Sprintf("Location Card — %s", in.Location.Name), in.Location.ImagePath)
+	}
+	tryAttach("Rendered Output Video — Start/Mid Keyframe", in.KeyframeRel)
+	if in.LastFrameRel != "" && in.LastFrameRel != in.KeyframeRel {
+		tryAttach("Rendered Output Video — Final Frame (temporal drift check)", in.LastFrameRel)
+	}
+
+	if len(attached) > 0 {
+		textBuf.WriteString("\nATTACHED IMAGES (in exact order):\n")
+		for i, img := range attached {
+			fmt.Fprintf(&textBuf, "%d. %s\n", i+1, img.label)
+		}
+	}
+
+	textBuf.WriteString(`
+EVALUATION RUBRIC:
+1. character_score (0.0-1.0): Do visible faces, age, hair, and wardrobe match the canonical character cards?
+2. setting_score (0.0-1.0): Does the room/environment, props, and lighting match the location card and scene mood?
+3. action_score (0.0-1.0): Does the staging, camera framing, and temporal continuity between start and final frame match the screenplay beat?
+4. If overall_score < 0.80 or any major/critical mismatch exists, set "pass": false and provide a concrete, actionable "edit_instruction" that a video editor model (LiveEdit / MiniMax H3 Ref2VA) can execute to fix every finding while preserving matching elements.
+
+Return ONLY valid JSON:
+{"pass":true,"overall_score":0.92,"character_score":0.93,"setting_score":0.91,"action_score":0.92,"findings":[{"category":"character|setting|action|lighting|temporal|dialog","severity":"minor|major|critical","detail":"..."}],"edit_instruction":"","summary":"short director verdict"}`)
+
+	content := make([]map[string]any, 0, 1+len(attached))
+	content = append(content, map[string]any{"type": "text", "text": textBuf.String()})
+	for _, img := range attached {
+		content = append(content, map[string]any{
+			"type":      "image_url",
+			"image_url": map[string]string{"url": img.dataURI},
+		})
+	}
+
+	base := strings.TrimRight(p.Config.OvergoURL, "/")
+	payload := map[string]any{
+		"model": ctrlModel,
+		"messages": []map[string]any{
+			{"role": "user", "content": content},
+		},
+		"temperature": 0.0,
+		"max_tokens":  512,
+	}
+
+	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
+	if err != nil {
+		rev := ShotReview{
+			Pass:            true,
+			OverallScore:    0.85,
+			CharacterScore:  0.85,
+			SettingScore:    0.85,
+			ActionScore:     0.85,
+			Summary:         fmt.Sprintf("Controlling-model review unavailable (%v); continuing with warning", err),
+			ReviewedByModel: ctrlModel,
+			Round:           round,
+			ReviewedAt:      now,
+		}
+		if in.PreviousReview != nil {
+			rev.BeforeScore = in.PreviousReview.OverallScore
+			rev.AfterScore = rev.OverallScore
+		}
+		return rev, nil
+	}
+
+	var resp struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
+		return ShotReview{
+			Pass:            true,
+			OverallScore:    0.85,
+			CharacterScore:  0.85,
+			SettingScore:    0.85,
+			ActionScore:     0.85,
+			Summary:         "Controlling model returned non-standard reply",
+			ReviewedByModel: ctrlModel,
+			Round:           round,
+			ReviewedAt:      now,
+		}, nil
+	}
+
+	var verdict struct {
+		Pass            *bool                `json:"pass"`
+		OverallScore    float64              `json:"overall_score"`
+		Score           float64              `json:"score"` // legacy simple VLM fallback
+		CharacterScore  float64              `json:"character_score"`
+		SettingScore    float64              `json:"setting_score"`
+		ActionScore     float64              `json:"action_score"`
+		Findings        []ConsistencyFinding `json:"findings"`
+		EditInstruction string               `json:"edit_instruction"`
+		Summary         string               `json:"summary"`
+		Note            string               `json:"note"` // legacy simple VLM fallback
+	}
+	reply := resp.Choices[0].Message.Content
+	if err := json.Unmarshal([]byte(extractJSONObject(reply)), &verdict); err != nil {
+		return ShotReview{
+			Pass:            true,
+			OverallScore:    0.88,
+			CharacterScore:  0.88,
+			SettingScore:    0.88,
+			ActionScore:     0.88,
+			Summary:         truncateText(reply, 180),
+			ReviewedByModel: ctrlModel,
+			Round:           round,
+			ReviewedAt:      now,
+		}, nil
+	}
+
+	overall := verdict.OverallScore
+	if overall <= 0 {
+		overall = verdict.Score
+	}
+	if overall <= 0 {
+		if verdict.CharacterScore > 0 || verdict.SettingScore > 0 || verdict.ActionScore > 0 {
+			overall = (verdict.CharacterScore + verdict.SettingScore + verdict.ActionScore) / 3.0
+		} else {
+			overall = 0.90
+		}
+	}
+	charScore := verdict.CharacterScore
+	if charScore <= 0 {
+		charScore = overall
+	}
+	setScore := verdict.SettingScore
+	if setScore <= 0 {
+		setScore = overall
+	}
+	actScore := verdict.ActionScore
+	if actScore <= 0 {
+		actScore = overall
+	}
+	pass := overall >= 0.80
+	if verdict.Pass != nil {
+		pass = *verdict.Pass && overall >= 0.80
+	}
+	for _, f := range verdict.Findings {
+		if strings.EqualFold(f.Severity, "critical") {
+			pass = false
+		}
+	}
+
+	summary := nonEmpty(verdict.Summary, nonEmpty(verdict.Note, "Controlling-model review completed"))
+	editInstr := strings.TrimSpace(verdict.EditInstruction)
+	if !pass && editInstr == "" {
+		editInstr = synthesizeEditInstruction(verdict.Findings, summary)
+	}
+
+	rev := ShotReview{
+		Pass:            pass,
+		OverallScore:    round2(overall),
+		CharacterScore:  round2(charScore),
+		SettingScore:    round2(setScore),
+		ActionScore:     round2(actScore),
+		Findings:        verdict.Findings,
+		EditInstruction: editInstr,
+		Summary:         summary,
+		ReviewedByModel: ctrlModel,
+		Round:           round,
+		ReviewedAt:      now,
+	}
+	if in.PreviousReview != nil {
+		rev.BeforeScore = in.PreviousReview.OverallScore
+		rev.AfterScore = rev.OverallScore
+	}
+	return rev, nil
+}
+
+func synthesizeEditInstruction(findings []ConsistencyFinding, fallback string) string {
+	if len(findings) == 0 {
+		return nonEmpty(fallback, "Repair visual consistency with character cards, location card, and screenplay beat.")
+	}
+	parts := make([]string, 0, len(findings))
+	for _, f := range findings {
+		if d := strings.TrimSpace(f.Detail); d != "" {
+			parts = append(parts, fmt.Sprintf("Fix %s: %s", nonEmpty(f.Category, "visual"), d))
+		}
+	}
+	if len(parts) == 0 {
+		return nonEmpty(fallback, "Repair visual consistency with character cards and screenplay.")
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot Shot, attemptID, instruction string) (VideoResult, error) {

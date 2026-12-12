@@ -70,6 +70,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/run", s.handleRunProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/pause", s.handlePauseProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
+	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/review", s.handleReviewShot)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/regenerate", s.handleRegenerateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/shots/{shotId}", s.handleUpdateShot)
 	s.mux.HandleFunc("PATCH /api/projects/{id}/characters/{charId}", s.handleUpdateCharacter)
@@ -351,6 +353,31 @@ func (s *Server) handleBackupProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"copied_files": n, "target_dir": req.TargetDir})
+}
+
+func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		WorkspaceDir string `json:"workspace_dir"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if strings.TrimSpace(req.WorkspaceDir) == "" {
+		req.WorkspaceDir, _ = os.Getwd()
+	}
+	rep, err := s.store.ExportToWorkspace(r.PathValue("id"), req.WorkspaceDir)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleReviewShot(w http.ResponseWriter, r *http.Request) {
+	p, err := s.runner.ReviewShot(r.Context(), r.PathValue("id"), r.PathValue("shotId"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) handleRegenerateShot(w http.ResponseWriter, r *http.Request) {

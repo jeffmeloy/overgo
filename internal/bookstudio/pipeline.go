@@ -176,8 +176,48 @@ func (r *Runner) RunSync(ctx context.Context, projectID string, startStage Stage
 
 	p.Status = StatusCompleted
 	p.CurrentStage = ""
-	r.emit(p, "", "", "info", "All 7 stages completed.")
+	r.emit(p, "", "", "info", fmt.Sprintf("All %d stages completed.", len(AllStages)))
 	return r.store.Save(p)
+}
+
+// ReviewShot runs the controlling model's multimodal consistency review on one shot
+// against the screenplay beat, character cards, and location card.
+func (r *Runner) ReviewShot(ctx context.Context, projectID, shotID string) (*Project, error) {
+	p, err := r.store.Load(projectID)
+	if err != nil {
+		return nil, err
+	}
+	shotPtr, scenePtr := findShotAndScene(p, shotID)
+	if shotPtr == nil {
+		return nil, fmt.Errorf("shot %q not found", shotID)
+	}
+	att := selectedAttempt(*shotPtr)
+	if att == nil {
+		return nil, fmt.Errorf("shot %q has no rendered attempt yet", shotID)
+	}
+	backend := r.backendFor(p)
+	ctrlModel := p.ControllingModel()
+	if _, err := backend.EnsureStageModel(ctx, p, ctrlModel); err != nil {
+		return nil, err
+	}
+	round := 1
+	if shotPtr.Review != nil {
+		round = shotPtr.Review.Round + 1
+	}
+	rev, err := r.executeShotReview(ctx, backend, p, scenePtr, shotPtr, round, shotPtr.Review)
+	if err != nil {
+		return nil, err
+	}
+	refreshReviewSummary(p)
+	verdict := "PASS"
+	if !rev.Pass {
+		verdict = fmt.Sprintf("FLAGGED (%d findings)", len(rev.Findings))
+	}
+	r.emit(p, StageVideoReview, shotPtr.ID, "info", fmt.Sprintf("Controlling model %s reviewed %s: %.2f [%s]", ctrlModel, shotPtr.ID, rev.OverallScore, verdict))
+	if err := r.store.Save(p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // RegenerateShot re-renders (or edits) one specific shot without touching upstream stages or other shots.
@@ -459,135 +499,183 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					sh.ContinuationMode = res.ContinuationMode
 					sh.QAScore = res.QAScore
 					sh.QANotes = res.QANotes
-					sh.NeedsEdit = res.QAScore < 0.80
-					if sh.NeedsEdit && sh.EditInstruction == "" {
-						sh.EditInstruction = "stabilize lighting and maintain character consistency"
-					}
 					prevTail = res.LatentTailPath
 					done++
 					ss.Completed = done
 					p.StageStatus[st] = ss
-					r.emit(p, st, sh.ID, "info", fmt.Sprintf("Rendered %s (%s, %d seg, QA %.2f)", sh.ID, res.ContinuationMode, res.Segments, res.QAScore))
+					r.emit(p, st, sh.ID, "info", fmt.Sprintf("Rendered %s (%s, %d seg, initial QA %.2f)", sh.ID, res.ContinuationMode, res.Segments, res.QAScore))
 					_ = r.store.Save(p)
 				}
-			}
-		}
-		// In live mode with a VLM configured, swap ONCE after rendering all shots to inspect
-		// extracted keyframes and automatically flag weak clips for StageVideoEdit (LiveEdit).
-		if !p.Config.DryRun && strings.TrimSpace(p.Config.VLMModel) != "" && done > 0 {
-			var qaTargets []*Shot
-			for ci := range p.Chapters {
-				for si := range p.Chapters[ci].Scenes {
-					for hi := range p.Chapters[ci].Scenes[si].Shots {
-						sh := &p.Chapters[ci].Scenes[si].Shots[hi]
-						if !sh.Locked && selectedAttempt(*sh) != nil {
-							qaTargets = append(qaTargets, sh)
-						}
-					}
-				}
-			}
-			if len(qaTargets) > 0 {
-				if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err == nil && swapped {
-					ss.ModelSwaps++
-					r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to VLM for batched shot QA: %s", p.Config.VLMModel))
-				}
-				for _, sh := range qaTargets {
-					att := selectedAttempt(*sh)
-					vidAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath))
-					kfRel := fmt.Sprintf("video/%s/%s_keyframe.png", sh.ID, att.ID)
-					kfAbs, cleanKF, err := r.store.ArtifactPath(p.ID, kfRel)
-					if err != nil {
-						continue
-					}
-					if err := ExtractKeyframePNG(ctx, vidAbs, kfAbs); err != nil {
-						continue
-					}
-					pass, score, note, err := backend.CheckConsistency(ctx, p, sh.ID, cleanKF, composeShotPrompt(p, *sh))
-					if err != nil {
-						continue
-					}
-					sh.QAScore = score
-					sh.QANotes = note
-					sh.NeedsEdit = !pass || score < 0.80
-					att.QAScore = score
-					att.QANotes = note
-					if sh.NeedsEdit && sh.EditInstruction == "" {
-						sh.EditInstruction = nonEmpty(note, "repair visual drift and align lighting")
-					}
-					r.emit(p, st, sh.ID, "info", fmt.Sprintf("VLM shot QA %s: %.2f (%s)", sh.ID, score, note))
-				}
-				_ = r.store.Save(p)
 			}
 		}
 		ss.Note = fmt.Sprintf("Rendered %d shots via %s (%d steps)", done, p.Config.VideoEngine, p.VRAMPlan.RecommendedSteps)
 
-	case StageVideoEdit:
-		flagged := 0
+	case StageVideoReview:
+		var targets []struct {
+			scene *Scene
+			shot  *Shot
+		}
 		for ci := range p.Chapters {
 			for si := range p.Chapters[ci].Scenes {
-				for hi := range p.Chapters[ci].Scenes[si].Shots {
-					if p.Chapters[ci].Scenes[si].Shots[hi].NeedsEdit && !p.Chapters[ci].Scenes[si].Shots[hi].Locked {
-						flagged++
+				sc := &p.Chapters[ci].Scenes[si]
+				for hi := range sc.Shots {
+					sh := &sc.Shots[hi]
+					if !sh.Locked && selectedAttempt(*sh) != nil {
+						targets = append(targets, struct {
+							scene *Scene
+							shot  *Shot
+						}{scene: sc, shot: sh})
 					}
 				}
 			}
 		}
-		ss.Total = flagged
+		ss.Total = len(targets)
 		ss.ModelSwaps = 0
-		if flagged > 0 {
-			if swapped, err := backend.EnsureStageModel(ctx, p, nonEmpty(p.Config.EditModel, "LiveEdit")); err != nil {
+		ctrlModel := p.ControllingModel()
+		if len(targets) > 0 {
+			if swapped, err := backend.EnsureStageModel(ctx, p, ctrlModel); err != nil {
 				return err
 			} else if swapped {
 				ss.ModelSwaps++
-				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to Edit model: %s", nonEmpty(p.Config.EditModel, "LiveEdit")))
+				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to controlling model (%s) for video consistency review", ctrlModel))
 			}
 		}
 		done := 0
+		flaggedCount := 0
+		for _, tgt := range targets {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			rev, err := r.executeShotReview(ctx, backend, p, tgt.scene, tgt.shot, 1, nil)
+			if err != nil {
+				return err
+			}
+			done++
+			ss.Completed = done
+			p.StageStatus[st] = ss
+			level := "info"
+			verdict := "PASS"
+			if tgt.shot.NeedsEdit {
+				flaggedCount++
+				level = "warn"
+				verdict = fmt.Sprintf("FLAGGED (%d findings)", len(rev.Findings))
+			}
+			r.emit(p, st, tgt.shot.ID, level, fmt.Sprintf("Review %s (%s): %.2f [char %.2f / set %.2f / act %.2f] %s — %s",
+				tgt.shot.ID, ctrlModel, rev.OverallScore, rev.CharacterScore, rev.SettingScore, rev.ActionScore, verdict, rev.Summary))
+			_ = r.store.Save(p)
+		}
+		refreshReviewSummary(p)
+		ss.Note = fmt.Sprintf("Reviewed %d shot(s) via %s (%d passed, %d flagged for edit)", done, ctrlModel, done-flaggedCount, flaggedCount)
+
+	case StageVideoEdit:
+		type editTarget struct {
+			scene      *Scene
+			shot       *Shot
+			prevReview *ShotReview
+		}
+		var targets []editTarget
 		for ci := range p.Chapters {
 			for si := range p.Chapters[ci].Scenes {
-				for hi := range p.Chapters[ci].Scenes[si].Shots {
-					sh := &p.Chapters[ci].Scenes[si].Shots[hi]
-					if !sh.NeedsEdit || sh.Locked {
-						continue
+				sc := &p.Chapters[ci].Scenes[si]
+				for hi := range sc.Shots {
+					sh := &sc.Shots[hi]
+					if sh.NeedsEdit && !sh.Locked {
+						var prevCopy *ShotReview
+						if sh.Review != nil {
+							cp := *sh.Review
+							prevCopy = &cp
+						}
+						targets = append(targets, editTarget{scene: sc, shot: sh, prevReview: prevCopy})
 					}
-					if err := ctx.Err(); err != nil {
-						return err
-					}
-					attemptID := fmt.Sprintf("edit-%02d-%s", len(sh.Attempts)+1, randomHex(2))
-					instr := nonEmpty(sh.EditInstruction, "clean visual artifacts and preserve subject identity")
-					res, err := backend.EditShotVideo(ctx, p, *sh, attemptID, instr)
-					if err != nil {
-						return err
-					}
-					attempt := ShotAttempt{
-						ID:               attemptID,
-						Kind:             "edit",
-						Engine:           p.Config.VideoEngine,
-						Prompt:           instr,
-						Seed:             sh.Seed,
-						Segments:         res.Segments,
-						VideoPath:        res.VideoRelPath,
-						PreviewPath:      res.PreviewRelPath,
-						LatentTailPath:   res.LatentTailPath,
-						ContinuationMode: res.ContinuationMode,
-						QAScore:          res.QAScore,
-						QANotes:          res.QANotes,
-						CreatedAt:        time.Now().UTC(),
-					}
-					sh.Attempts = append(sh.Attempts, attempt)
-					sh.SelectedAttemptID = attempt.ID
-					sh.QAScore = res.QAScore
-					sh.QANotes = res.QANotes
-					sh.NeedsEdit = false
-					done++
-					ss.Completed = done
-					p.StageStatus[st] = ss
-					r.emit(p, st, sh.ID, "info", fmt.Sprintf("Edited %s via %s (QA %.2f)", sh.ID, nonEmpty(p.Config.EditModel, "LiveEdit"), res.QAScore))
-					_ = r.store.Save(p)
 				}
 			}
 		}
-		ss.Note = fmt.Sprintf("Corrected %d flagged shot(s)", done)
+		ss.Total = len(targets)
+		ss.ModelSwaps = 0
+		editModel := nonEmpty(p.Config.EditModel, "LiveEdit")
+		if len(targets) > 0 {
+			if swapped, err := backend.EnsureStageModel(ctx, p, editModel); err != nil {
+				return err
+			} else if swapped {
+				ss.ModelSwaps++
+				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to Edit model: %s", editModel))
+			}
+		}
+		done := 0
+		for _, tgt := range targets {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			sh := tgt.shot
+			attemptID := fmt.Sprintf("edit-%02d-%s", len(sh.Attempts)+1, randomHex(2))
+			baseInstr := nonEmpty(sh.EditInstruction, "clean visual artifacts and preserve canonical character/location consistency")
+			enrichedInstr := composeEditPrompt(p, *sh, baseInstr)
+			res, err := backend.EditShotVideo(ctx, p, *sh, attemptID, enrichedInstr)
+			if err != nil {
+				return err
+			}
+			attempt := ShotAttempt{
+				ID:               attemptID,
+				Kind:             "edit",
+				Engine:           p.Config.VideoEngine,
+				Prompt:           enrichedInstr,
+				Seed:             sh.Seed,
+				Segments:         res.Segments,
+				VideoPath:        res.VideoRelPath,
+				PreviewPath:      res.PreviewRelPath,
+				LatentTailPath:   res.LatentTailPath,
+				ContinuationMode: res.ContinuationMode,
+				QAScore:          res.QAScore,
+				QANotes:          res.QANotes,
+				CreatedAt:        time.Now().UTC(),
+			}
+			sh.Attempts = append(sh.Attempts, attempt)
+			sh.SelectedAttemptID = attempt.ID
+			sh.QAScore = res.QAScore
+			sh.QANotes = res.QANotes
+			sh.NeedsEdit = false
+			done++
+			ss.Completed = done
+			p.StageStatus[st] = ss
+			r.emit(p, st, sh.ID, "info", fmt.Sprintf("Edited %s via %s (%s)", sh.ID, editModel, truncateText(baseInstr, 120)))
+			_ = r.store.Save(p)
+		}
+
+		// Closed-loop re-verification: swap ONCE back to the controlling model to verify
+		// ONLY the edited clips resolved their consistency findings (bounded to 1 re-check round).
+		reverifiedPass := 0
+		if len(targets) > 0 {
+			ctrlModel := p.ControllingModel()
+			if swapped, err := backend.EnsureStageModel(ctx, p, ctrlModel); err == nil && swapped {
+				ss.ModelSwaps++
+				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo back to controlling model (%s) to re-verify %d edited shot(s)", ctrlModel, len(targets)))
+			}
+			for _, tgt := range targets {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				nextRound := 2
+				if tgt.prevReview != nil && tgt.prevReview.Round >= 1 {
+					nextRound = tgt.prevReview.Round + 1
+				}
+				reRev, err := r.executeShotReview(ctx, backend, p, tgt.scene, tgt.shot, nextRound, tgt.prevReview)
+				if err != nil {
+					continue
+				}
+				if reRev.Pass {
+					reverifiedPass++
+				}
+				r.emit(p, st, tgt.shot.ID, "info", fmt.Sprintf("Re-verified %s via %s: %.2f -> %.2f (%s)",
+					tgt.shot.ID, ctrlModel, reRev.BeforeScore, reRev.OverallScore, map[bool]string{true: "PASS", false: "STILL FLAGGED"}[reRev.Pass]))
+				_ = r.store.Save(p)
+			}
+		}
+		refreshReviewSummary(p)
+		if done > 0 {
+			ss.Note = fmt.Sprintf("Corrected %d flagged shot(s); %d/%d passed controlling-model re-review", done, reverifiedPass, done)
+		} else {
+			ss.Note = "0 shots flagged — all clips passed controlling-model consistency review"
+		}
 
 	case StageComposite:
 		ss.Total = 1
@@ -737,4 +825,142 @@ func findShotAndParentTail(p *Project, shotID string) (*Shot, string) {
 		}
 	}
 	return nil, ""
+}
+
+func findShotAndScene(p *Project, shotID string) (*Shot, *Scene) {
+	for ci := range p.Chapters {
+		for si := range p.Chapters[ci].Scenes {
+			sc := &p.Chapters[ci].Scenes[si]
+			for hi := range sc.Shots {
+				if sc.Shots[hi].ID == shotID {
+					return &sc.Shots[hi], sc
+				}
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (r *Runner) executeShotReview(ctx context.Context, backend Backend, p *Project, sc *Scene, sh *Shot, round int, prev *ShotReview) (ShotReview, error) {
+	att := selectedAttempt(*sh)
+	var kfRel, lastRel string
+	if att != nil && att.VideoPath != "" {
+		ext := strings.ToLower(filepath.Ext(att.VideoPath))
+		if ext == ".mp4" || ext == ".mov" || ext == ".webm" || ext == ".mkv" || ext == ".gif" {
+			vidAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath))
+			kfCandidate := fmt.Sprintf("video/%s/%s_keyframe.png", sh.ID, att.ID)
+			if kfAbs, cleanKF, err := r.store.ArtifactPath(p.ID, kfCandidate); err == nil {
+				if ExtractKeyframePNG(ctx, vidAbs, kfAbs) == nil {
+					kfRel = cleanKF
+				}
+			}
+			lastCandidate := fmt.Sprintf("video/%s/%s_last_frame.png", sh.ID, att.ID)
+			if lastAbs, cleanLast, err := r.store.ArtifactPath(p.ID, lastCandidate); err == nil {
+				if ExtractLastFramePNG(ctx, vidAbs, lastAbs) == nil {
+					lastRel = cleanLast
+				}
+			}
+		}
+	}
+
+	charByID := map[string]CharacterCard{}
+	for _, c := range p.Characters {
+		charByID[c.ID] = c
+	}
+	var shotChars []CharacterCard
+	for _, cid := range sh.CharacterIDs {
+		if c, ok := charByID[cid]; ok {
+			shotChars = append(shotChars, c)
+		}
+	}
+	var locPtr *AssetCard
+	var sceneTitle, sceneMood string
+	if sc != nil {
+		sceneTitle = sc.Title
+		sceneMood = sc.Mood
+		for i := range p.Locations {
+			if p.Locations[i].ID == sc.LocationID {
+				locCopy := p.Locations[i]
+				locPtr = &locCopy
+				break
+			}
+		}
+	}
+
+	rev, err := backend.ReviewShotVideo(ctx, p, ShotReviewInput{
+		Shot:           *sh,
+		SceneTitle:     sceneTitle,
+		SceneMood:      sceneMood,
+		Characters:     shotChars,
+		Location:       locPtr,
+		KeyframeRel:    kfRel,
+		LastFrameRel:   lastRel,
+		Round:          round,
+		PreviousReview: prev,
+	})
+	if err != nil {
+		return ShotReview{}, err
+	}
+
+	revCopy := rev
+	sh.Review = &revCopy
+	sh.QAScore = rev.OverallScore
+	sh.QANotes = rev.Summary
+	sh.NeedsEdit = !rev.Pass || rev.OverallScore < 0.80
+	if sh.NeedsEdit && strings.TrimSpace(rev.EditInstruction) != "" {
+		sh.EditInstruction = strings.TrimSpace(rev.EditInstruction)
+	}
+	if att != nil {
+		att.QAScore = rev.OverallScore
+		att.QANotes = rev.Summary
+	}
+	return rev, nil
+}
+
+func composeEditPrompt(p *Project, sh Shot, instruction string) string {
+	var parts []string
+	parts = append(parts, "CORRECTION: "+strings.TrimSpace(instruction))
+	if sh.ReferenceLine != "" {
+		parts = append(parts, "Keep canonical identity: "+sh.ReferenceLine)
+	}
+	if sh.VisualPrompt != "" {
+		parts = append(parts, "Original screenplay beat: "+sh.VisualPrompt)
+	}
+	return strings.Join(parts, ". ")
+}
+
+func refreshReviewSummary(p *Project) {
+	sum := &ReviewSummary{
+		ControllingModel: p.ControllingModel(),
+		UpdatedAt:        time.Now().UTC(),
+	}
+	var totalScore float64
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				if sh.Review == nil {
+					continue
+				}
+				sum.TotalReviewed++
+				totalScore += sh.Review.OverallScore
+				if sh.Review.Round <= 1 {
+					if sh.Review.Pass {
+						sum.PassedFirstPass++
+					} else {
+						sum.FlaggedForEdit++
+					}
+				} else {
+					sum.FlaggedForEdit++
+					sum.EditedShots++
+					if sh.Review.Pass {
+						sum.PassedAfterEdit++
+					}
+				}
+			}
+		}
+	}
+	if sum.TotalReviewed > 0 {
+		sum.AverageScore = round2(totalScore / float64(sum.TotalReviewed))
+	}
+	p.ReviewSummary = sum
 }

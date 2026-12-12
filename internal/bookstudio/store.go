@@ -194,6 +194,94 @@ func (s *Store) BackupTo(projectID, targetRoot string) (int, error) {
 	return copied, err
 }
 
+// ExportReport summarizes files mirrored from one project into a local workspace's
+// /assets/{images,audio,clips} and /final_output/ folders.
+type ExportReport struct {
+	WorkspaceDir string   `json:"workspace_dir"`
+	Images       int      `json:"images"`
+	Audio        int      `json:"audio"`
+	Clips        int      `json:"clips"`
+	FinalOutputs []string `json:"final_outputs"`
+}
+
+// ExportToWorkspace copies a project's character/location images, audio WAVs, rendered video clips,
+// and final composited/upscaled movies into workspaceDir/{assets/{images,audio,clips},final_output}.
+func (s *Store) ExportToWorkspace(projectID, workspaceDir string) (ExportReport, error) {
+	if strings.TrimSpace(workspaceDir) == "" {
+		return ExportReport{}, errors.New("workspace directory is required")
+	}
+	p, err := s.Load(projectID)
+	if err != nil {
+		return ExportReport{}, err
+	}
+	projDir := s.ProjectDir(projectID)
+	rep := ExportReport{WorkspaceDir: workspaceDir}
+
+	copyRel := func(rel, dst string) bool {
+		if strings.TrimSpace(rel) == "" {
+			return false
+		}
+		src := filepath.Join(projDir, filepath.FromSlash(rel))
+		if _, err := os.Stat(src); err != nil {
+			return false
+		}
+		if err := copyFileAtomic(src, dst); err != nil {
+			return false
+		}
+		return true
+	}
+
+	// 1. Character & location reference cards -> assets/images/
+	for _, c := range p.Characters {
+		if copyRel(c.FaceImagePath, filepath.Join(workspaceDir, "assets", "images", filepath.Base(c.FaceImagePath))) {
+			rep.Images++
+		}
+		if copyRel(c.BodyImagePath, filepath.Join(workspaceDir, "assets", "images", filepath.Base(c.BodyImagePath))) {
+			rep.Images++
+		}
+	}
+	for _, l := range p.Locations {
+		if copyRel(l.ImagePath, filepath.Join(workspaceDir, "assets", "images", filepath.Base(l.ImagePath))) {
+			rep.Images++
+		}
+	}
+
+	// 2. Dialog audio -> assets/audio/ & rendered clips -> assets/clips/
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				if copyRel(sh.AudioPath, filepath.Join(workspaceDir, "assets", "audio", filepath.Base(sh.AudioPath))) {
+					rep.Audio++
+				}
+				for _, att := range sh.Attempts {
+					if att.VideoPath != "" {
+						dst := filepath.Join(workspaceDir, "assets", "clips", fmt.Sprintf("%s_%s", sh.ID, filepath.Base(att.VideoPath)))
+						if copyRel(att.VideoPath, dst) {
+							rep.Clips++
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Final composite, subtitles, and upscaled movie -> final_output/
+	slug := sanitizeID(strings.ToLower(strings.ReplaceAll(p.Title, " ", "_")))
+	for _, pair := range [][2]string{
+		{p.CompositePath, fmt.Sprintf("%s_master_cut%s", slug, filepath.Ext(p.CompositePath))},
+		{p.SubtitlesPath, fmt.Sprintf("%s_subtitles%s", slug, filepath.Ext(p.SubtitlesPath))},
+		{p.UpscaledPath, fmt.Sprintf("%s_final_%dx%s", slug, maxInt(1, p.Config.UpscaleScale), filepath.Ext(p.UpscaledPath))},
+	} {
+		if pair[0] != "" {
+			dst := filepath.Join(workspaceDir, "final_output", pair[1])
+			if copyRel(pair[0], dst) {
+				rep.FinalOutputs = append(rep.FinalOutputs, dst)
+			}
+		}
+	}
+	return rep, nil
+}
+
 func copyFileAtomic(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err

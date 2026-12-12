@@ -243,6 +243,218 @@ func TestOvergoProbeIdleSwapProxy(t *testing.T) {
 	}
 }
 
+// TestControllingModelQwen4VideoReviewAndClosedLoopEdit verifies that the controlling model
+// (Qwen4-35B-A3B-Q8_0) receives multi-image [Character Card, Location Card, Keyframe, Last Frame]
+// payloads against the screenplay beat, flags a consistency finding with a concrete edit instruction,
+// drives LiveEdit to correct the clip, and re-verifies ONLY the edited clip to PASS.
+func TestControllingModelQwen4VideoReviewAndClosedLoopEdit(t *testing.T) {
+	pngBytes := makeTinyPNG(t, 64, 64)
+	gifBytes := makeTinyGIF(t, 64, 64)
+	wavPath := filepath.Join(t.TempDir(), "voice.wav")
+	if err := writeSyntheticWAV(wavPath, 1.0, 280.0); err != nil {
+		t.Fatalf("writeSyntheticWAV: %v", err)
+	}
+	wavBytes, err := os.ReadFile(wavPath)
+	if err != nil {
+		t.Fatalf("read wav: %v", err)
+	}
+
+	var (
+		mu                  sync.Mutex
+		swapOrder           []string
+		reviewImageCounts   []int
+		editPromptsReceived []string
+		sh02ReviewCalls     int
+	)
+
+	mockOvergo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/health":
+			if target := r.URL.Query().Get("swap"); target != "" {
+				mu.Lock()
+				swapOrder = append(swapOrder, target)
+				mu.Unlock()
+				w.Header().Set("X-Overgo-Swap-Proxy", target)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/chat/completions":
+			var body struct {
+				Model    string `json:"model"`
+				Messages []struct {
+					Content any `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			rawBody, _ := json.Marshal(body)
+			sBody := string(rawBody)
+
+			// Multimodal controlling-model shot review call:
+			if strings.Contains(sBody, "SCREENPLAY BEAT") {
+				imgCount := strings.Count(sBody, `"type":"image_url"`)
+				mu.Lock()
+				reviewImageCounts = append(reviewImageCounts, imgCount)
+				isShot2 := strings.Contains(sBody, "ch1-sc1-sh02")
+				var sh2Call int
+				if isShot2 {
+					sh02ReviewCalls++
+					sh2Call = sh02ReviewCalls
+				}
+				mu.Unlock()
+
+				if isShot2 && sh2Call == 1 {
+					// First review flags wardrobe & lighting drift on shot 2.
+					verdict := `{"pass":false,"overall_score":0.62,"character_score":0.55,"setting_score":0.70,"action_score":0.61,"findings":[{"category":"character","severity":"major","detail":"Mr. White jacket changed from tweed to modern blue hoodie"},{"category":"lighting","severity":"minor","detail":"Warm fireplace glow missing"}],"edit_instruction":"Restore Mr. White Victorian tweed jacket and crimson waistcoat from Picture 1 card with warm hearth firelight","summary":"Character wardrobe & firelight drifted from canonical cards"}`
+					writeJSON(w, http.StatusOK, map[string]any{
+						"choices": []map[string]any{{"message": map[string]string{"content": verdict}}},
+					})
+					return
+				}
+				verdict := `{"pass":true,"overall_score":0.94,"character_score":0.95,"setting_score":0.93,"action_score":0.94,"findings":[],"edit_instruction":"","summary":"All character cards, location card, and screenplay beat verified"}`
+				writeJSON(w, http.StatusOK, map[string]any{
+					"choices": []map[string]any{{"message": map[string]string{"content": verdict}}},
+				})
+				return
+			}
+
+			// Character card VLM check:
+			if strings.Contains(sBody, "image_url") {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"choices": []map[string]any{{"message": map[string]string{"content": `{"pass":true,"score":0.95,"note":"card ok"}`}}},
+				})
+				return
+			}
+
+			// Screen plan LLM call:
+			planJSON := `{
+				"characters":[{"id":"char-1","name":"Mr. White","description":"Elderly Victorian father","visual_prompt":"Elderly Victorian man with white beard and tweed jacket","voice_profile":"steady-baritone","slot_index":1}],
+				"locations":[{"id":"loc-1","kind":"location","name":"Laburnam Villa Parlor","visual_prompt":"Rainy Victorian parlor with glowing fireplace","slot_index":1}],
+				"chapters":[{"id":"ch1","index":1,"title":"Part I","summary":"Stormy chess game","scenes":[{"id":"ch1-sc1","index":1,"title":"Parlor","location_id":"loc-1","mood":"gothic warm firelight","shots":[
+					{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","visual_prompt":"Mr. White studies the chess board by the hearth","camera":"medium dolly","character_ids":["char-1"],"speaker_id":"char-1","dialog_text":"Hark at the wind!","target_seconds":1.0,"seed":101},
+					{"id":"ch1-sc1-sh02","index":2,"mode":"continue","parent_shot_id":"ch1-sc1-sh01","visual_prompt":"Mr. White looks toward the rain-lashed window","camera":"close-up push-in","character_ids":["char-1"],"speaker_id":"char-1","dialog_text":"That is the worst of living so far out.","target_seconds":1.0,"seed":202}
+				]}]}]
+			}`
+			writeJSON(w, http.StatusOK, map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"content": planJSON}}},
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/images/generations":
+			writeJSON(w, http.StatusOK, map[string]any{"data": []map[string]string{{"url": "/artifacts/content?id=img-1"}}})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/audio/speech":
+			w.Header().Set("Content-Type", "audio/wav")
+			_, _ = w.Write(wavBytes)
+
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/audio/transcriptions":
+			writeJSON(w, http.StatusOK, map[string]string{"text": "Hark at the wind!"})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/videos/generations":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["model"] == "LiveEdit" {
+				mu.Lock()
+				editPromptsReceived = append(editPromptsReceived, body["prompt"].(string))
+				mu.Unlock()
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"data": []map[string]string{{"url": "/artifacts/content?id=vid-1"}}})
+
+		case r.Method == http.MethodGet && r.URL.Path == "/artifacts/content":
+			if r.URL.Query().Get("id") == "img-1" {
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(pngBytes)
+				return
+			}
+			w.Header().Set("Content-Type", "image/gif")
+			_, _ = w.Write(gifBytes)
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockOvergo.Close()
+
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	runner := NewRunner(store)
+	cfg := DefaultConfig()
+	cfg.DryRun = false
+	cfg.OvergoURL = mockOvergo.URL
+	cfg.LLMModel = "Qwen4-35B-A3B-Q8_0"
+	cfg.VLMModel = "Qwen4-35B-A3B-Q8_0"
+	cfg.TTSModel = "pocket-tts"
+	cfg.VideoEngine = EngineOvergoWan
+	cfg.VideoModel = "Wan2.1-T2V-1.3B"
+	cfg.EditModel = "LiveEdit"
+	cfg.Width = 160
+	cfg.Height = 96
+	cfg.FPS = 12
+
+	proj, err := store.Create("Monkey's Paw Review Loop", "Without, the night was cold and wet.", cfg)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := runner.RunSync(context.Background(), proj.ID, ""); err != nil {
+		t.Fatalf("RunSync: %v", err)
+	}
+	loaded, err := store.Load(proj.ID)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	// Verify exact swap order including closed-loop Edit -> Qwen4 Re-Review!
+	wantSwaps := []string{
+		"Qwen4-35B-A3B-Q8_0", // StageScreenPlan
+		"MOSS-Image-SFT",     // StageAssets (cards)
+		"Qwen4-35B-A3B-Q8_0", // StageAssets (card QA)
+		"pocket-tts",         // StageAudio
+		"Wan2.1-T2V-1.3B",    // StageVideoRender
+		"Qwen4-35B-A3B-Q8_0", // StageVideoReview (both shots)
+		"LiveEdit",           // StageVideoEdit (shot 2 only)
+		"Qwen4-35B-A3B-Q8_0", // StageVideoEdit re-verify (shot 2 only)
+	}
+	if len(swapOrder) != len(wantSwaps) {
+		t.Fatalf("swapOrder=%v, want %v", swapOrder, wantSwaps)
+	}
+	for i := range wantSwaps {
+		if swapOrder[i] != wantSwaps[i] {
+			t.Fatalf("swap[%d]=%q, want %q (all=%v)", i, swapOrder[i], wantSwaps[i], swapOrder)
+		}
+	}
+
+	// Must have received 3 review calls (sh01 round 1, sh02 round 1, sh02 round 2 after edit).
+	if len(reviewImageCounts) != 3 {
+		t.Fatalf("expected 3 controlling-model review calls, got %d (%v)", len(reviewImageCounts), reviewImageCounts)
+	}
+	// Each review call must attach Character Card + Location Card (and + Keyframe + LastFrame when ffmpeg exists).
+	minImages := 2
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		minImages = 4
+	}
+	for i, n := range reviewImageCounts {
+		if n < minImages {
+			t.Fatalf("review call %d attached %d images, want >= %d (char card + loc card + keyframes)", i, n, minImages)
+		}
+	}
+
+	// LiveEdit must have received Qwen4's exact edit instruction + canonical anchor.
+	if len(editPromptsReceived) != 1 || !strings.Contains(editPromptsReceived[0], "Restore Mr. White Victorian tweed jacket") {
+		t.Fatalf("unexpected edit prompts: %v", editPromptsReceived)
+	}
+
+	sh2 := loaded.Chapters[0].Scenes[0].Shots[1]
+	if sh2.Review == nil || !sh2.Review.Pass || sh2.Review.Round != 2 || sh2.Review.BeforeScore != 0.62 || sh2.Review.AfterScore != 0.94 {
+		t.Fatalf("unexpected shot 2 post-edit review: %+v", sh2.Review)
+	}
+	if sh2.NeedsEdit {
+		t.Fatalf("expected shot 2 NeedsEdit=false after passing Round 2 re-review")
+	}
+	if loaded.ReviewSummary == nil || loaded.ReviewSummary.TotalReviewed != 2 || loaded.ReviewSummary.PassedFirstPass != 1 || loaded.ReviewSummary.FlaggedForEdit != 1 || loaded.ReviewSummary.EditedShots != 1 || loaded.ReviewSummary.PassedAfterEdit != 1 {
+		t.Fatalf("unexpected ReviewSummary: %+v", loaded.ReviewSummary)
+	}
+}
+
 func makeTinyPNG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

@@ -24,15 +24,20 @@
           "title": "Count compiled assembly in execution identities, scorecard reach and landing undo",
           "verify": "go test ./internal/inferencesurface -count=1 -run '^TestAssemblyChangesExecutionIdentity$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestAssemblyMovesTheSurface$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestAssemblyReachesLinkedCells$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestUndoRestoresAssembly$'",
           "files": [
-            "internal/gosource",
-            "internal/inferencesurface",
-            "internal/scorecard/surface.go",
-            "internal/scorecard/surface_test.go",
+            "cmd/loop/trigger_test.go",
             "cmd/validate/reach.go",
             "cmd/validate/reach_test.go",
+            "internal/gosource/graph.go",
+            "internal/inferencesurface/hostexpert_kernels_amd64_test.go",
+            "internal/inferencesurface/identity.go",
+            "internal/inferencesurface/identity_test.go",
+            "internal/inferencesurface/surface.go",
+            "internal/inferencesurface/surface_test.go",
+            "internal/landing/executed_reach.go",
             "internal/landing/undo.go",
             "internal/landing/undo_test.go",
-            "internal/landing/executed_reach.go"
+            "internal/scorecard/surface.go",
+            "internal/scorecard/surface_test.go"
           ],
           "rationale": "SQA-787. Carry go list SFiles through gosource.Package. Share compiled input handling with existing landing reach. Cover deleted and renamed sources using both trees. Keep package reach for assembly that Go coverage cannot observe. Change only a fixture kernel and prove digest invalidation, surface movement, selection of linked cells and complete undo. Check an unrelated command as a control. Confirm both hostexpert kernels on amd64."
         }

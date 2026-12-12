@@ -444,6 +444,25 @@
       "title": "Restore needle seq2seq load-time to 22.891669 ms",
       "steps": [
         {
+          "id": "resident",
+          "title": "A timed load reads its model from memory: the cell's command makes the model's files resident before the load clock starts, as the hash it replaced did",
+          "verify": "go test ./cmd/recipe -count=1 -run '^TestATimedLoadFindsItsModelResident$'",
+          "files": [
+            "cmd/recipe/main.go",
+            "cmd/recipe/resident_load_test.go",
+            "internal/capabilityruntime/runtime.go",
+            "internal/capabilityruntime/session_director.go",
+            "internal/discovery/capability.go",
+            "internal/discovery/resident.go",
+            "internal/fsatomic/doc.go",
+            "internal/fsatomic/fsatomictest/pages_linux.go",
+            "internal/fsatomic/resident_linux.go",
+            "internal/repoanalysis/os_homes_test.go",
+            "internal/runrecord/record.go"
+          ],
+          "rationale": "Load-time group. 793695fbd let the memo answer for the hash that read a model's weights just before its timed load, so the load paid the disk read whenever earlier work had pushed them out: needle 19 to 41 ms, nine more 1.4 to 2.3 times. Name a model to load it through the memo's loading lookup, which reads in the pages the page cache lacks. Keep every target and verifier; the gaps clear at the next measurement."
+        },
+        {
           "id": "do",
           "title": "Restore needle seq2seq load-time to 22.891669 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a6e51eccf48eac72 -target 22.891668999999997",
@@ -619,8 +638,11 @@
           "title": "An open whose own-draft judgement refuses drafting releases what the drafted probe made, so every open of a build holds the same device memory, whatever an earlier open recorded",
           "verify": "go test ./internal/inference -count=1 -run '^TestARefusedDraftLeavesNothingOnTheDevice$'",
           "files": [
-            "internal/inference",
-            "internal/modelcli"
+            "internal/cuda/executor/graph_exec_cache.go",
+            "internal/inference/draft_probe_release_test.go",
+            "internal/inference/nextn_device_speculation.go",
+            "internal/inference/own_draft_judgement_model_test.go",
+            "internal/inference/span_slots.go"
           ],
           "rationale": "After judgeServedDrafts (modelcli/draft_verdict.go:88) refuses drafting, the drafted probe's ~149 MB in 9 allocations (nextn_device_speculation.go:116-145) stays for the runner's life on Qwen3.5-4B, whose verdict is always refused. A first open reads 9905024640 B at 4096 tokens, a second 9762234880: releasing it makes every open the lower one.\n\nNote: SQA-770: only attempt 1 carries it; peak reads the newest attempt, timing the median of five. Stays after linux-rebaseline.",
           "depends_on": [

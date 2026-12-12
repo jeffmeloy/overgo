@@ -46,8 +46,9 @@ func CompileEditFlowSigmas(config EditFlowConfig, requested []int64) ([]float32,
 	sigmas := make([]float32, count, count+1)
 	timesteps := make([]float32, count)
 	for index := range count {
-		raw := float32(float64(config.SigmaMax) + float64(index)*float64(config.SigmaMin-config.SigmaMax)/float64(linspace-1))
-		sigmas[index] = config.Shift * raw / (1 + (config.Shift-1)*raw)
+		// The schedule is torch's: its float32 linspace, then the shift with each operation rounded.
+		raw := TorchLinspace32(config.SigmaMax, config.SigmaMin, linspace, index)
+		sigmas[index] = float32(config.Shift*raw) / float32(1+float32((config.Shift-1)*raw))
 		timesteps[index] = sigmas[index] * float32(config.TrainTimesteps)
 	}
 	selected := make([]float32, len(requested))

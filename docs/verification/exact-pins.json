@@ -3,9 +3,9 @@
     {
       "case": "adaptiveparity/TestServedEditMatchesTheModelsOwnEdit/B0Beq2uk74o-Scene-0166",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "52e33e72b50e91f1671778d4276e8ed932ab0d175ab7eace1b034a7267986197",
+      "sha256": "4a5527ed5b3f24aab8553721aee856b03238da96397eb47d01b22c404ffb450d",
       "reference": "LiveEdit's own edit of the clip (fixtures/liveedit/own_edit.json), its square means",
-      "gap": "38.43 dB over 16-pixel squares, its floor 34",
+      "gap": "38.37 dB over 16-pixel squares, its floor 34",
       "recorded_by": "TestServedEditMatchesTheModelsOwnEdit"
     },
     {

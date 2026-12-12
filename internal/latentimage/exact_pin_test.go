@@ -24,7 +24,7 @@ func TestAnExactPinIsKeyedByItsNumericEnvironment(t *testing.T) {
 	if got := recorded.Key(); got != "cublaslt-130800-sm89-114sm" {
 		t.Fatalf("the environment keys as %q, want cublaslt-130800-sm89-114sm", got)
 	}
-	for _, version := range []int{120604, 120901, 130800} {
+	for _, version := range []int{120901, 130800} {
 		environment := devicelibraries.NumericEnvironment{CuBLASLtVersion: version, GPUArch: "sm_89", SMCount: 114}
 		if _, registered := mossEnvironmentGoldens[environment.Key()]; !registered {
 			t.Errorf("MOSS's goldens of %s are registered under no key the shared environment gives", environment.Key())

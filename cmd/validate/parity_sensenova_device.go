@@ -49,11 +49,6 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-const (
-	nativeBF16RelativeTolerance = 0.03
-	eulerFixtureTolerance       = 6e-3
-)
-
 // worstAbs: worst |a-b| over aligned slices.
 func worstAbs(a, b []float32) float64 {
 	worst := 0.0
@@ -225,18 +220,9 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 			return "", math.NaN(), "", err
 		}
 
-		// host-side sinusoidal freq rows (bf16-rounded, as the host GEMM sees).
-		freqT, err := routedlm.SinusoidalEmbedding([]float64{0}, freqDim, flowPlan.SinusoidalPeriod, 1)
+		freqT, freqN, err := conditionFrequencies(flowPlan, 0, normNoise)
 		if err != nil {
 			return "", math.NaN(), "", err
-		}
-		freqN, err := routedlm.SinusoidalEmbedding([]float64{normNoise}, freqDim, flowPlan.SinusoidalPeriod, 1)
-		if err != nil {
-			return "", math.NaN(), "", err
-		}
-		for i := range freqT {
-			freqT[i] = dtype.RoundBF16(freqT[i])
-			freqN[i] = dtype.RoundBF16(freqN[i])
 		}
 
 		b := tensor.NewBuilder()
@@ -294,15 +280,11 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 			return "", math.NaN(), "", fmt.Errorf("execute: %w", err)
 		}
 		devCond := out[cond].Data
-		worst := worstAbs(devCond, hostCond)
-		ref := maxAbs(hostCond)
-		rel := worst / ref
-		// bf16-GEMM (device) vs f64-accumulate GEMM (host) through 2 linears +
-		// SiLU + add: a few % relative is the expected native-bf16 gap.
-		if rel > nativeBF16RelativeTolerance {
-			return "", worst, "", fmt.Errorf("device condition rel=%.3e (worst|d|=%.3e, max|host|=%.3e) > %.3e", rel, worst, ref, nativeBF16RelativeTolerance)
+		worst, bound, err := nativeBF16Verdict(devCond, hostCond, flowConditionSpans(weights, freqT, freqN))
+		if err != nil {
+			return "", worst, "", fmt.Errorf("device condition: %w", err)
 		}
-		return parity.Wired, worst, fmt.Sprintf("DEVICE==HOST (routedlm.FlowConditionRow) on real fm_modules embedders: hidden=%d t=0 norm_noise=%.5f worst|d|=%.3e max|host|=%.3e rel=%.3e tol=%.0e (native-bf16 vs f64 GEMM)", H, normNoise, worst, ref, rel, nativeBF16RelativeTolerance), nil
+		return parity.Wired, worst, fmt.Sprintf("DEVICE==HOST (routedlm.FlowConditionRow) on real fm_modules embedders: hidden=%d t=0 norm_noise=%.5f worst|d|=%.3e within the derived per-element span (widest %.3e; native-bf16 vs f64 GEMM)", H, normNoise, worst, bound), nil
 	})
 
 	// ---- device flow head velocity (device-vs-host, real fm_head weights) -----
@@ -367,11 +349,9 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 		}
 		// device out shape (F, rows) is row-major [rows, F] — same layout as host.
 		devVel := res[vel].Data
-		worst := worstAbs(devVel, hostVel)
-		ref := maxAbs(hostVel)
-		rel := worst / ref
-		if rel > nativeBF16RelativeTolerance { // native-bf16 GEMM vs f64 accumulate, 2 linears + erf-GELU
-			return "", worst, "", fmt.Errorf("device flow head rel=%.3e (worst|d|=%.3e, max|host|=%.3e) > %.3e", rel, worst, ref, nativeBF16RelativeTolerance)
+		worst, bound, err := nativeBF16Verdict(devVel, hostVel, flowHeadSpans(weights.Head, hidden, z, rows, denom))
+		if err != nil {
+			return "", worst, "", fmt.Errorf("device flow head: %w", err)
 		}
 
 		// measurement: denoise-step TERMINAL latency (flow head over 64 tokens).
@@ -392,7 +372,7 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 			return "", math.NaN(), "", err
 		}
 		perCall := float64(wall) / float64(iters) / float64(time.Millisecond)
-		return parity.Wired, worst, fmt.Sprintf("DEVICE==HOST (routedlm.FlowHeadVelocity) on real fm_head: rows=%d hidden=%d flow_dim=%d worst|d|=%.3e max|host|=%.3e rel=%.3e tol=%.0e | head-terminal %.3fms/step", rows, H, F, worst, ref, rel, nativeBF16RelativeTolerance, perCall), nil
+		return parity.Wired, worst, fmt.Sprintf("DEVICE==HOST (routedlm.FlowHeadVelocity) on real fm_head: rows=%d hidden=%d flow_dim=%d worst|d|=%.3e within the derived per-element span (widest %.3e) | head-terminal %.3fms/step", rows, H, F, worst, bound, perCall), nil
 	})
 
 	// ---- device FlowMatchEuler update vs REAL z-trajectory oracle -------------
@@ -438,25 +418,11 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 				return "", math.NaN(), "", fmt.Errorf("execute: %w", err)
 			}
 			devNext := out[next].Data
-			worst := worstAbs(devNext, nv)
-			// host self-check: the device kernel runs the same f32 z+dt*v, so any
-			// residual vs the oracle is the fixture's own trajectory precision
-			// (guided_velocity is bf16 out of the flow head). Confirm device==host.
-			hostNext := make([]float32, n)
-			for k := range zv {
-				hostNext[k] = zv[k] + float32(dt)*vv[k]
+			worst, bound, err := eulerVerdict(dt, zv, vv, devNext, nv)
+			if err != nil {
+				return "", worst, "", fmt.Errorf("device euler (dt=%g, %d probes): %w", dt, n, err)
 			}
-			devVsHost := worstAbs(devNext, hostNext)
-			ref := maxAbs(nv)
-			rel := worst / ref
-			// bf16 relative granularity is 2^-8 ~= 3.9e-3; allow ~1.5 ulp.
-			if devVsHost > 1e-6 {
-				return "", devVsHost, "", fmt.Errorf("device euler != host euler by %.3e (kernel bug, not oracle precision)", devVsHost)
-			}
-			if rel > eulerFixtureTolerance {
-				return "", worst, "", fmt.Errorf("device euler rel=%.3e (worst|d|=%.3e, max|oracle|=%.3e) > %.3e (dt=%g, %d probes)", rel, worst, ref, eulerFixtureTolerance, dt, n)
-			}
-			return parity.Oracle, worst, fmt.Sprintf("DEVICE next_z == ORACLE next_z on %d aligned probes: next=z+%.3f*v worst|d|=%.3e max|oracle|=%.3e rel=%.3e (dev==host exact; residual=fixture bf16 trajectory) RNG-independent", n, dt, worst, ref, rel), nil
+			return parity.Oracle, worst, fmt.Sprintf("DEVICE next_z == ORACLE next_z on %d aligned probes: next=z+%.3f*v worst|d|=%.3e within the derived per-element span (widest %.3e: device f32 step vs the fixture's bf16(z+bf16(dt*v))) RNG-independent", n, dt, worst, bound), nil
 		}
 	}
 	for s := range gen.Steps {
@@ -487,8 +453,9 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 				return "", math.NaN(), "", fmt.Errorf("continuity probe %d not aligned", k)
 			}
 		}
+		// The loop stores next_z and reads it back as the next z: the same values, so any difference is drift.
 		worst := worstAbs(nz0, z1)
-		if worst > 1e-6 {
+		if worst != 0 {
 			return "", worst, "", fmt.Errorf("step0.next_z != step1.z worst|d|=%.3e", worst)
 		}
 		return parity.Oracle, worst, fmt.Sprintf("step0.next_z == step1.z on %d aligned probes (worst|d|=%.3e): denoise loop feeds each step's output forward", len(i0), worst), nil

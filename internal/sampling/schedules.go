@@ -73,6 +73,25 @@ func arctangentSegment(n int, slope, pivot, from, to float64) []float64 {
 	return points
 }
 
+// linspaceHalves is the two ends torch's linspace counts its elements from (RangeFactoriesKernel.cpp and its CUDA
+// kernel): the first half from its start, the rest from its end.
+const linspaceHalves = 2
+
+// TorchLinspace32 is element index of torch.linspace(start, end, count) in float32 as PyTorch computes each element: a
+// float32 step (end − start)/(count − 1), the first half of the elements start + step·index and the rest
+// end − step·(count − 1 − index), each product rounded before its sum. A count below two holds start alone.
+func TorchLinspace32(start, end float32, count, index int) float32 {
+	if count < linspaceHalves {
+		return start
+	}
+	step := (end - start) / float32(count-1)
+	// Each conversion rounds, so no multiply and add fuse where torch rounds between them.
+	if index < count/linspaceHalves {
+		return start + float32(step*float32(index))
+	}
+	return end - float32(step*float32(count-index-1))
+}
+
 // ShiftedFlowTable is the noise levels a discrete flow model's sampling holds, least first, as ComfyUI's discrete flow
 // sampling makes them: σ = shift·t / (1 + (shift − 1)·t) at t = i / total for i = 1 … total, each operation rounded to
 // float32 as torch computes it. A schedule that indexes the model's levels, as beta57 does, reads them here.

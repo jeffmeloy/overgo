@@ -19,7 +19,6 @@ import (
 )
 
 const mossReferenceCommit = "797fa8e678b4f0a766271bf5103e6cd7a2faa999"
-const mossReferenceSource = "1dac1aca9feb1bfdfc727a401e4b67d61a505d3190706d1b7d2d784f88678b31"
 
 func mossFixtureBytes(t *testing.T, fixture, digest string) []byte {
 	t.Helper()

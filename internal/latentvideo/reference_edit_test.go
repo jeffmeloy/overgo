@@ -9,13 +9,19 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestLiveEditReferenceParity holds LiveEdit's trajectory core to its upstream reference:
+//   - its flow schedule is upstream's sigmas bit for bit: Self-Forcing's FlowMatchScheduler computes them in float32
+//     (torch.linspace, then the shift), and overgo the same operations in the same order, so the bound the dtype and the
+//     operations give is no unit in the last place; a linspace in float64 parted from them by one at two of the four
+//   - its plan chunks the latent as upstream's causal pipeline does, and its bounded sampler visits every step and
+//     refreshes the context once a chunk
 func TestLiveEditReferenceParity(t *testing.T) {
 	t.Run("flow-schedule", func(t *testing.T) {
 		got := testcheck.Must(CompileEditFlowSigmas(EditFlowConfig{InferenceSteps: 1000, TrainTimesteps: 1000, Shift: 5, SigmaMax: 1, ExtraStep: true}, []int64{1000, 750, 500, 250}))(t)
 		want := []float32{1, 0.7500000596046448, 0.5005995631217957, 0.25159743428230286}
 		for index := range want {
-			if math.Abs(float64(got[index]-want[index])) > 1e-7 {
-				t.Fatalf("sigma[%d]=%.9g want %.9g", index, got[index], want[index])
+			if math.Float32bits(got[index]) != math.Float32bits(want[index]) {
+				t.Errorf("sigma[%d]=%.9g (%#08x) want upstream's %.9g (%#08x)", index, got[index], math.Float32bits(got[index]), want[index], math.Float32bits(want[index]))
 			}
 		}
 	})

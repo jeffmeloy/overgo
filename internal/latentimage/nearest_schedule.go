@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"math"
 	"overgo/internal/checked"
+	"overgo/internal/sampling"
 	"sort"
 )
-
-// nearestGridHalves follows the two-ended linspace in pinned PyTorch RangeFactoriesKernel.cpp.
-// It changes only when the reference linspace contract changes.
-const nearestGridHalves = 2
 
 // TrainingGrid is the noise levels a model trained on, least first, which inference snaps its schedule to and a trainer draws
 // from: total of them, bent by training_shift.
@@ -88,15 +85,7 @@ func cutSchedule(schedule FlowSchedule, steps int) (FlowSchedule, error) {
 // nearestGridSigma preserves the pinned CPU linspace and unfused float32 shift arithmetic.
 func nearestGridSigma(index, count, total int, shift float64) float32 {
 	lower := float32(shift / (float64(total) + shift - 1))
-	value := float32(1)
-	if count > 1 {
-		step := float32(lower-1) / float32(count-1)
-		if index < count/nearestGridHalves {
-			value = 1 + float32(step*float32(index))
-		} else {
-			value = lower - float32(step*float32(count-index-1))
-		}
-	}
+	value := sampling.TorchLinspace32(1, lower, count, index)
 	s := float32(shift)
 	return float32(s*value) / float32(1+float32(float32(s-1)*value))
 }

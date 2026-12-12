@@ -63,11 +63,20 @@ func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
 	umt5Path := filepath.Join(wanRoot, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors")
 	vaePath := filepath.Join(wanRoot, "vae", "wan_2.1_vae.safetensors")
 
-	// 1. Live free VRAM refusal at session open: a geometry whose working set
-	// exceeds live free VRAM (while staying within uint32 kernel element bounds)
-	// must be refused before uploading weights.
+	// 1. Live free VRAM refusal at session open: the largest square geometry of
+	// the profile's clip the kernels address (its widest activation, FFNDim
+	// values a token, within uint32 elements) is refused before uploading
+	// weights where its working set exceeds live free VRAM.
 	ditCfg := testcheck.Must(LoadDenoiserConfig(ditPath, profile.Policy))(t)
-	oversizedGeom := testcheck.Must(ditCfg.CompileLatentGeometry(81, 2560, 2240))(t)
+	widest := uint64(max(ditCfg.FFNDim, ditCfg.Dim))
+	bounds := profileControlBounds(profile, ditCfg)
+	widthStep, heightStep := bounds["width"].Step, bounds["height"].Step
+	oneToken := testcheck.Must(ditCfg.CompileLatentGeometry(profile.Generation.Frames, widthStep, heightStep))(t)
+	side := int(math.Sqrt(float64(math.MaxUint32 / widest / uint64(oneToken.Seq))))
+	oversizedGeom := testcheck.Must(ditCfg.CompileLatentGeometry(profile.Generation.Frames, side*widthStep, side*heightStep))(t)
+	if uint64(oversizedGeom.Seq)*widest > math.MaxUint32 {
+		t.Fatalf("the oversized geometry's %d tokens of %d values pass uint32 elements", oversizedGeom.Seq, widest)
+	}
 	oversizedWeights := testcheck.Must(openDenoiserWeights(ditPath, ditCfg))(t)
 	oversizedProg := testcheck.Must(compileDenoiserProgram(
 		ditCfg, oversizedWeights, oversizedGeom,
@@ -80,7 +89,7 @@ func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
 	}
 	testcheck.NoError(t, oversizedWeights.Close())
 	if _, ok := errors.AsType[*executor.MemoryCapacityError](memErr); !ok {
-		t.Fatalf("oversized 2560x2240x81 F32 session open returned %v; want *executor.MemoryCapacityError", memErr)
+		t.Fatalf("oversized %dx%dx%d F32 session open (%d tokens) returned %v; want *executor.MemoryCapacityError", side*widthStep, side*heightStep, profile.Generation.Frames, oversizedGeom.Seq, memErr)
 	}
 	t.Logf("oversized session refused at open: %v", memErr)
 

@@ -19,6 +19,7 @@ type MOSSGoldenProvenance struct {
 	Device          string `json:"device"`
 	TorchVersion    string `json:"torch_version"`
 	LibraryBinding  string `json:"library_binding"`
+	PipelineSHA256  string `json:"pipeline_sha256"`
 	ScriptCommit    string `json:"script_commit"`
 	Cases           map[string]struct {
 		Path   string `json:"path"`
@@ -31,24 +32,22 @@ type mossEnvironmentEntry struct {
 	Cases     map[string]string
 }
 
-var mossOct18WindowsCases = map[string]string{
-	"full-english":           "88de812dba7af834b44863064343fd89337c8df6d41368fcafaa861c84cfc97d",
-	"full-chinese-rectangle": "972464914a558ad9eeeb2c377faff7fbf069ad51f09ef0f8b7bfeb67ac35bb3f",
-	"full-layout":            "37d02b7270d3f9cc77c0b3ac12e4b505a59b23b22aed392b64afe189ee11fb80",
-}
+// mossReferenceSource is the SHA-256 of upstream MOSS-Image's pipeline source at its pinned commit, the code every
+// golden is recorded from (its provenance's pipeline_sha256).
+const mossReferenceSource = "1dac1aca9feb1bfdfc727a401e4b67d61a505d3190706d1b7d2d784f88678b31"
 
 // mossEnvironmentGoldens names, for each numeric environment (devicelibraries.NumericEnvironment.Key) an upstream PyTorch
 // golden was recorded on, its directory under references/moss-image/ and the SHA-256 of each case's golden: these are
 // the references MOSS's outputs are held to, recorded by record_moss_golden.py from upstream, not pins of overgo's
-// output.
+// output. A golden is the reference of the environment it was recorded on alone (resolveMOSSReference).
 var mossEnvironmentGoldens = map[string]mossEnvironmentEntry{
-	"cublaslt-120604-sm89-114sm": {
-		Directory: "goldens-797fa8e678b4f",
-		Cases:     mossOct18WindowsCases,
-	},
 	"cublaslt-120901-sm89-114sm": {
 		Directory: "goldens-797fa8e678b4f",
-		Cases:     mossOct18WindowsCases,
+		Cases: map[string]string{
+			"full-english":           "88de812dba7af834b44863064343fd89337c8df6d41368fcafaa861c84cfc97d",
+			"full-chinese-rectangle": "972464914a558ad9eeeb2c377faff7fbf069ad51f09ef0f8b7bfeb67ac35bb3f",
+			"full-layout":            "37d02b7270d3f9cc77c0b3ac12e4b505a59b23b22aed392b64afe189ee11fb80",
+		},
 	},
 	"cublaslt-130800-sm89-114sm": {
 		Directory: "goldens-797fa8e678b4f-cublaslt-130800-sm89-114sm",
@@ -85,8 +84,12 @@ func resolveMOSSReference(referenceBase string, env devicelibraries.NumericEnvir
 		return "", nil, fmt.Errorf("MOSS golden provenance for %s is absent or invalid at %s (%w); record one from upstream PyTorch with: %s",
 			key, provPath, err, mossRecordCommand(referenceBase, env))
 	}
-	if prov.GPUArch != env.GPUArch || prov.SMCount != env.SMCount || prov.TorchVersion == "" || prov.LibraryBinding == "" || prov.ScriptCommit == "" {
-		return "", nil, fmt.Errorf("MOSS golden provenance at %s does not match numeric environment %s or omits torch/library/script provenance", provPath, key)
+	// A golden recorded on another environment, or from other upstream code, is stale here: it fails before any output is
+	// compared with it.
+	if prov.EnvironmentKey != key || prov.CuBLASLtVersion != env.CuBLASLtVersion || prov.GPUArch != env.GPUArch || prov.SMCount != env.SMCount ||
+		prov.PipelineSHA256 != mossReferenceSource || prov.TorchVersion == "" || prov.LibraryBinding == "" || prov.ScriptCommit == "" {
+		return "", nil, fmt.Errorf("MOSS golden provenance at %s was recorded on %s (cuBLASLt %d, %s, %d SMs) from pipeline %q, not on numeric environment %s from %s, or omits torch/library/script provenance; record one from upstream PyTorch with: %s",
+			provPath, prov.EnvironmentKey, prov.CuBLASLtVersion, prov.GPUArch, prov.SMCount, prov.PipelineSHA256, key, mossReferenceSource, mossRecordCommand(referenceBase, env))
 	}
 	for name, digest := range entry.Cases {
 		recorded, found := prov.Cases[name]

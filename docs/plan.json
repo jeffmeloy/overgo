@@ -1204,29 +1204,6 @@
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
         {
-          "id": "media-bounds",
-          "title": "Bind image and video parity bounds to their reference runs",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestMOSSVerifierFailsExactBoundaries$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestLiveEditReferenceParity$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/sampling/edit_flow.go",
-            "internal/sampling/schedules.go",
-            "docs/verification/exact-pins.json"
-          ],
-          "rationale": "Use dtype and reduction geometry or measured spread from matched reference pins. Preserve ComfyUI and upstream checks. Extend the nearest comparison to catch stale pins and show the previously hidden relative L2 and MAE regressions remain detectable. Derive oversized Wan test inputs from the available budget. Check the committed pins in read-only mode before admitting Wan results. Refresh affected evidence after rounding changes."
-        },
-        {
-          "id": "serving-bounds",
-          "title": "Ground inference and scorecard verdicts in their numerical references",
-          "verify": "go test ./internal/inference -count=1 -run '^TestNegativeLogProbabilityIsStableAndRejectsInvalidData$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestNativeAndEulerParityRejectUnboundDrift$'",
-          "files": [
-            "internal/inference",
-            "cmd/validate"
-          ],
-          "rationale": "Resolve nativeBF16RelativeTolerance and eulerFixtureTolerance from the operation or matching reference spread. Cover each tolerance used for a Linux verdict. Reproduce an out-of-bound result, reject drift and refresh affected evidence. Never fit a bound to the candidate."
-        },
-        {
           "id": "delivery",
           "title": "Measure pace over recorded work and end retries on existing stop conditions",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheFirstPassRateCountsAttemptsToEachLanding$'",

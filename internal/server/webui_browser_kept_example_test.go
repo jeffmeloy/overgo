@@ -21,7 +21,7 @@ import (
 // keeps examples in to pick among, or a new one to name. A corrected reply kept under a new name is a dataset of
 // one example, the conversation the server stored with the corrected words; asked for again the form closes, and
 // opened once more it offers the dataset just made, where the reply as it stands joins as a second example. The page
-// sends the response and no messages: the files are read here from the server's datasets directory.
+// sends the response and no messages: the files are read here from the directory of the version the dataset's name resolves to.
 func TestWebUIBrowserAReplyIsKeptAsAnExample(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the kept-example leg uses Chromium through cmd/webui-lane")
@@ -72,9 +72,10 @@ func TestWebUIBrowserAReplyIsKeptAsAnExample(t *testing.T) {
 	examples := func() map[string][]dataset.ChatMessage {
 		t.Helper()
 		held := map[string][]dataset.ChatMessage{}
-		for _, name := range directoryNames(t, filepath.Join(datasets, "capitals")) {
+		directory := registeredDirectory(t, store, "capitals")
+		for _, name := range directoryNames(t, directory) {
 			var conversation dataset.Conversation
-			testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(datasets, "capitals", name)))(t), &conversation))
+			testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(directory, name)))(t), &conversation))
 			held[name] = conversation.Messages
 		}
 		return held

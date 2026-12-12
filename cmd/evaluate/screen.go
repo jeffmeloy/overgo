@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"overgo/internal/evaluation"
@@ -27,91 +28,89 @@ type imageEmbedder interface {
 	Embed(ctx context.Context, image []byte) ([]float32, error)
 }
 
-// screenDraw is one output of a render directory, by the prompt and seed of the request that drew it.
-type screenDraw struct {
-	prompt, seed, file string
-}
-
 // screenRequest is what the screen reads of a draw's request.
 type screenRequest struct {
 	Prompt string      `json:"prompt"`
 	Seed   json.Number `json:"seed"`
 }
 
-// readScreenDraws reads a render directory's manifest and its draws, each by its prompt and seed.
-func readScreenDraws(directory string) (renderManifest, []screenDraw, error) {
-	var held renderManifest
-	data, err := os.ReadFile(filepath.Join(directory, renderManifestFile))
-	if err != nil {
-		return held, nil, err
-	}
-	if err := json.Unmarshal(data, &held); err != nil {
-		return held, nil, fmt.Errorf("evaluate: read the render manifest of %s: %w", directory, err)
-	}
-	draws := make([]screenDraw, 0, len(held.Draws))
-	for _, key := range slices.Sorted(maps.Keys(held.Draws)) {
-		drawn := held.Draws[key]
+// screenArm is a render's arm in a screen (evaluation.MatchArms): each draw by its prompt and, where bySeed, its seed,
+// and its draws' requests by key.
+func screenArm(drawn renderManifest, bySeed bool) (evaluation.PresetArm, map[string]screenRequest, error) {
+	arm, requests := evaluation.PresetArm{Format: drawn.clipFormat()}, map[string]screenRequest{}
+	for _, key := range slices.Sorted(maps.Keys(drawn.Draws)) {
+		media := drawn.Draws[key]
 		var request screenRequest
-		if err := json.Unmarshal(drawn.Request, &request); err != nil || request.Prompt == "" || request.Seed == "" {
-			return held, nil, fmt.Errorf("evaluate: draw %s of %s names no prompt and seed (%v)", key, directory, err)
+		if err := json.Unmarshal(media.Request, &request); err != nil || request.Prompt == "" || request.Seed == "" {
+			return arm, nil, fmt.Errorf("evaluate: draw %s names no prompt and seed (%v)", key, err)
 		}
-		draws = append(draws, screenDraw{request.Prompt, request.Seed.String(), filepath.Join(directory, drawn.File)})
+		asked := strconv.Quote(request.Prompt)
+		if bySeed {
+			asked += " at seed " + request.Seed.String()
+		}
+		arm.Draws = append(arm.Draws, evaluation.MatchedDraw{Request: asked, Key: key, Environment: media.Environment})
+		requests[key] = request
 	}
-	if len(draws) == 0 {
-		return held, nil, fmt.Errorf("evaluate: %s holds no draws", directory)
-	}
-	return held, draws, nil
+	return arm, requests, nil
 }
 
 // screenPaths screens the candidate render directory against the reference's: each reference output is matched to the
 // candidate's at its prompt and seed, and to the reseeded directory's at its prompt and another seed, which the
-// reference path drew with its model, recipe and settings.
+// reference path drew with its model, recipe and settings (evaluation.MatchArms).
 func screenPaths(ctx context.Context, encoder imageEmbedder, candidate, reference, reseeded string) (evaluation.Screen, error) {
-	referenceManifest, references, err := readScreenDraws(reference)
+	var drawn [3]renderManifest
+	for at, directory := range []string{reference, candidate, reseeded} {
+		var err error
+		if drawn[at], err = readRender(directory); err != nil {
+			return evaluation.Screen{}, fmt.Errorf("evaluate: read the render manifest of %s: %w", directory, err)
+		}
+	}
+	referenceManifest, candidateManifest, reseededManifest := drawn[0], drawn[1], drawn[2]
+	asked, requests, err := screenArm(referenceManifest, true)
 	if err != nil {
 		return evaluation.Screen{}, err
 	}
-	candidateManifest, candidates, err := readScreenDraws(candidate)
+	answered, _, err := screenArm(candidateManifest, true)
 	if err != nil {
 		return evaluation.Screen{}, err
 	}
-	reseededManifest, others, err := readScreenDraws(reseeded)
+	// A GIF beside an MP4 lies apart by its palette as well as its model, so the arms agree in format first.
+	same, err := evaluation.MatchArms(asked, answered)
 	if err != nil {
-		return evaluation.Screen{}, err
-	}
-	// A GIF beside an MP4 lies apart by its palette as well as its model, so the three sides agree in format first.
-	if format := referenceManifest.clipFormat(); candidateManifest.clipFormat() != format || reseededManifest.clipFormat() != format {
-		return evaluation.Screen{}, fmt.Errorf("evaluate: the reference's clips are %q, the candidate's %q and the reseeded directory's %q: a screen compares one format",
-			format, candidateManifest.clipFormat(), reseededManifest.clipFormat())
+		return evaluation.Screen{}, fmt.Errorf("evaluate: the candidate %s beside the reference %s: %w", candidate, reference, err)
 	}
 	if reseededManifest.Model != referenceManifest.Model || reseededManifest.Recipe != referenceManifest.Recipe || !maps.Equal(reseededManifest.Settings, referenceManifest.Settings) {
 		return evaluation.Screen{}, fmt.Errorf("evaluate: %s was drawn by %s under %s with %v, not by the reference path, %s under %s with %v",
 			reseeded, reseededManifest.Model, reseededManifest.Recipe, reseededManifest.Settings, referenceManifest.Model, referenceManifest.Recipe, referenceManifest.Settings)
 	}
-	cases := make([]evaluation.ScreenCase, 0, len(references))
-	for _, drawn := range references {
-		same := slices.IndexFunc(candidates, func(other screenDraw) bool { return other.prompt == drawn.prompt && other.seed == drawn.seed })
-		another := slices.IndexFunc(others, func(other screenDraw) bool { return other.prompt == drawn.prompt && other.seed != drawn.seed })
-		if same < 0 || another < 0 {
-			return evaluation.Screen{}, fmt.Errorf("evaluate: the reference drew %q at seed %s; the candidate holds it at that seed: %t, the reseeded directory at another: %t",
-				drawn.prompt, drawn.seed, same >= 0, another >= 0)
+	byPrompt, _, err := screenArm(referenceManifest, false)
+	if err != nil {
+		return evaluation.Screen{}, err
+	}
+	again, reseededRequests, err := screenArm(reseededManifest, false)
+	if err != nil {
+		return evaluation.Screen{}, err
+	}
+	another, err := evaluation.MatchArms(byPrompt, again)
+	if err != nil {
+		return evaluation.Screen{}, fmt.Errorf("evaluate: the reseeded %s beside the reference %s: %w", reseeded, reference, err)
+	}
+	cases := make([]evaluation.ScreenCase, 0, len(same))
+	for _, key := range slices.Sorted(maps.Keys(same)) {
+		if seed := requests[key].Seed; reseededRequests[another[key]].Seed == seed {
+			return evaluation.Screen{}, fmt.Errorf("evaluate: the reseeded directory drew %q at the reference's own seed %s, not another", requests[key].Prompt, seed)
 		}
-		own, err := embedOutput(ctx, encoder, drawn.file)
-		if err != nil {
-			return evaluation.Screen{}, err
-		}
-		candidateOutput, err := embedOutput(ctx, encoder, candidates[same].file)
-		if err != nil {
-			return evaluation.Screen{}, err
-		}
-		otherSeed, err := embedOutput(ctx, encoder, others[another].file)
-		if err != nil {
-			return evaluation.Screen{}, err
+		var embedded [3][]float32
+		for at, file := range []string{filepath.Join(reference, referenceManifest.Draws[key].File), filepath.Join(candidate, candidateManifest.Draws[same[key]].File),
+			filepath.Join(reseeded, reseededManifest.Draws[another[key]].File)} {
+			if embedded[at], err = embedOutput(ctx, encoder, file); err != nil {
+				return evaluation.Screen{}, err
+			}
 		}
 		cases = append(cases, evaluation.ScreenCase{
-			Name:      filepath.Base(drawn.file),
-			Candidate: cosineDistance(own, candidateOutput),
-			Reseeded:  cosineDistance(own, otherSeed),
+			Name:      referenceManifest.Draws[key].File,
+			Candidate: cosineDistance(embedded[0], embedded[1]),
+			Reseeded:  cosineDistance(embedded[0], embedded[2]),
 		})
 	}
 	return evaluation.ScreenCandidate(cases)

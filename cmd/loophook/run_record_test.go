@@ -21,10 +21,10 @@ import (
 // process is gone with no end recorded, that it was cut short.
 func TestTheHooksPrintTheRunsEnd(t *testing.T) {
 	sessionCheckout(t)
-	testcheck.Must(processlock.StateIgnore.Place("."))(t)
+	record := testcheck.Must(processlock.MeasurementRun.Place(testcheck.Must(processlock.TrunkOf(t.Context(), "."))(t)))(t)
 	keep := func(run plan.MeasurementRun) {
 		t.Helper()
-		testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path("."), run, stateFileMode))
+		testcheck.NoError(t, jsonfile.Write(record, run, stateFileMode))
 	}
 	captured := func(stream **os.File, hook func()) string {
 		t.Helper()

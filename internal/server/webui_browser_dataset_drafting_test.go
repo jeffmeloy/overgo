@@ -3,7 +3,6 @@ package server
 import (
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -78,7 +77,7 @@ func TestWebUIBrowserDatasetDrafting(t *testing.T) {
   return press('Draft dataset');
 })()`)
 	settle(`/Drafted 1 conversation into tide\./.test(drafted()) && !!listed('tide')`)
-	if passages := draftedPassages(t, filepath.Join(datasets, "tide"), question, answer); !slices.Equal(passages, []string{"The tide comes in twice a day."}) {
+	if passages := draftedPassages(t, registeredDirectory(t, store, "tide"), question, answer); !slices.Equal(passages, []string{"The tide comes in twice a day."}) {
 		t.Fatalf("the dataset drafted from the document holds the passages %q, want the document's text and not the pasted text", passages)
 	}
 

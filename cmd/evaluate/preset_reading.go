@@ -48,7 +48,7 @@ func personSized(selected modelrecipe.CapabilityEvidenceSelection, directory str
 // arms are read from the two render directories' manifests, the size a person asks for from the model's page through
 // its active recipe's verified request (personSized), and each case's outcome from the judged evaluation record of each
 // arm; it prints the verdict, which is the preset's admission or refusal. Two renders that are not one request but the
-// preset are refused before any record is read (comparableArms), and a record that judged media its render did not
+// preset are refused before any record is read (matchedRenders), and a record that judged media its render did not
 // draw, or by another judge or scorer than the other arm's, before any verdict (judgedRender).
 func admitPresetReading(ctx context.Context, repository, modelPath, referenceDirectory, presetDirectory, referenceRecord, presetRecord string, said io.Writer) error {
 	store, err := overgodb.OpenContext(ctx, repository)
@@ -69,11 +69,8 @@ func admitPresetReading(ctx context.Context, repository, modelPath, referenceDir
 		if arm.drawn, err = readRender(arm.directory); err != nil {
 			return err
 		}
-		if arm.arm, err = drawnArm(arm.drawn); err != nil {
-			return err
-		}
 	}
-	if err := comparableArms(reference.drawn, preset.drawn); err != nil {
+	if reference.arm, preset.arm, _, err = matchedRenders(reference.drawn, preset.drawn); err != nil {
 		return err
 	}
 	var judge judging
@@ -131,56 +128,25 @@ func admitPresetReading(ctx context.Context, repository, modelPath, referenceDir
 	return err
 }
 
-// comparableArms refuses a reading of two renders that are not one request but the preset (SQA-379): the arms are of one
-// model, task and recipe, and the requests the preset's arm drew, each without its preset, are the requests its
-// reference drew, so their prompts and seeds pair and nothing else of them differs.
-func comparableArms(reference, preset renderManifest) error {
+// matchedRenders reads a preset's render and its reference's as the two arms of one reading (SQA-379): the renders are
+// of one model, task and recipe, and their draws match (evaluation.MatchArms) by the request each drew without its
+// preset, so nothing of them differs but the preset. It gives each arm and, by each reference draw's key, the key of
+// the preset's draw of its request.
+func matchedRenders(reference, preset renderManifest) (referenceArm, presetArm evaluation.PresetArm, pairs map[string]string, err error) {
 	if reference.Model != preset.Model || reference.Task != preset.Task || reference.Recipe != preset.Recipe {
-		return fmt.Errorf("evaluate: the preset's render is of model %s, task %s and recipe %s, its reference's of %s, %s and %s: no one reading",
+		return referenceArm, presetArm, nil, fmt.Errorf("evaluate: the preset's render is of model %s, task %s and recipe %s, its reference's of %s, %s and %s: no one reading",
 			preset.Model, preset.Task, preset.Recipe, reference.Model, reference.Task, reference.Recipe)
 	}
-	asked, err := unpresetDraws(reference)
-	if err != nil {
-		return err
+	if referenceArm, err = drawnArm(reference); err != nil {
+		return referenceArm, presetArm, nil, err
 	}
-	guided, err := unpresetDraws(preset)
-	if err != nil {
-		return err
+	if presetArm, err = drawnArm(preset); err != nil {
+		return referenceArm, presetArm, nil, err
 	}
-	for request := range guided {
-		if _, drawn := asked[request]; !drawn {
-			return fmt.Errorf("evaluate: the preset's render drew %s, which its reference did not draw, the preset aside: no one reading", request)
-		}
+	if pairs, err = evaluation.MatchArms(referenceArm, presetArm); err != nil {
+		return referenceArm, presetArm, nil, fmt.Errorf("evaluate: the preset's render beside its reference's: %w: no one reading", err)
 	}
-	for request := range asked {
-		if _, drawn := guided[request]; !drawn {
-			return fmt.Errorf("evaluate: the reference drew %s, which the preset's render did not draw: no one reading", request)
-		}
-	}
-	return nil
-}
-
-// unpresetDraws are a render's draws by the request each drew without its preset and the negative prompt its manifest
-// says was asked beside it, as JSON with its keys in order: the request a preset's draw shares with its reference's
-// (comparableArms, pairedDraws).
-func unpresetDraws(drawn renderManifest) (map[string]string, error) {
-	requests := map[string]string{}
-	for key, media := range drawn.Draws {
-		var request map[string]any
-		if err := json.Unmarshal(media.Request, &request); err != nil {
-			return nil, fmt.Errorf("evaluate: the request of draw %s: %w", key, err)
-		}
-		delete(request, "preset")
-		if drawn.Negative != "" && request["negative_prompt"] == drawn.Negative {
-			delete(request, "negative_prompt")
-		}
-		encoded, err := json.Marshal(request)
-		if err != nil {
-			return nil, err
-		}
-		requests[string(encoded)] = key
-	}
-	return requests, nil
+	return referenceArm, presetArm, pairs, nil
 }
 
 // judging is who judged a reading's media: the runtime that answered and the scorer that scored.
@@ -221,13 +187,16 @@ func readRender(directory string) (renderManifest, error) {
 	return manifest, json.Unmarshal(data, &manifest)
 }
 
-// drawnArm is the arm a render's media make in a preset's reading: its preset, the size its draws were drawn at, read
-// from the requests drawn and not from the settings asked, and its format. Draws at two sizes are no arm.
+// drawnArm is the arm a render's media make in a reading of a preset against its reference: its preset, the size its
+// draws were drawn at, read from the requests drawn and not from the settings asked, its format, and each draw by the
+// request it drew without its preset and the negative prompt its manifest says was asked beside it, as JSON with its
+// keys in order: the request a preset's draw shares with its reference's. Draws at two sizes are no arm.
 func drawnArm(manifest renderManifest) (evaluation.PresetArm, error) {
 	arm := evaluation.PresetArm{Preset: manifest.Preset, Format: manifest.clipFormat(), Settings: map[string]float64{}}
 	for _, key := range slices.Sorted(maps.Keys(manifest.Draws)) {
+		media := manifest.Draws[key]
 		var request map[string]any
-		if err := json.Unmarshal(manifest.Draws[key].Request, &request); err != nil {
+		if err := json.Unmarshal(media.Request, &request); err != nil {
 			return evaluation.PresetArm{}, fmt.Errorf("evaluate: the request of draw %s: %w", key, err)
 		}
 		for _, name := range personSettings {
@@ -240,6 +209,15 @@ func drawnArm(manifest renderManifest) (evaluation.PresetArm, error) {
 			}
 			arm.Settings[name] = value
 		}
+		delete(request, "preset")
+		if manifest.Negative != "" && request["negative_prompt"] == manifest.Negative {
+			delete(request, "negative_prompt")
+		}
+		asked, err := json.Marshal(request)
+		if err != nil {
+			return evaluation.PresetArm{}, err
+		}
+		arm.Draws = append(arm.Draws, evaluation.MatchedDraw{Request: string(asked), Key: key, Environment: media.Environment})
 	}
 	return arm, nil
 }

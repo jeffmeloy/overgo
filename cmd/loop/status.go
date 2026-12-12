@@ -76,7 +76,7 @@ type laneStanding struct {
 }
 
 // laneStandings reads where each of the declared lanes of the cycle under ctx stands in what the re-test keeps at root,
-// in the cycle's order, as read at now: each lane's own run record (plan.LaneTest), so a lane that has not finished a run
+// in the order the re-test takes them up by what each owed as it last read them (plan.CompareWaited), as read at now: each lane's own run record (plan.LaneTest), so a lane that has not finished a run
 // says so, a yielded lane is distinguished from a failed lane (SQA-618), and gate test-stage passes for the same
 // packages are never counted as a lane run (SQA-608); and what it owed as the re-test last read it (plan.ReadLanesOwed).
 func laneStandings(ctx context.Context, root string) ([]laneStanding, error) {
@@ -99,7 +99,16 @@ func laneStandings(ctx context.Context, root string) ([]laneStanding, error) {
 		}
 		standings = append(standings, standing)
 	}
+	slices.SortStableFunc(standings, func(a, b laneStanding) int { return plan.CompareWaited(a.owes(), b.owes()) })
 	return standings, nil
+}
+
+// owes is what the lane owed as the re-test last read it, nothing where it was not read.
+func (standing laneStanding) owes() plan.LaneOwed {
+	if standing.Owes == nil {
+		return plan.LaneOwed{}
+	}
+	return *standing.Owes
 }
 
 // String is a lane's standing in a line: what it owed as the re-test last read it, the oldest pass among the tests it
@@ -255,7 +264,7 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 	case found:
 		status.RetestRun, status.Retest = &run, run.said(now)
 	}
-	status.MeasurementRun = plan.MeasurementRunNotice(root)
+	status.MeasurementRun = plan.MeasurementRunNotice(trunk)
 	due, completed, err := lanesRecords(trunk)
 	if err != nil || completed.Commit == due.Commit && completed.passed() {
 		due.Commit = ""

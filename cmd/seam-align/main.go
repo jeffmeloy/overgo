@@ -351,11 +351,8 @@ func printControlSlice(out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "control slice %s\n", slice.Declaration.ID)
-	for _, view := range []struct {
-		name string
-		view evaluation.SearchView
-	}{{"fit", evaluation.FitView}, {"development", evaluation.DevelopmentView}, {"comparison", evaluation.ComparisonView}} {
-		fmt.Fprintf(out, "%s: %d cases\n", view.name, len(slice.Cases(view.view)))
+	for _, view := range []composition.SearchView{composition.FitView, composition.DevelopmentView, composition.ComparisonView} {
+		fmt.Fprintf(out, "%s: %d cases\n", view.View(), len(slice.Cases(view)))
 	}
 	if err := slice.Ready(); err != nil {
 		fmt.Fprintln(out, err)

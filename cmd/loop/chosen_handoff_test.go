@@ -48,7 +48,7 @@ func TestPublicationReadsTheCellsPhasesChoice(t *testing.T) {
 			return nil
 		}
 		for range 2 {
-			run := &runRecorder{root: root}
+			run := &runRecorder{trunk: trunkAt(t, root)}
 			run.begin("measured")
 			_ = measurePhases(state, "commit|store|obligations", io.Discard, nil, run, validate)
 		}

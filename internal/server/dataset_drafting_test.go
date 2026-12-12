@@ -217,7 +217,7 @@ func TestDatasetDraftingRegistersPairs(t *testing.T) {
 	if told := changed(); !slices.Equal(told, []string{"/datasets"}) {
 		t.Fatalf("the draft told the open workspaces that %v changed, want the datasets list alone", told)
 	}
-	passages := draftedPassages(t, filepath.Join(datasets, "sea-notes"), draftQuestion, draftAnswer)
+	passages := draftedPassages(t, registeredDirectory(t, handler.repository, "sea-notes"), draftQuestion, draftAnswer)
 	if len(passages) != 2 || passages[0]+passages[1] != text || !utf8.ValidString(passages[0]) || len(passages[0]) < len(passages[1]) {
 		t.Fatalf("the text was cut into %q", passages)
 	}
@@ -325,13 +325,13 @@ func TestDatasetDraftingRegistersPairs(t *testing.T) {
 
 	// The first passage's answer holds no pair: it is skipped and counted,
 	// and the pair that was drafted keeps the passage it was drafted from.
-	skipping, _, skipped := draftFixture(t, 1)
+	skipping, _, _ := draftFixture(t, 1)
 	second := draftRequest(t, skipping, map[string]string{"name": "sea-notes", "template": "grounded-qa", "text": text})
 	var partial draftReceipt
 	if second.Code != http.StatusOK || json.Unmarshal(second.Body.Bytes(), &partial) != nil || partial.Files != 1 || partial.Skipped != 1 {
 		t.Fatalf("a draft with one answer skipped: status=%d body=%s", second.Code, second.Body.String())
 	}
-	if kept := draftedPassages(t, filepath.Join(skipped, "sea-notes"), draftQuestion, draftAnswer); len(kept) != 1 || kept[0] != passages[1] {
+	if kept := draftedPassages(t, registeredDirectory(t, skipping.repository, "sea-notes"), draftQuestion, draftAnswer); len(kept) != 1 || kept[0] != passages[1] {
 		t.Fatalf("the pair kept the passage %q, want the second passage", kept)
 	}
 
@@ -367,7 +367,7 @@ func TestDatasetDraftingRegistersPairs(t *testing.T) {
 	}
 	broken.releaseSession(session)
 	again := draftRequest(t, broken, map[string]string{"name": "sea-notes", "template": "grounded-qa", "text": text})
-	if files, heard := directoryNames(t, filepath.Join(bare, "sea-notes")), told(); again.Code != http.StatusOK || len(files) != 2 || !slices.Equal(heard, []string{"/datasets"}) {
+	if files, heard := directoryNames(t, registeredDirectory(t, broken.repository, "sea-notes")), told(); again.Code != http.StatusOK || len(files) != 2 || !slices.Equal(heard, []string{"/datasets"}) {
 		t.Fatalf("the draft after a failed one: status=%d body=%s files=%v, workspaces told %v", again.Code, again.Body.String(), files, heard)
 	}
 }
@@ -381,9 +381,9 @@ func TestDatasetDraftingLeavesNoWorkingFile(t *testing.T) {
 	for _, variable := range []string{"TMP", "TEMP", "TMPDIR"} {
 		t.Setenv(variable, working)
 	}
-	handler, _, datasets := draftFixture(t, 0)
+	handler, _, _ := draftFixture(t, 0)
 	drafted := draftRequest(t, handler, map[string]string{"name": "sea-notes", "template": "grounded-qa", "text": "The sea is wide."})
-	if drafted.Code != http.StatusOK || len(directoryNames(t, filepath.Join(datasets, "sea-notes"))) != 1 {
+	if drafted.Code != http.StatusOK || len(directoryNames(t, registeredDirectory(t, handler.repository, "sea-notes"))) != 1 {
 		t.Fatalf("draft status=%d body=%s", drafted.Code, drafted.Body.String())
 	}
 	if left := directoryNames(t, working); len(left) != 0 {

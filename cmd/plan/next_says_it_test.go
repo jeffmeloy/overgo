@@ -65,7 +65,7 @@ func TestNextSaysWhatTheHooksSay(t *testing.T) {
 	root := initializePlanTestRepository(t, document)
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	began := time.Now().Add(-15 * time.Minute).UTC()
-	testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path(root), plan.MeasurementRun{
+	testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path(testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)), plan.MeasurementRun{
 		Commit:  "abcdef0123456789",
 		Process: os.Getpid(),
 		Started: began,

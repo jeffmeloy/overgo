@@ -9,12 +9,14 @@ import (
 	"overgo/internal/tensorstats"
 )
 
-// PresetArm is one arm of a preset's reading on a suite: the preset its renders were drawn with, none for the model's
-// reference (the authors' recipe), the settings they were drawn at (frames, width, height, steps) and their format.
+// PresetArm is one arm of a matched reading (MatchArms), a preset's on a suite or a path's in a screen: the preset its
+// renders were drawn with, none for the model's reference (the authors' recipe) or a path's, the settings they were
+// drawn at (frames, width, height, steps), their format and its draws.
 type PresetArm struct {
 	Preset   string
 	Settings map[string]float64
 	Format   string
+	Draws    []MatchedDraw
 }
 
 // PresetVerdict is a preset's reading against its model's reference on one suite: its cases' wins (the preset right
@@ -37,7 +39,8 @@ type PresetVerdict struct {
 // AdmitPreset reads a preset against its model's reference on one suite (judge-calibration/user-size). Its evidence
 // is a suite drawn at the size a person asks for, person giving the settings PersonRequest asks with: an arm drawn at
 // any other setting of person's, in a format the other arm was not drawn in, or a reference drawn with a preset is
-// refused, as the Wan student was first read at 17 frames and 416 x 240 against a person's 81 at 832 x 480. The cases
+// refused, as the Wan student was first read at 17 frames and 416 x 240 against a person's 81 at 832 x 480, and so are
+// arms whose draws are not matched (MatchArms). The cases
 // pair by name, both arms answering the same ones, and media names what each case asks about (CaseMedia): the several
 // questions a suite asks of one clip are one unit of evidence, so the null flips each medium's net at once
 // (tensorstats.GroupedSignTail), where 524 questions of 80 clips were read as 524 independent pairs (SQA-342). The
@@ -47,8 +50,8 @@ func AdmitPreset(person map[string]float64, reference, candidate PresetArm, refe
 	if reference.Preset != "" || candidate.Preset == "" {
 		return PresetVerdict{}, fmt.Errorf("evaluation: a preset is read against its model's reference, not %q against %q", candidate.Preset, reference.Preset)
 	}
-	if reference.Format != candidate.Format {
-		return PresetVerdict{}, fmt.Errorf("evaluation: %s was drawn as %q and its reference as %q; a reading compares one format", candidate.Preset, candidate.Format, reference.Format)
+	if _, err := MatchArms(reference, candidate); err != nil {
+		return PresetVerdict{}, fmt.Errorf("evaluation: %s against its reference: %w", candidate.Preset, err)
 	}
 	for _, arm := range []PresetArm{reference, candidate} {
 		for _, setting := range slices.Sorted(maps.Keys(person)) {

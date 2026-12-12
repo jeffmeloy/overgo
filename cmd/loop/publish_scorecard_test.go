@@ -70,22 +70,22 @@ func TestPublishingByHandKeepsTheRunRecord(t *testing.T) {
 		began := time.Date(2026, time.December, 9, 22, 0, 0, 0, time.UTC)
 		cycle := plan.MeasurementRun{Commit: head, Process: os.Getpid(), Started: began, Filed: 2, Ended: began.Add(time.Hour),
 			Phases: []plan.MeasurementPhase{{Name: "publication", Started: began, Ended: began.Add(time.Minute), Passed: true}}}
-		running := &runRecorder{root: repository}
+		running := &runRecorder{trunk: trunkAt(t, repository)}
 		switch kept {
 		case "a finished cycle's":
-			testcheck.NoError(t, jsonfile.Write(testcheck.Must(processlock.MeasurementRun.Place(repository))(t), cycle, cycleStateMode))
+			testcheck.NoError(t, jsonfile.Write(testcheck.Must(processlock.MeasurementRun.Place(trunkAt(t, repository)))(t), cycle, cycleStateMode))
 		case "a running cycle's":
 			running.begin(head)
 			cycle = running.run
 		}
 		// The world improvementFor builds for -publish-scorecard: its recorder begins no run.
-		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: &runRecorder{root: repository}}
+		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: &runRecorder{trunk: trunkAt(t, repository)}}
 		testcheck.NoError(t, publishThenFile(head, func([]string) error { return publish(0.4) }, world.file))
 		if rows := testcheck.Must(plan.Load(world.plan))(t).Items; len(rows) != 1 {
 			t.Fatalf("with %s record kept, the publication by hand filed %d rows, want the decline it found", kept, len(rows))
 		}
 		if kept == "none" {
-			if _, err := os.Stat(processlock.MeasurementRun.Path(repository)); !errors.Is(err, fs.ErrNotExist) {
+			if _, err := os.Stat(processlock.MeasurementRun.Path(trunkAt(t, repository))); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("with no run's record kept, filing by hand left one (%v), want none", err)
 			}
 			continue
@@ -94,7 +94,7 @@ func TestPublishingByHandKeepsTheRunRecord(t *testing.T) {
 			running.end()
 			cycle.Ended = running.run.Ended
 		}
-		record, read, err := plan.ReadMeasurementRun(repository)
+		record, read, err := plan.ReadMeasurementRun(trunkAt(t, repository))
 		testcheck.NoError(t, err)
 		if !read || record.Commit != cycle.Commit || !record.Started.Equal(cycle.Started) || !record.Ended.Equal(cycle.Ended) ||
 			len(record.Phases) != len(cycle.Phases) || record.Filed != cycle.Filed+1 {
@@ -131,7 +131,7 @@ func TestAPublicationFilesNoReferenceRowOfAnotherMachine(t *testing.T) {
 		store := judgingStore(t)
 		records := scorecard.Directory(store)
 		testcheck.Must(scorecard.Publish(records, time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: head, Machine: machine, Rows: rows}))(t)
-		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: &runRecorder{root: repository}}
+		world := improvement{ctx: t.Context(), root: repository, plan: emptyPlan(t), store: store, run: &runRecorder{trunk: trunkAt(t, repository)}}
 		testcheck.NoError(t, world.file(head))
 		filed := testcheck.Must(plan.Load(world.plan))(t).Items
 		want := 0

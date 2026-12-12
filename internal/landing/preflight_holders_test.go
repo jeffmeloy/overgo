@@ -64,14 +64,18 @@ func startPreflightHolderHelper(t *testing.T, purpose string) {
 
 // TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine verifies that
 // preflight prints any active measurement run, live card turn and quiet-machine
-// holders, and what lanes and resources a full landing will wait on.
+// holders, and what lanes and resources a full landing will wait on. The
+// preflight runs from a linked worktree and names the run the trunk's checkout
+// keeps (SQA-795: it read the worktree's own, which kept none).
 func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{
 		"a.txt":  "base\n",
 		"p/p.go": "// Package p is a fixture.\npackage p\n",
 	})
-	fixture.write("a.txt", "changed\n")
+	linked := &repoFixture{t: t, repo: filepath.Join(t.TempDir(), "linked")}
+	fixture.git("worktree", "add", "-q", "--detach", linked.repo, fixture.git("rev-parse", "HEAD"))
+	linked.write("a.txt", "changed\n")
 
 	runRecord := plan.MeasurementRun{
 		Commit:  "abc123456789",
@@ -79,7 +83,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 		Started: time.Now(),
 		Phases:  []plan.MeasurementPhase{{Name: "validate", Started: time.Now()}},
 	}
-	runPath := processlock.MeasurementRun.Path(fixture.repo)
+	runPath := filepath.Join(fixture.repo, processlock.StateDirectory, processlock.MeasurementRun.Name())
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(runPath), 0o755))
 	testcheck.NoError(t, jsonfile.Write(runPath, runRecord, 0o600))
 
@@ -88,7 +92,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 
 	var log strings.Builder
 	_ = testcheck.Must(Run(t.Context(), Options{
-		Repo:      fixture.repo,
+		Repo:      linked.repo,
 		Ref:       "row/do",
 		Preflight: true,
 		Quiet:     quietmachine.Name,

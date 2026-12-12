@@ -44,20 +44,12 @@ func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.Te
 }
 
 // dueLane is a cycle lane with the steps it owes (testSteps): its due tests, the tests a standing pass leaves out, by
-// package, and those a standing failure leaves out; and whether it holds a due test as near as an edit (holdsEdited).
+// package, and those a standing failure leaves out.
 type dueLane struct {
 	suite   landing.CycleLane
 	steps   []laneStep
 	left    map[int]int
 	failing map[int][]string
-	edited  bool
-}
-
-// holdsEdited says whether the lane owes a test as near as an edit, as orderStepsNearestFirst tiers a lane's packages
-// (stepTier): one that failed, one never run, or one of a package something in whose folder changed since the commit
-// the test last ran at (near).
-func (lane dueLane) holdsEdited(near nearFunc, results map[string]plan.TestResult) bool {
-	return slices.ContainsFunc(lane.steps, func(step laneStep) bool { return stepTier(near, step, stepResult(step, results)) <= editedTier })
 }
 
 // owes is what the lane owes as the run read it (plan.LaneOwed): its steps of all the tests it holds, those a standing
@@ -88,50 +80,19 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 	return owed
 }
 
-// orderLanesCheapestFirst orders the cycle's lanes by what they owe, from the records alone, nothing kept of the runs
-// before: a lane among whose due tests one last failed first (SQA-720), then lanes holding a due test as near as an edit
-// (dueLane.edited), as a lane's own packages run (orderStepsNearestFirst), then the cheapest per due test, by the mean of
-// the walls its due tests last took, then the lane finished longest ago, declaration order on ties. A run that yields
-// loses no finished work: a test it passed stays current at the next commit wherever that commit reaches nothing it
-// executed (landing.StandingResults), so the next run takes up the cheap lane where the last left it. Ordered by the
-// walls summed, model-journey's five tests of minutes ran before the cuda lane's 494 of seconds, yielded at each of five
-// landings in a row, and the cuda tests of two changes to the CUDA driver waited behind it (SQA-763); a dear lane a cheap
-// one keeps preempting stays in sight in what it owes (plan.LaneOwed).
-func orderLanesCheapestFirst(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
-	owes := func(lane dueLane) (failed bool, perTest time.Duration) {
-		var walls time.Duration
-		timed := 0
-		for _, step := range lane.steps {
-			result := stepResult(step, results)
-			failed = failed || result.Failed
-			if result.Wall > 0 {
-				walls += result.Wall
-				timed++
-			}
-		}
-		if timed > 0 {
-			perTest = walls / time.Duration(timed)
-		}
-		return failed, perTest
+// orderLanesWaitedLongestFirst orders the cycle's lanes as the re-test takes them up (plan.CompareWaited), by what each
+// owes as results keep it (dueLane.owes), declaration order on ties. A run that yields loses no finished work: a test it
+// passed stays current at the next commit wherever that commit reaches nothing it executed (landing.StandingResults), so
+// the next run takes up a lane where the last left it while its owed tests remain the oldest. Ordered first by a failed
+// due test, then by a due test as near as an edit, then by the walls per due test, the cheapest lane that any landing
+// reached went first at every landing and the dearer lanes behind it went unjudged (SQA-763, retest-no-lane-starves).
+func orderLanesWaitedLongestFirst(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
+	owed := make(map[string]plan.LaneOwed, len(lanes))
+	for _, lane := range lanes {
+		owed[lane.suite.Name] = lane.owes(results, lane.steps, nil, nil)
 	}
 	ordered := slices.Clone(lanes)
-	slices.SortStableFunc(ordered, func(a, b dueLane) int {
-		aFailed, aCost := owes(a)
-		bFailed, bCost := owes(b)
-		switch {
-		case aFailed != bFailed && aFailed:
-			return -1
-		case aFailed != bFailed:
-			return 1
-		case a.edited != b.edited && a.edited:
-			return -1
-		case a.edited != b.edited:
-			return 1
-		case aCost != bCost:
-			return cmp.Compare(aCost, bCost)
-		}
-		return results[plan.LaneTest(a.suite.Name)].Ended.Compare(results[plan.LaneTest(b.suite.Name)].Ended)
-	})
+	slices.SortStableFunc(ordered, func(a, b dueLane) int { return plan.CompareWaited(owed[a.suite.Name], owed[b.suite.Name]) })
 	return ordered
 }
 

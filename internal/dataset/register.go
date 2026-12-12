@@ -71,17 +71,39 @@ func RegisterDirectoryDatasetAs(
 	if err != nil {
 		return RegisteredDataset{}, err
 	}
-	files, formats, totalBytes, err := walkDirectoryInventory(absolute)
+	inventory, formats, totalBytes, err := directoryInventory(absolute)
 	if err != nil {
 		return RegisteredDataset{}, err
+	}
+	return registerInventory(ctx, repository, name, absolute, inventory, formats, totalBytes, declaredModality)
+}
+
+// directoryInventory inventories the files under directory (walkDirectoryInventory) and refuses a directory that
+// holds none.
+func directoryInventory(directory string) (Inventory, []string, uint64, error) {
+	files, formats, totalBytes, err := walkDirectoryInventory(directory)
+	if err != nil {
+		return Inventory{}, nil, 0, err
 	}
 	if len(files) == 0 {
-		return RegisteredDataset{}, fmt.Errorf("dataset: %q holds no files to register", root)
+		return Inventory{}, nil, 0, fmt.Errorf("dataset: %q holds no files to register", directory)
 	}
 	inventory, err := NewInventory(files)
-	if err != nil {
-		return RegisteredDataset{}, err
-	}
+	return inventory, formats, totalBytes, err
+}
+
+// registerInventory registers the inventory of the files under directory as the version name resolves to, with the
+// declared primary modality (empty derives it from the modality set).
+func registerInventory(
+	ctx context.Context,
+	repository artifact.Repository,
+	name, directory string,
+	inventory Inventory,
+	formats []string,
+	totalBytes uint64,
+	declaredModality string,
+) (RegisteredDataset, error) {
+	files := inventory.Files
 	version, err := NewVersion([]Asset{{Name: "inventory", Artifact: inventory.ID, Records: uint64(len(files))}})
 	if err != nil {
 		return RegisteredDataset{}, err
@@ -101,7 +123,7 @@ func RegisterDirectoryDatasetAs(
 	if err != nil {
 		return RegisteredDataset{}, err
 	}
-	batch, changed, err := registerBatch(ctx, repository, name, absolute, inventory, version, catalog)
+	batch, changed, err := registerBatch(ctx, repository, name, directory, inventory, version, catalog)
 	if err != nil {
 		return RegisteredDataset{}, err
 	}

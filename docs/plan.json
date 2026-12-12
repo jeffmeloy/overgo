@@ -44,24 +44,6 @@
       ]
     },
     {
-      "id": "retest-no-lane-starves",
-      "title": "A re-test moved by a landing takes up the lane that has waited longest, so no lane goes unjudged while landings continue",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The re-test orders its lanes by how long each has waited for a verdict, read from its records",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "Every code landing moves the re-test and it starts again at the cuda lane. On 2026-12-12 from 02:54 to 04:50 it started 15 times: the models lane was reached once, models-host and model-journey never, and the run has not finished at any commit, so a red in a later lane stands unseen. Order by the records (which lane's owed tests have waited longest), no interval; finished tests keep their passes."
-        }
-      ]
-    },
-    {
       "id": "type-change-reach",
       "title": "A type's change owes the tests that could see it, not every test that executed a function naming a type that names it",
       "steps": [
@@ -75,25 +57,6 @@
             "internal/gosource"
           ],
           "rationale": "e85d9d0e3 added one unexported int field (residentReads) to ModelSessionDirector. nameUsers followed the type's name through Observer and routeSession to 528 functions, and the cuda lane owed 445 of its 494 tests (174 the commit before). Measure the closure's share of the replay's 41,505 runs; narrow soundly; replay finds no recorded failure missed. Keep today's reach wherever the narrower rule cannot be shown sound."
-        }
-      ]
-    },
-    {
-      "id": "worktree-cycle-state",
-      "title": "A measurement run and its cycle have one home per repository, the trunk's, from any checkout",
-      "steps": [
-        {
-          "id": "do",
-          "title": "MeasurementRun, Cycle, CycleLock, CycleState and CycleCredit are trunk entries, and every reader resolves the trunk",
-          "verify": "go test ./internal/plan ./cmd/loop -count=1 -run '^(TestDispatchFromALinkedWorktreeSeesTheTrunksMeasurementRun|TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk)$'",
-          "files": [
-            "internal/processlock",
-            "internal/plan",
-            "internal/landing",
-            "cmd/loop",
-            "cmd/loophook"
-          ],
-          "rationale": "SQA-795. d3e9bafb4 moved 17 process-state entries to the trunk and left these five per checkout, though landing's space floor already reads the run from the trunk: from a linked worktree, dispatch and admission miss a live measurement run and hand out card steps, status, hooks and preflight hide it, and a cycle started there takes its own lock and leaks a nested worktree. Sweep every caller in the same change."
         }
       ]
     },
@@ -584,24 +547,6 @@
       ]
     },
     {
-      "id": "intake",
-      "title": "Read and normalize a bounded input once, then verify atomic publication",
-      "steps": [
-        {
-          "id": "publication",
-          "title": "Publish one validated generation using existing dataset and artifact types",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestInterruptedPublicationKeepsThePriorReadableGeneration$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "A partial or interrupted publish leaves the previous version readable. Two colliding source stems produce distinct artifacts and identical republishing preserves the prior generation.",
-          "depends_on": [
-            "intake/core"
-          ]
-        }
-      ]
-    },
-    {
       "id": "eligibility",
       "title": "Establish fit and evaluation eligibility with first parity between exact and lexical filtering",
       "steps": [
@@ -1018,30 +963,6 @@
       "id": "forward-fit",
       "title": "Build shared capture, direct tensor intervention, fitting and evaluation capabilities",
       "steps": [
-        {
-          "id": "capture-path",
-          "title": "Provide one capture and receipt path for grouped pairs",
-          "verify": "go test ./internal/composition -count=1 -run '^TestGroupedCaptureReplaysWithExactRecipeAndPairIdentity$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Use one capture format for the local study and both qualified pilots. Bind family and split, token alignment, graph, recipe, kernel, environment and intervention. Stream paired statistics and cache only reusable operands. Replay against a fresh capture. Invalidate dependent fits, audits and routing evidence on any mismatch. Reject sealed inputs and prevent development captures from satisfying release checks.",
-          "depends_on": [
-            "control-study/slice"
-          ]
-        },
-        {
-          "id": "measure-path",
-          "title": "Use one matched evidence path for cheap screening and served generation",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestMatchedMediaEvidenceRequiresIdenticalNativeInputs$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Screen cached development pairs cheaply. Reuse the existing runner for matched native and candidate renders with identical seeds and fallback. Share identical native records across pilots. Record task quality, first-output, peak-device-memory, failure-rate and off-target losses. Refuse mismatched evidence. Reserve held-out-quality and scorecard credit for qualified runs. Reuse the same comparison for combined recipes.",
-          "depends_on": [
-            "control-study/slice"
-          ]
-        },
         {
           "id": "tensor-interventions",
           "title": "Expose direct, request-scoped tensor observation and steering on the executed graph",

@@ -199,7 +199,7 @@ func runStop(hookJSON string) int {
 		return 0
 	}
 	fmt.Fprint(os.Stderr, stopMessage(verdict, headAdvancedSinceTurnStart(session), dispatch))
-	if run := plan.MeasurementRunNotice("."); run != "" {
+	if run := measurementRunNotice(); run != "" {
 		fmt.Fprintln(os.Stderr, "  "+run)
 	}
 	// A block no retry can read back would hold the session for good: it is let through instead.
@@ -497,8 +497,12 @@ func runDoctrine(hookJSON string) {
 	if loaded, loadErr := plan.Load(""); loadErr == nil {
 		docPtr = &loaded
 	}
-	for _, line := range plan.BuildSessionNotice(".", dispatch, docPtr).Lines() {
-		fmt.Println(line)
+	if trunk, err := processlock.TrunkOf(context.Background(), "."); err != nil {
+		fmt.Printf("the trunk's checkout is not resolved, so no measurement run, holder or decision is said: %v\n", err)
+	} else {
+		for _, line := range plan.BuildSessionNotice(trunk, dispatch, docPtr).Lines() {
+			fmt.Println(line)
+		}
 	}
 	// The day's delivery, read from Git and the gate's run records, so the work's cost and progress are in sight without
 	// being asked for (review-fixes/status-measures); a checkout it cannot be read in says nothing of it.
@@ -552,6 +556,16 @@ func beginTurn(input hookInput) (review bool) {
 	return review
 }
 
+// measurementRunNotice is the measurement run's notice (plan.MeasurementRunNotice), read from the trunk's checkout
+// whichever worktree the session stands in (SQA-795), or, where the trunk cannot be resolved, why.
+func measurementRunNotice() string {
+	trunk, err := processlock.TrunkOf(context.Background(), ".")
+	if err != nil {
+		return "OVERGO MEASUREMENT RUN: the trunk's checkout is not resolved: " + err.Error() + "."
+	}
+	return plan.MeasurementRunNotice(trunk)
+}
+
 func runPrompt(hookJSON string) {
 	input := parseHook(hookJSON)
 	if reason := takePassedBlock(input.Session); reason != "" {
@@ -565,7 +579,7 @@ func runPrompt(hookJSON string) {
 	if base, _ := readTurnBase(input.Session); base.Holder != "" {
 		return
 	}
-	if run := plan.MeasurementRunNotice("."); run != "" {
+	if run := measurementRunNotice(); run != "" {
 		fmt.Println(run)
 	}
 	_, _ = processcontrol.Run(context.Background(), processcontrol.Command{

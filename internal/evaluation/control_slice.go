@@ -3,8 +3,6 @@ package evaluation
 import (
 	"cmp"
 	_ "embed"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -40,33 +38,6 @@ const (
 	// (evaluation.AdmitPreset): on the protected and relation-swap families, a candidate is refused when the grouped
 	// sign tail finds a loss beyond chance, and no margin beyond that is declared.
 	ControlSliceRetention = "evaluation.AdmitPreset: no loss beyond chance on protected and relation-swap families"
-)
-
-// SliceView names one of the four views a family is assigned to.
-type SliceView string
-
-const (
-	viewFit         SliceView = "fit"
-	viewDevelopment SliceView = "development"
-	viewComparison  SliceView = "comparison"
-	viewAudit       SliceView = "audit"
-)
-
-// sliceViews are the views in the order a family's digest indexes them; each takes the same share of the digests,
-// so no proportion is chosen.
-var sliceViews = [...]SliceView{viewFit, viewDevelopment, viewComparison, viewAudit}
-
-// SearchView is a view a search may read. Only the fit, development and comparison views are values of it: the audit
-// view cannot be named outside this package, so no caller can ask a slice for the audit families' cases.
-type SearchView struct{ view SliceView }
-
-var (
-	// FitView is the view of the families a search fits its candidates on.
-	FitView = SearchView{viewFit}
-	// DevelopmentView is the view of the families a search chooses among its fitted candidates on.
-	DevelopmentView = SearchView{viewDevelopment}
-	// ComparisonView is the view of the fresh families two searches are compared on, read by neither while it searches.
-	ComparisonView = SearchView{viewComparison}
 )
 
 // SliceModel is a model the slice binds: its store identity (the source digest), the recipe it runs by, the licence
@@ -145,9 +116,9 @@ type ControlSliceInputs struct {
 // SliceFamily is one family of the declaration: its name (dataset.GroupRelated's), its view, and the digest of each of
 // its cases. Only digests are declared, so the declaration binds an audit family's cases without holding them.
 type SliceFamily struct {
-	Family string        `json:"family"`
-	View   SliceView     `json:"view"`
-	Cases  []artifact.ID `json:"cases"`
+	Family string                `json:"family"`
+	View   composition.SliceView `json:"view"`
+	Cases  []artifact.ID         `json:"cases"`
 }
 
 // ControlSliceDeclaration is the frozen slice as one document, whose identity is the slice's digest.
@@ -168,7 +139,7 @@ type ControlSliceDeclaration struct {
 // cases are not held at all.
 type ControlSlice struct {
 	Declaration ControlSliceDeclaration
-	search      map[SliceView][]SliceCase
+	search      map[composition.SearchView][]SliceCase
 }
 
 // ControlSliceDecline names why no slice was frozen: the permissions, inputs and splits that are missing. A decline
@@ -278,19 +249,19 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 	if err != nil {
 		return ControlSlice{}, err
 	}
-	slice := ControlSlice{search: map[SliceView][]SliceCase{}}
+	slice := ControlSlice{search: map[composition.SearchView][]SliceCase{}}
 	declaration := ControlSliceDeclaration{
 		Task: inputs.Task, Native: inputs.Native, Control: inputs.Control, Kernels: inputs.Kernels,
 		Sources: slices.Clone(inputs.Sources), Protocol: protocol, AuditReader: AuditReaderRefused,
 	}
 	type viewCount struct{ families, protected, swapped int }
-	counts := map[SliceView]*viewCount{}
-	for _, view := range sliceViews {
+	counts := map[composition.SliceView]*viewCount{}
+	for _, view := range composition.SliceViews() {
 		counts[view] = &viewCount{}
 	}
 	for _, name := range slices.Sorted(maps.Keys(families)) {
 		members := families[name]
-		view, err := familyView(name)
+		view, err := composition.FamilyView(name)
 		if err != nil {
 			return ControlSlice{}, err
 		}
@@ -305,8 +276,8 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 			}
 			family.Cases = append(family.Cases, digest)
 			protected, swapped = protected || member.Protected, swapped || member.Swaps != ""
-			if view != viewAudit {
-				slice.search[view] = append(slice.search[view], member)
+			if search, searchable := view.Search(); searchable {
+				slice.search[search] = append(slice.search[search], member)
 			}
 		}
 		if protected {
@@ -317,15 +288,16 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 		}
 		declaration.Families = append(declaration.Families, family)
 	}
-	for _, view := range sliceViews {
+	for _, view := range composition.SliceViews() {
 		count, fewest := counts[view], protocol.Uncertainty.FewestFamilies
-		if view == viewFit {
+		search, _ := view.Search()
+		if search == composition.FitView {
 			fewest = composition.MinimumSeamFolds
 		}
 		if count.families < fewest {
 			decline.Splits = append(decline.Splits, fmt.Sprintf("the %s view holds %d families, fewer than the %d it needs", view, count.families, fewest))
 		}
-		if view != viewFit && (count.protected == 0 || count.swapped == 0) {
+		if search != composition.FitView && (count.protected == 0 || count.swapped == 0) {
 			decline.Splits = append(decline.Splits, fmt.Sprintf("the %s view holds %d protected and %d relation-swap families, and retention is judged on both", view, count.protected, count.swapped))
 		}
 	}
@@ -338,10 +310,10 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 	return slice, nil
 }
 
-// Cases returns the cases of one view a search may read, in family then case order. No value of SearchView names the
-// audit view, and the slice does not hold the audit families' cases.
-func (slice ControlSlice) Cases(view SearchView) []SliceCase {
-	return slices.Clone(slice.search[view.view])
+// Cases returns the cases of one view a search may read, in family then case order. No value of
+// composition.SearchView names the audit view, and the slice does not hold the audit families' cases.
+func (slice ControlSlice) Cases(view composition.SearchView) []SliceCase {
+	return slices.Clone(slice.search[view])
 }
 
 // Ready says whether the owner has decided every protocol field; until then a search may not run on the slice, and
@@ -434,15 +406,6 @@ func groupCases(cases []SliceCase) (map[string][]SliceCase, error) {
 		families[record.Group] = append(families[record.Group], byName[record.ID])
 	}
 	return families, nil
-}
-
-// familyView is the view a family's name indexes: its first eight digest bytes, taken modulo the views.
-func familyView(family string) (SliceView, error) {
-	digest, err := hex.DecodeString(family)
-	if err != nil || len(digest) < binary.Size(uint64(0)) {
-		return "", fmt.Errorf("evaluation: family %q is no digest", family)
-	}
-	return sliceViews[binary.BigEndian.Uint64(digest)%uint64(len(sliceViews))], nil
 }
 
 func canonicalizeControlSlice(value *ControlSliceDeclaration) error {

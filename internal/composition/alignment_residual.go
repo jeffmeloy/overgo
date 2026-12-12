@@ -34,60 +34,105 @@ func AlignSeamAdapter(source, target [][]float64) ([][]float64, float64, error) 
 	if len(source) == 0 || len(source) != len(target) {
 		return nil, 0, errors.New("composition: alignment residual requires paired seam activations")
 	}
-	samples, sourceWidth, targetWidth := len(source), len(source[0]), len(target[0])
-	if sourceWidth == 0 || targetWidth == 0 {
-		return nil, 0, errors.New("composition: alignment residual requires nonempty activation vectors")
+	moments, err := NewPairedMoments(len(source[0]), len(target[0]))
+	if err != nil {
+		return nil, 0, err
 	}
-	if samples <= sourceWidth {
-		return nil, 0, fmt.Errorf(
-			"composition: %d paired samples cannot determine a %d-wide linear map", samples, sourceWidth,
-		)
+	if err := moments.determined(uint64(len(source))); err != nil {
+		return nil, 0, err
 	}
-	for row := range samples {
-		if len(source[row]) != sourceWidth || len(target[row]) != targetWidth {
-			return nil, 0, errors.New("composition: seam activations have inconsistent widths")
+	for row := range source {
+		if err := moments.Add(source[row], target[row]); err != nil {
+			return nil, 0, err
 		}
-		for _, value := range source[row] {
+	}
+	return moments.Fit()
+}
+
+// PairedMoments are the reusable operands of a linear seam fit, streamed one
+// pair at a time so no activation outlives its pair: the pairs added, the
+// source Gram SᵀS (its upper triangle), the moment SᵀT and the target energy
+// ‖T‖². They are all a fit reads, and moments of the same pairs added in the
+// same order are equal bit for bit.
+type PairedMoments struct {
+	Pairs        uint64      `json:"pairs"`
+	Gram         [][]float64 `json:"gram"`
+	Moment       [][]float64 `json:"moment"`
+	TargetEnergy float64     `json:"target_energy"`
+}
+
+// NewPairedMoments starts the moments of pairs of the given source and target widths.
+func NewPairedMoments(sourceWidth, targetWidth int) (PairedMoments, error) {
+	if sourceWidth <= 0 || targetWidth <= 0 {
+		return PairedMoments{}, errors.New("composition: alignment residual requires nonempty activation vectors")
+	}
+	moments := PairedMoments{Gram: make([][]float64, sourceWidth), Moment: make([][]float64, sourceWidth)}
+	for i := range sourceWidth {
+		moments.Gram[i] = make([]float64, sourceWidth)
+		moments.Moment[i] = make([]float64, targetWidth)
+	}
+	return moments, nil
+}
+
+// Add streams one pair into the moments; a pair of other widths, or with a
+// non-finite value, is refused and adds nothing.
+func (moments *PairedMoments) Add(source, target []float64) error {
+	sourceWidth := len(moments.Gram)
+	if sourceWidth == 0 || len(source) != sourceWidth || len(target) != len(moments.Moment[0]) {
+		return errors.New("composition: seam activations have inconsistent widths")
+	}
+	for _, values := range [][]float64{source, target} {
+		for _, value := range values {
 			if math.IsNaN(value) || math.IsInf(value, 0) {
-				return nil, 0, errors.New("composition: seam activations hold a non-finite value")
+				return errors.New("composition: seam activations hold a non-finite value")
 			}
 		}
-		for _, value := range target[row] {
-			if math.IsNaN(value) || math.IsInf(value, 0) {
-				return nil, 0, errors.New("composition: seam activations hold a non-finite value")
-			}
-		}
-	}
-	// Normal equations: gram = SᵀS, moment = SᵀT.
-	gram := make([][]float64, sourceWidth)
-	moment := make([][]float64, sourceWidth)
-	for i := range gram {
-		gram[i] = make([]float64, sourceWidth)
-		moment[i] = make([]float64, targetWidth)
-	}
-	targetEnergy := 0.0
-	for row := range samples {
-		for i := range sourceWidth {
-			for j := i; j < sourceWidth; j++ {
-				gram[i][j] += source[row][i] * source[row][j]
-			}
-			for j := range targetWidth {
-				moment[i][j] += source[row][i] * target[row][j]
-			}
-		}
-		for _, value := range target[row] {
-			targetEnergy += value * value
-		}
-	}
-	if targetEnergy == 0 {
-		return nil, 0, errors.New("composition: target seam activations carry no energy")
 	}
 	for i := range sourceWidth {
-		for j := range i {
-			gram[i][j] = gram[j][i]
+		for j := i; j < sourceWidth; j++ {
+			moments.Gram[i][j] += source[i] * source[j]
+		}
+		for j, value := range target {
+			moments.Moment[i][j] += source[i] * value
 		}
 	}
-	adapter, err := solveLinearSystems(gram, moment)
+	for _, value := range target {
+		moments.TargetEnergy += value * value
+	}
+	moments.Pairs++
+	return nil
+}
+
+// determined refuses a pair count that cannot determine a map of the moments' source width.
+func (moments PairedMoments) determined(pairs uint64) error {
+	if width := uint64(len(moments.Gram)); pairs <= width {
+		return fmt.Errorf("composition: %d paired samples cannot determine a %d-wide linear map", pairs, width)
+	}
+	return nil
+}
+
+// Fit solves the normal equations the moments hold for the best linear
+// adapter and returns it with its relative residual. The moments are not
+// changed, so a fit can be read again from the same operands.
+func (moments PairedMoments) Fit() ([][]float64, float64, error) {
+	if len(moments.Gram) == 0 {
+		return nil, 0, errors.New("composition: alignment residual requires nonempty activation vectors")
+	}
+	if err := moments.determined(moments.Pairs); err != nil {
+		return nil, 0, err
+	}
+	if moments.TargetEnergy == 0 {
+		return nil, 0, errors.New("composition: target seam activations carry no energy")
+	}
+	sourceWidth, targetWidth := len(moments.Gram), len(moments.Moment[0])
+	gram := make([][]float64, sourceWidth)
+	for i := range sourceWidth {
+		gram[i] = make([]float64, sourceWidth)
+		for j := range sourceWidth {
+			gram[i][j] = moments.Gram[min(i, j)][max(i, j)]
+		}
+	}
+	adapter, err := solveLinearSystems(gram, moments.Moment)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -95,14 +140,11 @@ func AlignSeamAdapter(source, target [][]float64) ([][]float64, float64, error) 
 	explained := 0.0
 	for i := range sourceWidth {
 		for j := range targetWidth {
-			explained += adapter[i][j] * moment[i][j]
+			explained += adapter[i][j] * moments.Moment[i][j]
 		}
 	}
-	residualEnergy := targetEnergy - explained
-	if residualEnergy < 0 {
-		residualEnergy = 0
-	}
-	return adapter, math.Sqrt(residualEnergy / targetEnergy), nil
+	residualEnergy := max(moments.TargetEnergy-explained, 0)
+	return adapter, math.Sqrt(residualEnergy / moments.TargetEnergy), nil
 }
 
 // solveLinearSystems solves gram · X = moment by Gaussian elimination with

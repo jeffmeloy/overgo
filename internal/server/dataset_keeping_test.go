@@ -29,6 +29,20 @@ type keepReceipt struct {
 	Changed  bool   `json:"changed"`
 }
 
+// registeredDirectory is the directory the store locates the version the dataset name resolves to in.
+func registeredDirectory(t *testing.T, store artifact.Reader, name string) string {
+	t.Helper()
+	version, found, err := dataset.Resolve(t.Context(), store, dataset.RegisteredAliasPrefix+name)
+	if err != nil || !found {
+		t.Fatalf("dataset %s resolves to nothing: found=%v err=%v", name, found, err)
+	}
+	locations := testcheck.Must(store.Locations(t.Context(), version.ID))(t)
+	if len(locations) != 1 {
+		t.Fatalf("dataset %s is located at %+v, want one directory", name, locations)
+	}
+	return locations[0].Value
+}
+
 // TestAKeptReplyBecomesAnExample holds the keep route (page-teach/keep-turn) to making a stored reply one example of
 // a conversation dataset the server holds. The example is the conversation the server stored up to the reply, the
 // reply as it stands or as the request corrects it, in a file named for the response. A name no dataset holds makes
@@ -69,7 +83,7 @@ func TestAKeptReplyBecomesAnExample(t *testing.T) {
 	conversation := func(name, file string) []dataset.ChatMessage {
 		t.Helper()
 		var held dataset.Conversation
-		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(datasets, name, file)))(t), &held))
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(registeredDirectory(t, store, name), file)))(t), &held))
 		return held.Messages
 	}
 	changed := workspacesTold(t, handler)
@@ -87,7 +101,8 @@ func TestAKeptReplyBecomesAnExample(t *testing.T) {
 	if held := conversation("capitals", receipt.File); !slices.Equal(held, want) {
 		t.Fatalf("the example holds %+v, want %+v", held, want)
 	}
-	firstFile := testcheck.Must(os.ReadFile(filepath.Join(datasets, "capitals", receipt.File)))(t)
+	firstDirectory := registeredDirectory(t, store, "capitals")
+	firstFile := testcheck.Must(os.ReadFile(filepath.Join(firstDirectory, receipt.File)))(t)
 	var catalog browseDatasetsResponse
 	listed := func() datasetEntry {
 		t.Helper()
@@ -117,7 +132,7 @@ func TestAKeptReplyBecomesAnExample(t *testing.T) {
 	if held := conversation("capitals", next.File); !slices.Equal(held, want) {
 		t.Fatalf("the second example holds %+v, want %+v", held, want)
 	}
-	if after := testcheck.Must(os.ReadFile(filepath.Join(datasets, "capitals", receipt.File)))(t); !slices.Equal(after, firstFile) {
+	if after := testcheck.Must(os.ReadFile(filepath.Join(firstDirectory, receipt.File)))(t); !slices.Equal(after, firstFile) {
 		t.Fatal("the earlier version's file changed when a reply joined the dataset, so a run that named that version is refused it")
 	}
 	if entry := listed(); entry.Dataset != next.Dataset || entry.Files != 2 {

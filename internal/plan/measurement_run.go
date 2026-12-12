@@ -209,11 +209,11 @@ func recordRunning(path string, change func(*MeasurementPhase)) error {
 	return jsonfile.Write(path, run, runRecordMode)
 }
 
-// ReadMeasurementRun reads the newest run's record of the checkout at root; false when none is kept, and an error where
-// it cannot be read (jsonfile.DecodeKept).
-func ReadMeasurementRun(root string) (MeasurementRun, bool, error) {
+// ReadMeasurementRun reads the newest run's record, which the trunk's checkout keeps whichever worktree the run or its
+// reader stands in (SQA-795); false when none is kept, and an error where it cannot be read (jsonfile.DecodeKept).
+func ReadMeasurementRun(trunk processlock.Trunk) (MeasurementRun, bool, error) {
 	var run MeasurementRun
-	if _, err := jsonfile.DecodeKept(processlock.MeasurementRun.Path(root), &run); err != nil {
+	if _, err := jsonfile.DecodeKept(processlock.MeasurementRun.Path(trunk), &run); err != nil {
 		return MeasurementRun{}, false, err
 	}
 	return run, !run.Started.IsZero(), nil

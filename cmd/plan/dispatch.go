@@ -14,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 // Called only inside withPlanMutation's process-owned critical section.
@@ -142,7 +143,12 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 			if loadErr == nil {
 				docPtr = &document
 			}
-			for _, line := range plan.BuildSessionNotice(commandWorktree, dispatch, docPtr).Lines() {
+			// The measurement run is the trunk's, whichever worktree asks (SQA-795).
+			trunk, err := processlock.TrunkOf(context.Background(), commandWorktree)
+			if err != nil {
+				return err
+			}
+			for _, line := range plan.BuildSessionNotice(trunk, dispatch, docPtr).Lines() {
 				fmt.Fprintln(output, line)
 			}
 		}

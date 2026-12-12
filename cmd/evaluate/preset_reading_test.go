@@ -25,11 +25,12 @@ import (
 func TestAPresetIsAdmittedOnlyAtAPersonsSize(t *testing.T) {
 	t.Parallel()
 	person := map[string]float64{"frames": 81, "width": 832, "height": 480, "steps": 50}
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "environment")
 	manifest := func(preset, format string, frames, width, height, steps int) renderManifest {
 		draws := map[string]renderedMedia{}
 		for at := range 3 {
 			request := testcheck.Must(json.Marshal(map[string]any{"prompt": fmt.Sprint("a river ", at), "frames": frames, "width": width, "height": height, "steps": steps}))(t)
-			draws[fmt.Sprint("draw-", at)] = renderedMedia{File: fmt.Sprint("clip-", at), Request: request}
+			draws[fmt.Sprint("draw-", at)] = renderedMedia{File: fmt.Sprint("clip-", at), Request: request, Environment: environment}
 		}
 		return renderManifest{Task: recipe.TaskVideoGen, Preset: preset, Format: format, Draws: draws}
 	}
@@ -76,7 +77,8 @@ func TestAPresetVerdictRefusesArmsOfAnotherRequest(t *testing.T) {
 		directory := t.TempDir()
 		manifest := renderManifest{Model: model, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "painting"), Task: recipe.TaskImageGen, Preset: preset, Draws: map[string]renderedMedia{
 			"draw": {File: "picture.png", Request: testcheck.Must(json.Marshal(request))(t),
-				Input: testutil.ArtifactID(t, artifact.KindFile, "asked"), Output: testutil.ArtifactID(t, artifact.KindOutput, "drawn")},
+				Input: testutil.ArtifactID(t, artifact.KindFile, "asked"), Output: testutil.ArtifactID(t, artifact.KindOutput, "drawn"),
+				Environment: testutil.ArtifactID(t, artifact.KindEvidence, "environment")},
 		}}
 		testcheck.NoError(t, jsonfile.Write(filepath.Join(directory, renderManifestFile), manifest, 0o600))
 		return directory

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/composition"
 	"overgo/internal/englishnorm"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
@@ -17,7 +18,7 @@ import (
 // cases of one source item:
 //   - every family lies in one view, and related cases (one item, the same words, a relation swap) share their view
 //   - no case appears in two views, and the search views hold every non-audit case and no audit case
-//   - no value of SearchView yields an audit family's case, and the audit reader is the declared refusal
+//   - no value of composition.SearchView yields an audit family's case, and the audit reader is the declared refusal
 //   - the digest is the same for the same inputs in any order, and changes with any bound identity, prompt, seed or
 //     family assignment
 //   - missing permissions, inputs or usable splits decline by name and freeze nothing, as the real MOSS slice does today
@@ -27,7 +28,7 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 	testcheck.NoError(t, jsonfile.DecodeStrict("testdata/control_slice.json", &inputs))
 	slice := testcheck.Must(FreezeControlSlice(inputs))(t)
 
-	viewOf := map[artifact.ID]SliceView{}
+	viewOf := map[artifact.ID]composition.SliceView{}
 	for _, family := range slice.Declaration.Families {
 		for _, digest := range family.Cases {
 			if _, twice := viewOf[digest]; twice {
@@ -36,7 +37,7 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 			viewOf[digest] = family.View
 		}
 	}
-	caseView := map[string]SliceView{}
+	caseView := map[string]composition.SliceView{}
 	for _, item := range inputs.Cases {
 		view, declared := viewOf[testcheck.Must(artifact.JSONID(artifact.KindEvidence, item))(t)]
 		if !declared {
@@ -46,7 +47,7 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 	}
 	audited := 0
 	for _, view := range caseView {
-		if view == viewAudit {
+		if _, searchable := view.Search(); !searchable {
 			audited++
 		}
 	}
@@ -67,15 +68,15 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 	}
 
 	// The search views hold every non-audit case once and no audit case; nothing names the audit view.
-	seen := map[string]SliceView{}
-	for _, search := range []SearchView{FitView, DevelopmentView, ComparisonView, {}} {
+	seen := map[string]composition.SliceView{}
+	for _, search := range []composition.SearchView{composition.FitView, composition.DevelopmentView, composition.ComparisonView, {}} {
 		for _, item := range slice.Cases(search) {
 			if earlier, twice := seen[item.Name]; twice {
-				t.Errorf("case %s is read through the %s and %s views", item.Name, earlier, search.view)
+				t.Errorf("case %s is read through the %s and %s views", item.Name, earlier, search.View())
 			}
-			seen[item.Name] = search.view
-			if caseView[item.Name] != search.view {
-				t.Errorf("the %q view yields case %s of the %s view", search.view, item.Name, caseView[item.Name])
+			seen[item.Name] = search.View()
+			if caseView[item.Name] != search.View() {
+				t.Errorf("the %q view yields case %s of the %s view", search.View(), item.Name, caseView[item.Name])
 			}
 		}
 	}

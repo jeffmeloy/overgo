@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"overgo/internal/apimanifest"
@@ -216,15 +215,8 @@ func libraryRegisterRoute(response http.ResponseWriter, request *http.Request, r
 			if err != nil {
 				break
 			}
-			// A demo added before left its directory on disk, and the importer refuses
-			// a directory that exists: a store that lists the demo no longer (one put
-			// back from a backup) could never add it again. What is there registers as
-			// it stands, so asking for a demo ends with it listed.
-			held := filepath.Join(intake.DatasetRoot, demo)
-			if _, absent := os.Stat(held); absent == nil {
-				registered, err = dataset.RegisterDirectoryDatasetAs(request.Context(), repository, demo, held, dataset.ModalityStructured)
-				break
-			}
+			// A demo added before is the same generation again, so asking for a demo
+			// ends with it listed, also on a store that lists it no longer.
 			fallthrough
 		case source != "":
 			registered, formats, err = dataset.ImportCommonFormat(request.Context(), repository, body.Name, source, intake.DatasetRoot)

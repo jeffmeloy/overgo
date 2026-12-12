@@ -281,7 +281,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "publication", Kind: CrosswalkContract, Section: "§8", Reference: "combine_sharegpt/export/publish.py",
-			Owner:       bound(datasetPackage, "PublicationBatch", publicationBatchSymbol, "publishes dataset documents and aliases; lacks the file generation: id = SHA-256 of [path, SHA-256] pairs, write, fsync, rename, read back, then the manifest rename, and the cleanup of replaced generations"),
+			Owner:       bound(datasetPackage, "PublishGeneration", publishGenerationSymbol, "publishes a generation: written to a stage, read back to its inventory, renamed to the directory its inventory's identity names (the reference's id is the SHA-256 of [path, SHA-256] pairs; the inventory's identity also binds each file's size, format and modality), reused when already on disk, then registered by moving the name's alias in the store's batch, the reference's manifest rename; lacks the cleanup of replaced generations (none is removed) and the export's manifest itself"),
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/export/manifest.json", SHA256: "05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"}, FixtureRef{Path: "fixtures/golden/m6/export-sft/manifest.json", SHA256: "f583d3a271d20e9d5d51e0dac3f68ac11a994127ed71a0d5b098d4eb67ae74bb"})},
 		},
 
@@ -579,6 +579,7 @@ var (
 	referenceReadSymbol      = ReferenceSource.Read
 	splitOfSymbol            = SplitOf
 	publicationBatchSymbol   = PublicationBatch
+	publishGenerationSymbol  = PublishGeneration
 	importCommonFormatSymbol = ImportCommonFormat
 	openParquetRowsSymbol    = OpenParquetRows
 )

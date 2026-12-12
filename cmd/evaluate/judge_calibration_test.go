@@ -208,7 +208,8 @@ func TestAPairwiseCalibrationReadsEachVersionAgainstTheUnchanged(t *testing.T) {
 		testcheck.NoError(t, writePNG(filepath.Join(reference, key+".png"), checkerboard(16, 16, at+1)))
 		manifest.Draws[key] = renderedMedia{File: key + ".png",
 			Request: testcheck.Must(json.Marshal(map[string]any{"prompt": fmt.Sprintf("squares of size %d", at+1), "seed": at, "width": 16, "height": 16}))(t),
-			Input:   testutil.ArtifactID(t, artifact.KindFile, key), Output: testutil.ArtifactID(t, artifact.KindOutput, key)}
+			Input:   testutil.ArtifactID(t, artifact.KindFile, key), Output: testutil.ArtifactID(t, artifact.KindOutput, key),
+			Environment: testutil.ArtifactID(t, artifact.KindEvidence, "environment")}
 	}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(reference, renderManifestFile), manifest, renderFileMode))
 	root := t.TempDir()

@@ -18,6 +18,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/cuda/device"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -60,7 +61,7 @@ type renderManifest struct {
 	// (judge-calibration/user-size): a preset's arm and its reference's are drawn into directories of their own.
 	Preset string `json:"preset,omitempty"`
 	// Negative is the negative prompt each request of a preset's arm asks with, beside a preset that guides away from
-	// one (NAG): a reading pairs its draws with its reference's alike but the preset and it (unpresetDraws).
+	// one (NAG): a reading pairs its draws with its reference's alike but the preset and it (drawnArm).
 	Negative string `json:"negative,omitempty"`
 	// Format is the format the clips were asked in (clipFormat); a picture render holds none.
 	Format string                   `json:"format,omitempty"`
@@ -89,6 +90,10 @@ type renderedMedia struct {
 	Encoding media.Encoding `json:"encoding,omitzero"`
 	// Build is the build that drew it, where it is not the manifest's (sameAtThisBuild); none is the manifest's.
 	Build string `json:"build,omitempty"`
+	// Environment is the environment the draw ran in (capabilityEnvironment), published beside the manifest's store: a
+	// matched reading reads draws of one environment (evaluation.MatchArms), and the run that drew it names none. A draw
+	// written before draws named theirs names none, and no reading matches it.
+	Environment artifact.ID `json:"environment,omitzero"`
 }
 
 // alreadyDrawn admits a directory only for its declared model, recipe, task, settings and clip format.
@@ -311,9 +316,16 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 			if !known || measured.Run.Kind() != artifact.KindRun || !measured.Input.Descriptor.ID.Valid() {
 				return drawnMedia{}, errors.New("evaluate: rendered output has unknown producing run or request")
 			}
+			environment, err := capabilityEnvironment(task, selected.Activation.Definition, device.DefaultOrdinal())
+			if err != nil {
+				return drawnMedia{}, err
+			}
+			if err := environment.Publish(ctx, store, "render"); err != nil {
+				return drawnMedia{}, err
+			}
 			return drawnMedia{data: content.Data, extension: extension, entry: renderedMedia{
 				Request: encoded, Input: measured.Input.Descriptor.ID, Output: content.Descriptor.ID, Run: measured.Run,
-				Encoding: media.EncodingOf(capabilityruntime.Unwrap(output)),
+				Encoding: media.EncodingOf(capabilityruntime.Unwrap(output)), Environment: environment.ID,
 			}}, nil
 		}}
 	return set.drawEach(ctx, prompts)

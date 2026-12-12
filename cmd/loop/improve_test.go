@@ -309,7 +309,7 @@ func TestTheCycleCheckoutHoldsTheDataRoots(t *testing.T) {
 	git("commit", "-q", "-m", "measured")
 	_, bound, err := dataroot.ResolveEnvironment()
 	testcheck.NoError(t, err)
-	improver := improvement{ctx: t.Context(), root: repository}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository)}
 	for _, move := range []string{"the first", "the next"} {
 		testcheck.NoError(t, improver.inCycle(git("rev-parse", "HEAD"), func(checkout string) error {
 			for _, entry := range bound {

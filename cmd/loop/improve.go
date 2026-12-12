@@ -42,7 +42,8 @@ type improvement struct {
 	// ctx is the run's: a signal that ends it ends each lock the cycle waits for and each tool it runs (SQA-736).
 	ctx               context.Context
 	root, plan, store string
-	// trunk is the trunk's checkout, whose lanes the cycle holds as a runner does (holdingTheLanes).
+	// trunk is the trunk's checkout, whose lanes the cycle holds as a runner does (holdingTheLanes), and which keeps the
+	// cycle's checkout, its lock, state and credit whichever worktree the cycle starts in (SQA-795).
 	trunk processlock.Trunk
 	// measure runs the stale validations the scorecard compares and publishes
 	// it; fill runs the stale ones it does not compare. Each runs
@@ -59,12 +60,12 @@ type improvement struct {
 	run *runRecorder
 }
 
-// runRecorder keeps a measurement run's record of itself in the process state of the checkout at root as the run
-// goes: its start, each phase's start and end, the rows it filed and its end; and the validate the run starts, built
-// once for the run (validating), which goes as the run ends.
+// runRecorder keeps a measurement run's record of itself in the process state of the trunk's checkout as the run
+// goes, whichever worktree it starts in (SQA-795): its start, each phase's start and end, the rows it filed and its
+// end; and the validate the run starts, built once for the run (validating), which goes as the run ends.
 type runRecorder struct {
-	root string
-	run  plan.MeasurementRun
+	trunk processlock.Trunk
+	run   plan.MeasurementRun
 	// fall and stopFall read and end the watch of the run's fall of free space (landing.WatchFall), nil where the
 	// volume's free space cannot be read.
 	fall     func() uint64
@@ -90,7 +91,7 @@ func (r *runRecorder) begin(commit string) {
 	}
 	start, _ := processcontrol.ProcessStart(os.Getpid())
 	r.run = plan.MeasurementRun{Commit: commit, Process: os.Getpid(), ProcessStart: start, Started: time.Now()}
-	r.fall, r.stopFall, _ = landing.WatchFall(r.root, landing.VolumeFree)
+	r.fall, r.stopFall, _ = landing.WatchFall(r.trunk.Checkout(), landing.VolumeFree)
 	r.write()
 }
 
@@ -114,17 +115,13 @@ func (r *runRecorder) phase(name string) func(cause error) {
 }
 
 // environment is what a phase's validate is given to record its failures in this run's record; none where no record
-// is kept. A phase runs in the cycle checkout, so the record is named by its absolute path: a relative one names a
-// file there that no one keeps, and where no absolute path can be had, no record is named.
+// is kept. A phase runs in the cycle checkout, and the record is named by its path in the trunk's checkout, which
+// TrunkOf makes absolute: named relative to the main checkout, as on 2026-11-08, a phase found no record there.
 func (r *runRecorder) environment() []string {
 	if r == nil {
 		return nil
 	}
-	record, err := filepath.Abs(processlock.MeasurementRun.Path(r.root))
-	if err != nil {
-		return nil
-	}
-	return []string{clioptions.MeasurementRunEnvironment + "=" + record}
+	return []string{clioptions.MeasurementRunEnvironment + "=" + processlock.MeasurementRun.Path(r.trunk)}
 }
 
 // credited records the phase named as one an interrupted run's credit stood for.
@@ -144,7 +141,7 @@ func (r *runRecorder) filed(rows int) {
 	if r == nil || rows == 0 {
 		return
 	}
-	kept, read, err := plan.ReadMeasurementRun(r.root)
+	kept, read, err := plan.ReadMeasurementRun(r.trunk)
 	switch {
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "loop: the rows filed (%d) are counted in no measurement run's record: %v\n", rows, err)
@@ -187,7 +184,7 @@ func (r *runRecorder) write() {
 	}
 	// What the run's phases wrote into the record as they ran is kept whole (plan.PhaseRecords): each phase's failed
 	// tests, packages and cell progress. A run begun again is a record of its own.
-	kept, read, err := plan.ReadMeasurementRun(r.root)
+	kept, read, err := plan.ReadMeasurementRun(r.trunk)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "loop: the measurement run's record is left as it is, unread and unwritten: %v\n", err)
 		return
@@ -207,9 +204,9 @@ func (r *runRecorder) write() {
 	r.keep(r.run)
 }
 
-// keep writes run as the checkout's measurement run's record; a record that cannot be kept leaves it as it is.
+// keep writes run as the trunk's measurement run's record; a record that cannot be kept leaves it as it is.
 func (r *runRecorder) keep(run plan.MeasurementRun) {
-	if path, err := processlock.MeasurementRun.Place(r.root); err == nil {
+	if path, err := processlock.MeasurementRun.Place(r.trunk); err == nil {
 		_ = jsonfile.Write(path, run, cycleStateMode)
 	}
 }
@@ -220,7 +217,7 @@ func (r *runRecorder) chosen() ([]string, error) {
 	if r == nil {
 		return nil, nil
 	}
-	kept, read, err := plan.ReadMeasurementRun(r.root)
+	kept, read, err := plan.ReadMeasurementRun(r.trunk)
 	if err != nil || !read || !kept.Started.Equal(r.run.Started) {
 		return nil, err
 	}
@@ -268,7 +265,7 @@ func onTheHost(work func() error) error { return work() }
 // improvementFor builds the loop's improvement world over store: this checkout's plan, the store's published
 // scorecards, the scorecard run and the background validations.
 func improvementFor(ctx context.Context, trunk processlock.Trunk, store string) improvement {
-	run := &runRecorder{root: loopWorktree}
+	run := &runRecorder{trunk: trunk}
 	return improvement{
 		ctx: ctx, watch: true, root: loopWorktree, trunk: trunk, plan: plan.Path, store: store, run: run,
 		measure: func(checkout string, published func() error) error {
@@ -335,7 +332,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 // unfinished and forced a whole cycle on work no cycle judges (SQA-738). A state that cannot be read is an error, never
 // read as either (SQA-685).
 func (w improvement) unfinished() (bool, error) {
-	state, kept, err := keptCycleState(processlock.CycleState.Path(w.root))
+	state, kept, err := keptCycleState(processlock.CycleState.Path(w.trunk))
 	return kept && !state.Published, err
 }
 
@@ -516,11 +513,11 @@ func (w improvement) Fill(commit string, finished bool) {
 	// end, so a rerun after a fix to one failing cell measured every cell again (SQA-688). The state goes before the fill,
 	// which never reads it: removed after, a fill cut short left it standing (SQA-738). The credit goes after, since the
 	// fill's background cells read it (fillCycle).
-	if err := os.Remove(processlock.CycleState.Path(w.root)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(processlock.CycleState.Path(w.trunk)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fmt.Printf("loop: the decided cycle's state stands: %v\n", err)
 	}
 	if finished {
-		defer os.Remove(processlock.CycleCredit.Path(w.root))
+		defer os.Remove(processlock.CycleCredit.Path(w.trunk))
 	}
 	filled := w.run.phase("fill")
 	err := w.inCycle(commit, func(checkout string) error {
@@ -540,14 +537,16 @@ const cycleLockMode = 0o600
 // inCycle moves the cycle checkout to commit and runs run in it, holding
 // the checkout's lock throughout: another cycle refuses rather than move
 // the checkout under a run. The checkout is the detached worktree the cycle
-// measures and fills in, kept in the process state of the checkout the loop
-// runs in (processlock.Cycle), with its lock beside it. It is the same
+// measures and fills in, kept in the process state of the trunk's checkout
+// whichever worktree the loop runs in (processlock.Cycle), with its lock beside
+// it: kept in a linked worktree's, a cycle there took a lock of its own beside
+// the trunk's cycle and left a worktree nested in it (SQA-795). It is the same
 // directory every cycle, so go reuses the builds and test results it keys by
 // package directory. The state directory ignores everything in it and go's
 // ./... skips a directory whose name starts with a dot, so neither a landing
 // nor a walk of cmd and internal ever reaches it.
 func (w improvement) inCycle(commit string, run func(checkout string) error) (err error) {
-	locked, err := processlock.CycleLock.Place(w.root)
+	locked, err := processlock.CycleLock.Place(w.trunk)
 	if err != nil {
 		return err
 	}
@@ -556,10 +555,7 @@ func (w improvement) inCycle(commit string, run func(checkout string) error) (er
 		return fmt.Errorf("another cycle holds the cycle checkout: %w", err)
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	checkout, err := filepath.Abs(processlock.Cycle.Path(w.root))
-	if err != nil {
-		return err
-	}
+	checkout := processlock.Cycle.Path(w.trunk)
 	if err := w.moveCycle(checkout, commit); err != nil {
 		return err
 	}

@@ -13,7 +13,7 @@ import (
 // quiet-machine holders, and which lanes of the run under ctx and resources a
 // full landing of this change would wait on.
 func (l *landing) reportPreflightHolders(ctx context.Context) {
-	if note := plan.MeasurementRunNotice(l.Repo); note != "" {
+	if note := plan.MeasurementRunNotice(l.home); note != "" {
 		fmt.Fprintf(l.Log, "land: %s\n", note)
 	}
 	holders := plan.ReadResourceHolders()

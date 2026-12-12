@@ -25,7 +25,7 @@ func TestEveryValidateOfARunReadsItsRecord(t *testing.T) {
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
 	checkout := filepath.Join(repository, "cycle")
 	gitFixture(t, repository, "worktree", "add", "-q", "--detach", checkout, "HEAD")
-	run := &runRecorder{root: repository}
+	run := &runRecorder{trunk: trunkAt(t, repository)}
 	record := run.environment()[0]
 	started := map[string][]string{}
 	start := func(_ context.Context, output io.Writer, _, _ string, environment []string, arguments ...string) error {

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/jsonfile"
 	"overgo/internal/loop"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -20,16 +24,63 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestAPhaseInTheCycleCheckoutReachesTheRunRecord holds the record a cycle gives its phases to the one it keeps: on
-// 2026-11-08 the run at fdd4ab1ce named it relative to the main checkout, ".", and each phase, run by go -C in the
-// cycle checkout, found no record there, so the failures and packages it recorded were lost and the
-// publication could not read the run's failed evaluations.
-func TestAPhaseInTheCycleCheckoutReachesTheRunRecord(t *testing.T) {
-	t.Parallel()
-	kept := testcheck.Must(filepath.Abs(processlock.MeasurementRun.Path(loopWorktree)))(t)
-	given := (&runRecorder{root: loopWorktree}).environment()
-	if want := clioptions.MeasurementRunEnvironment + "=" + kept; !slices.Equal(given, []string{want}) {
-		t.Fatalf("a run kept at %q gives its phases %q, want %q", loopWorktree, given, want)
+// TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk holds a measurement cycle and its run's record to one home
+// per repository, the trunk's checkout, whichever worktree starts or reads them (SQA-795): from a linked worktree, a
+// cycle waits on the lock the trunk's cycle holds, runs in the trunk's cycle checkout, reads the cycle state the trunk
+// keeps as unfinished and removes it and the credit once decided, keeps nothing in the linked worktree's process state
+// and registers no worktree nested in it; and loop -status there says the measurement run the trunk keeps. They had
+// been kept per checkout, so a cycle from a linked worktree took a lock of its own beside the trunk's running cycle and
+// left a nested cycle checkout, and status there said no run.
+func TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk(t *testing.T) {
+	// Serial: status reads the plan of the folder it runs in.
+	repository, commitPlan := closingFixture(t, "")
+	commitPlan("kept")
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitFixture(t, repository, "worktree", "add", "-q", "--detach", linked, "HEAD")
+	commit := gitFixture(t, linked, "rev-parse", "HEAD")
+	trunk := trunkAt(t, repository)
+	testcheck.Must(processlock.StateIgnore.Place(trunk.Checkout()))(t)
+	inTrunk := func(name string) string { return filepath.Join(trunk.Checkout(), processlock.StateDirectory, name) }
+	improver := improvement{ctx: t.Context(), root: linked, trunk: trunkAt(t, linked), fill: func(string) error { return nil }}
+
+	held := testcheck.Must(processlock.Acquire(inTrunk(processlock.CycleLock.Name()), cycleLockMode))(t)
+	if err := improver.inCycle(commit, func(string) error { return nil }); !errors.Is(err, processlock.ErrBusy) {
+		t.Errorf("a cycle from a linked worktree while the trunk's cycle holds its lock gave %v; want it refused as busy", err)
+	}
+	testcheck.NoError(t, held.Close())
+	var ranIn string
+	testcheck.NoError(t, improver.inCycle(commit, func(checkout string) error { ranIn = checkout; return nil }))
+	if want := inTrunk(processlock.Cycle.Name()); ranIn != want {
+		t.Errorf("a cycle from a linked worktree ran in %s; want the trunk's cycle checkout %s", ranIn, want)
+	}
+
+	testcheck.NoError(t, os.WriteFile(inTrunk(processlock.CycleState.Name()), []byte(`{"key": "`+commit+`", "lanes": true}`), cycleStateMode))
+	testcheck.NoError(t, os.WriteFile(inTrunk(processlock.CycleCredit.Name()), []byte(`{}`), cycleStateMode))
+	if unfinished, err := improver.unfinished(); err != nil || !unfinished {
+		t.Errorf("from a linked worktree the trunk's unfinished cycle reads as unfinished %t (%v); want it unfinished", unfinished, err)
+	}
+	improver.Fill(commit, true)
+	for _, decided := range []string{processlock.CycleState.Name(), processlock.CycleCredit.Name()} {
+		if _, err := os.Stat(inTrunk(decided)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a cycle from a linked worktree decided and left the trunk's %s (%v); want it removed", decided, err)
+		}
+	}
+
+	began := time.Now().Add(-time.Minute)
+	testcheck.NoError(t, jsonfile.Write(inTrunk(processlock.MeasurementRun.Name()), plan.MeasurementRun{Commit: "fc0a24612d07aaaa", Process: os.Getpid(), Started: began,
+		Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
+	t.Chdir(linked)
+	var said bytes.Buffer
+	testcheck.NoError(t, writeStatus(t.Context(), linked, trunkAt(t, linked), &said))
+	if !strings.Contains(said.String(), "OVERGO MEASUREMENT RUN: measurement run at fc0a24612d07") {
+		t.Errorf("loop -status in a linked worktree says\n%s\nwant the measurement run the trunk keeps", said.String())
+	}
+
+	if _, err := os.Lstat(filepath.Join(linked, processlock.StateDirectory)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the linked worktree keeps process state of its own (%v); want none, its cycle's kept in the trunk's", err)
+	}
+	if registered := gitFixture(t, repository, "worktree", "list", "--porcelain"); strings.Contains(registered, filepath.Join(linked, processlock.StateDirectory)) {
+		t.Errorf("git registers a worktree nested in the linked worktree:\n%s", registered)
 	}
 }
 
@@ -50,7 +101,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	store := judgingStore(t)
 	records := scorecard.Directory(store)
 	published, accuracy := time.Date(2026, time.October, 30, 12, 0, 0, 0, time.UTC), 0.5
-	run := &runRecorder{root: repository}
+	run := &runRecorder{trunk: trunkAt(t, repository)}
 	runs := 0
 	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, run: run, fill: func(string) error { return nil }}
 	improver.measure = func(_ string, filed func() error) error {
@@ -98,7 +149,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	if _, err := loop.Improve(improver); err == nil {
 		t.Fatal("a cycle whose cells failed reported none")
 	}
-	first, kept, err := plan.ReadMeasurementRun(repository)
+	first, kept, err := plan.ReadMeasurementRun(trunkAt(t, repository))
 	testcheck.NoError(t, err)
 	if !kept || first.Commit != measured || first.Process == 0 || first.Ended.IsZero() || first.Filed != 0 {
 		t.Fatalf("the first run's record = %+v (kept %t), want its commit, process and end, filing nothing", first, kept)
@@ -126,7 +177,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	if _, err := loop.Improve(improver); err == nil {
 		t.Fatal("a cycle whose cells failed reported none")
 	}
-	second, _, err := plan.ReadMeasurementRun(repository)
+	second, _, err := plan.ReadMeasurementRun(trunkAt(t, repository))
 	testcheck.NoError(t, err)
 	if cells := second.Phases[2]; len(cells.Packages) != 1 || cells.Packages[0].Wall != 2*time.Minute {
 		t.Fatalf("the run begun again keeps the cells phase's packages %+v, want its own alone", cells.Packages)

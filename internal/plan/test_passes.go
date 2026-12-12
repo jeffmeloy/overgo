@@ -131,6 +131,24 @@ type LaneOwed struct {
 	OldestPass Pass      `json:"oldest_pass,omitzero"`
 }
 
+// CompareWaited orders two lanes by what each owes (LaneOwed) as the re-test takes them up, and as anything that says
+// its order says it: a lane that owes a test before one that owes none, and among those that owe, the one whose owed
+// tests have waited longest for a verdict first, by the oldest pass among them, a lane none of whose owed tests ever
+// passed waiting longest of all. It reads no interval and no count, so a lane in flight that a landing moves keeps its
+// place while its owed tests remain the oldest, and a lane passed over waits no longer than the older lanes' owed tests
+// take. Ordered by the walls per due test, the cuda lane, 2.2 s a test, went first at each of the 15 landings of
+// 2026-12-12 02:54 to 04:50 and finished at none of 12 of them; models was reached twice and model-journey never, its
+// tests owed since 2026-12-11 21:15 (retest-no-lane-starves).
+func CompareWaited(a, b LaneOwed) int {
+	if aOwes, bOwes := a.Owed > 0, b.Owed > 0; aOwes != bOwes {
+		if aOwes {
+			return -1
+		}
+		return 1
+	}
+	return a.OldestPass.Ended.Compare(b.OldestPass.Ended)
+}
+
 // ReadLanesOwed reads what each lane owed as the re-test last read it (LaneOwed), kept at root by lane; none where
 // nothing is kept, and an error where the record cannot be read.
 func ReadLanesOwed(root string) (map[string]LaneOwed, error) {

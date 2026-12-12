@@ -14,10 +14,12 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/vitencoder"
 )
 
@@ -77,7 +79,7 @@ func TestTheScreenSetsACandidateThatLostItsPromptFarther(t *testing.T) {
 }
 
 // writeScreenDirectory writes outputs as a render directory: each a picture with the manifest's draw of its prompt at
-// seed.
+// seed, drawn in one environment.
 func writeScreenDirectory(t *testing.T, prompts []string, outputs [][]byte, seed string) string {
 	t.Helper()
 	directory := t.TempDir()
@@ -85,7 +87,8 @@ func writeScreenDirectory(t *testing.T, prompts []string, outputs [][]byte, seed
 	for index, output := range outputs {
 		file := prompts[index] + ".png"
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, file), output, frameFileMode))
-		draws[prompts[index]] = map[string]any{"file": file, "request": map[string]any{"prompt": prompts[index], "seed": seed}}
+		draws[prompts[index]] = map[string]any{"file": file, "request": map[string]any{"prompt": prompts[index], "seed": seed},
+			"environment": testutil.ArtifactID(t, artifact.KindEvidence, "environment")}
 	}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(directory, renderManifestFile), map[string]any{"draws": draws}, frameFileMode))
 	return directory

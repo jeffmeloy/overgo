@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/fsatomic"
 )
 
 // The common chat formats a dataset arrives in -- alpaca {instruction, input,
@@ -86,15 +84,9 @@ func convertCommonFormat(source io.Reader) ([]Conversation, []string, error) {
 // byteOrderMark opens a UTF-8 file some editors save.
 const byteOrderMark = "\ufeff"
 
-// ImportCommonFormat converts a file in any of the common chat formats into
-// a new directory under root, one conversation per JSON file named by its
-// position, and registers the directory under name as a structured dataset.
-// An existing directory is refused, never overwritten.
+// ImportCommonFormat converts a file in any of the common chat formats into one generation of the structured
+// dataset name under root (PublishGeneration), one conversation per JSON file named by its position.
 func ImportCommonFormat(ctx context.Context, repository artifact.Repository, name, source, root string) (RegisteredDataset, []string, error) {
-	name = strings.TrimSpace(name)
-	if err := fsatomic.PathComponent(name); err != nil {
-		return RegisteredDataset{}, nil, fmt.Errorf("dataset: import name %w", err)
-	}
 	file, err := os.Open(source)
 	if err != nil {
 		return RegisteredDataset{}, nil, err
@@ -104,18 +96,11 @@ func ImportCommonFormat(ctx context.Context, repository artifact.Repository, nam
 	if err != nil {
 		return RegisteredDataset{}, nil, err
 	}
-	directory, err := fsatomic.PublishDirectory(root, name, fsatomic.DirectoryMode, func(stage string) error {
+	registered, err := PublishGeneration(ctx, repository, strings.TrimSpace(name), root, ModalityStructured, func(stage string) error {
 		return writeConversations(stage, conversations)
 	})
-	if errors.Is(err, fs.ErrExist) {
-		return RegisteredDataset{}, nil, fmt.Errorf("dataset: %s already exists; import under another name", filepath.Join(root, name))
-	}
 	if err != nil {
 		return RegisteredDataset{}, nil, err
-	}
-	registered, err := RegisterDirectoryDatasetAs(ctx, repository, name, directory, ModalityStructured)
-	if err != nil {
-		return RegisteredDataset{}, nil, errors.Join(err, os.RemoveAll(directory))
 	}
 	return registered, formats, nil
 }

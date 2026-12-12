@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/processlock"
 	"overgo/internal/worklease"
 )
 
@@ -175,7 +176,7 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest, 
 	if err != nil {
 		return Dispatch{}, err
 	}
-	if document, err = besideThePlan(document, repository, head); err != nil {
+	if document, err = besideThePlan(ctx, document, repository); err != nil {
 		return Dispatch{}, err
 	}
 	if other := otherLane(document, role); other != "" {
@@ -312,10 +313,15 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 	return finishDispatch(Dispatch{Complete: true}), nil
 }
 
-// besideThePlan is document with what the repository records beside it, which dispatch and admission both read: the
-// card's holder while a measurement run measures (cardHolder).
-func besideThePlan(document Plan, repository, head string) (Plan, error) {
-	run, recorded, err := ReadMeasurementRun(repository)
+// besideThePlan is document with what the repository records beside it in its trunk's checkout, which dispatch and
+// admission both read from whichever worktree they run in: the card's holder while a measurement run measures
+// (cardHolder). Read from the worktree's own state, a linked worktree saw no run and handed out card steps (SQA-795).
+func besideThePlan(ctx context.Context, document Plan, repository string) (Plan, error) {
+	trunk, err := processlock.TrunkOf(ctx, repository)
+	if err != nil {
+		return Plan{}, err
+	}
+	run, recorded, err := ReadMeasurementRun(trunk)
 	document.cardHolder = cardHolder(run, recorded)
 	return document, err
 }
@@ -325,11 +331,11 @@ func besideThePlan(document Plan, repository, head string) (Plan, error) {
 // another lane's row, and, for a worker, any step but the one dispatch names, the batch's earlier steps having left.
 // It reads what dispatch reads beside the plan (besideThePlan).
 func AdmitLanding(ctx context.Context, root string, document Plan, request DispatchRequest, refs []Ref) error {
-	repository, head, err := resolveRevision(ctx, root, gitHeadRevision)
+	repository, _, err := resolveRevision(ctx, root, gitHeadRevision)
 	if err != nil {
 		return err
 	}
-	if document, err = besideThePlan(document, repository, head); err != nil {
+	if document, err = besideThePlan(ctx, document, repository); err != nil {
 		return err
 	}
 	role, err := AutomationRole(request.Role)

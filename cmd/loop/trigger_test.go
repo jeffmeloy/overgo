@@ -35,7 +35,7 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	surface := func(context.Context, string) (map[string]bool, error) {
 		return map[string]bool{"internal/evaluation": true, "internal/evaluation/a.go": true}, nil
 	}
-	world := &improvement{ctx: t.Context(), watch: true, root: repository, store: store, surface: surface}
+	world := &improvement{ctx: t.Context(), watch: true, root: repository, trunk: trunkAt(t, repository), store: store, surface: surface}
 	fix := plan.Dispatch{Item: "run-lanes", Step: "do", Verify: "go test ./internal/evaluation -run '^TestTheFix$'"}
 	gap := plan.Dispatch{Item: "scorecard-regressed-x", Step: proposalStep, Verify: "go run ./cmd/validate -scorecard -gap scorecard-regressed-x -target 1"}
 	closing := plan.Dispatch{Item: "campaign-close", Step: "run", Verify: "go run ./cmd/validate -scorecard | grep -c '| image-gen |' && go run ./cmd/validate -readme"}

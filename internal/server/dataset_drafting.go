@@ -134,7 +134,7 @@ func (h *Handler) draftPassages(ctx context.Context, body datasetDraftRequest) (
 	if err := fsatomic.PathComponent(body.Name); err != nil {
 		return "", nil, fmt.Errorf("dataset name %w", err)
 	}
-	// The import refuses a taken name too, but only after every passage has generated.
+	// A taken name is refused before any passage generates: the import would publish the draft as its next version.
 	if _, err := os.Lstat(filepath.Join(h.config.LibraryIntake.DatasetRoot, body.Name)); err == nil {
 		return "", nil, fmt.Errorf("dataset %s already exists; draft under another name", body.Name)
 	}
@@ -179,8 +179,8 @@ func draftedConversation(passage, reply string) (dataset.Conversation, bool) {
 }
 
 // registerDrafted registers the conversations as the dataset name through the common-format import, which checks
-// the name, publishes the directory whole and refuses a taken one. The import reads a file, so the conversations
-// pass through a working file that is removed.
+// the name and publishes the conversations as one generation. The import reads a file, so the conversations pass
+// through a working file that is removed.
 func (h *Handler) registerDrafted(ctx context.Context, name string, conversations []dataset.Conversation) (dataset.RegisteredDataset, error) {
 	file, err := os.CreateTemp("", "overgo-dataset-draft-*.json")
 	if err != nil {

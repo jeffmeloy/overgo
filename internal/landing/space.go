@@ -36,7 +36,7 @@ func recordedSpaceNeeds(trunk processlock.Trunk, now time.Time) (spaceNeeds, err
 		return spaceNeeds{}, err
 	}
 	needs := spaceNeeds{landing: landing}
-	run, read, err := plan.ReadMeasurementRun(trunk.Checkout())
+	run, read, err := plan.ReadMeasurementRun(trunk)
 	if read {
 		needs.measurement = run.Fall
 	}

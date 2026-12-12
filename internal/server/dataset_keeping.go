@@ -119,20 +119,25 @@ func (h *Handler) keptConversation(ctx context.Context, interaction runrecord.In
 }
 
 // keepsExamples reports whether the catalog's row is a dataset the server keeps examples in: a directory of JSON
-// files under its own datasets directory, as an import and a draft make. A dataset registered from another place
-// is its owner's, and a kept reply is not written there.
+// files under its own datasets directory, a generation an import, a draft or a kept reply published there
+// (dataset.PublishGeneration) or the dataset's folder itself, as a kept reply made one before generations. A dataset
+// registered from another place is its owner's, and a kept reply is not written there.
 func keepsExamples(root string, row dataset.CatalogCoverageEntry) bool {
 	if root == "" || row.Location == "" || row.Entry.Modality != dataset.ModalityStructured || !slices.Equal(row.Entry.Formats, []string{"json"}) ||
 		fsatomic.PathComponent(row.Entry.Name) != nil {
 		return false
 	}
-	same, err := pathidentity.Same(filepath.Join(root, row.Entry.Name), row.Location)
-	return err == nil && same
+	return slices.ContainsFunc([]string{row.Location, filepath.Dir(row.Location)}, func(held string) bool {
+		same, err := pathidentity.Same(filepath.Join(root, row.Entry.Name), held)
+		return err == nil && same
+	})
 }
 
-// keepInDataset writes the conversation as one file of the dataset name under root and registers the directory,
-// answering the registration and the file's name. The name is kept-, the response, and the first bytes of the
-// content's digest, so the same words kept twice are one file, and other words for the same response are another.
+// keepInDataset publishes the files of the version the dataset name resolves to, with the conversation as one more
+// file, as the name's next generation under root, answering the registration and the file's name. The name is
+// kept-, the response, and the first bytes of the content's digest, so the same words kept twice are one file, and
+// the same generation again, and other words for the same response are another. Each version is its own directory,
+// so no file a version lists is written again or removed.
 func keepInDataset(ctx context.Context, repository artifact.Repository, root, name, response string, conversation dataset.Conversation) (dataset.RegisteredDataset, string, error) {
 	data, err := json.Marshal(conversation)
 	if err != nil {
@@ -148,43 +153,46 @@ func keepInDataset(ctx context.Context, repository artifact.Repository, root, na
 		return dataset.RegisteredDataset{}, "", err
 	}
 	index := slices.IndexFunc(coverage.Entries, func(row dataset.CatalogCoverageEntry) bool { return row.Entry.Name == name })
-	directory := filepath.Join(root, name)
-	if _, err := os.Stat(directory); errors.Is(err, os.ErrNotExist) {
+	var earlier dataset.Inventory
+	var from string
+	if _, err := os.Stat(filepath.Join(root, name)); errors.Is(err, os.ErrNotExist) {
 		// The name's folder is free. A dataset of that name registered from another place would be superseded by a
 		// dataset of one example, so the name is refused.
 		if index >= 0 {
 			return dataset.RegisteredDataset{}, "", fmt.Errorf("dataset %s is registered from %s, outside this server's datasets directory; keep the reply under another name", name, coverage.Entries[index].Location)
 		}
-		directory, err = fsatomic.PublishDirectory(root, name, fsatomic.DirectoryMode, func(stage string) error {
-			return os.WriteFile(filepath.Join(stage, file), data, keptFileMode)
-		})
+	} else if err != nil {
+		return dataset.RegisteredDataset{}, "", err
+	} else {
+		if index < 0 || !keepsExamples(root, coverage.Entries[index]) {
+			return dataset.RegisteredDataset{}, "", fmt.Errorf("%s is not a conversation dataset this server holds; keep the reply under another name", name)
+		}
+		row := coverage.Entries[index]
+		if err := holdsConversations(row.Location); err != nil {
+			return dataset.RegisteredDataset{}, "", fmt.Errorf("dataset %s: %w", name, err)
+		}
+		inventory, found, err := dataset.LoadInventory(ctx, repository, row.Entry.Inventory)
+		if err == nil && !found {
+			err = fmt.Errorf("dataset %s: its inventory is absent", name)
+		}
 		if err != nil {
 			return dataset.RegisteredDataset{}, "", err
 		}
-		registered, err := dataset.RegisterDirectoryDatasetAs(ctx, repository, name, directory, dataset.ModalityStructured)
-		if err != nil {
-			return dataset.RegisteredDataset{}, "", errors.Join(err, os.RemoveAll(directory))
+		earlier, from = inventory, row.Location
+	}
+	registered, err := dataset.PublishGeneration(ctx, repository, name, root, dataset.ModalityStructured, func(stage string) error {
+		for _, held := range earlier.Files {
+			bytes, err := os.ReadFile(filepath.Join(from, filepath.FromSlash(held.Path)))
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(stage, filepath.FromSlash(held.Path)), bytes, keptFileMode); err != nil {
+				return err
+			}
 		}
-		return registered, file, nil
-	} else if err != nil {
-		return dataset.RegisteredDataset{}, "", err
-	}
-	if index < 0 || !keepsExamples(root, coverage.Entries[index]) {
-		return dataset.RegisteredDataset{}, "", fmt.Errorf("%s is not a conversation dataset this server holds; keep the reply under another name", name)
-	}
-	if err := holdsConversations(directory); err != nil {
-		return dataset.RegisteredDataset{}, "", fmt.Errorf("dataset %s: %w", name, err)
-	}
-	path := filepath.Join(directory, file)
-	written, err := writeNewFile(path, data)
+		return writeNewFile(filepath.Join(stage, file), data)
+	})
 	if err != nil {
-		return dataset.RegisteredDataset{}, "", err
-	}
-	registered, err := dataset.RegisterDirectoryDatasetAs(ctx, repository, name, directory, dataset.ModalityStructured)
-	if err != nil {
-		if written {
-			err = errors.Join(err, os.Remove(path))
-		}
 		return dataset.RegisteredDataset{}, "", err
 	}
 	return registered, file, nil
@@ -193,25 +201,22 @@ func keepInDataset(ctx context.Context, repository artifact.Repository, root, na
 // keptFileMode is the mode of a kept example's file, a dataset file any reader of the data root may read.
 const keptFileMode = 0o644
 
-// writeNewFile writes data to a path that holds no file and reports that it did. A file already there is left as it
-// is when it holds the same bytes, the same words kept before, and is an error when it holds others.
-func writeNewFile(path string, data []byte) (bool, error) {
+// writeNewFile writes data to a path that holds no file. A file already there is left as it is when it holds the
+// same bytes, the same words kept before, and is an error when it holds others.
+func writeNewFile(path string, data []byte) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, keptFileMode)
 	if errors.Is(err, os.ErrExist) {
 		held, err := os.ReadFile(path)
 		if err == nil && !slices.Equal(held, data) {
 			err = fmt.Errorf("%s holds another example; nothing was written", filepath.Base(path))
 		}
-		return false, err
+		return err
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
 	_, err = file.Write(data)
-	if err = errors.Join(err, file.Close()); err != nil {
-		return false, errors.Join(err, os.Remove(path))
-	}
-	return true, nil
+	return errors.Join(err, file.Close())
 }
 
 // holdsConversations refuses a directory whose first JSON file is not a conversation, so an example is added only

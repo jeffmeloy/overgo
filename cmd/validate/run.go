@@ -294,9 +294,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if importsErr != nil {
 		fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
 	}
-	// Each lane's due steps are read before the lanes are ordered, so the lanes run failing first, then those holding a
-	// due test as near as an edit, then the cheapest per due test by the walls they last took (orderLanesCheapestFirst,
-	// SQA-720, SQA-763).
+	// Each lane's due steps are read before the lanes are ordered, so the lanes run as the one order takes them up, the
+	// lane whose owed tests have waited longest for a verdict first (orderLanesWaitedLongestFirst, plan.CompareWaited).
 	lanes := make([]dueLane, len(suites))
 	for index, suite := range suites {
 		var standing func(pkg, test string) (bool, bool)
@@ -306,13 +305,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		lanes[index].suite = suite
 		lanes[index].steps, lanes[index].left, lanes[index].failing = testSteps(root, suite, standing)
 	}
-	near := nearness(root, imports)
-	lanes, err := orderKept(lanes, selected.LanesKept, func(lanes []dueLane, results map[string]plan.TestResult) []dueLane {
-		for index := range lanes {
-			lanes[index].edited = lanes[index].holdsEdited(near, results)
-		}
-		return orderLanesCheapestFirst(lanes, results)
-	})
+	lanes, err := orderKept(lanes, selected.LanesKept, orderLanesWaitedLongestFirst)
 	if err != nil {
 		return err
 	}

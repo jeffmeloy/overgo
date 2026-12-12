@@ -20,7 +20,7 @@ import (
 func TestAFailedPhaseKeepsItsCause(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	run := &runRecorder{root: root}
+	run := &runRecorder{trunk: trunkAt(t, root)}
 	run.begin("0123456789abcdef0123456789abcdef01234567")
 	const refused = "validate -run -preflight: 1 of 2 cell(s) would be refused: model.safetensors training-proof: no route grounds it"
 	err := measurePhases(filepath.Join(t.TempDir(), "cycle.json"), "key", io.Discard, func() error { return nil }, run, func(environment []string, arguments ...string) error {
@@ -37,7 +37,7 @@ func TestAFailedPhaseKeepsItsCause(t *testing.T) {
 	if err == nil {
 		t.Fatal("a cycle whose preflight failed passed")
 	}
-	kept, read, err := plan.ReadMeasurementRun(root)
+	kept, read, err := plan.ReadMeasurementRun(trunkAt(t, root))
 	if err != nil || !read || len(kept.Phases) != 1 || kept.Phases[0].Passed || !strings.Contains(kept.Phases[0].Cause, "model.safetensors training-proof: no route grounds it") {
 		t.Fatalf("the run's record kept %+v (%v); want the preflight's phase failed with the cell it refused as its cause", kept.Phases, err)
 	}

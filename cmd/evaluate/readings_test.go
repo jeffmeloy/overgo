@@ -225,17 +225,17 @@ func TestANAGArmAsksWithItsNegativePromptAndIsReadPairwise(t *testing.T) {
 	painter, painting := testutil.ArtifactID(t, artifact.KindModel, "painter"), testutil.ArtifactID(t, artifact.KindRecipe, "painting")
 	drawn := func(preset, negative string, request string) renderManifest {
 		return renderManifest{Model: painter, Recipe: painting, Task: recipe.TaskImageGen, Preset: preset, Negative: negative,
-			Draws: map[string]renderedMedia{"river": {File: "river.png", Request: json.RawMessage(request)}}}
+			Draws: map[string]renderedMedia{"river": {File: "river.png", Request: json.RawMessage(request), Environment: testutil.ArtifactID(t, artifact.KindEvidence, "environment")}}}
 	}
 	reference := drawn("", "", `{"prompt":"a river","seed":7}`)
 	guided := drawn("nag", "blurry", `{"negative_prompt":"blurry","preset":"nag","prompt":"a river","seed":7}`)
-	if pairs, err := pairedDraws(reference, guided); err != nil || len(pairs) != 1 {
+	if _, _, pairs, err := pairedDraws(reference, guided); err != nil || len(pairs) != 1 {
 		t.Errorf("the arm asked with its negative prompt paired %d draws (%v); want its reference's one", len(pairs), err)
 	}
-	if _, err := pairedDraws(drawn("", "", `{"negative_prompt":"blurry","prompt":"a river","seed":7}`), guided); err == nil {
+	if _, _, _, err := pairedDraws(drawn("", "", `{"negative_prompt":"blurry","prompt":"a river","seed":7}`), guided); err == nil {
 		t.Error("a reference drawn with a negative prompt was paired with the arm that asked with it")
 	}
-	if _, err := pairedDraws(reference, drawn("nag", "", `{"negative_prompt":"blurry","preset":"nag","prompt":"a river","seed":7}`)); err == nil {
+	if _, _, _, err := pairedDraws(reference, drawn("nag", "", `{"negative_prompt":"blurry","preset":"nag","prompt":"a river","seed":7}`)); err == nil {
 		t.Error("an arm whose manifest names no negative prompt was paired aside the one its requests asked with")
 	}
 }

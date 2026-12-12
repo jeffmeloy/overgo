@@ -26,8 +26,8 @@ func TestMeasurementReportShowsCellProgress(t *testing.T) {
 	at := measuring.Local().Format("Jan 2 15:04 MST")
 	record := func(process int, start int64, ended time.Time, cells string) string {
 		t.Helper()
-		root := t.TempDir()
-		path := testcheck.Must(processlock.MeasurementRun.Place(root))(t)
+		trunk := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+		path := testcheck.Must(processlock.MeasurementRun.Place(trunk))(t)
 		run := `{"commit":"9fc75293d000","process":` + strconv.Itoa(process) + `,"process_start":` + strconv.FormatInt(start, 10) + `,"started":"` + began.Format(time.RFC3339) + `"`
 		if !ended.IsZero() {
 			run += `,"ended":"` + ended.Format(time.RFC3339) + `"`
@@ -35,7 +35,7 @@ func TestMeasurementReportShowsCellProgress(t *testing.T) {
 		run += `,"phases":[{"name":"lanes","started":"` + began.Format(time.RFC3339) + `","ended":"` + began.Format(time.RFC3339) + `","passed":true},` +
 			`{"name":"cells","started":"` + began.Format(time.RFC3339) + `","failed":["cell Qwen inference: the model did not load"],"cells":` + cells + `}]}`
 		testcheck.NoError(t, os.WriteFile(path, []byte(run), 0o600))
-		return MeasurementRunNotice(root)
+		return MeasurementRunNotice(trunk)
 	}
 	first := `{"total":117,"done":36,"failed":1,"current":"LiveEdit video-user-size","current_started":"` + measuring.Format(time.RFC3339) + `"}`
 	again := `{"total":117,"done":117,"failed":1,"current":"LiveEdit video-user-size","current_started":"` + measuring.Format(time.RFC3339) +

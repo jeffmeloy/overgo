@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 )
 
@@ -24,10 +25,10 @@ type SessionNotice struct {
 	OpenDecisions  []string
 }
 
-// MeasurementRunNotice formats the checkout's newest measurement run record
-// (ReadMeasurementRun) as a single notice line, or empty when none is kept.
-func MeasurementRunNotice(root string) string {
-	run, kept, err := ReadMeasurementRun(root)
+// MeasurementRunNotice formats the newest measurement run record the trunk's checkout keeps (ReadMeasurementRun) as a
+// single notice line, or empty when none is kept.
+func MeasurementRunNotice(trunk processlock.Trunk) string {
+	run, kept, err := ReadMeasurementRun(trunk)
 	if err != nil {
 		return "OVERGO MEASUREMENT RUN: " + err.Error() + "."
 	}
@@ -48,12 +49,12 @@ func ReadResourceHolders() ResourceHolders {
 	return holders
 }
 
-// BuildSessionNotice assembles the operational lines for a dispatched step in
-// root: preflight and land commands, any active measurement run, live card and
-// quiet-machine holders, and open decisions in document.
-func BuildSessionNotice(root string, dispatch Dispatch, document *Plan) SessionNotice {
+// BuildSessionNotice assembles the operational lines for a dispatched step of the repository whose trunk is trunk:
+// preflight and land commands, any active measurement run, live card and quiet-machine holders, and open decisions in
+// document.
+func BuildSessionNotice(trunk processlock.Trunk, dispatch Dispatch, document *Plan) SessionNotice {
 	notice := SessionNotice{
-		MeasurementRun: MeasurementRunNotice(root),
+		MeasurementRun: MeasurementRunNotice(trunk),
 		Holders:        ReadResourceHolders(),
 	}
 	if dispatch.Item != "" && dispatch.Step != "" && dispatch.Step != "." && dispatch.Waiting == "" && !dispatch.Complete {

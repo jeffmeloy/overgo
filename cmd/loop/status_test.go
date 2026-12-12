@@ -70,7 +70,7 @@ func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
 	began := time.Now().Add(-90 * time.Second)
 	lanesPath := testcheck.Must(processlock.LanesRun.Place(trunkAt(t, root)))(t)
 	testcheck.NoError(t, jsonfile.Write(lanesPath, lanesRun{Commit: "c7d16c8438c6dcc6", Runner: "fixture", Process: os.Getpid(), Start: start, Began: began}, clioptions.PrivateFileMode))
-	measured := testcheck.Must(processlock.MeasurementRun.Place(root))(t)
+	measured := testcheck.Must(processlock.MeasurementRun.Place(trunkAt(t, root)))(t)
 	testcheck.NoError(t, jsonfile.Write(measured, plan.MeasurementRun{Commit: "fc0a24612d07aaaa", Process: os.Getpid(), ProcessStart: start, Started: began,
 		Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
 	var said bytes.Buffer

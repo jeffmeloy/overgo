@@ -34,7 +34,9 @@ func (entry StateEntry) Place(root string, suffix ...string) (string, error) {
 // TrunkEntry is one name the repository's landings, lanes and loop keep in the state directory of its trunk's checkout
 // (Trunk), wherever the process that keeps it stands: its path is made from a Trunk alone, which only TrunkOf makes, so
 // no caller keeps one in a linked worktree it happens to stand in (SQA-792: landings from linked worktrees kept their
-// records, locks and helper worktrees in each worktree, apart from the trunk's, and started a second lanes runner).
+// records, locks and helper worktrees in each worktree, apart from the trunk's, and started a second lanes runner;
+// SQA-795: dispatch from a linked worktree read no measurement run the trunk's cycle kept, and a cycle started there
+// took a lock and a checkout of its own).
 type TrunkEntry StateEntry
 
 // Name is the entry's name in the state directory; a prefix's entry is named by what follows the prefix.
@@ -96,7 +98,7 @@ var (
 	// StopRequest is the latest prompt that asked to stop (internal/plan).
 	StopRequest = StateEntry{name: "stop_request"}
 	// MeasurementRun is the record a measurement run keeps of itself (internal/plan).
-	MeasurementRun = StateEntry{name: "measurement_run.json"}
+	MeasurementRun = TrunkEntry{name: "measurement_run.json"}
 	// TestResults is each test's last result (internal/plan).
 	TestResults = StateEntry{name: "test_passes.json"}
 	// TestReach is what each test's last run executed (internal/plan).
@@ -114,13 +116,13 @@ var (
 	Implementers = StateEntry{name: "implementers"}
 
 	// Cycle is the checkout the measurement cycle runs in (cmd/loop).
-	Cycle = StateEntry{name: "cycle"}
+	Cycle = TrunkEntry{name: "cycle"}
 	// CycleLock is the lock of the cycle's checkout (cmd/loop).
-	CycleLock = StateEntry{name: "cycle.lock"}
+	CycleLock = TrunkEntry{name: "cycle.lock"}
 	// CycleCredit is the cells the cycle's runs acquired (cmd/loop).
-	CycleCredit = StateEntry{name: "cycle_credit.json"}
+	CycleCredit = TrunkEntry{name: "cycle_credit.json"}
 	// CycleState is where the cycle stands (cmd/loop).
-	CycleState = StateEntry{name: "cycle_state.json"}
+	CycleState = TrunkEntry{name: "cycle_state.json"}
 	// Lanes is the checkout the re-test runs the lanes in (cmd/loop).
 	Lanes = TrunkEntry{name: "lanes"}
 	// LanesLock is the lock a re-test runner holds while it runs the lanes (cmd/loop).
@@ -153,16 +155,11 @@ var keptEntries = []StateEntry{
 	StopRecord,
 	StopLock,
 	StopRequest,
-	MeasurementRun,
 	TestResults,
 	TestReach,
 	SessionState,
 	WorktreeHolder,
 	Implementers,
-	Cycle,
-	CycleLock,
-	CycleCredit,
-	CycleState,
 }
 
 // keptTrunkEntries are the entries this package declares in the trunk's checkout (TrunkEntry), every one of them, a
@@ -175,7 +172,12 @@ var keptTrunkEntries = []TrunkEntry{
 	LandingCandidate,
 	PlanAside,
 	TestOutput,
+	MeasurementRun,
 	LoopConfig,
+	Cycle,
+	CycleLock,
+	CycleCredit,
+	CycleState,
 	Lanes,
 	LanesLock,
 	LanesDue,

@@ -26,7 +26,7 @@ func recordFalls(t *testing.T, root string, landed, measured uint64) {
 	run := spent{Reference: "earlier/do", Started: started, Ended: started.Add(time.Minute), Outcome: outcomeLanded, Kind: kindCommit, Fall: landed}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.LandingWaits.Name()), []spent{run}, clioptions.PrivateFileMode))
 	measurement := plan.MeasurementRun{Commit: "earlier", Started: started, Ended: started.Add(time.Minute), Fall: measured}
-	testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path(root), measurement, clioptions.PrivateFileMode))
+	testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path(trunkAt(t, root)), measurement, clioptions.PrivateFileMode))
 }
 
 // TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek holds the space floor to what runs recorded they needed: no figure

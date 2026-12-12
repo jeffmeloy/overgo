@@ -93,7 +93,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 
 	testcheck.WriteTextFile(t, repo, "a.txt", "changed\n")
-	runPath := processlock.MeasurementRun.Path(repo)
+	runPath := processlock.MeasurementRun.Path(testcheck.Must(processlock.TrunkOf(t.Context(), repo))(t))
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(runPath), 0o755))
 	testcheck.NoError(t, jsonfile.Write(runPath, plan.MeasurementRun{
 		Commit:  "def456789012",

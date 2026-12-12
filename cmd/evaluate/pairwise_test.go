@@ -41,7 +41,8 @@ func TestAPairwiseSuiteSetsEachRequestsPicturesSideBySide(t *testing.T) {
 		testcheck.NoError(t, writePNG(filepath.Join(directory, key+".png"), picture))
 		manifest := renderManifest{Model: painter, Recipe: painting, Task: recipe.TaskImageGen, Preset: preset, Draws: map[string]renderedMedia{
 			key: {File: key + ".png", Request: testcheck.Must(json.Marshal(request))(t),
-				Input: testutil.ArtifactID(t, artifact.KindFile, "asked"), Output: testutil.ArtifactID(t, artifact.KindOutput, "drawn")},
+				Input: testutil.ArtifactID(t, artifact.KindFile, "asked"), Output: testutil.ArtifactID(t, artifact.KindOutput, "drawn"),
+				Environment: testutil.ArtifactID(t, artifact.KindEvidence, "environment")},
 		}}
 		testcheck.NoError(t, jsonfile.Write(filepath.Join(directory, renderManifestFile), manifest, renderFileMode))
 		return directory

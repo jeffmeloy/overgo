@@ -24,30 +24,23 @@ type pairedDraw struct {
 }
 
 // pairedDraws pairs each of the reference's draws with the preset's draw of its request, the preset aside, by the
-// reference's key: two renders that are not one request but the preset are refused (comparableArms).
-func pairedDraws(reference, preset renderManifest) (map[string]pairedDraw, error) {
-	if err := comparableArms(reference, preset); err != nil {
-		return nil, err
-	}
-	asked, err := unpresetDraws(reference)
+// reference's key (matchedRenders), and gives both arms.
+func pairedDraws(reference, preset renderManifest) (referenceArm, presetArm evaluation.PresetArm, pairs map[string]pairedDraw, err error) {
+	referenceArm, presetArm, keys, err := matchedRenders(reference, preset)
 	if err != nil {
-		return nil, err
+		return referenceArm, presetArm, nil, err
 	}
-	guided, err := unpresetDraws(preset)
-	if err != nil {
-		return nil, err
-	}
-	pairs := map[string]pairedDraw{}
-	for request, key := range asked {
+	pairs = map[string]pairedDraw{}
+	for key, guided := range keys {
 		var fields struct {
 			Prompt string `json:"prompt"`
 		}
-		if err := json.Unmarshal([]byte(request), &fields); err != nil || fields.Prompt == "" {
-			return nil, errors.Join(err, fmt.Errorf("evaluate: draw %s asked for no prompt a pair can be read against", key))
+		if err := json.Unmarshal(reference.Draws[key].Request, &fields); err != nil || fields.Prompt == "" {
+			return referenceArm, presetArm, nil, errors.Join(err, fmt.Errorf("evaluate: draw %s asked for no prompt a pair can be read against", key))
 		}
-		pairs[key] = pairedDraw{reference: reference.Draws[key], preset: preset.Draws[guided[request]], prompt: fields.Prompt}
+		pairs[key] = pairedDraw{reference: reference.Draws[key], preset: preset.Draws[guided], prompt: fields.Prompt}
 	}
-	return pairs, nil
+	return referenceArm, presetArm, pairs, nil
 }
 
 // readPicture decodes the picture a render directory holds as file.
@@ -80,15 +73,7 @@ func writePairwise(referenceDirectory, presetDirectory, mediaOut, suiteOut strin
 	if reference.Format != "" || preset.Format != "" {
 		return errors.New("evaluate: a pairwise reading sets pictures side by side, and these renders drew clips")
 	}
-	pairs, err := pairedDraws(reference, preset)
-	if err != nil {
-		return err
-	}
-	referenceArm, err := drawnArm(reference)
-	if err != nil {
-		return err
-	}
-	presetArm, err := drawnArm(preset)
+	referenceArm, presetArm, pairs, err := pairedDraws(reference, preset)
 	if err != nil {
 		return err
 	}

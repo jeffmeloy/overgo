@@ -20,9 +20,9 @@ import (
 // earlier one kept once, naming the conventions met; a record in no
 // convention, an unknown speaker, a media part with no value or a tool call
 // is refused with its position and the reference's reason; an import writes
-// each conversation as its own file under the root and registers the
-// directory as structured, and refuses an existing directory or a name that
-// is not one path element.
+// each conversation as its own file of a generation under the root and
+// registers it as structured, and refuses a name that is not one path
+// element.
 func TestCommonFormatsConvert(t *testing.T) {
 	t.Parallel()
 	alpaca := `{"instruction":"Add","input":"2 and 3","output":"5","system":"Be brief"}`
@@ -63,7 +63,7 @@ func TestCommonFormatsConvert(t *testing.T) {
 		t.Fatalf("import = %+v formats=%v err=%v", registered, formats, err)
 	}
 	var second Conversation
-	data, err := os.ReadFile(filepath.Join(root, "chats", "2.json"))
+	data, err := os.ReadFile(filepath.Join(generationDirectory(t, store, registered.Dataset), "2.json"))
 	if err != nil || json.Unmarshal(data, &second) != nil || !reflect.DeepEqual(second, want[1]) {
 		t.Fatalf("second record = %s, %v", data, err)
 	}
@@ -72,9 +72,6 @@ func TestCommonFormatsConvert(t *testing.T) {
 		return entry.Name == "chats" && entry.Modality == ModalityStructured
 	}) {
 		t.Fatalf("catalog = %+v found=%v err=%v", catalog, found, err)
-	}
-	if _, _, err := ImportCommonFormat(t.Context(), store, "chats", source, root); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("a second import into the same directory: %v", err)
 	}
 	if _, _, err := ImportCommonFormat(t.Context(), store, "../escape", source, root); err == nil || !strings.Contains(err.Error(), "one path element") {
 		t.Fatalf("an import outside the root: %v", err)

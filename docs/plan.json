@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. Consolidate duplicates only when the remaining check still detects the regression. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Prioritize dispatch, metadata landings, clean candidate scope and visible measurement progress. Audit command reach before accepting the published Linux baseline. Triage the Un-0 first-output results and load-time regressions by shared cause before repairs. Scope fixes after baseline acceptance. Batch related gaps with the repair, keeping each target and verifier. Reuse one matching measurement for all applicable checks. Narrow reruns only after proving complete coverage and net savings. Use card holds for independent host work and pinning combine_sharegpt. Respect quiet periods for builds and verifiers. Use one multi-step landing when ready slices share a change and can be reverted together. Retain each verifier and receipt. Separate changes at independent failure, parity and publication boundaries. Fix storage, CUDA cleanup and serving regressions before Linux close. Keep test migration and remaining audits open independently. After linux-close/close, profile Wan, start Qwen4-35B-A3B and begin the Go port at bind/crosswalk independently. Share one device and requalify affected evidence on final kernels. Keep Flash Next as the MoE control. Prove the dataset handoff before fitting. Run the Qwen3.5-4B control first. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
+  "campaign": "Reduce code, dependency and execution surface while improving measured performance and capability. Prefer deletion, then reuse. Validate inputs once, derive decisions from one authoritative state and make invalid combinations impossible to construct. Make order, randomness and lifetime explicit. Test each distinct failure at the cheapest faithful boundary. Consolidate duplicates only when the remaining check still detects the regression. At each milestone use the existing baseline, landing records and scorecard to report net production and test size, dependencies, paths removed, verification cost and user-visible gains. Justify added surface by a demonstrated capability, correctness fix or measured benefit. Preserve protected quality and reliability. Keep failed experiments as evidence and remove unused paths. Accept the Linux baseline only after checking command reach and the newest quality evidence. Protect measured inputs until publication. Prioritize child-process coverage, cell credit and test selection immediately afterward. Triage the Un-0 first-output results and load-time regressions by shared cause before repairs. Scope fixes after baseline acceptance. Batch related gaps with the repair, keeping each target and verifier. Reuse one matching measurement for all applicable checks. Narrow reruns only after proving complete coverage and net savings. During card holds, pin combine_sharegpt or work on independent tests. Defer changes to measured code, command builders and fixtures read by cells until baseline acceptance. Respect quiet periods for builds and verifiers. Use one multi-step landing when ready slices share a change and can be reverted together. Retain each verifier and receipt. Separate changes at independent failure, parity and publication boundaries. Fix storage, CUDA cleanup and serving regressions before Linux close. Keep test migration and remaining audits open independently. After linux-close/close, profile Wan, start Qwen4-35B-A3B and begin the Go port at bind/crosswalk independently. Share one device and requalify affected evidence on final kernels. Keep Flash Next as the MoE control. Use Unsloth Q8_0 as the Qwen4 baseline and AtomicChat Uncensored Q8_0 as an independent comparison. Attribute effects only to isolated changes. Prove the dataset handoff before fitting. Run the Qwen3.5-4B control first. Require Qwen4 parity for its own donor trials. Tune serving independently of bridge discovery. Audit both pilots, contextual routing, fallback and media replay against fixed controls. This plan owns dispatch. Use /home/ai/Projects/overgo_plans/plan.json for supporting experiment contracts. Check conditional work against evidence and retire inapplicable rows with reasons. Optional studies, downloads, training, activation and external publication retain separate authorization. SQA-779. At the next green cycle and occasional green milestones, check backup reachability for the exact master commit. Use the authorized fast-forward checkpoint path only for a confirmed destination. Verify the remote contains the commit. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -16,24 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-rebaseline",
-      "title": "The Linux baseline linux-close compares with is measured under environments that name their libraries",
-      "steps": [
-        {
-          "id": "measure",
-          "title": "Measure on Linux, in a full cycle at HEAD, every cell the scorecard carries, under environments that name the GPU driver, CUDA and cuBLASLt each ran on, and publish it as the baseline linux-close compares with",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "SQA-777, SQA-780. Audit the published cycle, carried and unchosen cells against corrected reach since each measured commit. Preserve credit only under matching code, recipe, data and library identities. Check load-free attempts, failed repeats, set-aside medians and credited coverage. Resume unmet work only. Require comparable publication before serving edits. Keep all regression targets open through repair. Apply SQA-779 backup guidance only at a green checkpoint.",
-          "depends_on": [
-            "linux-rebaseline/command-reach"
-          ]
-        }
-      ]
-    },
-    {
       "id": "cell-credit-by-executed-code",
       "title": "A measured cell keeps its credit until code its own run executed changes, so a fix re-measures only the cells it reached",
       "steps": [
@@ -48,8 +30,7 @@
           ],
           "rationale": "SQA-780. Narrow the corrected command closure only with complete untimed executed reach, including subprocesses and actual inputs, data, recipe and environment. Timed binaries stay uninstrumented. Rerun failed or affected cells. Fall back to the full command closure on missing evidence. Replay the same changes against full selection, require zero misses and measure time saved net of capture costs.",
           "depends_on": [
-            "selection-cleanup/real-children",
-            "linux-rebaseline/command-reach"
+            "selection-cleanup/real-children"
           ]
         }
       ]
@@ -66,7 +47,10 @@
             "internal/landing",
             "cmd/validate"
           ],
-          "rationale": "After no-measurement-process (95b43ee8c), 38 of the kept reaches spawn, each a real child: audioparity 16 (among them two fresh-process resume proofs), server 7, cmd/validate 3, cmd/evaluate 2, cmd/train 2, and one each in cmd/longform, cmd/generate, cmd/plan, capabilityruntime, cuda/device, diffusionimage, evaluation and overgodb. Weigh their lane walls against covered runs before taking it."
+          "rationale": "SQA-785. Changes to the command builder in cmd/validate can affect every cell. Wait for baseline acceptance before changing it. Measure child coverage cost against saved package reruns for the 38 spawning tests, including audioparity fresh-process resume, server, validate, evaluate and train. Keep conservative selection when execution evidence is incomplete.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         },
         {
           "id": "do",
@@ -225,6 +209,23 @@
           "depends_on": [
             "linux-rebaseline/measure"
           ]
+        },
+        {
+          "id": "output-exclusions",
+          "title": "Honor non-text token exclusions in every device decode path",
+          "verify": "go test ./internal/inference -count=1 -run '^TestDeviceSelectionHonorsOutputExclusions$'",
+          "files": [
+            "internal/inference/runner_generation.go",
+            "internal/inference/continuous_generation.go",
+            "internal/inference/strata_round_generate.go",
+            "internal/inference/generation_adapter.go",
+            "internal/inference/perplexity_test.go",
+            "internal/inference/continuous_generation_test.go"
+          ],
+          "rationale": "SQA-784. Use one Runner predicate for greedy selection, lazy grammar transitions, speculative spans, continuous StepGreedy and StepTopK, sampledTopK and strataRoundOn. With exclusions, use masked logits. Reuse the codebook fixture and a host batch stub. Give an excluded IMGIMG token the highest raw logit and prove each path chooses the best allowed token. With no exclusions, preserve eligible device selection.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -259,7 +260,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 53.323028 to 408.786868 (+355.46384, +666.6%, allowed 39.715704; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 53.323028 to 408.786868 (+355.46384, +666.6%, allowed 39.715704; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -274,7 +278,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 59.810595 to 422.767927 (+362.957332, +606.8%, allowed 7.596468; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 59.810595 to 422.767927 (+362.957332, +606.8%, allowed 7.596468; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -289,7 +296,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 62.340968 to 421.055549 (+358.714581, +575.4%, allowed 31.214368; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 62.340968 to 421.055549 (+358.714581, +575.4%, allowed 31.214368; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -304,7 +314,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.10469 to 0.263459 (+0.158769, +151.7%, allowed 0.060476; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.10469 to 0.263459 (+0.158769, +151.7%, allowed 0.060476; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -319,7 +332,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Fractale-350M-base load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:2ed5f2eadfb749508e69d0e78e298d311cabbcff517af6f201025430cb48d4ea}: 513.941508 to 794.314784 (+280.373276, +54.6%, allowed 84.396484; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- Fractale-350M-base load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:2ed5f2eadfb749508e69d0e78e298d311cabbcff517af6f201025430cb48d4ea}: 513.941508 to 794.314784 (+280.373276, +54.6%, allowed 84.396484; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -334,7 +350,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 519.931887 to 821.017593 (+301.085706, +57.9%, allowed 175.476496; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 519.931887 to 821.017593 (+301.085706, +57.9%, allowed 175.476496; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -349,7 +368,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- needle load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:39a6dd0e08e92af95336a3676aebde026946b88dcd98a6fb763de704834e5d2a}: 18.637013 to 39.475335 (+20.838322, +111.8%, allowed 4.254656; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- needle load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:39a6dd0e08e92af95336a3676aebde026946b88dcd98a6fb763de704834e5d2a}: 18.637013 to 39.475335 (+20.838322, +111.8%, allowed 4.254656; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -364,7 +386,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- pocket-tts load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:353213be1a91a29530711460da9a2cd8de4e44f43c97e824d029881a74d0f403}: 132.470121 to 178.85079 (+46.380669, +35.0%, allowed 38.94192; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- pocket-tts load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:353213be1a91a29530711460da9a2cd8de4e44f43c97e824d029881a74d0f403}: 132.470121 to 178.85079 (+46.380669, +35.0%, allowed 38.94192; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -379,7 +404,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- timesfm-2.5-200m-transformers load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bfebea0c7c6ba6f37e92c9dfa56fbe5c31595d9c23fe606015dfb2dbd55db763}: 115.514516 to 211.48608 (+95.971564, +83.1%, allowed 68.690904; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- timesfm-2.5-200m-transformers load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bfebea0c7c6ba6f37e92c9dfa56fbe5c31595d9c23fe606015dfb2dbd55db763}: 115.514516 to 211.48608 (+95.971564, +83.1%, allowed 68.690904; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -394,7 +422,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- webssl-dino-to-rae-bridge load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:d649df7f77dcfc72357ef4f52d8e7b5b49fc2a5ea3e12153afaef255300ff969}: 550.538881 to 1072.9885 (+522.449619, +94.9%, allowed 462.851312; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- webssl-dino-to-rae-bridge load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:d649df7f77dcfc72357ef4f52d8e7b5b49fc2a5ea3e12153afaef255300ff969}: 550.538881 to 1072.9885 (+522.449619, +94.9%, allowed 462.851312; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T013459Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -473,7 +504,10 @@
             "internal/capabilityruntime",
             "internal/server"
           ],
-          "rationale": "SQA-772. resident_park_test.go files in capabilityruntime and server duplicate the admission and resident-fit fixtures; parkTrail.steps is read from a live goroutine unlocked; Parked and Closed waits spin on runtime.Gosched. Fold the tests into session_admission_test.go and resident_fit_test.go, lock the trail, wait on director.changed and the test's context."
+          "rationale": "SQA-772. resident_park_test.go files in capabilityruntime and server duplicate the admission and resident-fit fixtures; parkTrail.steps is read from a live goroutine unlocked; Parked and Closed waits spin on runtime.Gosched. Fold the tests into session_admission_test.go and resident_fit_test.go, lock the trail, wait on director.changed and the test's context.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -542,7 +576,10 @@
             "internal/repoanalysis",
             "internal/evaluation"
           ],
-          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
+          "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -591,7 +628,10 @@
             "internal/repoanalysis",
             "internal/cuda/executor"
           ],
-          "rationale": "Move q1PinnedOutputs and moePinnedOutputs into the existing parity record keyed by the numeric environment. Prove an unrelated change reuses exact matched evidence while changed kernel code, numeric policy, library, reference or input invalidates affected comparisons. Recheck unknown provenance conservatively. Never copy accepted outputs or relax bounds to retain a pin."
+          "rationale": "Move q1PinnedOutputs and moePinnedOutputs into the existing parity record keyed by the numeric environment. Prove an unrelated change reuses exact matched evidence while changed kernel code, numeric policy, library, reference or input invalidates affected comparisons. Recheck unknown provenance conservatively. Never copy accepted outputs or relax bounds to retain a pin.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         }
       ]
     },
@@ -619,7 +659,7 @@
       "steps": [
         {
           "id": "contract",
-          "title": "Pin Qwen4 artifacts and prove the model and tokenizer contract",
+          "title": "Pin both Unsloth Q8_0 GGUF shards, bundled MTP and BF16 vision projector as one Qwen4 recipe",
           "verify": "go test ./internal/model -count=1 -run '^TestQwen4RecipeMatchesPinnedReference$'",
           "files": [
             "internal/model",
@@ -629,14 +669,14 @@
             "internal/hfconvert",
             "internal/projector"
           ],
-          "rationale": "Pin https://huggingface.co/Qwen/Qwen4-35B-A3B. Bind authorized weights, shards, quantization, tokenizer, processor, vision and MTP revisions. Validate once at load. Derive expert layout, residual streams and layer order from the same immutable recipe for Flash Next and Qwen4 execution and capture. Reject incompatible layouts or missing shards before allocation. Check token IDs for controls, thinking, tools and images against the pinned reference.",
+          "rationale": "Pin https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF at 3260a77d6f04ad2a5b227b1915b6a1d148140fad. Verify SHA-256, split metadata and tensor ownership for both Q8_0/ shards and mmproj-BF16.gguf. Bind embedded MTP, tokenizer and processor. Reject missing, mixed or incompatible components before allocation. Derive expert layout, residual streams and layer order from one immutable recipe for execution and capture. Check control, thinking, tool and image token IDs against the upstream reference.",
           "depends_on": [
             "linux-close/close"
           ]
         },
         {
           "id": "ngrams",
-          "title": "Match reference bigram and trigram lookup without loading the entire embedding table onto the card",
+          "title": "Read the bundled Engram table on demand and match reference bigram and trigram lookup",
           "verify": "go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
           "files": [
             "internal/inference",
@@ -645,14 +685,14 @@
             "internal/gguf",
             "internal/cuda/executor"
           ],
-          "rationale": "Reuse Flash Next host rows and lexical history. Compare hashes, offsets, per-head IDs, gathered rows and injected activations with pinned Qwen4 traces. Include shard edges, collisions, padding, image and sequence boundaries, chunked prefill, cache reuse and rollback. Measure cold and warm row reads, host memory and peak-device-memory separately from expert weights. Fail on unbound table identity or stale history.",
+          "rationale": "Map per_layer_token_embd.weight from Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf once on the host. Reuse Flash Next row access and history. Compare hashes, offsets, per-head IDs, rows and injected activations to reference traces across shard edges, collisions, padding, image and sequence boundaries, chunked prefill, reuse and rollback. Reject stale history or table identity. Measure cold and warm reads, host memory and peak-device-memory separately from experts.",
           "depends_on": [
             "qwen4/contract"
           ]
         },
         {
           "id": "inference",
-          "title": "Qualify text and vision generation on the shared Flash Next execution path",
+          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
           "files": [
             "internal/inference",
@@ -667,7 +707,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Run one real model at a time. Match gated DeltaNet, sparse attention, residual streams, routed and shared expert outputs, logits and cached decode to pinned reference traces. Exercise ordinary text, tools and image prompts, cancellation and request isolation. Compare quantized serving against its declared parent. Register scorecard evidence for held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Retain Flash Next parity and protected metrics.",
+          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
           "depends_on": [
             "qwen4/ngrams"
           ]
@@ -776,50 +816,26 @@
           ],
           "rationale": "An interrupted ingest and clean rebuild agree on output identities, exclusions and counts. Retrying an unchanged publication reuses its completed artifacts. The fixture retains input positions, turn order and media order. Compare partial invalidation against a clean rebuild. Change one source, template or calibration input at a time. Reuse only untouched artifacts and verify all dependent stage receipts change. Unknown input provenance requires recomputation.",
           "depends_on": [
-            "intake/reader"
+            "intake/core"
           ]
         }
       ]
     },
     {
       "id": "intake",
-      "title": "Batch reader, structure cleaning and tools/media on the same bounded fixture, then verify atomic publication",
+      "title": "Read and normalize a bounded input once, then verify atomic publication",
       "steps": [
         {
-          "id": "reader",
-          "title": "Bounded per-record reading with declared sources and accounting",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestReaderMatchesM1RepairsQuarantinesAndPositions$'",
+          "id": "core",
+          "title": "Read bounded records, clean turns and preserve typed tool and media payloads",
+          "verify": "go test ./internal/dataset -count=1 -run '^(TestReaderMatchesM1RepairsQuarantinesAndPositions|TestCleanTurnsEventsAndFlagsMatchM1|TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss)$'",
           "files": [
             "internal/dataset"
           ],
-          "rationale": "Golden m1 sources ingest with accepted, repaired and quarantined counts equal to the reference and records equal under the mapping.",
+          "rationale": "Match golden M1 source positions, accepted, repaired and quarantined counts and mapped records. Require byte-identical cleaned turns, events and flags. Round-trip tool names and payloads, preserving both getWeather and get_weather. Reassemble ordered media chunks byte for byte or report the rejection. Verify routing separately before enabling the affected consumer.",
           "depends_on": [
             "bind/identity",
             "bind/reader-contracts"
-          ]
-        },
-        {
-          "id": "structure-clean",
-          "title": "Conversation structure, text analysis, protected spans and cleaning",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestCleanTurnsEventsAndFlagsMatchM1$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Cleaned turns, events and flags byte-identical to golden m1.",
-          "depends_on": [
-            "intake/reader"
-          ]
-        },
-        {
-          "id": "tools-media",
-          "title": "Typed tools and ordered media parts",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Reuse the getWeather and get_weather collision as an importer control. Preserve both original names and payloads. Verify routing separately before enabling the affected consumer. Golden m1 tool and media records round-trip with their bytes and payloads; byte-chunk files reassemble or are refused with a reason.",
-          "depends_on": [
-            "intake/reader"
           ]
         },
         {
@@ -831,7 +847,62 @@
           ],
           "rationale": "A partial or interrupted publish leaves the previous version readable. Two colliding source stems produce distinct artifacts and identical republishing preserves the prior generation.",
           "depends_on": [
-            "intake/reader"
+            "intake/core"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen4-comparison",
+      "title": "Measure behavior and component effects across the Unsloth and AtomicChat Qwen4 Q8_0 releases",
+      "steps": [
+        {
+          "id": "atomicchat",
+          "title": "Bind both AtomicChat v6 Q8_0 shards, BF16 projector and draft tensors through the existing Qwen4 loader",
+          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestQwen4ComparisonBindsEachComponentAndSharesIdenticalShards$'",
+          "files": [
+            "internal/modelrecipe",
+            "internal/modelartifact",
+            "internal/model",
+            "internal/gguf",
+            "internal/projector"
+          ],
+          "rationale": "Pin https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF at dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd. Bind both root Qwen4-35B-A3B-Uncensored-Q8_0 shards and mmproj-Qwen4-35B-A3B-BF16.gguf. Verify hashes, tokenizer, template, processor, expert layout and MTP inventory. Reuse the Unsloth Engram bytes only after digest and split checks. Compare tensor payloads separately from metadata. Reject undeclared mixtures and isolate caches by recipe.",
+          "depends_on": [
+            "qwen4/contract"
+          ]
+        },
+        {
+          "id": "behavior",
+          "title": "Compare both native Q8_0 releases on paired held-out requests with MTP and adapters off",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$'",
+          "files": [
+            "internal/evaluation",
+            "internal/inference",
+            "internal/scorecard",
+            "docs/verification"
+          ],
+          "rationale": "Run one model at a time on identical text, reasoning, tool and image cases. Fix rendered inputs, seeds, sampler, stops, budget, runtime and placement. Separate task accuracy, valid tool calls, appropriate refusals, false refusals, unsafe compliance and failures. Report paired uncertainty by family, output tokens, time to completion, first-output, throughput and peak-device-memory. Record native template differences separately. Treat release differences as aggregate effects.",
+          "depends_on": [
+            "qwen4-comparison/atomicchat",
+            "qwen4/inference"
+          ]
+        },
+        {
+          "id": "components",
+          "title": "Isolate backbone, vision projector, MTP and AtomicChat Repair LoRA effects",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
+          "files": [
+            "internal/evaluation",
+            "internal/modelrecipe",
+            "internal/inference",
+            "internal/projector",
+            "internal/scorecard"
+          ],
+          "rationale": "Reuse paired controls. Hold Engram and a compatible BF16 projector fixed across trunks. Swap projectors on fixed weights only if tensors differ. Toggle each verified MTP head against its own ordinary decode and check parity, acceptance and rollback. Test Qwen4-35B-A3B-Uncensored-Repair-LoRA.gguf only on AtomicChat v6 with MTP off. Track first logit and routing divergence on fixed prefixes. Reject confounded pairs and report incompatible or absent components explicitly.",
+          "depends_on": [
+            "qwen4-comparison/behavior",
+            "qwen4-serving/mtp"
           ]
         }
       ]
@@ -847,18 +918,15 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Compare with linux-rebaseline/measure under the same environment. Triage gaps and fix serving defects and unsupported bounds. Recheck repaired targets against the publication before close. Refresh affected evidence. Leave unrelated fixture conversion, tag review and residual audits independent. Use existing landing records to compare stage time, waits, first-pass rate and refusals. Verify retained regression coverage and net savings. Reuse only under matching identities and contracts.",
+          "rationale": "Verify the ten regression targets on the affected cells before starting the full cycle. Recheck repairs against the publication and compare with linux-rebaseline/measure in the same environment. Resolve serving defects and unsupported bounds. Reuse evidence only under matching identities and contracts. Keep unrelated audits independent. Compare stage times, waits, first-pass rate and refusals from landing records. Verify retained regression coverage and net savings.",
           "depends_on": [
-            "landing-throughput/dispatch",
-            "landing-throughput/plan-only",
-            "landing-throughput/candidate-scope",
-            "measurement-integrity/progress",
             "cell-credit-by-executed-code/do",
             "selection-cleanup/do",
             "exact-pins-by-environment/test-fallbacks",
             "review-regressions/stream",
             "review-regressions/sampler",
             "review-regressions/tool-names",
+            "review-regressions/output-exclusions",
             "runtime-types-apart/do",
             "explicit-directory-openers/do",
             "one-diagnostic-tail/do",
@@ -877,7 +945,17 @@
             "no-magic-numbers/media-bounds",
             "no-magic-numbers/serving-bounds",
             "implicit-invariants/server",
-            "implicit-invariants/results"
+            "implicit-invariants/results",
+            "scorecard-regressed-4f4c71f5d82471cf/do",
+            "scorecard-regressed-e1b6dd8ef99a22ad/do",
+            "scorecard-regressed-2af660c27dcb3d51/do",
+            "scorecard-regressed-d9a7ba3852c25253/do",
+            "scorecard-regressed-fb612229ac2031f5/do",
+            "scorecard-regressed-7a6124fa2df88a0c/do",
+            "scorecard-regressed-a6e51eccf48eac72/do",
+            "scorecard-regressed-dbb460b2b672d2ab/do",
+            "scorecard-regressed-e80f77f702781302/do",
+            "scorecard-regressed-2bcc4d785f84f473/do"
           ]
         },
         {
@@ -889,17 +967,7 @@
           ],
           "rationale": "SQA-779. Reconcile findings and coverage. Require every filed gap to clear at its original target, including newly published regressions. Report recurring costs from status and landing evidence, the largest avoidable delay, unknowns and size against 189885c1a and cleanup start. Verify remote ancestry of green checkpoints. Distinguish local master from the configured push destination (cmd/loop targets origin/main). Resolve a branch mismatch before any authorized publication.",
           "depends_on": [
-            "linux-close/measure",
-            "scorecard-regressed-4f4c71f5d82471cf/do",
-            "scorecard-regressed-e1b6dd8ef99a22ad/do",
-            "scorecard-regressed-2af660c27dcb3d51/do",
-            "scorecard-regressed-d9a7ba3852c25253/do",
-            "scorecard-regressed-fb612229ac2031f5/do",
-            "scorecard-regressed-7a6124fa2df88a0c/do",
-            "scorecard-regressed-a6e51eccf48eac72/do",
-            "scorecard-regressed-dbb460b2b672d2ab/do",
-            "scorecard-regressed-e80f77f702781302/do",
-            "scorecard-regressed-2bcc4d785f84f473/do"
+            "linux-close/measure"
           ]
         },
         {
@@ -1119,7 +1187,10 @@
             "internal/servingtest",
             "internal/overgodbtest"
           ],
-          "rationale": "Find real-model request, routing, session and swap tests. Reuse the smallest existing local fixture and control cancellation by event. Extend the retained check to reproduce the original failure. Delete its redundant heavy copy in the same change. Keep distinct protocol, race and device boundary checks."
+          "rationale": "Find real-model request, routing, session and swap tests. Reuse the smallest existing local fixture and control cancellation by event. Extend the retained check to reproduce the original failure. Delete its redundant heavy copy in the same change. Keep distinct protocol, race and device boundary checks.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         },
         {
           "id": "cache",
@@ -1130,7 +1201,10 @@
             "internal/servingtest",
             "internal/overgodbtest"
           ],
-          "rationale": "Use tiny runners, fixed tokens and exact state transitions. Prove the retained path catches stale cache and cross-request reuse before removing duplicate plumbing checks. Keep real backend and numerical parity coverage."
+          "rationale": "Use tiny runners, fixed tokens and exact state transitions. Prove the retained path catches stale cache and cross-request reuse before removing duplicate plumbing checks. Keep real backend and numerical parity coverage.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         },
         {
           "id": "media",
@@ -1143,7 +1217,10 @@
             "internal/servingtest",
             "internal/overgodbtest"
           ],
-          "rationale": "Use bounded streams and explicit completion events. Keep the smallest failing case for lease release, cancellation and resume. Remove equivalent copies as each contract moves. Preserve fresh-process and real codec coverage where they exercise a distinct boundary."
+          "rationale": "Use bounded streams and explicit completion events. Keep the smallest failing case for lease release, cancellation and resume. Remove equivalent copies as each contract moves. Preserve fresh-process and real codec coverage where they exercise a distinct boundary.",
+          "depends_on": [
+            "linux-rebaseline/measure"
+          ]
         },
         {
           "id": "do",
@@ -1174,7 +1251,7 @@
           ],
           "rationale": "Golden m1 flags and occurrence rows equal; a planted eval copy with higher priority never reaches a train view.",
           "depends_on": [
-            "intake/structure-clean"
+            "intake/core"
           ]
         },
         {
@@ -1240,7 +1317,7 @@
           ],
           "rationale": "The reference media candidates and verified clusters match fixture evidence. A differently captioned copy has a recorded link available to the release split builder.",
           "depends_on": [
-            "intake/tools-media",
+            "intake/core",
             "eligibility/embeddings"
           ]
         },
@@ -1415,44 +1492,20 @@
     },
     {
       "id": "rewrite-export",
-      "title": "Batch phrase analysis and both rewrites on shared fixtures, then qualify training exports offline and live",
+      "title": "Replay rewrites on shared fixtures, then verify export readers, offline parity and live qualification separately",
       "steps": [
         {
-          "id": "phrases",
-          "title": "Phrase statistics, nulls, topic dependence and acceptance",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$'",
+          "id": "rewrites",
+          "title": "Replay phrase statistics, calibrated rewrites and system prompts on one pinned input",
+          "verify": "go test ./internal/dataset -count=1 -run '^(TestPhraseStatisticsAndVersionMatchM3|TestRewriteReplayMatchesM4AttemptsVariantsAndStops|TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts)$'",
           "files": [
             "internal/dataset"
           ],
-          "rationale": "Phrase table, version, z, null threshold and topic lift equal to golden m3 and the per-stage entries.",
+          "rationale": "Match the M3 phrase table, version, z, null threshold, topic lift and stage entries. Replay M4 attempts, edits, variants and stopping rounds against the reference. Match M5 system prompts and exclude improved prompts from held-out, evaluation and paired contexts. Report the first divergent stage.",
           "depends_on": [
             "eligibility/splits",
-            "bind/stats"
-          ]
-        },
-        {
-          "id": "deslop",
-          "title": "Sentence rewrites with calibrated validity and recorded attempts",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Golden m4 attempts, edits and variants equal under replay; deslop rounds stop as the reference does.",
-          "depends_on": [
-            "rewrite-export/phrases",
+            "bind/stats",
             "bind/model-calls"
-          ]
-        },
-        {
-          "id": "system-prompts",
-          "title": "System-prompt rewrites, leakage bound and prompt selection",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Golden m5 equal under replay; no improved prompt in a held-out, eval or paired context.",
-          "depends_on": [
-            "rewrite-export/deslop"
           ]
         },
         {
@@ -1465,7 +1518,7 @@
           "rationale": "The M6 canonical rows and group assignments agree under the declared mapping. The normal Go readers load the projected formats with verified context boundaries and held-out view bindings.",
           "depends_on": [
             "bind/reader-contracts",
-            "rewrite-export/deslop",
+            "rewrite-export/rewrites",
             "intake/publication",
             "eligibility/splits"
           ]
@@ -1480,7 +1533,7 @@
           "rationale": "Every required capability has matched fixture evidence or an explicitly reviewed scope limit. A missing recording or undeclared difference is surfaced by its owning boundary.",
           "depends_on": [
             "rewrite-export/training-readers",
-            "rewrite-export/system-prompts",
+            "rewrite-export/rewrites",
             "panels/retrieval",
             "panels/media",
             "panels/eval-sets",
@@ -1812,32 +1865,20 @@
     },
     {
       "id": "weight-space-pilot",
-      "title": "Use one capture for compression and export, then audit the compiled same-base edit independently",
+      "title": "Compile and verify one lower-rank edit from a single capture, then audit it independently",
       "steps": [
         {
-          "id": "capture",
-          "title": "Record one exact projection input and teacher residual capture",
-          "verify": "go test ./internal/composition -count=1 -run '^TestWeightFitBindsProjectionInputsAndTeacherResidual$'",
+          "id": "compile",
+          "title": "Capture projection inputs and teacher residual once, then compile and verify a lower-rank export",
+          "verify": "go test ./internal/composition -count=1 -run '^(TestWeightFitBindsProjectionInputsAndTeacherResidual|TestCompiledResidualPreservesBaseAndVerifiesExport)$'",
           "files": [
             "internal/composition"
           ],
-          "rationale": "One local capture serves every weight fit for the chosen site.",
+          "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge.",
           "depends_on": [
-            "forward-fit/capture-path"
-          ]
-        },
-        {
-          "id": "compress",
-          "title": "Compile one teacher residual at lower rank and verify the export",
-          "verify": "go test ./internal/composition -count=1 -run '^TestCompiledResidualPreservesBaseAndVerifiesExport$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "A lower-rank candidate or scoped decline is bound independently of the donor bridge outcome.",
-          "depends_on": [
+            "forward-fit/capture-path",
             "forward-fit/solve",
-            "forward-fit/tensor-interventions",
-            "weight-space-pilot/capture"
+            "forward-fit/tensor-interventions"
           ]
         },
         {
@@ -1850,7 +1891,7 @@
           "rationale": "Record the rank, quality and cost trade-off and whether a compiled edit earns a measured recipe.",
           "depends_on": [
             "forward-fit/measure-path",
-            "weight-space-pilot/compress"
+            "weight-space-pilot/compile"
           ]
         }
       ]
@@ -1933,7 +1974,7 @@
         },
         {
           "id": "mtp",
-          "title": "Verify multi-token prediction and long-context recovery against ordinary Qwen4 decode",
+          "title": "Qualify the built-in MTP head against ordinary Q8_0 decode and test long-context recovery",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4DraftAndRollbackMatchOrdinaryDecode$'",
           "files": [
             "internal/inference",
@@ -1941,7 +1982,7 @@
             "internal/model",
             "internal/scorecard"
           ],
-          "rationale": "Bind the matching MTP revision and derive draft geometry from the recipe. Compare accepted tokens, rejection and rollback, n-gram history, recurrent and KV state, prompt reuse and cancellation against ordinary decoding. Verify greedy parity and sampled distributions. Report observed context limits, acceptance, first-output, throughput and peak-device-memory. Keep ordinary decode available when unsupported or slower. Repeat Flash Next window checks.",
+          "rationale": "Use the MTP head in Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf. Derive draft geometry from the recipe. Compare acceptance, rejection, rollback, n-gram history, recurrent and KV state, prompt reuse and cancellation. Check greedy parity, sampled distributions and Flash Next windows. Report context limits, acceptance, first-output, throughput and peak-device-memory. Fall back to ordinary decode if unsupported or slower. Treat standalone heads as separate experiments.",
           "depends_on": [
             "qwen4-serving/residency"
           ]
@@ -2006,7 +2047,7 @@
     },
     {
       "id": "heldout-intake",
-      "title": "Share setup for video generation and reconstruction, VQA and projection, forecast and tabular, speech and transcription. Keep each task’s gap verdict and training authorization separate",
+      "title": "Share VidGen-1M inputs for video generation and reconstruction, LibriSpeech for speech and transcription, caption pairs for VQA and projection, and the training harness for forecast and tabular. Batch shared setup while retaining one gap check per task and separate training authorization",
       "steps": [
         {
           "id": "unscored-image-gen-20261210t062902z",
@@ -2369,6 +2410,111 @@
             "forward-fit/measure-path",
             "behavior-routing/served-audit"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-081dfaaf34e1c67a",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 58009.7972 to 64945.202 (+6935.40479, +12.0%, allowed 5322.89243; serving time to the whole output, at the size a person asks for, the median of its run's...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-255b61214e7f9bda",
+      "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-255b61214e7f9bda -target 3495.043034000001",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- ViTXL_n08 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 3141.36199 to 3508.95532 (+367.593322, +11.7%, allowed 353.68104; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-32302de5df125913",
+      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 125150.974 to 132867.177 (+7716.20329, +6.2%, allowed 4429.14183; serving time to the whole output, at the size a person asks for, t...\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-59d564ead45b5f58",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 15938.401498999994",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 14191.9037 to 15980.2265 (+1788.32281, +12.6%, allowed 1746.49783; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-7c1f81e862bd12f9",
+      "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-c24f1dc88d442313",
+      "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-ff9470d1916d140b",
+      "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\nScorecard scorecard-20261212T035053Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     }

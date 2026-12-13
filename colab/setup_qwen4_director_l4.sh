@@ -42,6 +42,7 @@ fetch "$MODEL_DIR/$MMPROJ_FILE" "$HF_BASE/$MMPROJ_FILE"
 echo "=== 2. Launch llama-server (100% GPU on L4 + MTP drafting on :$PORT) ==="
 pkill -f "llama-server" 2>/dev/null || true
 sleep 1
+export LD_LIBRARY_PATH="/content/llama_cpp:/content/llama_cpp/cudart-llama-b13171-bin-ubuntu-cuda-12.8-x64:${LD_LIBRARY_PATH:-}"
 nohup /content/llama_cpp/llama-server \
   -m "$MODEL_DIR/$GGUF_FILE" \
   --mmproj "$MODEL_DIR/$MMPROJ_FILE" \

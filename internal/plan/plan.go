@@ -109,6 +109,12 @@ type Plan struct {
 	// decision that asked (Decision.Replaces): the plan's save keeps one here as it moves its decision's answer to
 	// Answered, and every landing keeps them, so the trunk's history says when each was first held.
 	Replacements []Replacement `json:"replacements,omitempty"`
+	// Obligations are the tests whose passes certify the campaign's current behaviour (CampaignObligation), which loop
+	// -check-campaign holds to passes kept since their fixes with what they executed recorded.
+	Obligations []CampaignObligation `json:"campaign_obligations,omitempty"`
+	// PairedEvidence are the paired protocols, by their paths in the checkout, whose credit loop -check-campaign holds to
+	// the rule frozen with each (benchmark -check-paired).
+	PairedEvidence []string `json:"campaign_paired_evidence,omitempty"`
 	// cardHolder names who holds the graphics card at this reading (cardHolder), empty while it is free: the machine's
 	// state, not the plan's.
 	cardHolder string
@@ -371,6 +377,12 @@ func Validate(d Plan) error {
 		seen[decision.ID] = true
 	}
 	if err := ValidateReplacements(d); err != nil {
+		return err
+	}
+	if err := validObligations(d.Obligations); err != nil {
+		return err
+	}
+	if err := validPairedEvidence(d.PairedEvidence); err != nil {
 		return err
 	}
 	return validateDependencies(d)

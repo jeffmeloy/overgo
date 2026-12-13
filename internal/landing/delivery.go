@@ -176,7 +176,31 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 	if err != nil {
 		return Delivery{}, err
 	}
-	delivery := Delivery{Since: window.since, Opened: window.opened, ReportLandings: unknownCount, Refused: map[string]int{}, UnknownKind: map[string]int{}, until: now}
+	return windowDelivery(ctx, root, trunk, Delivery{Since: window.since, Opened: window.opened, ReportLandings: unknownCount, Refused: map[string]int{},
+		UnknownKind: map[string]int{}, until: now}, reportFiling)
+}
+
+// CampaignHistory is what the trunk's records of the checkout at root say from the campaign's start (campaignWindow,
+// the plan's baseline commit) to now against a campaign close's zero targets (History), read as a day's delivery reads
+// its window, with what they say from the newest measurement run on counted again (History.Current), and the window's
+// start in words. It writes nothing.
+func CampaignHistory(ctx context.Context, root string, now time.Time) (History, string, error) {
+	trunk, err := processlock.TrunkOf(ctx, root)
+	if err != nil {
+		return History{}, "", err
+	}
+	window, err := campaignWindow(ctx, trunk)
+	if err != nil {
+		return History{}, "", err
+	}
+	delivery, err := windowDelivery(ctx, root, trunk, Delivery{Since: window.since, Opened: window.opened, ReportLandings: unknownCount, Refused: map[string]int{},
+		UnknownKind: map[string]int{}, until: now}, "")
+	return delivery.History, window.opened, err
+}
+
+// windowDelivery reads delivery's window, from its Since to its until, in the repository of the checkout at root and its
+// trunk (DayDelivery).
+func windowDelivery(ctx context.Context, root string, trunk processlock.Trunk, delivery Delivery, reportFiling string) (Delivery, error) {
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "--short", "HEAD")
 	if err != nil {
 		return Delivery{}, err
@@ -257,7 +281,6 @@ func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 		return err
 	}
 	delivery.History.classify(delivery.Since, runs, refusals, retests, delivery.commits)
-	runs = settled(runs)
 	measured, recorded, err := plan.ReadMeasurementRun(trunk)
 	if err != nil {
 		return err
@@ -266,6 +289,12 @@ func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 	if until.IsZero() {
 		until = time.Now()
 	}
+	// From the newest measurement run's start, where it falls after the window opened, the history counts again what it
+	// certifies: a day's delivery opens at that run already (deliveryWindow), a campaign's history at its baseline.
+	if recorded && measured.Started.After(delivery.Since) && measured.Started.Before(until) {
+		delivery.History.certify(measured.Started, runs, refusals, retests, delivery.commits)
+	}
+	runs = settled(runs)
 	delivery.IdleHours = idleHours(delivery.Since, until, runs, retests, measured, recorded).Hours()
 	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
 	// A landing's attempts are the refused commit attempts of the row of it most attempted, since that row last landed,

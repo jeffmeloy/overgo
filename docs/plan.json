@@ -16,42 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-evidence",
-      "title": "Prove what Linux closure can establish before spending a full measurement cycle",
-      "steps": [
-        {
-          "id": "audit",
-          "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignRejectsLostObservationsAndUnsupportedPairedCredit$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "internal/plan",
-            "docs/api_manifest.json",
-            "cmd/validate"
-          ],
-          "rationale": "Exercise startup, heap and progress across plan edits and yields (SQA-805, SQA-808, SQA-809). Retain the first failure and phase even if a later pass supersedes it. Require nonempty child functions from the four clean audio passes (SQA-806), TestModelJourneyFirstRun and TestTrainingCommandRunsAWorkbenchRewardRun after SQA-812 and SQA-814. Check actual lane records, refusing fallback or stale credit. Verify SQA-810 and SQA-811 fixes by their existing cancellation and long-wait checks.",
-          "depends_on": [
-            "linux-evidence/replay",
-            "linux-evidence/history",
-            "child-coverage/probe",
-            "child-coverage/ready",
-            "journey-stall/drain",
-            "journey-stall/do",
-            "linux-evidence/decisions",
-            "linux-evidence/history-counts",
-            "linux-evidence/decline-cases",
-            "linux-evidence/serving-observation",
-            "paired-evidence/rules",
-            "landing-pace/applicability",
-            "landing-pace/vet",
-            "linux-evidence/control-costs",
-            "linux-evidence/control-commit"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-c24f1dc88d442313",
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [

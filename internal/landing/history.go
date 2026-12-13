@@ -62,6 +62,42 @@ type History struct {
 	// change, and a re-test that passed or did not pass completed one.
 	RetestHours float64 `json:"retest_hours,omitempty"`
 	EmptyHours  float64 `json:"empty_hours,omitempty"`
+	// Current is what the window says from its certification boundary on (CertifiedSince), counted again by the same
+	// rules: the newest measurement run's start, where it falls after the window opened (CampaignHistory), the cycle a
+	// campaign's close certifies.
+	// What came before is history the close reports, and what came since is behaviour it certifies by the zero targets
+	// (Violations): a close cannot take back what has happened (linux-evidence/audit). None where no run started in the
+	// window.
+	Current        *History  `json:"current,omitempty"`
+	CertifiedSince time.Time `json:"certified_since,omitzero"`
+}
+
+// certify counts again, from boundary on, what classify read of the window (History.Current): the gate's runs, the
+// refusals recorded of them, the re-test runs, and the window's commits from boundary on.
+func (history *History) certify(boundary time.Time, runs []spent, refusals []Refusal, retests []retestLogRun, commits []historyCommit) {
+	current := History{}
+	current.classify(boundary, runs, refusals, retests, slices.DeleteFunc(slices.Clone(commits), func(commit historyCommit) bool { return commit.at.Before(boundary) }))
+	history.Current, history.CertifiedSince = &current, boundary
+}
+
+// Violations are what the history proves against the zero targets of a campaign's close (linux-close/close), each
+// named: refusals put down to something other than the change they stopped, commits no re-test verdict settles, red
+// runs that name no failing test, failures no assertion shows, reruns without an input change, and failed tests a
+// re-test began again by its package reach, which no record shows an input change for.
+func (history History) Violations() []string {
+	var violations []string
+	for _, listed := range []struct {
+		what  string
+		items []string
+	}{
+		{"an unrelated refusal", history.Unrelated}, {"a commit without a re-test verdict", history.Unverdicted}, {"a red re-test naming no test", history.Unnamed},
+		{"a failure with no assertion", history.Unasserted}, {"a rerun without an input change", history.Reruns}, {"a failed test run again by its package reach", history.FailedAgain},
+	} {
+		for _, item := range listed.items {
+			violations = append(violations, listed.what+": "+item)
+		}
+	}
+	return violations
 }
 
 // The causes a refused run, or a re-test run that lost its time, is put down to: the change it stopped, or something
@@ -582,6 +618,20 @@ func OwedByPackageReach(lane, test string, fallback ReachFallback) string {
 
 // String says the history in one line, by what each target's records show; empty for a window that holds nothing.
 func (history History) String() string {
+	parts := history.parts()
+	if len(parts) == 0 && history.Current == nil {
+		return ""
+	}
+	said := "history: " + strings.Join(parts, "; ")
+	if history.Current != nil {
+		current := cmp.Or(strings.Join(history.Current.parts(), "; "), "nothing the zero targets count")
+		said += fmt.Sprintf("; since the measurement run of %s: %s", history.CertifiedSince.Format("2006-01-02 15:04"), current)
+	}
+	return said
+}
+
+// parts are what String says of the history's counts, one a kind.
+func (history History) parts() []string {
 	var parts []string
 	add := func(format string, args ...any) { parts = append(parts, fmt.Sprintf(format, args...)) }
 	if len(history.Refused) > 0 {
@@ -608,10 +658,7 @@ func (history History) String() string {
 		}
 		add("lost %s", strings.Join(lost, ", "))
 	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "history: " + strings.Join(parts, "; ")
+	return parts
 }
 
 // saidCounts says counts by key, in the keys' order.

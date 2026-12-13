@@ -285,16 +285,6 @@
       "title": "Check recorded MOSS and donor evidence offline",
       "steps": [
         {
-          "id": "capture",
-          "title": "Replay pinned donor alignment on existing fixtures only.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
-          "files": [
-            "internal/composition/grouped_capture_test.go",
-            "internal/composition/testdata"
-          ],
-          "rationale": "Use https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer choice and UTF-8 spans. Bind Qwen3.5-4B and native MOSS requests, processors, roles, templates, masks, positions, tokens, layers and precision. Reject ambiguity and report exclusions. Reuse one approved capture per pair. Keep production changes in select and live capture in control-study/compare."
-        },
-        {
           "id": "select",
           "title": "Replay paired development results offline. Compare native MOSS, small donor, shuffled matches, scaled Procrustes, ridge and robust fits at matched seeds. For each family select on one seed split, score on the other and swap. Never maximize over noisy per-example scores. Isolate layer and token alignment effects. Select the next unmet problem and untried fit from recorded failures.",
           "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$'",

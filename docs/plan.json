@@ -141,15 +141,6 @@
       "title": "Run only missing comparisons and account for every historical target before Linux preflight",
       "steps": [
         {
-          "id": "tabfm-command",
-          "title": "A restoration freeze grounds its cells as validate -run does, so a training proof's control re-runs the command its recipe keeps",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAFreezeRunsTheCommandATrainingProofRecords$'",
-          "files": [
-            "cmd/validate"
-          ],
-          "rationale": "From tabfm-load's live freeze: freezeControls read registered cells without grounding them (validate -run grounds them before binding commands), so TabFM's training cell carried no recorded command and the freeze refused. The freeze grounds its cells as validate -run does, so it re-runs the command the target's attempts ran."
-        },
-        {
           "id": "loads",
           "title": "Compare the ten load times against their own controls. Preserve exactly the six approved substitutions.",
           "verify": "go run ./cmd/validate -check-restoration-controls load-time",

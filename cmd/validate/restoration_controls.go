@@ -406,7 +406,7 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 		return err
 	}
 	defer store.Close()
-	cells, err := registeredCells(ctx, store)
+	cells, err := controlCells(ctx, store)
 	if err != nil {
 		return err
 	}
@@ -430,6 +430,18 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 		return fmt.Errorf("-restoration-controls freeze: %d refused:\n  %s", len(refused), strings.Join(refused, "\n  "))
 	}
 	return nil
+}
+
+// controlCells are the registered cells a control can freeze, each given the command validate -run measures it by: a
+// training proof the command its recipe keeps (groundTraining), the one the attempts that set its targets ran, since
+// a proof's command is that recorded command bounded to the proof's steps (trainingRun). A freeze had read the cells
+// ungrounded, so a training proof's command named no recorded run and was refused.
+func controlCells(ctx context.Context, store *overgodb.Store) ([]ModelValidation, error) {
+	cells, err := registeredCells(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	return cells, groundTraining(ctx, store, cells)
 }
 
 // frozenProtocol is the protocol a draft freezes now (freezeControls).

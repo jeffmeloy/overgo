@@ -409,11 +409,14 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		ss.Note = fmt.Sprintf("%d characters, %d locations, %d continuous-flow shots + continuity audit & H3 prompts planned", len(p.Characters), len(p.Locations), countShots(p))
 
 	case StageAssets:
-		total := len(p.Characters)*2 + len(p.Locations)
+		NormalizeScreenplayAssetsAndLines(p)
+		total := len(p.Characters) + len(p.Locations)
 		ss.Total = total
 		ss.ModelSwaps = 0
 		done := 0
-		// Batch 1: generate ALL character & location images under one ImageModel residency.
+		// Batch 1: generate ONE 16:9 multi-view Character Turnaround Card per character
+		// (2 portraits + 4 full-body views on neutral studio backdrop, zero weather/scenery)
+		// and ONE 2x2 empty Location Reference Grid per set under one ImageModel residency.
 		if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.ImageModel); err != nil {
 			return err
 		} else if swapped {
@@ -425,19 +428,14 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				return err
 			}
 			c := &p.Characters[i]
-			if c.FaceImagePath == "" {
-				rel, err := backend.GenerateImage(ctx, p, c.VisualPrompt+", close-up face portrait", fmt.Sprintf("assets/%s_face.png", c.ID))
+			if c.TurnaroundSheetPath == "" {
+				cardPrompt := buildCharacterTurnaroundPrompt(*c)
+				rel, err := backend.GenerateImage(ctx, p, cardPrompt, fmt.Sprintf("assets/%s_card.png", c.ID))
 				if err != nil {
 					return err
 				}
+				c.TurnaroundSheetPath = rel
 				c.FaceImagePath = rel
-			}
-			done++
-			if c.BodyImagePath == "" {
-				rel, err := backend.GenerateImage(ctx, p, c.VisualPrompt+", full-body turnaround view", fmt.Sprintf("assets/%s_body.png", c.ID))
-				if err != nil {
-					return err
-				}
 				c.BodyImagePath = rel
 			}
 			done++
@@ -450,16 +448,22 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				return err
 			}
 			loc := &p.Locations[i]
-			if loc.ImagePath == "" {
-				rel, err := backend.GenerateImage(ctx, p, loc.VisualPrompt, fmt.Sprintf("assets/%s.png", loc.ID))
+			if loc.GridSheetPath == "" && loc.ImagePath == "" {
+				var locPrompt, outRel string
+				if strings.EqualFold(loc.Kind, "prop") {
+					locPrompt = loc.VisualPrompt
+					outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+				} else {
+					locPrompt = buildLocationGridPrompt(*loc)
+					outRel = fmt.Sprintf("assets/%s_grid2x2.png", loc.ID)
+				}
+				rel, err := backend.GenerateImage(ctx, p, locPrompt, outRel)
 				if err != nil {
 					return err
 				}
 				loc.ImagePath = rel
-			}
-			if loc.ReverseImagePath == "" && strings.TrimSpace(loc.ReverseVisualPrompt) != "" {
-				if rel, err := backend.GenerateImage(ctx, p, loc.ReverseVisualPrompt, fmt.Sprintf("assets/%s_reverse.png", loc.ID)); err == nil {
-					loc.ReverseImagePath = rel
+				if !strings.EqualFold(loc.Kind, "prop") {
+					loc.GridSheetPath = rel
 				}
 			}
 			done++
@@ -983,6 +987,62 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 	return nil
 }
 
+// shotAllCharacterIDs returns every character physically present in the shot
+// (foreground CharacterIDs followed by BackgroundCharacterIDs, deduplicated) so
+// EVERY person visible in the room receives their canonical Character Card reference!
+func shotAllCharacterIDs(sh Shot) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, cid := range sh.CharacterIDs {
+		cid = strings.TrimSpace(cid)
+		if cid != "" && !seen[cid] {
+			seen[cid] = true
+			out = append(out, cid)
+		}
+	}
+	for _, cid := range sh.BackgroundCharacterIDs {
+		cid = strings.TrimSpace(cid)
+		if cid != "" && !seen[cid] {
+			seen[cid] = true
+			out = append(out, cid)
+		}
+	}
+	return out
+}
+
+func characterCardImagePath(c CharacterCard) string {
+	return nonEmpty(c.TurnaroundSheetPath, c.FaceImagePath)
+}
+
+func locationSheetImagePath(l AssetCard) string {
+	return nonEmpty(l.GridSheetPath, l.ImagePath)
+}
+
+func buildCharacterTurnaroundPrompt(c CharacterCard) string {
+	clean := strings.TrimSpace(c.VisualPrompt)
+	// Strip single-portrait and outdoor-weather phrasing so every character card is a clean neutral studio sheet.
+	for _, rm := range []string{", 35mm cinema portrait.", "35mm cinema portrait.", ", 35mm cinema portrait", "rain-slicked ", "rain-soaked ", "wet "} {
+		clean = strings.ReplaceAll(clean, rm, "")
+	}
+	clean = strings.TrimRight(strings.TrimSpace(clean), "., ")
+	return fmt.Sprintf(
+		"16:9 live-action film production character turnaround reference sheet on a plain solid neutral mid-grey studio cyclorama backdrop with even softbox studio lighting, zero background scenery, zero outdoor elements, zero rain, zero text or labels: left third displays two crisp close-up head-and-shoulders portraits (front-facing and 3/4 view), right two-thirds displays four full-body head-to-toe standing turnaround views side-by-side (front, 3/4, side profile, back) of the exact same person wearing identical costume: %s. Photorealistic 35mm film stills.",
+		clean,
+	)
+}
+
+func buildLocationGridPrompt(l AssetCard) string {
+	clean := strings.TrimRight(strings.TrimSpace(l.VisualPrompt), ". ")
+	extra := ""
+	if rev := strings.TrimRight(strings.TrimSpace(l.ReverseVisualPrompt), ". "); rev != "" {
+		extra = " Opposite walls show: " + rev + "."
+	}
+	return fmt.Sprintf(
+		"16:9 clean 2x2 four-panel empty architectural film set reference grid (four distinct wide interior camera angles of the exact same room, strictly empty with zero people, zero characters, zero text): %s.%s Consistent lighting, furniture placement, and period architecture across all four panels, 35mm cinema photography.",
+		clean, extra,
+	)
+}
+
 func assignReferenceLines(p *Project) {
 	byID := map[string]CharacterCard{}
 	for _, c := range p.Characters {
@@ -993,7 +1053,7 @@ func assignReferenceLines(p *Project) {
 			for hi := range p.Chapters[ci].Scenes[si].Shots {
 				sh := &p.Chapters[ci].Scenes[si].Shots[hi]
 				var parts []string
-				for _, cid := range sh.CharacterIDs {
+				for _, cid := range shotAllCharacterIDs(*sh) {
 					if c, ok := byID[cid]; ok {
 						if desc := strings.TrimSpace(c.VisualPrompt); desc != "" {
 							parts = append(parts, fmt.Sprintf("Picture %d is %s (%s)", c.SlotIndex, c.Name, desc))
@@ -1189,7 +1249,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	subSlot := 0
 	charToSub := map[string]int{}
 
-	for _, cid := range sh.CharacterIDs {
+	for _, cid := range shotAllCharacterIDs(*sh) {
 		if c, ok := byID[cid]; ok {
 			picSlot++
 			subSlot++
@@ -1200,7 +1260,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 				Role:           director.RoleCharacter,
 				Label:          c.Name,
 				IdentityPrompt: c.VisualPrompt,
-				ImagePath:      c.FaceImagePath,
+				ImagePath:      characterCardImagePath(c),
 				RequiredInShot: true,
 			})
 		}
@@ -1219,10 +1279,10 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 					Role:           director.RoleEnvironment,
 					Label:          loc.Name,
 					IdentityPrompt: loc.VisualPrompt,
-					ImagePath:      loc.ImagePath,
+					ImagePath:      locationSheetImagePath(loc),
 					RequiredInShot: true,
 				})
-				if strings.TrimSpace(loc.ReverseImagePath) != "" || strings.TrimSpace(loc.ReverseVisualPrompt) != "" {
+				if strings.TrimSpace(loc.GridSheetPath) == "" && (strings.TrimSpace(loc.ReverseImagePath) != "" || strings.TrimSpace(loc.ReverseVisualPrompt) != "") {
 					picSlot++
 					subSlot++
 					bindings = append(bindings, director.ReferenceBinding{
@@ -1355,8 +1415,20 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			if blockingNote != "" {
 				blockingNote += "\n"
 			}
-			blockingNote += fmt.Sprintf("ROOM CONTINUITY (do NOT let established characters vanish): %s remain(s) physically present in the room watching quietly in the background.", strings.Join(bgNames, ", "))
+			blockingNote += fmt.Sprintf("ROOM CONTINUITY (do NOT let established characters vanish): %s remain(s) physically present in the room at their fixed mark.", strings.Join(bgNames, ", "))
 		}
+	}
+	if roomPos := formatRoomPositionsBlock(byID, sc, sh); roomPos != "" {
+		if blockingNote != "" {
+			blockingNote += "\n"
+		}
+		blockingNote += roomPos
+	}
+	if sh.TransitionIn == "continuous_latent" || sh.Mode == "continue" {
+		if blockingNote != "" {
+			blockingNote += "\n"
+		}
+		blockingNote += "UNBROKEN CONTINUOUS ONE-TAKE CAMERA FLOW: Execute ONE smooth continuous camera glide from frame 0 to the final frame — NO internal cuts, NO reverse-angle jump cuts, NO rearranging furniture or moving any seated character to a different side of the room."
 	}
 	dur := sh.MeasuredAudioSec
 	if dur <= 0 {
@@ -1386,6 +1458,67 @@ func countShots(p *Project) int {
 		}
 	}
 	return n
+}
+
+// formatRoomPositionsBlock compiles a crisp, natural-language room floorplan and per-person
+// fixed position map from sc.SetLayout and sh.Direction.ActorCues so neither the director LLM
+// nor MiniMax H3 ever teleports a seated character or rearranges furniture between shots.
+func formatRoomPositionsBlock(byID map[string]CharacterCard, sc *Scene, sh *Shot) string {
+	if sc == nil || sc.SetLayout == nil || sh == nil {
+		return ""
+	}
+	marks := map[string]SetMark{}
+	for _, m := range sc.SetLayout.Marks {
+		marks[m.ID] = m
+	}
+	describePos := func(x, z float64) string {
+		horiz := "center"
+		if x <= -1.1 {
+			horiz = "far-left"
+		} else if x < -0.25 {
+			horiz = "center-left"
+		} else if x >= 1.1 {
+			horiz = "far-right"
+		} else if x > 0.25 {
+			horiz = "center-right"
+		}
+		depth := "mid-room"
+		if z <= -0.9 {
+			depth = "rear"
+		} else if z >= 0.7 {
+			depth = "foreground"
+		}
+		return fmt.Sprintf("%s %s (x=%.2fm, z=%.2fm)", depth, horiz, x, z)
+	}
+	var lines []string
+	if sh.Direction != nil {
+		seen := map[string]bool{}
+		for _, cue := range sh.Direction.ActorCues {
+			if seen[cue.CharacterID] {
+				continue
+			}
+			seen[cue.CharacterID] = true
+			name := cue.CharacterID
+			if c, ok := byID[cue.CharacterID]; ok {
+				name = c.Name
+			}
+			markName := nonEmpty(cue.FromMark, cue.ToMark)
+			locStr := markName
+			if mk, ok := marks[markName]; ok {
+				locStr = fmt.Sprintf("%s [%s]", markName, describePos(mk.Pos.X, mk.Pos.Z))
+			}
+			posture := nonEmpty(cue.Posture, cue.Action)
+			gaze := ""
+			if cue.GazeTarget != "" {
+				gaze = ", facing " + cue.GazeTarget
+			}
+			lines = append(lines, fmt.Sprintf("- %s: %s at %s%s", name, posture, locStr, gaze))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "FIXED ROOM POSITIONS OF EVERY PERSON (DO NOT CHANGE WALLS OR SEATS):\n" + strings.Join(lines, "\n")
 }
 
 func selectedAttempt(sh Shot) *ShotAttempt {
@@ -1457,7 +1590,7 @@ func (r *Runner) executeShotReview(ctx context.Context, backend Backend, p *Proj
 		charByID[c.ID] = c
 	}
 	var shotChars []CharacterCard
-	for _, cid := range sh.CharacterIDs {
+	for _, cid := range shotAllCharacterIDs(*sh) {
 		if c, ok := charByID[cid]; ok {
 			shotChars = append(shotChars, c)
 		}

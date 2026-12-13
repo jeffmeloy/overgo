@@ -301,3 +301,56 @@ func TestPacingAndRenderLimitAgreementAcrossFullScreenplay(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundCastReceivesCharacterCardsAndFixedRoomPositions(t *testing.T) {
+	res, err := BuiltinScreenplan("monkeys-paw-full-3act")
+	if err != nil {
+		t.Fatalf("BuiltinScreenplan: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.UseSparseAttention = true
+	p := &Project{
+		ID:         "cards-and-room-pos",
+		Config:     cfg,
+		VRAMPlan:   DeriveVRAMPlan(cfg),
+		Characters: res.Characters,
+		Locations:  res.Locations,
+		Chapters:   res.Chapters,
+	}
+	for i := range p.Characters {
+		p.Characters[i].TurnaroundSheetPath = "assets/" + p.Characters[i].ID + "_card.png"
+	}
+	for i := range p.Locations {
+		if p.Locations[i].Kind == "location" {
+			p.Locations[i].GridSheetPath = "assets/" + p.Locations[i].ID + "_grid2x2.png"
+		} else {
+			p.Locations[i].ImagePath = "assets/" + p.Locations[i].ID + ".png"
+		}
+	}
+	sc := &p.Chapters[0].Scenes[0]
+	sh1 := &sc.Shots[0] // Mr. White & Herbert foreground, Mrs. White in background_character_ids!
+	req := buildDirectRequest(p, sc, sh1)
+
+	foundMrsWhiteCard := false
+	for _, b := range req.Bindings {
+		if b.Label == "Mrs. White" && b.ImagePath == "assets/char-mrs-white_card.png" {
+			foundMrsWhiteCard = true
+		}
+	}
+	if !foundMrsWhiteCard {
+		t.Fatalf("expected Mrs. White turnaround Character Card bound in ch1-sc1-sh01 even when in background_character_ids; got bindings=%+v", req.Bindings)
+	}
+	if !strings.Contains(req.BlockingNote, "FIXED ROOM POSITIONS OF EVERY PERSON") || !strings.Contains(req.BlockingNote, "armchair_hearth") {
+		t.Fatalf("expected fixed room positions in BlockingNote, got:\n%s", req.BlockingNote)
+	}
+	if !strings.Contains(sh1.VisualPrompt, "Room positions:") {
+		t.Fatalf("expected explicit room positions in screenplay visual_prompt, got: %s", sh1.VisualPrompt)
+	}
+	// Verify turnaround card prompt strips outdoor weather/rain words cleanly.
+	for _, c := range p.Characters {
+		pr := buildCharacterTurnaroundPrompt(c)
+		if strings.Contains(strings.ToLower(pr), "rain-slicked") {
+			t.Fatalf("character turnaround prompt for %s still contains rain-slicked: %s", c.ID, pr)
+		}
+	}
+}

@@ -38,7 +38,7 @@
       "slot_index": 4,
       "description": "52-year-old retired British Army veteran returned from twenty-one years in India, bearing the cursed talisman.",
       "voice_profile": "deep weathered raspy 52-year-old British military bass, solemn haunted urgency",
-      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with close-cropped salt-and-pepper hair and beard, sun-lined weathered face, dark haunted eyes, wearing a rain-slicked dark olive wool military trench coat over a worn tweed vest, 35mm cinema portrait.",
+      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with close-cropped salt-and-pepper hair and beard, sun-lined weathered face, dark haunted eyes, wearing a weathered dark olive wool military trench coat over a worn tweed vest and dark trousers.",
       "handle": "@morris",
       "sheet_layout": "turnaround_16x9"
     },
@@ -333,10 +333,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-mr-white",
-              "target_seconds": 6.0,
+              "target_seconds": 8.0,
               "seed": 31001,
               "camera": "medium two-shot across the wooden chessboard with a slow dolly-in, Mrs. White knitting softly by the fire in background",
-              "visual_prompt": "Mr. White on screen-left frowns down at his trapped king, glances ruefully toward the rain-lashed window, and speaks; Herbert on screen-right watches warmly and hovers his fingers above his wooden knight while Mrs. White knits peacefully by the hearth.",
+              "visual_prompt": "Mr. White on screen-left frowns down at his trapped king, glances ruefully toward the rain-lashed window, and speaks; Herbert on screen-right watches warmly and hovers his fingers above his wooden knight while Mrs. White knits peacefully by the hearth. Room positions: Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Hark at the wind! That is the worst of living so far out.",
               "vocal_direction": "warm grumpy British baritone, rueful sigh over the wind",
               "soundscape": "crackling coal hearth fire, rain drumming steadily on leaded glass, distant wind gust",
@@ -356,7 +356,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 2.4,
-                    "end_sec": 6.0,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -379,7 +379,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 3.5,
-                    "end_sec": 6.0,
+                    "end_sec": 8.0,
                     "action": "reaching",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -391,7 +391,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.0,
+                    "end_sec": 8.0,
                     "action": "knitting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -403,7 +403,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.0,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,
@@ -446,7 +446,7 @@
               "mode": "continue",
               "parent_shot_id": "ch1-sc1-sh01",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mr-white",
                 "char-herbert"
@@ -455,10 +455,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 5.8,
+              "target_seconds": 8.0,
               "seed": 31002,
               "camera": "continuous dolly across the chessboard preserving 180-degree axis (Mr. White left, Herbert right)",
-              "visual_prompt": "Maintaining exact screen-left/right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows in resigned defeat.",
+              "visual_prompt": "Maintaining exact screen-left/right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows in resigned defeat. Room positions: Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Mate! Look at the board, Father \u2014 you never saw the knight coming.",
               "vocal_direction": "bright playful British tenor, warm affectionate triumph",
               "soundscape": "crisp wooden chess knight tap on board, hearth crackle, sudden bang of front garden gate in wind at tail",
@@ -479,7 +479,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 2.2,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -491,7 +491,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -502,7 +502,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "knitting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -514,7 +514,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.12,
@@ -562,8 +562,8 @@
               "index": 3,
               "mode": "continue",
               "parent_shot_id": "ch1-sc1-sh02",
-              "transition_in": "match_cut",
-              "transition_out": "match_cut",
+              "transition_in": "continuous_latent",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mrs-white"
               ],
@@ -572,10 +572,10 @@
                 "char-herbert"
               ],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 7.7,
+              "target_seconds": 8.0,
               "seed": 31003,
-              "camera": "reverse-angle medium shot of Mrs. White in her floral hearth armchair turning toward the parlour door",
-              "visual_prompt": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door.",
+              "camera": "continuous smooth camera pan and glide of Mrs. White in her floral hearth armchair turning toward the parlour door",
+              "visual_prompt": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door. Room positions: Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth; Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left).",
               "dialog_text": "Never mind, dear, perhaps you will win the next one. Listen \u2014 there is the gate! Sergeant-Major Morris at last.",
               "vocal_direction": "gentle soothing British matron shifting to alert recognition",
               "soundscape": "knitting needles click then fall silent, wet boots crunching on gravel, measured knock at front door",
@@ -596,7 +596,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 3.0,
-                    "end_sec": 7.7,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -609,7 +609,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.7,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -620,7 +620,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 7.7,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -632,7 +632,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.7,
+                    "end_sec": 8.0,
                     "framing": "reverse_angle",
                     "from_pos": {
                       "x": 0.65,
@@ -680,7 +680,7 @@
               "index": 4,
               "mode": "continue",
               "parent_shot_id": "ch1-sc1-sh03",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "match_cut",
               "character_ids": [
                 "char-mr-white",
@@ -690,10 +690,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-mr-white",
-              "target_seconds": 5.7,
+              "target_seconds": 8.0,
               "seed": 31004,
-              "camera": "medium shot tracking Mr. White rising from the chess table toward the doorway while Herbert remains seated watching eagerly",
-              "visual_prompt": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth.",
+              "camera": "Unbroken continuous gliding camera move (no cut): medium shot tracking Mr. White rising from the chess table toward the doorway while Herbert remains seated watching eagerly",
+              "visual_prompt": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth. Room positions: Mr. White standing at the left chair of the central mahogany chess table (center-left, facing right); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Come in out of that storm, Morris \u2014 there is a warm fire waiting.",
               "vocal_direction": "hearty welcoming British baritone",
               "soundscape": "wooden chair scraping lightly on rug, heavy front door latch lifting, sudden swirl of rain wind",
@@ -702,7 +702,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.7,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "chair_west",
@@ -714,7 +714,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 5.7,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -725,7 +725,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.7,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -737,7 +737,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 5.7,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,
@@ -796,7 +796,7 @@
               "id": "ch1-sc1-sh01-act",
               "kind": "action",
               "shot_id": "ch1-sc1-sh01",
-              "text": "Mr. White on screen-left frowns down at his trapped king, glances ruefully toward the rain-lashed window, and speaks; Herbert on screen-right watches warmly and hovers his fingers above his wooden knight while Mrs. White knits peacefully by the hearth.",
+              "text": "Mr. White on screen-left frowns down at his trapped king, glances ruefully toward the rain-lashed window, and speaks; Herbert on screen-right watches warmly and hovers his fingers above his wooden knight while Mrs. White knits peacefully by the hearth. Room positions: Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -821,7 +821,7 @@
               "id": "ch1-sc1-sh02-act",
               "kind": "action",
               "shot_id": "ch1-sc1-sh02",
-              "text": "Maintaining exact screen-left/right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows in resigned defeat.",
+              "text": "Maintaining exact screen-left/right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows in resigned defeat. Room positions: Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -846,7 +846,7 @@
               "id": "ch1-sc1-sh03-act",
               "kind": "action",
               "shot_id": "ch1-sc1-sh03",
-              "text": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door.",
+              "text": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door. Room positions: Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth; Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left).",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -871,7 +871,7 @@
               "id": "ch1-sc1-sh04-act",
               "kind": "action",
               "shot_id": "ch1-sc1-sh04",
-              "text": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth.",
+              "text": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth. Room positions: Mr. White standing at the left chair of the central mahogany chess table (center-left, facing right); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -1130,10 +1130,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-morris",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 32001,
               "camera": "slow tracking medium shot following Morris from the doorway to the hearth opposite stationary Mr. White, with Herbert seated at the chess table and Mrs. White by the fire",
-              "visual_prompt": "Sergeant-Major Morris steps in from the storm shaking rain from his olive trench coat and crosses to the roaring hearth while Mr. White stands attentively beside the chess table, Herbert watches curiously from his chair, and Mrs. White listens by the fire.",
+              "visual_prompt": "Sergeant-Major Morris steps in from the storm shaking rain from his olive trench coat and crosses to the roaring hearth while Mr. White stands attentively beside the chess table, Herbert watches curiously from his chair, and Mrs. White listens by the fire. Room positions: Sergeant-Major Morris standing at the heavy dark mahogany parlour door on the far-right wall; Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Twenty-one years in India, and I have seen things no sensible man wants to remember.",
               "vocal_direction": "deep weathered raspy military bass, heavy world-weary tone",
               "soundscape": "front door latching shut, wet boots on wooden floorboards, roaring hearth fire, soft rain outside",
@@ -1154,7 +1154,7 @@
                   {
                     "character_id": "char-morris",
                     "start_sec": 3.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -1166,7 +1166,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -1177,7 +1177,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -1188,7 +1188,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -1200,7 +1200,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.75,
@@ -1254,10 +1254,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-morris",
-              "target_seconds": 6.2,
+              "target_seconds": 8.0,
               "seed": 32002,
               "camera": "continuous slow push-in as Morris draws the mummified monkey's paw from his pocket and holds it in the firelight",
-              "visual_prompt": "Continuing directly by the glowing hearth, Sergeant-Major Morris on screen-left reaches into his wool pocket and lifts the small dried mummified monkey's paw in his right hand; Mr. White on screen-right leans closer in fascination while Herbert and Mrs. White watch from behind.",
+              "visual_prompt": "Continuing directly by the glowing hearth, Sergeant-Major Morris on screen-left reaches into his wool pocket and lifts the small dried mummified monkey's paw in his right hand; Mr. White on screen-right leans closer in fascination while Herbert and Mrs. White watch from behind. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "To look at, it is just an ordinary little paw, dried to a mummy.",
               "vocal_direction": "hushed gravelly British military bass, slow deliberate cadence",
               "soundscape": "wool coat rustle, low cello swell, crackle of burning coals, muffled storm rain",
@@ -1266,7 +1266,7 @@
                   {
                     "character_id": "char-morris",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -1281,7 +1281,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -1292,7 +1292,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -1303,7 +1303,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -1315,7 +1315,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.2,
@@ -1353,7 +1353,7 @@
               "mode": "continue",
               "parent_shot_id": "ch1-sc2-sh02",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-morris",
                 "char-mr-white"
@@ -1366,7 +1366,7 @@
               "target_seconds": 8.0,
               "seed": 32003,
               "camera": "continuous slow push-in into a tense medium close-up two-shot keeping Morris on screen-left, the paw centered in amber firelight, and Mr. White's profile on screen-right",
-              "visual_prompt": "Holding both men in frame over the hearth, Morris keeps the curled mummified paw steady in his right hand and delivers his solemn warning with haunted eyes while Mr. White stares spellbound on screen-right.",
+              "visual_prompt": "Holding both men in frame over the hearth, Morris keeps the curled mummified paw steady in his right hand and delivers his solemn warning with haunted eyes while Mr. White stares spellbound on screen-right. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "An old fakir put a spell on it, so that three separate men could each have three wishes from it.",
               "vocal_direction": "low grave urgent baritone-bass, hushed weight on every phrase",
               "soundscape": "distant low thunder roll over storm rain, pulsing amber firelight crackle, deep cello drone",
@@ -1468,8 +1468,8 @@
               "index": 8,
               "mode": "continue",
               "parent_shot_id": "ch1-sc2-sh03",
-              "transition_in": "match_cut",
-              "transition_out": "match_cut",
+              "transition_in": "continuous_latent",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-herbert",
                 "char-mrs-white"
@@ -1479,10 +1479,10 @@
                 "char-mr-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 6.4,
+              "target_seconds": 8.0,
               "seed": 32004,
-              "camera": "medium reverse shot framing Herbert leaning forward from the chess table with Mrs. White seated beside the hearth",
-              "visual_prompt": "Herbert rests his elbows beside the chessboard, looking across toward Morris with lively skeptical curiosity while Mrs. White looks on nervously from her hearth armchair.",
+              "camera": "continuous smooth camera glide framing Herbert leaning forward from the chess table with Mrs. White seated beside the hearth",
+              "visual_prompt": "Herbert rests his elbows beside the chessboard, looking across toward Morris with lively skeptical curiosity while Mrs. White looks on nervously from her hearth armchair. Room positions: Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth; Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left).",
               "dialog_text": "Well, why do you keep it, Sergeant-Major, if you have had your three wishes already?",
               "vocal_direction": "bright inquisitive British tenor, lightly teasing",
               "soundscape": "quiet hearth crackle, steady rain on windows",
@@ -1491,7 +1491,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -1503,7 +1503,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -1514,7 +1514,7 @@
                   {
                     "character_id": "char-morris",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -1527,7 +1527,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -1539,7 +1539,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "framing": "reverse_angle",
                     "from_pos": {
                       "x": -0.35,
@@ -1576,8 +1576,8 @@
               "index": 9,
               "mode": "continue",
               "parent_shot_id": "ch1-sc2-sh04",
-              "transition_in": "match_cut",
-              "transition_out": "match_cut",
+              "transition_in": "continuous_latent",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-morris",
                 "char-mr-white"
@@ -1587,10 +1587,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-morris",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 32005,
-              "camera": "tense medium two-shot across the fireplace as Morris tosses the paw toward the flames and Mr. White snatches it back",
-              "visual_prompt": "With a sudden shudder Morris flings the mummified paw toward the glowing coal fire; Mr. White darts forward with a cry, snatches the paw swiftly from the hearth edge in his right hand, and clutches it as Morris glares grimly.",
+              "camera": "Unbroken continuous gliding camera move (no cut): tense medium two-shot across the fireplace as Morris tosses the paw toward the flames and Mr. White snatches it back",
+              "visual_prompt": "With a sudden shudder Morris flings the mummified paw toward the glowing coal fire; Mr. White darts forward with a cry, snatches the paw swiftly from the hearth edge in his right hand, and clutches it as Morris glares grimly. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Better let it burn! If you keep it, do not blame me for what happens.",
               "vocal_direction": "sharp urgent gravelly warning, tense rising intensity",
               "soundscape": "sharp spark hiss from coal fire, swift coat rustle, tense cello sting",
@@ -1612,7 +1612,7 @@
                   {
                     "character_id": "char-morris",
                     "start_sec": 2.2,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -1635,7 +1635,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 2.4,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -1649,7 +1649,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -1660,7 +1660,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -1672,7 +1672,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.15,
@@ -1716,7 +1716,7 @@
               "index": 10,
               "mode": "continue",
               "parent_shot_id": "ch1-sc2-sh05",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "dissolve",
               "character_ids": [
                 "char-morris",
@@ -1727,10 +1727,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-morris",
-              "target_seconds": 6.5,
+              "target_seconds": 8.0,
               "seed": 32006,
-              "camera": "medium shot at the open parlour door as Morris exits into the storm while Mr. White holds the paw inside",
-              "visual_prompt": "Sergeant-Major Morris crosses to the front parlour door, turns his wet collar up against the night wind, pauses with one final solemn glance back at Mr. White clutching the paw, and steps out closing the door behind him.",
+              "camera": "Unbroken continuous gliding camera move (no cut): medium shot at the open parlour door as Morris exits into the storm while Mr. White holds the paw inside",
+              "visual_prompt": "Sergeant-Major Morris crosses to the front parlour door, turns his wet collar up against the night wind, pauses with one final solemn glance back at Mr. White clutching the paw, and steps out closing the door behind him. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Wish for something sensible, White \u2014 and pray you never regret it.",
               "vocal_direction": "low grave farewell warning over the storm wind",
               "soundscape": "gust of cold storm rain as front door opens, heavy latch thud closing behind Morris, sudden hush inside",
@@ -1751,7 +1751,7 @@
                   {
                     "character_id": "char-morris",
                     "start_sec": 4.2,
-                    "end_sec": 6.5,
+                    "end_sec": 8.0,
                     "action": "exit",
                     "posture": "offscreen",
                     "from_mark": "parlour_door",
@@ -1762,7 +1762,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.5,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -1775,7 +1775,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.5,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -1786,7 +1786,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.5,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -1798,7 +1798,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.5,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.35,
@@ -1877,7 +1877,7 @@
               "id": "ch1-sc2-sh01-act",
               "kind": "action",
               "shot_id": "ch1-sc2-sh01",
-              "text": "Sergeant-Major Morris steps in from the storm shaking rain from his olive trench coat and crosses to the roaring hearth while Mr. White stands attentively beside the chess table, Herbert watches curiously from his chair, and Mrs. White listens by the fire.",
+              "text": "Sergeant-Major Morris steps in from the storm shaking rain from his olive trench coat and crosses to the roaring hearth while Mr. White stands attentively beside the chess table, Herbert watches curiously from his chair, and Mrs. White listens by the fire. Room positions: Sergeant-Major Morris standing at the heavy dark mahogany parlour door on the far-right wall; Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@morris",
@@ -1904,7 +1904,7 @@
               "id": "ch1-sc2-sh02-act",
               "kind": "action",
               "shot_id": "ch1-sc2-sh02",
-              "text": "Continuing directly by the glowing hearth, Sergeant-Major Morris on screen-left reaches into his wool pocket and lifts the small dried mummified monkey's paw in his right hand; Mr. White on screen-right leans closer in fascination while Herbert and Mrs. White watch from behind.",
+              "text": "Continuing directly by the glowing hearth, Sergeant-Major Morris on screen-left reaches into his wool pocket and lifts the small dried mummified monkey's paw in his right hand; Mr. White on screen-right leans closer in fascination while Herbert and Mrs. White watch from behind. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@morris",
@@ -1933,7 +1933,7 @@
               "id": "ch1-sc2-sh03-act",
               "kind": "action",
               "shot_id": "ch1-sc2-sh03",
-              "text": "Holding both men in frame over the hearth, Morris keeps the curled mummified paw steady in his right hand and delivers his solemn warning with haunted eyes while Mr. White stares spellbound on screen-right.",
+              "text": "Holding both men in frame over the hearth, Morris keeps the curled mummified paw steady in his right hand and delivers his solemn warning with haunted eyes while Mr. White stares spellbound on screen-right. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@morris",
@@ -1962,7 +1962,7 @@
               "id": "ch1-sc2-sh04-act",
               "kind": "action",
               "shot_id": "ch1-sc2-sh04",
-              "text": "Herbert rests his elbows beside the chessboard, looking across toward Morris with lively skeptical curiosity while Mrs. White looks on nervously from her hearth armchair.",
+              "text": "Herbert rests his elbows beside the chessboard, looking across toward Morris with lively skeptical curiosity while Mrs. White looks on nervously from her hearth armchair. Room positions: Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth; Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left).",
               "asset_refs": [
                 "@herbert",
                 "@morris",
@@ -1991,7 +1991,7 @@
               "id": "ch1-sc2-sh05-act",
               "kind": "action",
               "shot_id": "ch1-sc2-sh05",
-              "text": "With a sudden shudder Morris flings the mummified paw toward the glowing coal fire; Mr. White darts forward with a cry, snatches the paw swiftly from the hearth edge in his right hand, and clutches it as Morris glares grimly.",
+              "text": "With a sudden shudder Morris flings the mummified paw toward the glowing coal fire; Mr. White darts forward with a cry, snatches the paw swiftly from the hearth edge in his right hand, and clutches it as Morris glares grimly. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@morris",
@@ -2020,7 +2020,7 @@
               "id": "ch1-sc2-sh06-act",
               "kind": "action",
               "shot_id": "ch1-sc2-sh06",
-              "text": "Sergeant-Major Morris crosses to the front parlour door, turns his wet collar up against the night wind, pauses with one final solemn glance back at Mr. White clutching the paw, and steps out closing the door behind him.",
+              "text": "Sergeant-Major Morris crosses to the front parlour door, turns his wet collar up against the night wind, pauses with one final solemn glance back at Mr. White clutching the paw, and steps out closing the door behind him. Room positions: Sergeant-Major Morris standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@morris",
@@ -2276,10 +2276,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 6.4,
+              "target_seconds": 8.0,
               "seed": 33001,
               "camera": "medium two-shot across the parlour table (Mr. White left holding the paw, Herbert right grinning, Mrs. White watching by fire)",
-              "visual_prompt": "Alone again in the quiet firelit parlour, Herbert leans back from the chessboard laughing lightly at his father's solemn face as Mr. White examines the dried paw in his right hand and Mrs. White watches uneasily from the hearth.",
+              "visual_prompt": "Alone again in the quiet firelit parlour, Herbert leans back from the chessboard laughing lightly at his father's solemn face as Mr. White examines the dried paw in his right hand and Mrs. White watches uneasily from the hearth. Room positions: Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Well, wish for two hundred pounds, then \u2014 that will just pay off the house!",
               "vocal_direction": "light teasing British tenor, affectionate humor",
               "soundscape": "quiet coal hearth crackle, soft rain tapping glass",
@@ -2288,7 +2288,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -2300,7 +2300,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -2313,7 +2313,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -2325,7 +2325,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.1,
@@ -2371,10 +2371,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-mr-white",
-              "target_seconds": 5.2,
+              "target_seconds": 8.0,
               "seed": 33002,
               "camera": "continuous slow push-in onto Mr. White raising the mummified paw in the flickering amber firelight",
-              "visual_prompt": "Holding the screen-left/right framing, Mr. White lifts the dried monkey's paw clearly in his right hand, clears his throat, and speaks his wish aloud as Herbert slips playfully toward the upright piano.",
+              "visual_prompt": "Holding the screen-left/right framing, Mr. White lifts the dried monkey's paw clearly in his right hand, clears his throat, and speaks his wish aloud as Herbert slips playfully toward the upright piano. Room positions: Mr. White standing at standing beside the central mahogany table (center-left); Herbert White standing at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "I wish for two hundred pounds.",
               "vocal_direction": "solemn slightly sheepish British baritone, clear deliberate articulation",
               "soundscape": "hushed parlour stillness, soft ember pop, sudden dramatic bass piano chord right at the end of the line",
@@ -2383,7 +2383,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -2398,7 +2398,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "chair_east",
@@ -2409,7 +2409,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -2421,7 +2421,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 8.0,
                     "framing": "medium_close_up",
                     "from_pos": {
                       "x": 0.05,
@@ -2466,7 +2466,7 @@
               "mode": "continue",
               "parent_shot_id": "ch1-sc3-sh02",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mr-white",
                 "char-mrs-white"
@@ -2475,10 +2475,10 @@
                 "char-herbert"
               ],
               "speaker_id": "char-mr-white",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 33003,
-              "camera": "jolt push-in onto Mr. White recoiling in pale shock as the paw drops from his hand onto the rug and Mrs. White rises in alarm",
-              "visual_prompt": "As the dramatic piano chord rings out, Mr. White cries out in pale terror and flings the mummified paw onto the hearth rug; Mrs. White springs up beside him staring down at the motionless paw in dread while Herbert turns from the piano surprised.",
+              "camera": "Unbroken continuous gliding camera move (no cut): jolt push-in onto Mr. White recoiling in pale shock as the paw drops from his hand onto the rug and Mrs. White rises in alarm",
+              "visual_prompt": "As the dramatic piano chord rings out, Mr. White cries out in pale terror and flings the mummified paw onto the hearth rug; Mrs. White springs up beside him staring down at the motionless paw in dread while Herbert turns from the piano surprised. Room positions: Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the floral wingback armchair at far-left beside the roaring coal hearth; Herbert White standing at the upright piano along the right parlour wall.",
               "dialog_text": "It moved! As I wished, it twisted in my hand like a snake!",
               "vocal_direction": "shaken breathless British baritone, genuine sudden terror",
               "soundscape": "reverberating piano chord fading into tense silence, sharp intake of breath, soft thud of paw on carpet",
@@ -2487,7 +2487,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -2501,7 +2501,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "armchair_hearth",
@@ -2512,7 +2512,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "piano",
@@ -2524,7 +2524,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.15,
@@ -2567,7 +2567,7 @@
               "index": 14,
               "mode": "continue",
               "parent_shot_id": "ch1-sc3-sh03",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "dissolve",
               "character_ids": [
                 "char-herbert",
@@ -2577,10 +2577,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 7.0,
+              "target_seconds": 8.0,
               "seed": 33004,
-              "camera": "quiet medium shot as Herbert picks the paw up calmly, places it on the mahogany mantel, and bids his parents good night",
-              "visual_prompt": "Herbert crosses calmly from the piano, lifts the dried paw carefully from the rug and sets it on the mahogany fireplace mantel, then smiles warmly to steady his shaken father and mother as the coal fire burns low.",
+              "camera": "Unbroken continuous gliding camera move (no cut): quiet medium shot as Herbert picks the paw up calmly, places it on the mahogany mantel, and bids his parents good night",
+              "visual_prompt": "Herbert crosses calmly from the piano, lifts the dried paw carefully from the rug and sets it on the mahogany fireplace mantel, then smiles warmly to steady his shaken father and mother as the coal fire burns low. Room positions: Herbert White standing at the upright piano along the right parlour wall; Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "Well, I do not see the money, and I bet I never shall. Good night, both of you.",
               "vocal_direction": "warm reassuring British tenor, gentle affectionate calm",
               "soundscape": "dying hearth embers settling, soft wind outside, quiet eerie cello note fading to black",
@@ -2603,7 +2603,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 3.5,
-                    "end_sec": 7.0,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -2615,7 +2615,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -2626,7 +2626,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -2638,7 +2638,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,
@@ -2692,7 +2692,7 @@
               "id": "ch1-sc3-sh01-act",
               "kind": "action",
               "shot_id": "ch1-sc3-sh01",
-              "text": "Alone again in the quiet firelit parlour, Herbert leans back from the chessboard laughing lightly at his father's solemn face as Mr. White examines the dried paw in his right hand and Mrs. White watches uneasily from the hearth.",
+              "text": "Alone again in the quiet firelit parlour, Herbert leans back from the chessboard laughing lightly at his father's solemn face as Mr. White examines the dried paw in his right hand and Mrs. White watches uneasily from the hearth. Room positions: Herbert White seated at the right chair of the central mahogany chess table (center-right, facing left); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -2719,7 +2719,7 @@
               "id": "ch1-sc3-sh02-act",
               "kind": "action",
               "shot_id": "ch1-sc3-sh02",
-              "text": "Holding the screen-left/right framing, Mr. White lifts the dried monkey's paw clearly in his right hand, clears his throat, and speaks his wish aloud as Herbert slips playfully toward the upright piano.",
+              "text": "Holding the screen-left/right framing, Mr. White lifts the dried monkey's paw clearly in his right hand, clears his throat, and speaks his wish aloud as Herbert slips playfully toward the upright piano. Room positions: Mr. White standing at standing beside the central mahogany table (center-left); Herbert White standing at the right chair of the central mahogany chess table (center-right, facing left); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -2746,7 +2746,7 @@
               "id": "ch1-sc3-sh03-act",
               "kind": "action",
               "shot_id": "ch1-sc3-sh03",
-              "text": "As the dramatic piano chord rings out, Mr. White cries out in pale terror and flings the mummified paw onto the hearth rug; Mrs. White springs up beside him staring down at the motionless paw in dread while Herbert turns from the piano surprised.",
+              "text": "As the dramatic piano chord rings out, Mr. White cries out in pale terror and flings the mummified paw onto the hearth rug; Mrs. White springs up beside him staring down at the motionless paw in dread while Herbert turns from the piano surprised. Room positions: Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the floral wingback armchair at far-left beside the roaring coal hearth; Herbert White standing at the upright piano along the right parlour wall.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -2773,7 +2773,7 @@
               "id": "ch1-sc3-sh04-act",
               "kind": "action",
               "shot_id": "ch1-sc3-sh04",
-              "text": "Herbert crosses calmly from the piano, lifts the dried paw carefully from the rug and sets it on the mahogany fireplace mantel, then smiles warmly to steady his shaken father and mother as the coal fire burns low.",
+              "text": "Herbert crosses calmly from the piano, lifts the dried paw carefully from the rug and sets it on the mahogany fireplace mantel, then smiles warmly to steady his shaken father and mother as the coal fire burns low. Room positions: Herbert White standing at the upright piano along the right parlour wall; Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -3034,10 +3034,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 7.4,
+              "target_seconds": 8.0,
               "seed": 34001,
               "camera": "bright natural medium two-shot in morning winter sunlight across the breakfast table",
-              "visual_prompt": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside.",
+              "visual_prompt": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside. Room positions: Herbert White standing at standing beside the central mahogany table (center-left); Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "dialog_text": "I expect you will find the cash tied up in a big bag in the middle of your bed!",
               "vocal_direction": "cheerful bright British tenor, warm morning laughter",
               "soundscape": "porcelain teacup clink, faint winter birdsong outside, crisp morning room ambience",
@@ -3046,7 +3046,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -3058,7 +3058,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -3069,7 +3069,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -3081,7 +3081,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,
@@ -3117,7 +3117,7 @@
               "mode": "continue",
               "parent_shot_id": "ch2-sc1-sh01",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-herbert",
                 "char-mrs-white"
@@ -3126,10 +3126,10 @@
                 "char-mr-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 34002,
-              "camera": "tracking medium shot following Herbert to the sunlit front parlour door as he waves goodbye and exits to work",
-              "visual_prompt": "Herbert crosses cheerfully to the open front parlour door in pale morning sunlight, waves fondly back at Mrs. White and Mr. White, and steps out down the garden path closing the door behind him.",
+              "camera": "Unbroken continuous gliding camera move (no cut): tracking medium shot following Herbert to the sunlit front parlour door as he waves goodbye and exits to work",
+              "visual_prompt": "Herbert crosses cheerfully to the open front parlour door in pale morning sunlight, waves fondly back at Mrs. White and Mr. White, and steps out down the garden path closing the door behind him. Room positions: Herbert White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the floral wingback armchair at far-left beside the roaring coal hearth; Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right).",
               "dialog_text": "Goodbye, Mother. Mind you do not spend all two hundred pounds before I am home!",
               "vocal_direction": "warm upbeat farewell, youthful lightness",
               "soundscape": "crisp footsteps on hallway boards, front door latch closing cleanly, fading steps on garden gravel",
@@ -3150,7 +3150,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 4.6,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "exit",
                     "posture": "offscreen",
                     "from_mark": "parlour_door",
@@ -3161,7 +3161,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "armchair_hearth",
@@ -3172,7 +3172,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -3184,7 +3184,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.2,
@@ -3219,7 +3219,7 @@
               "index": 17,
               "mode": "continue",
               "parent_shot_id": "ch2-sc1-sh02",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mrs-white",
@@ -3227,10 +3227,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 34003,
-              "camera": "medium shot of Mrs. White gazing out the sunlit leaded bay window with Mr. White seated quietly behind her",
-              "visual_prompt": "Later in the quiet afternoon light, Mrs. White stands at the bay window watching the empty wet lane as Mr. White sits reading quietly by the table; her expression shifts from amused dismissal to sudden stillness.",
+              "camera": "Unbroken continuous gliding camera move (no cut): medium shot of Mrs. White gazing out the sunlit leaded bay window with Mr. White seated quietly behind her",
+              "visual_prompt": "Later in the quiet afternoon light, Mrs. White stands at the bay window watching the empty wet lane as Mr. White sits reading quietly by the table; her expression shifts from amused dismissal to sudden stillness. Room positions: Mrs. White standing at storm_window (far-left); Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right).",
               "dialog_text": "Silly old tales \u2014 after all, how could two hundred pounds possibly hurt anyone?",
               "vocal_direction": "soft reflective British matron, quiet half-reassuring tone",
               "soundscape": "quiet parlour clock ticking slowly, faint distant street breeze",
@@ -3239,7 +3239,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "storm_window",
@@ -3251,7 +3251,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -3263,7 +3263,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.35,
@@ -3305,10 +3305,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 34004,
-              "camera": "slow ominous push-in over Mrs. White's shoulder toward the leaded window as a figure in black hesitates at the front gate",
-              "visual_prompt": "Mrs. White presses closer to the windowpane, her smile vanishing as she watches a tall stranger in a black overcoat and silk hat pause indecisively at the iron garden gate before slowly opening it; Mr. White rises behind her.",
+              "camera": "Unbroken continuous gliding camera move (no cut): slow ominous push-in over Mrs. White's shoulder toward the leaded window as a figure in black hesitates at the front gate",
+              "visual_prompt": "Mrs. White presses closer to the windowpane, her smile vanishing as she watches a tall stranger in a black overcoat and silk hat pause indecisively at the iron garden gate before slowly opening it; Mr. White rises behind her. Room positions: Mrs. White standing at storm_window (far-left); Mr. White standing at the left chair of the central mahogany chess table (center-left, facing right).",
               "dialog_text": "Who is that gentleman in black at our gate? He has paused three times.",
               "vocal_direction": "hushed uneasy tone, growing apprehension",
               "soundscape": "slow clock tick, faint iron gate latch creaking open, low ominous string note",
@@ -3317,7 +3317,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "storm_window",
@@ -3329,7 +3329,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "chair_west",
@@ -3341,7 +3341,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_close_up",
                     "from_pos": {
                       "x": -0.85,
@@ -3406,7 +3406,7 @@
               "id": "ch2-sc1-sh01-act",
               "kind": "action",
               "shot_id": "ch2-sc1-sh01",
-              "text": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside.",
+              "text": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside. Room positions: Herbert White standing at standing beside the central mahogany table (center-left); Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right); Mrs. White seated at the floral wingback armchair at far-left beside the roaring coal hearth.",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -3431,7 +3431,7 @@
               "id": "ch2-sc1-sh02-act",
               "kind": "action",
               "shot_id": "ch2-sc1-sh02",
-              "text": "Herbert crosses cheerfully to the open front parlour door in pale morning sunlight, waves fondly back at Mrs. White and Mr. White, and steps out down the garden path closing the door behind him.",
+              "text": "Herbert crosses cheerfully to the open front parlour door in pale morning sunlight, waves fondly back at Mrs. White and Mr. White, and steps out down the garden path closing the door behind him. Room positions: Herbert White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the floral wingback armchair at far-left beside the roaring coal hearth; Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right).",
               "asset_refs": [
                 "@herbert",
                 "@mr_white",
@@ -3456,7 +3456,7 @@
               "id": "ch2-sc1-sh03-act",
               "kind": "action",
               "shot_id": "ch2-sc1-sh03",
-              "text": "Later in the quiet afternoon light, Mrs. White stands at the bay window watching the empty wet lane as Mr. White sits reading quietly by the table; her expression shifts from amused dismissal to sudden stillness.",
+              "text": "Later in the quiet afternoon light, Mrs. White stands at the bay window watching the empty wet lane as Mr. White sits reading quietly by the table; her expression shifts from amused dismissal to sudden stillness. Room positions: Mrs. White standing at storm_window (far-left); Mr. White seated at the left chair of the central mahogany chess table (center-left, facing right).",
               "asset_refs": [
                 "@mr_white",
                 "@mrs_white",
@@ -3479,7 +3479,7 @@
               "id": "ch2-sc1-sh04-act",
               "kind": "action",
               "shot_id": "ch2-sc1-sh04",
-              "text": "Mrs. White presses closer to the windowpane, her smile vanishing as she watches a tall stranger in a black overcoat and silk hat pause indecisively at the iron garden gate before slowly opening it; Mr. White rises behind her.",
+              "text": "Mrs. White presses closer to the windowpane, her smile vanishing as she watches a tall stranger in a black overcoat and silk hat pause indecisively at the iron garden gate before slowly opening it; Mr. White rises behind her. Room positions: Mrs. White standing at storm_window (far-left); Mr. White standing at the left chair of the central mahogany chess table (center-left, facing right).",
               "asset_refs": [
                 "@mr_white",
                 "@mrs_white",
@@ -3728,10 +3728,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-stranger",
-              "target_seconds": 5.8,
+              "target_seconds": 8.0,
               "seed": 35001,
               "camera": "still formal medium two-shot in cold grey afternoon daylight",
-              "visual_prompt": "Standing stiffly near the cold hearth, the pale representative in black overcoat turns his silk top hat nervously in gloved hands as Mr. White and Mrs. White stare at him in sudden frozen dread.",
+              "visual_prompt": "Standing stiffly near the cold hearth, the pale representative in black overcoat turns his silk top hat nervously in gloved hands as Mr. White and Mrs. White stare at him in sudden frozen dread. Room positions: Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left).",
               "dialog_text": "I was asked to call. I come from Maw and Meggins.",
               "vocal_direction": "quiet strained formal British baritone, reluctant hesitation",
               "soundscape": "hushed cold parlour stillness, slow clock tick",
@@ -3740,7 +3740,7 @@
                   {
                     "character_id": "char-stranger",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -3753,7 +3753,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -3764,7 +3764,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "chair_east",
@@ -3776,7 +3776,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,
@@ -3812,7 +3812,7 @@
               "mode": "continue",
               "parent_shot_id": "ch2-sc2-sh01",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mr-white",
                 "char-mrs-white"
@@ -3821,10 +3821,10 @@
                 "char-stranger"
               ],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 6.2,
+              "target_seconds": 8.0,
               "seed": 35002,
-              "camera": "tightening medium two-shot onto Mrs. White clutching Mr. White's arm in frantic terror",
-              "visual_prompt": "Mrs. White steps swiftly beside Mr. White, gripping his tweed sleeve tightly with trembling fingers, her eyes fixed wide on the visitor in desperate dread.",
+              "camera": "Unbroken continuous gliding camera move (no cut): tightening medium two-shot onto Mrs. White clutching Mr. White's arm in frantic terror",
+              "visual_prompt": "Mrs. White steps swiftly beside Mr. White, gripping his tweed sleeve tightly with trembling fingers, her eyes fixed wide on the visitor in desperate dread. Room positions: Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left); Mr. White standing at standing beside the central mahogany table (center-left); Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center).",
               "dialog_text": "Is anything the matter? Has anything happened to Herbert? What is it?",
               "vocal_direction": "trembling breathless English matron, voice breaking with fear",
               "soundscape": "hushed silence, faint tremor of breath",
@@ -3833,7 +3833,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "chair_east",
@@ -3846,7 +3846,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -3857,7 +3857,7 @@
                   {
                     "character_id": "char-stranger",
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -3869,7 +3869,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.2,
+                    "end_sec": 8.0,
                     "framing": "medium_close_up",
                     "from_pos": {
                       "x": 0.05,
@@ -3904,7 +3904,7 @@
               "index": 21,
               "mode": "continue",
               "parent_shot_id": "ch2-sc2-sh02",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "continuous_latent",
               "character_ids": [
                 "char-stranger",
@@ -3914,10 +3914,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-stranger",
-              "target_seconds": 7.6,
+              "target_seconds": 8.0,
               "seed": 35003,
-              "camera": "somber medium close-up on the representative looking down as he delivers the fatal news, Mr. White's stricken profile on screen-right",
-              "visual_prompt": "The representative in black lowers his gaze solemnly, swallowing hard before speaking the devastating words; on screen-right Mr. White's face drains of all color as the meaning strikes home.",
+              "camera": "Unbroken continuous gliding camera move (no cut): somber medium close-up on the representative looking down as he delivers the fatal news, Mr. White's stricken profile on screen-right",
+              "visual_prompt": "The representative in black lowers his gaze solemnly, swallowing hard before speaking the devastating words; on screen-right Mr. White's face drains of all color as the meaning strikes home. Room positions: Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left).",
               "dialog_text": "He was badly hurt \u2014 caught in the machinery. I am sorry to tell you he is past all pain.",
               "vocal_direction": "quiet heavy compassionate British baritone, slow painful pauses",
               "soundscape": "hollow room silence, faint choked gasp, low mournful cello sustain",
@@ -3926,7 +3926,7 @@
                   {
                     "character_id": "char-stranger",
                     "start_sec": 0.0,
-                    "end_sec": 7.6,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "hearth_standing",
@@ -3938,7 +3938,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.6,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -3949,7 +3949,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.6,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "chair_east",
@@ -3961,7 +3961,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.6,
+                    "end_sec": 8.0,
                     "framing": "medium_close_up",
                     "from_pos": {
                       "x": -0.2,
@@ -4009,7 +4009,7 @@
               "target_seconds": 8.4,
               "seed": 35004,
               "camera": "continuous slow push onto Mr. White collapsing into horror as the exact sum is named, the monkey's paw faintly visible on the mantel behind",
-              "visual_prompt": "Continuing directly, the representative speaks the compensation amount softly; Mr. White's eyes dart in sheer horror toward the dried monkey's paw resting on the fireplace mantel, and his knees buckle into the chair as Mrs. White cries out.",
+              "visual_prompt": "Continuing directly, the representative speaks the compensation amount softly; Mr. White's eyes dart in sheer horror toward the dried monkey's paw resting on the fireplace mantel, and his knees buckle into the chair as Mrs. White cries out. Room positions: Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left).",
               "dialog_text": "The firm wishes me to convey their sincere sympathy, and a certain sum as compensation \u2014 two hundred pounds.",
               "vocal_direction": "quiet careful formal voice landing softly on 'two hundred pounds'",
               "soundscape": "dead stunned silence, sharp hollow cello chord, muffled sobbing fading into darkness",
@@ -4118,7 +4118,7 @@
               "id": "ch2-sc2-sh01-act",
               "kind": "action",
               "shot_id": "ch2-sc2-sh01",
-              "text": "Standing stiffly near the cold hearth, the pale representative in black overcoat turns his silk top hat nervously in gloved hands as Mr. White and Mrs. White stare at him in sudden frozen dread.",
+              "text": "Standing stiffly near the cold hearth, the pale representative in black overcoat turns his silk top hat nervously in gloved hands as Mr. White and Mrs. White stare at him in sudden frozen dread. Room positions: Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left).",
               "asset_refs": [
                 "@mr_white",
                 "@mrs_white",
@@ -4143,7 +4143,7 @@
               "id": "ch2-sc2-sh02-act",
               "kind": "action",
               "shot_id": "ch2-sc2-sh02",
-              "text": "Mrs. White steps swiftly beside Mr. White, gripping his tweed sleeve tightly with trembling fingers, her eyes fixed wide on the visitor in desperate dread.",
+              "text": "Mrs. White steps swiftly beside Mr. White, gripping his tweed sleeve tightly with trembling fingers, her eyes fixed wide on the visitor in desperate dread. Room positions: Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left); Mr. White standing at standing beside the central mahogany table (center-left); Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center).",
               "asset_refs": [
                 "@mr_white",
                 "@mrs_white",
@@ -4168,7 +4168,7 @@
               "id": "ch2-sc2-sh03-act",
               "kind": "action",
               "shot_id": "ch2-sc2-sh03",
-              "text": "The representative in black lowers his gaze solemnly, swallowing hard before speaking the devastating words; on screen-right Mr. White's face drains of all color as the meaning strikes home.",
+              "text": "The representative in black lowers his gaze solemnly, swallowing hard before speaking the devastating words; on screen-right Mr. White's face drains of all color as the meaning strikes home. Room positions: Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left).",
               "asset_refs": [
                 "@mr_white",
                 "@mrs_white",
@@ -4193,7 +4193,7 @@
               "id": "ch2-sc2-sh04-act",
               "kind": "action",
               "shot_id": "ch2-sc2-sh04",
-              "text": "Continuing directly, the representative speaks the compensation amount softly; Mr. White's eyes dart in sheer horror toward the dried monkey's paw resting on the fireplace mantel, and his knees buckle into the chair as Mrs. White cries out.",
+              "text": "Continuing directly, the representative speaks the compensation amount softly; Mr. White's eyes dart in sheer horror toward the dried monkey's paw resting on the fireplace mantel, and his knees buckle into the chair as Mrs. White cries out. Room positions: Maw and Meggins Representative standing at standing right beside the roaring coal hearth (rear-left/center); Mr. White standing at standing beside the central mahogany table (center-left); Mrs. White standing at the right chair of the central mahogany chess table (center-right, facing left).",
               "asset_refs": [
                 "@mr_white",
                 "@mrs_white",
@@ -4352,10 +4352,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 7.2,
+              "target_seconds": 8.0,
               "seed": 36001,
               "camera": "dark candlelit medium two-shot in the midnight bedroom as Mrs. White rushes from the frosted window to seize Mr. White's arm",
-              "visual_prompt": "Ten nights later in the pitch-dark bedroom lit only by a flickering candle and blue moonlight, Mrs. White whirls from the frosted window in feverish desperation, seizing Mr. White's arm with wild tear-streaked eyes.",
+              "visual_prompt": "Ten nights later in the pitch-dark bedroom lit only by a flickering candle and blue moonlight, Mrs. White whirls from the frosted window in feverish desperation, seizing Mr. White's arm with wild tear-streaked eyes. Room positions: Mrs. White standing at bedroom_window (far-left); Mr. White seated at bed (center-left).",
               "dialog_text": "The paw! The monkey's paw! We still have two wishes left \u2014 go down and get it!",
               "vocal_direction": "breathless frantic whisper-cry, fierce desperate urgency",
               "soundscape": "cold night wind moaning outside, creaking floorboards, trembling violin harmonic",
@@ -4364,7 +4364,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "bedroom_window",
@@ -4376,7 +4376,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "seated",
                     "from_mark": "bed",
@@ -4388,7 +4388,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.45,
@@ -4424,17 +4424,17 @@
               "mode": "continue",
               "parent_shot_id": "ch3-sc1-sh01",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mrs-white",
                 "char-mr-white"
               ],
               "background_character_ids": [],
               "speaker_id": "char-mr-white",
-              "target_seconds": 7.2,
+              "target_seconds": 8.0,
               "seed": 36002,
               "camera": "continuous candlelit close two-shot holding Mrs. White left and Mr. White trembling in horror on screen-right",
-              "visual_prompt": "Mr. White shrinks back in flickering golden candlelight, his weathered face slick with cold dread as he pleads desperately with Mrs. White on screen-left.",
+              "visual_prompt": "Mr. White shrinks back in flickering golden candlelight, his weathered face slick with cold dread as he pleads desperately with Mrs. White on screen-left. Room positions: Mr. White seated at bed (center-left); Mrs. White standing at candle_stand (center).",
               "dialog_text": "He has been dead ten days \u2014 and besides, I could only recognize him by his clothing.",
               "vocal_direction": "hoarse shaking British baritone, choked terror and grief",
               "soundscape": "hushed midnight room, wind rattling window sash, slow ominous heartbeat bass",
@@ -4443,7 +4443,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 8.0,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "bed",
@@ -4455,7 +4455,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "candle_stand",
@@ -4467,7 +4467,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 8.0,
                     "framing": "medium_close_up",
                     "from_pos": {
                       "x": 0.25,
@@ -4501,7 +4501,7 @@
               "index": 25,
               "mode": "continue",
               "parent_shot_id": "ch3-sc1-sh02",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mrs-white",
@@ -4509,10 +4509,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 6.6,
+              "target_seconds": 8.0,
               "seed": 36003,
-              "camera": "tight candlelit two-shot as Mrs. White presses the shriveled monkey's paw into Mr. White's trembling right hand",
-              "visual_prompt": "Mrs. White snatches the dried monkey's paw from the candle stand and forces it firmly into Mr. White's shaking right hand, her eyes blazing through tears in the trembling flame.",
+              "camera": "Unbroken continuous gliding camera move (no cut): tight candlelit two-shot as Mrs. White presses the shriveled monkey's paw into Mr. White's trembling right hand",
+              "visual_prompt": "Mrs. White snatches the dried monkey's paw from the candle stand and forces it firmly into Mr. White's shaking right hand, her eyes blazing through tears in the trembling flame. Room positions: Mrs. White standing at candle_stand (center); Mr. White standing at bed (center-left).",
               "dialog_text": "Bring him back! Do you think I fear the child I have nursed? Wish!",
               "vocal_direction": "fierce commanding trembling cry, unbearable maternal longing",
               "soundscape": "candle flame fluttering loudly, creak of stairs, rising taut string tension",
@@ -4521,7 +4521,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.6,
+                    "end_sec": 8.0,
                     "action": "reaching",
                     "posture": "standing",
                     "from_mark": "candle_stand",
@@ -4534,7 +4534,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.6,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "bed",
@@ -4548,7 +4548,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.6,
+                    "end_sec": 8.0,
                     "framing": "medium_close_up",
                     "from_pos": {
                       "x": 0.2,
@@ -4591,10 +4591,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mr-white",
-              "target_seconds": 5.8,
+              "target_seconds": 8.0,
               "seed": 36004,
               "camera": "continuous slow push onto Mr. White whispering the second wish as the candle blows out into cold moonlight",
-              "visual_prompt": "Holding the shriveled paw in his shaking right hand while Mrs. White watches breathlessly on screen-left, Mr. White whispers his second wish; instantly a cold draft snuffs out the candle flame, plunging them into pale silver shadow.",
+              "visual_prompt": "Holding the shriveled paw in his shaking right hand while Mrs. White watches breathlessly on screen-left, Mr. White whispers his second wish; instantly a cold draft snuffs out the candle flame, plunging them into pale silver shadow. Room positions: Mr. White standing at stair_landing (center-right); Mrs. White standing at candle_stand (center).",
               "dialog_text": "I wish my son alive again.",
               "vocal_direction": "weak broken whisper, trembling with dread",
               "soundscape": "hushed whisper, sudden cold puff snuffing candle flame, oppressive midnight silence",
@@ -4603,7 +4603,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "standing",
                     "from_mark": "stair_landing",
@@ -4617,7 +4617,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "candle_stand",
@@ -4629,7 +4629,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 5.8,
+                    "end_sec": 8.0,
                     "framing": "close_up",
                     "from_pos": {
                       "x": 0.1,
@@ -4687,7 +4687,7 @@
               "id": "ch3-sc1-sh01-act",
               "kind": "action",
               "shot_id": "ch3-sc1-sh01",
-              "text": "Ten nights later in the pitch-dark bedroom lit only by a flickering candle and blue moonlight, Mrs. White whirls from the frosted window in feverish desperation, seizing Mr. White's arm with wild tear-streaked eyes.",
+              "text": "Ten nights later in the pitch-dark bedroom lit only by a flickering candle and blue moonlight, Mrs. White whirls from the frosted window in feverish desperation, seizing Mr. White's arm with wild tear-streaked eyes. Room positions: Mrs. White standing at bedroom_window (far-left); Mr. White seated at bed (center-left).",
               "asset_refs": [
                 "@bedroom_stairs",
                 "@mr_white",
@@ -4712,7 +4712,7 @@
               "id": "ch3-sc1-sh02-act",
               "kind": "action",
               "shot_id": "ch3-sc1-sh02",
-              "text": "Mr. White shrinks back in flickering golden candlelight, his weathered face slick with cold dread as he pleads desperately with Mrs. White on screen-left.",
+              "text": "Mr. White shrinks back in flickering golden candlelight, his weathered face slick with cold dread as he pleads desperately with Mrs. White on screen-left. Room positions: Mr. White seated at bed (center-left); Mrs. White standing at candle_stand (center).",
               "asset_refs": [
                 "@bedroom_stairs",
                 "@mr_white",
@@ -4735,7 +4735,7 @@
               "id": "ch3-sc1-sh03-act",
               "kind": "action",
               "shot_id": "ch3-sc1-sh03",
-              "text": "Mrs. White snatches the dried monkey's paw from the candle stand and forces it firmly into Mr. White's shaking right hand, her eyes blazing through tears in the trembling flame.",
+              "text": "Mrs. White snatches the dried monkey's paw from the candle stand and forces it firmly into Mr. White's shaking right hand, her eyes blazing through tears in the trembling flame. Room positions: Mrs. White standing at candle_stand (center); Mr. White standing at bed (center-left).",
               "asset_refs": [
                 "@bedroom_stairs",
                 "@mr_white",
@@ -4760,7 +4760,7 @@
               "id": "ch3-sc1-sh04-act",
               "kind": "action",
               "shot_id": "ch3-sc1-sh04",
-              "text": "Holding the shriveled paw in his shaking right hand while Mrs. White watches breathlessly on screen-left, Mr. White whispers his second wish; instantly a cold draft snuffs out the candle flame, plunging them into pale silver shadow.",
+              "text": "Holding the shriveled paw in his shaking right hand while Mrs. White watches breathlessly on screen-left, Mr. White whispers his second wish; instantly a cold draft snuffs out the candle flame, plunging them into pale silver shadow. Room positions: Mr. White standing at stair_landing (center-right); Mrs. White standing at candle_stand (center).",
               "asset_refs": [
                 "@bedroom_stairs",
                 "@mr_white",
@@ -4910,10 +4910,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 6.4,
+              "target_seconds": 8.0,
               "seed": 37001,
               "camera": "shadowy moonlit medium two-shot in the dark hallway as a single quiet, stealthy knock sounds at the front door",
-              "visual_prompt": "In the cold moonlit hallway, a single quiet, stealthy knock echoes from the heavy oak front door; Mrs. White freezes with ecstatic widening eyes and lunges toward the stairs as Mr. White grabs her shoulder in terror.",
+              "visual_prompt": "In the cold moonlit hallway, a single quiet, stealthy knock echoes from the heavy oak front door; Mrs. White freezes with ecstatic widening eyes and lunges toward the stairs as Mr. White grabs her shoulder in terror. Room positions: Mrs. White standing at hall_stairs (center-right); Mr. White standing at hall_floor (center).",
               "dialog_text": "What was that? Wait \u2014 listen! It is Herbert! It is my boy!",
               "vocal_direction": "breathless stunned whisper rising into ecstatic cry",
               "soundscape": "dead midnight hush broken by one quiet eerie knock on heavy oak, second louder knock building",
@@ -4922,7 +4922,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "hall_stairs",
@@ -4934,7 +4934,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "hall_floor",
@@ -4946,7 +4946,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.4,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.45,
@@ -4994,17 +4994,17 @@
               "mode": "continue",
               "parent_shot_id": "ch3-sc2-sh01",
               "transition_in": "continuous_latent",
-              "transition_out": "match_cut",
+              "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mrs-white",
                 "char-mr-white"
               ],
               "background_character_ids": [],
               "speaker_id": "char-mr-white",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 37002,
-              "camera": "urgent handheld-feel medium two-shot at the shaking oak door as Mrs. White wrenches at the high brass bolt",
-              "visual_prompt": "Thunderous knocking shakes the heavy front door on its hinges; Mrs. White strains up on tiptoe wrenching back the stiff iron chain and top bolt while Mr. White pleads wildly behind her in cold moonlight.",
+              "camera": "Unbroken continuous gliding camera move (no cut): urgent handheld-feel medium two-shot at the shaking oak door as Mrs. White wrenches at the high brass bolt",
+              "visual_prompt": "Thunderous knocking shakes the heavy front door on its hinges; Mrs. White strains up on tiptoe wrenching back the stiff iron chain and top bolt while Mr. White pleads wildly behind her in cold moonlight. Room positions: Mrs. White standing at front_door (far-left); Mr. White standing at hall_floor (center).",
               "dialog_text": "For God's sake do not let it in! Remember what it was after ten days!",
               "vocal_direction": "desperate cracking baritone shout over thunderous knocking",
               "soundscape": "thunderous reverberating knocks shaking heavy oak door, iron chain rattling, stiff brass bolt scraping",
@@ -5013,7 +5013,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reaching",
                     "posture": "standing",
                     "from_mark": "front_door",
@@ -5025,7 +5025,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "hall_floor",
@@ -5038,7 +5038,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": -0.1,
@@ -5085,7 +5085,7 @@
               "index": 29,
               "mode": "continue",
               "parent_shot_id": "ch3-sc2-sh02",
-              "transition_in": "match_cut",
+              "transition_in": "continuous_latent",
               "transition_out": "continuous_latent",
               "character_ids": [
                 "char-mr-white"
@@ -5094,10 +5094,10 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-mr-white",
-              "target_seconds": 7.4,
+              "target_seconds": 8.0,
               "seed": 37003,
-              "camera": "frantic low-angle close-up on the moonlit floorboards as Mr. White drops to his knees groping for the fallen paw",
-              "visual_prompt": "Dropping frantically to his knees on the cold dark floorboards while the thunderous knocking peaks and the bolt rasps open above, Mr. White's shaking hands sweep the darkness, seize the cold shriveled monkey's paw, and he gasps his third wish.",
+              "camera": "Unbroken continuous gliding camera move (no cut): frantic low-angle close-up on the moonlit floorboards as Mr. White drops to his knees groping for the fallen paw",
+              "visual_prompt": "Dropping frantically to his knees on the cold dark floorboards while the thunderous knocking peaks and the bolt rasps open above, Mr. White's shaking hands sweep the darkness, seize the cold shriveled monkey's paw, and he gasps his third wish. Room positions: Mr. White seated at hall_floor (center); Mrs. White standing at front_door (far-left).",
               "dialog_text": "No \u2014 I make my third and last wish! Take it back! Let him rest in peace!",
               "vocal_direction": "desperate gasping breathless cry, raw terror and love",
               "soundscape": "peak thunderous knocking and rasping iron bolt CUT DEAD INTO TOTAL SILENCE on the final word",
@@ -5118,7 +5118,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 2.6,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "action": "holding_prop",
                     "posture": "seated",
                     "from_mark": "hall_floor",
@@ -5133,7 +5133,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "action": "reaching",
                     "posture": "standing",
                     "from_mark": "front_door",
@@ -5146,7 +5146,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.4,
+                    "end_sec": 8.0,
                     "framing": "close_up",
                     "from_pos": {
                       "x": 0.45,
@@ -5202,10 +5202,10 @@
               ],
               "background_character_ids": [],
               "speaker_id": "char-mr-white",
-              "target_seconds": 6.8,
+              "target_seconds": 8.0,
               "seed": 37004,
-              "camera": "slow haunting pullback through the wide-open front doorway onto the cold, empty, gas-lit street",
-              "visual_prompt": "The heavy oak door swings wide onto a rush of freezing night wind; Mrs. White stares out in shattered disbelief at the completely empty, silent street lit only by a lone flickering gas lamp, and sinks weeping against Mr. White's shoulder as he holds her at the threshold.",
+              "camera": "Unbroken continuous gliding camera move (no cut): slow haunting pullback through the wide-open front doorway onto the cold, empty, gas-lit street",
+              "visual_prompt": "The heavy oak door swings wide onto a rush of freezing night wind; Mrs. White stares out in shattered disbelief at the completely empty, silent street lit only by a lone flickering gas lamp, and sinks weeping against Mr. White's shoulder as he holds her at the threshold. Room positions: Mrs. White standing at front_door (far-left); Mr. White standing at hall_floor (center).",
               "dialog_text": "Empty... the road is completely deserted and quiet.",
               "vocal_direction": "hollow broken whisper, exhausted sorrow",
               "soundscape": "cold hollow wind rushing up the stairs, distant gaslamp hiss, single fading elegiac cello note into silence",
@@ -5214,7 +5214,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "reacting",
                     "posture": "standing",
                     "from_mark": "front_door",
@@ -5225,7 +5225,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "hall_floor",
@@ -5240,7 +5240,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 6.8,
+                    "end_sec": 8.0,
                     "framing": "wide",
                     "from_pos": {
                       "x": 0.25,
@@ -5298,7 +5298,7 @@
               "id": "ch3-sc2-sh01-act",
               "kind": "action",
               "shot_id": "ch3-sc2-sh01",
-              "text": "In the cold moonlit hallway, a single quiet, stealthy knock echoes from the heavy oak front door; Mrs. White freezes with ecstatic widening eyes and lunges toward the stairs as Mr. White grabs her shoulder in terror.",
+              "text": "In the cold moonlit hallway, a single quiet, stealthy knock echoes from the heavy oak front door; Mrs. White freezes with ecstatic widening eyes and lunges toward the stairs as Mr. White grabs her shoulder in terror. Room positions: Mrs. White standing at hall_stairs (center-right); Mr. White standing at hall_floor (center).",
               "asset_refs": [
                 "@hallway_door",
                 "@mr_white",
@@ -5321,7 +5321,7 @@
               "id": "ch3-sc2-sh02-act",
               "kind": "action",
               "shot_id": "ch3-sc2-sh02",
-              "text": "Thunderous knocking shakes the heavy front door on its hinges; Mrs. White strains up on tiptoe wrenching back the stiff iron chain and top bolt while Mr. White pleads wildly behind her in cold moonlight.",
+              "text": "Thunderous knocking shakes the heavy front door on its hinges; Mrs. White strains up on tiptoe wrenching back the stiff iron chain and top bolt while Mr. White pleads wildly behind her in cold moonlight. Room positions: Mrs. White standing at front_door (far-left); Mr. White standing at hall_floor (center).",
               "asset_refs": [
                 "@hallway_door",
                 "@mr_white",
@@ -5344,7 +5344,7 @@
               "id": "ch3-sc2-sh03-act",
               "kind": "action",
               "shot_id": "ch3-sc2-sh03",
-              "text": "Dropping frantically to his knees on the cold dark floorboards while the thunderous knocking peaks and the bolt rasps open above, Mr. White's shaking hands sweep the darkness, seize the cold shriveled monkey's paw, and he gasps his third wish.",
+              "text": "Dropping frantically to his knees on the cold dark floorboards while the thunderous knocking peaks and the bolt rasps open above, Mr. White's shaking hands sweep the darkness, seize the cold shriveled monkey's paw, and he gasps his third wish. Room positions: Mr. White seated at hall_floor (center); Mrs. White standing at front_door (far-left).",
               "asset_refs": [
                 "@hallway_door",
                 "@mr_white",
@@ -5369,7 +5369,7 @@
               "id": "ch3-sc2-sh04-act",
               "kind": "action",
               "shot_id": "ch3-sc2-sh04",
-              "text": "The heavy oak door swings wide onto a rush of freezing night wind; Mrs. White stares out in shattered disbelief at the completely empty, silent street lit only by a lone flickering gas lamp, and sinks weeping against Mr. White's shoulder as he holds her at the threshold.",
+              "text": "The heavy oak door swings wide onto a rush of freezing night wind; Mrs. White stares out in shattered disbelief at the completely empty, silent street lit only by a lone flickering gas lamp, and sinks weeping against Mr. White's shoulder as he holds her at the threshold. Room positions: Mrs. White standing at front_door (far-left); Mr. White standing at hall_floor (center).",
               "asset_refs": [
                 "@hallway_door",
                 "@mr_white",

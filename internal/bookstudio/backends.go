@@ -1415,16 +1415,16 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	for _, c := range p.Characters {
 		byID[c.ID] = c
 	}
-	for _, cid := range shot.CharacterIDs {
+	for _, cid := range shotAllCharacterIDs(shot) {
 		if c, ok := byID[cid]; ok {
-			addRef(c.FaceImagePath)
+			addRef(characterCardImagePath(c))
 		}
 	}
 	if _, sc := findShotAndScene(p, shot.ID); sc != nil {
 		for _, loc := range p.Locations {
 			if loc.ID == sc.LocationID {
-				addRef(loc.ImagePath)
-				if strings.TrimSpace(loc.ReverseImagePath) != "" {
+				addRef(locationSheetImagePath(loc))
+				if strings.TrimSpace(loc.GridSheetPath) == "" && strings.TrimSpace(loc.ReverseImagePath) != "" {
 					addRef(loc.ReverseImagePath)
 				}
 			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" {
@@ -1715,10 +1715,10 @@ func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in 
 	}
 
 	for _, c := range in.Characters {
-		tryAttach(fmt.Sprintf("Character Card — Picture %d (%s)", c.SlotIndex, c.Name), c.FaceImagePath)
+		tryAttach(fmt.Sprintf("Character Turnaround Card — Picture %d (%s)", c.SlotIndex, c.Name), characterCardImagePath(c))
 	}
 	if in.Location != nil {
-		tryAttach(fmt.Sprintf("Location Card — %s", in.Location.Name), in.Location.ImagePath)
+		tryAttach(fmt.Sprintf("Location Reference Grid — %s", in.Location.Name), locationSheetImagePath(*in.Location))
 	}
 	tryAttach("Rendered Output Video — Start/Mid Keyframe", in.KeyframeRel)
 	if in.LastFrameRel != "" && in.LastFrameRel != in.KeyframeRel {

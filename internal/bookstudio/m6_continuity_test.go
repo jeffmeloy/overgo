@@ -226,8 +226,8 @@ func TestFullMonkeysPawThreeActScreenplayZeroIssues(t *testing.T) {
 	if rep.TotalShots != 30 {
 		t.Fatalf("expected 30 total shots across 3 acts, got %d", rep.TotalShots)
 	}
-	if rep.TotalDuration < 180 || rep.TotalDuration > 240 {
-		t.Fatalf("expected ~3-4 min dramatic runtime, got %.1fs", rep.TotalDuration)
+	if rep.TotalDuration < 180 || rep.TotalDuration > 260 {
+		t.Fatalf("expected ~3-4.3 min dramatic runtime, got %.1fs", rep.TotalDuration)
 	}
 
 	// Verify every single shot compiles cleanly through M5 CompileSceneDirection + H3 TwoPassDirect!

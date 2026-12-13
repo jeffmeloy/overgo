@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -17,7 +18,7 @@ import (
 // TestOneModelsCellsAreMeasuredAlone holds validate -run -model to the named model's cells: its serving cell and its
 // benchmark stay, in the buckets the plan put them in, another model's cells and every lane go, and a name no cell
 // answers to is refused rather than measuring nothing. With -validation it holds to the named model's cells of that
-// validation, the one cell a timing decline is read from, and refuses -validation without -model.
+// validation, the one cell a timing decline is read from, and checks validation-only selection too.
 func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 	t.Parallel()
 	cell := func(name, validation string) ModelValidation {
@@ -31,11 +32,7 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 		cell("Qwen3.5-9B", servingValidation), cell("Qwen3.5-9B", "mmlu-pro"),
 		cell("Bonsai-27B", servingValidation), cell("Bonsai-27B", "mmlu-pro"), cell("Bonsai-27B", "bbh"),
 	}})
-	fixtureRoot, _ := fixtureRepository(t)
-	testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(protocolOracle)), filepath.Base(protocolOracle), "fixture\n", 0o600)
-	for _, rel := range projectionSuites {
-		testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "{}\n", 0o600)
-	}
+	fixtureRoot := selectionRoot(t)
 	plan.Suites = testcheck.Must(cycleSuites(t.Context(), fixtureRoot))(t)
 	declined := testutil.ArtifactID(t, artifact.KindModel, "Qwen3.5-9B")
 	named := func(cell ModelValidation) bool { return cell.Model == declined }
@@ -75,4 +72,54 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-root", fixtureRoot, "-validation", servingValidation}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan has those validations") {
 		t.Errorf("-validation on an empty store gave %v, want no-cell refusal", err)
 	}
+}
+
+// TestTargetedRunsLeavePendingModelsAlone catches work done before cell selection.
+// The pending model's invalid GGUF makes admission observable without starting a producer.
+func TestTargetedRunsLeavePendingModelsAlone(t *testing.T) {
+	// Serial: onboarding reads OVERGO_DATA_ROOT and a run sets GOFLAGS for its builds.
+	base := t.TempDir()
+	t.Setenv(dataroot.Env, base)
+	t.Setenv("GOFLAGS", "-trimpath")
+	t.Setenv("NV_VIDEO_EFFECTS_PATH", "")
+	roots := dataroot.ForBase(base)
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
+	testcheck.WriteTextFile(t, roots.Models, "pending.gguf", "incomplete")
+	model := creditModel(t, store, filepath.Join(roots.Models, "pending.gguf"))
+	id := testutil.ArtifactID(t, artifact.KindRecipe, "pending")
+	testutil.PublishArtifact(t, store, id)
+	testcheck.NoError(t, modelrecipe.MarkTrained(t.Context(), store, recipe.Definition{ID: id, Model: model, Task: recipe.TaskInference}))
+	testcheck.NoError(t, store.Close())
+
+	root := selectionRoot(t)
+	for _, args := range [][]string{
+		{"-run", "-model", "other"},
+		{"-trained", "-model", "other"},
+		{"-run", "-cells", "-validation", servingValidation},
+		{"-run", "-model", "other", "-validation", servingValidation},
+	} {
+		var output strings.Builder
+		err := runArgsIn(t.Context(), roots, append([]string{"-root", root}, args...), &output)
+		if err == nil || !strings.Contains(err.Error(), "no cell of the plan") || strings.Contains(output.String(), "pending.gguf") {
+			t.Errorf("%v printed %q and returned %v, want only a no-cell refusal", args, output.String(), err)
+		}
+	}
+	for _, args := range [][]string{{"-run", "-cells"}, {"-trained"}} {
+		var output strings.Builder
+		err := runArgsIn(t.Context(), roots, append([]string{"-root", root}, args...), &output)
+		if err != nil || !strings.Contains(output.String(), "pending.gguf") {
+			t.Errorf("%v printed %q and returned %v, want the pending model taken up", args, output.String(), err)
+		}
+	}
+}
+
+// selectionRoot supplies the oracle and suites the command binds before selection.
+func selectionRoot(t *testing.T) string {
+	t.Helper()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, protocolOracle, "fixture\n")
+	for _, suite := range projectionSuites {
+		testcheck.WriteTextFile(t, root, suite, "{}\n")
+	}
+	return root
 }

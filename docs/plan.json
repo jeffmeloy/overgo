@@ -16,23 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scoped-measurement",
-      "title": "Keep targeted measurements within the requested models and validations",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Choose the run scope before admitting or benchmarking trained models.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestOneModelsCellsAreMeasuredAlone|TestATrainedModelIsMeasuredOnce|TestATrainedModelHasItsBenchmarkBeforeItsGuard)$'",
-          "files": [
-            "cmd/validate/main.go",
-            "cmd/validate/only_model_test.go",
-            "docs/plan.json"
-          ],
-          "rationale": "Note: The pocket-tts speech-proof run benchmarked an unrelated trained Qwen before selecting its one cell. Restrict automatic admission to full and cells runs without model or validation filters. Preserve explicit trained measurements, first readings and all scorecard targets. Check before the next targeted run."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-4f4c71f5d82471cf",
       "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
       "steps": [
@@ -195,7 +178,6 @@
           ],
           "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
           "depends_on": [
-            "scorecard-regressed-dbb460b2b672d2ab/do",
             "scorecard-regressed-4f4c71f5d82471cf/do",
             "scorecard-regressed-e1b6dd8ef99a22ad/do",
             "scorecard-regressed-2af660c27dcb3d51/do",

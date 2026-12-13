@@ -160,7 +160,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			"-scorecard reads the store and the serving source: it loads no model and opens no device",
 			"-readme reads the newest scorecard record and the training specifications and writes only the README's parts between their marker lines; with -check it writes nothing",
 			"-onboard runs on a clean tree: the activation binds the commit it validated under",
-			"a trained model is measured once, by -trained or the first -run after its training; a later -run leaves it out unless -model names it",
+			"-trained and full or cells runs without -model or -validation prepare pending trained models for their first measurement. Once measured, a trained model runs again only when -model names it",
 			"-claims reads the checkout and the trunk's record of test passes, and runs no test; a claim refuses nothing, its standing being where its test last passed; with -write it writes the matrices alone",
 			"-models, -media, -check-census and -check-census-binding read the store; -export-samples writes only under assets; -publish-census and -record-verification write the store; -accept-census reads it, and with -reason writes it and the binding file",
 			"-smoke loads each selected model on the device and, without -diagnostic, records its run at the checked-out commit into the store",
@@ -339,8 +339,16 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	if err != nil {
 		return err
 	}
-	// Before the store opens for the run, which reads what it holds at that moment: a model admitted here is one of its cells.
-	if *trained || *execute && !*background && !*lanesOnly && !*preflight {
+	var scope runScope
+	if *execute {
+		if scope, err = runScopeOf(*background, *cellsOnly, *lanesOnly, *preflight); err != nil {
+			return err
+		}
+	}
+	// Admission benchmarks every pending model before the run opens its snapshot.
+	// A targeted run can only measure cells already registered in that snapshot.
+	measureAll := *execute && (scope == scopeCycle || scope == scopeCells)
+	if (*trained || measureAll) && *inventory == "" && *smokeModel == "" && *cellValidation == "" {
 		if err := admitTrained(ctx, output, *root, storeRoot); err != nil {
 			return err
 		}
@@ -350,11 +358,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return err
 	}
 	defer store.Close()
-	var scope runScope
 	if *execute {
-		if scope, err = runScopeOf(*background, *cellsOnly, *lanesOnly, *preflight); err != nil {
-			return err
-		}
 		// A run's lanes and cells build in a checkout of their own, trimmed to share the cache (gate-trimpath/do).
 		if err := landing.TrimBuilds(); err != nil {
 			return err

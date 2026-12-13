@@ -16,22 +16,228 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-evidence",
-      "title": "Build the read-only checks for Linux publication and closure before spending another full cycle",
+      "id": "journey-stall",
+      "title": "Stop model swaps cleanly and preserve the cause of stalled lane tests (SQA-812)",
       "steps": [
         {
+          "id": "drain",
+          "title": "End held streams before HTTP shutdown waits. Let ordinary requests finish in local, remote and transcription modes.",
+          "verify": "go test -race -count=1 ./cmd/server -run '^TestShutdownDrainsRequestsWithAnOpenActivityStream$' \u0026\u0026 go test -race -count=1 ./cmd/server -run '^TestServerTimeoutsUseDeclaredPolicy$' \u0026\u0026 go test -race -count=1 ./internal/server -run '^TestAStreamsAccountCountsWhatItHasSent$'",
+          "files": [
+            "cmd/server",
+            "internal/server/server.go",
+            "internal/server/event_hub.go",
+            "internal/server/runtime_activity.go"
+          ],
+          "rationale": "SQA-812. TestModelJourneyFirstRun hung for 36m21s at 54e61065a. With request timeout zero, hold GET /runtime/activity/stream and one ordinary request open. Cancel once, observe stream exit, release the other request and prove it drained. Reuse the event hub's idempotent close in shared serve. Check all HeldOpen routes and deferred closes for the same wait. Use event ordering, no new timer or forced kill. Reuse the next covered journey as integration proof."
+        },
+        {
+          "id": "do",
+          "title": "Keep the first failure, phase and full goroutine dump for a stalled test, including TestModelJourneyFirstRun.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAStalledLaneTestKeepsItsWholeDump$'",
+          "files": [
+            "cmd/validate",
+            "internal/server"
+          ],
+          "rationale": "The 54e61065a journey stopped after 36m21s. The log tail lost the test frames. Keep the original dump beside the lane record, name the failing child and phase and retain the later 4m46s pass separately. Cover truncation, yields and interrupted runs without adding timers. Use the next covered swap to verify the SQA-812 fix and investigate any residual wait."
+        }
+      ]
+    },
+    {
+      "id": "linux-evidence",
+      "title": "Prove what Linux closure can establish before spending a full measurement cycle",
+      "steps": [
+        {
+          "id": "restoration",
+          "title": "Require the target's original measurement conditions in both gap and campaign checks (SQA-813).",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestRestorationRequiresTheOriginalMeasurementConditions$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestOpenGapRefusesIncompatibleRestoration$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestALoadReadingIsJudgedAgainstReadingsTimedItsWay|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestTheCampaignClosesOnlyWhenEveryCellHolds)$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/validate/scorecard.go",
+            "cmd/validate/scorecard_test.go",
+            "cmd/validate/check_cycle.go",
+            "cmd/validate/check_cycle_test.go"
+          ],
+          "rationale": "SQA-813. Resolve each filing's actual reference from history. Reuse holds compatibility for start, preset, environment, contract and direction, including inherited keys. A faster mismatched or ambiguous reading must stay open with a reason. Keep keys and targets intact. Recheck dbec630a2's 110.3 s cold SenseNova run at 2048×2048 against 129580.115941 ms and its original load provenance. Keep the pins. Require matched evidence or an explicit decision before credit."
+        },
+        {
+          "id": "replay",
+          "title": "Replay frozen and rolling comparisons before measuring. Separate recoverable evidence from decisions and current regressions.",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestHistoricalReplayCannotCertifyMissingEvidence$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/validate",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Replay fc0a24612 against itself (119 unnamed medians, 56 short histories) and 0d367fde9 (316 frozen unknowns). Reconcile the library-aware run accepted by 3f14bffb8. Group by cause and exact cell, including superseded calibration contracts. Preserve immutable records and all targets from Git even after rows leave, allowing only proven substitutions. Recover exact bindings only. Prove no writes, including discovery memo updates. Replays grant no cycle credit. Counts are diagnostics.",
+          "depends_on": [
+            "linux-evidence/restoration"
+          ]
+        },
+        {
+          "id": "history",
+          "title": "Audit the campaign history from campaign 0 and distinguish violations from missing records.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCampaignHistorySeparatesUnknownsFromViolations$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop"
+          ],
+          "rationale": "Since campaign 0 classify each commit, refusal, retry, plan edit, yield and missing undo proof from Git and run records. Separate unrelated refusals and unchanged reruns from unknown evidence. Keep counterexamples to the zero targets visible. Prefer stable signatures so undo fails by assertion. Distinguish compile failures and shrinking changes from actual proof. Replay a known mutation at the existing API when a signature must change. Report time lost per cause once."
+        },
+        {
           "id": "audit",
-          "title": "Implement the missing landing history test and loop -check-campaign. Read the actual publication, landing and re-test records without starting a cycle. Prove acceptance and refusal on fixtures.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$'",
+          "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$'",
           "files": [
             "cmd/loop",
             "internal/landing",
             "internal/plan",
-            "docs/api_manifest.json"
+            "docs/api_manifest.json",
+            "cmd/validate"
           ],
-          "rationale": "Note: Audit every commit, refusal, retry and missing undo proof since campaign 0. Separate plan edits, yields and code re-tests. If history disproves the zero target, retain the failures and surface the conflict for decision. Verify current behavior independently. Check startup, heap and progress across yields and plan edits for SQA-805, SQA-808 and SQA-809. For SQA-806 require nonempty child function coverage from each named clean audio pass without package fallback.",
+          "rationale": "Exercise startup, heap and progress across plan edits and yields (SQA-805, SQA-808, SQA-809). Retain the first failure and phase even if a later pass supersedes it. Require nonempty child functions from the four clean audio passes (SQA-806), TestModelJourneyFirstRun and TestTrainingCommandRunsAWorkbenchRewardRun after SQA-812 and SQA-814. Check actual lane records, refusing fallback or stale credit. Verify SQA-810 and SQA-811 fixes by their existing cancellation and long-wait checks.",
           "depends_on": [
-            "linux-evidence/comparison"
+            "linux-evidence/replay",
+            "linux-evidence/history",
+            "child-coverage/probe",
+            "child-coverage/ready",
+            "journey-stall/drain",
+            "journey-stall/do"
+          ]
+        },
+        {
+          "id": "preflight",
+          "title": "Show that a full Linux run can meet the historical criteria before reserving the card.",
+          "verify": "go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Implement the read-only preflight in linux-evidence/audit. Check frozen evidence and historical obligations without requiring the future publication. List current work separately. Refuse irrecoverable gaps or violated historical requirements. File a scope decision naming affected cells or events and matched replacement controls where justified. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification from this check.",
+          "depends_on": [
+            "linux-evidence/audit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "child-coverage",
+      "title": "Recover precise test selection after a child process changes (SQA-814)",
+      "steps": [
+        {
+          "id": "probe",
+          "title": "Recheck child coverage after a relevant change outside the test package. A skipped probe cannot refresh its evidence.",
+          "verify": "go test ./internal/plan -count=1 -run '^TestAnExternalChildChangeRechecksCoverage$' \u0026\u0026 go test ./internal/plan -count=1 -run '^(TestATestThatStopsSpawningIsReadAgain|TestAnOlderCommitNeverOverwritesANewerRecord)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestABuiltChildsExecutedCodeOwesItsTest$'",
+          "files": [
+            "internal/plan/executed_reach.go",
+            "internal/plan/test_reach.go",
+            "internal/plan/stops_spawning_test.go",
+            "internal/landing/lane_reach.go",
+            "cmd/validate/run.go",
+            "cmd/validate/retest_reach_test.go"
+          ],
+          "rationale": "SQA-814. Exercise both landing and lane readers of StillSpawns across skipped passes, unrelated edits and changes to the child, modelswap or processcontrol. Keep the last actual probe identity. Prove known functions replace package fallback only after nonempty coverage. Retain conservative selection for missing evidence and deliberate crash children such as TestLongStoreLifecycles. Count unnecessary reruns and any missed tests on the same history."
+        },
+        {
+          "id": "ready",
+          "title": "Arm the training stand-in's interrupt handler before announcing readiness and flush child counters on cancellation.",
+          "verify": "go test ./cmd/train -count=1 -run '^TestTrainingCommandCancellationFlushesChildCoverage$' \u0026\u0026 go test ./cmd/train -count=1 -run '^TestTrainingCommandRefusesRewardTrainingHeldToTheHost$'",
+          "files": [
+            "cmd/train/main.go",
+            "cmd/train/command_run_test.go",
+            "cmd/train/command_run_model_test.go"
+          ],
+          "rationale": "SQA-814. Reproduce cancellation on the first readiness byte in TestTrainingCommandRunsAWorkbenchRewardRun. Use the real signal setup and a covered stand-in without training. Verify process exit and readable nonempty child functions, including the writer wait. Check sibling supervised launchers for early announcements. Batch with probe if ready together."
+        }
+      ]
+    },
+    {
+      "id": "paired-evidence",
+      "title": "Require proof of every protected bound before changing serving defaults",
+      "steps": [
+        {
+          "id": "verdict",
+          "title": "Keep mixed paired results inconclusive and report each protected metric at each length.",
+          "verify": "go test ./cmd/benchmark -count=1 -run '^TestMixedPairedServingEvidenceCannotPass$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedServingRequiresEveryProtectedBound$'",
+          "files": [
+            "internal/benchmarkrecord/paired_serving.go",
+            "cmd/benchmark/paired_serving_test.go"
+          ],
+          "rationale": "At zero control noise the checker passed four rounds losing 10 ms and one tie. It also passed four 1 GiB peak increases and one tie. Replay both, the inverse throughput case and all round orders. Require positive evidence every bound holds. Keep outright losses, failed attempts and shorter context as failures. Preserve the packed TF32 short loss despite longer gains. Freeze the rule before new measurements. No extra rounds or new margins."
+        },
+        {
+          "id": "capture",
+          "title": "Bind paired records to the observed load, environment, execution order and actual code paths. Keep previous verdicts reproducible.",
+          "verify": "go test ./cmd/benchmark -count=1 -run '^TestPairedCaptureBindsTheExecutedArms$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedEvidencePreservesEarlierCandidates$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedComparison$'",
+          "files": [
+            "cmd/benchmark",
+            "internal/benchmarkrecord",
+            "internal/inference",
+            "docs/api_manifest.json",
+            "docs/verification/gemma-native-precision.json"
+          ],
+          "rationale": "A stable fallback digest and another environment passed replay. A different inference surface under one protocol hit the prior batch key. Use the real producer. Check one load, interleaving, forced IDs, graph reuse, device libraries and expected paths. Reject relabelled, unmatched or legacy evidence. Bind distinct surfaces under unchanged controls and keep exact replay idempotent. Reject changed readings at unchanged inputs. Preserve failed attempts. Exercise the real path in Gemma.",
+          "depends_on": [
+            "paired-evidence/verdict"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-c24f1dc88d442313",
+      "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+      "steps": [
+        {
+          "id": "finite-pass",
+          "title": "Isolate Nemotron's finite scan and share the branchless slice check only with equivalent callers.",
+          "verify": "go test ./internal/checked -count=1 -run '^TestAllFinite32IsFinite32OfEach$'",
+          "files": [
+            "internal/checked",
+            "internal/speechrecognition"
+          ],
+          "rationale": "The cold OpenRecognizer probe at 1a921deee fell from 1059–1131 to 819–837 ms. The older 600 ms baseline hashed weights before timing. Isolate the 0.41 s finite pass, verify NaN, infinity, tails and exact recognition. Check all 35 callers for identical semantics before sharing. Reuse existing validation. Charge setup, CPU and peak memory. Require comparable controls before claiming load-time recovery."
+        },
+        {
+          "id": "do",
+          "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nOutside the seven approvals. Match the original load conditions or surface the conflict. Include preparation and failures. Reuse one qualifying run for all applicable checks.",
+          "depends_on": [
+            "scorecard-regressed-c24f1dc88d442313/finite-pass",
+            "linux-evidence/restoration"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-ff9470d1916d140b",
+      "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
+      "steps": [
+        {
+          "id": "umt5-payload",
+          "title": "Upload Wan UMT5 BF16 values directly and preserve ownership through completion.",
+          "verify": "go test ./internal/latentvideo -count=1 -run '^TestUMT5PayloadIsTheValuesRead$'",
+          "files": [
+            "internal/latentvideo/umt5_device_gpu.go",
+            "internal/latentvideo/umt5_payload_test.go"
+          ],
+          "rationale": "214062af9 removed an 11.36 GB element-wise copy. Its 3.7–3.8 s result emulated only the host side. Verify exact payload bytes, ownership through upload completion and cancellation. Confirm encoder parity on the actual driver path, charging setup, transfers and peak host and device memory. Measure the complete cold video-gen load. Reuse a current TestUMT5EncodesOnTheCardAsTheHostDoes pass on the changed path."
+        },
+        {
+          "id": "do",
+          "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nOutside the seven approvals. Match the original load conditions or surface the conflict. Include preparation and failures. Reuse one qualifying run for all applicable checks.",
+          "depends_on": [
+            "scorecard-regressed-ff9470d1916d140b/umt5-payload",
+            "linux-evidence/restoration"
           ]
         }
       ]
@@ -42,13 +248,13 @@
       "steps": [
         {
           "id": "promotion-blocks",
-          "title": "MaterializeF32 reads every selected tensor's blocks in parallel instead of one tensor after another.",
-          "verify": "go test ./internal/safetensors -count=1 -run '^TestMaterializeF32ReadsInPromotionBlocks$'",
+          "title": "Bound TabFM materialization by the cost of the complete training load, including CPU work.",
+          "verify": "go test ./internal/safetensors -count=1 -run '^TestMaterializeF32ReadsInPromotionBlocks$' \u0026\u0026 go test ./internal/safetensors -count=1 -run '^(TestSourceMaterializeF32SelectsValuesAndShapes|TestReadF32RejectsTruncatedPayload)$'",
           "files": [
             "internal/safetensors/convert.go",
             "internal/safetensors/convert_test.go"
           ],
-          "rationale": "Note: loaddiag (151c2abf8): MaterializeF32 read tensors one after another; it now reads every tensor's blocks in parallel 1 MiB blocks, and ReadF32 shares the fill. tabfm LoadHead cold 1.50-2.00 s to 1.14-1.19 s. Training loads are never dropped from the page cache (cmd/train/route_tabular.go:109), so its readings depend on earlier cells."
+          "rationale": "151c2abf8 reduced host load from 1.50–2.00 s to 1.14–1.19 s while CPU rose from 1.5 to 23 s. Compare bounded block scheduling with serial on matched files. Training does not drop files like serving. Record actual residency. Protect CPU, memory, exact shapes and bytes, tails and cancellation. Derive bounds from controls before testing. Reject displaced cost. A losing candidate leaves the training load-time obligation open."
         },
         {
           "id": "do",
@@ -57,57 +263,27 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nNote: scorecard-20261212T035053Z.json. Outside the seven approvals. Share page cache, I/O and load-stage diagnosis. Charge preparation and check dropped-page controls per target."
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nOutside the seven approvals. Match the original load conditions or surface the conflict. Include preparation and failures. Reuse one qualifying run for all applicable checks.",
+          "depends_on": [
+            "scorecard-regressed-7c1f81e862bd12f9/promotion-blocks",
+            "linux-evidence/restoration"
+          ]
         }
       ]
     },
     {
-      "id": "scorecard-regressed-c24f1dc88d442313",
-      "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
+      "id": "flash-next-agreement",
+      "title": "Explain the Flash Next token change before using it as the MoE control",
       "steps": [
         {
-          "id": "finite-pass",
-          "title": "One branchless finite check over a slice (checked.AllFinite32) for every copy of that loop, the speech loader's 0.41 s pass among them.",
-          "verify": "go test ./internal/checked -count=1 -run '^TestAllFinite32IsFinite32OfEach$'",
-          "files": [
-            "internal/checked",
-            "internal/speechrecognition"
-          ],
-          "rationale": "Note: loaddiag (1a921deee): the loader's finite pass cost 0.41 s of a 1.19 s cold load. checked.AllFinite32 tests exponent bits without branching; all 35 copies of that loop use it. Cold load 1.06-1.13 s to 0.82-0.84 s. The 600 ms baseline was warm (weights hashed before the clock until 793695fbd); cold alone explains the regression."
-        },
-        {
           "id": "do",
-          "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
+          "title": "Isolate the first divergent token with fixed inputs and placement. Preserve held-out quality, failure-rate and serving bounds.",
+          "verify": "go test ./internal/inference -count=1 -run '^TestPlacementChangesCannotMaskDecodeDrift$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestDraftProbesRestorePlacementPolicy$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^(TestFlashNextDecodeRoundIsStratas|TestFlashNextRoundIsReadyAtOpen)$'",
           "files": [
-            "docs/plan.json"
+            "internal/inference",
+            "internal/modeldevice"
           ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nNote: scorecard-20261212T035053Z.json. Outside the seven approvals. Share page cache, I/O and load-stage diagnosis. Charge preparation and check dropped-page controls per target."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-ff9470d1916d140b",
-      "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
-      "steps": [
-        {
-          "id": "umt5-payload",
-          "title": "Hand UMT5's read BF16 values to the card upload instead of copying 11.36 GB element by element on every load.",
-          "verify": "go test ./internal/latentvideo -count=1 -run '^TestUMT5PayloadIsTheValuesRead$'",
-          "files": [
-            "internal/latentvideo/umt5_device_gpu.go",
-            "internal/latentvideo/umt5_payload_test.go"
-          ],
-          "rationale": "Note: loaddiag (214062af9): umt5Payload copied all 11.36 GB of UMT5 weights element by element into a fresh slice on every load; it now hands the read values to the upload as the denoiser does. Host cold UMT5 side 5.3-6.0 s to 3.7-3.8 s. The regression itself is page-cache state (no loader change in range); loads now start dropped."
-        },
-        {
-          "id": "do",
-          "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nNote: scorecard-20261212T035053Z.json. Outside the seven approvals. Share page cache, I/O and load-stage diagnosis. Charge preparation and check dropped-page controls per target."
+          "rationale": "960fab261 reports agreement fell from 58/83 to 48/83 between e197402c0 and 8be8e634b while plain decoding stayed fixed. Reuse the digests. Isolate 1040ca634 and 0f1a231ce with the same checkpoint, prompt, seed, budget and expert placement. Compare logits, tokens and fallback before attributing harm. Require a regression assertion for a reproduced defect. Preserve bounded polling and worker handoff. Confirm served quality on the closing publication. Agreement alone grants no gain."
         }
       ]
     },
@@ -115,6 +291,20 @@
       "id": "gemma-native-precision",
       "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
       "steps": [
+        {
+          "id": "isolate",
+          "title": "Separate KV precision from matrix precision using the same BF16 weights, reference logits and forced continuation.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPrecisionComparisonSeparatesCacheAndProjectionEffects$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/inference",
+            "internal/benchmarkrecord"
+          ],
+          "rationale": "Replay the recorded evidence for case 0 (0.2094 shift, BF16 margin 0.3125) separately from case 2406 (INT8 KV flips it at 0.7126). Compare aa109b1a8, 4a5cebea1, cache-only and projection-only changes. Retain per-token scores and decisive cases. Test near ties, flipped answers and a hidden fallback. Identify the smallest precision change that warrants the frozen paired run. Retain inconclusive and negative results. No serving default changes or quality exceptions here.",
+          "depends_on": [
+            "paired-evidence/capture"
+          ]
+        },
         {
           "id": "do",
           "title": "Restore native BF16 serving against aa109b1a8 at 312, 4096 and 8504 tokens across the 8192 chunk. Keep all 24 answers including 0 and 2406, decisive choices, the 0.05 mean per-token bound and separate FP8 controls.",
@@ -127,26 +317,10 @@
             "internal/tensor",
             "internal/scorecard/path_comparisons.json"
           ],
-          "rationale": "Note: Compare aa109b1a8, exact 4a5cebea1 and candidate on the same BF16 weights. Case 0 is rounding-sensitive (0.2094 shift, BF16 margin 0.3125). INT8 KV flips 2406 at 0.7126. Packed TF32 passed quality (23/24 exact, 0.0167 worst) but lost 9–11 ms warm at 312. FFN down rose from 14.8 to 27.2 ms under synchronization. Retry only with a credible reduction. Check graph reuse and fallback. Keep short costs protected even if long prompts improve.",
+          "rationale": "Compare aa109b1a8, exact 4a5cebea1 and candidate on the same BF16 load. Keep 312, 4096 and 8504 tokens, chunk 8192, seven forced IDs, one warmup and five interleaved rounds per prompt. Packed TF32 lost 9–11 ms at 312 despite 23/24 exact and 0.0167 worst. FFN down rose from 14.8 to 27.2 ms. Retry only for a credible reduction. Check reuse and fallback. Require every quality and cost bound independently. Keep the incumbent on inconclusive results.",
           "depends_on": [
-            "paired-serving/do"
+            "gemma-native-precision/isolate"
           ]
-        }
-      ]
-    },
-    {
-      "id": "journey-stall",
-      "title": "A stalled lane test leaves its whole goroutine dump, and TestModelJourneyFirstRun no longer hangs after its server starts",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Keep a stalled lane test's full stack dump beside its record, then find and fix the wait in TestModelJourneyFirstRun that never ended on 2026-12-13.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAStalledLaneTestKeepsItsWholeDump$'",
-          "files": [
-            "cmd/validate",
-            "internal/server"
-          ],
-          "rationale": "Note: At 54e61065a TestModelJourneyFirstRun ran 36 min (normally 4-5): its server idled in futex waits after 00:54:27 while the test blocked on an HTTP reply. SIGQUIT dumps reached lanes.log only as a tail, losing the test's frames (overgo_lead/evidence/journey_stall_2026-12-13.txt). The 01:32 rerun passed in 4m46s: intermittent. Keep the whole dump in a file the lane record names; find the missed event; no timeout."
         }
       ]
     },
@@ -161,16 +335,15 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Run loop -improve with green lanes. Reuse exact credit and resume interruptions. Keep failed and contended attempts, exclude experimental scores and file new gaps once. Record publication and cycle identities for close. Refresh affected evidence if new fixes change measured inputs. Use the same publication for both comparisons.",
+          "rationale": "Run loop -improve once after green lanes and historical preflight. Reuse only exact credit, resume interruptions and keep failed and contended attempts. Exclude experimental scores and file new gaps once. Bind publication and cycle identities for both comparisons. Refresh only affected inputs. Check Flash Next serving quality, failure-rate and placement and the original SenseNova request against comparable controls.",
           "depends_on": [
+            "linux-evidence/preflight",
             "linux-evidence/audit",
-            "worker-wakeup/do",
-            "scorecard-regressed-32302de5df125913/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
-            "gemma-native-precision/do",
-            "ring-wait-bounded/do"
+            "scorecard-regressed-7c1f81e862bd12f9/do",
+            "flash-next-agreement/do",
+            "gemma-native-precision/do"
           ]
         },
         {
@@ -184,6 +357,51 @@
           "depends_on": [
             "linux-close/measure"
           ]
+        }
+      ]
+    },
+    {
+      "id": "finding-reconciliation",
+      "title": "Reconcile historical findings and test candidate decisions against known failure patterns",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Group active findings by cause and affected recipe. Show the evidence for each proposed disposition in the existing findings query.",
+          "verify": "go test ./cmd/overgodb -count=1 -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go test ./internal/finding -count=1 -run '^(TestDispositionSupersedesAnOpenFinding|TestNewLeftOutBatchDeduplicatesAndRefilesAfterClose)$'",
+          "files": [
+            "cmd/overgodb",
+            "cmd/finding",
+            "internal/finding",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Recheck 1,168 left-out paths against the actual changes and landing history. A clean path alone proves little. Join 122 pre-baseline failures to attempts, recipe successors and failure-rate. Only 12 attempts matched a recipe in the latest publication by ID. Preserve every failure and unknown. Reconcile through existing dispositions only on proof. File reproducible current issues once by cause. Keep SQA review independent and unrelated debt off Linux closure."
+        },
+        {
+          "id": "promotion",
+          "title": "Check other promotion and reuse decisions for the same missing evidence and displaced costs.",
+          "verify": "go test ./internal/runrecord -count=1 -run '^TestCandidateJudgmentRejectsIncompleteOrTransferredEvidence$' \u0026\u0026 go test ./internal/runrecord -count=1 -run '^(TestImprovementFitnessRejectsTransferredCost|TestTrainingDecisionWithholdsPromotionUntilEvaluation)$'",
+          "files": [
+            "internal/runrecord",
+            "cmd/loop"
+          ],
+          "rationale": "Trace resource comparisons and training decisions from recorded inputs to the accepting caller. Replay matched controls, then remove a required observation from both sides, swap an environment, hide a failure, move setup outside timing or trade wall time for CPU or memory. Require the correct refusal or inconclusive result for each invalid input. Preserve legitimate exclusions. Fix confirmed defects at their shared source. Use fixtures, no training. Keep only distinct checks."
+        }
+      ]
+    },
+    {
+      "id": "preset-evidence",
+      "title": "Refuse a preset comparison when both arms omit the same required evidence",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Require the complete declared set of cases and media in both arms before judging a preset or reusing a screen.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestPresetAdmissionRequiresTheDeclaredCases$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestAPresetReadingRejectsSharedOmissions$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestAPresetVerdictSaysItScreensHarm|TestPresetAdmissionReadsItsNullFromItsGroups)$' \u0026\u0026 go test ./internal/mediacapability -count=1 -run '^TestIncompletePresetEvidenceCannotBeOffered$' \u0026\u0026 go test ./internal/mediacapability -count=1 -run '^TestAGuidancePresetIsOfferedOnlyOnAGain$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/mediacapability"
+          ],
+          "rationale": "With 0/2 and 1/2 answers in both arms, AdmitPreset admitted the synthetic reading and presetReading.offered allowed the speed preset. Trace declared cases through report, command and offer. Check empty or duplicate sets, symmetric omissions, duplicate draw keys and media groups across MatchArms and CaseOutcomes callers. Preserve grouped uncertainty, explicit exclusions and the distinction between harm screening and gain. Keep complete speed and guidance controls."
         }
       ]
     },
@@ -233,7 +451,8 @@
           "rationale": "Note: Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
           "depends_on": [
             "planokeys-pilot/select",
-            "control-study/levels"
+            "control-study/levels",
+            "preset-evidence/do"
           ]
         }
       ]
@@ -323,8 +542,7 @@
           ],
           "rationale": "Note: Use the pinned calibration contract for text and media. Bind fit population, perturbations, settings, vectors and role models. Reuse only the exact current binding. With missing or refused evidence restore the configured fallback with status and reason. Test switching back to an earlier binding and refusal after success. Compare changed pairs and transitive family merges or splits with a canonical rebuild, including withheld bridges. Batch with media links when ready.",
           "depends_on": [
-            "eligibility/embeddings",
-            "eligibility/lexical"
+            "eligibility/embeddings"
           ]
         },
         {

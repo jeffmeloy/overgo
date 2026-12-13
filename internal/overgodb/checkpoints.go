@@ -211,7 +211,7 @@ func (r registeredProjection) restorer(version uint16) (func(data []byte) error,
 func loadCheckpoint(registered registeredProjection, read func(name string) ([]byte, error)) (replayAnchor, string) {
 	document, err := read(registered.name)
 	if err != nil {
-		return replayAnchor{}, fmt.Sprintf("checkpoint %s unreadable", registered.name)
+		return replayAnchor{}, fmt.Sprintf("checkpoint %s unreadable: %v", registered.name, err)
 	}
 	line, payload, found := bytes.Cut(document, []byte{'\n'})
 	if !found {

@@ -48,8 +48,12 @@ func (l *landing) rewriteTests() error {
 		}
 		written := source
 		if module != "" && missing == nil && path.Dir(name) != testcheckPackage {
-			written = oneCallChecks(written, module+"/"+testcheckPackage)
-			written = mustCallValues(written, module+"/"+testcheckPackage)
+			if written, err = oneCallChecks(written, module+"/"+testcheckPackage); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if written, err = mustCallValues(written, module+"/"+testcheckPackage); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
 		}
 		if suite := slices.IndexFunc(repoanalysis.ParallelSuites, func(suite repoanalysis.ParallelSuite) bool { return suite.Directory == path.Dir(name) }); suite >= 0 {
 			if held := repoanalysis.ParallelSuites[suite]; !slices.Contains(held.Bound, path.Base(name)) {
@@ -86,7 +90,8 @@ func testcheckImportName(file *ast.File, testcheck string) (name string, importe
 	return name, imported
 }
 
-func applyTextWrites(source []byte, writes []textWrite) []byte {
+// applyTextWrites writes each of writes into source and formats it, and says why the result is no Go source.
+func applyTextWrites(source []byte, writes []textWrite) ([]byte, error) {
 	// The last in the file is written first, so the places before it stand where they were read.
 	slices.SortFunc(writes, func(a, b textWrite) int { return cmp.Compare(b.from, a.from) })
 	written := slices.Clone(source)
@@ -95,22 +100,22 @@ func applyTextWrites(source []byte, writes []textWrite) []byte {
 	}
 	formatted, err := format.Source(written)
 	if err != nil {
-		return source
+		return nil, fmt.Errorf("the rewrite is no Go source: %w", err)
 	}
-	return formatted
+	return formatted, nil
 }
 
 // oneCallChecks is a test file's source with each three-line error check (repoanalysis.ThreeLineChecks) said in one
 // call of the package at testcheck, which the file is made to import. Left as written: a check whose init assigns an
 // err declared before it, since the call would not assign it; and one with a comment inside it, which the call has no
-// place for. A file that does not parse is returned as it came, for the build to report. An err that is no error but
+// place for. A file that does not parse is an error, as the build would report it. An err that is no error but
 // a pointer that implements one would be handed to the call as an interface that is never nil; the module's tests
 // hold none (read 2026-11-29), and one that is no error at all does not compile.
-func oneCallChecks(source []byte, testcheck string) []byte {
+func oneCallChecks(source []byte, testcheck string) ([]byte, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, "", source, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
-		return source
+		return nil, err
 	}
 	at := func(position token.Pos) int { return files.Position(position).Offset }
 	name, imported := testcheckImportName(file, testcheck)
@@ -130,7 +135,7 @@ func oneCallChecks(source []byte, testcheck string) []byte {
 		writes = append(writes, textWrite{at(check.Pos()), at(check.End()), name + ".NoError(" + repoanalysis.FatalReceiver(check) + ", " + value + ")"})
 	}
 	if len(writes) == 0 || name == "_" || name == "." {
-		return source
+		return source, nil
 	}
 	if !imported {
 		writes = append(writes, importOf(source, file, at, testcheck))
@@ -140,21 +145,21 @@ func oneCallChecks(source []byte, testcheck string) []byte {
 
 // mustCallValues rewrites adjacent value-then-error-check pairs (v, err := f();
 // testcheck.NoError(t, err)) into single-expression testcheck.Must calls when
-// removing err leaves every surrounding declaration and reference valid.
-func mustCallValues(source []byte, testcheck string) []byte {
+// removing err leaves every surrounding declaration and reference valid. A file that does not parse is an error.
+func mustCallValues(source []byte, testcheck string) ([]byte, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, "", source, parser.ParseComments)
 	if err != nil {
-		return source
+		return nil, err
 	}
 	name, imported := testcheckImportName(file, testcheck)
 	if !imported || name == "_" || name == "." {
-		return source
+		return source, nil
 	}
 	at := func(position token.Pos) int { return files.Position(position).Offset }
 	candidates := repoanalysis.ValueThenChecks(file, name)
 	if len(candidates) == 0 {
-		return source
+		return source, nil
 	}
 	var pairs []repoanalysis.ValueThenCheck
 	inPair := map[*ast.Ident]bool{}
@@ -176,7 +181,7 @@ func mustCallValues(source []byte, testcheck string) []byte {
 		}
 	}
 	if len(pairs) == 0 {
-		return source
+		return source, nil
 	}
 	otherRefs := map[*ast.Object]int{}
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -218,7 +223,7 @@ func mustCallValues(source []byte, testcheck string) []byte {
 		writes = append(writes, textWrite{at(pair.Assign.Pos()), at(pair.Check.End()), lhs + " " + tok + " " + name + ".Must(" + rhs + ")(" + tb + ")"})
 	}
 	if len(writes) == 0 {
-		return source
+		return source, nil
 	}
 	return applyTextWrites(source, writes)
 }
@@ -267,5 +272,5 @@ func parallelFirst(source []byte, markers ...string) ([]byte, error) {
 	if len(writes) == 0 {
 		return source, nil
 	}
-	return applyTextWrites(source, writes), nil
+	return applyTextWrites(source, writes)
 }

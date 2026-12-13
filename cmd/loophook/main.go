@@ -21,6 +21,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -53,14 +54,15 @@ import (
 // its own, named by the session the hook is called for: sessions that overlap
 // in one checkout each take a snapshot when their turn begins, and one file
 // for the checkout had every prompt overwrite the other session's, so a turn
-// was judged against a snapshot it did not take. Empty when the state
+// was judged against a snapshot it did not take. It says why where the state
 // directory cannot be made: no snapshot, so the gate reads none.
-func turnBaseFile(session string) string {
-	path, err := processlock.SessionState.Place(".", guard.SessionSuffix(session))
-	if err != nil {
-		return ""
-	}
-	return path
+func turnBaseFile(session string) (string, error) {
+	return processlock.SessionState.Place(".", guard.SessionSuffix(session))
+}
+
+// warn says on the hook's error output what it could not read or keep, and the safe way it took instead.
+func warn(format string, arguments ...any) {
+	fmt.Fprintf(os.Stderr, "loophook: "+format+"\n", arguments...)
 }
 
 // hookInput is what the harness hands a hook, as far as the loop reads it:
@@ -148,7 +150,7 @@ func runStop(hookJSON string) int {
 	session := parseHook(hookJSON).Session
 	// Re-attempt valve: a retry passes while the session is as its block found it (stuckSinceBlock).
 	retry := strings.Contains(hookJSON, `"stop_hook_active":true`) || strings.Contains(hookJSON, `"stop_hook_active": true`)
-	if retry && stuckSinceBlock(session) {
+	if retry && stuckRetry(session) {
 		// The valve keeps the gate from wedging a session; the block it passed is kept for the next prompt to report.
 		if err := recordPassedBlock(session); err != nil {
 			fmt.Fprintf(os.Stderr, "stop: the block this stop passed could not be kept for the next prompt: %v\n", err)
@@ -241,14 +243,10 @@ type stopBlock struct {
 	Reason string `json:"reason"`
 }
 
-// stopBlockFile is the session's block record, beside its turn-start snapshot; empty when the state directory cannot
+// stopBlockFile is the session's block record, beside its turn-start snapshot, and why where the state directory cannot
 // be made.
-func stopBlockFile(session string) string {
-	path, err := processlock.SessionState.Place(".", guard.SessionSuffix(session), "-blocked")
-	if err != nil {
-		return ""
-	}
-	return path
+func stopBlockFile(session string) (string, error) {
+	return processlock.SessionState.Place(".", guard.SessionSuffix(session), "-blocked")
 }
 
 // recordStopBlock records the HEAD and the dirty set a block found, with its reason, and says when it could not.
@@ -257,52 +255,106 @@ func recordStopBlock(session, reason string) error {
 	if err != nil {
 		return err
 	}
-	path := stopBlockFile(session)
-	if path == "" {
-		return errors.New("no state directory")
+	path, err := stopBlockFile(session)
+	if err != nil {
+		return err
 	}
-	data, err := json.Marshal(stopBlock{Head: gitHead(), Facts: facts, Reason: reason})
+	head, err := gitHead()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(stopBlock{Head: head, Facts: facts, Reason: reason})
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), stateFileMode)
 }
 
-// stuckSinceBlock reports whether a retry finds the session as its last block did. A session whose state cannot be
-// read or kept is let through, so the gate never wedges it; a retry with no block recorded is judged, and its block is
-// recorded for the next.
-func stuckSinceBlock(session string) bool {
-	path := stopBlockFile(session)
-	facts, err := currentDirtyFacts()
-	if path == "" || err != nil {
+// stuckRetry is whether a retry passes the valve (stuckSinceBlock): a session whose state cannot be read is let
+// through, so the gate never wedges it, and the hook says why.
+func stuckRetry(session string) bool {
+	stuck, err := stuckSinceBlock(session)
+	if err != nil {
+		warn("stop: whether the session is as its block found it is unread, so the retry passes: %v", err)
 		return true
 	}
-	raw, err := os.ReadFile(path)
-	var block stopBlock
-	if err != nil || json.Unmarshal(raw, &block) != nil {
-		return false
+	return stuck
+}
+
+// stuckSinceBlock reports whether a retry finds the session as its last block did, and why its state cannot be read; a
+// retry with no block recorded is judged, and its block is recorded for the next.
+func stuckSinceBlock(session string) (bool, error) {
+	path, err := stopBlockFile(session)
+	if err != nil {
+		return false, err
 	}
-	return block.Head == gitHead() && slices.Equal(block.Facts, facts)
+	facts, err := currentDirtyFacts()
+	if err != nil {
+		return false, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var block stopBlock
+	if err := json.Unmarshal(raw, &block); err != nil {
+		return false, fmt.Errorf("the block %s: %w", path, err)
+	}
+	head, err := gitHead()
+	if err != nil {
+		return false, err
+	}
+	return block.Head == head && slices.Equal(block.Facts, facts), nil
 }
 
 // passedBlockFile is where a stop the valve passed keeps the block it passed, for the session's next prompt.
-func passedBlockFile(session string) string { return stopBlockFile(session) + "-passed" }
+func passedBlockFile(session string) (string, error) {
+	blocked, err := stopBlockFile(session)
+	if err != nil {
+		return "", err
+	}
+	return blocked + "-passed", nil
+}
 
 // recordPassedBlock keeps the block a stop passed through the valve for the next prompt to report: the turn ended with
 // it unresolved. A later stop finds no block standing and is judged again.
 func recordPassedBlock(session string) error {
-	return os.Rename(stopBlockFile(session), passedBlockFile(session))
+	blocked, err := stopBlockFile(session)
+	if err != nil {
+		return err
+	}
+	passed, err := passedBlockFile(session)
+	if err != nil {
+		return err
+	}
+	return os.Rename(blocked, passed)
 }
 
-// takePassedBlock returns, once, the reason of a block an earlier stop of the session passed through the valve.
-func takePassedBlock(session string) string {
-	path := passedBlockFile(session)
-	raw, err := os.ReadFile(path)
-	var block stopBlock
-	if err != nil || os.Remove(path) != nil || json.Unmarshal(raw, &block) != nil {
-		return ""
+// takePassedBlock returns, once, the reason of a block an earlier stop of the session passed through the valve: none
+// where no stop passed one, and why where the one kept cannot be read or taken.
+func takePassedBlock(session string) (string, error) {
+	path, err := passedBlockFile(session)
+	if err != nil {
+		return "", err
 	}
-	return block.Reason
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := os.Remove(path); err != nil {
+		return "", err
+	}
+	var block stopBlock
+	if err := json.Unmarshal(raw, &block); err != nil {
+		return "", fmt.Errorf("the passed block %s: %w", path, err)
+	}
+	return block.Reason, nil
 }
 
 // gateCommitting reports a gate committing now; a test of the stop gate, which
@@ -340,15 +392,25 @@ func runPostCommit(hookJSON string) {
 	input := parseHook(hookJSON)
 	// A session that lands here implements: it is recorded so, and takes the worktree's hold when it is free.
 	if guard.Landing(input.ToolInput.Command) {
-		recordImplementer(input.Session)
+		if err := recordImplementer(input.Session); err != nil {
+			warn("post-commit: the session is not recorded as one that lands here: %v", err)
+		}
 		if base, known := readTurnBase(input.Session); known && !base.Review {
 			base.Holder = holdWorktree(input.Session, false)
-			writeTurnBase(input.Session, base)
+			keepTurnBase(input.Session, base)
 		}
 	}
 	if strings.Contains(hookJSON, "cmd/gate") {
 		base, _ := readTurnBase(input.Session)
-		writeTurnBase(input.Session, base)
+		keepTurnBase(input.Session, base)
+	}
+}
+
+// keepTurnBase writes the turn's snapshot (writeTurnBase) and says where it cannot: the gate then reads the one before,
+// or none.
+func keepTurnBase(session string, base turnBase) {
+	if err := writeTurnBase(session, base); err != nil {
+		warn("the turn's snapshot is not kept, so the stop gate reads the one before it or none: %v", err)
 	}
 }
 
@@ -359,20 +421,21 @@ func implementer(session string) bool {
 	return err == nil && session != "" && slices.Contains(strings.Fields(string(listed)), session)
 }
 
-// recordImplementer records the session as one that has landed here.
-func recordImplementer(session string) {
+// recordImplementer records the session as one that has landed here, and says why it could not.
+func recordImplementer(session string) error {
 	if session == "" || strings.ContainsAny(session, " \t\r\n") || implementer(session) {
-		return
+		return nil
 	}
 	listed, err := processlock.Implementers.Place(".")
 	if err != nil {
-		return
+		return err
 	}
 	file, err := os.OpenFile(listed, os.O_WRONLY|os.O_CREATE|os.O_APPEND, stateFileMode)
-	if err == nil {
-		_, _ = file.WriteString(session + "\n")
-		_ = file.Close()
+	if err != nil {
+		return err
 	}
+	_, err = file.WriteString(session + "\n")
+	return errors.Join(err, file.Close())
 }
 
 // takeoverDeclaration opens the message of a session that takes a worktree from the session that holds it.
@@ -487,7 +550,13 @@ func runDoctrine(hookJSON string) {
 		return
 	}
 	// A turn never spans sessions -- any pending boundary is stale.
-	_ = os.Remove(turnBaseFile(session))
+	stale, err := turnBaseFile(session)
+	if err == nil {
+		err = os.Remove(stale)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		warn("the last session's turn snapshot stands: %v", err)
+	}
 	fmt.Println(doctrineText)
 	fmt.Println()
 	fmt.Println("Dispatched now (go run ./cmd/plan -next):")
@@ -510,7 +579,11 @@ func runDoctrine(hookJSON string) {
 		fmt.Println(delivery)
 	}
 	if root, err := os.Getwd(); err == nil {
-		texts := memoryTexts(root)
+		texts, err := memoryTexts(root)
+		if err != nil {
+			fmt.Printf("the session's memory is unread, so none of it is checked: %v\n", err)
+			texts = map[string]string{}
+		}
 		if beyond := repoanalysis.MemoryBeyondPointer(texts); len(beyond) != 0 {
 			fmt.Println()
 			fmt.Println("Session memory beyond its pointer (rules belong in skill.md or code; sort these there):")
@@ -544,7 +617,7 @@ func beginTurn(input hookInput) (review bool) {
 	if !review {
 		holder = holdWorktree(input.Session, strings.HasPrefix(opening, takeoverDeclaration))
 	}
-	writeTurnBase(input.Session, turnBase{Review: review, Holder: holder, Typed: typedPrompt(input.Prompt)})
+	keepTurnBase(input.Session, turnBase{Review: review, Holder: holder, Typed: typedPrompt(input.Prompt)})
 	// A requested stop rests on the latest prompt of the session that holds the worktree (plan.RequireStopRequest): a
 	// review session's prompt, or one sent away, neither asks nor clears it (SQA-487: every session's prompt had written
 	// or removed the one request, so a review's progress question removed the lead's before RecordStop read it).
@@ -568,7 +641,9 @@ func measurementRunNotice() string {
 
 func runPrompt(hookJSON string) {
 	input := parseHook(hookJSON)
-	if reason := takePassedBlock(input.Session); reason != "" {
+	if reason, err := takePassedBlock(input.Session); err != nil {
+		fmt.Printf("OVERGO STOP PASSED: the last turn may have ended through the Stop gate's retry valve; its block is unread: %v\n", err)
+	} else if reason != "" {
 		fmt.Printf("OVERGO STOP PASSED: the last turn ended through the Stop gate's retry valve with its block unresolved (%s); continue that work.\n", reason)
 	}
 	if beginTurn(input) {
@@ -592,12 +667,13 @@ func runPrompt(hookJSON string) {
 
 // --- IO helpers (git + plan + marker), thin wrappers around the pure verdict ---
 
-func gitHead() string {
+// gitHead is the checkout's HEAD commit, and why git names none.
+func gitHead() (string, error) {
 	out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"rev-parse", "HEAD"}})
 	if err != nil {
-		return "none"
+		return "", fmt.Errorf("the checkout's HEAD: %w", err)
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
 }
 
 type dirtyFact struct {
@@ -656,56 +732,93 @@ func typedPrompt(prompt string) bool {
 // writeTurnBase snapshots dirt and HEAD for the session at a prompt or commit
 // boundary, beside base's account of the turn: whether it is a review
 // session, who holds the worktree in its place, and whether a typed message began it.
-func writeTurnBase(session string, base turnBase) {
+func writeTurnBase(session string, base turnBase) error {
 	facts, err := currentDirtyFacts()
 	if err != nil {
-		return
+		return err
 	}
-	base.Head, base.Facts = gitHead(), facts
+	head, err := gitHead()
+	if err != nil {
+		return err
+	}
+	base.Head, base.Facts = head, facts
 	data, err := json.Marshal(base)
-	if err == nil {
-		_ = os.WriteFile(turnBaseFile(session), append(data, '\n'), stateFileMode)
+	if err != nil {
+		return err
 	}
+	path, err := turnBaseFile(session)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), stateFileMode)
 }
 
-// readTurnBase parses the session's snapshot; ok=false on a missing or legacy file.
+// readTurnBase parses the session's snapshot; ok=false on a missing or legacy file, and on one that cannot be read,
+// which the hook says.
 func readTurnBase(session string) (turnBase, bool) {
-	raw, err := os.ReadFile(turnBaseFile(session))
+	path, err := turnBaseFile(session)
 	if err != nil {
+		warn("the turn's snapshot has no place, so none is read: %v", err)
 		return turnBase{}, false
 	}
-	return readTurnBaseFrom(raw)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return turnBase{}, false
+	}
+	if err != nil {
+		warn("the turn's snapshot %s is unread, so none is: %v", path, err)
+		return turnBase{}, false
+	}
+	base, ok, err := readTurnBaseFrom(raw)
+	if err != nil {
+		warn("the turn's snapshot %s does not decode, so none is read: %v", path, err)
+		return turnBase{}, false
+	}
+	return base, ok
 }
 
 // readTurnBaseFrom parses snapshot bytes; ok=false for the legacy headless
-// (facts-array) format.
-func readTurnBaseFrom(raw []byte) (turnBase, bool) {
-	var base turnBase
-	if json.Unmarshal(raw, &base) != nil || base.Head == "" {
-		return turnBase{}, false
+// (facts-array) format and a snapshot that names no HEAD, and why for bytes
+// that are no snapshot.
+func readTurnBaseFrom(raw []byte) (turnBase, bool, error) {
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		return turnBase{}, false, nil
 	}
-	return base, true
+	var base turnBase
+	if err := json.Unmarshal(raw, &base); err != nil {
+		return turnBase{}, false, err
+	}
+	if base.Head == "" {
+		return turnBase{}, false, nil
+	}
+	return base, true, nil
 }
 
 // headAdvancedSinceTurnStart reports whether a gate commit landed this turn.
-// A missing or legacy snapshot fails toward ALLOW (progressed=true): without a
-// baseline the gate cannot prove the turn made no progress, and the harassment
-// direction is the wrong error.
+// A missing or legacy snapshot, or a HEAD git does not name, fails toward
+// ALLOW (progressed=true): without a baseline the gate cannot prove the turn
+// made no progress, and the harassment direction is the wrong error.
 func headAdvancedSinceTurnStart(session string) bool {
 	base, ok := readTurnBase(session)
 	if !ok {
 		return true
 	}
-	return gitHead() != base.Head
+	head, err := gitHead()
+	if err != nil {
+		warn("stop: whether the turn landed is unread, so it reads as progressed: %v", err)
+		return true
+	}
+	return head != base.Head
 }
 
 // hasTurnCreatedDirt reports whether dirt exists beyond the turn-start snapshot.
 // A missing or unreadable snapshot FAILS SAFE toward the old behavior -- all
 // dirt blocks -- so a lost marker errs toward "commit your work", never toward
-// orphaning it.
+// orphaning it; the hook says why.
 func hasTurnCreatedDirt(session string) bool {
 	current, currentErr := currentDirtyFacts()
 	if currentErr != nil {
+		warn("stop: the checkout's dirt is unread, so the turn is held to it: %v", currentErr)
 		return true
 	}
 	base, ok := readTurnBase(session)
@@ -734,10 +847,14 @@ func turnCreatedDirt(base, current []dirtyFact) []dirtyFact {
 	return created
 }
 
+// workIdentity names a dirty file's bytes by their digest: "missing" for one gone, and why for one that cannot be read.
 func workIdentity(path string) string {
 	file, err := os.Open(filepath.FromSlash(path))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return "missing"
+	}
+	if err != nil {
+		return "unreadable: " + err.Error()
 	}
 	hash := sha256.New()
 	_, copyErr := io.Copy(hash, file)

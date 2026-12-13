@@ -148,8 +148,8 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	if err != nil || !bytes.Contains(data, []byte("\"consumed\":")) {
 		t.Fatalf("phase input identity missing: %s %v", data, err)
 	}
-	if got := bound(ModelValidation{Kind: recipe.TaskImageGen, Validation: "image-proof", Location: weights}).Consumed; got != "" {
-		t.Fatalf("unbound command read inputs: %s", got)
+	if got := bound(ModelValidation{Kind: recipe.TaskImageGen, Validation: "image-proof", Location: weights}).Consumed; !strings.HasPrefix(got, "no command: ") {
+		t.Fatalf("an unbound command consumes %q, want no file read, the missing binding named", got)
 	}
 	replace(beside, "{\"do_resize\":true}")
 	if resumed(proof()) || !resumed(serving()) || !resumed(smoke()) {

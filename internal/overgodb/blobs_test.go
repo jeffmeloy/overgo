@@ -17,7 +17,8 @@ func (b blobStore) has(t *testing.T, id artifact.ID) bool {
 	if _, statErr := os.Stat(destination); statErr == nil {
 		return true
 	}
-	_, _, found := b.packed(id)
+	_, _, found, err := b.packed(id)
+	testcheck.NoError(t, err)
 	return found
 }
 

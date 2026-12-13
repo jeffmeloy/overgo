@@ -1195,7 +1195,11 @@ func (l *landing) collectShapeCounts(output string) {
 // testFailure is a failed run's refusal: the tests and packages it failed, from go test's -json output or from the line
 // a lane printed for them, else err (refusedBy).
 func testFailure(output string, err error) error {
-	if summary := testevidence.FailureSummary(output); summary != "" {
+	summary, unread := testevidence.FailureSummary(output)
+	if unread != nil {
+		return errors.Join(err, fmt.Errorf("its go test events are unread: %w", unread))
+	}
+	if summary != "" {
 		return errors.New(testevidence.FailedTests + summary)
 	}
 	if _, failures, found := strings.Cut(output, testevidence.FailedTests); found {
@@ -1434,9 +1438,16 @@ func ranPackages(output string) string {
 	cached := map[string]bool{}
 	var ran []event
 	for line := range strings.Lines(output) {
+		// go test writes its build's output beside its events, and a line of it is no event.
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
 		var parsed event
+		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+			return "go test's events do not read: " + err.Error()
+		}
 		// A subtest's time is its parent's too, so it is left to its parent.
-		if json.Unmarshal([]byte(line), &parsed) != nil || strings.Contains(parsed.Test, "/") {
+		if strings.Contains(parsed.Test, "/") {
 			continue
 		}
 		switch {

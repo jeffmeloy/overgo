@@ -18,6 +18,8 @@ type laneStep struct {
 	pkg       int
 	test      string
 	fallback  landing.ReachFallback
+	// unlisted is why the package's tests could not be listed, so the step runs it whole.
+	unlisted error
 }
 
 // testSteps are the steps a lane takes (lanes-yield): each of its packages' tests one at a time, as the lane lists and
@@ -34,7 +36,7 @@ func testSteps(root string, lane landing.CycleLane, standing func(pkg, test stri
 	for index, pkg := range lane.Packages {
 		names, err := lane.Tests(root, pkg)
 		if err != nil {
-			steps = append(steps, laneStep{arguments: lane.Run(pkg, ""), path: pkg, pkg: index})
+			steps = append(steps, laneStep{arguments: lane.Run(pkg, ""), path: pkg, pkg: index, unlisted: err})
 			continue
 		}
 		for _, name := range names {

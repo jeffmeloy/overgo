@@ -28,9 +28,14 @@ const pushCredentialHelper = "credential.helper=manager"
 
 // pushArguments returns git's arguments to publish commit to remote's main. It honors any
 // credential.helper configured on the host or repository, and falls back to credential.helper=manager
-// only when no helper is configured and git-credential-manager is installed.
-func pushArguments(ctx context.Context, root, remote, commit string) []string {
-	return pushArgumentsWith(remote, commit, hasConfiguredCredentialHelper(ctx, root), hasGitCredentialManager(ctx, root))
+// only when no helper is configured and git-credential-manager is installed; git that names no place of its own
+// commands is an error.
+func pushArguments(ctx context.Context, root, remote, commit string) ([]string, error) {
+	manager, err := hasGitCredentialManager(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	return pushArgumentsWith(remote, commit, hasConfiguredCredentialHelper(ctx, root), manager), nil
 }
 
 func pushArgumentsWith(remote, commit string, configuredHelper, hasManager bool) []string {
@@ -45,21 +50,21 @@ func hasConfiguredCredentialHelper(ctx context.Context, root string) bool {
 	return err == nil && strings.TrimSpace(string(output)) != ""
 }
 
-func hasGitCredentialManager(ctx context.Context, root string) bool {
+func hasGitCredentialManager(ctx context.Context, root string) (bool, error) {
 	if _, err := processcontrol.LookPath("git-credential-manager"); err == nil {
-		return true
+		return true, nil
 	}
 	execPath, err := gitauthority.Query(ctx, root, "--exec-path")
 	if err != nil {
-		return false
+		return false, fmt.Errorf("git's own commands: %w", err)
 	}
 	dir := strings.TrimSpace(string(execPath))
 	for _, name := range []string{"git-credential-manager"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // pushNamed publishes the commit the owner names to the remote's main, which only the owner
@@ -93,7 +98,11 @@ func pushNamed(ctx context.Context, root, name, remote string, confirmed, worker
 	}
 	push := func() error {
 		var output bytes.Buffer
-		arguments := append([]string{"git", "-C", root}, gitauthority.WriterArguments(pushArguments(ctx, root, remote, commit)...)...)
+		pushing, err := pushArguments(ctx, root, remote, commit)
+		if err != nil {
+			return err
+		}
+		arguments := append([]string{"git", "-C", root}, gitauthority.WriterArguments(pushing...)...)
 		if err := runToolEnv(ctx, append(gitauthority.RepositoryEnvironment(), pushPromptlessEnv...), nil, &output, &output, arguments...); err != nil {
 			return fmt.Errorf("git push: %w: %s", err, strings.TrimSpace(output.String()))
 		}

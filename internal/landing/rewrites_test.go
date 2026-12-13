@@ -32,22 +32,25 @@ func TestTheFixStageWritesWhatARuleRefused(t *testing.T) {
 		"\tif err = run(3); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
 		"\tif err != nil {\n\t\t// why it matters\n\t\tt.Fatal(err)\n\t}\n" +
 		"\tif err != nil {\n\t\tt.Fatalf(\"run: %v\", err)\n\t}\n}\n"
-	if got := string(oneCallChecks([]byte(before), "fixture/internal/testcheck")); got != after {
+	if got := string(testcheck.Must(oneCallChecks([]byte(before), "fixture/internal/testcheck"))(t)); got != after {
 		t.Fatalf("the checks are rewritten as\n%s\nwant\n%s", got, after)
 	}
 	// Among the module's imports, and under the name the file already calls the package by.
 	grouped := "package p\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/plan\"\n)\n\nfunc TestOne(tb testing.TB) {\n\tif err := plan.Run(); err != nil {\n\t\ttb.Fatal(err)\n\t}\n}\n"
-	if got := string(oneCallChecks([]byte(grouped), "fixture/internal/testcheck")); !strings.Contains(got, "\t\"fixture/internal/plan\"\n\t\"fixture/internal/testcheck\"\n)") || !strings.Contains(got, "\ttestcheck.NoError(tb, plan.Run())\n") {
+	if got := string(testcheck.Must(oneCallChecks([]byte(grouped), "fixture/internal/testcheck"))(t)); !strings.Contains(got, "\t\"fixture/internal/plan\"\n\t\"fixture/internal/testcheck\"\n)") || !strings.Contains(got, "\ttestcheck.NoError(tb, plan.Run())\n") {
 		t.Fatalf("a file that imports the module is rewritten as\n%s", got)
 	}
 	named := "package p\n\nimport (\n\t\"testing\"\n\n\tcheck \"fixture/internal/testcheck\"\n)\n\nfunc TestOne(t *testing.T) {\n\tif err := run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n"
-	if got := string(oneCallChecks([]byte(named), "fixture/internal/testcheck")); strings.Count(got, "internal/testcheck") != 1 || !strings.Contains(got, "\tcheck.NoError(t, run())\n") {
+	if got := string(testcheck.Must(oneCallChecks([]byte(named), "fixture/internal/testcheck"))(t)); strings.Count(got, "internal/testcheck") != 1 || !strings.Contains(got, "\tcheck.NoError(t, run())\n") {
 		t.Fatalf("a file that imports the package under a name of its own is rewritten as\n%s", got)
 	}
-	for name, kept := range map[string]string{"no such check": "package p\n\nfunc a() {}\n", "does not parse": "package p\n\nfunc a( {\n"} {
-		if got := oneCallChecks([]byte(kept), "fixture/internal/testcheck"); !bytes.Equal(got, []byte(kept)) {
-			t.Errorf("a file that has %s is rewritten as\n%s", name, got)
-		}
+	const kept = "package p\n\nfunc a() {}\n"
+	if got := testcheck.Must(oneCallChecks([]byte(kept), "fixture/internal/testcheck"))(t); !bytes.Equal(got, []byte(kept)) {
+		t.Errorf("a file that has no such check is rewritten as\n%s", got)
+	}
+	// A file that does not parse is refused as the build would refuse it, never rewritten.
+	if got, err := oneCallChecks([]byte("package p\n\nfunc a( {\n"), "fixture/internal/testcheck"); err == nil {
+		t.Errorf("a file that does not parse is rewritten as\n%s, want why it does not parse", got)
 	}
 
 	const serial = "package p\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {\n\twork()\n}\n\nfunc TestSets(t *testing.T) {\n\tt.Setenv(\"A\", \"b\")\n}\n\n" +
@@ -152,13 +155,13 @@ func TestRedeclaredValue(t *testing.T) {
 	_ = got
 }
 `
-	if got := string(mustCallValues([]byte(before), "fixture/internal/testcheck")); got != want {
+	if got := string(testcheck.Must(mustCallValues([]byte(before), "fixture/internal/testcheck"))(t)); got != want {
 		t.Fatalf("mustCallValues produced:\n%s\nwant:\n%s", got, want)
 	}
 
 	// Chained after oneCallChecks: v, err := load(1); if err != nil { t.Fatal(err) } -> v := testcheck.Must(load(1))(t).
 	const threeLine = "package p\n\nimport \"testing\"\n\nfunc TestChain(t *testing.T) {\n\tgot, err := load(1)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_ = got\n}\n"
-	chained := mustCallValues(oneCallChecks([]byte(threeLine), "fixture/internal/testcheck"), "fixture/internal/testcheck")
+	chained := testcheck.Must(mustCallValues(testcheck.Must(oneCallChecks([]byte(threeLine), "fixture/internal/testcheck"))(t), "fixture/internal/testcheck"))(t)
 	if !strings.Contains(string(chained), "\tgot := testcheck.Must(load(1))(t)\n") {
 		t.Fatalf("chained rewrite produced:\n%s", chained)
 	}

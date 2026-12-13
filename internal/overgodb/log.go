@@ -583,9 +583,13 @@ func (l *recordLog) readFrames(result replayResult, anchor replayAnchor, submit 
 		if errors.Is(err, io.EOF) && count == 0 {
 			break
 		}
-		if err != nil {
+		// A header the file ends inside never reached the disk whole: a crash cut it, and the journal ends before it.
+		if errors.Is(err, io.ErrUnexpectedEOF) {
 			result.recovered = true
 			break
+		}
+		if err != nil {
+			return replayResult{}, fmt.Errorf("overgodb: frame at %d: %w", frameStart, err)
 		}
 		payloadSize, record, err := decodeFrameHeader(frameHeader)
 		if err != nil {
@@ -600,9 +604,12 @@ func (l *recordLog) readFrames(result replayResult, anchor replayAnchor, submit 
 			return replayResult{}, fmt.Errorf("overgodb: frame at %d exceeds payload limit", frameStart)
 		}
 		body := make([]byte, int(payloadSize)+crc32.Size)
-		if _, err := io.ReadFull(l.file, body); err != nil {
+		if _, err := io.ReadFull(l.file, body); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			// A payload the file ends inside, or before, was cut by a crash as a header can be.
 			result.recovered = true
 			break
+		} else if err != nil {
+			return replayResult{}, fmt.Errorf("overgodb: frame at %d: %w", frameStart, err)
 		}
 		record.payload = body[:payloadSize]
 		record.segment = l.segment

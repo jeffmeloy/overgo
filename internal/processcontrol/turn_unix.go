@@ -61,7 +61,9 @@ func heldTurnRecords(prefix string) ([]turnRecord, error) {
 			continue
 		}
 		if !strings.HasSuffix(name, unixTurnRecordSuffix) {
-			pruneDeadUnixEntry(dir, name, self)
+			if err := pruneDeadUnixEntry(dir, name, self); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		path := filepath.Join(dir, name)
@@ -72,19 +74,26 @@ func heldTurnRecords(prefix string) ([]turnRecord, error) {
 		if err != nil {
 			return nil, fmt.Errorf("processcontrol: read turn record %s: %w", path, err)
 		}
+		// A turn record is written whole and moved into place (recordTurn), so one that does not decode is corrupt.
 		var record turnRecord
-		if json.Unmarshal(data, &record) != nil {
-			continue
+		if err := json.Unmarshal(data, &record); err != nil {
+			return nil, fmt.Errorf("processcontrol: turn record %s: %w", path, err)
 		}
 		if record.Process == self {
 			continue
 		}
-		if isUnixTurnLive(record.Name, record.Process) {
+		live, err := isUnixTurnLive(record.Name, record.Process)
+		if err != nil {
+			return nil, err
+		}
+		if live {
 			if strings.HasPrefix(record.Name, prefix) {
 				held = append(held, record)
 			}
 		} else if record.Process == 0 || !ProcessAlive(int(record.Process)) {
-			pruneDeadUnixTurnRecord(record.Name, path)
+			if err := pruneDeadUnixTurnRecord(record.Name, path); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return held, nil
@@ -97,92 +106,111 @@ func parseUnixEntryPID(name, token string) (uint32, bool) {
 		return 0, false
 	}
 	pidStr, _, _ := strings.Cut(after, ".")
-	pid64, err := strconv.ParseUint(pidStr, 10, 32)
-	if err != nil {
+	return entryPID(pidStr)
+}
+
+// entryPID is the process id a resource filename names after its token; a name whose id does not read as one, the
+// only failures ParseUint has, is no process's entry.
+func entryPID(text string) (uint32, bool) {
+	pid64, err := strconv.ParseUint(text, 10, 32)
+	if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
 		return 0, false
 	}
 	return uint32(pid64), true
 }
 
-// removeUnlockedFile unlinks path only when it already exists and no process holds an flock on it (unlock).
-func removeUnlockedFile(path string) {
+// removeUnlockedFile unlinks path only when it already exists and no process holds an flock on it (unlock); one gone
+// before it is opened is gone already.
+func removeUnlockedFile(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	_ = unlock(path, f)
+	if err != nil {
+		return fmt.Errorf("processcontrol: prune %s: %w", path, err)
+	}
+	return unlock(path, f)
+}
+
+// removeGone unlinks a dead process's file; one another scan removed first is gone already.
+func removeGone(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("processcontrol: prune %s: %w", path, err)
+	}
+	return nil
 }
 
 // pruneDeadUnixEntry removes, during a directory scan, a lock file no process holds, which its last holder had left as
 // it ended, and a dead process's member, refusal, or temp record file.
-func pruneDeadUnixEntry(dir, name string, self uint32) {
+func pruneDeadUnixEntry(dir, name string, self uint32) error {
+	path := filepath.Join(dir, name)
 	if strings.HasSuffix(name, unixTurnLockSuffix) || strings.HasSuffix(name, unixTransactionLockSuffix) ||
 		strings.HasSuffix(name, unixResourceLockSuffix) || strings.Contains(name, unixPartToken) {
-		removeUnlockedFile(filepath.Join(dir, name))
-		return
+		return removeUnlockedFile(path)
 	}
-	if pid, ok := parseUnixEntryPID(name, unixHolderToken); ok {
-		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
-			removeUnlockedFile(filepath.Join(dir, name))
-		}
-		return
-	}
-	if pid, ok := parseUnixEntryPID(name, unixWaiterToken); ok {
-		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
-			removeUnlockedFile(filepath.Join(dir, name))
-		}
-		return
-	}
-	if pid, ok := parseUnixEntryPID(name, unixRefusedToken); ok {
-		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
-			_ = os.Remove(filepath.Join(dir, name))
-		}
-		return
-	}
-	if pid, ok := parseUnixEntryPID(name, unixTurnRecordSuffix+".tmp."); ok {
-		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
-			_ = os.Remove(filepath.Join(dir, name))
+	dead := func(pid uint32) bool { return pid != self && (pid == 0 || !ProcessAlive(int(pid))) }
+	for _, token := range []string{unixHolderToken, unixWaiterToken} {
+		if pid, ok := parseUnixEntryPID(name, token); ok {
+			if dead(pid) {
+				return removeUnlockedFile(path)
+			}
+			return nil
 		}
 	}
+	for _, token := range []string{unixRefusedToken, unixTurnRecordSuffix + ".tmp."} {
+		if pid, ok := parseUnixEntryPID(name, token); ok {
+			if dead(pid) {
+				return removeGone(path)
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // pruneDeadUnixTurnRecord removes a dead holder's turn record, and its turn lock, when no live process holds that lock.
-func pruneDeadUnixTurnRecord(name, recordPath string) {
+func pruneDeadUnixTurnRecord(name, recordPath string) error {
 	lockPath, err := unixLockPath(name, unixTurnLockSuffix)
 	if err != nil {
-		return
+		return err
 	}
 	f, err := os.OpenFile(lockPath, os.O_RDWR, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return removeGone(recordPath)
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			_ = os.Remove(recordPath)
-		}
-		return
+		return fmt.Errorf("processcontrol: the lock of turn %q: %w", name, err)
 	}
+	var removed error
 	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-		_ = os.Remove(recordPath)
+		removed = removeGone(recordPath)
 	}
-	_ = unlock(lockPath, f)
+	return errors.Join(removed, unlock(lockPath, f))
 }
 
-func isUnixTurnLive(name string, pid uint32) bool {
+// isUnixTurnLive says whether the process that recorded the turn named holds it still: it runs, and holds the turn's
+// lock, which one gone holds no more.
+func isUnixTurnLive(name string, pid uint32) (bool, error) {
 	if pid == 0 || !ProcessAlive(int(pid)) {
-		return false
+		return false, nil
 	}
 	lockPath, err := unixLockPath(name, unixTurnLockSuffix)
 	if err != nil {
-		return false
+		return false, err
 	}
 	f, err := os.Open(lockPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, fmt.Errorf("processcontrol: the lock of turn %q: %w", name, err)
 	}
 	defer f.Close()
 	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
 func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() error, error) {
@@ -243,11 +271,13 @@ func turnHolder(name string) (turnRecord, bool, error) {
 	if err != nil {
 		return turnRecord{}, false, fmt.Errorf("processcontrol: read turn %q: %w", name, err)
 	}
+	// A turn record is written whole and moved into place (recordTurn), so one that does not decode is corrupt.
 	var record turnRecord
-	if json.Unmarshal(data, &record) != nil {
-		return turnRecord{}, false, nil
+	if err := json.Unmarshal(data, &record); err != nil {
+		return turnRecord{}, false, fmt.Errorf("processcontrol: turn %q's record: %w", name, err)
 	}
-	return record, isUnixTurnLive(name, record.Process), nil
+	live, err := isUnixTurnLive(name, record.Process)
+	return record, live, err
 }
 
 func turnUsers(name string) ([]uint32, error) {
@@ -326,11 +356,10 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 		path := filepath.Join(dir, entryName)
 		rest := strings.TrimPrefix(entryName, prefix)
 		pidStr, _, _ := strings.Cut(rest, ".")
-		pid64, parseErr := strconv.ParseUint(pidStr, 10, 32)
-		if parseErr != nil {
+		pid, isEntry := entryPID(pidStr)
+		if !isEntry {
 			continue
 		}
-		pid := uint32(pid64)
 		if (!includeSelf && pid == self) || seen[pid] {
 			continue
 		}

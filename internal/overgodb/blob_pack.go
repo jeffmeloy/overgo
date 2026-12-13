@@ -50,7 +50,8 @@ type blobPack struct {
 // open opens the pack under root and returns it with its verified index,
 // read again when the file is not the one the index was read from: a pack is
 // published by a rename, never written in place. A store with no pack has
-// neither; a pack whose index does not match its digest has no index.
+// neither; a pack whose index does not read or match its digest is damaged,
+// an error, and holds nothing a read could take for absent.
 func (p *blobPack) open(root string) (*os.File, []byte, error) {
 	file, err := os.Open(filepath.Join(root, blobPackFilename))
 	if errors.Is(err, os.ErrNotExist) {
@@ -66,15 +67,27 @@ func (p *blobPack) open(root string) (*os.File, []byte, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.file == nil || !os.SameFile(p.file, info) {
-		p.file, p.index = info, readPackIndex(io.NewSectionReader(file, 0, info.Size()))
+		index, err := readPackIndex(io.NewSectionReader(file, 0, info.Size()))
+		if err != nil {
+			return nil, nil, errors.Join(err, file.Close())
+		}
+		p.file, p.index = info, index
 	}
 	return file, p.index, nil
 }
 
-func readPackIndex(file *io.SectionReader) []byte {
+// errPackDamaged is a pack whose header or index does not read as one, or does not match its digest.
+var errPackDamaged = errors.New("overgodb: blob pack index does not match its digest")
+
+// readPackIndex reads a pack's index and holds it to its digest; a pack that does not read so is damaged
+// (errPackDamaged).
+func readPackIndex(file *io.SectionReader) ([]byte, error) {
 	header := make([]byte, packHeaderBytes)
-	if _, err := io.ReadFull(file, header); err != nil || string(header[:len(blobPackMagic)]) != blobPackMagic {
-		return nil
+	if _, err := io.ReadFull(file, header); err != nil {
+		return nil, fmt.Errorf("%w: its header: %w", errPackDamaged, err)
+	}
+	if string(header[:len(blobPackMagic)]) != blobPackMagic {
+		return nil, fmt.Errorf("%w: its header names no pack", errPackDamaged)
 	}
 	// The index and its digest must fit in the file after the header, so a
 	// damaged count is refused before it sizes an allocation; the division
@@ -82,17 +95,17 @@ func readPackIndex(file *io.SectionReader) []byte {
 	count := binary.BigEndian.Uint64(header[len(blobPackMagic):])
 	room := file.Size() - int64(packHeaderBytes) - sha256.Size
 	if room < 0 || count > uint64(room)/uint64(packEntryBytes) {
-		return nil
+		return nil, fmt.Errorf("%w: an index of %d entries does not fit its file", errPackDamaged, count)
 	}
 	index := make([]byte, count*uint64(packEntryBytes)+sha256.Size)
 	if _, err := io.ReadFull(file, index); err != nil {
-		return nil
+		return nil, fmt.Errorf("%w: its index: %w", errPackDamaged, err)
 	}
 	index, digest := index[:len(index)-sha256.Size], index[len(index)-sha256.Size:]
 	if sum := sha256.Sum256(index); !bytes.Equal(sum[:], digest) {
-		return nil
+		return nil, errPackDamaged
 	}
-	return index
+	return index, nil
 }
 
 func packKey(id artifact.ID) ([]byte, error) {
@@ -103,30 +116,34 @@ func packKey(id artifact.ID) ([]byte, error) {
 	return append([]byte{byte(id.Kind())}, digest...), nil
 }
 
-// packed finds where the pack holds id's payload.
-func (b blobStore) packed(id artifact.ID) (offset int64, size int64, found bool) {
-	// A pack that cannot be opened has no index, so it holds nothing.
-	file, index, _ := b.pack.open(b.root)
+// packed finds where the pack holds id's payload, and says why the pack cannot be read.
+func (b blobStore) packed(id artifact.ID) (offset int64, size int64, found bool, err error) {
+	file, index, err := b.pack.open(b.root)
+	if err != nil {
+		return 0, 0, false, err
+	}
 	if file != nil {
-		_ = file.Close()
+		if err := file.Close(); err != nil {
+			return 0, 0, false, err
+		}
 	}
 	return packEntry(index, id)
 }
 
-// packEntry finds where the pack index names holds id's payload.
-func packEntry(index []byte, id artifact.ID) (offset int64, size int64, found bool) {
+// packEntry finds where the pack index names holds id's payload; an identity no blob has is an error.
+func packEntry(index []byte, id artifact.ID) (offset int64, size int64, found bool, err error) {
 	key, err := packKey(id)
 	if err != nil {
-		return offset, size, found
+		return 0, 0, false, err
 	}
 	at, found := sort.Find(len(index)/packEntryBytes, func(entry int) int {
 		return bytes.Compare(key, index[entry*packEntryBytes:][:packKeyBytes])
 	})
 	if !found {
-		return offset, size, found
+		return 0, 0, false, nil
 	}
 	place := index[at*packEntryBytes+packKeyBytes:]
-	return int64(binary.BigEndian.Uint64(place)), int64(binary.BigEndian.Uint32(place[8:])), true
+	return int64(binary.BigEndian.Uint64(place)), int64(binary.BigEndian.Uint32(place[8:])), true, nil
 }
 
 // VerifyBlobs holds every live blob to its identity, loose or packed, and
@@ -156,8 +173,11 @@ func (s *Store) VerifyBlobs(ctx context.Context) (int, error) {
 		}
 		if _, statErr := os.Stat(path); statErr == nil {
 			err = s.blobs.verify(ctx, id)
-		} else if _, _, packed := packEntry(index, id); !packed {
-			err = fmt.Errorf("overgodb: blob %s is neither loose nor packed", id)
+		} else {
+			var packed bool
+			if _, _, packed, err = packEntry(index, id); err == nil && !packed {
+				err = fmt.Errorf("overgodb: blob %s is neither loose nor packed", id)
+			}
 		}
 		if err != nil {
 			return checked, err

@@ -20,18 +20,23 @@ func memoryFolder(root string) string {
 }
 
 // memoryTexts are the project's memory files, found where Claude keeps them
-// for this checkout (memoryFolder).
-func memoryTexts(root string) map[string]string {
+// for this checkout (memoryFolder), and why they cannot be read.
+func memoryTexts(root string) (map[string]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	matches, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", memoryFolder(root), "memory", "*.md"))
+	matches, err := filepath.Glob(filepath.Join(home, ".claude", "projects", memoryFolder(root), "memory", "*.md"))
+	if err != nil {
+		return nil, err
+	}
 	texts := map[string]string{}
 	for _, match := range matches {
-		if data, err := os.ReadFile(match); err == nil {
-			texts["memory/"+filepath.Base(match)] = string(data)
+		data, err := os.ReadFile(match)
+		if err != nil {
+			return nil, err
 		}
+		texts["memory/"+filepath.Base(match)] = string(data)
 	}
-	return texts
+	return texts, nil
 }

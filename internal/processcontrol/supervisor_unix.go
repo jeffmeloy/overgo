@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -345,17 +346,25 @@ func (t processTree) terminate() error {
 		return err
 	}
 	// Wait until the kernel has transitioned every member of the killed process group out of live state.
-	for syscall.Kill(-t.pgid, 0) == nil && processGroupAlive(t.pgid) {
+	for syscall.Kill(-t.pgid, 0) == nil {
+		alive, err := processGroupAlive(t.pgid)
+		if err != nil {
+			return err
+		}
+		if !alive {
+			break
+		}
 		runtime.Gosched()
 	}
 	return nil
 }
 
-// processGroupAlive reports whether any non-zombie process still belongs to pgid.
-func processGroupAlive(pgid int) bool {
+// processGroupAlive reports whether any non-zombie process still belongs to pgid, and why the processes cannot be
+// listed.
+func processGroupAlive(pgid int) (bool, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return false
+		return false, fmt.Errorf("processcontrol: the processes of group %d: %w", pgid, err)
 	}
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
@@ -364,10 +373,10 @@ func processGroupAlive(pgid int) bool {
 		}
 		memberPgid, err := syscall.Getpgid(pid)
 		if err == nil && memberPgid == pgid && ProcessAlive(pid) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (t processTree) close() error { return nil }
@@ -375,7 +384,12 @@ func (t processTree) close() error { return nil }
 // ProcessAlive reports whether the process still runs: signal 0 performs
 // the existence check, and /proc/<pid>/stat excludes zombie/dead states.
 func ProcessAlive(pid int) bool {
-	if pid <= 0 || syscall.Kill(pid, 0) != nil {
+	if pid <= 0 {
+		return false
+	}
+	// Signal 0 says the process does not exist (ESRCH), or that it is no process of ours (EPERM): a pid one of ours
+	// recorded names another user's process only once its own ended and the id was given again.
+	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM) {
 		return false
 	}
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
@@ -397,29 +411,38 @@ func runningStat(data []byte, err error) bool {
 	return true
 }
 
-// ProcessStart reads the process start time (field 22 in /proc/<pid>/stat, in clock ticks) on Linux.
+// ProcessStart reads the process start time (field 22 in /proc/<pid>/stat, in clock ticks) on Linux: none for a
+// process that has ended, and none, said, for one whose stat does not read.
 func ProcessStart(pid int) (int64, bool) {
 	if pid <= 0 {
 		return 0, false
 	}
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	start, err := processStart(pid)
+	if errors.Is(err, errProcessGone) {
+		return 0, false
+	}
 	if err != nil {
-		return 0, false
-	}
-	idx := strings.LastIndexByte(string(data), ')')
-	if idx < 0 || idx+2 >= len(data) {
-		return 0, false
-	}
-	fields := strings.Fields(string(data[idx+2:]))
-	// Field 3 is fields[0] (state); field 22 (starttime) is fields[19].
-	if len(fields) <= 19 {
-		return 0, false
-	}
-	start, err := strconv.ParseInt(fields[19], 10, 64)
-	if err != nil {
+		log.Printf("processcontrol: no start of process %d is known: %v", pid, err)
 		return 0, false
 	}
 	return start, true
+}
+
+// processStart is the start time /proc/<pid>/stat gives a process (ProcessStart).
+func processStart(pid int) (int64, error) {
+	_, fields, err := procStat(pid)
+	if err != nil {
+		return 0, err
+	}
+	// Field 3 is fields[0] (state); field 22 (starttime) is fields[19].
+	if len(fields) <= 19 {
+		return 0, fmt.Errorf("processcontrol: process %d's stat holds %d fields after its name, none its start", pid, len(fields))
+	}
+	start, err := strconv.ParseInt(fields[19], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("processcontrol: process %d's start: %w", pid, err)
+	}
+	return start, nil
 }
 
 func (t processTree) wait() (bool, error) { return false, nil }

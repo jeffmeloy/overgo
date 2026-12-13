@@ -2,6 +2,8 @@ package main
 
 import (
 	"cmp"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,14 +47,24 @@ func listLeftovers(repository, backups string) ([]leftover, error) {
 	var found []leftover
 	for _, path := range slices.Concat(superseded, sealed) {
 		info, err := os.Stat(path)
-		if err != nil || !info.IsDir() {
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
 			continue
 		}
 		entry := leftover{Path: path, Kind: leftoverSuperseded, Modified: info.ModTime()}
 		if filepath.Dir(path) == filepath.Clean(backups) {
 			seal, err := overgodb.ReadBackupSeal(path)
-			if err != nil {
+			// A folder of the backups that holds no seal is no backup a restore reads, and is left as it lies.
+			if errors.Is(err, fs.ErrNotExist) {
 				continue
+			}
+			if err != nil {
+				return nil, err
 			}
 			entry.Kind, entry.Sequence = leftoverBackup, seal.Sequence
 		}

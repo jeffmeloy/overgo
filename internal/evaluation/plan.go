@@ -111,9 +111,12 @@ func PromptingNamed(label string) (prompting, error) {
 			return known, nil
 		}
 	}
-	return "", fmt.Errorf("evaluation: protocol %q is not one a local model is asked under; accepted are %s, %s and %s",
-		label, PromptingRawCompletion.Label(), PromptingChatTemplate.Label(), PromptingReasoning.Label())
+	return "", fmt.Errorf("%w: %q; accepted are %s, %s and %s",
+		ErrUnknownPrompting, label, PromptingRawCompletion.Label(), PromptingChatTemplate.Label(), PromptingReasoning.Label())
 }
+
+// ErrUnknownPrompting is a protocol label that is none a local model is asked under (PromptingNamed).
+var ErrUnknownPrompting = errors.New("evaluation: the protocol is not one a local model is asked under")
 
 type ExactAuthorities struct {
 	ModelDefinition artifact.ID

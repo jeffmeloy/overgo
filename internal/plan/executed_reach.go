@@ -148,7 +148,7 @@ func ExecutedFunctions(root, module, profile string) ([]string, error) {
 		}
 		start, err := strconv.Atoi(strings.SplitN(position, ".", 2)[0])
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("plan: coverage profile %s: the block %q: %w", profile, fields[0], err)
 		}
 		known, read := spans[relative]
 		if !read {
@@ -278,7 +278,8 @@ func StillSpawns(root, pkg string, kept TestReach) bool {
 // instead (spawnStarters), and one that runs git, ffmpeg or a browser starts none of the module's code.
 func TestSpawns(root, pkg, test string) bool {
 	graph := packageCalls(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkg, "./"))))
-	if graph.unreadable {
+	// A package whose test files do not parse is read as one whose tests start the module's code, so they run.
+	if graph.unreadable != nil {
 		return true
 	}
 	reached, pending := map[string]bool{test: true}, []string{test}
@@ -301,7 +302,7 @@ func TestSpawns(root, pkg, test string) bool {
 
 // callGraph is what a package directory's test files declare: each function by its key (a function by its name, a
 // method by its receiver's type and its name), the functions its body calls or takes as a value, and whether it starts
-// the module's code itself (startsModuleCode); unreadable where a file does not parse. A body's every identifier had
+// the module's code itself (startsModuleCode); unreadable is why a file does not parse. A body's every identifier had
 // been taken for a call, so a variable or field named as a method that starts a process, an audio fixture's profile,
 // marked six tests of internal/audioparity that start none (SQA-746).
 type callGraph struct {
@@ -312,7 +313,7 @@ type callGraph struct {
 	// calls are, by each function's key, the functions its body calls or takes as a value: a function by its name, and
 	// a method by its name after a dot, the methods of every receiver declaring it (callees).
 	calls      map[string][]string
-	unreadable bool
+	unreadable error
 }
 
 // callees are the declared functions a call named so reaches (calls): a function by its name, and every method of the
@@ -344,7 +345,7 @@ func packageCalls(dir string) callGraph {
 	for _, file := range files {
 		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
 		if err != nil {
-			graph.unreadable = true
+			graph.unreadable = err
 			break
 		}
 		imports := map[string]bool{}
@@ -508,8 +509,10 @@ func MachineIdentity() string {
 	models, _ := filepath.Glob("/proc/driver/nvidia/gpus/*/information")
 	slices.Sort(models)
 	for _, path := range models {
+		// A card whose information cannot be read is named so, and the machine read with it is not one read without.
 		file, err := os.Open(path)
 		if err != nil {
+			identity = append(identity, "card information unread: "+err.Error())
 			continue
 		}
 		for lines := bufio.NewScanner(file); lines.Scan(); {

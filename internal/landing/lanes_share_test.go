@@ -30,7 +30,7 @@ func TestCardLanesShareTheCard(t *testing.T) {
 				return nil
 			}
 			if refused {
-				processcontrol.NoteCardRefusal(name)
+				testcheck.NoError(t, processcontrol.NoteCardRefusal(name))
 			}
 			return failure
 		})
@@ -46,7 +46,7 @@ func TestCardLanesShareTheCard(t *testing.T) {
 	passedRuns := 0
 	testcheck.NoError(t, ShareLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "a lane of the test"}, func() error {
 		passedRuns++
-		processcontrol.NoteCardRefusal(name)
+		testcheck.NoError(t, processcontrol.NoteCardRefusal(name))
 		return nil
 	}))
 	if passedRuns != 1 {

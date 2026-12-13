@@ -292,10 +292,13 @@ func readGoTestJSON(reader io.Reader, short, allowAuxiliary bool, diagnosticByte
 		return report, errors.Join(err, fmt.Errorf("read go test events: %w", scanErr), updates.invalidate())
 	}
 	if !seen {
-		return report, errors.Join(err, fmt.Errorf("go test emitted no events"))
+		return report, errors.Join(err, ErrNoEvents)
 	}
 	return report, err
 }
+
+// ErrNoEvents is a stream no go test wrote an event in.
+var ErrNoEvents = errors.New("go test emitted no events")
 
 // diagnosticTail keeps a failure's cause apart from its bounded output tail, from the cause's start: a panic's stack
 // can push its first line out of the tail, and so can the rest of one long line. An assertion's own line, where go test
@@ -352,13 +355,17 @@ const FailedTests = "failed tests/packages: "
 // and appends each failed name's retained assertion tail, so a caller shows the
 // final failing lines rather than the whole output wall. It is diagnostic only:
 // callers still use the process exit code as authority, and keep the raw stream
-// (its digest is report.StreamDigest) as the evidence of record.
-func FailureSummary(out string) string {
+// (its digest is report.StreamDigest) as the evidence of record. A stream no
+// go test wrote has none (ErrNoEvents); one whose events do not read says why.
+func FailureSummary(out string) (string, error) {
 	report, err := readGoTestJSON(strings.NewReader(out), false, true, clioptions.DiagnosticTailBytes, nil, nil)
-	if err != nil {
-		return ""
+	if errors.Is(err, ErrNoEvents) {
+		return "", nil
 	}
-	return Failures(report)
+	if err != nil {
+		return "", err
+	}
+	return Failures(report), nil
 }
 
 // Failures is report's failed tests and packages and the tests that started and never ended, each name's retained tail

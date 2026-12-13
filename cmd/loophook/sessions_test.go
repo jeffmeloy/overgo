@@ -197,7 +197,7 @@ func TestAStopAfterWorkSinceItsBlockIsBlockedAgain(t *testing.T) {
 		t.Fatalf("a retry after an edit since the block = %d, want the block", got)
 	}
 	// A block that cannot be kept could never be read back, so the stop passes rather than wedge the session.
-	path := stopBlockFile("lead")
+	path := testcheck.Must(stopBlockFile("lead"))(t)
 	testcheck.NoError(t, os.Remove(path))
 	testcheck.NoError(t, os.Mkdir(path, 0o700))
 	write("internal/edited.go", "package internal\n\n// changed again\n")

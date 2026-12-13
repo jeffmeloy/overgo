@@ -41,8 +41,9 @@ func packageTests(dir string) func(test string) bool {
 		gone := errors.Is(err, fs.ErrNotExist)
 		return func(string) bool { return !gone }
 	}
+	// A folder whose test files do not parse holds, for all that can be read of it, every test it held.
 	graph := packageCalls(dir)
-	return func(test string) bool { return graph.unreadable || graph.declared[test] }
+	return func(test string) bool { return graph.unreadable != nil || graph.declared[test] }
 }
 
 // pruneRecords drops from kept, the results or reaches kept at root by key, each test the checkout no longer holds

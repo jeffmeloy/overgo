@@ -261,7 +261,11 @@ func pinBlobs(blobs blobStore, required []artifact.ID) (backupPins, error) {
 				return pins, fmt.Errorf("overgodb: backup blob pack: %w", err)
 			}
 		}
-		if _, _, found := packEntry(index, id); !found {
+		_, _, found, err := packEntry(index, id)
+		if err != nil {
+			return pins, fmt.Errorf("overgodb: backup blob %s: %w", id, err)
+		}
+		if !found {
 			return pins, fmt.Errorf("overgodb: backup blob %s is neither loose nor packed", id)
 		}
 		pins.packed = append(pins.packed, id)

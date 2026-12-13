@@ -50,12 +50,16 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 	due := filepath.Join(t.TempDir(), "lanes_due.json")
 	yield := yieldTo(t.Context(), root, due)
 	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":"`+head+`"}`), 0o644))
-	if to, yields := yield.yields(); yields {
-		t.Errorf("a run yielded to %q, its own commit named due; want it to run on", to)
+	if to, yields, err := yield.yields(); err != nil || yields {
+		t.Errorf("a run yielded to %q (%v), its own commit named due; want it to run on", to, err)
 	}
 	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":"a-newer-close"}`), 0o644))
-	if to, yields := yield.yields(); !yields || to != "a-newer-close" {
-		t.Errorf("a run with a newer commit named due yielded %t to %q; want it yielded to that commit", yields, to)
+	if to, yields, err := yield.yields(); err != nil || !yields || to != "a-newer-close" {
+		t.Errorf("a run with a newer commit named due yielded %t to %q (%v); want it yielded to that commit", yields, to, err)
+	}
+	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":`), 0o644))
+	if to, yields, err := yield.yields(); err == nil || yields {
+		t.Errorf("a run whose due file does not decode yielded %t to %q (%v); want why the commit due is unread", yields, to, err)
 	}
 }
 
@@ -92,5 +96,5 @@ func yieldAfterTest(lanes *Plan) {
 		finished = true
 		return err
 	}
-	lanes.Yields = func() (string, bool) { return "newer", finished }
+	lanes.Yields = func() (string, bool, error) { return "newer", finished, nil }
 }

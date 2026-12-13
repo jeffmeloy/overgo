@@ -795,11 +795,9 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 		verdict := "passed"
 		if err != nil {
 			verdict = "did not pass"
-		}
-		fmt.Fprintf(report, "loop: cycle phase %s %s in %s\n", name, verdict, time.Since(started).Round(time.Millisecond))
-		if err != nil {
 			failed = append(failed, fmt.Errorf("loop: the plan is empty, but %w", err))
 		}
+		fmt.Fprintf(report, "loop: cycle phase %s %s in %s\n", name, verdict, time.Since(started).Round(time.Millisecond))
 		return err == nil
 	}
 	remember := func() {

@@ -32,7 +32,7 @@ func TestRunRequestSkipsPromptEnhancementInSamples(t *testing.T) {
 		requestContent.Descriptor.ID,
 		[]artifact.ID{outputContent.Descriptor.ID}, "",
 	))(t)
-	if got := runRequest(ctx, store, explicit); !strings.Contains(got, "draw a lantern") || strings.Contains(got, "ignore me") {
+	if got := testcheck.Must(runRequest(ctx, store, explicit))(t); !strings.Contains(got, "draw a lantern") || strings.Contains(got, "ignore me") {
 		t.Fatalf("runRequest(explicit) = %q; want actual request, not prompt enhancement", got)
 	}
 
@@ -41,7 +41,7 @@ func TestRunRequestSkipsPromptEnhancementInSamples(t *testing.T) {
 		[]artifact.ID{enhancementContent.Descriptor.ID, requestContent.Descriptor.ID},
 		[]artifact.ID{outputContent.Descriptor.ID}, "",
 	))(t)
-	if got := runRequest(ctx, store, legacy); !strings.Contains(got, "draw a lantern") || strings.Contains(got, "ignore me") {
+	if got := testcheck.Must(runRequest(ctx, store, legacy))(t); !strings.Contains(got, "draw a lantern") || strings.Contains(got, "ignore me") {
 		t.Fatalf("runRequest(legacy) = %q; want actual request, not prompt enhancement", got)
 	}
 }

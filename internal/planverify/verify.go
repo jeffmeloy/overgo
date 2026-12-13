@@ -81,7 +81,11 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 	first, err := executeShell(ctx, shell, directory, executable, environment, shown, began)
 	if err != nil {
 		detail, failed := clioptions.Tail(first, clioptions.DiagnosticTailBytes), ErrFailed
-		if failures := testevidence.FailureSummary(first); failures != "" {
+		failures, unread := testevidence.FailureSummary(first)
+		if unread != nil {
+			// The raw output stays the detail, with why its go test events do not read.
+			detail += "\nits go test events are unread: " + unread.Error()
+		} else if failures != "" {
 			// The structured summary names the failed tests and their assertion
 			// tails; it replaces the raw output wall, and the exit cause above
 			// stays the authority. A failed test is named "package: test", a

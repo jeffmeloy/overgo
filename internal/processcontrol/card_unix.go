@@ -42,12 +42,15 @@ func openRefusals(name string) (refused func() (bool, error), closed func() erro
 	return refused, closed, nil
 }
 
-func sayRefused(name string, holder uint32) {
+func sayRefused(name string, holder uint32) error {
 	path, err := unixRefusalPath(name, holder)
 	if err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(path, []byte("1"), privateFileMode)
+	if err := os.WriteFile(path, []byte("1"), privateFileMode); err != nil {
+		return fmt.Errorf("processcontrol: tell the holder of the card %q's share of a refusal: %w", name, err)
+	}
+	return nil
 }
 
 type unixPartsHolder struct {

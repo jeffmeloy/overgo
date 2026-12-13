@@ -672,9 +672,9 @@ func (l *Library) MemAlloc(bytes uint64) (DevicePtr, error) {
 		}
 		if bytes > free {
 			// Under a share the memory may be another run's, which the share's holder reads (processcontrol.CardRefused).
-			processcontrol.NoteCardRefusal(CardTurn(uuid))
-			return &ResultError{Operation: "physical GPU memory admission", Code: cudaErrorOutOfMemory,
-				Name: "insufficient device capacity", Message: fmt.Sprintf("requested %d bytes; available %d", bytes, free)}
+			return errors.Join(&ResultError{Operation: "physical GPU memory admission", Code: cudaErrorOutOfMemory,
+				Name: "insufficient device capacity", Message: fmt.Sprintf("requested %d bytes; available %d", bytes, free)},
+				processcontrol.NoteCardRefusal(CardTurn(uuid)))
 		}
 		// A process that shares the card holds its memory in parts of the card, and takes more only of those that are
 		// free (processcontrol.HoldCardMemory): past them the allocation is out of memory, as on a card that is full.

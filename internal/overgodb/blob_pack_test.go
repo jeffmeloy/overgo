@@ -22,23 +22,23 @@ import (
 
 // TestPackIndexRejectsImpossibleCounts holds the pack reader to its file: a
 // header whose entry count cannot fit in the file -- a damaged count, the
-// largest count, one entry too many -- is refused before it sizes an
-// allocation, and a count that fits still reads its verified index.
+// largest count, one entry too many -- is refused as a damaged pack before it
+// sizes an allocation, and a count that fits still reads its verified index.
 func TestPackIndexRejectsImpossibleCounts(t *testing.T) {
 	t.Parallel()
 	entries := bytes.Repeat([]byte{1}, 2*packEntryBytes)
 	digest := sha256.Sum256(entries)
-	read := func(count uint64) []byte {
+	read := func(count uint64) ([]byte, error) {
 		header := append([]byte(blobPackMagic), binary.BigEndian.AppendUint64(nil, count)...)
 		pack := slices.Concat(header, entries, digest[:])
 		return readPackIndex(io.NewSectionReader(bytes.NewReader(pack), 0, int64(len(pack))))
 	}
 	for _, count := range []uint64{math.MaxUint64, math.MaxUint64 / packEntryBytes, 3} {
-		if index := read(count); index != nil {
-			t.Fatalf("count %d read an index of %d bytes from a two-entry file", count, len(index))
+		if index, err := read(count); index != nil || !errors.Is(err, errPackDamaged) {
+			t.Fatalf("count %d read an index of %d bytes from a two-entry file (%v), want the pack refused as damaged", count, len(index), err)
 		}
 	}
-	if index := read(2); !bytes.Equal(index, entries) {
+	if index := testcheck.Must(read(2))(t); !bytes.Equal(index, entries) {
 		t.Fatalf("a count that fits read %d bytes, want the two entries", len(index))
 	}
 }

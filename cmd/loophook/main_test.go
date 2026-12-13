@@ -46,12 +46,15 @@ func TestStopDecision(t *testing.T) {
 // missing or legacy (headless) snapshot cannot prove the turn made no
 // progress, so it must allow rather than harass.
 func TestHeadProgressBaseline(t *testing.T) {
-	if _, ok := readTurnBaseFrom([]byte(`[{"path":"a.go"}]`)); ok {
-		t.Fatal("legacy facts-only snapshot parsed as a head baseline")
+	if _, ok, err := readTurnBaseFrom([]byte(`[{"path":"a.go"}]`)); err != nil || ok {
+		t.Fatalf("legacy facts-only snapshot parsed as a head baseline (%v)", err)
 	}
-	base, ok := readTurnBaseFrom([]byte(`{"head":"abc123","facts":[]}`))
-	if !ok || base.Head != "abc123" {
-		t.Fatalf("snapshot with head failed to parse: %+v ok=%v", base, ok)
+	base, ok, err := readTurnBaseFrom([]byte(`{"head":"abc123","facts":[]}`))
+	if err != nil || !ok || base.Head != "abc123" {
+		t.Fatalf("snapshot with head failed to parse: %+v ok=%v (%v)", base, ok, err)
+	}
+	if _, ok, err := readTurnBaseFrom([]byte(`{"head":`)); err == nil || ok {
+		t.Fatalf("bytes that are no snapshot read as one (ok=%v, %v), want why they do not", ok, err)
 	}
 }
 
@@ -111,7 +114,7 @@ func TestPersistentStopHook(t *testing.T) {
 	git("config", "user.email", "stop@example.invalid")
 	git("config", "user.name", "Stop Fixture")
 	git("commit", "--allow-empty", "-qm", "baseline")
-	event := plan.ControlEvent{Kind: "stop", Lane: worklease.UnassignedRole, Worker: "hook-worker", Worktree: filepath.ToSlash(root), Mode: plan.ExecutionAll, ReasonCode: "requested", Detail: "operator stopped", CodeCommit: gitHead()}
+	event := plan.ControlEvent{Kind: "stop", Lane: worklease.UnassignedRole, Worker: "hook-worker", Worktree: filepath.ToSlash(root), Mode: plan.ExecutionAll, ReasonCode: "requested", Detail: "operator stopped", CodeCommit: testcheck.Must(gitHead())(t)}
 	stopped := testcheck.Must(plan.RecordStop(t.Context(), event))(t)
 	git("commit", "--allow-empty", "-qm", "another worker committed")
 	testcheck.NoError(t, os.MkdirAll("docs", 0700))
@@ -127,11 +130,11 @@ func TestPersistentStopHook(t *testing.T) {
 	event.ReasonCode = "resume"
 	event.Detail = "operator continued"
 	event.Previous = stopped.ID
-	event.CodeCommit = gitHead()
+	event.CodeCommit = testcheck.Must(gitHead())(t)
 	if _, err := plan.RecordStop(t.Context(), event); err != nil {
 		t.Fatal(err)
 	}
-	status, err := plan.ReadStop(t.Context(), root, gitHead(), plan.ExecutionInteractive)
+	status, err := plan.ReadStop(t.Context(), root, testcheck.Must(gitHead())(t), plan.ExecutionInteractive)
 	if err != nil || status.Blocked || status.State != "resumed" {
 		t.Fatalf("hook scope did not resume: %+v %v", status, err)
 	}

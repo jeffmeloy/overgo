@@ -126,7 +126,9 @@ func cellKey(cell ModelValidation) string {
 		cell.Grounding, cell.Recorded, cell.Projector, cell.Consumed,
 	})
 	if err != nil {
-		return ""
+		// Strings, and a command of strings, always encode: a field of another kind added to the key is a fault of this
+		// code, and no key stands for it.
+		panic(fmt.Sprintf("validate: a cell's key did not encode: %v", err))
 	}
 	sum := sha256.Sum256(consumed)
 	return hex.EncodeToString(sum[:])
@@ -159,8 +161,8 @@ var errUnjudged = errors.New("an input its command is given cannot be judged")
 func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidation, identify modelartifact.Identifier) (string, error) {
 	_, given, err := reacquireCommand(cell, "")
 	if err != nil {
-		// An unbound cell runs no command, which its run reports, and is given no file.
-		return "", nil
+		// An unbound cell runs no command, which its run reports, and is given no file: what it consumes is that.
+		return "no command: " + err.Error(), nil
 	}
 	if cell.Validation == upscaleReading {
 		// The clips it reads are the data's, which its code holds (cellCode); its command refuses a runtime that cannot

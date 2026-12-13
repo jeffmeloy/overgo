@@ -67,7 +67,7 @@ func readProcMeminfo() (map[string]uint64, error) {
 		}
 		n, parseErr := strconv.ParseUint(fields[0], 10, 64)
 		if parseErr != nil {
-			continue
+			return nil, fmt.Errorf("processcontrol: /proc/meminfo's %s: %w", key, parseErr)
 		}
 		if len(fields) >= 2 && strings.EqualFold(fields[1], "kB") {
 			n <<= 10

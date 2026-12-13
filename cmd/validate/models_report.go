@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,7 +113,10 @@ func generateModelsReport(root string, store *overgodb.Store) ([]byte, error) {
 		}
 		sortClaimRecords(record.Inference)
 		sortClaimRecords(record.Training)
-		prototype := resolve(row.Model, verifications.Files[row.Model])
+		prototype, err := resolve(row.Model, verifications.Files[row.Model])
+		if err != nil {
+			return nil, fmt.Errorf("model report: the prototype of %s: %w", row.Model, err)
+		}
 		entry, declared := report.Prototypes[prototype]
 		if !declared {
 			entry = prototypeModels{Models: map[string]modelRecord{}}
@@ -169,8 +175,8 @@ func loadVerificationInventory(root string) (verificationInventory, error) {
 		if err := json.Unmarshal(document, &probe); err != nil {
 			return verificationInventory{}, fmt.Errorf("model report: %s: %w", filepath.ToSlash(path), err)
 		}
-		var modelID string
-		if len(probe.Claims) == 0 || json.Unmarshal(probe.Model, &modelID) != nil {
+		// A typed specification's model is an artifact-ID string; a tool's record names it otherwise, or not at all.
+		if len(probe.Claims) == 0 || !bytes.HasPrefix(bytes.TrimSpace(probe.Model), []byte(`"`)) {
 			continue
 		}
 		var specification verificationSpecification
@@ -195,83 +201,99 @@ func loadVerificationInventory(root string) (verificationInventory, error) {
 // prototypeResolver answers which prototype a specific model belongs
 // to: the store's active model definition first, the GGUF header of a
 // present model file second, and the explicit unattributed bucket when
-// neither authority is available.
-func prototypeResolver(store *overgodb.Store, declared map[string]prototypeModels) func(model artifact.ID, file string) string {
+// neither authority is available; an authority that cannot be read is an
+// error, never the unattributed bucket.
+func prototypeResolver(store *overgodb.Store, declared map[string]prototypeModels) func(model artifact.ID, file string) (string, error) {
 	ctx := context.Background()
-	return func(model artifact.ID, file string) string {
+	return func(model artifact.ID, file string) (string, error) {
 		if store != nil {
-			if name := storePrototype(ctx, store, model); name != "" {
-				return name
+			name, err := storePrototype(ctx, store, model)
+			if err != nil || name != "" {
+				return name, err
 			}
 		}
-		if name := ggufPrototype(file); name != "" {
-			return name
+		name, err := ggufPrototype(file)
+		if err != nil || name != "" {
+			return name, err
 		}
 		// A safetensors repository declares its architecture in the
 		// sibling config; the name attributes only when it matches a
 		// declared prototype, never through an invented mapping.
-		if name := safetensorsPrototype(file); name != "" {
-			if _, known := declared[name]; known {
-				return name
-			}
+		name, err = safetensorsPrototype(file)
+		if err != nil {
+			return "", err
 		}
-		return "unattributed"
+		if _, known := declared[name]; known && name != "" {
+			return name, nil
+		}
+		return "unattributed", nil
 	}
 }
 
-func safetensorsPrototype(path string) string {
+// safetensorsPrototype is the model type a safetensors file's sibling config declares: none where it holds none.
+func safetensorsPrototype(path string) (string, error) {
 	if path == "" || !strings.HasSuffix(path, ".safetensors") {
-		return ""
+		return "", nil
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "config.json"))
+	config := filepath.Join(filepath.Dir(path), "config.json")
+	raw, err := os.ReadFile(config)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
 	if err != nil {
-		return ""
+		return "", err
 	}
-	var config struct {
+	var declared struct {
 		ModelType string `json:"model_type"`
 	}
-	if json.Unmarshal(raw, &config) != nil {
-		return ""
+	if err := json.Unmarshal(raw, &declared); err != nil {
+		return "", fmt.Errorf("%s: %w", config, err)
 	}
-	return config.ModelType
+	return declared.ModelType, nil
 }
 
-func storePrototype(ctx context.Context, store *overgodb.Store, model artifact.ID) string {
+// storePrototype is the architecture the model's active inference definition declares: none for a model with none.
+func storePrototype(ctx context.Context, store *overgodb.Store, model artifact.ID) (string, error) {
 	activation, active, err := modelrecipe.ActiveRecord(ctx, store, model, recipe.TaskInference)
 	if err != nil || !active {
-		return ""
+		return "", err
 	}
 	definition, declared := activation.Definition.PrimaryDependency(recipe.DependencyDefinition)
 	if !declared {
-		return ""
+		return "", nil
 	}
 	resolved, err := modelrecipe.ResolveModelDefinition(ctx, store, definition)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return resolved.Document.Architecture
+	return resolved.Document.Architecture, nil
 }
 
-func ggufPrototype(path string) string {
-	if path == "" {
-		return ""
+// ggufPrototype is the architecture a present model file's GGUF header names: none for no file here, or a header
+// that names none.
+func ggufPrototype(path string) (string, error) {
+	// A safetensors file is no GGUF: its config names its type (safetensorsPrototype).
+	if path == "" || strings.HasSuffix(path, ".safetensors") {
+		return "", nil
 	}
-	if _, err := os.Stat(path); err != nil {
-		return ""
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
 	}
 	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer file.Close()
 	for _, item := range file.Metadata {
 		if item.Key == "general.architecture" {
 			if value, ok := item.Value.Data.(string); ok {
-				return value
+				return value, nil
 			}
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // strongestClaims reduces one specification to a single claim per

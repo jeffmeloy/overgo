@@ -132,6 +132,15 @@ func serve(ctx context.Context, store string, entry discovery.Entry, oracle smok
 	return observation, errors.Join(err, runner.Close())
 }
 
+// smokeEnding is how a smoke run that ended in err is recorded: cancelled where it was stopped, which says nothing of the
+// model, and failed otherwise, its error said beside the record by the run.
+func smokeEnding(err error) (runrecord.Outcome, string) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return runrecord.OutcomeCancelled, ""
+	}
+	return runrecord.OutcomeFailed, "smoke_failed"
+}
+
 // Publish after runner close; the writer never spans model execution.
 func recordSmokeTransaction(ctx context.Context, path string, entry discovery.Entry, oracle smokeOracle, observation smokeObservation, serveErr error, wall time.Duration, commit string) error {
 	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
@@ -153,7 +162,7 @@ func recordSmokeTransaction(ctx context.Context, path string, entry discovery.En
 	observation.Oracle = oracleID
 	outcome, failure := runrecord.OutcomeSucceeded, ""
 	if serveErr != nil {
-		outcome, failure = runrecord.OutcomeFailed, "smoke_failed"
+		outcome, failure = smokeEnding(serveErr)
 	}
 	resultData, err := json.Marshal(struct {
 		Model       artifact.ID       `json:"model"`

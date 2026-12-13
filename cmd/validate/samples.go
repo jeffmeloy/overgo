@@ -151,7 +151,10 @@ func visitRecipeSamples(
 		if run.Outcome != runrecord.OutcomeSucceeded || !selection.includes(run) {
 			return nil
 		}
-		request := runRequest(ctx, store, run)
+		request, err := runRequest(ctx, store, run)
+		if err != nil {
+			return fmt.Errorf("media run %s's request: %w", run.ID, err)
+		}
 		for _, output := range run.Outputs {
 			content, found, err := artifact.ReadContent(ctx, store, output)
 			if err != nil {
@@ -160,11 +163,11 @@ func visitRecipeSamples(
 			if !found {
 				return fmt.Errorf("media run %s output %s is unavailable", run.ID, output)
 			}
-			name, data, ok := sampleFile(content)
+			name, data, ok, err := sampleFile(content)
+			if err != nil {
+				return fmt.Errorf("media run %s output %s has an invalid media envelope: %w", run.ID, output, err)
+			}
 			if !ok {
-				if content.Descriptor.Schema == generatedVideoSchema || content.Descriptor.Schema == speechAudioSchema {
-					return fmt.Errorf("media run %s output %s has an invalid media envelope", run.ID, output)
-				}
 				continue
 			}
 			if err := visit(sampleRef{Name: name, Request: request, Run: run.ID, Output: output, Environment: run.Environment, Commit: run.CodeCommit, Inputs: run.Inputs}, data); err != nil {
@@ -241,44 +244,52 @@ func validateMediaSampleContent(name string, data []byte) error {
 var videoExtensions = map[string]string{media.GIFMediaType: "gif", media.MP4MediaType: "mp4"}
 
 // sampleFile decodes one run-output content into an exportable file:
-// the bytes and a SHA-256 name with the extension its media type owns.
-func sampleFile(content artifact.Content) (string, []byte, bool) {
+// the bytes and a SHA-256 name with the extension its media type owns. A
+// content of no media is none; a media envelope that does not decode, holds
+// nothing or names a media type no file is exported as, is an error.
+func sampleFile(content artifact.Content) (string, []byte, bool, error) {
 	switch {
 	case content.Descriptor.MediaType == media.PNGMediaType:
-		return hashName(content.Data, "png"), content.Data, true
+		return hashName(content.Data, "png"), content.Data, true, nil
 	case content.Descriptor.MediaType == media.GIFMediaType:
-		return hashName(content.Data, "gif"), content.Data, true
+		return hashName(content.Data, "gif"), content.Data, true, nil
 	case content.Descriptor.MediaType == media.MP4MediaType:
-		return hashName(content.Data, "mp4"), content.Data, true
+		return hashName(content.Data, "mp4"), content.Data, true, nil
 	case content.Descriptor.Schema == generatedVideoSchema:
 		var video struct {
 			Data      []byte `json:"data"`
 			MediaType string `json:"media_type"`
 		}
-		if err := json.Unmarshal(content.Data, &video); err != nil || len(video.Data) == 0 {
-			return "", nil, false
+		if err := json.Unmarshal(content.Data, &video); err != nil {
+			return "", nil, false, err
+		}
+		if len(video.Data) == 0 {
+			return "", nil, false, errors.New("the clip holds no bytes")
 		}
 		extension, exported := videoExtensions[video.MediaType]
 		if !exported {
-			return "", nil, false
+			return "", nil, false, fmt.Errorf("a clip of media type %q is exported as no file", video.MediaType)
 		}
-		return hashName(video.Data, extension), video.Data, true
+		return hashName(video.Data, extension), video.Data, true, nil
 	case content.Descriptor.Schema == speechAudioSchema:
 		var audio struct {
 			PCM        []float32 `json:"pcm"`
 			SampleRate int       `json:"sample_rate"`
 			Channels   int       `json:"channels"`
 		}
-		if err := json.Unmarshal(content.Data, &audio); err != nil || len(audio.PCM) == 0 {
-			return "", nil, false
+		if err := json.Unmarshal(content.Data, &audio); err != nil {
+			return "", nil, false, err
+		}
+		if len(audio.PCM) == 0 {
+			return "", nil, false, errors.New("the speech holds no samples")
 		}
 		encoded, err := media.EncodeWAVPCM16(audio.PCM, audio.SampleRate)
 		if err != nil {
-			return "", nil, false
+			return "", nil, false, err
 		}
-		return hashName(encoded, "wav"), encoded, true
+		return hashName(encoded, "wav"), encoded, true, nil
 	}
-	return "", nil, false
+	return "", nil, false, nil
 }
 
 func hashName(data []byte, extension string) string {
@@ -289,18 +300,18 @@ func hashName(data []byte, extension string) string {
 // runRequest reads the run's request document via the shared
 // runrecord.ResolveRunRequest reader (explicit Run.Request with legacy
 // fallback, SQA-572) and renders it with bulk fields elided.
-func runRequest(ctx context.Context, store *overgodb.Store, run runrecord.Run) string {
+func runRequest(ctx context.Context, store *overgodb.Store, run runrecord.Run) (string, error) {
 	content, found, err := runrecord.ResolveRunRequest(ctx, store, run)
 	if err != nil || !found {
-		return ""
+		return "", err
 	}
 	var document any
 	if err := json.Unmarshal(content.Data, &document); err != nil {
-		return ""
+		return "", err
 	}
 	abbreviated, err := json.Marshal(jsonabbrev.Value(document))
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return string(abbreviated)
+	return string(abbreviated), nil
 }

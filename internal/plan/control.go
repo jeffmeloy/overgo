@@ -110,6 +110,8 @@ type StopStatus struct {
 	CurrentHead string        `json:"current_head,omitzero"`
 	Blocked     bool          `json:"blocked"`
 	Problem     string        `json:"problem,omitzero"`
+	// Uncleared is why the command a stop waits on to clear it (ControlEvent.ClearsWhen) still fails, where it was run.
+	Uncleared string `json:"uncleared,omitzero"`
 }
 
 // ReadStop reads the worktree's stop file.
@@ -134,9 +136,16 @@ func ReadStop(ctx context.Context, root, head, mode string) (StopStatus, error) 
 	if err := strictjson.DecodeBytes(raw, &state); err != nil {
 		return StopStatus{State: stopInvalid, Blocked: true, Problem: "stop file is malformed: " + err.Error()}, nil
 	}
+	const unnamed = "stop file does not name a valid stop or resume for this worktree"
 	current, err := identify(state.Current)
-	if err != nil || validateWritten(current) != nil || !strings.EqualFold(current.Worktree, root) {
-		return StopStatus{State: stopInvalid, Blocked: true, Problem: "stop file does not name a valid stop or resume for this worktree"}, nil
+	if err == nil {
+		err = validateWritten(current)
+	}
+	if err != nil {
+		return StopStatus{State: stopInvalid, Blocked: true, Problem: unnamed + ": " + err.Error()}, nil
+	}
+	if !strings.EqualFold(current.Worktree, root) {
+		return StopStatus{State: stopInvalid, Blocked: true, Problem: unnamed + ": it names " + current.Worktree}, nil
 	}
 	status := StopStatus{State: stopActive, ID: current.ID, Event: &current, CurrentHead: head}
 	if current.Kind == ControlResume {
@@ -285,13 +294,15 @@ const stopReasonSeparator = ":"
 
 // clearOutsideStop resumes the work at root when the stop that blocks it waits on an outside need and its ClearsWhen
 // command now passes, recording the resume as the command that cleared it; it returns the stop as it stands after and
-// whether it cleared it. A stop the owner requested, one whose check still fails, or no stop is left as it is: on
-// 2026-11-07 a stop on the trunk's hook setting outlived the owner's fixing it, waiting for a resume by hand.
+// whether it cleared it. A stop the owner requested, one whose check still fails, saying why (Uncleared), or no stop is
+// left as it is: on 2026-11-07 a stop on the trunk's hook setting outlived the owner's fixing it, waiting for a resume
+// by hand.
 func clearOutsideStop(ctx context.Context, root, head, mode string, status StopStatus) (StopStatus, bool, error) {
 	if !status.Blocked || status.Event == nil || status.Event.Kind != ControlStop || status.Event.ClearsWhen == "" {
 		return status, false, nil
 	}
 	if _, err := planverify.Execute(ctx, root, status.Event.ClearsWhen, nil); err != nil {
+		status.Uncleared = err.Error()
 		return status, false, nil
 	}
 	resume := *status.Event

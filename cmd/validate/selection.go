@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -116,7 +117,7 @@ type Plan struct {
 	// Yields says, before planning, taking a resource or running a test, whether a newer commit than the run's is due and which
 	// (lanes-first/yield): the run then runs nothing further, each test it ran kept as it ended. Only a run a runner
 	// starts is given one (plan.LanesDueEnvironment); a run without it runs to its end.
-	Yields func() (string, bool) `json:"-"`
+	Yields func() (string, bool, error) `json:"-"`
 }
 
 // measuredModelsFile lists the models a full run measures again, by the names -model takes: one per runtime path,
@@ -372,7 +373,7 @@ func compareContracts(cells []ModelValidation, baseline *scorecard.Record) []Mod
 			// A contract under a protocol evaluate no longer takes is read from the scorecard, never scheduled: Flash-Next's
 			// MMLU-Pro under raw completion without demonstrations was a third cell on 2026-11-25, run with the leaderboard
 			// cell's arguments and credited apart from it (historical-protocol, SQA-529).
-			if _, err := evaluation.PromptingNamed(contract.Protocol); err != nil {
+			if _, err := evaluation.PromptingNamed(contract.Protocol); errors.Is(err, evaluation.ErrUnknownPrompting) {
 				continue
 			}
 			// The cell already under the compared protocol takes the contract; else the first not yet taken that names

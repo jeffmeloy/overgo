@@ -41,7 +41,7 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 			planned, machines, cards := 0, 0, 0
 			lanes := Plan{
 				LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
-				Yields:    func() (string, bool) { return "newer", due },
+				Yields:    func() (string, bool, error) { return "newer", due, nil },
 				Standing: func(lane, pkg, test string) landing.Standing {
 					planned++
 					due = due || tc.due == "planning"
@@ -84,7 +84,7 @@ func TestYieldAfterCommitAttemptSkipsCardTurn(t *testing.T) {
 	lanes := Plan{
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./card"}, Environment: []string{"OVERGO_CUDA_TEST=1"}}},
-		Yields:    func() (string, bool) { return "newer", due },
+		Yields:    func() (string, bool, error) { return "newer", due, nil },
 		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
 			due = true
 			release, _, err := request.TakeCardShare(processcontrol.CardTurnPrefix + testcheck.MachineName("yield-attempt"))

@@ -203,8 +203,8 @@ func HoldCardMemory(name string, live uint64) error {
 	}
 	if held < need {
 		// The share's holder reads the refusal: it is of memory another run holds, and says nothing of the work.
-		NoteCardRefusal(name)
-		return fmt.Errorf("%d bytes of the card %s are %d of its %d parts and this process holds %d: %w", live, name, want, cardUnits, held+hold.carry, ErrCardShare)
+		return errors.Join(fmt.Errorf("%d bytes of the card %s are %d of its %d parts and this process holds %d: %w", live, name, want, cardUnits, held+hold.carry, ErrCardShare),
+			NoteCardRefusal(name))
 	}
 	return nil
 }
@@ -288,21 +288,21 @@ func CardRefused(name string) (bool, error) {
 }
 
 // NoteCardRefusal says, to the holder of the share of the card named that this process is under, that the process
-// was refused memory of the card: its own share's, or the share's of the holder that started it. A process under no
-// share says nothing.
-func NoteCardRefusal(name string) {
+// was refused memory of the card: its own share's, or the share's of the holder that started it, and why it could
+// not. A process under no share says nothing.
+func NoteCardRefusal(name string) error {
 	hold := heldCard(name)
 	if hold == nil || !hold.shared {
-		return
+		return nil
 	}
 	holder := uint32(os.Getpid())
 	if hold.give == nil {
 		holder = heldTurns()[name]
 	}
 	if holder == 0 {
-		return
+		return nil
 	}
-	sayRefused(name, holder)
+	return sayRefused(name, holder)
 }
 
 // holdCard takes this process's place on the card named, need of its parts where the place is its own, and says

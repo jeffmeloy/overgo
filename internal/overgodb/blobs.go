@@ -76,7 +76,11 @@ func (b blobStore) prepare(id artifact.ID, payload []byte) error {
 		}
 		return fsatomic.SyncDirectory(filepath.Dir(destination))
 	}
-	if _, _, found := b.packed(id); found {
+	_, _, found, err := b.packed(id)
+	if err != nil {
+		return err
+	}
+	if found {
 		return b.verify(context.Background(), id)
 	}
 	directory := filepath.Dir(destination)
@@ -136,10 +140,19 @@ func (b blobStore) reader(id artifact.ID) (*blobReader, error) {
 		// The place is read from the index of the very pack file opened, so
 		// a pack another handle publishes meanwhile cannot move it.
 		pack, index, packErr := b.pack.open(b.root)
-		if offset, size, found = packEntry(index, id); packErr != nil || found {
-			file, err = pack, packErr
-		} else if pack != nil {
-			_ = pack.Close()
+		var entryErr error
+		if packErr == nil {
+			offset, size, found, entryErr = packEntry(index, id)
+		}
+		switch {
+		case packErr != nil:
+			file, err = nil, packErr
+		case found:
+			file, err = pack, nil
+		case pack != nil:
+			err = errors.Join(err, entryErr, pack.Close())
+		default:
+			err = errors.Join(err, entryErr)
 		}
 	}
 	if err != nil {

@@ -4,11 +4,14 @@ package processcontrol
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Processes lists every process that runs on this machine by reading /proc.
@@ -26,34 +29,50 @@ func Processes() ([]Process, error) {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		process, ok := readProcProcess(pid)
-		if !ok {
+		process, err := readProcProcess(pid)
+		if errors.Is(err, errProcessGone) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		listed = append(listed, process)
 	}
 	return listed, nil
 }
 
-// readProcProcess reads one process's image name and parent pid from /proc/<pid>.
-func readProcProcess(pid int) (Process, bool) {
+// errProcessGone is a process that ended before its /proc entry was read.
+var errProcessGone = errors.New("processcontrol: the process has ended")
+
+// procStat is a process's name and the fields of /proc/<pid>/stat after it; errProcessGone where the process ended.
+func procStat(pid int) (comm string, fields []string, err error) {
 	stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return "", nil, fmt.Errorf("%w: process %d", errProcessGone, pid)
+	}
 	if err != nil {
-		return Process{}, false
+		return "", nil, fmt.Errorf("processcontrol: process %d's stat: %w", pid, err)
 	}
 	open := bytes.IndexByte(stat, '(')
 	close := bytes.LastIndexByte(stat, ')')
 	if open < 0 || close <= open || close+2 >= len(stat) {
-		return Process{}, false
+		return "", nil, fmt.Errorf("processcontrol: process %d's stat %q names no process", pid, stat)
 	}
-	comm := string(stat[open+1 : close])
-	fields := strings.Fields(string(stat[close+2:]))
+	return string(stat[open+1 : close]), strings.Fields(string(stat[close+2:])), nil
+}
+
+// readProcProcess reads one process's image name and parent pid from /proc/<pid>; errProcessGone where it ended.
+func readProcProcess(pid int) (Process, error) {
+	comm, fields, err := procStat(pid)
+	if err != nil {
+		return Process{}, err
+	}
 	if len(fields) < 2 {
-		return Process{}, false
+		return Process{}, fmt.Errorf("processcontrol: process %d's stat holds no parent", pid)
 	}
 	parent, err := strconv.Atoi(fields[1])
 	if err != nil {
-		return Process{}, false
+		return Process{}, fmt.Errorf("processcontrol: process %d's parent: %w", pid, err)
 	}
 	name := comm
 	// /proc/<pid>/comm is truncated to 15 bytes, which cuts off longer ".test" binary names; prefer argv[0] when set.
@@ -63,5 +82,5 @@ func readProcProcess(pid int) (Process, bool) {
 			name = base
 		}
 	}
-	return Process{Name: name, ID: pid, Parent: parent}, true
+	return Process{Name: name, ID: pid, Parent: parent}, nil
 }

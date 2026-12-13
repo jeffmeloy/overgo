@@ -21,9 +21,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"os"
-	"overgo/internal/processcontrol"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,6 +38,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -597,6 +598,7 @@ func currentIdentities(entries []discovery.CatalogEntry, resolve func(location s
 		}
 		current, err := resolve(location)
 		if err != nil {
+			log.Printf("validate: the training model at %s is unresolved, so every entry there keeps its training: %v", location, err)
 			continue
 		}
 		at := slices.IndexFunc(group, func(index int) bool { return entries[index].Model == current })

@@ -1,11 +1,14 @@
 package repoanalysis
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -25,29 +28,47 @@ const shortestName = 2
 // file declares. Prose drifts from code; this names where, one per line as
 // "<text>: <reference>". In a session's memory that is a line to fix; in a
 // record of a run it is history, and the record stays as it was written.
+// What cannot be read is named in the same form, "<text>: <reference> is
+// unread: <why>", or "<folder>: its tests are unread: <why>", and is read
+// neither as dead nor as alive: a tree whose tests cannot be read judges no
+// test name.
 func DeadReferences(root string, texts map[string]string) []string {
 	declared := map[string]bool{}
-	for _, top := range []string{"cmd", "internal"} {
-		_ = filepath.WalkDir(filepath.Join(root, top), func(name string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(name, "_test.go") {
-				return nil
-			}
-			data, err := os.ReadFile(name)
-			if err != nil {
-				return nil
-			}
-			for rest := string(data); ; {
-				at := strings.Index(rest, testDeclaration)
-				if at < 0 {
-					break
-				}
-				rest = rest[at+len("func "):]
-				declared[rest[:strings.IndexFunc(rest, func(r rune) bool { return !isNameRune(r) })]] = true
-			}
-			return nil
-		})
-	}
 	var dead []string
+	testsRead := true
+	for _, top := range []string{"cmd", "internal"} {
+		// A tree that holds no such folder declares no test in it.
+		gone, err := absentPath(filepath.Join(root, top))
+		if err == nil && gone {
+			continue
+		}
+		if err == nil {
+			err = filepath.WalkDir(filepath.Join(root, top), func(name string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if entry.IsDir() || !strings.HasSuffix(name, "_test.go") {
+					return nil
+				}
+				data, err := os.ReadFile(name)
+				if err != nil {
+					return err
+				}
+				for rest := string(data); ; {
+					at := strings.Index(rest, testDeclaration)
+					if at < 0 {
+						break
+					}
+					rest = rest[at+len("func "):]
+					declared[rest[:strings.IndexFunc(rest, func(r rune) bool { return !isNameRune(r) })]] = true
+				}
+				return nil
+			})
+		}
+		if err != nil {
+			dead, testsRead = append(dead, top+": its tests are unread: "+err.Error()), false
+		}
+	}
 	for source, text := range texts {
 		seen := map[string]bool{}
 		for word := range strings.FieldsSeq(text) {
@@ -57,16 +78,31 @@ func DeadReferences(root string, texts map[string]string) []string {
 			}
 			seen[reference] = true
 			if strings.HasPrefix(reference, "Test") {
-				if !declared[reference] {
+				if testsRead && !declared[reference] {
 					dead = append(dead, source+": "+reference)
 				}
-			} else if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(reference))); err != nil {
+			} else if gone, err := absentPath(filepath.Join(root, filepath.FromSlash(reference))); err != nil {
+				dead = append(dead, source+": "+reference+" is unread: "+err.Error())
+			} else if gone {
 				dead = append(dead, source+": "+reference)
 			}
 		}
 	}
 	slices.Sort(dead)
 	return dead
+}
+
+// absentPath says no file lies at path: none does where the path names nothing, runs through a file, or is longer
+// than a name may be; a path that cannot be read otherwise is an error.
+func absentPath(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("repoanalysis: %s: %w", path, err)
+	}
+	return false, nil
 }
 
 // reference reads one word of prose as a repository path or a test name.

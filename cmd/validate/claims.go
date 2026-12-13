@@ -336,7 +336,11 @@ func evidenceHolds(root, claimID string, proof evidence) error {
 	switch proof.Role {
 	case roleSource:
 	case roleArtifact:
-		if _, ok := evidenceCommand(proof, data); !ok {
+		_, ok, err := evidenceCommand(proof, data)
+		if err != nil {
+			return fmt.Errorf("compatibility manifest: claim %q artifact %q: %w", claimID, proof.Path, err)
+		}
+		if !ok {
 			return fmt.Errorf("compatibility manifest: claim %q artifact %q lacks an exact failable Go test command", claimID, proof.Path)
 		}
 	default:
@@ -370,7 +374,11 @@ func (item claim) command(root string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if command, ok := evidenceCommand(proof, data); ok {
+		command, ok, err := evidenceCommand(proof, data)
+		if err != nil {
+			return "", fmt.Errorf("compatibility manifest: claim %q artifact %q: %w", item.ID, proof.Path, err)
+		}
+		if ok {
 			return command, nil
 		}
 	}
@@ -411,45 +419,52 @@ func artifactTest(proof evidence) (directory, name string, ok bool) {
 	return filepath.ToSlash(filepath.Dir(proof.Path)), name, true
 }
 
-func evidenceCommand(proof evidence, data []byte) (string, bool) {
+// evidenceCommand is the go test command that runs the test an artifact declares, and why its file's build
+// constraint does not read.
+func evidenceCommand(proof evidence, data []byte) (string, bool, error) {
 	directory, name, ok := artifactTest(proof)
 	if !ok {
-		return "", false
+		return "", false, nil
 	}
 	target := "./" + directory
 	if directory == "." {
 		target = "."
 	}
+	named, err := cycleTagsOf(data)
+	if err != nil {
+		return "", false, err
+	}
 	tags := ""
-	if named := cycleTagsOf(data); len(named) > 0 {
+	if len(named) > 0 {
 		tags = " -tags " + strings.Join(named, ",")
 	}
-	return fmt.Sprintf("go test%s %s -run '^%s$' -count=1 -v", tags, target, name), true
+	return fmt.Sprintf("go test%s %s -run '^%s$' -count=1 -v", tags, target, name), true, nil
 }
 
 // cycleTagsOf are the improvement cycle's build tags, integration and modeltest, that a test file's //go:build line names
-// wherever it names them ("windows && modeltest" among them): a test behind one runs only when its command names it.
-func cycleTagsOf(data []byte) []string {
+// wherever it names them ("windows && modeltest" among them): a test behind one runs only when its command names it. A
+// constraint that does not parse, which the go command builds no file under, is an error.
+func cycleTagsOf(data []byte) ([]string, error) {
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "package ") {
-			return nil
+			return nil, nil
 		}
 		if !constraint.IsGoBuild(line) {
 			continue
 		}
 		expression, err := constraint.Parse(line)
 		if err != nil {
-			return nil
+			return nil, fmt.Errorf("the build constraint %q: %w", line, err)
 		}
 		named := map[string]bool{}
 		expression.Eval(func(tag string) bool {
 			named[tag] = true
 			return true
 		})
-		return slices.DeleteFunc([]string{"integration", "modeltest"}, func(tag string) bool { return !named[tag] })
+		return slices.DeleteFunc([]string{"integration", "modeltest"}, func(tag string) bool { return !named[tag] }), nil
 	}
-	return nil
+	return nil, nil
 }
 
 func modelValidation(item modelClaim) string {

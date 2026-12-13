@@ -64,7 +64,9 @@ func TakeCommit(needed uint64, purpose string, take func() error, output io.Writ
 		need := CommitNeed{Needed: needed, Left: left, Limit: limit}
 		var holders []turnRecord
 		if need.ownMatters() {
-			holders, need.Own = ownCommit()
+			if holders, need.Own, err = ownCommit(); err != nil {
+				return errors.Join(taken, err)
+			}
 		}
 		wait, short := need.Decide()
 		switch {
@@ -90,11 +92,12 @@ func TakeCommit(needed uint64, purpose string, take func() error, output io.Writ
 
 // ownCommit is the commit overgo's own other processes hold: the holders of the turns this process neither holds nor
 // rides in its starter's place (heldTurnRecords, heldTurns), each process's own commit counted once
-// (processmeasure.ProcessCommit). A holder whose turns or commit cannot be read holds none the wait could free.
-func ownCommit() ([]turnRecord, uint64) {
+// (processmeasure.ProcessCommit). A holder whose commit cannot be read holds none the wait could free; turns that
+// cannot be read are an error.
+func ownCommit() ([]turnRecord, uint64, error) {
 	records, err := heldTurnRecords("")
 	if err != nil {
-		return nil, 0
+		return nil, 0, err
 	}
 	riding := heldTurns()
 	var holders []turnRecord
@@ -113,5 +116,5 @@ func ownCommit() ([]turnRecord, uint64) {
 			own += commit
 		}
 	}
-	return holders, own
+	return holders, own, nil
 }

@@ -96,7 +96,7 @@ func TestAStalledLaneTestKeepsItsWholeDump(t *testing.T) {
 	}
 
 	yielding := lanes
-	yielding.Yields = func() (string, bool) { return "a newer commit", true }
+	yielding.Yields = func() (string, bool, error) { return "a newer commit", true, nil }
 	// The test now stalls with no one asking for its stacks: the run that yields does not reach it, and the next is
 	// stopped while it runs, at the same commit.
 	run(t.Context(), yielding, stall("<-never"), "a run that yields to a newer commit")

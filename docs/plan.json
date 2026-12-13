@@ -1117,27 +1117,6 @@
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
         {
-          "id": "census-loop",
-          "title": "The loop machinery falls back on no error it does not name",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "cmd/validate",
-            "internal/processcontrol",
-            "cmd/loophook",
-            "internal/plan",
-            "internal/landing",
-            "internal/overgodb",
-            "cmd/loop",
-            "cmd/plan",
-            "internal/testevidence",
-            "internal/repoanalysis",
-            "cmd/overgodb",
-            "internal/overgodbtest",
-            "internal/modeltest"
-          ],
-          "rationale": "Part 3 of the census (77 sites): cmd/validate, processcontrol, cmd/loophook, plan, landing, overgodb, cmd/loop, cmd/plan, testevidence, repoanalysis, cmd/overgodb, overgodbtest and modeltest become clean and join namedAreas."
-        },
-        {
           "id": "rest-of-tree",
           "title": "Finish the error census and enforce zero unnamed fallbacks across the tree",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",

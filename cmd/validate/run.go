@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -223,7 +224,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	defer release()
 	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
 		if scratch := store.DataRoots().Scratch(); scratch != "" {
-			cleanStaleScratch(scratch)
+			if err := cleanStaleScratch(scratch); err != nil {
+				return err
+			}
 		}
 	}
 	for _, sel := range selected.OperatorOwned {
@@ -445,6 +448,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			if step.fallback != "" {
 				fmt.Fprintln(output, landing.OwedByPackageReach(suite.Name, testKey(step.path, step.test), step.fallback))
 			}
+			if step.unlisted != nil {
+				fmt.Fprintf(output, "validate -run: cycle lane %s runs %s whole, its tests unlisted: %v\n", suite.Name, step.path, step.unlisted)
+			}
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		// stop ends the lane's steps at from, each from there on taking why as its verdict: a step the run will not
@@ -465,7 +471,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				return halted
 			}
 			if yielded == "" {
-				yielded = selected.newerDue()
+				due, err := selected.newerDue()
+				if err != nil {
+					return err
+				}
+				yielded = due
 			}
 			if yielded != "" {
 				return fmt.Errorf("%w %.12s", errYielded, yielded)
@@ -1720,11 +1730,14 @@ func (reaches keptReaches) flush() {
 
 // cleanStaleScratch removes only abandoned pid-<pid>-* scratch directories
 // whose owning process has exited, so concurrent tests holding live scratch
-// directories are never wiped mid-run (SQA-622).
-func cleanStaleScratch(scratch string) {
+// directories are never wiped mid-run (SQA-622). A scratch folder not made yet holds none.
+func cleanStaleScratch(scratch string) error {
 	entries, err := os.ReadDir(scratch)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return
+		return fmt.Errorf("validate -run: the scratch folder: %w", err)
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -1737,7 +1750,10 @@ func cleanStaleScratch(scratch string) {
 			continue
 		}
 		if pid, parseErr := strconv.Atoi(pidStr); parseErr == nil && pid > 0 && !processcontrol.ProcessAlive(pid) {
-			_ = os.RemoveAll(filepath.Join(scratch, name))
+			if err := os.RemoveAll(filepath.Join(scratch, name)); err != nil {
+				return fmt.Errorf("validate -run: an ended run's scratch: %w", err)
+			}
 		}
 	}
+	return nil
 }

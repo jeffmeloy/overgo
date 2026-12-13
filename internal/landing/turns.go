@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,10 +16,12 @@ import (
 )
 
 // repositoryKey names the repository the checkout at dir belongs to by its git directory, the same from every worktree
-// of it (the trunk's checkout, a landing's worktree, the lanes checkout); empty where git names none.
+// of it (the trunk's checkout, a landing's worktree, the lanes checkout); empty, said, where git names none, which
+// makes the turns those of every such checkout.
 func repositoryKey(dir string) string {
 	common, err := gitauthority.Query(context.Background(), dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
+		log.Printf("landing: %s is in no repository git names, so its commit-attempt turns are every such checkout's: %v", dir, err)
 		return ""
 	}
 	sum := sha256.Sum256([]byte(filepath.Clean(strings.TrimSpace(string(common)))))

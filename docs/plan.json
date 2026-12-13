@@ -20,6 +20,22 @@
       "title": "Check the smallest approved request before longer comparisons",
       "steps": [
         {
+          "id": "orphaned-claim",
+          "title": "A run closes another candidate's orphaned claim on its cell when the claim's holder is provably gone, and the claim lines say what clears it",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestARunClosesAnotherCandidatesOrphanedClaim$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "internal/scorecard/set_aside.go",
+            "internal/scorecard/set_aside_reference_test.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go"
+          ],
+          "rationale": "The pilot's stopped run left trial 7's claim open under journal run-4f0ef73dcb2e-2134ce85defe; a run at any other candidate opens its own journal and dies on the claim's alias, and the printed resume works only at 2134ce85d, where it would keep six harness-faulted trials. Close another candidate's orphaned claim when its holder is provably gone; print what clears it."
+        },
+        {
           "id": "first-pair",
           "title": "Check Un-0 at eight frames once before longer first-output runs.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
@@ -160,6 +176,19 @@
       "id": "linux-close",
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
+        {
+          "id": "quiet-turn",
+          "title": "A paired serving measurement holds the machine's measurement turn and keeps apart every pass measured beside other work",
+          "verify": "go test -count=1 ./cmd/benchmark -run '^TestAPairedMeasurementHoldsTheMachinesTurn$'",
+          "files": [
+            "cmd/benchmark/paired_capture.go",
+            "cmd/benchmark/paired_capture_test.go",
+            "cmd/benchmark/paired_serving.go",
+            "cmd/benchmark/paired_serving_test.go",
+            "internal/benchmarkrecord"
+          ],
+          "rationale": "benchmark -measure-paired takes no measurement turn (landing.Measuring), so Gemma's calibration and comparison ran beside the lanes' GPU tests: rounds 2, 23-24 and 43-44 fell to 25 tok/s on both arms, tripling the spread. Measure inside the turn, record what ran beside each pass, keep such passes apart, and refuse a calibration or comparison with too few clean rounds. Then measure both once again."
+        },
         {
           "id": "gemma",
           "title": "Freeze the control record and verify it before one Gemma comparison on a single load.",

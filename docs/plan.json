@@ -280,6 +280,23 @@
       ]
     },
     {
+      "id": "testdata-reach",
+      "title": "A change beneath a package's testdata reaches only the tests that read it, never the packages that import it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A change beneath a package's testdata reaches only the tests that read it, never the packages that import it",
+          "verify": "go test ./internal/landing -count=1 -run '^TestATestdataChangeReachesOnlyTheTestsThatReadIt$'",
+          "files": [
+            "internal/landing/lanes.go",
+            "internal/landing/executed_reach.go",
+            "internal/repoanalysis/tracked_documents.go"
+          ],
+          "rationale": "Note: SQA-805 after 791f22c77: a yield cuts no running test and keeps every pass. The one unwarranted rerun: e9d7a1d53 added internal/routedlm/testdata/sensenova_euler_step_oracle.py; the census measures no .py (tracked_documents.go:1169) and counts an unbound reader as production (lanes.go:1301), so lanes.go:1137-1147 entered internal/routedlm and reached 11 models packages: 8 cmd/evaluate passes (173 s) reran with nothing they executed changed. Testdata reaches only its readers' tests."
+        }
+      ]
+    },
+    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

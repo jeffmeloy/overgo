@@ -193,21 +193,6 @@
       ]
     },
     {
-      "id": "document-reach",
-      "title": "A changed test-only document invalidates only the tests that read it, not every test in their package",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A changed test-only document invalidates only the tests that read it, not every test in their package",
-          "verify": "go test ./internal/landing -count=1 -run '^TestATestOnlyDocumentInvalidatesOnlyItsReaders$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-822. codeChanges.readBy marks every package in DocumentReach.Tests whenever a tracked fixture changes, so reachStillHolds invalidates every test in it: fixtures/e4b_protocol/audio.wav, read only by a modeltest file, re-ran all 165 TestWebUIBrowser tests (1m21s). A test-only document reader invalidates only the test functions that reference the document (literalReaders, testsNaming), falling back to the package only when it cannot tell."
-        }
-      ]
-    },
-    {
       "id": "director-retire",
       "title": "The session director retires a loaded session only when it refuses what a fresh session would take, and fails loudly on any other reset error",
       "steps": [

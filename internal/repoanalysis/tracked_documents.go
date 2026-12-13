@@ -49,6 +49,16 @@ type TrackedDocument struct {
 	UnboundTests []string `json:"unbound_tests,omitempty"`
 	// ReferencedBy are the documents whose text names this one.
 	ReferencedBy []string `json:"referenced_by,omitempty"`
+	// TestDeclarations are, for each package of Tests whose every test literal naming it lies in a declaration, the
+	// names of those declarations: the code a change to it reaches, where a read outside any declaration, a //go:embed
+	// line, leaves the package's tests unattributed and absent here.
+	TestDeclarations map[string][]string `json:"test_declarations,omitempty"`
+}
+
+// testNames are names a test file's literals spell, and the declarations they lie in: none for a //go:embed line, which
+// no one declaration makes.
+type testNames struct {
+	names, declarations []string
 }
 
 // entryDocuments are the documents a person opens first, which no tool reads:
@@ -105,7 +115,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// directory alone would pass off every stray beneath it as read; where it
 	// computes the name instead, what it reads is unbound (computedReads). A go:embed pattern, a test's as a package's, reads
 	// what it matches, relative to its package.
-	packages, literals, tested, goPackages := map[string][]*ast.File{}, map[string][]string{}, map[string][]string{}, map[string]bool{}
+	packages, literals, tested, goPackages := map[string][]*ast.File{}, map[string][]string{}, map[string][]testNames{}, map[string]bool{}
 	for _, file := range snapshot.Files {
 		goPackages[path.Dir(file.Path)] = true
 	}
@@ -137,30 +147,36 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 				unbound[runner] = append(unbound[runner], computedRead{directory: path.Join(runner, read.directory), suffix: read.suffix, test: file.Test || runner != pkg})
 			}
 		}
-		if file.Test {
-			names = slices.DeleteFunc(names, func(name string) bool {
-				return path.Ext(name) == "" && !strings.ContainsRune(name, '*') && contentDigest(name) == ""
-			})
-		}
+		var embedded []string
 		for _, group := range syntax.Comments {
 			for _, comment := range group.List {
 				if patterns, found := strings.CutPrefix(comment.Text, embedDirective); found {
 					for pattern := range strings.FieldsSeq(patterns) {
-						names = append(names, path.Join(pkg, pattern))
+						embedded = append(embedded, path.Join(pkg, pattern))
 					}
 				}
 			}
 		}
 		if file.Test {
-			tested[pkg] = append(tested[pkg], names...)
+			// A test's literals are read by the declaration they lie in, so a change to what one names reaches the tests
+			// that run that declaration alone.
+			for _, declaration := range syntax.Decls {
+				if read := slices.DeleteFunc(stringLiterals(declaration), func(name string) bool {
+					return path.Ext(name) == "" && !strings.ContainsRune(name, '*') && contentDigest(name) == ""
+				}); len(read) > 0 {
+					tested[pkg] = append(tested[pkg], testNames{names: read, declarations: declarationNames(declaration)})
+				}
+			}
+			tested[pkg] = append(tested[pkg], testNames{names: embedded})
 			continue
 		}
+		names = append(names, embedded...)
 		packages[pkg] = append(packages[pkg], syntax)
 		literals[pkg] = append(literals[pkg], names...)
 	}
 	constants, index := packageStrings(packages), newDocumentIndex(documents)
 	for pkg := range goPackages {
-		writes, reads, testReads := map[int]bool{}, map[int]bool{}, map[int]bool{}
+		writes, reads, testReads, unattributed, declared := map[int]bool{}, map[int]bool{}, map[int]bool{}, map[int]bool{}, map[int][]string{}
 		for _, syntax := range packages[pkg] {
 			for _, name := range writtenNames(pkg, syntax, constants) {
 				index.named(pkg, name, writes)
@@ -169,8 +185,14 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		for _, name := range literals[pkg] {
 			index.named(pkg, name, reads)
 		}
-		for _, name := range tested[pkg] {
-			index.named(pkg, name, testReads)
+		for _, named := range tested[pkg] {
+			hits := map[int]bool{}
+			for _, name := range named.names {
+				index.named(pkg, name, hits)
+			}
+			for at := range hits {
+				testReads[at], unattributed[at], declared[at] = true, unattributed[at] || len(named.declarations) == 0, append(declared[at], named.declarations...)
+			}
 		}
 		for at := range writes {
 			census[at].Writers = append(census[at].Writers, pkg)
@@ -178,6 +200,12 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		for at := range testReads {
 			if !reads[at] && !writes[at] {
 				census[at].Tests = append(census[at].Tests, pkg)
+				if !unattributed[at] {
+					if census[at].TestDeclarations == nil {
+						census[at].TestDeclarations = map[string][]string{}
+					}
+					census[at].TestDeclarations[pkg] = slices.Compact(slices.Sorted(slices.Values(declared[at])))
+				}
 			}
 			reads[at] = true
 		}
@@ -221,6 +249,40 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 	}
 	return census, nil
+}
+
+// declarationNames are the names a package-level declaration of a test file declares, as a change to what it names
+// reaches the tests that name them: a function's, and a method's with its receiver's type, and each name a general
+// declaration declares.
+func declarationNames(declaration ast.Decl) (names []string) {
+	switch typed := declaration.(type) {
+	case *ast.FuncDecl:
+		names = append(names, typed.Name.Name)
+		if typed.Recv != nil && len(typed.Recv.List) > 0 {
+			receiver := typed.Recv.List[0].Type
+			if star, isStar := receiver.(*ast.StarExpr); isStar {
+				receiver = star.X
+			}
+			if index, isIndex := receiver.(*ast.IndexExpr); isIndex {
+				receiver = index.X
+			}
+			if identifier, isIdentifier := receiver.(*ast.Ident); isIdentifier {
+				names = append(names, identifier.Name)
+			}
+		}
+	case *ast.GenDecl:
+		for _, spec := range typed.Specs {
+			switch spec := spec.(type) {
+			case *ast.ValueSpec:
+				for _, name := range spec.Names {
+					names = append(names, name.Name)
+				}
+			case *ast.TypeSpec:
+				names = append(names, spec.Name.Name)
+			}
+		}
+	}
+	return names
 }
 
 // computedRead is where a package reads documents by a name the census cannot follow: every document beneath
@@ -1016,6 +1078,10 @@ type DocumentReach struct {
 	// no document a package reads other than through a manifest names it (prose a tool may follow): a change to it
 	// reaches its readers alone, none where nothing reads it. Where it is false, what reads it is not known.
 	Proven bool
+	// TestDeclarations are, for each of Tests whose reads of it, and of every manifest it is read through, the census
+	// finds in its test files' declarations, the names of those declarations (TrackedDocument.TestDeclarations); a
+	// reader the census cannot attribute so is absent.
+	TestDeclarations map[string][]string
 }
 
 // DocumentReaches returns, for each tracked document in census, what reads it (DocumentReach). The lanes' reach and the
@@ -1035,6 +1101,7 @@ func DocumentReaches(census []TrackedDocument) map[string]DocumentReach {
 // reachOf is what reads the document at path among byPath, following the manifests that name it (DocumentReach).
 func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 	seen, pending, production, tests, unbound, proven := map[string]bool{document: true}, []string{document}, map[string]bool{}, map[string]bool{}, map[string]bool{}, true
+	declared, unattributed := map[string][]string{}, map[string]bool{}
 	// unboundProduction are the unbound readers that may read it in production code: those of a manifest it is read
 	// through, or its own, whose read is not their tests' alone, and every reader of prose naming it.
 	unboundProduction := map[string]bool{}
@@ -1046,11 +1113,13 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 			unboundProduction[reader] = unboundProduction[reader] || !slices.Contains(named.UnboundTests, reader)
 		}
 		for _, reader := range named.Readers {
-			if slices.Contains(named.Tests, reader) {
-				tests[reader] = true
-			} else {
+			if !slices.Contains(named.Tests, reader) {
 				production[reader] = true
+				continue
 			}
+			tests[reader] = true
+			declarations, attributed := named.TestDeclarations[reader]
+			declared[reader], unattributed[reader] = append(declared[reader], declarations...), unattributed[reader] || !attributed
 		}
 		for _, referrer := range named.ReferencedBy {
 			if seen[referrer] || slices.Contains(WorkRecords, referrer) {
@@ -1071,9 +1140,18 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 	for reader := range production {
 		delete(tests, reader)
 	}
+	var testDeclarations map[string][]string
+	for reader := range tests {
+		if !unattributed[reader] {
+			if testDeclarations == nil {
+				testDeclarations = map[string][]string{}
+			}
+			testDeclarations[reader] = slices.Compact(slices.Sorted(slices.Values(declared[reader])))
+		}
+	}
 	unboundTests := slices.DeleteFunc(slices.Sorted(maps.Keys(unbound)), func(reader string) bool { return unboundProduction[reader] })
 	return DocumentReach{Production: slices.Sorted(maps.Keys(production)), Tests: slices.Sorted(maps.Keys(tests)),
-		Unbound: slices.Sorted(maps.Keys(unbound)), UnboundTests: unboundTests, Proven: proven}
+		Unbound: slices.Sorted(maps.Keys(unbound)), UnboundTests: unboundTests, Proven: proven, TestDeclarations: testDeclarations}
 }
 
 // AbsentReaches returns what reads each of absent, documents the checkout no longer holds, against census, the

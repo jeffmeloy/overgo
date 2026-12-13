@@ -43,7 +43,8 @@ const (
 // executed). A file of a package's directory that no Go embeds owes the tests that executed the package; one a
 // //go:embed directive fills a variable with, beneath the package or in a directory of no Go beneath it, owes the tests
 // that executed a function naming the variable, in its package or another, and not those that executed only the
-// package's other functions; and a test whose code spells the file's name, reading it by path, is owed wherever it is.
+// package's other functions; and a test whose code spells the file's name, reading it by path, is owed wherever it is,
+// and its package's other tests only where the package may read it by a name the census cannot follow.
 // A changed //go:embed line changes its variable so. An import of a package that runs nothing as it initializes, or of
 // one the binary links already, or a new package's own imports, which no binary of the base linked, owe only the tests
 // that executed what changed beside it; one that links a package that registers as it initializes, the module's or the
@@ -112,25 +113,26 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 		{name: "an embedded file in a directory of no Go", edits: map[string]string{"internal/kernel/sm80/ops_sm80.ptx": "ops sm80 2\n"}, owed: []string{"TestLoad"}},
 		{name: "a data file of the package no Go embeds that its test may read by a name it computes", edits: map[string]string{"internal/kernel/notes.json": "{\"kept\": true}\n"},
 			owed: []string{"TestLoad", "TestVersion"}},
-		// A fixture whose readers the census proves owes their tests alone, never the tests of the packages that import
-		// the one it lies beneath (fixture-reach: the old rule owed every test linking table), whoever reads it:
-		// its own package's test, by path or through a manifest that names it, or another package's.
+		// A fixture whose readers the census proves owes the tests that read it alone, never the tests of the packages
+		// that import the one it lies beneath (fixture-reach: the old rule owed every test linking table), nor the other
+		// tests of its readers' packages (SQA-822: every test of a reader's package had been owed), whoever reads it: its
+		// own package's test, by path or through a manifest that names it, or another package's.
 		{name: "a fixture its package's test reads by path", edits: map[string]string{"internal/table/testdata/rows.json": "{\"rows\": 2}\n"},
-			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+			owed: []string{"TestRows"}, lane: []string{"./internal/table"}},
 		{name: "a fixture a read manifest names", edits: map[string]string{"internal/table/testdata/listed.jsonl": "{\"rows\": 2}\n"},
-			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+			owed: []string{"TestRows"}, lane: []string{"./internal/table"}},
 		{name: "a fixture another package's test reads", edits: map[string]string{"internal/table/testdata/shared.json": "{\"rows\": 2}\n"},
-			owed: []string{"TestManifest", "TestModules", "TestServe"}, lane: []string{"./internal/server"}},
+			owed: []string{"TestManifest"}, lane: []string{"./internal/server"}},
 		// One whose readers the census cannot prove, as a directory a test lists by a name it cannot follow, owes what may
 		// read it (census.known), table's tests, and not server's, which only links table; a test's read compiles into its
 		// own test binary alone, so the gate's lane takes in no package that imports table either (testdata-reach).
 		{name: "a fixture in a directory a test lists", edits: map[string]string{"internal/table/testdata/walked/a.json": "{\"rows\": 2}\n"},
 			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
 		{name: "a deleted fixture its reader still names", deleted: []string{"internal/table/testdata/rows.json"},
-			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+			owed: []string{"TestRows"}, lane: []string{"./internal/table"}},
 		{name: "a fixture moved and its reader with it", edits: map[string]string{
 			"internal/table/table_cuda_test.go": strings.Replace(levelTable, "testdata/rows.json", "testdata/rows_v2.json", 1), "internal/table/testdata/rows_v2.json": "{}\n"},
-			added: []string{"internal/table/testdata/rows_v2.json"}, deleted: []string{"internal/table/testdata/rows.json"}, owed: []string{"TestRows", "TestWalk"},
+			added: []string{"internal/table/testdata/rows_v2.json"}, deleted: []string{"internal/table/testdata/rows.json"}, owed: []string{"TestRows"},
 			lane: []string{"./internal/table"}},
 		{name: "an added fixture nothing reads", edits: map[string]string{"internal/table/testdata/stray.json": "{}\n"},
 			added: []string{"internal/table/testdata/stray.json"}, lane: []string{}},

@@ -1341,7 +1341,7 @@ func (readers census) known(name string) (repoanalysis.DocumentReach, bool) {
 	}
 	production := slices.DeleteFunc(slices.Clone(reach.Unbound), func(reader string) bool { return slices.Contains(reach.UnboundTests, reader) })
 	return repoanalysis.DocumentReach{Production: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, production)))),
-		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound))))}, true
+		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound)))), Unbound: reach.Unbound, TestDeclarations: reach.TestDeclarations}, true
 }
 
 // censusData says the census reads a change to the file name through its readers: neither a work record, whose changes
@@ -1351,16 +1351,27 @@ func censusData(name string) bool {
 	return !slices.Contains(repoanalysis.WorkRecords, name) && (!strings.HasSuffix(name, ".go") || repoanalysis.Testdata(name))
 }
 
-// readBy marks in c what a change to a data file reaches whose readers reach holds (census.proven, census.known): the
-// packages that read it in production code at their level, as each function of theirs might, and the test code of
-// those whose tests read it.
-func (c codeChanges) readBy(reach repoanalysis.DocumentReach) {
+// readBy marks in c, over tree, what a change to a data file reaches whose readers reach holds (census.proven,
+// census.known): the packages that read it in production code at their level, as each function of theirs might; and of
+// those whose tests alone read it, the test declarations whose literals the census finds naming it or a manifest it is
+// read through (repoanalysis.DocumentReach.TestDeclarations), with the tests that name them in turn (testsNaming).
+// Every test of such a package is reached where the census cannot tell which read it: one that may read it unbound, by
+// a name the census cannot follow, and one that reads it outside any declaration, as a //go:embed line (SQA-822:
+// fixtures/e4b_protocol/audio.wav, which one modeltest file of internal/server read, owed all 165 of its browser tests).
+func (c codeChanges) readBy(tree treeAt, reach repoanalysis.DocumentReach) error {
 	for _, reader := range reach.Production {
 		c.packages[reader] = true
 	}
+	helpers := testHelpers{}
 	for _, reader := range reach.Tests {
-		c.testPackages[reader] = true
+		declarations, attributed := reach.TestDeclarations[reader]
+		if !attributed || slices.Contains(reach.Unbound, reader) {
+			c.testPackages[reader] = true
+			continue
+		}
+		helpers.add(reader, declarations...)
 	}
+	return c.owe(tree, helpers)
 }
 
 // owns reports whether one of the lane's package patterns, ./directory or

@@ -426,10 +426,10 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		// rule the lanes' reach reads too: never what imports the package it lies beneath, nor that package's code, unless
 		// the census cannot be read at all, which leaves it to the lanes' reach (elsewhere).
 		if testdata && len(embedding) == 0 {
-			if reach, known := tree.readers.known(name); known {
-				c.readBy(reach)
-			} else {
+			if reach, known := tree.readers.known(name); !known {
 				elsewhere = append(elsewhere, name)
+			} else if err := c.readBy(tree, reach); err != nil {
+				return nil, nil, err
 			}
 			continue
 		}
@@ -438,7 +438,9 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		// tests alone read it, as one rule with the lanes' reach.
 		if len(embedding) == 0 {
 			if reach, proven := tree.readers.proven(name); proven {
-				c.readBy(reach)
+				if err := c.readBy(tree, reach); err != nil {
+					return nil, nil, err
+				}
 				continue
 			}
 		}
@@ -451,11 +453,28 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 			if err != nil {
 				return nil, nil, err
 			}
+			// One beneath no package is read by the readers the census names, as the lanes' reach reads them (lanesOf's
+			// readBy), never the packages that may read it unbound: judged by what its readers' tests spell, not by
+			// their packages' reach (SQA-822: fixtures/e4b_protocol/audio.wav, unproven, had owed internal/server's 165
+			// browser tests through the lanes' reach).
+			var reach repoanalysis.DocumentReach
+			measured := false
 			if beneath {
-				if reach, known := tree.readers.known(name); known {
-					c.readBy(reach)
-					continue
+				reach, measured = tree.readers.known(name)
+			} else {
+				read, held, err := tree.readers.measure(name)
+				if err != nil {
+					return nil, nil, err
 				}
+				if censusData(name) {
+					reach, measured = read, held
+				}
+			}
+			if measured {
+				if err := c.readBy(tree, reach); err != nil {
+					return nil, nil, err
+				}
+				continue
 			}
 			elsewhere = append(elsewhere, name)
 			continue

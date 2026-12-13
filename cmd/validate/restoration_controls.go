@@ -575,9 +575,59 @@ func controlMachine() (string, error) {
 	return "host " + machine.Host + "\n" + plan.MachineIdentity(), nil
 }
 
-// controlChanges says what of the protocol's machine and inputs differs now: the machine, or an input gone or of
-// another size; empty where nothing does. It reads no input's bytes.
-func controlChanges(protocol runrecord.RestorationProtocol) string {
+// controlIdentities are the identities the store records of a protocol's inputs, by path: for each input, the one
+// artifact among the protocol's model and the components of its model's manifest that the store locates at the input's
+// path. An input none of them is located at, or more than one, has no recorded identity its bytes can be verified
+// against, so the control does not run (runControl).
+func controlIdentities(ctx context.Context, store artifact.Reader, protocol runrecord.RestorationProtocol) (map[string]artifact.ID, error) {
+	owners := []artifact.ID{protocol.Model}
+	manifest, found, err := store.Manifest(ctx, protocol.Model)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		for _, component := range manifest.Components {
+			owners = append(owners, component.Artifact)
+		}
+	}
+	located := map[string][]artifact.ID{}
+	for _, owner := range owners {
+		locations, err := store.Locations(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		for _, location := range locations {
+			if location.Kind == artifact.LocationFile && !slices.Contains(located[location.Value], owner) {
+				located[location.Value] = append(located[location.Value], owner)
+			}
+		}
+	}
+	identities := map[string]artifact.ID{}
+	var unknown []string
+	for _, input := range protocol.Inputs {
+		if owners := located[input.Path]; len(owners) == 1 {
+			identities[input.Path] = owners[0]
+		} else {
+			unknown = append(unknown, fmt.Sprintf("%s (%d recorded identities)", input.Path, len(owners)))
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("the store records no single identity of %s among the files of model %s, so their bytes cannot be verified before a trial",
+			strings.Join(unknown, ", "), protocol.Model)
+	}
+	return identities, nil
+}
+
+// controlChanges says what of the protocol's machine and inputs differs now: the machine, an input gone or of another
+// size, or an input whose bytes are not those of the identity the store records of it (identities, controlIdentities),
+// a change of the same size included; empty where nothing does. It reads every input whole, outside any trial's
+// timing and before its cache preparation. Where the protocol starts from dropped files, that preparation drops what
+// the read left cached and the trial records what stayed resident after the drop, so a residue makes the start partly
+// resident and keeps the trial apart (scorecard.JudgeRestorationControl): the read cannot change a dropped start that
+// is compared. Where it starts resident, as a training proof's does, the read leaves every input resident, as each
+// trial's own load leaves it for the next, so the first trial starts as the others do and the judge compares their
+// recorded resident bytes, which must match.
+func controlChanges(protocol runrecord.RestorationProtocol, identities map[string]artifact.ID) string {
 	var changed []string
 	switch machine, err := controlMachine(); {
 	case err != nil:
@@ -592,6 +642,15 @@ func controlChanges(protocol runrecord.RestorationProtocol) string {
 			changed = append(changed, fmt.Sprintf("%s (%v)", input.Path, err))
 		case uint64(info.Size()) != input.Bytes:
 			changed = append(changed, fmt.Sprintf("%s holds %d bytes, not %d", input.Path, info.Size(), input.Bytes))
+		case !identities[input.Path].Valid():
+			changed = append(changed, fmt.Sprintf("%s has no recorded identity to verify its bytes against", input.Path))
+		default:
+			want := identities[input.Path]
+			if read, err := artifact.IdentifyFile(want.Kind(), input.Path); err != nil {
+				changed = append(changed, fmt.Sprintf("%s, unread: %v", input.Path, err))
+			} else if read != want {
+				changed = append(changed, fmt.Sprintf("%s holds other bytes than the store records of it: %s, not %s", input.Path, read, want))
+			}
 		}
 	}
 	return strings.Join(changed, "; ")
@@ -612,10 +671,16 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 		return err
 	}
 	var protocols []runrecord.RestorationProtocol
+	identities := map[artifact.ID]map[string]artifact.ID{}
 	for _, key := range keys {
 		protocol, found, err := runrecord.RestorationProtocolOf(ctx, reader, key)
 		if err == nil && !found {
 			err = fmt.Errorf("no protocol is frozen for %s: -restoration-controls freeze -keys %s freezes it", key, key)
+		}
+		if err == nil && identities[protocol.ID] == nil {
+			if identities[protocol.ID], err = controlIdentities(ctx, reader, protocol); err != nil {
+				err = fmt.Errorf("restoration control %s for %s: %w", protocol.ID, key, err)
+			}
 		}
 		if err != nil {
 			return errors.Join(err, reader.Close())
@@ -628,7 +693,7 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 		return err
 	}
 	for _, protocol := range protocols {
-		if err := runControl(ctx, output, root, roots, protocol, strings.TrimSpace(string(head))); err != nil {
+		if err := runControl(ctx, output, root, roots, protocol, identities[protocol.ID], strings.TrimSpace(string(head))); err != nil {
 			return err
 		}
 	}
@@ -644,8 +709,10 @@ type controlArm struct {
 // under the data root's scratch, never the checkout, and its package built there by one builder under one environment;
 // then every trial runs in the frozen order (runTrial), each arm's attempts set aside from the live scorecard as soon as
 // its trial ends (scorecard.SetAsideControls); and the record is published with its verdict printed. A trial that finds
-// the machine or an input changed ends the run, as no later trial can match the protocol.
-func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol, candidate string) (err error) {
+// the machine or an input changed, its bytes read against identities (controlChanges), ends the run, as no later trial
+// can match the protocol.
+func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol, identities map[string]artifact.ID,
+	candidate string) (err error) {
 	scratch := filepath.Join(roots.Scratch(), "restoration")
 	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		return err
@@ -686,7 +753,7 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 		if index%2 == 1 {
 			arm = runrecord.ArmCandidate
 		}
-		trial, attempts := runTrial(ctx, output, roots, protocol, arm, arms[arm], index+1)
+		trial, attempts := runTrial(ctx, output, roots, protocol, identities, arm, arms[arm], index+1)
 		record.Trials = append(record.Trials, trial)
 		if len(attempts) > 0 {
 			if aside := setAsideControls(ctx, roots.Store, protocol.ID, attempts); aside != nil {
@@ -735,14 +802,18 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 	for _, cost := range verdict.Costs {
 		fmt.Fprintf(output, "  %s: control %.6g, candidate %.6g, allowed %.6g above the control, held %t\n", cost.Cost, cost.Control, cost.Candidate, cost.Allowance, cost.Held)
 	}
+	for _, trial := range verdict.Trials {
+		fmt.Fprintf(output, "  trial %d (%s): wall %s, processor %s, peak host %d bytes, compared %t%s\n", trial.Sequence, trial.Arm, time.Duration(trial.WallNS),
+			time.Duration(trial.ProcessorNS), trial.PeakHostBytes, trial.Compared, cmp.Or(map[bool]string{true: ", failed: " + trial.Failure}[trial.Failure != ""], ""))
+	}
 	for _, why := range slices.Concat(verdict.Rejected, verdict.Short) {
 		fmt.Fprintf(output, "  %s\n", why)
 	}
 	return nil
 }
 
-// runTrial runs one trial of arm: it checks the frozen machine and inputs (controlChanges) and runs nothing where either
-// changed; it drops the inputs from the page cache, or reads what is resident of them where the protocol starts from a
+// runTrial runs one trial of arm: it checks the frozen machine and inputs, each input's bytes against its recorded
+// identity (controlChanges), and runs nothing where either changed; it drops the inputs from the page cache, or reads what is resident of them where the protocol starts from a
 // partly resident cache, and records their bytes and resident bytes before the clock; then it runs the arm's binary
 // with the protocol's arguments in the arm's worktree, as a timed cell runs (landing.Measuring), under the data root of
 // the store, the handoff of its attempts (servingattempt.OutputEnvironment), or of a training proof's verification
@@ -750,9 +821,10 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 // (servingattempt.LoadDroppedEnvironment) and the mark that the measurement holds the quiet machine; and it
 // records the process's wall, user and system time and peak resident memory, the work seen beside it, the first
 // attempt it handed off, and why it failed, where it did. It returns the trial and every attempt the arm handed off.
-func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, protocol runrecord.RestorationProtocol, arm runrecord.RestorationArm, built controlArm, sequence int) (runrecord.RestorationTrial, []artifact.ID) {
+func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, protocol runrecord.RestorationProtocol, identities map[string]artifact.ID,
+	arm runrecord.RestorationArm, built controlArm, sequence int) (runrecord.RestorationTrial, []artifact.ID) {
 	trial := runrecord.RestorationTrial{Sequence: sequence, Arm: arm}
-	if trial.Changed = controlChanges(protocol); trial.Changed != "" {
+	if trial.Changed = controlChanges(protocol, identities); trial.Changed != "" {
 		return trial, nil
 	}
 	clock := processmeasure.NewStopwatch()

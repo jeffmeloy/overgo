@@ -1,8 +1,10 @@
 package scorecard
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -62,15 +64,16 @@ type ControlCost struct {
 }
 
 // ControlStarts are the trials of one arm by the page-cache state their load started from, as the run's own drop
-// recorded it just before the arm's process started: dropped, partly resident, or unknown where nothing was recorded.
-// Only trials started from the protocol's state are compared; the others stay visible here.
+// recorded it just before the arm's process started: dropped, partly or wholly resident, or unknown where nothing was
+// recorded. Only trials started from the protocol's state are compared, and of a resident start only trials whose
+// resident bytes match (residentResolution); the others stay visible here.
 type ControlStarts struct {
 	Dropped, PartlyResident, Unknown []int
 }
 
 // RestorationControlVerdict is what a record of a frozen protocol shows: why it is no evidence (Rejected), why it is
 // short of the protocol (Short), each key's comparison, each protected cost, each arm's trials by their start and the
-// trials of each that failed, and the outcome over all of them.
+// trials of each that failed, every trial's own costs, compared or not, and the outcome over all of them.
 type RestorationControlVerdict struct {
 	Protocol, Record artifact.ID
 	Outcome          ControlOutcome
@@ -79,6 +82,19 @@ type RestorationControlVerdict struct {
 	Costs            []ControlCost
 	Starts           map[runrecord.RestorationArm]ControlStarts
 	Failed           map[runrecord.RestorationArm][]int
+	Trials           []ControlTrial
+}
+
+// ControlTrial is what one trial of a record cost, whether it was compared or not: its place and arm, the attempt it
+// handed off, its process's wall, processor time and peak resident memory, its failure, and whether its readings were
+// compared. A failed, short or rejected trial keeps its costs here, where no comparison reads them.
+type ControlTrial struct {
+	Sequence                           int
+	Arm                                runrecord.RestorationArm
+	Attempt                            artifact.ID
+	WallNS, ProcessorNS, PeakHostBytes uint64
+	Failure                            string
+	Compared                           bool
 }
 
 // controlRead is what one compared trial read: each reading the protocol's comparisons take, and each cost.
@@ -91,13 +107,18 @@ type controlRead struct {
 // (attempts, by identity). The record is rejected, and grants nothing, when it was measured under another protocol,
 // its protocol freezes fewer trials than judge a cell (RestorationTrials), its candidate is the control's commit, an
 // arm built another commit than its own, its trials ran out of the frozen order or past its stop rule, a trial ran on
-// changed inputs or machine, an attempt measured another cell, request or policy than the protocol's or was made by
-// another commit than its arm's, a trial started before the protocol was frozen, or an attempt fell back to another
-// residency or lost part of its record. It is inconclusive when it ran fewer trials than the protocol froze, a trial
+// changed inputs or machine, two trials handed off one attempt (an attempt is one trial's, however many readings it
+// supplies), an attempt started no later than the attempt of the trial before it, so the attempts ran in another order
+// than the trials, the attempts ran in more than one environment, an attempt measured another cell, request or policy
+// than the protocol's or was made by another commit than its arm's, a trial started before the protocol was frozen, or
+// an attempt fell back to another residency or lost part of its record. A record judged again later is judged by the
+// same rules, so a duplicate trial is rejected on replay as on its run. It is inconclusive when it ran fewer trials than the protocol froze, a trial
 // handed off no attempt or recorded no wall, processor time or peak memory, an arm's build failed, or fewer than the
 // frozen trials of an arm both succeeded, read every reading it compares (unreadReadings), and started from the
-// protocol's page-cache state: a partly resident or
-// unrecorded start is kept apart (Starts), never compared with a dropped one. A failed trial is counted (Failed) and
+// protocol's page-cache state: a partly resident or unrecorded start is kept apart (Starts), never compared with a
+// dropped one, and where the protocol starts resident, trials whose resident bytes lie further apart than the count
+// can tell (residentResolution) started from unequal states, a cold control against a warm candidate, and are not
+// compared. A trial that counts more resident bytes than its inputs hold is an impossible count, and rejects it. A failed trial is counted (Failed) and
 // compared as a cost. Otherwise each key is regressed when its candidate's median is more than its control's median plus
 // its margin, its cost displaced when it is not but a protected cost rose beyond what the control's own trials allow
 // (judge), and restored when neither.
@@ -136,7 +157,16 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 	}
 	compared := map[runrecord.RestorationArm][]controlRead{}
 	residencies := map[recipe.RealizedResidency][]int{}
+	environments := map[artifact.ID][]int{}
+	handed := map[artifact.ID]int{}
+	var residents []uint64
+	var before struct {
+		sequence int
+		started  int64
+	}
 	for index, trial := range record.Trials {
+		verdict.Trials = append(verdict.Trials, ControlTrial{Sequence: trial.Sequence, Arm: trial.Arm, Attempt: trial.Attempt, WallNS: trial.WallNS,
+			ProcessorNS: trial.UserNS + trial.SystemNS, PeakHostBytes: trial.PeakHostBytes, Failure: cmp.Or(trial.Failure, trial.Changed)})
 		arm := runrecord.ArmControl
 		if index%2 == 1 {
 			arm = runrecord.ArmCandidate
@@ -148,6 +178,13 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 		if trial.Changed != "" {
 			reject("trial %d found its frozen inputs or machine changed: %s", trial.Sequence, trial.Changed)
 			continue
+		}
+		if first, again := handed[trial.Attempt]; trial.Attempt.Valid() && again {
+			reject("trial %d handed off attempt %s, which trial %d handed off already: an attempt is one trial's, counted once", trial.Sequence, trial.Attempt, first)
+			continue
+		}
+		if trial.Attempt.Valid() {
+			handed[trial.Attempt] = trial.Sequence
 		}
 		starts := verdict.Starts[arm]
 		start := trial.Cache.Start()
@@ -163,6 +200,9 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 		if trial.Cache.FileBytes != 0 && trial.Cache.FileBytes != protocol.InputBytes() {
 			reject("trial %d's inputs held %d bytes, not the %d the protocol froze", trial.Sequence, trial.Cache.FileBytes, protocol.InputBytes())
 		}
+		if trial.Cache.ResidentBytes > trial.Cache.FileBytes {
+			reject("trial %d counted %d of its inputs' %d bytes resident, more than they hold: an impossible count", trial.Sequence, trial.Cache.ResidentBytes, trial.Cache.FileBytes)
+		}
 		if trial.WallNS == 0 || trial.UserNS+trial.SystemNS == 0 || trial.PeakHostBytes == 0 {
 			short("trial %d records no wall, processor time or peak memory of its process", trial.Sequence)
 		}
@@ -170,6 +210,14 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 			short("trial %d was measured beside %s, so it is kept apart", trial.Sequence, strings.Join(trial.Competing, ", "))
 		}
 		observation, found := attempts[trial.Attempt]
+		if found {
+			if observation.StartedUnixNS <= before.started {
+				reject("trial %d's attempt started at %d ns, no later than trial %d's at %d: its attempts ran in another order than its trials",
+					trial.Sequence, observation.StartedUnixNS, before.sequence, before.started)
+			}
+			before.sequence, before.started = trial.Sequence, observation.StartedUnixNS
+			environments[observation.Environment] = append(environments[observation.Environment], trial.Sequence)
+		}
 		switch {
 		case trial.Failure != "":
 			verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
@@ -223,9 +271,21 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 				runrecord.CostProcessor: float64(trial.UserNS + trial.SystemNS)},
 		}
 		compared[arm] = append(compared[arm], read)
+		verdict.Trials[len(verdict.Trials)-1].Compared = true
+		residents = append(residents, trial.Cache.ResidentBytes)
+	}
+	if protocol.Start == runrecord.LoadStartResident && len(residents) > 0 {
+		low, high := slices.Min(residents), slices.Max(residents)
+		if resolution := residentResolution(protocol); high-low > resolution {
+			short("its compared trials started with %d to %d of their inputs' %d bytes resident, further apart than the %d bytes a page of each input resolves: loads started from unequal states are not compared",
+				low, high, protocol.InputBytes(), resolution)
+		}
 	}
 	if len(residencies) > 1 {
 		reject("its attempts realized %d residencies, so some fell back: %v", len(residencies), residencies)
+	}
+	if len(environments) > 1 {
+		reject("its attempts ran in %d environments, so its arms were not measured on one machine and its libraries: %v", len(environments), environments)
 	}
 	for _, arm := range []runrecord.RestorationArm{runrecord.ArmControl, runrecord.ArmCandidate} {
 		if len(compared[arm]) < protocol.Trials {
@@ -296,6 +356,14 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 	default:
 		verdict.Outcome = outcome
 	}
+}
+
+// residentResolution is how far apart two resident starts of the protocol's inputs may count and still be one state:
+// the page-cache count resolves a page of each input (processmeasure.PageCacheResident counts whole pages, the last of
+// a file in part), so starts no further apart than a page of each file are as alike as the count can tell. It is the
+// count's own resolution, read from the inputs the protocol froze and the page the system maps, no tolerance chosen.
+func residentResolution(protocol runrecord.RestorationProtocol) uint64 {
+	return uint64(len(protocol.Inputs)) * uint64(os.Getpagesize())
 }
 
 // unreadReadings names what an attempt read none of that the protocol compares, empty where it read all: a timing its

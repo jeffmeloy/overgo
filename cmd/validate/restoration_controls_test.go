@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -367,5 +368,54 @@ func TestARestorationControlSaysWhatItCouldNotRead(t *testing.T) {
 		targets, restorationOptions{candidate: fixture.candidate}))
 	if header, _, _ := strings.Cut(said.String(), "\n"); !strings.Contains(header, "1 controls for 3 keys, 1 keys no control can be frozen for") {
 		t.Errorf("the plan of one control of two keys beside one unresolved key opens %q; want it to count 3 keys", header)
+	}
+}
+
+// TestAControlTrialReadsItsInputsBytesBeforeItsDrop holds a control's trial to the bytes the store records of its inputs
+// (controlIdentities, controlChanges): each input is the file of one artifact among the protocol's model and its
+// manifest's components, or the protocol's model itself where it is one file, and before a trial's cache preparation
+// each is read whole and identified against that artifact. A file changed in place at its own size, which the size
+// check alone passed, stops the trial, as a change of size does; an input the store locates no artifact of the model
+// at has no identity to verify, and the control does not run.
+func TestAControlTrialReadsItsInputsBytesBeforeItsDrop(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	weightsBytes, singleBytes := bytes.Repeat([]byte("w"), 1000), []byte("a model of one file")
+	weightsPath, singlePath := filepath.Join(roots.Models, "weights.safetensors"), filepath.Join(roots.Models, "single.safetensors")
+	testcheck.NoError(t, os.WriteFile(weightsPath, weightsBytes, 0o600))
+	testcheck.NoError(t, os.WriteFile(singlePath, singleBytes, 0o600))
+	weights, single := testutil.ArtifactBytesID(t, artifact.KindFile, weightsBytes), testutil.ArtifactBytesID(t, artifact.KindModel, singleBytes)
+	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: weights}}))(t)
+	testcheck.Must(artifact.CommitBatch(ctx, store, artifact.Batch{Key: "restoration/inputs",
+		Artifacts: []artifact.Descriptor{{ID: weights, Size: uint64(len(weightsBytes))}, {ID: single, Size: uint64(len(singleBytes))}}, Manifests: []artifact.Manifest{manifest},
+		Locations: []artifact.LocationEvent{
+			{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: weights, Kind: artifact.LocationFile, Value: weightsPath}},
+			{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: single, Kind: artifact.LocationFile, Value: singlePath}},
+		}}))(t)
+	machine := testcheck.Must(controlMachine())(t)
+	composite := runrecord.RestorationProtocol{Model: manifest.ID, Inputs: []runrecord.RestorationInput{{Path: weightsPath, Bytes: 1000}}, Machine: machine}
+	identities := testcheck.Must(controlIdentities(ctx, store, composite))(t)
+	if identities[weightsPath] != weights {
+		t.Fatalf("the weights' recorded identity reads %v, want %s, its manifest's component located there", identities, weights)
+	}
+	if changed := controlChanges(composite, identities); changed != "" {
+		t.Errorf("unchanged inputs read as changed: %s", changed)
+	}
+	testcheck.NoError(t, os.WriteFile(weightsPath, bytes.Repeat([]byte("x"), 1000), 0o600))
+	if changed := controlChanges(composite, identities); !strings.Contains(changed, weightsPath+" holds other bytes than the store records of it") {
+		t.Errorf("weights changed in place at their own size read as %q, want the change named", changed)
+	}
+	testcheck.NoError(t, os.WriteFile(weightsPath, bytes.Repeat([]byte("w"), 999), 0o600))
+	if changed := controlChanges(composite, identities); !strings.Contains(changed, "holds 999 bytes, not 1000") {
+		t.Errorf("weights one byte shorter read as %q, want the size named", changed)
+	}
+	file := runrecord.RestorationProtocol{Model: single, Inputs: []runrecord.RestorationInput{{Path: singlePath, Bytes: uint64(len(singleBytes))}}, Machine: machine}
+	if identities := testcheck.Must(controlIdentities(ctx, store, file))(t); identities[singlePath] != single || controlChanges(file, identities) != "" {
+		t.Errorf("a model of one file reads its identity as %v and its changes as %q, want itself and none", identities, controlChanges(file, identities))
+	}
+	elsewhere := runrecord.RestorationProtocol{Model: manifest.ID, Inputs: []runrecord.RestorationInput{{Path: singlePath, Bytes: uint64(len(singleBytes))}}, Machine: machine}
+	if _, err := controlIdentities(ctx, store, elsewhere); err == nil || !strings.Contains(err.Error(), "records no single identity of "+singlePath) {
+		t.Errorf("an input no artifact of the model is located at resolved with %v, want it named, so the control does not run", err)
 	}
 }

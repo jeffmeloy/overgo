@@ -62,22 +62,6 @@
             "internal/scorecard/set_aside_reference_test.go"
           ],
           "rationale": "Require active trunk approval per key, pin, filing and frozen ID before checkout, build or GPU use. Reject local, late, revoked, stale or partial approval. Scope blocks to affected steps. Reapproval starts a new interval. Reuse exact evidence and unchanged freezes. Preserve losses. Conflicts stay inconclusive. Require changed inputs to rerun. Isolate trials from live history at creation and resume missing work only. Test zero starts on refusal, reversed record order, recovery and reapproval."
-        },
-        {
-          "id": "trials",
-          "title": "Judge distinct attempts in observed order and compare like cache starts on both arms.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^(TestControlTrialsRequireDistinctOrderedAttempts|TestAProtectedCostIsHeldByTheControlsOwnNoise|TestARestorationControlCountsNoUnreadReading|TestReconstructedControlsRequireMatchedAttempts|TestMatchedLoadsRejectUnequalResidentBytes|TestRestorationRequiresTheOriginalMeasurementConditions)$' \u0026\u0026 go test -count=1 ./internal/runrecord -run '^TestARestorationProtocolLeavesNothingOpen$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRestorationReusesOnlyExactEvidence$'",
-          "files": [
-            "internal/scorecard/reconstructed_control.go",
-            "internal/scorecard/reconstructed_control_test.go",
-            "internal/runrecord/restoration_control.go",
-            "internal/runrecord/restoration_control_test.go",
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go"
-          ],
-          "rationale": "Reject two attempts filling ten slots, reversed starts, wrong arms or builds and same-size input changes. Verify digests before cache setup. Share metrics within one attempt. Reject impossible counts. Require dropped starts or matched resident fractions within a justified frozen tolerance. Treat unknown or unequal starts as inconclusive. Preserve missing readings, CPU, wall, peaks and failures. Test replay and order bias. Keep signatures stable for undo or demonstrate failure by mutation."
         }
       ]
     },

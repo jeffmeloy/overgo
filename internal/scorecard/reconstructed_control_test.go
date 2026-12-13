@@ -2,6 +2,8 @@ package scorecard
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -117,6 +119,179 @@ func TestReconstructedControlsRequireMatchedAttempts(t *testing.T) {
 		aside, err := setAside(ctx, store, id)
 		if want := slices.Contains(handed, id); err != nil || aside != want {
 			t.Errorf("attempt %s set aside = %t (%v), want %t: the control's every attempt, failed or not, and no attempt of the cycle's", id, aside, err, want)
+		}
+	}
+}
+
+// TestControlTrialsRequireDistinctOrderedAttempts holds a restoration control to counting each serving attempt once, in
+// the order its trials ran: a record whose five control trials all hand off one attempt and whose five candidate trials
+// hand off another had credited ten slots from two attempts, and one whose attempts started in the reverse of its
+// trials' order, or with two trials' attempts swapped, had read a chronology no run measured; each is rejected, on
+// every judging of it, as is a trial recorded twice and a record whose attempts ran in two environments. An attempt
+// that supplies both a load and a whole-output reading still counts once and restores, and a failed candidate trial
+// with its own attempt is counted as a failure and leaves its arm short, as before.
+func TestControlTrialsRequireDistinctOrderedAttempts(t *testing.T) {
+	t.Parallel()
+	control, candidate := strings.Repeat("a", 40), strings.Repeat("c", 40)
+	frozen := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	protocol := runrecord.RestorationProtocol{
+		Comparisons: []runrecord.RestorationComparison{
+			{Key: "scorecard-regressed-0000000000000001", Reading: runrecord.ReadingWholeOutput, Target: 93, Margin: 40},
+			{Key: "scorecard-regressed-0000000000000002", Reading: runrecord.ReadingLoad, Target: 1, Margin: 1},
+		},
+		Model: testutil.ArtifactID(t, artifact.KindModel, "trials model"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "trials recipe"),
+		Task: recipe.TaskImageGen, Inputs: []runrecord.RestorationInput{{Path: "/models/trials", Bytes: 1000}}, Control: control, Start: runrecord.LoadStartDropped,
+		Trials: RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts, Stop: runrecord.RestorationEveryTrial,
+		FrozenUnixNS: frozen.UnixNano(), ID: testutil.ArtifactID(t, artifact.KindEvidence, "trials protocol"),
+	}
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "trials environment")
+	// run is a record of ten trials, the control's attempts reading 417 ms and the candidate's 54, each load 0.2 ms and
+	// each started a second after the one before; change may alter the record and its attempts before they are judged.
+	run := func(change func(*runrecord.RestorationRecord, map[artifact.ID]runrecord.ServingObservation)) RestorationControlVerdict {
+		record := runrecord.RestorationRecord{Protocol: protocol.ID, Candidate: candidate,
+			Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: control}, {Arm: runrecord.ArmCandidate, Commit: candidate}}}
+		attempts := map[artifact.ID]runrecord.ServingObservation{}
+		for index := range 2 * RestorationTrials {
+			arm, code, whole := runrecord.ArmControl, control, 417.0
+			if index%2 == 1 {
+				arm, code, whole = runrecord.ArmCandidate, candidate, 54.0
+			}
+			id := testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("trials attempt %d", index))
+			attempts[id] = runrecord.ServingObservation{ID: id, Model: protocol.Model, Recipe: protocol.Recipe, Environment: environment, Task: protocol.Task,
+				CodeCommit: code, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: frozen.Add(time.Duration(index+1) * time.Second).UnixNano(),
+				MeasuredNS: uint64(whole * float64(time.Millisecond)), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(200 * time.Microsecond)}},
+				Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwareFinish, ElapsedNS: uint64(whole * float64(time.Millisecond))}}}
+			record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1,
+				Attempt: id, WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30})
+		}
+		if change != nil {
+			change(&record, attempts)
+		}
+		return JudgeRestorationControl(protocol, record, attempts)
+	}
+	for _, test := range []struct {
+		name    string
+		change  func(*runrecord.RestorationRecord, map[artifact.ID]runrecord.ServingObservation)
+		outcome ControlOutcome
+		says    string
+	}{
+		{"ten distinct attempts in the order their trials ran, each supplying both readings", nil, ControlRestored, ""},
+		{"ten slots from two attempts", func(record *runrecord.RestorationRecord, _ map[artifact.ID]runrecord.ServingObservation) {
+			for index := range record.Trials {
+				record.Trials[index].Attempt = record.Trials[index%2].Attempt
+			}
+		}, ControlRejected, "trial 3 handed off attempt"},
+		{"attempts started in the reverse of their trials' order", func(record *runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) {
+			for index, trial := range record.Trials {
+				observation := attempts[trial.Attempt]
+				observation.StartedUnixNS = frozen.Add(time.Duration(len(record.Trials)-index) * time.Second).UnixNano()
+				attempts[trial.Attempt] = observation
+			}
+		}, ControlRejected, "trial 2's attempt started at"},
+		{"two trials' attempts swapped in time", func(record *runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) {
+			second, third := attempts[record.Trials[1].Attempt], attempts[record.Trials[2].Attempt]
+			second.StartedUnixNS, third.StartedUnixNS = third.StartedUnixNS, second.StartedUnixNS
+			attempts[second.ID], attempts[third.ID] = second, third
+		}, ControlRejected, "trial 3's attempt started at"},
+		{"a trial recorded twice", func(record *runrecord.RestorationRecord, _ map[artifact.ID]runrecord.ServingObservation) {
+			record.Trials[3] = record.Trials[1]
+		}, ControlRejected, "trial 2 of the candidate arm stands at place 4"},
+		{"attempts in two environments", func(record *runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) {
+			observation := attempts[record.Trials[5].Attempt]
+			observation.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "trials other environment")
+			attempts[observation.ID] = observation
+		}, ControlRejected, "ran in 2 environments"},
+		{"a failed candidate trial with its own attempt", func(record *runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) {
+			record.Trials[9].Failure = "exit 1: device lost"
+		}, ControlInconclusive, "4 of its candidate arm's trials succeeded"},
+	} {
+		for judging := range 2 {
+			verdict := run(test.change)
+			said := strings.Join(slices.Concat(verdict.Rejected, verdict.Short), "; ")
+			if verdict.Outcome != test.outcome || test.says != "" && !strings.Contains(said, test.says) {
+				t.Errorf("%s, judging %d: the control reads %s (%s); want %s, saying %q", test.name, judging+1, verdict.Outcome, said, test.outcome, test.says)
+			}
+			if test.outcome == ControlInconclusive && !slices.Equal(verdict.Failed[runrecord.ArmCandidate], []int{10}) {
+				t.Errorf("%s: the candidate's failed trials read %v, want trial 10 counted", test.name, verdict.Failed[runrecord.ArmCandidate])
+			}
+		}
+	}
+}
+
+// TestMatchedLoadsRejectUnequalResidentBytes holds a restoration control to comparing loads that started from one
+// page-cache state. Where its protocol starts each load resident, as a training proof's does (TabFM's), a control whose
+// trials started with 1 MiB of its 1 GiB input resident and a candidate whose trials started with all of it were both
+// read as "partly resident" and compared, a cold control against a warm candidate; so is a run whose first trial alone
+// started cold, the control always going first. Each is inconclusive now, its loads started from unequal states, while
+// trials resident to within a page of each input (the count's own resolution) are compared and restore. A trial that
+// counts more resident bytes than its inputs hold is an impossible count and rejects the record, and a dropped
+// protocol's trials, every one dropped, restore as before. Every judging of a record reads it alike.
+func TestMatchedLoadsRejectUnequalResidentBytes(t *testing.T) {
+	t.Parallel()
+	control, candidate := strings.Repeat("a", 40), strings.Repeat("c", 40)
+	frozen := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	const inputBytes = 1 << 30
+	judge := func(start runrecord.LoadStart, resident func(index int) uint64) RestorationControlVerdict {
+		protocol := runrecord.RestorationProtocol{
+			Comparisons: []runrecord.RestorationComparison{{Key: "scorecard-regressed-0000000000000003", Reading: runrecord.ReadingWholeOutput, Target: 1937, Margin: 567}},
+			Model:       testutil.ArtifactID(t, artifact.KindModel, "resident model"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "resident recipe"),
+			Task: recipe.TaskTraining, Inputs: []runrecord.RestorationInput{{Path: "/models/tabfm/model.safetensors", Bytes: inputBytes}}, Control: control, Start: start,
+			Trials: RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts, Stop: runrecord.RestorationEveryTrial,
+			FrozenUnixNS: frozen.UnixNano(), ID: testutil.ArtifactID(t, artifact.KindEvidence, "resident protocol "+string(start)),
+		}
+		record := runrecord.RestorationRecord{Protocol: protocol.ID, Candidate: candidate,
+			Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: control}, {Arm: runrecord.ArmCandidate, Commit: candidate}}}
+		attempts := map[artifact.ID]runrecord.ServingObservation{}
+		for index := range 2 * RestorationTrials {
+			arm, code, whole := runrecord.ArmControl, control, 1937.0
+			if index%2 == 1 {
+				arm, code, whole = runrecord.ArmCandidate, candidate, 1950.0
+			}
+			id := testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("resident attempt %s %d", start, index))
+			attempts[id] = runrecord.ServingObservation{ID: id, Model: protocol.Model, Recipe: protocol.Recipe, Task: protocol.Task, CodeCommit: code,
+				Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: frozen.Add(time.Duration(index+1) * time.Minute).UnixNano(), MeasuredNS: uint64(whole * float64(time.Millisecond)),
+				Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwareFinish, ElapsedNS: uint64(whole * float64(time.Millisecond))}}}
+			record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: inputBytes, ResidentBytes: resident(index)},
+				SetupNS: 1, Attempt: id, WallNS: uint64(2 * time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30})
+		}
+		return JudgeRestorationControl(protocol, record, attempts)
+	}
+	page := uint64(os.Getpagesize())
+	for _, test := range []struct {
+		name     string
+		start    runrecord.LoadStart
+		resident func(int) uint64
+		outcome  ControlOutcome
+		says     string
+	}{
+		{"every trial wholly resident", runrecord.LoadStartResident, func(int) uint64 { return inputBytes }, ControlRestored, ""},
+		{"trials resident to within a page of their input", runrecord.LoadStartResident, func(index int) uint64 { return inputBytes - uint64(index%2)*page }, ControlRestored, ""},
+		{"a cold control against a warm candidate", runrecord.LoadStartResident, func(index int) uint64 {
+			if index%2 == 0 {
+				return 1 << 20
+			}
+			return inputBytes
+		}, ControlInconclusive, "started with 1048576 to 1073741824 of their inputs' 1073741824 bytes resident"},
+		{"a first trial alone started cold", runrecord.LoadStartResident, func(index int) uint64 {
+			if index == 0 {
+				return 1 << 20
+			}
+			return inputBytes
+		}, ControlInconclusive, "loads started from unequal states are not compared"},
+		{"a count of more resident bytes than the inputs hold", runrecord.LoadStartResident, func(index int) uint64 {
+			if index == 3 {
+				return inputBytes + page
+			}
+			return inputBytes
+		}, ControlRejected, "an impossible count"},
+		{"a dropped protocol, every trial dropped", runrecord.LoadStartDropped, func(int) uint64 { return 0 }, ControlRestored, ""},
+	} {
+		for judging := range 2 {
+			verdict := judge(test.start, test.resident)
+			said := strings.Join(slices.Concat(verdict.Rejected, verdict.Short), "; ")
+			if verdict.Outcome != test.outcome || test.says != "" && !strings.Contains(said, test.says) {
+				t.Errorf("%s, judging %d: the control reads %s (%s); want %s, saying %q", test.name, judging+1, verdict.Outcome, said, test.outcome, test.says)
+			}
 		}
 	}
 }

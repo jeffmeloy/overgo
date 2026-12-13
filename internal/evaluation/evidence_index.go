@@ -322,12 +322,13 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 }
 
 // DeclaredCases are, in order, the cases a reading declares, media naming what each asks about, once every arm answers
-// each of them and no other: the one place a reading's cases meet its arms' answers. A preset's reading declares its
-// suite's cases (CaseMedia; AdmitPreset, ReadPairwise, ReadingRoomOf) and a decline of a held-out quality its earlier
-// reading's (scorecard). A case an arm left unanswered would be read as though it was never asked, as 0 and then 1 of 2
+// each of them and no other, an answer being whatever an arm keeps of a case (CaseOutcomes, CaseScores): the one place a
+// reading's cases meet its arms' answers. A preset's reading declares its suite's cases (CaseMedia; AdmitPreset,
+// ReadPairwise, ReadingRoomOf), a decline of a held-out quality its earlier reading's, and two judges' agreement the
+// named judge's suite's (scorecard). A case an arm left unanswered would be read as though it was never asked, as 0 and then 1 of 2
 // cases answered alike in both arms admitted a preset (preset-evidence/do), so a reading that declares no case, an
 // answer to a case it does not declare and a declared case an arm left unanswered are each refused, the case named.
-func DeclaredCases(media map[string]string, arms ...map[string]bool) ([]string, error) {
+func DeclaredCases[Answer any](media map[string]string, arms ...map[string]Answer) ([]string, error) {
 	if len(media) == 0 {
 		return nil, errors.New("evaluation: the reading declares no case, so it has no evidence")
 	}

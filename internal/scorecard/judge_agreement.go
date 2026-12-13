@@ -88,36 +88,45 @@ func judgeAgreements(ctx context.Context, store *overgodb.Store, rows []Row, loc
 }
 
 // agreementCell is a judge's agreement with judge, the one the calibration suites name, on one calibration: both
-// judges' kept answers to the cases both were asked, matched by case name, each case scored by the probability its
-// answer gave the right choice, else by whether it was right (evaluation.CaseScores); an output's score the mean of its
-// cases', the questions of one picture or clip read together (outputsOf), taken in the order of the cases' names; and
-// Kendall's tau-b of the two judges' scores of the outputs (tensorstats.KendallTauB). It is second's cell, a compared
-// version's reading of the row's own record, with the tau as its value, which a judge that ranks the outputs more as
-// the named one does reads higher, the outputs ranked as its cases, the tau's jackknife error as its noise, and its
-// metric naming judge. A later reading lower than the cell's own earlier ones is a decline judged by that noise
-// (Reference, Supported), and none is a fixed floor. False where either record's answers cannot be read or no tau is
-// defined.
+// judges' kept answers to every case the named judge's suite declares (evaluation.CaseMedia), matched by case name
+// (evaluation.DeclaredCases), each case scored by the probability its answer gave the right choice, else by whether it
+// was right (evaluation.CaseScores); an output's score the mean of its cases', the questions of one picture or clip read
+// together as the suite names what each asks about, taken in the order of the outputs' names; and Kendall's tau-b of the
+// two judges' scores of the outputs (tensorstats.KendallTauB). It is second's cell, a compared version's reading of the
+// row's own record, with the tau as its value, which a judge that ranks the outputs more as the named one does reads
+// higher, the outputs ranked as its cases, the tau's jackknife error as its noise, and its metric naming judge. A later
+// reading lower than the cell's own earlier ones is a decline judged by that noise (Reference, Supported), and none is a
+// fixed floor. A case either judge left unanswered, or answered beyond what the suite declares, leaves the cell
+// unjudged, its reason naming the case: an agreement over the cases both answered ranked fewer outputs than the suite
+// asks about, unseen (judge-agreement-cases/do). False where either record's answers or the suite's cases cannot be
+// read, or no tau is defined.
 func agreementCell(ctx context.Context, store *overgodb.Store, judge string, first, second Cell) (Cell, bool) {
 	firstScores, firstRead := evaluation.CaseScores(ctx, store, first.Source)
 	secondScores, secondRead := evaluation.CaseScores(ctx, store, second.Source)
-	if !firstRead || !secondRead {
+	media, declared := evaluation.CaseMedia(ctx, store, first.Source)
+	if !firstRead || !secondRead || !declared {
 		return Cell{}, false
 	}
-	output, _ := outputsOf(ctx, store, second.Source)
-	// scored sums, by output, each judge's scores of the cases of it both answered, and counts them.
+	cell := second
+	cell.Version, cell.Agreement = nil, &JudgeAgreement{Judge: judge, Record: first.Source}
+	cell.Contract.Metric = agreementMetric + judge
+	cell.Label = strings.Replace(second.Label, second.Contract.Metric, cell.Contract.Metric, 1)
+	cases, err := evaluation.DeclaredCases(media, firstScores, secondScores)
+	if err != nil {
+		cell.Value, cell.Cases, cell.Noise = 0, 0, 0
+		cell.Reason = "the two judges' agreement is read over every case their suite declares, and none is read over fewer: " + err.Error()
+		return cell, true
+	}
+	// scored sums, by output, each judge's scores of its cases, and counts them.
 	type scored struct {
 		first, second float64
 		cases         int
 	}
 	outputs := map[string]scored{}
-	for _, name := range slices.Sorted(maps.Keys(secondScores)) {
-		was, both := firstScores[name]
-		if !both {
-			continue
-		}
-		total := outputs[output(name)]
-		total.first, total.second, total.cases = total.first+was, total.second+secondScores[name], total.cases+1
-		outputs[output(name)] = total
+	for _, name := range cases {
+		total := outputs[media[name]]
+		total.first, total.second, total.cases = total.first+firstScores[name], total.second+secondScores[name], total.cases+1
+		outputs[media[name]] = total
 	}
 	var firsts, seconds []float64
 	for _, name := range slices.Sorted(maps.Keys(outputs)) {
@@ -128,10 +137,6 @@ func agreementCell(ctx context.Context, store *overgodb.Store, judge string, fir
 	if !ok {
 		return Cell{}, false
 	}
-	cell := second
-	cell.Version, cell.Agreement = nil, &JudgeAgreement{Judge: judge, Record: first.Source}
 	cell.Value, cell.Cases, cell.Noise = agreement.Tau, uint64(agreement.Units), agreement.Noise
-	cell.Contract.Metric = agreementMetric + judge
-	cell.Label = strings.Replace(second.Label, second.Contract.Metric, cell.Contract.Metric, 1)
 	return cell, true
 }

@@ -262,22 +262,6 @@
       ]
     },
     {
-      "id": "judge-agreement-cases",
-      "title": "A judge agreement cell reads every case its suite declares, and a case either judge left unanswered makes the cell unjudgeable",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A judge agreement cell reads every case its suite declares, and a case either judge left unanswered makes the cell unjudgeable",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestJudgeAgreementCannotLoseACaseAJudgeLeftOut$'",
-          "files": [
-            "internal/scorecard/judge_agreement.go",
-            "internal/scorecard/judge_agreement_test.go"
-          ],
-          "rationale": "Note: Found beside linux-evidence/decline-cases: agreementCell (internal/scorecard/judge_agreement.go) pairs two judges' scores only on cases both answered, so a case either judge skipped drops from the agreement unseen. Lead's call: the cases the suite declares are the reference; a case either judge left unanswered makes the cell unjudgeable and is named, never agreement over the subset. Reuse evaluation.DeclaredCases; no second matcher."
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

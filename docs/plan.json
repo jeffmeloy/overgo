@@ -16,37 +16,68 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gemma-native-precision",
-      "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
+      "id": "worker-wakeup",
+      "title": "Keep a cancelled CUDA worker wake-up from hanging Strata requests and cleanup",
       "steps": [
         {
           "id": "do",
-          "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
-          "verify": "go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestModelsAnswerAsTransformersDoes$/^gemma-4-12B-it$'",
-          "card_work": true,
+          "title": "Publish spin mode only when the worker can accept a handoff. Prove a cancelled wake-up leaves Do, Cleanup, Spin(false) and Close usable.",
+          "verify": "go test -race ./internal/cuda/device -count=1 -run '^TestCancelledSpinLeavesWorkerAvailable$' \u0026\u0026 go test ./internal/cuda/device -count=1 -run '^(TestWorkerHandoffCost|TestWorkerCloseMemoizesShutdownError)$'",
           "files": [
-            "internal/inference",
-            "cmd/evaluate/answers_model_test.go",
-            "internal/cuda/executor",
-            "internal/tensor",
-            "internal/scorecard/path_comparisons.json"
+            "internal/cuda/device/worker.go",
+            "internal/cuda/device/worker_test.go"
           ],
-          "rationale": "Note: Compare aa109b1a8, 4a5cebea1 and a cache-only or selective-precision path on the same BF16 checkpoint. F32 TF case 0 moves by 0.2094 under a 0.1% layer perturbation. BF16 TF margin is 0.3125. Case 2406 stays at 0.7126 across eager and SDPA. Keep all 24 cases and the 0.05 bound. Pair forced-token decode, first-output and peak-device-memory on one load at short and 4K prompts. Check usable context against the incumbent. Preserve separate FP8 controls.\n\nNote: Check 8504 tokens across the 8192 chunk."
+          "rationale": "Note: SQA-810. Reproduced on a parked host worker. Spin publishes polling before its cancellable wake-up. Add the failing state assertion to worker_test.go before attempting a handoff. Cover cancellation before send and service, concurrency, zero allocations and shutdown. Keep the API stable for undo. For SQA-811 retain aa109b1a8 polling as recorded in 791f22c77. Treat delayed failure detection separately and claim no serving gain."
         }
       ]
     },
     {
-      "id": "scorecard-regressed-32302de5df125913",
-      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+      "id": "linux-evidence",
+      "title": "Build the read-only checks for Linux publication and closure before spending another full cycle",
+      "steps": [
+        {
+          "id": "comparison",
+          "title": "Implement the full-cycle publication check and the missing scorecard test. Compare every required cell with its own allowance against the frozen and rolling references and its original restoration target.",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Note: Add validate -check-cycle to confirm the full Linux run published the record covering the measured inputs. Refuse partial runs, manual publishes and stale credit. Pin scorecard-20261211T004147Z.json at fc0a24612 (c17eacac5). Reuse Pairs, Compare and Earlier. Test cumulative drift, removed cells and incompatible protocols, environments or load starts. Preserve b8e6d3057's seven-case limit and 11e4f6a25's six matched cases. No new allowances."
+        },
+        {
+          "id": "audit",
+          "title": "Implement the missing landing history test and loop -check-campaign. Read the actual publication, landing and re-test records without starting a cycle. Prove acceptance and refusal on fixtures.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing",
+            "internal/plan",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Note: Audit every commit, refusal, retry and missing undo proof since campaign 0. Separate plan edits, yields and code re-tests. If history disproves the zero target, retain the failures and surface the conflict for decision. Verify current behavior independently. Check startup, heap and progress across yields and plan edits for SQA-805, SQA-808 and SQA-809. For SQA-806 require nonempty child function coverage from each named clean audio pass without package fallback.",
+          "depends_on": [
+            "linux-evidence/comparison"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paired-serving",
+      "title": "Make protected serving costs part of the Gemma acceptance check",
       "steps": [
         {
           "id": "do",
-          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
+          "title": "Freeze the Gemma serving protocol before evaluating another candidate. Make the paired benchmark reject missing evidence and regressions at any protected prompt length.",
+          "verify": "go test ./cmd/benchmark -count=1 -run '^TestPairedServingRequiresEveryProtectedBound$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedComparison$'",
           "files": [
-            "docs/plan.json"
+            "cmd/benchmark",
+            "internal/benchmarkrecord",
+            "docs/verification/gemma-native-precision.json",
+            "docs/api_manifest.json"
           ],
-          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee. 125150.974 to 132867.177.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Last attempts in 013459Z and 035053Z: session lease took 6.06 then 13.22 s reading 33.38 GB. Integration took 118.61 then 118.52 s. Compare the weight path with Krea. Keep the target and verify independently. Check duplicate first-layer reads in BranchWeightBytes against metadata sizing."
+          "rationale": "Note: Implement benchmark -check-paired on OvergoDB records. Bind candidate code, checkpoint, environment, actual paths, prompts and arm order. Interleave forced tokens on one load. Separate warmups, failures and per-arm peaks. Freeze rounds, bounds and stopping rules. Require first-output, throughput, peak-device-memory and usable context per size. Reject inconclusive or mismatched pairs. Replay the packed short-prompt loss despite long gains. Read evidence without a GPU."
         }
       ]
     },
@@ -61,7 +92,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nNote: scorecard-20261212T035053Z.json. Outside the seven approvals. Share page cache, I/O and load-stage diagnosis. Charge preparation and check dropped-page controls per target."
         }
       ]
     },
@@ -76,7 +107,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nNote: scorecard-20261212T035053Z.json. Outside the seven approvals. Share page cache, I/O and load-stage diagnosis. Charge preparation and check dropped-page controls per target."
         }
       ]
     },
@@ -91,23 +122,63 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nNote: scorecard-20261212T035053Z.json. Outside the seven approvals. Share page cache, I/O and load-stage diagnosis. Charge preparation and check dropped-page controls per target."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-32302de5df125913",
+      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Note: Keep the 2048 × 2048 request and recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee. Five usable readings are in. Latest 136.49 s includes 14.70 s load and 120.65 s integration. Branch upload landed at 78e011deb. Euler rounding explains about 0.48 s and fused guidance timings overlap. Preserve bitwise parity. Test a changed load or integration path only. Keep contended evidence without setting it aside twice."
+        }
+      ]
+    },
+    {
+      "id": "gemma-native-precision",
+      "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore native BF16 serving against aa109b1a8 at 312, 4096 and 8504 tokens across the 8192 chunk. Keep all 24 answers including 0 and 2406, decisive choices, the 0.05 mean per-token bound and separate FP8 controls.",
+          "verify": "go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json \u0026\u0026 go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestModelsAnswerAsTransformersDoes$/^gemma-4-12B-it$' \u0026\u0026 go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestModelsAnswerAsTransformersDoes$/^gemma-4-12B-it-fp8(-native)?([.]conversations)?$'",
+          "card_work": true,
+          "files": [
+            "internal/inference",
+            "cmd/evaluate/answers_model_test.go",
+            "internal/cuda/executor",
+            "internal/tensor",
+            "internal/scorecard/path_comparisons.json"
+          ],
+          "rationale": "Note: Compare aa109b1a8, exact 4a5cebea1 and candidate on the same BF16 weights. Case 0 is rounding-sensitive (0.2094 shift, BF16 margin 0.3125). INT8 KV flips 2406 at 0.7126. Packed TF32 passed quality (23/24 exact, 0.0167 worst) but lost 9–11 ms warm at 312. FFN down rose from 14.8 to 27.2 ms under synchronization. Retry only with a credible reduction. Check graph reuse and fallback. Keep short costs protected even if long prompts improve.",
+          "depends_on": [
+            "paired-serving/do"
+          ]
         }
       ]
     },
     {
       "id": "linux-close",
-      "title": "Reconcile the remaining path and regression gaps, then publish one full Linux comparison",
+      "title": "Publish one full Linux cycle and certify that same record against measured and historical obligations",
       "steps": [
         {
           "id": "measure",
-          "title": "Publish one full Linux scorecard. Compare the same record to the frozen Linux baseline and the rolling reference without a second cycle.",
-          "verify": "go run ./cmd/validate -scorecard",
+          "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
+          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
+          "rationale": "Note: Run loop -improve with green lanes. Reuse exact credit and resume interruptions. Keep failed and contended attempts, exclude experimental scores and file new gaps once. Record publication and cycle identities for close. Refresh affected evidence if new fixes change measured inputs. Use the same publication for both comparisons.",
           "depends_on": [
+            "linux-evidence/audit",
+            "worker-wakeup/do",
             "scorecard-regressed-32302de5df125913/do",
             "scorecard-regressed-7c1f81e862bd12f9/do",
             "scorecard-regressed-c24f1dc88d442313/do",
@@ -117,15 +188,12 @@
         },
         {
           "id": "close",
-          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number deciding Linux serving, measurement or acceptance; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
-          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$'",
+          "title": "Certify the same cycle against both references and the original targets. Since campaign 0 require zero unrelated refusals, recorded re-test dispositions for every commit, named red tests and no rerun without changed inputs, including failed long runs. Reject hand-picked Linux serving, measurement or acceptance thresholds.",
+          "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign scorecard-20261211T004147Z.json",
           "files": [
-            "docs/plan.json",
-            "internal/scorecard",
-            "internal/plan",
-            "internal/landing"
+            "docs/plan.json"
           ],
-          "rationale": "Note: SQA-779. From published and landing records reject gradual losses, changed protocols, dropped obligations and unknown required cells. Reconcile findings. Check SQA-805 startup, heap and completions across landings and SQA-806 executed reach on all four clean audio tests. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
+          "rationale": "Note: Block all campaign_gaps kinds including unmeasured, plus unknown, stale or dropped required evidence. Report proposed suites and pending training under heldout-intake separately. Reconcile SQA-779 and open findings. Compare code, tests, flags, selector size, gate minutes per landing, refused hours, waits, coverage and peak memory with 189885c1a and campaign start. Check backup ancestry and resolve master versus origin/main before any authorized push.",
           "depends_on": [
             "linux-close/measure"
           ]

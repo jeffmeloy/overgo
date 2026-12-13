@@ -1057,11 +1057,11 @@
     },
     {
       "id": "store-pins",
-      "title": "The live store is found by what a test opens, not by a substring: the rule reads each test's syntax for a store opened on the resolved data root, the 15 files it missed (two writing the live store) and the 10 liveStoreInputs keeps assert only what product code computes on fixture inputs, and liveStoreInputs empties (SQA-719)",
+      "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
           "id": "mixed",
-          "title": "The tests that run product code on the live store assert only what that code computes, on fixture inputs; liveStoreInputs empties",
+          "title": "19 of the 37 tests that read the live store read stores of their own, soak no longer opens it writable, and liveStoreInputs drops to 18",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
           "files": [
             "cmd/validate",
@@ -1069,6 +1069,22 @@
             "internal/evaluation"
           ],
           "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
+        },
+        {
+          "id": "no-live-path",
+          "title": "No test binary receives the live store's path: models are found by name read-only and the live-store rule and its list are deleted",
+          "verify": "go test ./internal/dataroot -count=1 -run '^TestATestBinaryCannotResolveTheLiveStore$'",
+          "files": [
+            "internal/dataroot",
+            "internal/modeltest",
+            "internal/overgodbtest",
+            "internal/testutil",
+            "internal/repoanalysis"
+          ],
+          "rationale": "From store-pins/mixed (part): 18 tests still read the live store and six still write it (renderMedia publishes renders; servers and modelcli.OpenRunner over the live store; e4b producers), through holes a syntax rule cannot close (Roots parameters, struct fields, modeltest helpers). Make it impossible: a test binary gets no live store path, modeltest finds model files by name read-only, frozen inputs become hard-linked references, producers leave tests; then delete the rule and liveStoreInputs.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
         }
       ]
     },

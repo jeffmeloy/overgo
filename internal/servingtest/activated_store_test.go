@@ -18,10 +18,10 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestAnActivatedStoreServesFromTheModelsOwnFiles holds activated.Store to activating a model of the data root it
-// reads from in a store of the test's own (store-pins/activated-store): the intake's inference candidate is the model's
-// active recipe, the model resolves through that activation rather than a derivation, its file is recorded where it
-// lies, and nothing is made under the data root it reads from. Tests had served models over the live store's
+// TestAnActivatedStoreServesFromTheModelsOwnFiles holds activated.Root and Inference to activating a model of the data
+// root it reads from in a store of the test's own (store-pins/activated-store): the intake's inference candidate is the
+// model's active recipe, the model resolves through that activation rather than a derivation, its file is recorded where
+// it lies, and nothing is made under the data root it reads from. Tests had served models over the live store's
 // activations.
 func TestAnActivatedStoreServesFromTheModelsOwnFiles(t *testing.T) {
 	live, store := overgodbtest.DataRoot(t)
@@ -31,7 +31,8 @@ func TestAnActivatedStoreServesFromTheModelsOwnFiles(t *testing.T) {
 	modelPath := filepath.Join(live.Models, "tiny.gguf")
 	testcheck.NoError(t, os.WriteFile(modelPath, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
 	before := testcheck.Tree(t, base)
-	_, activatedStore, activation := activated.Store(t, modelPath, "", "")
+	_, activatedStore := activated.Root(t)
+	activation := activated.Inference(t, activatedStore, modelPath, "", "")
 	model := activation.Inference.Inventory.Manifest.ID
 	record, found, err := modelrecipe.ActiveRecord(t.Context(), activatedStore, model, recipe.TaskInference)
 	if err != nil || !found || record.Definition.ID != activation.Inference.Definition.ID {

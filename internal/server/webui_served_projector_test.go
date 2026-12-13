@@ -48,7 +48,8 @@ func TestModelJourneyServedProjector(t *testing.T) {
 	converted := filepath.Join(roots.Checkpoints, dataroot.ConversionDirectory)
 	location, projectorPath := filepath.Join(converted, "Unlimited-OCR-bf16.gguf"), filepath.Join(converted, "Unlimited-OCR-mmproj-bf16.gguf")
 	name := filepath.Base(location)
-	served, repository, _ := activated.Store(t, location, projectorPath, "")
+	served, repository := activated.Root(t)
+	activated.Inference(t, repository, location, projectorPath, "")
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Stdout: os.Stderr, Stderr: os.Stderr,

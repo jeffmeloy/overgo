@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,25 +9,21 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
-	"overgo/internal/hfconvert"
 	"overgo/internal/libraryintake"
 	"overgo/internal/modelswap"
 	"overgo/internal/operation"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
-	"overgo/internal/recipe"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 	"overgo/internal/webuilane/chromium"
 )
@@ -84,10 +79,10 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		t.Fatalf("library validation unavailable: the small text model is absent: %v", err)
 	}
 	ctx := t.Context()
-	_, projectedLocation, projectorPath := smallestDeclaredProjector(t, ctx, roots.Store)
-	if projectedLocation == "" {
-		t.Fatal("library validation unavailable: no model with a declared projector has bytes on disk")
-	}
+	// The model the journey list names with its projector: the live store's smallest declared one had been read.
+	listed := browserJourneyModels(t)
+	projected := listed[slices.IndexFunc(listed, func(model browserJourneyModel) bool { return model.Projector != "" })]
+	projectedLocation, projectorPath := roots.ResolveModelPath(projected.Path), roots.ResolveModelPath(projected.Projector)
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "./cmd/server"}, Dir: root, Stdout: os.Stderr, Stderr: os.Stderr,
@@ -96,18 +91,15 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		t.Fatalf("library validation unavailable: the server binary did not build: %v (exit %d)", err, receipt.ExitCode)
 	}
 	hub := hubFixtureServer(t, small)
-	// The private store owns its own single-root layout under the live data
-	// root's scratch directory: the registered architecture profiles copy into
-	// its overgodb-store, downloads write into its models folder, and the
-	// projector fixture hard-links inside its models folder (no symlink back
-	// outside privateRoots) so nothing the journey writes reaches the live root.
-	privateRoots := overgodbtest.ScratchDataRootDir(t, filepath.Dir(roots.Store))
+	// The private store owns its own single-root layout under the temporary
+	// directory, holding the registered architecture profiles the Library
+	// registers against (activated.Root): downloads write into its models
+	// folder, and the projector fixture hard-links inside its models folder (no
+	// symlink back outside privateRoots) so nothing the journey writes reaches
+	// the live root. The live store's catalog had been copied into it.
+	privateRoots, store := activated.Root(t)
 	projectedLocation = overgodbtest.StageModel(t, privateRoots, projectedLocation)
-	if projectorPath != "" {
-		projectorPath = overgodbtest.StageFile(t, filepath.Join(privateRoots.Models, filepath.Base(projectorPath)), projectorPath)
-	}
-	testcheck.NoError(t, prepareBrowserJourneyStore(ctx, roots.Store, privateRoots.Store))
-	store := overgodbtest.Create(t, privateRoots.Store)
+	projectorPath = overgodbtest.StageFile(t, filepath.Join(privateRoots.Models, filepath.Base(projectorPath)), projectorPath)
 	intake := LibraryIntake{ModelFiles: libraryintake.ModelFiles, Register: libraryintake.Register, Validate: libraryintake.Validate}
 	workbench := testcheck.Must(New(Config{
 		RuntimePolicy: testRuntimePolicy(), Repository: store, LibraryIntake: intake,
@@ -219,50 +211,4 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
   return true;
 })()`)
 	settle("the chosen model serves", `document.querySelector("#model-pill").textContent === `+strconv.Quote(name)+` && !!document.querySelector("#panel-chat.active .composer textarea") && !window.overgo.modelSwitching()`)
-}
-
-// smallestDeclaredProjector picks the servable inference model with bytes
-// on disk, a projection activation and that projector's bytes on disk,
-// smallest model file first; empty when the store declares none.
-func smallestDeclaredProjector(t *testing.T, ctx context.Context, store string) (name, location, projectorPath string) {
-	t.Helper()
-	db, err := overgodb.OpenReadOnly(store)
-	if err != nil {
-		t.Fatalf("served projector unavailable: the store did not open: %v", err)
-	}
-	defer db.Close()
-	memo := discovery.LoadMemo(ctx, db)
-	entries, _, err := discovery.CapabilityCatalog(ctx, db, 256, memo)
-	testcheck.NoError(t, err)
-	var best int64
-	for _, entry := range entries {
-		if !entry.Present || entry.Location == "" {
-			continue
-		}
-		inference := false
-		for _, capability := range entry.Capabilities {
-			inference = inference || capability.Task == recipe.TaskInference && capability.Stale == ""
-		}
-		size, sizeErr := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
-		if !inference || sizeErr != nil {
-			continue
-		}
-		declared, ok, err := discovery.ActiveProjector(ctx, db, entry.Model, memo)
-		if err != nil {
-			// A projector whose bytes are not on disk is passed over (discovery names no error of its own for it but says
-			// so); any other refusal is the store's defect.
-			if !strings.Contains(err.Error(), "has no recorded bytes on disk") {
-				t.Fatalf("served projector: %s declares a projector the store cannot serve: %v", filepath.Base(entry.Location), err)
-			}
-			t.Logf("served projector: %s declares a projector with no bytes on disk: %v", filepath.Base(entry.Location), err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if location == "" || size < best {
-			name, location, projectorPath, best = filepath.Base(entry.Location), entry.Location, declared, size
-		}
-	}
-	return name, location, projectorPath
 }

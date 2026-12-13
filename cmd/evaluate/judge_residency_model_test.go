@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -48,7 +50,10 @@ func drawResidencyPictures(t *testing.T, roots dataroot.Roots, root, directory s
 	settings := map[string]float64{"width": residencyWidth, "height": residencyHeight, "frames": motionFrames}
 	// The student draws into a store of the test's own in which it is activated from its own files, verified on a request
 	// that states only a caption: it had drawn into the live store (store-pins/render-request).
-	studentRoots, student, _ := activated.Generation(t, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, map[string]any{"prompt": ""})
+	studentRoots, student := activated.Root(t)
+	request := testcheck.Must(capabilityruntime.RequestContent(string(recipe.TaskVideoGen), map[string]any{"prompt": ""}))(t)
+	testcheck.Must(artifact.Publish(ctx, student, artifact.Batch{Key: "judge-residency/request", Contents: []artifact.Content{request}}))(t)
+	activated.Capability(t, student, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, request.Descriptor.ID)
 	testcheck.NoError(t, student.Close())
 	keys := testcheck.Must(renderMedia(ctx, studentRoots.Store, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, directory, prompts, settings, renderArm{}, residencyCommit))(t)
 	var manifest renderManifest

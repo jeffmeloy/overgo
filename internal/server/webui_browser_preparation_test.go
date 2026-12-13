@@ -11,7 +11,6 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/hfconvert"
 	"overgo/internal/overgodb"
@@ -29,22 +28,12 @@ type browserJourneyConfig struct {
 
 // Model preparation belongs to the test that consumes it. Filtered browser
 // tests neither build a model server nor inspect or mutate its catalog. The
-// journey serves what the store's registrations hold, never a model named
-// from the environment.
+// journey serves what its store's activations hold, the models the journey
+// list names (browserJourneyStore), never a model named from the environment.
 func prepareBrowserJourney(t *testing.T) (browserJourneyConfig, error) {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return browserJourneyConfig{}, err
-	}
-	if _, err := os.Stat(roots.Store); err != nil {
-		return browserJourneyConfig{}, err
-	}
-	privateStore := dataroot.ForBase(t.TempDir()).Store
-	if err := prepareBrowserJourneyStore(t.Context(), roots.Store, privateStore); err != nil {
-		return browserJourneyConfig{}, err
-	}
+	privateStore := browserJourneyStore(t).Store
 	servables, multimodal, err := smallestServables(t.Context(), privateStore)
 	if err != nil {
 		return browserJourneyConfig{}, err

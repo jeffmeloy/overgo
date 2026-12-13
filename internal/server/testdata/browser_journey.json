@@ -1,0 +1,15 @@
+[
+  {"task": "inference", "path": "overgo-hfconvert/Carbon-500M-f16.gguf", "config": "Carbon-500M"},
+  {"task": "inference", "path": "overgo-hfconvert/Qwen2.5-0.5B-f16.gguf", "config": "Qwen2.5-0.5B"},
+  {"task": "inference", "path": "overgo-hfconvert/gemma-4-E4B-it-bf16.gguf", "projector": "overgo-hfconvert/gemma-4-E4B-it-mmproj-bf16.gguf", "config": "gemma-4-E4B-it"},
+  {"task": "image-gen", "path": "Un-0"},
+  {"task": "image-gen", "path": "MOSS-Image-SFT-797fa8e678b4f"},
+  {"task": "video-gen", "path": "Un-0"},
+  {"task": "video-gen", "path": "Wan2.1-T2V-1.3B"},
+  {"task": "video-gen", "path": "LiveEdit"},
+  {"task": "speech", "path": "pocket-tts"},
+  {"task": "vqa", "path": "Hy-Embodied-RxBrain-1.0"},
+  {"task": "transcription", "path": "granite-speech-5.0-470m-turboctc"},
+  {"task": "forecast", "path": "timesfm-2.5-200m-transformers"},
+  {"task": "tabular", "path": "tabfm-1.0.0-pytorch"}
+]

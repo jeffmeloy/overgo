@@ -62,7 +62,8 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	// files: the server had served the live store's registration (store-pins/activated-store).
 	location := roots.ResolveModelPath(filepath.Join(longContextModel, "unsloth-UD-IQ4_XS", longContextModel+"-UD-IQ4_XS-00001-of-00003.gguf"))
 	name := filepath.Base(location)
-	served, _, _ := activated.Store(t, location, roots.ResolveModelPath(filepath.Join(longContextModel, "mmproj-"+longContextModel+"-BF16.gguf")), "")
+	served, store := activated.Root(t)
+	activated.Inference(t, store, location, roots.ResolveModelPath(filepath.Join(longContextModel, "mmproj-"+longContextModel+"-BF16.gguf")), "")
 	articles := filepath.Join(roots.Datasets, "wikitext2_train_articles")
 	if _, err := os.Stat(articles); err != nil {
 		t.Fatal("no article directory at " + articles)

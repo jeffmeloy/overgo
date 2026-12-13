@@ -27,7 +27,8 @@ func TestE4BHTTPModalities(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	converted := filepath.Join(roots.Checkpoints, dataroot.ConversionDirectory)
 	model, projectorPath := filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"), filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf")
-	activatedRoots, _, activation := activated.Store(t, model, projectorPath, filepath.Join(roots.Models, "gemma-4-E4B-it"))
+	activatedRoots, store := activated.Root(t)
+	activation := activated.Inference(t, store, model, projectorPath, filepath.Join(roots.Models, "gemma-4-E4B-it"))
 	raw := testcheck.Must(artifact.ReadContentFile(testcheck.FixturePath(t, "fixtures/e4b_protocol/cases.json")))(t)
 	input, _, err := readProtocol(string(raw), func(name string) ([]byte, error) {
 		return artifact.ReadContentFile(testcheck.FixturePath(t, name))

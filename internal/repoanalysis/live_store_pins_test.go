@@ -116,16 +116,15 @@ func readsLiveStore(source string) (bool, error) {
 // store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
 // reading was their only value, store-pins/frozen-inputs the frozen requests to references, and
 // store-pins/activated-store and render-request the served and rendering models to stores of their own activated from
-// the models' files, store-pins/producers E4B's protocol producer to recipe verify over a committed input, and
-// store-pins/audio-references the audio acceptances' references to testdata and files read by name; these wait on a
-// change outside a test: the browser journey's store prepared without the live one, or a reason to load real weights.
+// the models' files, store-pins/producers E4B's protocol producer to recipe verify over a committed input,
+// store-pins/audio-references the audio acceptances' references to testdata and files read by name, and
+// store-pins/browser-journey the browser journeys' store to the models a committed list names; these wait on a reason
+// to load real weights.
 var liveStoreInputs = map[string]string{
-	"internal/server/webui_browser_library_validation_test.go": "the browser journey's store, prepared from the live one",
-	"internal/server/webui_browser_preparation_test.go":        "the browser journey's store, prepared from the live one",
 	// Each reads its model's location or activation there, and loads real weights with no reason
 	// TestOnlyANumericCheckLoadsRealWeights recognizes: a change that moves it to the model's own files touches it, and
 	// owes it a recorded reference or a tiny fixture first (render_mp4 then renders as judge_residency does, through
-	// activated.Generation).
+	// activated.Capability).
 	"cmd/evaluate/render_mp4_model_test.go":                     "Self-Forcing's active recipe and verified request, rendering into the live store",
 	"internal/hybridtrain/served_nine_b_model_test.go":          "the 9B's activation, served against the host reference",
 	"internal/inference/continuation_score_model_test.go":       "the smallest local servable GGUF in the live store's catalog",

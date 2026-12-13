@@ -96,7 +96,8 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 	// a switch had published this run's proof into it (store-pins/producers).
 	converted := filepath.Join(roots.Checkpoints, dataroot.ConversionDirectory)
 	paths := []string{filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"), filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf")}
-	activatedRoots, _, activation := activated.Store(t, paths[0], paths[1], filepath.Join(roots.Models, "gemma-4-E4B-it"))
+	activatedRoots, store := activated.Root(t)
+	activation := activated.Inference(t, store, paths[0], paths[1], filepath.Join(roots.Models, "gemma-4-E4B-it"))
 	input := testcheck.Must(evaluation.ParseProtocolInput(testcheck.Must(artifact.ReadContentFile(testcheck.FixturePath(t, "fixtures/e4b_protocol/cases.json")))(t)))(t)
 	input = testcheck.Must(input.Resolve(func(name string) ([]byte, error) { return artifact.ReadContentFile(testcheck.FixturePath(t, name)) }))(t)
 	var cases []evaluation.ProtocolCase

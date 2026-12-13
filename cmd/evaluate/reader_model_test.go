@@ -37,7 +37,8 @@ func TestUnlimitedOCRReadsAPictureForTheSuite(t *testing.T) {
 	projectorPath := filepath.Join(filepath.Dir(model), "Unlimited-OCR-mmproj-bf16.gguf")
 	// The reader opens through Unlimited-OCR's projection and recipe activated in a store of the test's own: it had
 	// opened through the live store's activation (store-pins/activated-store).
-	activatedRoots, store, _ := activated.Store(t, model, projectorPath, "")
+	activatedRoots, store := activated.Root(t)
+	activated.Inference(t, store, model, projectorPath, "")
 	reader := testcheck.Must(openTextReader(ctx, store, activatedRoots.Store, model, projectorPath, 0))(t)
 	t.Cleanup(func() { testcheck.NoError(t, reader.Close()) })
 

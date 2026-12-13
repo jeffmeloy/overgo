@@ -20,6 +20,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/evaluation"
 	"overgo/internal/processmeasure"
+	"overgo/internal/tensorstats"
 )
 
 // Strata's frozen bench, suite 1 of its tools/strata_bench.py at 296b59d2:
@@ -388,8 +389,7 @@ func strataStats(values []float64) *strataStat {
 	if len(values) == 0 {
 		return nil
 	}
-	slices.Sort(values)
-	return &strataStat{Median: median(values), Min: values[0], Max: values[len(values)-1], N: len(values)}
+	return &strataStat{Median: tensorstats.Median(values), Min: slices.Min(values), Max: slices.Max(values), N: len(values)}
 }
 
 // strataFiles are the files the agent session adds: the first words of each

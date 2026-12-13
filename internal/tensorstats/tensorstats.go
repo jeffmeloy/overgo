@@ -83,6 +83,28 @@ func Quantile(sorted []float64, p float64) float64 {
 	return sorted[lower] + fraction*(sorted[min(lower+1, len(sorted)-1)]-sorted[lower])
 }
 
+// Median is the middle of values, or the point midway between the middle two. It sorts a copy, so the caller's order,
+// which a series' consecutive distances are read in (ConsecutiveSpread), stays. Values must be non-empty.
+func Median(values []float64) float64 {
+	sorted := slices.Clone(values)
+	slices.Sort(sorted)
+	return Quantile(sorted, medianQuantile)
+}
+
+// ConsecutiveSpread is how far a series of readings of the same work moves on its own: the median distance between
+// each reading and the next, in the order they were taken. One step of the level moves one distance, which the median
+// does not follow as a mean or a range would. Zero for fewer than two readings, which have no distance between them.
+func ConsecutiveSpread(readings []float64) float64 {
+	if len(readings) < 2 {
+		return 0
+	}
+	distances := make([]float64, len(readings)-1)
+	for index := range distances {
+		distances[index] = math.Abs(readings[index+1] - readings[index])
+	}
+	return Median(distances)
+}
+
 // ValueStats are shape- and order-independent scalar descriptors over a value
 // population. Fractions and the energy descriptors are bounded in [0, 1];
 // MeanRMSRatio is in [-1, 1]. NormalizedEnergyEntropy measures how spread the

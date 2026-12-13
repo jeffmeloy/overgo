@@ -25,6 +25,7 @@ import (
 	"overgo/internal/remoteprovider"
 	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
+	"overgo/internal/tensorstats"
 	"overgo/internal/tokenizer"
 )
 
@@ -62,6 +63,9 @@ type options struct {
 	LoRA           []string
 	Publish        bool
 	CPUProfile     string
+	CheckPaired    string
+	RecordPaired   string
+	PairedRecord   string
 }
 
 type benchmarkOptions = options
@@ -180,8 +184,17 @@ func parseOptions(args []string) (options, error) {
 	flags.IntVar(&result.BatchSequences, "batch-sequences", 0, "continuous-batch sequence count; zero uses Generate")
 	flags.BoolVar(&result.Publish, "publish", false, "commit the result as benchmark evidence with a verification claim (requires OVERGO_DATA_ROOT and a clean worktree)")
 	flags.StringVar(&result.CPUProfile, "cpuprofile", "", "write a Go CPU profile of the whole run to this file (host-side time between kernels)")
+	flags.StringVar(&result.CheckPaired, "check-paired", "", "judge the newest store record of this frozen paired serving protocol (JSON) without a device; exits 0 only on a pass")
+	flags.StringVar(&result.RecordPaired, "record-paired", "", "commit the paired serving record (JSON, the argument) this checkout measured under this frozen protocol (JSON) to the store")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
+	}
+	if result.CheckPaired != "" || result.RecordPaired != "" {
+		if flags.NFlag() != 1 || result.CheckPaired != "" && flags.NArg() != 0 || result.RecordPaired != "" && flags.NArg() != 1 {
+			return options{}, errors.New("usage: benchmark -check-paired <protocol.json> | benchmark -record-paired <protocol.json> <record.json>")
+		}
+		result.PairedRecord = flags.Arg(0)
+		return result, nil
 	}
 	result.Device = *modelFlags.DeviceOrdinal
 	result.LoRA = modelFlags.LoRAPaths()
@@ -241,6 +254,12 @@ func run(args []string) error {
 	options, err := parseOptions(args)
 	if err != nil {
 		return err
+	}
+	if options.CheckPaired != "" {
+		return runCheckPaired(context.Background(), options.CheckPaired, os.Stdout)
+	}
+	if options.RecordPaired != "" {
+		return runRecordPaired(context.Background(), options.RecordPaired, options.PairedRecord, os.Stdout)
 	}
 	if options.CPUProfile != "" {
 		profile, profileErr := os.Create(options.CPUProfile)
@@ -751,25 +770,12 @@ func summarizeRuns(runs []runMetrics) summaryMetrics {
 		decode[index] = run.DecodeTokensPerSecond
 		endToEnd[index] = run.EndToEndTokensPerSecond
 	}
-	slices.Sort(ttft)
-	slices.Sort(total)
-	slices.Sort(prompt)
-	slices.Sort(decode)
-	slices.Sort(endToEnd)
 	return summaryMetrics{
-		TTFTMillisecondsP50:        median(ttft),
-		TTFTMillisecondsMinimum:    ttft[0],
-		TotalMillisecondsP50:       median(total),
-		PromptTokensPerSecondP50:   median(prompt),
-		DecodeTokensPerSecondP50:   median(decode),
-		EndToEndTokensPerSecondP50: median(endToEnd),
+		TTFTMillisecondsP50:        tensorstats.Median(ttft),
+		TTFTMillisecondsMinimum:    slices.Min(ttft),
+		TotalMillisecondsP50:       tensorstats.Median(total),
+		PromptTokensPerSecondP50:   tensorstats.Median(prompt),
+		DecodeTokensPerSecondP50:   tensorstats.Median(decode),
+		EndToEndTokensPerSecondP50: tensorstats.Median(endToEnd),
 	}
-}
-
-func median(sorted []float64) float64 {
-	middle := len(sorted) / 2
-	if len(sorted)%2 == 1 {
-		return sorted[middle]
-	}
-	return (sorted[middle-1] + sorted[middle]) / 2
 }

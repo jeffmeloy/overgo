@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
+	"overgo/internal/tensorstats"
 )
 
 const (
@@ -215,11 +216,7 @@ func canonicalizeBenchmarkComparison(value *BenchmarkComparisonRecord) error {
 			slower++
 		}
 	}
-	slices.Sort(deltas)
-	median := deltas[len(deltas)/2]
-	if len(deltas)%2 == 0 {
-		median = (deltas[len(deltas)/2-1] + median) / 2
-	}
+	median := tensorstats.Median(deltas)
 	outcome := "mixed"
 	switch {
 	case faster == len(deltas):

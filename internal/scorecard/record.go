@@ -287,11 +287,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		slices.Reverse(readings)
 	}
 	direction := cmp.Or(cell.Direction, columnDirections[column])
-	moves := make([]float64, len(readings)-1)
-	for index := range moves {
-		moves[index] = math.Abs(readings[index+1] - readings[index])
-	}
-	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), noiseMultiple*median(moves)
+	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), noiseMultiple*tensorstats.ConsecutiveSpread(readings)
 	for from := 1; from+levelReadings <= len(readings); from++ {
 		held := median(slices.Clone(readings[from : from+levelReadings]))
 		if advantage, _ := direction.Advantage(held, cell.Value); advantage > 0 {

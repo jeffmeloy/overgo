@@ -1,0 +1,31 @@
+{
+  "provenance": "The packed TF32 candidate's paired serving costs, as the previous lead's probe printed them: /home/ai/Projects/overgo/tmp/gemma-native-precision/_probe/packed-tf32/cost.details (gitignored), internal/inference TestGemmaNativePrecisionCosts run on the card at 3b98e34a1 with the overlay that probe's cost.json names, 2026-12-12. One load of gemma-4-12B-it's native BF16 checkpoint; at each prompt three passes, the incumbent arm (exactProjections off and the incumbent cell layers: the aa109b1a8 serving path) and the direct-down arm (the packed TF32 candidate) in turn, the incumbent leading passes 1 and 3; each pass reset the peak, read the prompt uncached for first output, then decoded the 7 forced continuation tokens of fixtures/answer_log_probabilities/gemma-4-12B-it.json case mmlu-pro/default/test/481 for throughput. Line 2 printed chunk=8192 context=262144: the one load's prompt chunk and the context both arms served. The same candidate's quality run (quality.details beside it, cmd/evaluate TestGemmaPrecisionSearch) read 23 of 24 answers exact and every answer within 0.0167 a token; the paired check does not judge it.",
+  "chunk_tokens": 8192,
+  "context_tokens": 262144,
+  "prompts": [
+    {"tokens": 312, "source": "cost.details lines 3-8", "passes": [
+      {"control": {"first_output_ms": 100.739, "throughput_tokens_per_second": 32.759, "peak_device_bytes": 24009453824},
+       "candidate": {"first_output_ms": 99.835, "throughput_tokens_per_second": 33.520, "peak_device_bytes": 24009453824}},
+      {"control": {"first_output_ms": 78.773, "throughput_tokens_per_second": 33.076, "peak_device_bytes": 24009453824},
+       "candidate": {"first_output_ms": 89.988, "throughput_tokens_per_second": 33.829, "peak_device_bytes": 24009453824}},
+      {"control": {"first_output_ms": 80.794, "throughput_tokens_per_second": 33.219, "peak_device_bytes": 24009453824},
+       "candidate": {"first_output_ms": 89.84, "throughput_tokens_per_second": 33.949, "peak_device_bytes": 24009453824}}
+    ]},
+    {"tokens": 4096, "source": "cost.details lines 9-14", "passes": [
+      {"control": {"first_output_ms": 1296.072, "throughput_tokens_per_second": 30.284, "peak_device_bytes": 26643214592},
+       "candidate": {"first_output_ms": 1119.179, "throughput_tokens_per_second": 30.014, "peak_device_bytes": 26643214592}},
+      {"control": {"first_output_ms": 1302.98, "throughput_tokens_per_second": 29.994, "peak_device_bytes": 26643214592},
+       "candidate": {"first_output_ms": 1115.912, "throughput_tokens_per_second": 30.159, "peak_device_bytes": 26643214592}},
+      {"control": {"first_output_ms": 1304.019, "throughput_tokens_per_second": 30.373, "peak_device_bytes": 26643214592},
+       "candidate": {"first_output_ms": 1120.296, "throughput_tokens_per_second": 30.299, "peak_device_bytes": 26643214592}}
+    ]},
+    {"tokens": 8504, "source": "cost.details lines 15-20", "passes": [
+      {"control": {"first_output_ms": 2883.523, "throughput_tokens_per_second": 30.286, "peak_device_bytes": 28127998208},
+       "candidate": {"first_output_ms": 2473.521, "throughput_tokens_per_second": 30.180, "peak_device_bytes": 28127998208}},
+      {"control": {"first_output_ms": 2895.201, "throughput_tokens_per_second": 30.350, "peak_device_bytes": 28127998208},
+       "candidate": {"first_output_ms": 2478.862, "throughput_tokens_per_second": 30.069, "peak_device_bytes": 28127998208}},
+      {"control": {"first_output_ms": 2908.958, "throughput_tokens_per_second": 30.166, "peak_device_bytes": 28127998208},
+       "candidate": {"first_output_ms": 2491.249, "throughput_tokens_per_second": 30.246, "peak_device_bytes": 28127998208}}
+    ]}
+  ]
+}

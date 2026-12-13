@@ -51,24 +51,6 @@
       ]
     },
     {
-      "id": "paired-serving",
-      "title": "Make protected serving costs part of the Gemma acceptance check",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Freeze the Gemma serving protocol before evaluating another candidate. Make the paired benchmark reject missing evidence and regressions at any protected prompt length.",
-          "verify": "go test ./cmd/benchmark -count=1 -run '^TestPairedServingRequiresEveryProtectedBound$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedComparison$'",
-          "files": [
-            "cmd/benchmark",
-            "internal/benchmarkrecord",
-            "docs/verification/gemma-native-precision.json",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Note: Implement benchmark -check-paired on OvergoDB records. Bind candidate code, checkpoint, environment, actual paths, prompts and arm order. Interleave forced tokens on one load. Separate warmups, failures and per-arm peaks. Freeze rounds, bounds and stopping rules. Require first-output, throughput, peak-device-memory and usable context per size. Reject inconclusive or mismatched pairs. Replay the packed short-prompt loss despite long gains. Read evidence without a GPU."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-7c1f81e862bd12f9",
       "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
       "steps": [

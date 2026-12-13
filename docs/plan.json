@@ -175,23 +175,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "gemma",
-          "title": "Freeze the control record and verify it before one Gemma comparison on a single load.",
-          "verify": "go test -tags wholetree -count=1 ./cmd/benchmark -run '^(TestGemmaProtocolBindsItsControlCalibration|TestGemmaProtocolTokensComeFromItsFixtures)$' \u0026\u0026 go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json",
-          "card_work": true,
-          "files": [
-            "docs/plan.json",
-            "docs/verification/gemma-native-precision.json",
-            "cmd/benchmark/paired_capture_wholetree_test.go"
-          ],
-          "rationale": "Reuse exact evidence. Fix limits before timing. Use independent same-card controls to size the run. Persist the frozen ID and check both fixtures before any candidate pass. Interleave aa109b1a8 and candidate with forced IDs at 312, 4096 and 8504 tokens. Require measured throughput, first output, quality, peak and usable context at each length, BF16 and FP8 coverage and wait failure detection. Keep incumbent on doubt. No digest override, retry, extra rounds or serving change.",
-          "depends_on": [
-            "retest-progress/affected",
-            "restoration-evidence/admission",
-            "paired-evidence/limits"
-          ]
-        },
-        {
           "id": "preflight",
           "title": "SQA-827. Check that all 17 historical targets, Gemma and owed tests still stand before the Linux cycle.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",

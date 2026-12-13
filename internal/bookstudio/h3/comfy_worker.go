@@ -67,6 +67,7 @@ type RenderSpec struct {
 	RefineSteps         int            // Stage-2 denoise refinement steps (default 4)
 	RefineDenoise       float64        // Stage-2 denoise strength (default 0.50 "faithful detail")
 	UseSparseAttention  bool           // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=20%, start=0.2)
+	SaveLatentPrefix    string         // optional: when set, attaches SaveLatent node ("95") to persist AV latent .safetensors for M6 range edits
 }
 
 // ComfyWorker bridges BookStudio to an isolated ComfyUI + MiniMax H3 worker
@@ -722,14 +723,23 @@ func BuildWorkflowGraphWithTail(spec RenderSpec, uploadedRefs []string, uploaded
 	graph["70"] = map[string]any{
 		"class_type": "SaveVideo",
 		"inputs": map[string]any{
-			"video":                      []any{"68", 0},
-			"filename_prefix":            "bookstudio_h3",
-			"format":                     "mp4",
-			"format.codec":               "h264",
-			"format.codec.encoding":      "re-encode",
-			"format.codec.encoding.crf":  17,
-			"codec":                      "h264",
+			"video":                     []any{"68", 0},
+			"filename_prefix":           "bookstudio_h3",
+			"format":                    "mp4",
+			"format.codec":              "h264",
+			"format.codec.encoding":     "re-encode",
+			"format.codec.encoding.crf": 17,
+			"codec":                     "h264",
 		},
+	}
+	if prefix := strings.TrimSpace(spec.SaveLatentPrefix); prefix != "" {
+		graph["95"] = map[string]any{
+			"class_type": "SaveLatent",
+			"inputs": map[string]any{
+				"samples":         finalAVLatent,
+				"filename_prefix": prefix,
+			},
+		}
 	}
 	return graph
 }

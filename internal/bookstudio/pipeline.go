@@ -1278,6 +1278,22 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			blockingNote += axisLock[len(axisLock)-1]
 		}
 	}
+	if len(sh.BackgroundCharacterIDs) > 0 {
+		var bgNames []string
+		for _, cid := range sh.BackgroundCharacterIDs {
+			if c, ok := byID[cid]; ok {
+				bgNames = append(bgNames, c.Name)
+			} else if cid != "" {
+				bgNames = append(bgNames, cid)
+			}
+		}
+		if len(bgNames) > 0 {
+			if blockingNote != "" {
+				blockingNote += "\n"
+			}
+			blockingNote += fmt.Sprintf("ROOM CONTINUITY (do NOT let established characters vanish): %s remain(s) physically present in the room watching quietly in the background.", strings.Join(bgNames, ", "))
+		}
+	}
 	dur := sh.MeasuredAudioSec
 	if dur <= 0 {
 		dur = sh.TargetSeconds

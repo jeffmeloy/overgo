@@ -388,6 +388,39 @@ function renderStoryboard(p) {
     return;
   }
   const frag = document.createDocumentFragment();
+  // Script Continuity & Pacing Audit panel (part of Movie Edit workflow)
+  const contPanel = document.createElement('div');
+  contPanel.className = 'panel';
+  contPanel.style.marginBottom = '12px';
+  const rep = state.continuity && state.continuity.projectId === p.id ? state.continuity.report : null;
+  const issueHTML = rep
+    ? ((rep.issues || []).length
+      ? `<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">${rep.issues.map(iss => `<div class="badge ${iss.severity === 'error' ? 'err' : 'warn'}" style="white-space:normal;text-align:left;border-radius:6px">[${escapeHTML(iss.code)}] ${iss.shot_id ? escapeHTML(iss.shot_id) + ': ' : ''}${escapeHTML(iss.detail)}${iss.suggestion ? ' — ' + escapeHTML(iss.suggestion) : ''}</div>`).join('')}</div>`
+      : `<div class="muted" style="margin-top:6px;font-size:12px">✅ All ${rep.total_shots} shots pass cast presence, 180° axis, speaker, and pacing checks (${rep.total_duration_sec}s · ${rep.average_wpm} WPM).</div>`)
+    : `<div class="muted" style="margin-top:6px;font-size:12px">Audit screenplay for vanishing cast, 180° flips, speaker mismatches, and pacing before rendering or during movie edits.</div>`;
+  contPanel.innerHTML = `
+    <div class="card-head">
+      <strong>Script Continuity &amp; M6 Movie Edit</strong>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm btn-audit-script">📋 Audit Script</button>
+        <button class="btn btn-primary btn-sm btn-autofix-script">✨ Auto-Repair Script Continuity</button>
+      </div>
+    </div>
+    ${issueHTML}
+  `;
+  contPanel.querySelector('.btn-audit-script').addEventListener('click', async () => {
+    const report = await api(`/api/projects/${p.id}/continuity`);
+    state.continuity = { projectId: p.id, report };
+    renderAll();
+  });
+  contPanel.querySelector('.btn-autofix-script').addEventListener('click', async () => {
+    const out = await api(`/api/projects/${p.id}/script-auto-repair`, { method: 'POST', body: '{}' });
+    state.current = out.project;
+    state.continuity = { projectId: p.id, report: out.repair.after };
+    renderAll();
+  });
+  frag.appendChild(contPanel);
+
   if (p.review_summary && p.review_summary.total_reviewed > 0) {
     const rs = p.review_summary;
     const banner = document.createElement('div');
@@ -417,9 +450,10 @@ function renderStoryboard(p) {
         ? `<video controls loop muted style="width:100%;height:185px;object-fit:cover;background:#070b15" src="/artifacts/${p.id}/${att.preview_path}"></video>`
         : `<img src="/artifacts/${p.id}/${att.preview_path}" alt="${sh.id}" />`)
       : '';
-    const takeOpts = (sh.attempts || []).map(a =>
-      `<option value="${a.id}" ${a.id === att?.id ? 'selected' : ''}>${a.id} (${a.kind}, QA ${a.qa_score.toFixed(2)})</option>`
-    ).join('');
+    const takeOpts = (sh.attempts || []).map(a => {
+      const span = a.range_end_sec > a.range_start_sec ? ` [${a.range_start_sec.toFixed(1)}–${a.range_end_sec.toFixed(1)}s]` : '';
+      return `<option value="${a.id}" ${a.id === att?.id ? 'selected' : ''}>${a.id} (${a.kind}${span}, QA ${a.qa_score.toFixed(2)})</option>`;
+    }).join('');
     const audioHTML = sh.audio_path ? `<audio controls style="width:100%;height:32px" src="/artifacts/${p.id}/${sh.audio_path}"></audio>` : '';
     const rev = sh.review;
     const reviewDelta = rev && rev.before_score > 0
@@ -431,6 +465,15 @@ function renderStoryboard(p) {
     const findingsHTML = rev && (rev.findings || []).length
       ? `<div style="display:flex;flex-direction:column;gap:3px">${rev.findings.map(f => `<div class="badge ${f.severity === 'critical' ? 'err' : 'warn'}" style="white-space:normal;text-align:left;border-radius:6px">[${escapeHTML(f.category)}/${escapeHTML(f.severity)}] ${escapeHTML(f.detail)}</div>`).join('')}</div>`
       : '';
+    const bgCast = (sh.background_character_ids || []).length
+      ? `<div class="muted" style="font-size:11px">👥 In Room (BG): ${escapeHTML(sh.background_character_ids.join(', '))}</div>`
+      : '';
+    const fixFramesHTML = (sh.fix_frames || []).length
+      ? `<div class="muted" style="font-size:11px">🖼 Fix Frames: ${sh.fix_frames.map(ff => `${escapeHTML(ff.id)}@${ff.time_sec}s (${ff.verified ? 'OK' : 'WARN'} ${Number(ff.vlm_score || 0).toFixed(2)})`).join(' · ')}</div>`
+      : '';
+    const shotDur = Number(sh.measured_audio_sec || sh.target_seconds || 5.0);
+    const defaultIn = (shotDur * 0.25).toFixed(1);
+    const defaultOut = (shotDur * 0.75).toFixed(1);
     card.innerHTML = `
       ${imgHTML}
       <div class="card-body">
@@ -443,19 +486,30 @@ function renderStoryboard(p) {
           </div>
         </div>
         <div class="muted">${escapeHTML(sh.reference_line || '')}</div>
+        ${bgCast}
         <div>${escapeHTML(sh.visual_prompt)}</div>
-        <div class="muted">🎥 ${escapeHTML(sh.camera)} · ⏱ ${(sh.measured_audio_sec || sh.target_seconds).toFixed(1)}s</div>
+        <div class="muted">🎥 ${escapeHTML(sh.camera)} · ⏱ ${shotDur.toFixed(1)}s</div>
         ${takeOpts ? `<select class="take-select" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px">${takeOpts}</select>` : ''}
         ${sh.dialog_text ? `<div class="muted">💬 "${escapeHTML(sh.dialog_text)}"</div>` : ''}
         ${audioHTML}
         ${reviewSub}
         ${findingsHTML}
+        ${fixFramesHTML}
         ${sh.qa_notes ? `<div class="muted">${escapeHTML(sh.qa_notes)}</div>` : ''}
+        <div style="display:flex;gap:4px;align-items:center;margin-top:4px;flex-wrap:wrap;font-size:11px">
+          <span class="muted">M6 Range:</span>
+          <input class="range-in" type="number" step="0.1" min="0" max="${shotDur.toFixed(1)}" value="${defaultIn}" style="width:54px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 4px" />
+          <span class="muted">–</span>
+          <input class="range-out" type="number" step="0.1" min="0" max="${shotDur.toFixed(1)}" value="${defaultOut}" style="width:54px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 4px" />
+          <span class="muted">s</span>
+          <button class="btn btn-secondary btn-sm btn-fix-frame">🖼 Fix Frame</button>
+          <button class="btn btn-secondary btn-sm btn-repair-range">✂ Repair Range</button>
+        </div>
         <div class="actions" style="margin-top:4px;flex-wrap:wrap">
           <button class="btn btn-secondary btn-sm btn-review">🔍 Review</button>
+          <button class="btn btn-secondary btn-sm btn-script-edit">📝 Script Edit</button>
           <button class="btn btn-secondary btn-sm btn-edit">✎ ${sh.needs_edit ? 'Apply Fix' : 'LiveEdit'}</button>
           <button class="btn btn-secondary btn-sm btn-regen">↻ Regenerate</button>
-          <button class="btn btn-secondary btn-sm btn-edit-text">📝 Prompt/Dialog</button>
           <button class="btn btn-secondary btn-sm btn-lock">${sh.locked ? '🔒 Locked' : '🔓 Lock'}</button>
         </div>
       </div>
@@ -463,24 +517,62 @@ function renderStoryboard(p) {
     const selEl = card.querySelector('.take-select');
     if (selEl) {
       selEl.addEventListener('change', async () => {
-        state.current = await api(`/api/projects/${p.id}/shots/${sh.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ selected_attempt_id: selEl.value }),
+        state.current = await api(`/api/projects/${p.id}/shots/${sh.id}/select-take`, {
+          method: 'POST',
+          body: JSON.stringify({ attempt_id: selEl.value }),
         });
         renderAll();
       });
     }
-    card.querySelector('.btn-edit-text').addEventListener('click', async () => {
-      const vp = prompt(`Visual prompt for ${sh.id}:`, sh.visual_prompt);
+    card.querySelector('.btn-script-edit').addEventListener('click', async () => {
+      const vp = prompt(`Script visual beat for ${sh.id}:`, sh.visual_prompt);
       if (vp === null) return;
       const dlg = prompt(`Spoken dialog for ${sh.id}:`, sh.dialog_text || '');
       if (dlg === null) return;
-      const cam = prompt(`Camera direction for ${sh.id}:`, sh.camera || '');
-      if (cam === null) return;
-      state.current = await api(`/api/projects/${p.id}/shots/${sh.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ visual_prompt: vp, dialog_text: dlg, camera: cam }),
+      const spk = prompt(`Speaker ID for ${sh.id}:`, sh.speaker_id || '');
+      if (spk === null) return;
+      const bg = prompt(`Background / in-room cast IDs (comma-separated) for ${sh.id}:`, (sh.background_character_ids || []).join(','));
+      if (bg === null) return;
+      const secStr = prompt(`Target seconds for ${sh.id}:`, String(sh.target_seconds || 5.0));
+      if (secStr === null) return;
+      const bgList = bg.split(',').map(x => x.trim()).filter(Boolean);
+      const out = await api(`/api/projects/${p.id}/shots/${sh.id}/script-edit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          visual_prompt: vp,
+          dialog_text: dlg,
+          speaker_id: spk,
+          background_character_ids: bgList,
+          target_seconds: parseFloat(secStr) || sh.target_seconds,
+        }),
       });
+      state.current = out.project;
+      state.continuity = { projectId: p.id, report: out.continuity };
+      renderAll();
+    });
+    card.querySelector('.btn-fix-frame').addEventListener('click', async () => {
+      const inSec = parseFloat(card.querySelector('.range-in').value) || 0;
+      const outSec = parseFloat(card.querySelector('.range-out').value) || shotDur;
+      const midSec = Number(((inSec + outSec) / 2).toFixed(2));
+      const instr = prompt(`Fix-Frame instruction at ${midSec}s for ${sh.id}:`, sh.edit_instruction || 'match canonical face and prop hand position');
+      if (!instr) return;
+      const out = await api(`/api/projects/${p.id}/shots/${sh.id}/fix-frame`, {
+        method: 'POST',
+        body: JSON.stringify({ time_sec: midSec, instruction: instr }),
+      });
+      state.current = out.project;
+      renderAll();
+    });
+    card.querySelector('.btn-repair-range').addEventListener('click', async () => {
+      const inSec = parseFloat(card.querySelector('.range-in').value) || 0;
+      const outSec = parseFloat(card.querySelector('.range-out').value) || shotDur;
+      const instr = prompt(`Surgical M6 range repair [${inSec}s..${outSec}s] for ${sh.id}:`, sh.edit_instruction || 'repair hand/prop continuity while keeping head and tail locked');
+      if (!instr) return;
+      const out = await api(`/api/projects/${p.id}/shots/${sh.id}/repair-range`, {
+        method: 'POST',
+        body: JSON.stringify({ in_sec: inSec, out_sec: outSec, instruction: instr }),
+      });
+      state.current = out.project;
       renderAll();
     });
     card.querySelector('.btn-review').addEventListener('click', async () => {

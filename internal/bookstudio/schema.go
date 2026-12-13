@@ -211,8 +211,9 @@ type Shot struct {
 	TransitionIn       string                     `json:"transition_in,omitempty"`  // "continuous_latent", "match_cut", "j_cut", "l_cut", "dissolve"
 	TransitionOut      string                     `json:"transition_out,omitempty"`
 	Camera             string                     `json:"camera"`
-	CharacterIDs       []string                   `json:"character_ids"`
-	ReferenceLine      string                     `json:"reference_line,omitempty"`
+	CharacterIDs           []string                   `json:"character_ids"`
+	BackgroundCharacterIDs []string                   `json:"background_character_ids,omitempty"` // characters physically present in room/background (prevents vanishing cast)
+	ReferenceLine          string                     `json:"reference_line,omitempty"`
 	SpeakerID          string                     `json:"speaker_id,omitempty"`
 	DialogText         string                     `json:"dialog_text,omitempty"`
 	VocalDirection     string                     `json:"vocal_direction,omitempty"`
@@ -237,8 +238,24 @@ type Shot struct {
 	BlockingPasses     *action3d.BakedPasses      `json:"blocking_passes,omitempty"`
 	ContinuationMode   string                     `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
 	LatentTailPath     string                     `json:"latent_tail_path,omitempty"`
+	FixFrames          []FixFrame                 `json:"fix_frames,omitempty"`
 	SelectedAttemptID  string                     `json:"selected_attempt_id,omitempty"`
 	Attempts           []ShotAttempt              `json:"attempts,omitempty"`
+}
+
+// FixFrame stores a fast MiniMax-H3-Image keyframe repair verified by the controlling VLM
+// before anchoring an in-place [In, Out] latent range edit (M6).
+type FixFrame struct {
+	ID                string    `json:"id"`
+	TimeSec           float64   `json:"time_sec"`
+	FrameIndex        int       `json:"frame_index"`
+	SourceFramePath   string    `json:"source_frame_path,omitempty"`
+	RepairedImagePath string    `json:"repaired_image_path"`
+	Instruction       string    `json:"instruction"`
+	Verified          bool      `json:"verified"`
+	VLMScore          float64   `json:"vlm_score,omitempty"`
+	VLMNote           string    `json:"vlm_note,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // ConsistencyFinding records one concrete visual, character, setting, or screenplay mismatch
@@ -291,6 +308,10 @@ type ShotAttempt struct {
 	VideoPath        string          `json:"video_path"`
 	PreviewPath      string          `json:"preview_path,omitempty"`
 	LatentTailPath   string          `json:"latent_tail_path,omitempty"`
+	AVLatentPath     string          `json:"av_latent_path,omitempty"` // persisted Stage-1/Stage-2 .safetensors AV latent for M6 in-place range edits
+	RangeStartSec    float64         `json:"range_start_sec,omitempty"`
+	RangeEndSec      float64         `json:"range_end_sec,omitempty"`
+	FixFramePath     string          `json:"fix_frame_path,omitempty"`
 	ContinuationMode string          `json:"continuation_mode,omitempty"`
 	QAScore          float64         `json:"qa_score"`
 	QANotes          string          `json:"qa_notes,omitempty"`

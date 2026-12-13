@@ -86,6 +86,7 @@
         "transition_in": "dissolve",
         "transition_out": "continuous_latent",
         "character_ids": ["char-mr-white", "char-herbert"],
+        "background_character_ids": ["char-mrs-white"],
         "speaker_id": "char-mr-white",
         "target_seconds": 5.17,
         "seed": 20421,
@@ -114,13 +115,14 @@
         "parent_shot_id": "ch1-sc1-sh01",
         "transition_in": "continuous_latent",
         "transition_out": "match_cut",
-        "character_ids": ["char-herbert", "char-mr-white"],
+        "character_ids": ["char-mr-white", "char-herbert"],
+        "background_character_ids": ["char-mrs-white"],
         "speaker_id": "char-herbert",
         "target_seconds": 5.17,
         "seed": 20422,
-        "camera": "continuous fluid arc gliding across the chessboard onto Herbert",
-        "visual_prompt": "Herbert places his wooden knight cleanly onto the winning square with a crisp tap and smiles warmly; Mr. White reacts silently.",
-        "dialog_text": "Never mind, dear. Mate! Perhaps you will win the next one.",
+        "camera": "continuous fluid arc gliding across the chessboard onto Herbert without crossing the 180-degree line",
+        "visual_prompt": "Continuing smoothly without flipping screen sides, Mr. White stays on screen-left while Herbert leans in from screen-right, places his wooden knight cleanly onto the winning square with a crisp tap, and grins warmly.",
+        "dialog_text": "Mate! Look at the board, Father — you never saw the knight coming.",
         "direction": {
           "actor_cues": [
             { "character_id": "char-herbert", "start_sec": 0.0, "end_sec": 2.0, "action": "reaching", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "chess_table", "hand_contact": "places wooden knight cleanly onto winning square", "expression": "warm triumphant smirk" },
@@ -144,23 +146,24 @@
         "transition_in": "match_cut",
         "transition_out": "match_cut",
         "character_ids": ["char-mrs-white"],
+        "background_character_ids": ["char-mr-white", "char-herbert"],
         "speaker_id": "char-mrs-white",
-        "target_seconds": 5.17,
+        "target_seconds": 7.20,
         "seed": 20423,
         "camera": "reverse-angle medium shot of Mrs. White by the hearth looking toward the parlour door",
-        "visual_prompt": "Mrs. White stills her wooden knitting needles, turns toward the mahogany front door as boots crunch on gravel outside, and speaks calmly.",
-        "dialog_text": "Listen! There is the gate. Here is Sergeant-Major Morris at last.",
+        "visual_prompt": "Mrs. White smiles gently toward Mr. White across the room, stills her wooden knitting needles as boots crunch on gravel outside, and turns toward the mahogany front door.",
+        "dialog_text": "Never mind, dear, perhaps you will win the next one. Listen! There is the gate — Sergeant-Major Morris at last.",
         "direction": {
           "actor_cues": [
-            { "character_id": "char-mrs-white", "start_sec": 0.0, "end_sec": 1.4, "action": "knitting", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "hearth", "hand_contact": "knitting needles pause mid-stitch", "expression": "attentive pause" },
-            { "character_id": "char-mrs-white", "start_sec": 1.4, "end_sec": 5.17, "action": "seated", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "parlour_door", "hand_contact": "needles rest still in lap", "expression": "calm recognition while speaking", "dialogue_id": "d-sh03" }
+            { "character_id": "char-mrs-white", "start_sec": 0.0, "end_sec": 2.4, "action": "knitting", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "char-mr-white", "hand_contact": "knitting needles pause mid-stitch", "expression": "warm reassuring smile" },
+            { "character_id": "char-mrs-white", "start_sec": 2.4, "end_sec": 7.20, "action": "seated", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "parlour_door", "hand_contact": "needles rest still in lap", "expression": "calm recognition while speaking", "dialogue_id": "d-sh03" }
           ],
           "camera_cues": [
-            { "start_sec": 0.0, "end_sec": 5.17, "framing": "reverse_angle", "from_pos": { "x": 0.65, "y": 1.35, "z": 1.15 }, "to_pos": { "x": 0.85, "y": 1.34, "z": 0.95 }, "focus_target": "char-mrs-white", "fov_deg": 40, "easing": "easeInOut" }
+            { "start_sec": 0.0, "end_sec": 7.20, "framing": "reverse_angle", "from_pos": { "x": 0.65, "y": 1.35, "z": 1.15 }, "to_pos": { "x": 0.85, "y": 1.34, "z": 0.95 }, "focus_target": "char-mrs-white", "fov_deg": 40, "easing": "easeInOut" }
           ],
           "sound_cues": [
-            { "start_sec": 0.2, "event": "wet boots crunching up garden gravel path", "source_mark": "parlour_door" },
-            { "start_sec": 4.6, "event": "heavy measured knock on front parlour door", "source_mark": "parlour_door", "is_sound_bridge": true }
+            { "start_sec": 2.1, "event": "wet boots crunching up garden gravel path", "source_mark": "parlour_door" },
+            { "start_sec": 6.4, "event": "heavy measured knock on front parlour door", "source_mark": "parlour_door", "is_sound_bridge": true }
           ]
         }
       },
@@ -172,20 +175,23 @@
         "transition_in": "match_cut",
         "transition_out": "continuous_latent",
         "character_ids": ["char-morris", "char-mr-white"],
+        "background_character_ids": ["char-herbert", "char-mrs-white"],
         "speaker_id": "char-morris",
-        "target_seconds": 5.17,
+        "target_seconds": 6.40,
         "seed": 20424,
-        "camera": "slow tracking medium two-shot following Morris from doorway to hearthside opposite stationary Mr. White",
-        "visual_prompt": "Morris crosses from the stormy doorway to the hearth, draws the mummified monkey's paw from his coat pocket, and raises it in his right hand while Mr. White stays beside the table tracking the paw with his eyes.",
+        "camera": "slow tracking medium shot following Morris from doorway to hearthside opposite stationary Mr. White, with Herbert still watching from the chess table",
+        "visual_prompt": "Morris crosses from the stormy doorway to the hearth, draws the mummified monkey's paw from his coat pocket, and raises it in his right hand while Mr. White stands beside the table tracking the paw and Herbert watches skeptically from his chair at the chess table.",
         "dialog_text": "To look at, it is just an ordinary little paw, dried to a mummy.",
         "direction": {
           "actor_cues": [
             { "character_id": "char-morris", "start_sec": 0.0, "end_sec": 2.4, "action": "walking", "posture": "standing", "from_mark": "parlour_door", "to_mark": "hearth_standing", "gaze_target": "char-mr-white", "expression": "grave weathered solemnity", "motion_clip_id": "walk_heavy_coat_in" },
-            { "character_id": "char-morris", "start_sec": 2.4, "end_sec": 5.17, "action": "holding_prop", "posture": "standing", "from_mark": "hearth_standing", "to_mark": "hearth_standing", "gaze_target": "prop-paw", "hand_contact": "raises dried mummified paw aloft in right hand", "prop_id": "prop-paw", "attach_bone": "right_hand", "expression": "haunted urgency while speaking", "dialogue_id": "d-sh04" },
-            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 5.17, "action": "standing_talk", "posture": "standing", "from_mark": "table_standing", "to_mark": "table_standing", "gaze_target": "prop-paw", "expression": "fascinated wary gaze fixed on the paw" }
+            { "character_id": "char-morris", "start_sec": 2.4, "end_sec": 6.40, "action": "holding_prop", "posture": "standing", "from_mark": "hearth_standing", "to_mark": "hearth_standing", "gaze_target": "prop-paw", "hand_contact": "raises dried mummified paw aloft in right hand", "prop_id": "prop-paw", "attach_bone": "right_hand", "expression": "haunted urgency while speaking", "dialogue_id": "d-sh04" },
+            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 6.40, "action": "standing_talk", "posture": "standing", "from_mark": "table_standing", "to_mark": "table_standing", "gaze_target": "prop-paw", "expression": "fascinated wary gaze fixed on the paw" },
+            { "character_id": "char-herbert", "start_sec": 0.0, "end_sec": 6.40, "action": "reacting", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "prop-paw", "expression": "skeptical half-amused curiosity from the chess table" },
+            { "character_id": "char-mrs-white", "start_sec": 0.0, "end_sec": 6.40, "action": "reacting", "posture": "seated", "from_mark": "armchair_hearth", "to_mark": "armchair_hearth", "gaze_target": "prop-paw", "expression": "quiet uneasy recoil by the fire" }
           ],
           "camera_cues": [
-            { "start_sec": 0.0, "end_sec": 5.17, "framing": "medium_two_shot", "from_pos": { "x": -0.65, "y": 1.48, "z": 2.35 }, "to_pos": { "x": -0.10, "y": 1.44, "z": 1.75 }, "focus_target": "prop-paw", "fov_deg": 40, "easing": "easeInOut" }
+            { "start_sec": 0.0, "end_sec": 6.40, "framing": "medium_two_shot", "from_pos": { "x": -0.65, "y": 1.48, "z": 2.35 }, "to_pos": { "x": -0.10, "y": 1.44, "z": 1.75 }, "focus_target": "prop-paw", "fov_deg": 40, "easing": "easeInOut" }
           ],
           "sound_cues": [
             { "start_sec": 0.1, "event": "cold rain gust as front door closes behind Morris", "source_mark": "parlour_door" }
@@ -200,16 +206,18 @@
         "transition_in": "continuous_latent",
         "transition_out": "dissolve",
         "character_ids": ["char-morris", "char-mr-white"],
+        "background_character_ids": ["char-herbert", "char-mrs-white"],
         "speaker_id": "char-morris",
         "target_seconds": 8.40,
         "seed": 20425,
-        "camera": "continuous slow push-in from the hearthside two-shot into a tight close-up of Morris and the paw",
-        "visual_prompt": "Continuing directly with the paw held in Morris's right hand, the camera pushes slowly closer as Morris delivers his solemn warning while Mr. White watches silently.",
+        "camera": "continuous slow push-in from the hearthside two-shot into a tight medium close-up of Morris and the paw with Mr. White in profile",
+        "visual_prompt": "Continuing directly with the paw held in Morris's right hand, the camera pushes slowly closer as Morris delivers his solemn warning while Mr. White watches silently in screen-right profile and Herbert listens intently from the chess table.",
         "dialog_text": "He put a spell on it, so that three separate men could each have three wishes from it.",
         "direction": {
           "actor_cues": [
             { "character_id": "char-morris", "start_sec": 0.0, "end_sec": 8.40, "action": "holding_prop", "posture": "standing", "from_mark": "hearth_standing", "to_mark": "hearth_standing", "gaze_target": "char-mr-white", "hand_contact": "keeps curled mummified paw held steady in right hand near hearth glow", "prop_id": "prop-paw", "attach_bone": "right_hand", "expression": "intense haunted dread while speaking", "dialogue_id": "d-sh05" },
-            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 8.40, "action": "reacting", "posture": "standing", "from_mark": "table_standing", "to_mark": "table_standing", "gaze_target": "prop-paw", "expression": "silent spellbound concentration" }
+            { "character_id": "char-mr-white", "start_sec": 0.0, "end_sec": 8.40, "action": "reacting", "posture": "standing", "from_mark": "table_standing", "to_mark": "table_standing", "gaze_target": "prop-paw", "expression": "silent spellbound concentration" },
+            { "character_id": "char-herbert", "start_sec": 0.0, "end_sec": 8.40, "action": "reacting", "posture": "seated", "from_mark": "chair_east", "to_mark": "chair_east", "gaze_target": "char-morris", "expression": "leaning forward from chess table, intrigued" }
           ],
           "camera_cues": [
             { "start_sec": 0.0, "end_sec": 8.40, "framing": "close_up", "from_pos": { "x": -0.10, "y": 1.44, "z": 1.75 }, "to_pos": { "x": -0.22, "y": 1.42, "z": 0.95 }, "focus_target": "char-morris", "fov_deg": 35, "easing": "easeOut" }

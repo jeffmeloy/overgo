@@ -73,6 +73,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/pause", s.handlePauseProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
+	s.mux.HandleFunc("GET /api/projects/{id}/continuity", s.handleContinuityAudit)
+	s.mux.HandleFunc("POST /api/projects/{id}/script-auto-repair", s.handleAutoRepairScript)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/script-edit", s.handleEditShotScript)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/fix-frame", s.handleFixShotFrame)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/repair-range", s.handleRepairShotRange)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/select-take", s.handleSelectShotTake)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/review", s.handleReviewShot)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/direct", s.handleDirectShot)
 	s.mux.HandleFunc("PUT /api/projects/{id}/shots/{shotId}/blocking", s.handleUpdateBlocking)
@@ -111,6 +117,98 @@ func (s *Server) handleExportYedp(w http.ResponseWriter, r *http.Request) {
 		"yedp":   action3d.ExportYedpPayload(sh.StageBlocking, nil),
 		"issues": issues,
 	})
+}
+
+func (s *Server) handleContinuityAudit(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ValidateScreenplayContinuity(p))
+}
+
+func (s *Server) handleAutoRepairScript(w http.ResponseWriter, r *http.Request) {
+	p, res, err := s.runner.AutoRepairScriptContinuity(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project": p,
+		"repair":  res,
+	})
+}
+
+func (s *Server) handleEditShotScript(w http.ResponseWriter, r *http.Request) {
+	var patch ScriptEditPatch
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid script edit JSON: "+err.Error())
+		return
+	}
+	p, rep, err := s.runner.EditShotScript(r.Context(), r.PathValue("id"), r.PathValue("shotId"), patch)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":    p,
+		"continuity": rep,
+	})
+}
+
+func (s *Server) handleFixShotFrame(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TimeSec     float64 `json:"time_sec"`
+		Instruction string  `json:"instruction"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid fix-frame JSON: "+err.Error())
+		return
+	}
+	p, ff, err := s.runner.FixShotFrame(r.Context(), r.PathValue("id"), r.PathValue("shotId"), req.TimeSec, req.Instruction)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":   p,
+		"fix_frame": ff,
+	})
+}
+
+func (s *Server) handleRepairShotRange(w http.ResponseWriter, r *http.Request) {
+	var req RangeRepairRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid range-repair JSON: "+err.Error())
+		return
+	}
+	p, att, plan, err := s.runner.RepairShotRange(r.Context(), r.PathValue("id"), r.PathValue("shotId"), req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project": p,
+		"attempt": att,
+		"plan":    plan,
+	})
+}
+
+func (s *Server) handleSelectShotTake(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AttemptID string `json:"attempt_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.AttemptID) == "" {
+		writeErr(w, http.StatusBadRequest, "attempt_id is required")
+		return
+	}
+	p, err := s.runner.SelectShotTake(r.PathValue("id"), r.PathValue("shotId"), req.AttemptID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

@@ -344,3 +344,126 @@ func ExtractLastFramePNG(ctx context.Context, videoPath, outPNG string) error {
 	}
 	return nil
 }
+
+// ExtractFrameAtPNG extracts the exact video frame at timeSec for M6 keyframe-first Fix Frame repair.
+func ExtractFrameAtPNG(ctx context.Context, videoPath string, timeSec float64, outPNG string) error {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outPNG), 0o755); err != nil {
+		return err
+	}
+	if timeSec < 0 {
+		timeSec = 0
+	}
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", timeSec), "-i", videoPath, "-frames:v", "1", "-update", "1", outPNG)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg extract frame at %.2fs: %v (%s)", timeSec, err, truncateText(string(out), 200))
+	}
+	return nil
+}
+
+// ExtractRangeAnchorFrames extracts up to 5 prefix frames right before inSec, up to 5 suffix frames
+// right after outSec, and a 0.21s 32 kHz stereo audio prefix right before inSec for M6 in-place range edits.
+func ExtractRangeAnchorFrames(ctx context.Context, videoPath string, inSec, outSec float64, outDir, prefix string) (prefixFrames []string, suffixFrames []string, prefixAudioWAV string) {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return nil, nil, ""
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return nil, nil, ""
+	}
+	preStart := math.Max(0, inSec-0.25)
+	if inSec > 0.05 {
+		prePat := filepath.Join(outDir, prefix+"_pre_%02d.png")
+		_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", preStart), "-to", fmt.Sprintf("%.3f", inSec), "-i", videoPath, "-vsync", "0", prePat).Run()
+		if matches, _ := filepath.Glob(filepath.Join(outDir, prefix+"_pre_*.png")); len(matches) > 0 {
+			if len(matches) > 5 {
+				matches = matches[len(matches)-5:]
+			}
+			prefixFrames = matches
+		}
+		audOut := filepath.Join(outDir, prefix+"_pre_audio.wav")
+		audStart := math.Max(0, inSec-0.22)
+		if err := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", audStart), "-to", fmt.Sprintf("%.3f", inSec), "-i", videoPath, "-vn", "-ar", "32000", "-ac", "2", "-c:a", "pcm_s16le", audOut).Run(); err == nil {
+			prefixAudioWAV = audOut
+		}
+	}
+	dur := probeMediaDuration(ctx, videoPath)
+	if dur > outSec+0.05 {
+		sufEnd := math.Min(dur, outSec+0.25)
+		sufPat := filepath.Join(outDir, prefix+"_suf_%02d.png")
+		_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", outSec), "-to", fmt.Sprintf("%.3f", sufEnd), "-i", videoPath, "-vsync", "0", sufPat).Run()
+		if matches, _ := filepath.Glob(filepath.Join(outDir, prefix+"_suf_*.png")); len(matches) > 0 {
+			if len(matches) > 5 {
+				matches = matches[:5]
+			}
+			suffixFrames = matches
+		}
+	}
+	return prefixFrames, suffixFrames, prefixAudioWAV
+}
+
+// SpliceRangeWithFFmpeg replaces [inSec, outSec] inside origMP4 with patchMP4 while preserving
+// the untouched prefix [0, inSec] and suffix [outSec, end] at CRF 17 / 256k AAC.
+func SpliceRangeWithFFmpeg(ctx context.Context, origMP4, patchMP4 string, inSec, outSec float64, outMP4 string) error {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outMP4), 0o755); err != nil {
+		return err
+	}
+	dur := probeMediaDuration(ctx, origMP4)
+	tmpDir, err := os.MkdirTemp(filepath.Dir(outMP4), "splice-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	var parts []string
+	if inSec > 0.05 {
+		head := filepath.Join(tmpDir, "head.mp4")
+		cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", origMP4, "-t", fmt.Sprintf("%.3f", inSec),
+			"-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k", head)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("splice head: %v (%s)", err, truncateText(string(out), 200))
+		}
+		parts = append(parts, head)
+	}
+	mid := filepath.Join(tmpDir, "mid.mp4")
+	midCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", patchMP4,
+		"-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k", mid)
+	if out, err := midCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("splice patch: %v (%s)", err, truncateText(string(out), 200))
+	}
+	parts = append(parts, mid)
+
+	if dur > outSec+0.05 {
+		tail := filepath.Join(tmpDir, "tail.mp4")
+		cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", outSec), "-i", origMP4,
+			"-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k", tail)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("splice tail: %v (%s)", err, truncateText(string(out), 200))
+		}
+		parts = append(parts, tail)
+	}
+
+	var list strings.Builder
+	for _, p := range parts {
+		list.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(p, "'", "'\\''")))
+	}
+	listPath := filepath.Join(tmpDir, "concat.txt")
+	if err := os.WriteFile(listPath, []byte(list.String()), 0o644); err != nil {
+		return err
+	}
+	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4)
+	if out, err := concatCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("splice concat: %v (%s)", err, truncateText(string(out), 200))
+	}
+	return nil
+}

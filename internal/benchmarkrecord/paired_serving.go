@@ -340,8 +340,8 @@ type PairedServingVerdict struct {
 // more than that in every round: positive evidence, round by round, that the candidate keeps the bound. A bound neither
 // broken nor held is mixed, rounds of harm beside rounds within the control's own movement, or unread, a prompt the
 // record holds no complete passes of (no harms): evidence of neither. A bound on the forced decode alone (throughput)
-// is held by SameDecode, whatever its rounds read, where both arms executed the same decode in every round
-// (sameDecode): the same work, whose rounds differ by the load's own movement alone.
+// also says whether both arms executed the same decode in every round (SameDecode): which arithmetic ran, never whether
+// the bound holds, which its rounds alone decide, since the same arithmetic is not the same time.
 type PairedServingBound struct {
 	Tokens    int         `json:"tokens,omitzero"`
 	Metric    metric.Name `json:"metric"`
@@ -351,7 +351,8 @@ type PairedServingBound struct {
 	Harms     []float64   `json:"harms"`
 	Broken    bool        `json:"broken"`
 	Held      bool        `json:"held"`
-	// SameDecode is the throughput bound held because both arms executed the same decode in every round.
+	// SameDecode is both arms executing the same decode in every round (sameDecode), which explains the arithmetic a
+	// throughput bound's rounds ran and judges nothing.
 	SameDecode bool `json:"same_decode,omitzero"`
 }
 
@@ -359,7 +360,7 @@ type PairedServingBound struct {
 const usableContext metric.Name = "usable-context"
 
 // pairedServingMetrics are the bounds each prompt protects, each read from an arm's reading, whether more of it is
-// better, and whether it reads the forced decode alone, which arms that executed the same decode do alike.
+// better, and whether it reads the forced decode alone, whose arithmetic its bound reports (SameDecode).
 var pairedServingMetrics = []struct {
 	name   metric.Name
 	read   func(PairedServingReading) float64
@@ -409,9 +410,9 @@ func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol Pa
 // move, are no evidence the candidate keeps its first output, and no more evidence it loses it than the tie denies. A
 // peak memory or context that repeats to the unit has no noise: the candidate breaks it by holding more memory, or
 // serving less context, in every round, and holds it by holding no more, or serving no less, in every round. Arms that
-// executed the same decode in every round hold the throughput bound by that equality (sameDecode): their decodes are
-// the same work, so their rounds differ by the load's movement alone. The rule is frozen before the measurements it
-// judges: no more rounds than the protocol's, no margin past the control's own.
+// executed the same decode arithmetic are judged by their rounds as any others are: the same arithmetic is not the same
+// time, and a verdict reports it beside the throughput bound only to say what ran (SameDecode). The rule is frozen
+// before the measurements it judges: no more rounds than the protocol's, no margin past the control's own.
 func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface, host string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
 	var mismatched, harmed, short []string
@@ -504,9 +505,7 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 				controls[round], candidates[round] = protected.read(pass.Control), protected.read(pass.Candidate)
 			}
 			bound := pairedServingBound(want.Tokens, protected.name, controls, candidates, protected.higher)
-			if protected.decode && sameDecode(prompt.Rounds) {
-				bound.Broken, bound.Held, bound.SameDecode = false, true, true
-			}
+			bound.SameDecode = protected.decode && sameDecode(prompt.Rounds)
 			verdict.Bounds = append(verdict.Bounds, bound)
 			switch {
 			case bound.Broken:

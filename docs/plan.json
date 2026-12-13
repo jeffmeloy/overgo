@@ -20,18 +20,6 @@
       "title": "P0. Judge measured serving costs independently of arithmetic identity",
       "steps": [
         {
-          "id": "throughput",
-          "title": "Judge throughput by the measured rounds. Use the digest to explain which arithmetic ran.",
-          "verify": "go test ./internal/benchmarkrecord -count=1 -run '^TestSameDecodeCannotOverrideMeasuredThroughput$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^(TestPairedServingRequiresEveryProtectedBound|TestMixedPairedServingEvidenceCannotPass|TestPairedCaptureBindsTheExecutedArms)$'",
-          "files": [
-            "internal/benchmarkrecord/paired_serving.go",
-            "internal/benchmarkrecord/paired_serving_test.go",
-            "cmd/benchmark/paired_serving_test.go",
-            "cmd/benchmark/paired_capture_test.go"
-          ],
-          "rationale": "1e3b98766 passes five synthetic 0.75 vs 33.75 token/s rounds with equal decode digests and graph counts. Replace the three expectations endorsing that override in the judge, capture and command tests. Vary only the digest across unanimous losses, mixed rounds, ties and wins. Require fail, inconclusive or held from measurements alone. Preserve path validation and every other bound. Prove the old rule fails by assertion. No GPU or serving change."
-        },
-        {
           "id": "rules",
           "title": "Freeze the judging rules with each protocol and replay the landed Gemma evidence before any new measurement.",
           "verify": "go test ./internal/benchmarkrecord -count=1 -run '^TestPairedProtocolBindsItsDecisionRule$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^(TestPairedEvidencePreservesEarlierCandidates|TestPairedReplaySeparatesHistoricalAndCurrentVerdicts)$'",

@@ -28,9 +28,9 @@ import (
 // both rounds by more than the control moved between them, although it gained 180 and 410 ms at 4096 and 8504 tokens.
 // Within every bound the same evidence passes: the 312-token first output within the control's noise, and the
 // 8504-token throughput, whose rounds the probe read 0.281 worse against a noise of 0.184 and then 0.08 better, mixed
-// evidence, tied with the control's. Arms whose readings name the same decode arithmetic in every round (decode_executed,
-// as the producer writes it) hold that mixed throughput by the equality and pass; arms whose decodes differ, or whose
-// readings name none, leave it to the rounds, mixed. With a prompt missing, fewer rounds than its protocol freezes,
+// evidence, tied with the control's. That mixed throughput stays mixed, inconclusive, whether the readings name the same
+// decode arithmetic in every round (decode_executed, as the producer writes it), different decodes or none: the rounds
+// judge it, and the digest says only which arithmetic ran. With a prompt missing, fewer rounds than its protocol freezes,
 // other code than the checked tree, or no record, it is inconclusive; a failed pass, one more byte of peak in every
 // round or a shorter usable context fails it; and a tree other than the one it measured cannot commit it.
 func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
@@ -150,7 +150,7 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 		"shorter context": {protocol, changedPaired(*within, func(record *benchmarkrecord.PairedServingRecord) {
 			record.Candidate.ContextTokens = probe.Context - probe.Chunk
 		}), surface, benchmarkrecord.PairedServingFail, "usable-context"},
-		"same decode":       {protocol, withDecode(t, *mixed, digest("decode"), digest("decode")), surface, benchmarkrecord.PairedServingPass, ""},
+		"same decode":       {protocol, withDecode(t, *mixed, digest("decode"), digest("decode")), surface, benchmarkrecord.PairedServingInconclusive, "throughput at 8504 tokens"},
 		"other decode":      {protocol, withDecode(t, *mixed, digest("decode"), digest("another decode")), surface, benchmarkrecord.PairedServingInconclusive, "throughput at 8504 tokens"},
 		"unrecorded decode": {protocol, mixed, surface, benchmarkrecord.PairedServingInconclusive, "throughput at 8504 tokens"},
 	} {
@@ -247,8 +247,10 @@ func changedPaired(base benchmarkrecord.PairedServingRecord, change func(*benchm
 // first output in four rounds and tied in the fifth, holding 1 GiB more at its peak in four, or decoding 3 tokens a
 // second slower in four, has kept no bound, wherever its tie falls among the rounds: the evidence is inconclusive,
 // never a pass, and the reasons name the metric and its length. Slower in all five rounds it fails, as it does serving
-// a shorter context; tied in every round, or ahead in four and tied in one, it passes. A record lacking a prompt is
-// inconclusive, and its verdict reports every protected metric at every length the protocol names.
+// a shorter context; tied in every round, or ahead in four and tied in one, it passes. Each verdict is the same whatever
+// decode arithmetic the readings name, the same for both arms in every round, different or none: the rounds judge, and
+// the digest says only which arithmetic ran. A record lacking a prompt is inconclusive, and its verdict reports every
+// protected metric at every length the protocol names.
 func TestMixedPairedServingEvidenceCannotPass(t *testing.T) {
 	digest := func(text string) string {
 		sum := sha256.Sum256([]byte(text))
@@ -291,9 +293,15 @@ func TestMixedPairedServingEvidenceCannotPass(t *testing.T) {
 	}
 	judged := func(t *testing.T, record *benchmarkrecord.PairedServingRecord, want benchmarkrecord.PairedServingOutcome, reason string) {
 		t.Helper()
-		got := judgedPaired(t, protocol, record, surface, surface)
-		if got.Outcome != want || !strings.Contains(strings.Join(got.Reasons, "; "), reason) {
-			t.Fatalf("verdict = %s (%q), want %s naming %q", got.Outcome, got.Reasons, want, reason)
+		for variant, decoded := range map[string]*benchmarkrecord.PairedServingRecord{
+			"no decode":         record,
+			"the same decode":   withDecode(t, *record, digest("decode"), digest("decode")),
+			"different decodes": withDecode(t, *record, digest("decode"), digest("another decode")),
+		} {
+			got := judgedPaired(t, protocol, decoded, surface, surface)
+			if got.Outcome != want || !strings.Contains(strings.Join(got.Reasons, "; "), reason) {
+				t.Fatalf("with %s, verdict = %s (%q), want %s naming %q", variant, got.Outcome, got.Reasons, want, reason)
+			}
 		}
 	}
 	judged(t, &record, benchmarkrecord.PairedServingPass, "")

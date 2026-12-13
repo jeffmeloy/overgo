@@ -122,8 +122,9 @@ func newFakePairedLoad() *fakePairedLoad {
 // the protocol's order, each prompt's warmup and five rounds with the control first in even passes, each pass on its
 // arm's path, and the record numbers every reading by its place on the load, names each arm's projections and the
 // usable context its layout holds, and each reading's decode arithmetic, and passes. Throughput rounds that a candidate
-// decoding slower every other turn makes mixed are inconclusive, unless both arms decoded with the same arithmetic,
-// which holds the bound. A switch that does not take leaves both arms one executed path,
+// decoding slower every other turn makes mixed are inconclusive, whether both arms decoded with the same arithmetic or
+// not: the rounds judge, and the digest says only which arithmetic ran. A switch that does not take leaves both arms
+// one executed path,
 // inconclusive; a candidate pass the load refuses for computing otherwise than its path, whose decode replayed no
 // captured graph, or whose decode left a step uncaptured, as a served greedy decode's never does, is kept as that arm's
 // failure at its place and fails it, as a shorter context does. Relabelled
@@ -193,7 +194,7 @@ func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
 		judged(t, captured(t, mixed), benchmarkrecord.PairedServingInconclusive, "throughput")
 		same := newFakePairedLoad()
 		same.change, same.sameDecode = slower, true
-		judged(t, captured(t, same), benchmarkrecord.PairedServingPass, "")
+		judged(t, captured(t, same), benchmarkrecord.PairedServingInconclusive, "throughput")
 	})
 	t.Run("a switch that does not take", func(t *testing.T) {
 		stuck := newFakePairedLoad()

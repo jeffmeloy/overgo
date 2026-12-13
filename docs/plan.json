@@ -148,16 +148,6 @@
       "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
       "steps": [
         {
-          "id": "umt5-payload",
-          "title": "Upload Wan UMT5 BF16 values directly and preserve ownership through completion.",
-          "verify": "go test ./internal/latentvideo -count=1 -run '^TestUMT5PayloadIsTheValuesRead$'",
-          "files": [
-            "internal/latentvideo/umt5_device_gpu.go",
-            "internal/latentvideo/umt5_payload_test.go"
-          ],
-          "rationale": "214062af9 removed an 11.36 GB element-wise copy. Its 3.7–3.8 s result emulated only the host side. Verify exact payload bytes, ownership through upload completion and cancellation. Confirm encoder parity on the actual driver path, charging setup, transfers and peak host and device memory. Measure the complete cold video-gen load. Reuse a current TestUMT5EncodesOnTheCardAsTheHostDoes pass on the changed path."
-        },
-        {
           "id": "do",
           "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",

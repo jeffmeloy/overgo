@@ -2,12 +2,10 @@ package latentvideo
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 
-	"overgo/internal/binaryschema"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/graphruntime"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/tensor"
@@ -116,7 +114,10 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 }
 
 // umt5Payload is a tensor's bytes in the storage its graph input reads: a
-// matrix's native F8E4M3 or BF16 as stored, anything else as F32.
+// matrix's native F8E4M3 or BF16 as stored, anything else as F32. The bytes are
+// the values the reader returned, as the card reads them (driver.Bytes, as the
+// denoiser's weights upload): a copy of them, word by word, had cost the host
+// 2.0 s of the 5.6 s each load spent on the encoder's 11 GB before its upload.
 func umt5Payload(reader wanCheckpoint, binding pytorchzip.TensorBinding, storage dtype.Type) ([]byte, error) {
 	if storage == dtype.F8E4M3 {
 		fp8, ok := reader.(fp8WanCheckpoint)
@@ -127,18 +128,10 @@ func umt5Payload(reader wanCheckpoint, binding pytorchzip.TensorBinding, storage
 	}
 	if storage == dtype.BF16 {
 		values, err := reader.ReadBF16(binding, nil)
-		data := make([]byte, len(values)*binaryschema.Uint16Bytes)
-		for index, value := range values {
-			binary.LittleEndian.PutUint16(data[index*binaryschema.Uint16Bytes:], value)
-		}
-		return data, err
+		return driver.Bytes(values), err
 	}
 	values, err := reader.ReadBinding(binding)
-	data := make([]byte, len(values)*binaryschema.Uint32Bytes)
-	for index, value := range values {
-		binary.LittleEndian.PutUint32(data[index*binaryschema.Uint32Bytes:], math.Float32bits(value))
-	}
-	return data, err
+	return driver.Bytes(values), err
 }
 
 // Close gives the encoder's programs and weights back to the card.

@@ -1692,6 +1692,158 @@
       ]
     }
   ],
+  "decisions": [
+    {
+      "id": "false-gain",
+      "question": "Preset admission and the reading room judge a gain by a one-sided grouped sign test (tensorstats.GroupedSignTail): a preset is admitted when its losses' tail stays above the false-gain level, a gain counts when its tail is at or below it, and the reading room's pass mark is that level. The code types 0.05 with no recorded source (no-magic-numbers/owner-numbers). Which false-gain level do they read? The answer becomes internal/decided.FalseGain, read by evaluation's preset_admission.go (Gained, Admitted) and reading_room.go (PassMark, Needed).",
+      "options": [
+        "0.05: one false gain in twenty, the level both were written with",
+        "0.01: one in a hundred; the reading room's Needed rises, so more media must turn out right per gain"
+      ],
+      "recommendation": "0.05: one false gain in twenty, the level both were written with",
+      "blocks": [
+        "no-magic-numbers/owner-numbers"
+      ],
+      "asked": "2026-12-13"
+    },
+    {
+      "id": "media-request-bytes",
+      "question": "A request's media together (chat and native-prompt images, audio and video bytes, artifact intake, document text, tool files, transcription parts) is refused above a total byte bound, server maxMediaBytes = 24 \u003c\u003c 20, read at 9 places, with no recorded source. Keep a decided bound, or derive it from the served model? The answer becomes internal/decided.MediaRequestBytes. Deriving needs per-model limits (a projector's largest image at 4 bytes per decoded pixel, the longest audio input times sample rate and sample bytes) read from each model's config; none is recorded today.",
+      "options": [
+        "24 MiB (25,165,824 bytes), decided, until per-model limits are recorded",
+        "derive per served model from its recorded input limits; requests wait on recording those limits for every served model"
+      ],
+      "recommendation": "24 MiB (25,165,824 bytes), decided, until per-model limits are recorded",
+      "blocks": [
+        "no-magic-numbers/owner-numbers"
+      ],
+      "asked": "2026-12-13"
+    },
+    {
+      "id": "request-image-pixels",
+      "question": "A request's images together are refused above a decoded pixel bound, server maxRequestImagePixels = 32 \u003c\u003c 20 = 33,554,432 pixels (each image is also held to 16 Mi px and 16384 per side), with no recorded source. Keep a decided bound, or derive it from the served model (the projector's largest input, its preprocessor's max pixels, times the images its context takes)? The answer becomes internal/decided.RequestImagePixels, read at server_native_prompt.go's two checks. The plan's '32 Mpx' is 32 Mi px; the answer must state the exact count.",
+      "options": [
+        "33,554,432 pixels (32 Mi px), decided, until per-model limits are recorded",
+        "derive per served model from its projector's recorded input limit and context; requests wait on recording those limits"
+      ],
+      "recommendation": "33,554,432 pixels (32 Mi px), decided, until per-model limits are recorded",
+      "blocks": [
+        "no-magic-numbers/owner-numbers"
+      ],
+      "asked": "2026-12-13"
+    },
+    {
+      "id": "practical-cap-2bcc4d785f84",
+      "question": "What loss on the load of webssl-dino-to-rae-bridge (reconstruction) is still restored for its workload? Facts: key scorecard-regressed-2bcc4d785f84f473; cell webssl-dino-to-rae-bridge reconstruction, model model:sha256:29e312bde704403041982adb5250513b8f5f379bec06ee757ec13dd185cb25f5, recipe recipe:sha256:d649df7f77dcfc72357ef4f52d8e7b5b49fc2a5ea3e12153afaef255300ff969; bare pin 1126.38 ms (32725959b took the unprimed baseline scorecard-20261212T035053Z, its run at 0d367fde956a, as target, allowance 0). Its history cannot verify the pin: every reading timed its load from a page-cache state no record names, so no exact history holds it. The three unprimed readings: 1151.47 ms at 9fc75293d (20261211T234440), 1072.99 ms at 106258a2a (20261212T013459), 1126.38 ms at 0d367fde9 (20261212T035053); their 9 attempts read 984.524 to 1152.11 ms, median 1111.61, standard deviation 59.6 ms. Before the pre-read was removed (793695fbd) the load read near its warm reference 550.539 ms. 32725959b's matched pair at 0d367fde9: primed 583.313 ms, dropped 1021.3 ms, original target 1013.39 ms. The load gates the first request a process serves this model after it starts or swaps it in: a webssl DINO-to-RAE reconstruction waits the load before its own work, the whole first output reading 4546.93 ms at 0d367fde9. The answer is the practical cap a control-against-control calibration freezes before its trials; the margin applied once is the smaller of the measured noise (ReadingAllowance) and this cap, and the calibration needs the power to resolve a loss of the cap at the levels of paired-judge-levels. Trial counts here are estimates by the normal approximation from the 9 attempts' deviation, the paired deviation taken as 84.3 ms; the calibration measures the real one.",
+      "options": [
+        "462.851 ms: the slack its original decline carried, its original target 1013.39 ms less its warm reference 550.539 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+        "437.992 ms: what a cold page cache alone costs this load, 32725959b's dropped median 1021.3 ms less its primed median 583.313 ms; a loss within what the cache state already moves every first request by (about 5 trials an arm)",
+        "100 ms: a change of the first response a person can notice (the 0.1 s limit for a system to feel instantaneous, Nielsen 1993, after Card, Moran and Newell 1983); a loss below it leaves a webssl DINO-to-RAE reconstruction feeling the same, though it is 0.0888 times the load itself (about 5 trials an arm)",
+        "no cap: keep the bare pin and stop the key; it is restored only by its history, once loads timed from dropped files read it back"
+      ],
+      "recommendation": "462.851 ms: the slack its original decline carried, its original target 1013.39 ms less its warm reference 550.539 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+      "blocks": [
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "practical-cap-7a6124fa2df8",
+      "question": "What loss on the load of ViTXL_n08 (reconstruction) is still restored for its workload? Facts: key scorecard-regressed-7a6124fa2df88a0c; cell ViTXL_n08 reconstruction, model model:sha256:849390da1d2cf62efefb1f8a56f5b8aaf8275ed2d2093991ca3692c18767660f, recipe recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f; bare pin 852.634 ms (32725959b took the unprimed baseline scorecard-20261212T035053Z, its run at 0d367fde956a, as target, allowance 0). Its history cannot verify the pin: every reading timed its load from a page-cache state no record names, so no exact history holds it. The three unprimed readings: 871.552 ms at 9fc75293d (20261211T234440), 821.018 ms at 106258a2a (20261212T013459), 852.634 ms at 0d367fde9 (20261212T035053); their 9 attempts read 746.463 to 931.001 ms, median 852.634, standard deviation 53.9 ms. Before the pre-read was removed (793695fbd) the load read near its warm reference 519.932 ms. 32725959b's matched pair at 0d367fde9: primed 512 ms, dropped 880.8 ms, original target 695.408 ms. The load gates the first request a process serves this model after it starts or swaps it in: a ViTXL_n08 reconstruction waits the load before its own work, the whole first output reading 3508.96 ms at 0d367fde9. The answer is the practical cap a control-against-control calibration freezes before its trials; the margin applied once is the smaller of the measured noise (ReadingAllowance) and this cap, and the calibration needs the power to resolve a loss of the cap at the levels of paired-judge-levels. Trial counts here are estimates by the normal approximation from the 9 attempts' deviation, the paired deviation taken as 76.3 ms; the calibration measures the real one.",
+      "options": [
+        "175.476 ms: the slack its original decline carried, its original target 695.408 ms less its warm reference 519.932 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+        "368.8 ms: what a cold page cache alone costs this load, 32725959b's dropped median 880.8 ms less its primed median 512 ms; a loss within what the cache state already moves every first request by (about 5 trials an arm)",
+        "100 ms: a change of the first response a person can notice (the 0.1 s limit for a system to feel instantaneous, Nielsen 1993, after Card, Moran and Newell 1983); a loss below it leaves a ViTXL_n08 reconstruction feeling the same, though it is 0.117 times the load itself (about 5 trials an arm)",
+        "no cap: keep the bare pin and stop the key; it is restored only by its history, once loads timed from dropped files read it back"
+      ],
+      "recommendation": "175.476 ms: the slack its original decline carried, its original target 695.408 ms less its warm reference 519.932 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+      "blocks": [
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "practical-cap-a6e51eccf48e",
+      "question": "What loss on the load of needle (seq2seq) is still restored for its workload? Facts: key scorecard-regressed-a6e51eccf48eac72; cell needle seq2seq, model model:sha256:2928aabcbb4c9f8a11e1ca47fcac873dcae5f4032e26529ada55affbaf9014ad, recipe recipe:sha256:39a6dd0e08e92af95336a3676aebde026946b88dcd98a6fb763de704834e5d2a; bare pin 39.767 ms (32725959b took the unprimed baseline scorecard-20261212T035053Z, its run at 0d367fde956a, as target, allowance 0). Its history cannot verify the pin: every reading timed its load from a page-cache state no record names, so no exact history holds it. The three unprimed readings: 41.2744 ms at 9fc75293d (20261211T234440), 39.4753 ms at 106258a2a (20261212T013459), 39.767 ms at 0d367fde9 (20261212T035053); their 9 attempts read 37.6039 to 41.66 ms, median 39.7882, standard deviation 1.23 ms. Before the pre-read was removed (793695fbd) the load read near its warm reference 18.637 ms. 32725959b's matched pair at 0d367fde9: primed 19.868 ms, dropped 38.486 ms, original target 22.892 ms. The load gates the first request a process serves this model after it starts or swaps it in: a tool call the needle seq2seq model answers waits the load before its own work, the whole first output reading 566.183 ms at 0d367fde9. The answer is the practical cap a control-against-control calibration freezes before its trials; the margin applied once is the smaller of the measured noise (ReadingAllowance) and this cap, and the calibration needs the power to resolve a loss of the cap at the levels of paired-judge-levels. Trial counts here are estimates by the normal approximation from the 9 attempts' deviation, the paired deviation taken as 1.73 ms; the calibration measures the real one.",
+      "options": [
+        "4.255 ms: the slack its original decline carried, its original target 22.892 ms less its warm reference 18.637 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+        "18.618 ms: what a cold page cache alone costs this load, 32725959b's dropped median 38.486 ms less its primed median 19.868 ms; a loss within what the cache state already moves every first request by (about 5 trials an arm)",
+        "100 ms: a change of the first response a person can notice (the 0.1 s limit for a system to feel instantaneous, Nielsen 1993, after Card, Moran and Newell 1983); a loss below it leaves a tool call the needle seq2seq model answers feeling the same, though it is 2.51 times the load itself (about 5 trials an arm)",
+        "no cap: keep the bare pin and stop the key; it is restored only by its history, once loads timed from dropped files read it back"
+      ],
+      "recommendation": "4.255 ms: the slack its original decline carried, its original target 22.892 ms less its warm reference 18.637 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+      "blocks": [
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "practical-cap-d9a7ba3852c2",
+      "question": "What loss on the load of Un-0 (image-gen) is still restored for its workload? Facts: key scorecard-regressed-d9a7ba3852c25253; cell Un-0 image-gen, model model:sha256:04097c8ba3345cdb75cb258c4424643da57dd649cb0b46fb1bad63640303bb81, recipe recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415; bare pin 0.245679 ms (32725959b took the unprimed baseline scorecard-20261212T035053Z, its run at 0d367fde956a, as target, allowance 0). Its history cannot verify the pin: every reading timed its load from a page-cache state no record names, so no exact history holds it. The three unprimed readings: 0.248959 ms at 9fc75293d (20261211T234440), 0.263459 ms at 106258a2a (20261212T013459), 0.245679 ms at 0d367fde9 (20261212T035053); their 9 attempts read 0.10546 to 0.346298 ms, median 0.248959, standard deviation 0.0651 ms. Before the pre-read was removed (793695fbd) the load read near its warm reference 0.105 ms. 32725959b's matched pair at 0d367fde9: primed 0.105 ms, dropped 1.564 ms, original target 0.165 ms. The load gates the first request a process serves this model after it starts or swaps it in: an 8 x 8 Un-0 picture in 4 Kuramoto Euler steps waits the load before its own work, the whole first output reading 404.907 ms at 0d367fde9. The answer is the practical cap a control-against-control calibration freezes before its trials; the margin applied once is the smaller of the measured noise (ReadingAllowance) and this cap, and the calibration needs the power to resolve a loss of the cap at the levels of paired-judge-levels. Trial counts here are estimates by the normal approximation from the 9 attempts' deviation, the paired deviation taken as 0.0921 ms; the calibration measures the real one.",
+      "options": [
+        "0.06 ms: the slack its original decline carried, its original target 0.165 ms less its warm reference 0.105 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 15 trials an arm by the estimate below)",
+        "1.459 ms: what a cold page cache alone costs this load, 32725959b's dropped median 1.564 ms less its primed median 0.105 ms; a loss within what the cache state already moves every first request by (about 5 trials an arm)",
+        "100 ms: a change of the first response a person can notice (the 0.1 s limit for a system to feel instantaneous, Nielsen 1993, after Card, Moran and Newell 1983); a loss below it leaves an 8 x 8 Un-0 picture in 4 Kuramoto Euler steps feeling the same, though it is 407 times the load itself (about 5 trials an arm)",
+        "no cap: keep the bare pin and stop the key; it is restored only by its history, once loads timed from dropped files read it back"
+      ],
+      "recommendation": "0.06 ms: the slack its original decline carried, its original target 0.165 ms less its warm reference 0.105 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 15 trials an arm by the estimate below)",
+      "blocks": [
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "practical-cap-e80f77f70278",
+      "question": "What loss on the load of timesfm-2.5-200m-transformers (forecast) is still restored for its workload? Facts: key scorecard-regressed-e80f77f702781302; cell timesfm-2.5-200m-transformers forecast, model model:sha256:e2e5f69dc8d5c157d9762ff0418dd9048b965160516e8e6319f3b48129f0c183, recipe recipe:sha256:bfebea0c7c6ba6f37e92c9dfa56fbe5c31595d9c23fe606015dfb2dbd55db763; bare pin 254.554 ms (32725959b took the unprimed baseline scorecard-20261212T035053Z, its run at 0d367fde956a, as target, allowance 0). Its history cannot verify the pin: every reading timed its load from a page-cache state no record names, so no exact history holds it. The three unprimed readings: 233.131 ms at 9fc75293d (20261211T234440), 211.486 ms at 106258a2a (20261212T013459), 254.554 ms at 0d367fde9 (20261212T035053); their 9 attempts read 211.43 to 294.44 ms, median 233.131, standard deviation 27.8 ms. Before the pre-read was removed (793695fbd) the load read near its warm reference 115.515 ms. 32725959b's matched pair at 0d367fde9: primed 114.818 ms, dropped 200.246 ms, original target 184.205 ms. The load gates the first request a process serves this model after it starts or swaps it in: a TimesFM 2.5 forecast waits the load before its own work, the whole first output reading 710.742 ms at 0d367fde9. The answer is the practical cap a control-against-control calibration freezes before its trials; the margin applied once is the smaller of the measured noise (ReadingAllowance) and this cap, and the calibration needs the power to resolve a loss of the cap at the levels of paired-judge-levels. Trial counts here are estimates by the normal approximation from the 9 attempts' deviation, the paired deviation taken as 39.3 ms; the calibration measures the real one.",
+      "options": [
+        "68.69 ms: the slack its original decline carried, its original target 184.205 ms less its warm reference 115.515 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+        "85.428 ms: what a cold page cache alone costs this load, 32725959b's dropped median 200.246 ms less its primed median 114.818 ms; a loss within what the cache state already moves every first request by (about 5 trials an arm)",
+        "100 ms: a change of the first response a person can notice (the 0.1 s limit for a system to feel instantaneous, Nielsen 1993, after Card, Moran and Newell 1983); a loss below it leaves a TimesFM 2.5 forecast feeling the same, though it is 0.393 times the load itself (about 5 trials an arm)",
+        "no cap: keep the bare pin and stop the key; it is restored only by its history, once loads timed from dropped files read it back"
+      ],
+      "recommendation": "68.69 ms: the slack its original decline carried, its original target 184.205 ms less its warm reference 115.515 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+      "blocks": [
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "practical-cap-fb612229ac20",
+      "question": "What loss on the load of Fractale-350M-base (generation) is still restored for its workload? Facts: key scorecard-regressed-fb612229ac2031f5; cell Fractale-350M-base generation, model model:sha256:92e8d118bc317b67145a43efaee171e44e3704ed263080d2962e059ccaff186d, recipe recipe:sha256:2ed5f2eadfb749508e69d0e78e298d311cabbcff517af6f201025430cb48d4ea; bare pin 784.333 ms (32725959b took the unprimed baseline scorecard-20261212T035053Z, its run at 0d367fde956a, as target, allowance 0). Its history cannot verify the pin: every reading timed its load from a page-cache state no record names, so no exact history holds it. The three unprimed readings: 769.856 ms at 9fc75293d (20261211T234440), 794.315 ms at 106258a2a (20261212T013459), 784.333 ms at 0d367fde9 (20261212T035053); their 9 attempts read 754.079 to 821.004 ms, median 784.333, standard deviation 24.2 ms. Before the pre-read was removed (793695fbd) the load read near its warm reference 513.942 ms. 32725959b's matched pair at 0d367fde9: primed 512.353 ms, dropped 740.285 ms, original target 598.338 ms. The load gates the first request a process serves this model after it starts or swaps it in: a Fractale-350M-base generation waits the load before its own work, the whole first output reading 4628.58 ms at 0d367fde9. The answer is the practical cap a control-against-control calibration freezes before its trials; the margin applied once is the smaller of the measured noise (ReadingAllowance) and this cap, and the calibration needs the power to resolve a loss of the cap at the levels of paired-judge-levels. Trial counts here are estimates by the normal approximation from the 9 attempts' deviation, the paired deviation taken as 34.2 ms; the calibration measures the real one.",
+      "options": [
+        "84.396 ms: the slack its original decline carried, its original target 598.338 ms less its warm reference 513.942 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+        "227.932 ms: what a cold page cache alone costs this load, 32725959b's dropped median 740.285 ms less its primed median 512.353 ms; a loss within what the cache state already moves every first request by (about 5 trials an arm)",
+        "100 ms: a change of the first response a person can notice (the 0.1 s limit for a system to feel instantaneous, Nielsen 1993, after Card, Moran and Newell 1983); a loss below it leaves a Fractale-350M-base generation feeling the same, though it is 0.127 times the load itself (about 5 trials an arm)",
+        "no cap: keep the bare pin and stop the key; it is restored only by its history, once loads timed from dropped files read it back"
+      ],
+      "recommendation": "84.396 ms: the slack its original decline carried, its original target 598.338 ms less its warm reference 513.942 ms, about the allowance its filing carried above its reference; the same strictness as the eleven other restoration keys, whose margins are their filed allowances (about 5 trials an arm by the estimate below)",
+      "blocks": [
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "paired-judge-levels",
+      "question": "At what one-sided confidence and power does every paired judge decide: Gemma's measured-rounds/2 throughput (paired-evidence/noninferiority, linux-close/gemma) and the six load calibrations (practical-cap-*) with their comparisons? The bound is internal/noninferiority's: Judge holds a loss when the upper one-sided bound at the confidence stays below the limit, and Trials sizes a control-against-control calibration so a true loss equal to the limit is resolved at the power. The levels belong to the judging standard, not to a workload (each limit or cap carries the workload's own judgement), so one answer serves both. Higher levels need more trials or rounds (Trials grows with (t_confidence + t_power)^2), each a run on the card.",
+      "options": [
+        "one-sided confidence 0.95 and power 0.80: the conventional one-sided 5% error and Cohen's (1988) 0.80 power",
+        "one-sided confidence 0.99 and power 0.90: stricter, about 2.1 times the trials of 0.95 and 0.80"
+      ],
+      "recommendation": "one-sided confidence 0.95 and power 0.80: the conventional one-sided 5% error and Cohen's (1988) 0.80 power",
+      "blocks": [
+        "restoration-controls/allowances",
+        "linux-close/gemma"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

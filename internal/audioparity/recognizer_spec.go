@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"overgo/internal/audiodsp"
 )
@@ -47,35 +48,32 @@ type declaredRecognizer struct {
 	recurrent *recurrentDeclaration
 }
 
-// reviewedRecognizers keys the reviewed declarations by the model type their
-// own architecture recipe names, so a checkpoint resolves by what it declares
-// itself to be.
-var reviewedRecognizers = map[string]declaredRecognizer{}
-
-// reviewUnread is why a reviewed declaration this package embeds did not read, which every lookup reports
-// (RecognizerSpecFor) rather than answer as a model type no review names.
-var reviewUnread error
-
-func init() {
+// reviewedRecognizers are the reviewed declarations this package embeds, keyed by the model type their own architecture
+// recipe names, so a checkpoint resolves by what it declares itself to be, and why any did not read, which every
+// lookup reports (RecognizerSpecFor) rather than answer as a model type no review names. They are read once, at the
+// first lookup, so no binary that imports the package reads them at startup.
+var reviewedRecognizers = sync.OnceValues(func() (map[string]declaredRecognizer, error) {
+	recognizers := map[string]declaredRecognizer{}
+	var unread error
 	var recurrent recurrentDeclaration
 	if err := json.Unmarshal(transducerExecutionJSON, &recurrent); err != nil {
-		reviewUnread = errors.Join(reviewUnread, fmt.Errorf("audio parity: the reviewed transducer declaration: %w", err))
+		unread = errors.Join(unread, fmt.Errorf("audio parity: the reviewed transducer declaration: %w", err))
 	} else if recurrent.ModelType != "" {
-		reviewedRecognizers[recurrent.ModelType] = declaredRecognizer{recurrent: &recurrent}
+		recognizers[recurrent.ModelType] = declaredRecognizer{recurrent: &recurrent}
 	}
 	recipe, _, err := graniteRecipe()
 	if err != nil {
-		reviewUnread = errors.Join(reviewUnread, fmt.Errorf("audio parity: the reviewed Granite recipe: %w", err))
-		return
+		return recognizers, errors.Join(unread, fmt.Errorf("audio parity: the reviewed Granite recipe: %w", err))
 	}
-	reviewedRecognizers[recipe.ModelType] = declaredRecognizer{
+	recognizers[recipe.ModelType] = declaredRecognizer{
 		execution: graniteExecutionJSON, frontend: graniteFrontendJSON,
 		recipe: func() (audioArchitectureRecipe, error) {
 			value, _, recipeErr := graniteRecipe()
 			return value, recipeErr
 		},
 	}
-}
+	return recognizers, unread
+})
 
 // ReviewedRecognizer is what a reviewed speech checkpoint declares to the
 // runtime that will execute it: the encoder's tensor bindings as the reviewed
@@ -99,10 +97,11 @@ type ReviewedRecognizer struct {
 // reviewed here is refused by its caller rather than loaded against another
 // family's bindings.
 func RecognizerSpecFor(modelType string) (ReviewedRecognizer, bool, error) {
-	if reviewUnread != nil {
-		return ReviewedRecognizer{}, false, reviewUnread
+	recognizers, unread := reviewedRecognizers()
+	if unread != nil {
+		return ReviewedRecognizer{}, false, unread
 	}
-	declared, known := reviewedRecognizers[modelType]
+	declared, known := recognizers[modelType]
 	if !known {
 		return ReviewedRecognizer{}, false, nil
 	}

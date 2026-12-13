@@ -208,25 +208,6 @@
       ]
     },
     {
-      "id": "runtime-init",
-      "title": "No runtime package runs code at startup: its setup happens once, at its first use",
-      "steps": [
-        {
-          "id": "do",
-          "title": "No runtime package runs code at startup: its setup happens once, at its first use",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoRuntimePackageRunsAnInit$'",
-          "files": [
-            "internal/cuda/cublas",
-            "internal/audioparity",
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Note: SQA-823. Five runtime packages register eager init() hooks (cublas, audioparity recognizer_spec, latentvideo umt5_device_gpu, mediacapability controls_cuda and video_cuda), so every test binary importing internal/server runs them at startup and 165 TestWebUIBrowser tests record them in their executed reach, coupling them to those packages. Startup runs no runtime code until a capability is used (sync.Once at first use); no runtime package keeps an init."
-        }
-      ]
-    },
-    {
       "id": "director-retire",
       "title": "The session director retires a loaded session only when it refuses what a fresh session would take, and fails loudly on any other reset error",
       "steps": [

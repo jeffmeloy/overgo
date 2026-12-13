@@ -36,14 +36,18 @@ type Library struct {
 // in two sets of weights: 8 of 2376 steps over 18 runs, and none of 2376 under this value.
 const workspaceConfig = ":4096:8"
 
-// init fixes the workspace before anything loads a library that reads it. A value the operator set stands.
-func init() {
+// fixWorkspace fixes cuBLAS's workspace at workspaceConfig where the operator set none: a value the operator set
+// stands.
+func fixWorkspace() error {
 	if envsetting.Result("CUBLAS_WORKSPACE_CONFIG") == "" {
-		if err := os.Setenv("CUBLAS_WORKSPACE_CONFIG", workspaceConfig); err != nil {
-			panic(err)
-		}
+		return os.Setenv("CUBLAS_WORKSPACE_CONFIG", workspaceConfig)
 	}
+	return nil
 }
+
+// repeatableWorkspace fixes the workspace once a process (fixWorkspace), before the first load of a library that reads
+// it (Open): a binary that never opens cuBLAS sets nothing, and none sets it at startup.
+var repeatableWorkspace = sync.OnceValue(fixWorkspace)
 
 // preloaded holds the libraries a Preload loaded for the process's life, so the Open that later needs them maps no DLL.
 var preloaded = sync.OnceFunc(func() { _, _ = Open() })
@@ -67,6 +71,9 @@ type Binding struct {
 }
 
 func Open() (*Library, error) {
+	if err := repeatableWorkspace(); err != nil {
+		return nil, err
+	}
 	lib := &Library{}
 	primaryBindings := []Binding{
 		{"cublasCreate_v2", &lib.create},

@@ -36,7 +36,10 @@ type routeDescriptor struct {
 }
 
 var routeCatalog = sync.OnceValue(func() []routeDescriptor {
-	return []routeDescriptor{
+	// The route table names its own handler, which reads the table it is in: the handler reads the descriptors
+	// built here (manifestRoutes), so naming APIManifestRoutes in it is no initialization cycle.
+	var descriptors []routeDescriptor
+	descriptors = []routeDescriptor{
 		{Path: "/health", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: (*Handler).health, Unrecorded: true},
 		{Path: "/healthz", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: (*Handler).health, Unrecorded: true},
 		{Path: "/v1/health", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: (*Handler).health, Unrecorded: true},
@@ -158,7 +161,9 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		// the authorization block; the table owns them like every other route.
 		{Path: "/workspace/manifest", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: (*Handler).workspaceManifest},
 		{Path: "/workspace/schema", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: (*Handler).workspaceSchema},
-		{Path: "/workspace/routes", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: (*Handler).workspaceRoutes},
+		{Path: "/workspace/routes", Authentication: routePublic, Methods: []string{http.MethodGet}, Handler: func(h *Handler, response http.ResponseWriter, request *http.Request) {
+			h.workspaceRoutes(response, request, manifestRoutes(descriptors))
+		}},
 		{Path: "/interactions", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).conversations},
 		{Path: "/interactions/messages", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).conversationMessages},
 		{Path: "/interactions/label", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).conversationLabel, Inventory: true},
@@ -176,6 +181,7 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		{Path: "/agents/chat", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: agentRoute((*Handler).agentChat)},
 		{Path: "/agents/evidence", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: agentRoute((*Handler).agentObservables)},
 	}
+	return descriptors
 })
 
 // routeIndex is routeCatalog by path, and by parent where a route's last segment is a parameter.
@@ -191,8 +197,13 @@ const routeParameter = "{"
 
 // APIManifestRoutes projects the runtime route authority into release metadata.
 func APIManifestRoutes() []apimanifest.Route {
-	routes := make([]apimanifest.Route, 0, len(routeCatalog()))
-	for _, route := range routeCatalog() {
+	return manifestRoutes(routeCatalog())
+}
+
+// manifestRoutes projects descriptors into the routes release metadata names, a route a method.
+func manifestRoutes(descriptors []routeDescriptor) []apimanifest.Route {
+	routes := make([]apimanifest.Route, 0, len(descriptors))
+	for _, route := range descriptors {
 		for _, method := range route.Methods {
 			routes = append(routes, apimanifest.Route{
 				Path: route.Path, Method: method, Authentication: string(route.Authentication),

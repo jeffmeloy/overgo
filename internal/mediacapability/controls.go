@@ -10,12 +10,14 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/audioparity"
 	"overgo/internal/diffusionimage"
+	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
+	"overgo/internal/sensenovarecipe"
 	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
 	"overgo/internal/tabularicl"
@@ -214,8 +216,10 @@ const (
 )
 
 // requestTypes binds each entry module to the zero value of the request its
-// executor decodes; the build-tagged files add the device-bound ones.
+// executor decodes.
 var requestTypes = map[recipe.ModuleID]any{
+	modelrecipe.ModuleLatentImagePrepare:     latentimage.Request{},
+	modelrecipe.ModuleRoutedImagePrepare:     sensenovarecipe.GenerationRequest{},
 	modelrecipe.ModuleOscillatorImagePrepare: oscillatorimage.Request{},
 	modelrecipe.ModuleOscillatorVideoPrepare: oscillatorimage.VideoRequest{},
 	modelrecipe.ModuleDiffusionImagePrepare:  diffusionimage.Request{},
@@ -265,6 +269,8 @@ func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
 
 // controlProviders apply source-declared choices, bounds and supported fields.
 var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, error){
+	modelrecipe.ModuleLatentImagePrepare: imageControls,
+	modelrecipe.ModuleRoutedImagePrepare: routedImageControls,
 	// An activity detector reads sound of one rate in one channel, which its reviewed frontend names, within the
 	// bounds a page's request is given (page-voice/hears-stop): a page records what it asks the detector of at that rate.
 	modelrecipe.ModuleDetectActivity: func(_ string, controls []Control) ([]Control, error) {

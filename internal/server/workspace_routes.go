@@ -27,13 +27,8 @@ var workspaceRouteSchemas = map[string]string{
 	"/agents/definitions": "agent-definition",
 }
 
-// routeTableProjection is bound at init so the route table can name this
-// handler without an initialization cycle through the table it publishes.
-var routeTableProjection func() []apimanifest.Route
-
-func init() { routeTableProjection = APIManifestRoutes }
-
-func (h *Handler) workspaceRoutes(response http.ResponseWriter, request *http.Request) {
+// workspaceRoutes answers the route table, routes, with the workspace schemas the routes' bodies are described by.
+func (h *Handler) workspaceRoutes(response http.ResponseWriter, request *http.Request, routes []apimanifest.Route) {
 	catalog, err := parseWorkspaceSchema()
 	if err != nil {
 		writeGenerationError(response, err)
@@ -43,7 +38,7 @@ func (h *Handler) workspaceRoutes(response http.ResponseWriter, request *http.Re
 	for _, schema := range catalog.Schemas {
 		schemas[schema.ID] = schema
 	}
-	result := workspaceRoutesResponse{Routes: routeTableProjection(), Schemas: []workspaceRouteSchema{}}
+	result := workspaceRoutesResponse{Routes: routes, Schemas: []workspaceRouteSchema{}}
 	for _, route := range result.Routes {
 		if schema, bound := schemas[workspaceRouteSchemas[route.Path]]; bound {
 			result.Schemas = append(result.Schemas, workspaceRouteSchema{Route: route.Path, Schema: schema})

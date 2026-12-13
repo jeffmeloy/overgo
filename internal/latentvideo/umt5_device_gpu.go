@@ -30,12 +30,6 @@ type umt5Resident struct {
 	graph   *umt5Program
 }
 
-func init() {
-	openCardEncoder = func(checkpoint string, plan encoderPlan) (cardEncoder, error) {
-		return openUMT5Device(checkpoint, plan, 0)
-	}
-}
-
 // openUMT5Device opens the encoder of the checkpoint, under its validated plan, on the card of ordinal.
 func openUMT5Device(checkpoint string, plan encoderPlan, ordinal int) (*umt5Device, error) {
 	byName, err := encoderBindingsByName(plan)

@@ -4,19 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"overgo/internal/latentimage"
-	"overgo/internal/modelrecipe"
 	"overgo/internal/sampling"
 	"overgo/internal/sensenovarecipe"
 	"slices"
 )
-
-// The device-bound image requests exist only where their runtimes build.
-func init() {
-	requestTypes[modelrecipe.ModuleLatentImagePrepare] = latentimage.Request{}
-	requestTypes[modelrecipe.ModuleRoutedImagePrepare] = sensenovarecipe.GenerationRequest{}
-	controlProviders[modelrecipe.ModuleLatentImagePrepare] = imageControls
-	controlProviders[modelrecipe.ModuleRoutedImagePrepare] = routedImageControls
-}
 
 // SenseNova-U1 draws, asked for nothing else, its app's first text-to-image resolution, 2048 x 2048, in 50 steps
 // (SenseNova-U1/apps/comfyui: T2I_RESOLUTIONS "1:1", num_steps).

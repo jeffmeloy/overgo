@@ -92,12 +92,25 @@ func (m *fixtureMemory) close() error {
 	return result
 }
 
-// TestCUBLASIsAskedForRepeatableResults: the workspace is fixed before any library loads, at the value the record measured, so
-// another value needs the measurement again.
+// TestCUBLASIsAskedForRepeatableResults: Open fixes the workspace before it loads a library, whether the load then
+// succeeds or not, at the value the record measured, so another value needs the measurement again; a value the operator
+// set stands, and where none is set the workspace is ours.
 func TestCUBLASIsAskedForRepeatableResults(t *testing.T) {
-	t.Parallel()
+	if lib, err := Open(); err == nil {
+		testcheck.NoError(t, lib.Close())
+	}
 	if os.Getenv("CUBLAS_WORKSPACE_CONFIG") == "" {
-		t.Fatal("the workspace is not set when the package has started")
+		t.Fatal("the workspace is not set once cuBLAS was opened")
+	}
+	t.Setenv("CUBLAS_WORKSPACE_CONFIG", ":16:8")
+	testcheck.NoError(t, fixWorkspace())
+	if got := os.Getenv("CUBLAS_WORKSPACE_CONFIG"); got != ":16:8" {
+		t.Fatalf("the operator's workspace became %q", got)
+	}
+	testcheck.NoError(t, os.Unsetenv("CUBLAS_WORKSPACE_CONFIG"))
+	testcheck.NoError(t, fixWorkspace())
+	if got := os.Getenv("CUBLAS_WORKSPACE_CONFIG"); got != workspaceConfig {
+		t.Fatalf("an unset workspace became %q, not %q", got, workspaceConfig)
 	}
 	record := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "repeatable-steps.txt")))(t)
 	if !strings.Contains(string(record), "CUBLAS_WORKSPACE_CONFIG="+workspaceConfig) {

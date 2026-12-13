@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/heldfile"
 	"overgo/internal/processmeasure"
@@ -76,10 +77,10 @@ func ReleaseCardEncoders(ctx context.Context) (int, error) {
 	return closed, result
 }
 
-// openCardEncoder opens the checkpoint's encoder on the card under its plan, where a card runs here.
-var openCardEncoder = func(string, encoderPlan) (cardEncoder, error) {
-	return nil, errors.New("latent video: no card encodes the text here")
-}
+// releasesCardEncoders gives the card encoders back with the idle sessions (capabilityruntime.ReleasesIdle), registered
+// once, before the first encoder opens on the card: a process that opens none registers nothing, and none runs it at
+// startup.
+var releasesCardEncoders = sync.OnceFunc(func() { capabilityruntime.ReleasesIdle(ReleaseCardEncoders) })
 
 // onCard encodes sequences on the card, the rows up to the last token each mask keeps, as encodeSequencesStreamed
 // encodes them on the host; a mask that leaves a token out before its last is refused, since the card attends to every
@@ -87,7 +88,8 @@ var openCardEncoder = func(string, encoderPlan) (cardEncoder, error) {
 func (e *promptEncoder) onCard(ctx context.Context, sequences []encoderSequence) ([][]float32, encoderStats, error) {
 	stats := encoderStats{Engine: "card", Layers: e.plan.Config.Layers, OutputDim: e.plan.Config.Dim}
 	if e.card == nil {
-		card, err := openCardEncoder(e.checkpoint, e.plan)
+		releasesCardEncoders()
+		card, err := openUMT5Device(e.checkpoint, e.plan, 0)
 		if err != nil {
 			return nil, stats, err
 		}

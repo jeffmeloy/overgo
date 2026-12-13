@@ -56,6 +56,9 @@ type Receipt struct {
 	// PeakResidentBytes is the most memory the top process held resident at once, as the kernel counted it for its
 	// exit: a measured child's peak, which a test reads off its receipt.
 	PeakResidentBytes uint64
+	// UserNS and SystemNS are the processor time the top process spent in user and kernel mode, as the kernel counted
+	// it for its exit: what a measured child cost beside its wall.
+	UserNS, SystemNS int64
 }
 
 // Supervised is one running process tree under supervision.
@@ -311,6 +314,8 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 		MemoryLimited:  s.limited,
 
 		PeakResidentBytes: processmeasure.PeakWorkingSet(s.command.ProcessState),
+		UserNS:            int64(s.command.ProcessState.UserTime()),
+		SystemNS:          int64(s.command.ProcessState.SystemTime()),
 	}
 	if wallErr != nil {
 		s.receiptErr = fmt.Errorf("processcontrol: wall: %w", wallErr)

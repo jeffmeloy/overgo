@@ -322,7 +322,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 	}
 	cell.readFrom = readFrom
 	direction := cmp.Or(cell.Direction, columnDirections[column])
-	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), noiseMultiple*tensorstats.ConsecutiveSpread(readings)
+	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), ReadingAllowance(readings)
 	for from := 1; from+levelReadings <= len(readings); from++ {
 		held := median(slices.Clone(readings[from : from+levelReadings]))
 		if advantage, _ := direction.Advantage(held, cell.Value); advantage > 0 {
@@ -330,6 +330,14 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		}
 	}
 	return cell
+}
+
+// ReadingAllowance is how far a later reading may stand from a level read from readings, oldest first: noiseMultiple
+// times their consecutive spread (tensorstats.ConsecutiveSpread), the allowance a reference gives each decline it
+// files (judged), and the one a restoration control gives a target set to a reading by hand where its substitution
+// carries the allowance its own attempts measured.
+func ReadingAllowance(readings []float64) float64 {
+	return noiseMultiple * tensorstats.ConsecutiveSpread(readings)
 }
 
 // readingsOf is what the earlier records hold of a reference's cell (Reference): the newest referenceWindow readings on its
@@ -1031,8 +1039,8 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 
 // RestorationSource is a reading that set a restoration target (restorationSources): where the history holds it, the
 // value the target was read from, in its unit, and what the target adds to it, a reference's allowance where a decline
-// set it and none where a plan set the target to the reading, the page-cache state its load started from where its
-// timing includes its load (Contract.timesItsLoad), and the serving attempts its value and allowance were read from:
+// set it and none where a plan set the target to the reading (ByHand), the page-cache state its load started from where
+// its timing includes its load (Contract.timesItsLoad), and the serving attempts its value and allowance were read from:
 // each earlier reading's run's where earlier readings judged it, its own window's where they were too few (judged), and
 // its own run's where a plan set the target to it.
 type RestorationSource struct {
@@ -1041,6 +1049,7 @@ type RestorationSource struct {
 	Unit           string
 	Start          runrecord.LoadStart
 	TimesItsLoad   bool
+	ByHand         bool
 	Attempts       []artifact.ID
 	cell           Cell
 }
@@ -1109,7 +1118,9 @@ func (history History) restorationSources(targets map[string]Target) (map[string
 		for key, keyed := range cellsByKey(record.Rows, targets) {
 			tasks[keyed.row.Task] = true
 			if keyed.cell.Value == targets[key].Value && targets[key].Record == "" {
-				readings[key] = withSource(readings[key], restorationSource(keyed.cell, "the reading of "+record.Name+" it was set to", keyed.cell.runAttempts()))
+				byHand := restorationSource(keyed.cell, "the reading of "+record.Name+" it was set to", keyed.cell.runAttempts())
+				byHand.ByHand = true
+				readings[key] = withSource(readings[key], byHand)
 			}
 		}
 	}

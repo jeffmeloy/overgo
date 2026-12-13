@@ -130,23 +130,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "reconstruct",
-          "title": "Implement matched reconstruction of missing controls with the historical implementation. Freeze the comparison before measuring current code.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestReconstructedControlsRequireMatchedAttempts$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationReusesOnlyExactEvidence$'",
-          "files": [
-            "cmd/validate",
-            "cmd/recipe",
-            "internal/scorecard",
-            "internal/runrecord",
-            "internal/servingattempt",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Test on host fixtures. Reuse exact attempts first. Isolate old and current builds with identical timing and cache instrumentation. Freeze inputs, hardware, libraries, recipe, policy, request, trials, order, margins, protected costs and stop rule before candidate results. Record resident and file bytes before timing. Separate dropped, partly resident and unknown starts. Include setup, failures, CPU and peak memory. Reject fallback and changed inputs. Keep controls out of live scorecards.",
-          "depends_on": [
-            "linux-evidence/recover"
-          ]
-        },
-        {
           "id": "decisions",
           "title": "Require an explicit decision for each replacement control and preserve the historical verdict in every check.",
           "verify": "go test ./cmd/validate -count=1 -run '^TestRestorationControlsRequireTheExactScopeDecision$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$'",

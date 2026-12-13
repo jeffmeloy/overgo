@@ -31,6 +31,16 @@ import (
 // (SQA-739).
 const OutputEnvironment = "OVERGO_SERVING_ATTEMPT_OUTPUT"
 
+// LoadDroppedEnvironment names the mark a harness sets for a measuring process whose load's files it dropped from the
+// page cache itself, just before it started the process, recording the state the load starts from: the process then
+// drops nothing and records no start (LoadDropped), so both arms of a restoration control, a historical build that
+// drops nothing of its own and the current one, start their loads from one drop made by one code. An arm whose build
+// predates the mark ignores it, as it drops nothing anyway.
+const LoadDroppedEnvironment = "OVERGO_LOAD_DROPPED"
+
+// LoadDropped says the process's harness dropped its load's files from the page cache (LoadDroppedEnvironment).
+func LoadDropped() bool { return os.Getenv(LoadDroppedEnvironment) != "" }
+
 // noLargerSuffix names the file beside OutputEnvironment's in which recipe measure says, in place of an attempt, why
 // there is no larger request to measure at the size a person asks for: the model states no size of its own
 // (user-size-inapplicable). The full measurement of 2026-11-24 refused three such cells, Un-0's picture, LiveEdit's

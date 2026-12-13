@@ -1,0 +1,727 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
+	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
+	"overgo/internal/media"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
+	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
+	"overgo/internal/processmeasure"
+	"overgo/internal/quietmachine"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
+	"overgo/internal/servingattempt"
+	"overgo/internal/tensorstats"
+)
+
+// The verbs of -restoration-controls.
+const (
+	// restorationPlanVerb prints, for each restoration target, the control a plan reuses or the commands that measure
+	// it, smallest first; it reads and writes nothing else.
+	restorationPlanVerb = "plan"
+	// restorationFreezeVerb freezes and publishes the protocol of each named key's control.
+	restorationFreezeVerb = "freeze"
+	// restorationRunVerb runs each named key's frozen protocol once and publishes what it measured.
+	restorationRunVerb = "run"
+)
+
+// The allowances a substitution, a target set to a reading by hand, may carry: the owner's decision
+// substitution-allowance chooses, and a freeze takes it as one input.
+const (
+	// substitutionBare gives a substitution no allowance: the bare reading.
+	substitutionBare = "bare"
+	// substitutionMeasured gives it the allowance its own attempts measured (scorecard.ReadingAllowance), as a
+	// reference gives each decline it files.
+	substitutionMeasured = "measured"
+)
+
+// restorationOptions are what -restoration-controls is asked: its verb, the keys it acts on (every target's where
+// none), the allowance a substitution carries, and, for a plan, the commit judged (the checkout's where none).
+type restorationOptions struct {
+	verb, substitution, candidate string
+	keys                          []string
+}
+
+// controlDraft is a control a restoration target asks for, before it is frozen: the comparisons of the keys it decides,
+// the cell the attempts that set their targets measured, the commit those attempts ran, the keys whose margin awaits the
+// substitution allowance, where each field came from, and the median wall of those attempts, the longest of its keys'.
+type controlDraft struct {
+	comparisons           []runrecord.RestorationComparison
+	model, recipe, policy artifact.ID
+	task                  recipe.Task
+	userSize              bool
+	preset                media.Preset
+	control               string
+	awaiting              []string
+	sources               map[string]string
+	wall                  time.Duration
+}
+
+// keys are the keys the draft decides, in its comparisons' order.
+func (draft controlDraft) keys() []string {
+	keys := make([]string, len(draft.comparisons))
+	for index, comparison := range draft.comparisons {
+		keys[index] = comparison.Key
+	}
+	return keys
+}
+
+// controlDrafts are the controls the restorations ask for, keys that set their targets from one cell under one commit
+// sharing one control, as two readings of one attempt share it; and, by key, why a restoration asks for none that can
+// be frozen: a target set by no reading or by several, a column no control reads, attempts that measured different
+// cells or name no commit, or a training proof, whose load files no command names. A target set to a reading by hand
+// takes the margin substitution names (substitutionBare, substitutionMeasured), and awaits it where it names none.
+func controlDrafts(ctx context.Context, store artifact.Reader, restorations []scorecard.Restoration, substitution string) ([]controlDraft, map[string]string, error) {
+	var drafts []controlDraft
+	unresolved := map[string]string{}
+	for _, restoration := range restorations {
+		draft, why, err := draftOf(ctx, store, restoration, substitution)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", restoration.Key, err)
+		}
+		if why != "" {
+			unresolved[restoration.Key] = why
+			continue
+		}
+		at := slices.IndexFunc(drafts, func(held controlDraft) bool {
+			return held.model == draft.model && held.recipe == draft.recipe && held.task == draft.task && held.userSize == draft.userSize &&
+				held.preset == draft.preset && held.policy == draft.policy && held.control == draft.control
+		})
+		if at < 0 {
+			drafts = append(drafts, draft)
+			continue
+		}
+		held := &drafts[at]
+		held.comparisons = append(held.comparisons, draft.comparisons...)
+		held.awaiting = append(held.awaiting, draft.awaiting...)
+		held.wall = max(held.wall, draft.wall)
+		held.sources["comparisons"] += "; " + draft.sources["comparisons"]
+	}
+	return drafts, unresolved, nil
+}
+
+// draftOf is the control one restoration asks for, or why it asks for none that can be frozen.
+func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.Restoration, substitution string) (controlDraft, string, error) {
+	if len(restoration.Sources) != 1 {
+		return controlDraft{}, fmt.Sprintf("%d readings set its target, so no one cell and commit is its control", len(restoration.Sources)), nil
+	}
+	source := restoration.Sources[0]
+	var reading runrecord.RestorationReading
+	switch {
+	case restoration.Column == metric.Load:
+		reading = runrecord.ReadingLoad
+	case restoration.Column == metric.FirstOutput && source.TimesItsLoad:
+		reading = runrecord.ReadingWholeOutput
+	default:
+		return controlDraft{}, fmt.Sprintf("its %s timing %q includes no load a control's start decides", restoration.Column, restoration.Measure), nil
+	}
+	if len(source.Attempts) == 0 {
+		return controlDraft{}, "the reading that set its target names no attempt", nil
+	}
+	observations := make([]runrecord.ServingObservation, 0, len(source.Attempts))
+	for _, attempt := range source.Attempts {
+		observation, err := runrecord.RequireServingObservation(ctx, store, attempt)
+		if err != nil {
+			return controlDraft{}, "", err
+		}
+		observations = append(observations, observation)
+	}
+	slices.SortFunc(observations, func(a, b runrecord.ServingObservation) int { return cmp.Compare(a.StartedUnixNS, b.StartedUnixNS) })
+	first, newest := observations[0], observations[len(observations)-1]
+	for _, observation := range observations {
+		switch {
+		case observation.Model != first.Model || observation.Recipe != first.Recipe || observation.Task != first.Task || observation.UserSize != first.UserSize ||
+			observation.Preset != first.Preset || observation.Policy != first.Policy:
+			return controlDraft{}, fmt.Sprintf("the attempts that set its target measured different cells (%s and %s)", first.ID, observation.ID), nil
+		case observation.CodeCommit == "":
+			return controlDraft{}, fmt.Sprintf("attempt %s, which set its target, names no commit to build its control from", observation.ID), nil
+		}
+	}
+	if first.Task == recipe.TaskTraining {
+		return controlDraft{}, "a training proof's load reads files no command names (cmd/train drops and lists none), so no trial can drop them or record their start", nil
+	}
+	draft := controlDraft{model: first.Model, recipe: first.Recipe, policy: first.Policy, task: first.Task, userSize: first.UserSize, preset: first.Preset,
+		control: newest.CodeCommit}
+	walls := make([]float64, len(observations))
+	values := make([]float64, len(observations))
+	for index, observation := range observations {
+		walls[index] = float64(observation.MeasuredNS)
+		values[index] = scorecard.AttemptReading(observation, reading)
+	}
+	draft.wall = time.Duration(tensorstats.Median(walls))
+	margin, from := source.Allowed, fmt.Sprintf("the allowance %s gave it", source.From)
+	if source.ByHand {
+		switch substitution {
+		case substitutionBare:
+			margin, from = 0, "the bare reading it was set to by hand (-substitution-allowance bare)"
+		case substitutionMeasured:
+			margin, from = scorecard.ReadingAllowance(values), fmt.Sprintf("the allowance its %d attempts measured (-substitution-allowance measured)", len(values))
+		default:
+			margin, from = 0, "the substitution allowance, the owner's decision substitution-allowance, which no freeze is given yet"
+			draft.awaiting = []string{restoration.Key}
+		}
+	}
+	draft.comparisons = []runrecord.RestorationComparison{{Key: restoration.Key, Reading: reading, Target: restoration.Target.Value, Margin: margin}}
+	sameCell := fmt.Sprintf("the %d serving attempts that set the targets, which all name it", len(observations))
+	draft.sources = map[string]string{
+		"comparisons": fmt.Sprintf("%s: target %g as the plan holds it, margin %g ms, %s", restoration.Key, restoration.Target.Value, margin, from),
+		"model":       sameCell, "recipe": sameCell, "task": sameCell, "user_size": sameCell, "preset": sameCell, "policy": sameCell,
+		"control": fmt.Sprintf("the commit the newest of them, %s started %s, ran", newest.ID, time.Unix(0, newest.StartedUnixNS).UTC().Format(time.RFC3339)),
+	}
+	return draft, "", nil
+}
+
+// controlStanding is what the store holds of a draft's control: the protocol frozen for its keys, none where none is,
+// why its keys stand under different protocols where they do, the record a plan reuses for the candidate commit and its
+// verdict, and every other record's verdict, kept as history.
+type controlStanding struct {
+	protocol *runrecord.RestorationProtocol
+	split    string
+	reused   *scorecard.RestorationControlVerdict
+	history  []scorecard.RestorationControlVerdict
+}
+
+// controlEvidence is what the store holds of the control that decides keys, for candidate. A record is reused only
+// where it is exact evidence: of the protocol frozen now for every key, and no other, for the commit judged, and judged
+// complete, restored or regressed (scorecard.JudgeRestorationControl): a record measured under a protocol frozen
+// before, for another commit, short of its trials, or rejected is history, which the plan shows and never reuses. No
+// serving attempt outside a record is evidence, whatever its value: the live scorecard's attempts ran under no frozen
+// protocol and no control beside them.
+func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, candidate string) (controlStanding, error) {
+	var standing controlStanding
+	for _, key := range keys {
+		protocol, found, err := runrecord.RestorationProtocolOf(ctx, store, key)
+		switch {
+		case err != nil:
+			return standing, err
+		case !found && standing.protocol != nil, found && standing.protocol != nil && protocol.ID != standing.protocol.ID:
+			standing.split = fmt.Sprintf("the keys %s stand under different frozen protocols, so no record decides them all", strings.Join(keys, ", "))
+			return standing, nil
+		case found:
+			standing.protocol = &protocol
+		}
+	}
+	if standing.protocol == nil {
+		return standing, nil
+	}
+	records, err := runrecord.RestorationRecordsOf(ctx, store, standing.protocol.ID)
+	if err != nil {
+		return standing, err
+	}
+	for _, record := range records {
+		attempts := map[artifact.ID]runrecord.ServingObservation{}
+		for _, trial := range record.Trials {
+			if !trial.Attempt.Valid() {
+				continue
+			}
+			observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt)
+			if err != nil {
+				return standing, err
+			}
+			if found {
+				attempts[trial.Attempt] = observation
+			}
+		}
+		verdict := scorecard.JudgeRestorationControl(*standing.protocol, record, attempts)
+		exact := record.Candidate == candidate && (verdict.Outcome == scorecard.ControlRestored || verdict.Outcome == scorecard.ControlRegressed)
+		if exact && standing.reused == nil {
+			standing.reused = &verdict
+			continue
+		}
+		standing.history = append(standing.history, verdict)
+	}
+	return standing, nil
+}
+
+// restorationControls runs -restoration-controls: plan reads the store read-only and prints, smallest first, the
+// control each restoration target reuses or the commands that measure it; freeze publishes each named key's protocol;
+// run measures each named key's frozen protocol once and publishes what it measured.
+func restorationControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, options restorationOptions) error {
+	switch options.verb {
+	case restorationPlanVerb, restorationFreezeVerb:
+	case restorationRunVerb:
+		return runControls(ctx, output, root, roots, options.keys)
+	default:
+		return fmt.Errorf("-restoration-controls takes %s, %s or %s, not %q", restorationPlanVerb, restorationFreezeVerb, restorationRunVerb, options.verb)
+	}
+	reader, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	history, err := scorecard.ReadHistory(ctx, reader, scorecard.Directory(roots.Store))
+	if err == nil {
+		var targets map[string]scorecard.Target
+		if targets, err = restorationTargets(ctx, root, restorationPlan); err == nil {
+			var drafts []controlDraft
+			var unresolved map[string]string
+			if drafts, unresolved, err = controlDrafts(ctx, reader, history.Restorations(targets), options.substitution); err == nil {
+				drafts, unresolved = selectedDrafts(drafts, unresolved, options.keys)
+				if options.verb == restorationPlanVerb {
+					err = planControls(ctx, output, root, reader, drafts, unresolved, options)
+				} else {
+					err = errors.Join(reader.Close(), freezeControls(ctx, output, root, roots, drafts, unresolved))
+					return err
+				}
+			}
+		}
+	}
+	return errors.Join(err, reader.Close())
+}
+
+// selectedDrafts are the drafts and unresolved keys keys name, every one where keys names none; a draft one of whose
+// keys keys names is kept whole, as its control decides them together.
+func selectedDrafts(drafts []controlDraft, unresolved map[string]string, keys []string) ([]controlDraft, map[string]string) {
+	if len(keys) == 0 {
+		return drafts, unresolved
+	}
+	drafts = slices.DeleteFunc(slices.Clone(drafts), func(draft controlDraft) bool {
+		return !slices.ContainsFunc(draft.keys(), func(key string) bool { return slices.Contains(keys, key) })
+	})
+	unresolved = maps.Clone(unresolved)
+	maps.DeleteFunc(unresolved, func(key, _ string) bool { return !slices.Contains(keys, key) })
+	return drafts, unresolved
+}
+
+// planControls prints, smallest expected wall first, each draft's control: the record reused for the candidate where
+// one is exact evidence (controlEvidence), or the freeze and run that measure it with the wall its trials are expected
+// to take, two arms of scorecard.RestorationTrials trials at the median wall of the attempts that set its targets; the
+// records kept as history; and, last, each key no control can be frozen for, with why.
+func planControls(ctx context.Context, output io.Writer, root string, store artifact.Reader, drafts []controlDraft, unresolved map[string]string, options restorationOptions) error {
+	candidate := options.candidate
+	if candidate == "" {
+		head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+		if err != nil {
+			return err
+		}
+		candidate = strings.TrimSpace(string(head))
+	}
+	slices.SortStableFunc(drafts, func(a, b controlDraft) int { return cmp.Compare(a.wall, b.wall) })
+	fmt.Fprintf(output, "restoration controls for %.12s: %d controls for %d keys, %d keys no control can be frozen for; a plan grants nothing\n",
+		candidate, len(drafts), len(drafts)+len(unresolved), len(unresolved))
+	for index, draft := range drafts {
+		keys := draft.keys()
+		standing, err := controlEvidence(ctx, store, keys, candidate)
+		if err != nil {
+			return err
+		}
+		trials := time.Duration(2*scorecard.RestorationTrials) * draft.wall
+		request := draft.preset.String()
+		if !draft.preset.Ran() {
+			request = "its verified request"
+		}
+		if draft.userSize {
+			request += " at a person's size"
+		}
+		fmt.Fprintf(output, "%d. %s: control %.12s, %s %s, expected trials wall %s (2 arms x %d trials x %s)\n", index+1, strings.Join(keys, ", "), draft.control,
+			draft.task, request, trials.Round(time.Second), scorecard.RestorationTrials, draft.wall.Round(time.Millisecond))
+		for _, comparison := range draft.comparisons {
+			fmt.Fprintf(output, "   %s %s: target %g, margin %g ms\n", comparison.Key, comparison.Reading, comparison.Target, comparison.Margin)
+		}
+		active, found, err := modelrecipe.ActiveRecord(ctx, store, draft.model, draft.task)
+		if err != nil {
+			return err
+		}
+		if !found || active.Definition.ID != draft.recipe {
+			fmt.Fprintf(output, "   no freeze: the model's active %s recipe is %s, not the %s its targets were set under, so no command measures that cell now\n",
+				draft.task, active.Definition.ID, draft.recipe)
+			continue
+		}
+		switch {
+		case standing.split != "":
+			fmt.Fprintf(output, "   refused: %s; freeze them again together\n", standing.split)
+		case standing.reused != nil:
+			fmt.Fprintf(output, "   reuses %s: %s\n", standing.reused.Record, standing.reused.Outcome)
+			continue
+		}
+		for _, verdict := range standing.history {
+			fmt.Fprintf(output, "   history %s: %s %s\n", verdict.Record, verdict.Outcome, strings.Join(slices.Concat(verdict.Rejected, verdict.Short), "; "))
+		}
+		freeze := "go run ./cmd/validate -restoration-controls freeze -keys " + strings.Join(keys, ",")
+		if len(draft.awaiting) > 0 {
+			freeze += " -substitution-allowance <" + substitutionBare + "|" + substitutionMeasured + ": the owner's decision substitution-allowance>"
+		}
+		if standing.protocol == nil || len(draft.awaiting) > 0 {
+			fmt.Fprintf(output, "   %s\n", freeze)
+		}
+		fmt.Fprintf(output, "   go run ./cmd/validate -restoration-controls run -keys %s\n", strings.Join(keys, ","))
+	}
+	for _, key := range slices.Sorted(maps.Keys(unresolved)) {
+		fmt.Fprintf(output, "- %s: no control: %s\n", key, unresolved[key])
+	}
+	return nil
+}
+
+// freezeControls freezes and publishes the protocol of each draft: the cell's command as a run measures it, the files
+// recipe load-files names for it, the machine as plan.MachineIdentity reads it, a dropped start, scorecard's
+// RestorationTrials trials an arm in the one order, stop rule and set of protected costs a control has, at the time it
+// is frozen. A draft whose margin awaits the substitution allowance, and a key no control can be frozen for, is
+// refused, with every other draft frozen.
+func freezeControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, drafts []controlDraft, unresolved map[string]string) error {
+	var refused []string
+	for _, key := range slices.Sorted(maps.Keys(unresolved)) {
+		refused = append(refused, key+": "+unresolved[key])
+	}
+	store, err := overgodb.Open(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	cells, err := registeredCells(ctx, store)
+	if err != nil {
+		return err
+	}
+	for _, draft := range drafts {
+		if len(draft.awaiting) > 0 {
+			refused = append(refused, strings.Join(draft.awaiting, ", ")+": a substitution's margin is the owner's decision substitution-allowance; give -substitution-allowance "+substitutionBare+" or "+substitutionMeasured)
+			continue
+		}
+		protocol, err := frozenProtocol(ctx, root, roots, cells, draft)
+		if err == nil {
+			protocol, err = runrecord.PublishRestorationProtocol(ctx, store, protocol)
+		}
+		if err != nil {
+			refused = append(refused, strings.Join(draft.keys(), ", ")+": "+err.Error())
+			continue
+		}
+		fmt.Fprintf(output, "froze %s for %s: control %.12s, %d inputs of %d bytes, %d trials an arm\n", protocol.ID, strings.Join(draft.keys(), ", "), protocol.Control,
+			len(protocol.Inputs), protocol.InputBytes(), protocol.Trials)
+	}
+	if len(refused) > 0 {
+		return fmt.Errorf("-restoration-controls freeze: %d refused:\n  %s", len(refused), strings.Join(refused, "\n  "))
+	}
+	return nil
+}
+
+// frozenProtocol is the protocol a draft freezes now (freezeControls).
+func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cells []ModelValidation, draft controlDraft) (runrecord.RestorationProtocol, error) {
+	at := slices.IndexFunc(cells, func(cell ModelValidation) bool {
+		return cell.Model == draft.model && cell.Recipe == draft.recipe && cell.Kind == draft.task && timedValidation(cell.Validation) &&
+			(cell.Validation == imageUserSize || cell.Validation == videoUserSize) == draft.userSize
+	})
+	if at < 0 {
+		return runrecord.RestorationProtocol{}, fmt.Errorf("no registered cell of model %s measures recipe %s now, so no command runs the cell the targets were set on", draft.model, draft.recipe)
+	}
+	name, args, _, err := cellCommand(cells[at], roots.Store)
+	if err != nil {
+		return runrecord.RestorationProtocol{}, err
+	}
+	if name != "go" || len(args) < 3 || args[0] != "run" || args[2] != "measure" {
+		return runrecord.RestorationProtocol{}, fmt.Errorf("the cell's command %s %s is no recipe measure a control can build and run", name, strings.Join(args, " "))
+	}
+	listing := slices.Concat([]string{"run", args[1], "load-files"}, args[3:])
+	var listed, said bytes.Buffer
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: "go", Args: listing, Dir: root, Env: mergeEnvironment(os.Environ(), []string{dataroot.Env + "=" + filepath.Dir(roots.Store)}),
+		Stdout: &listed, Stderr: &said})
+	if err == nil && receipt.ExitCode != 0 {
+		err = fmt.Errorf("go %s: exit %d: %s", strings.Join(listing, " "), receipt.ExitCode, strings.TrimSpace(said.String()))
+	}
+	var inputs []runrecord.RestorationInput
+	if err == nil {
+		err = json.Unmarshal(listed.Bytes(), &inputs)
+	}
+	if err != nil {
+		return runrecord.RestorationProtocol{}, err
+	}
+	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return runrecord.RestorationProtocol{}, err
+	}
+	machine, err := controlMachine()
+	if err != nil {
+		return runrecord.RestorationProtocol{}, err
+	}
+	sources := maps.Clone(draft.sources)
+	maps.Copy(sources, map[string]string{
+		"inputs":         fmt.Sprintf("recipe load-files for the cell, the files measure drops before its clock, from the checkout at %.12s", strings.TrimSpace(string(head))),
+		"machine":        "plan.MachineIdentity and the host's name, as the freeze read them",
+		"package":        "the cell's command as validate -run measures it (cellCommand)",
+		"arguments":      "the cell's command as validate -run measures it (cellCommand)",
+		"start":          "dropped, the start a serving cell's load is timed from (cmd/recipe droppedLoad)",
+		"trials":         "scorecard.RestorationTrials, the attempts that judge a cell under a new environment",
+		"order":          "the one order a restoration control runs",
+		"protected":      "every cost a restoration control protects (runrecord.RestorationCosts)",
+		"stop":           "the one stop rule a restoration control runs by",
+		"frozen_unix_ns": "the freeze's clock, before any trial",
+	})
+	return runrecord.RestorationProtocol{
+		Version: artifact.InitialDocumentVersion, Comparisons: draft.comparisons, Model: draft.model, Recipe: draft.recipe, Task: draft.task, UserSize: draft.userSize,
+		Preset: draft.preset, Policy: draft.policy, Inputs: inputs, Machine: machine, Control: draft.control, Package: args[1], Arguments: args[2:],
+		Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
+		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: time.Now().UnixNano(), Sources: sources,
+	}, nil
+}
+
+// controlMachine is the machine a control runs on, as a freeze and every trial read it: the host's name and
+// plan.MachineIdentity's words, the GPU driver, the cards and the device libraries a process there may load.
+func controlMachine() (string, error) {
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return "", err
+	}
+	return "host " + machine.Host + "\n" + plan.MachineIdentity(), nil
+}
+
+// controlChanges says what of the protocol's machine and inputs differs now: the machine, or an input gone or of
+// another size; empty where nothing does. It reads no input's bytes.
+func controlChanges(protocol runrecord.RestorationProtocol) string {
+	var changed []string
+	switch machine, err := controlMachine(); {
+	case err != nil:
+		changed = append(changed, fmt.Sprintf("the machine, unread: %v", err))
+	case machine != protocol.Machine:
+		changed = append(changed, "the machine: its identity differs")
+	}
+	for _, input := range protocol.Inputs {
+		info, err := os.Stat(input.Path)
+		switch {
+		case err != nil:
+			changed = append(changed, fmt.Sprintf("%s (%v)", input.Path, err))
+		case uint64(info.Size()) != input.Bytes:
+			changed = append(changed, fmt.Sprintf("%s holds %d bytes, not %d", input.Path, info.Size(), input.Bytes))
+		}
+	}
+	return strings.Join(changed, "; ")
+}
+
+// runControls runs, once each, the protocols frozen for keys, every key naming one, against the checkout's commit as
+// candidate.
+func runControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, keys []string) error {
+	if len(keys) == 0 {
+		return errors.New("-restoration-controls run takes -keys: the keys whose frozen protocols it runs")
+	}
+	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	reader, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	var protocols []runrecord.RestorationProtocol
+	for _, key := range keys {
+		protocol, found, err := runrecord.RestorationProtocolOf(ctx, reader, key)
+		if err == nil && !found {
+			err = fmt.Errorf("no protocol is frozen for %s: -restoration-controls freeze -keys %s freezes it", key, key)
+		}
+		if err != nil {
+			return errors.Join(err, reader.Close())
+		}
+		if !slices.ContainsFunc(protocols, func(held runrecord.RestorationProtocol) bool { return held.ID == protocol.ID }) {
+			protocols = append(protocols, protocol)
+		}
+	}
+	if err := reader.Close(); err != nil {
+		return err
+	}
+	for _, protocol := range protocols {
+		if err := runControl(ctx, output, root, roots, protocol, strings.TrimSpace(string(head))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// controlArm is one arm's build: the worktree it was built in and its binary.
+type controlArm struct {
+	worktree, binary string
+}
+
+// runControl runs a frozen protocol once against candidate: each arm's commit is checked out in a worktree of its own
+// under the data root's scratch, never the checkout, and its package built there by one builder under one environment;
+// then every trial runs in the frozen order (runTrial), each arm's attempts set aside from the live scorecard as soon as
+// its trial ends (scorecard.SetAsideControls); and the record is published with its verdict printed. A trial that finds
+// the machine or an input changed ends the run, as no later trial can match the protocol.
+func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol, candidate string) (err error) {
+	scratch := filepath.Join(roots.Scratch(), "restoration")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		return err
+	}
+	folder, err := os.MkdirTemp(scratch, protocol.ID.String()[len("evidence:sha256:"):][:12]+"-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(folder)) }()
+	var tools gosource.Binaries
+	defer func() { err = errors.Join(err, tools.Remove()) }()
+	environment := []string{"TMPDIR=" + folder}
+	record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Candidate: candidate}
+	arms := map[runrecord.RestorationArm]controlArm{}
+	for _, arm := range []runrecord.RestorationArm{runrecord.ArmControl, runrecord.ArmCandidate} {
+		commit := map[runrecord.RestorationArm]string{runrecord.ArmControl: protocol.Control, runrecord.ArmCandidate: candidate}[arm]
+		clock := processmeasure.NewStopwatch()
+		worktree := filepath.Join(folder, string(arm))
+		remove, buildErr := gitauthority.DetachedCheckout(ctx, root, worktree, commit)
+		var binary string
+		if buildErr == nil {
+			defer func() { err = errors.Join(err, remove()) }()
+			binary, buildErr = tools.Binary(ctx, worktree, mergeEnvironment(os.Environ(), environment), protocol.Package)
+		}
+		setup, _ := clock.Elapsed()
+		build := runrecord.RestorationBuild{Arm: arm, Commit: commit, SetupNS: uint64(setup)}
+		if buildErr != nil {
+			build.Failure = buildErr.Error()
+		}
+		record.Builds = append(record.Builds, build)
+		arms[arm] = controlArm{worktree: worktree, binary: binary}
+		fmt.Fprintf(output, "restoration control %s: the %s arm at %.12s set up in %s %s\n", protocol.ID, arm, commit, time.Duration(setup).Round(time.Millisecond),
+			cmp.Or(build.Failure, "and built"))
+	}
+	built := !slices.ContainsFunc(record.Builds, func(build runrecord.RestorationBuild) bool { return build.Failure != "" })
+	for index := 0; built && index < 2*protocol.Trials; index++ {
+		arm := runrecord.ArmControl
+		if index%2 == 1 {
+			arm = runrecord.ArmCandidate
+		}
+		trial, attempts := runTrial(ctx, output, roots, protocol, arm, arms[arm], index+1)
+		record.Trials = append(record.Trials, trial)
+		if len(attempts) > 0 {
+			if aside := setAsideControls(ctx, roots.Store, protocol.ID, attempts); aside != nil {
+				return errors.Join(aside, publishControl(ctx, output, roots.Store, protocol, record))
+			}
+		}
+		fmt.Fprintf(output, "restoration control %s: trial %d (%s): %s\n", protocol.ID, trial.Sequence, arm, trialSaid(trial))
+		if trial.Changed != "" || ctx.Err() != nil {
+			break
+		}
+	}
+	return publishControl(ctx, output, roots.Store, protocol, record)
+}
+
+// setAsideControls sets aside a trial's attempts in the store at storeRoot, opened for the writing alone.
+func setAsideControls(ctx context.Context, storeRoot string, protocol artifact.ID, attempts []artifact.ID) error {
+	store, err := overgodb.Open(storeRoot)
+	if err != nil {
+		return err
+	}
+	_, err = scorecard.SetAsideControls(context.WithoutCancel(ctx), store, protocol, attempts)
+	return errors.Join(err, store.Close())
+}
+
+// publishControl publishes what a run of protocol measured and prints its verdict.
+func publishControl(ctx context.Context, output io.Writer, storeRoot string, protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord) error {
+	store, err := overgodb.Open(storeRoot)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	record, err = runrecord.PublishRestorationRecord(context.WithoutCancel(ctx), store, record)
+	if err != nil {
+		return err
+	}
+	attempts := map[artifact.ID]runrecord.ServingObservation{}
+	for _, trial := range record.Trials {
+		if observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt); err == nil && found {
+			attempts[trial.Attempt] = observation
+		}
+	}
+	verdict := scorecard.JudgeRestorationControl(protocol, record, attempts)
+	fmt.Fprintf(output, "restoration control %s: published %s: %s\n", protocol.ID, record.ID, verdict.Outcome)
+	for _, comparison := range verdict.Comparisons {
+		fmt.Fprintf(output, "  %s %s: control %.6g ms, candidate %.6g ms, margin %g ms, target %g: %s\n", comparison.Key, comparison.Reading, comparison.Control,
+			comparison.Candidate, comparison.Margin, comparison.Target, comparison.Outcome)
+	}
+	for _, cost := range verdict.Costs {
+		fmt.Fprintf(output, "  %s: control %.6g, candidate %.6g, held %t\n", cost.Cost, cost.Control, cost.Candidate, cost.Held)
+	}
+	for _, why := range slices.Concat(verdict.Rejected, verdict.Short) {
+		fmt.Fprintf(output, "  %s\n", why)
+	}
+	return nil
+}
+
+// runTrial runs one trial of arm: it checks the frozen machine and inputs (controlChanges) and runs nothing where either
+// changed; it drops the inputs from the page cache, or reads what is resident of them where the protocol starts from a
+// partly resident cache, and records their bytes and resident bytes before the clock; then it runs the arm's binary
+// with the protocol's arguments in the arm's worktree, as a timed cell runs (landing.Measuring), under the data root of
+// the store, the handoff of its attempts (servingattempt.OutputEnvironment), the mark that its load's files are dropped
+// already (servingattempt.LoadDroppedEnvironment) and the mark that the measurement holds the quiet machine; and it
+// records the process's wall, user and system time and peak resident memory, the work seen beside it, the first
+// attempt it handed off, and why it failed, where it did. It returns the trial and every attempt the arm handed off.
+func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, protocol runrecord.RestorationProtocol, arm runrecord.RestorationArm, built controlArm, sequence int) (runrecord.RestorationTrial, []artifact.ID) {
+	trial := runrecord.RestorationTrial{Sequence: sequence, Arm: arm}
+	if trial.Changed = controlChanges(protocol); trial.Changed != "" {
+		return trial, nil
+	}
+	clock := processmeasure.NewStopwatch()
+	for _, input := range protocol.Inputs {
+		read := processmeasure.DropFromPageCache
+		if protocol.Start == runrecord.LoadStartResident {
+			read = processmeasure.PageCacheResident
+		}
+		size, resident, err := read(input.Path)
+		if err != nil {
+			trial.Failure = fmt.Sprintf("reading the page cache of %s: %v", input.Path, err)
+			return trial, nil
+		}
+		trial.Cache.FileBytes, trial.Cache.ResidentBytes = trial.Cache.FileBytes+size, trial.Cache.ResidentBytes+resident
+	}
+	setup, _ := clock.Elapsed()
+	trial.SetupNS = uint64(setup)
+	handoff := filepath.Join(filepath.Dir(built.worktree), fmt.Sprintf("attempts-%d.json", sequence))
+	environment := []string{dataroot.Env + "=" + filepath.Dir(roots.Store), servingattempt.OutputEnvironment + "=" + handoff, quietmachine.HeldEnvironment + "=1"}
+	if protocol.Start == runrecord.LoadStartDropped {
+		environment = append(environment, servingattempt.LoadDroppedEnvironment+"=1")
+	}
+	var said bytes.Buffer
+	var receipt processcontrol.Receipt
+	reading, err := landing.Measuring(ctx, output, func() error {
+		var runErr error
+		receipt, runErr = processcontrol.Run(ctx, processcontrol.Command{Path: built.binary, Args: protocol.Arguments, Dir: built.worktree,
+			Env: mergeEnvironment(os.Environ(), environment), Stderr: &said})
+		return runErr
+	})
+	trial.Competing = reading.Competing
+	trial.WallNS, trial.UserNS, trial.SystemNS, trial.PeakHostBytes = uint64(max(receipt.WallNS, 0)), uint64(max(receipt.UserNS, 0)), uint64(max(receipt.SystemNS, 0)), receipt.PeakResidentBytes
+	var attempts []artifact.ID
+	if readErr := jsonfile.DecodeStrict(handoff, &attempts); readErr == nil && len(attempts) > 0 {
+		trial.Attempt = attempts[0]
+	} else if err == nil && receipt.ExitCode == 0 {
+		err = fmt.Errorf("the arm handed off no serving attempt: %v", readErr)
+	}
+	if err == nil && receipt.ExitCode != 0 {
+		lines := strings.Split(strings.TrimSpace(said.String()), "\n")
+		err = fmt.Errorf("exit %d: %s", receipt.ExitCode, lines[len(lines)-1])
+	}
+	if err != nil {
+		trial.Failure = err.Error()
+	}
+	return trial, attempts
+}
+
+// trialSaid says a trial in a line: what changed, or its start, wall and failure.
+func trialSaid(trial runrecord.RestorationTrial) string {
+	if trial.Changed != "" {
+		return "the frozen inputs changed: " + trial.Changed
+	}
+	said := fmt.Sprintf("%s start (%d of %d bytes resident), wall %s", cmp.Or(string(trial.Cache.Start()), "unknown"), trial.Cache.ResidentBytes, trial.Cache.FileBytes,
+		time.Duration(trial.WallNS).Round(time.Millisecond))
+	if len(trial.Competing) > 0 {
+		said += ", beside " + strings.Join(trial.Competing, ", ")
+	}
+	if trial.Failure != "" {
+		said += ", failed: " + trial.Failure
+	}
+	return said
+}

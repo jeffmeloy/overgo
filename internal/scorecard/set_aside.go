@@ -15,7 +15,9 @@ import (
 
 // setAside reports whether a record that takes a serving attempt out of the
 // scorecard's reading depends on the artifact. A gate result does, since its
-// run measured the attempt, and so does the record of a contended reading.
+// run measured the attempt, and so do the record of a contended reading and a
+// restoration control's (runrecord.PublishRestorationRecord), whose trials ran
+// under a protocol of their own.
 // Build reads no attempt it sets aside (servingByRecipe), and a comparison
 // reads no published reading of one (History).
 func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
@@ -31,7 +33,7 @@ func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool,
 		if err != nil {
 			return false, err
 		}
-		if found && (child.Schema == runrecord.GateSchema || child.Schema == contendedSchema) {
+		if found && (child.Schema == runrecord.GateSchema || child.Schema == contendedSchema || child.Schema == runrecord.RestorationRecordSchema) {
 			return true, nil
 		}
 	}

@@ -150,6 +150,10 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	campaignReplay := flags.String("replay-campaign", "", "replay what a campaign's close (-check-cycle with the Linux baseline) finds in the published record this names, by its file name or its commit, as the history stood when it was published: against the frozen baseline, the Linux baseline or the record named after the flags, compared with itself when this names it; the rolling reference; and every restoration target the plan has held since its pinned revision, or the revision named after the baseline, rows that left the plan included. Lists each problem under what found it, its verdict and its kind, by its exact cell, then each restoration target once by its key: the key's life in the plan, the readings that set its target, the attempts they were read from and the load start each attempt's own record states. Reads records and the plan's history alone: runs, locks and writes nothing, and grants no cycle credit")
 	replay := flags.Bool("replay-reach", false, "replay the cells' kept reaches against the trunk's history: for each cell whose last two measurements read what they executed and each trunk commit between them, whether its whole build and what it executed would each have chosen it, the cells and time saved against the covered runs' cost, and any cell left standing whose later reach executed changed code, which fails it; reads records alone and runs nothing")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
+	restoration := flags.String("restoration-controls", "", "matched controls for the restoration targets the plan has held since its pinned revision, built from the commits whose attempts set them: plan prints, smallest first, the record each reuses for the checkout's commit, exact evidence of the protocol frozen for its keys, or the commands that measure it, and writes nothing; freeze freezes and publishes each -keys key's protocol (cell, inputs, machine, control commit, request, start, trials, order, margins, protected costs and stop rule); run builds each arm in a worktree of its own under the data root's scratch and runs every trial of each -keys key's frozen protocol, publishing what it measured and setting its attempts aside from the live scorecard")
+	restorationKeys := flags.String("keys", "", "with -restoration-controls: the comma-separated restoration keys it acts on; a plan or freeze without it acts on every target")
+	substitution := flags.String("substitution-allowance", "", "with -restoration-controls freeze or plan: the margin a target set to a reading by hand carries, the owner's decision substitution-allowance: "+substitutionBare+" for none, "+substitutionMeasured+" for the allowance its own attempts measured; a freeze of such a key without it is refused")
+	candidate := flags.String("candidate", "", "with -restoration-controls plan: the commit whose controls the plan reuses or measures; the checkout's where none")
 	command := clioptions.Command{
 		Name:     "validate",
 		Purpose:  "select the minimal sufficient end-to-end validation for a commit and, with -run, execute it",
@@ -170,6 +174,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			"-parity, -tests and -receipt take their arguments after the flags; -receipt alone writes the store",
 			"-set-aside-siblings writes the store: a record of a contended reading for each observation it sets aside",
 			"-check-cycle and -replay-campaign open the store read-only and write nothing",
+			"-restoration-controls plan opens the store read-only and writes nothing; freeze writes the store a protocol for each key; run writes the store, the data root's scratch and the worktrees git registers there, which it removes",
 			"help opens no store and reads nothing",
 		},
 	}
@@ -182,6 +187,20 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			return err
 		}
 		return replayCampaign(ctx, output, *root, roots.Store, *campaignReplay, flags.Args())
+	}
+	if *restoration != "" {
+		if flags.NArg() != 0 {
+			return fmt.Errorf("-restoration-controls takes no argument after the flags, not %q", flags.Args())
+		}
+		roots, err := resolveRoots()
+		if err != nil {
+			return err
+		}
+		var keys []string
+		if *restorationKeys != "" {
+			keys = strings.Split(*restorationKeys, ",")
+		}
+		return restorationControls(ctx, output, *root, roots, restorationOptions{verb: *restoration, substitution: *substitution, candidate: *candidate, keys: keys})
 	}
 	if *checkCycle {
 		if flags.NArg() > 1 || flags.NArg() == 1 && flags.Arg(0) != linuxBaseline {

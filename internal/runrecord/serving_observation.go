@@ -169,6 +169,11 @@ func RequireServingObservation(ctx context.Context, reader artifact.Reader, id a
 	return servingObservationCodec().Require(ctx, reader, id)
 }
 
+// ReadServingObservation reads the serving observation id names, and whether the store holds it.
+func ReadServingObservation(ctx context.Context, reader artifact.Reader, id artifact.ID) (ServingObservation, bool, error) {
+	return servingObservationCodec().Read(ctx, reader, id)
+}
+
 // RequireServingAttemptObservation loads one serving fact and proves that its
 // operation and attempt ordinal select that exact immutable fact. Callers that
 // only need to inspect historical content may continue to use

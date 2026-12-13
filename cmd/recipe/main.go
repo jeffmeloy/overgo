@@ -42,7 +42,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 0 {
-		return errors.New("usage: recipe <inspect|spec|register|import-local|verify|activate|retire|retire-orphan|run|status|policy> [options] <model>")
+		return errors.New("usage: recipe <inspect|spec|register|import-local|verify|activate|retire|retire-orphan|run|measure|load-files|status|policy> [options] <model>")
 	}
 	verb, arguments := args[0], args[1:]
 	if verb == "inspect" {
@@ -253,6 +253,8 @@ func run() error {
 			return fmt.Errorf("task %q has no registered runtime", selectedTask)
 		}
 		return measureCapability(context.Background(), repository, path, selectedTask, capability, *userSize)
+	case "load-files":
+		return listLoadFiles(context.Background(), repository, path, selectedTask, capability, capabilityKnown)
 	case "status":
 		return status(repository, path, selectedTask)
 	case "policy":

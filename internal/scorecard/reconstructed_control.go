@@ -1,0 +1,327 @@
+package scorecard
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/overgodb"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+)
+
+// RestorationTrials is how many trials each arm of a restoration control runs: as many attempts as judge a cell under
+// a new environment (OwnAttempts), so a control and its candidate are each read as the scorecard reads a cell it judges
+// for the first time.
+const RestorationTrials = fewestReadings
+
+// ControlOutcome is what a restoration control says of one key, or of the whole record.
+type ControlOutcome string
+
+const (
+	// ControlRestored is a candidate no slower than its control by more than the margin, raising no protected cost.
+	ControlRestored ControlOutcome = "restored"
+	// ControlRegressed is a candidate slower than its control by more than the margin, or one that raised a protected cost.
+	ControlRegressed ControlOutcome = "regressed"
+	// ControlInconclusive is a record short of what the protocol froze: a trial missing, failed in both arms, or
+	// started from another page-cache state, so fewer trials than judge a cell are compared.
+	ControlInconclusive ControlOutcome = "inconclusive"
+	// ControlRejected is a record that is no evidence for the protocol: measured under another one, on changed inputs,
+	// out of its order, past its stop rule, by another commit, before the freeze, or by a fallback.
+	ControlRejected ControlOutcome = "rejected"
+)
+
+// ControlComparison is one key's comparison: the reading, the target the plan holds it to, the margin, the medians of
+// the two arms' compared trials, and the outcome.
+type ControlComparison struct {
+	Key                string
+	Reading            runrecord.RestorationReading
+	Target, Margin     float64
+	Control, Candidate float64
+	Outcome            ControlOutcome
+}
+
+// ControlCost is one protected cost: the control's largest reading of it, the candidate's median, and whether the
+// candidate held it (its median no higher than the control's largest). Failures compare their counts.
+type ControlCost struct {
+	Cost               runrecord.RestorationCost
+	Control, Candidate float64
+	Held               bool
+}
+
+// ControlStarts are the trials of one arm by the page-cache state their load started from, as the run's own drop
+// recorded it just before the arm's process started: dropped, partly resident, or unknown where nothing was recorded.
+// Only trials started from the protocol's state are compared; the others stay visible here.
+type ControlStarts struct {
+	Dropped, PartlyResident, Unknown []int
+}
+
+// RestorationControlVerdict is what a record of a frozen protocol shows: why it is no evidence (Rejected), why it is
+// short of the protocol (Short), each key's comparison, each protected cost, each arm's trials by their start and the
+// trials of each that failed, and the outcome over all of them.
+type RestorationControlVerdict struct {
+	Protocol, Record artifact.ID
+	Outcome          ControlOutcome
+	Rejected, Short  []string
+	Comparisons      []ControlComparison
+	Costs            []ControlCost
+	Starts           map[runrecord.RestorationArm]ControlStarts
+	Failed           map[runrecord.RestorationArm][]int
+}
+
+// controlRead is what one compared trial read: each reading the protocol's comparisons take, and each cost.
+type controlRead struct {
+	readings map[runrecord.RestorationReading]float64
+	costs    map[runrecord.RestorationCost]float64
+}
+
+// JudgeRestorationControl judges a record of a frozen protocol by the serving attempts its trials handed off
+// (attempts, by identity). The record is rejected, and grants nothing, when it was measured under another protocol,
+// its protocol freezes fewer trials than judge a cell (RestorationTrials), its candidate is the control's commit, an
+// arm built another commit than its own, its trials ran out of the frozen order or past its stop rule, a trial ran on
+// changed inputs or machine, an attempt measured another cell, request or policy than the protocol's or was made by
+// another commit than its arm's, a trial started before the protocol was frozen, or an attempt fell back to another
+// residency or lost part of its record. It is inconclusive when it ran fewer trials than the protocol froze, a trial
+// handed off no attempt or recorded no wall, processor time or peak memory, an arm's build failed, or fewer than the
+// frozen trials of an arm both succeeded and started from the protocol's page-cache state: a partly resident or
+// unrecorded start is kept apart (Starts), never compared with a dropped one. A failed trial is counted (Failed) and
+// compared as a cost. Otherwise each key is restored when its candidate's median is no more than its control's median
+// plus its margin and no protected cost rose over the control's largest reading of it, and regressed when either fails.
+func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) RestorationControlVerdict {
+	verdict := RestorationControlVerdict{Protocol: protocol.ID, Record: record.ID, Starts: map[runrecord.RestorationArm]ControlStarts{}, Failed: map[runrecord.RestorationArm][]int{}}
+	reject := func(format string, args ...any) {
+		verdict.Rejected = append(verdict.Rejected, fmt.Sprintf(format, args...))
+	}
+	short := func(format string, args ...any) { verdict.Short = append(verdict.Short, fmt.Sprintf(format, args...)) }
+	if record.Protocol != protocol.ID {
+		reject("it was measured under protocol %s, not %s: a protocol changed after it was frozen is another comparison", record.Protocol, protocol.ID)
+	}
+	if protocol.Trials < RestorationTrials {
+		reject("its protocol freezes %d trials an arm, fewer than the %d that judge a cell", protocol.Trials, RestorationTrials)
+	}
+	if record.Candidate == protocol.Control {
+		reject("its candidate is the control's own commit %.12s", protocol.Control)
+	}
+	commits := map[runrecord.RestorationArm]string{runrecord.ArmControl: protocol.Control, runrecord.ArmCandidate: record.Candidate}
+	for _, arm := range []runrecord.RestorationArm{runrecord.ArmControl, runrecord.ArmCandidate} {
+		at := slices.IndexFunc(record.Builds, func(build runrecord.RestorationBuild) bool { return build.Arm == arm })
+		switch {
+		case at < 0:
+			short("its %s arm records no build", arm)
+		case record.Builds[at].Commit != commits[arm]:
+			reject("its %s arm built %.12s, not %.12s", arm, record.Builds[at].Commit, commits[arm])
+		case record.Builds[at].Failure != "":
+			short("its %s arm's build failed: %s", arm, record.Builds[at].Failure)
+		}
+	}
+	frozen := 2 * protocol.Trials
+	if len(record.Trials) > frozen {
+		reject("it ran %d trials, more than the %d its stop rule (%s) allows", len(record.Trials), frozen, protocol.Stop)
+	} else if len(record.Trials) < frozen {
+		short("it ran %d of the %d trials its protocol froze", len(record.Trials), frozen)
+	}
+	compared := map[runrecord.RestorationArm][]controlRead{}
+	residencies := map[recipe.RealizedResidency][]int{}
+	for index, trial := range record.Trials {
+		arm := runrecord.ArmControl
+		if index%2 == 1 {
+			arm = runrecord.ArmCandidate
+		}
+		if trial.Sequence != index+1 || trial.Arm != arm {
+			reject("trial %d of the %s arm stands at place %d of the run, out of the frozen order (%s)", trial.Sequence, trial.Arm, index+1, protocol.Order)
+			continue
+		}
+		if trial.Changed != "" {
+			reject("trial %d found its frozen inputs or machine changed: %s", trial.Sequence, trial.Changed)
+			continue
+		}
+		starts := verdict.Starts[arm]
+		start := trial.Cache.Start()
+		switch start {
+		case runrecord.LoadStartDropped:
+			starts.Dropped = append(starts.Dropped, trial.Sequence)
+		case runrecord.LoadStartResident:
+			starts.PartlyResident = append(starts.PartlyResident, trial.Sequence)
+		default:
+			starts.Unknown = append(starts.Unknown, trial.Sequence)
+		}
+		verdict.Starts[arm] = starts
+		if trial.Cache.FileBytes != 0 && trial.Cache.FileBytes != protocol.InputBytes() {
+			reject("trial %d's inputs held %d bytes, not the %d the protocol froze", trial.Sequence, trial.Cache.FileBytes, protocol.InputBytes())
+		}
+		if trial.WallNS == 0 || trial.UserNS+trial.SystemNS == 0 || trial.PeakHostBytes == 0 {
+			short("trial %d records no wall, processor time or peak memory of its process", trial.Sequence)
+		}
+		if len(trial.Competing) > 0 {
+			short("trial %d was measured beside %s, so it is kept apart", trial.Sequence, strings.Join(trial.Competing, ", "))
+		}
+		observation, found := attempts[trial.Attempt]
+		switch {
+		case trial.Failure != "":
+			verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
+			continue
+		case !trial.Attempt.Valid():
+			short("trial %d handed off no serving attempt and records no failure", trial.Sequence)
+			continue
+		case !found:
+			short("trial %d's serving attempt %s is not in the store", trial.Sequence, trial.Attempt)
+			continue
+		}
+		if differs := controlInputsDiffer(protocol, observation); differs != "" {
+			reject("trial %d's attempt %s measured another %s than the protocol froze", trial.Sequence, observation.ID, differs)
+			continue
+		}
+		if observation.CodeCommit != commits[arm] {
+			reject("trial %d's attempt was made by commit %q, not its %s arm's %.12s", trial.Sequence, observation.CodeCommit, arm, commits[arm])
+			continue
+		}
+		if observation.StartedUnixNS < protocol.FrozenUnixNS {
+			reject("trial %d's attempt started before its protocol was frozen", trial.Sequence)
+			continue
+		}
+		if fallback := controlFallback(observation); fallback != "" {
+			reject("trial %d's attempt %s", trial.Sequence, fallback)
+			continue
+		}
+		if observation.RealizedResidency != "" {
+			residencies[observation.RealizedResidency] = append(residencies[observation.RealizedResidency], trial.Sequence)
+		}
+		switch observation.Outcome {
+		case runrecord.OutcomeFailed:
+			verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
+			continue
+		case runrecord.OutcomeCancelled:
+			short("trial %d's attempt was cancelled", trial.Sequence)
+			continue
+		}
+		if start != protocol.Start {
+			continue
+		}
+		if AttemptReading(observation, runrecord.ReadingLoad) == 0 && slices.ContainsFunc(protocol.Comparisons, func(comparison runrecord.RestorationComparison) bool {
+			return comparison.Reading == runrecord.ReadingLoad
+		}) {
+			short("trial %d's attempt names no load phase", trial.Sequence)
+			continue
+		}
+		read := controlRead{
+			readings: map[runrecord.RestorationReading]float64{runrecord.ReadingLoad: AttemptReading(observation, runrecord.ReadingLoad),
+				runrecord.ReadingWholeOutput: AttemptReading(observation, runrecord.ReadingWholeOutput)},
+			costs: map[runrecord.RestorationCost]float64{runrecord.CostPeakDevice: float64(observedPeak(observation)), runrecord.CostPeakHost: float64(trial.PeakHostBytes),
+				runrecord.CostProcessor: float64(trial.UserNS + trial.SystemNS)},
+		}
+		compared[arm] = append(compared[arm], read)
+	}
+	if len(residencies) > 1 {
+		reject("its attempts realized %d residencies, so some fell back: %v", len(residencies), residencies)
+	}
+	for _, arm := range []runrecord.RestorationArm{runrecord.ArmControl, runrecord.ArmCandidate} {
+		if len(compared[arm]) < protocol.Trials {
+			short("%d of its %s arm's trials succeeded from a %s start, fewer than the %d it froze", len(compared[arm]), arm, protocol.Start, protocol.Trials)
+		}
+	}
+	verdict.judge(protocol, compared)
+	return verdict
+}
+
+// judge sets each comparison, each cost and the outcome from what each arm's compared trials read.
+func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationProtocol, compared map[runrecord.RestorationArm][]controlRead) {
+	of := func(arm runrecord.RestorationArm, read func(controlRead) float64) []float64 {
+		values := make([]float64, 0, len(compared[arm]))
+		for _, one := range compared[arm] {
+			values = append(values, read(one))
+		}
+		return values
+	}
+	judged := len(verdict.Rejected) == 0 && len(verdict.Short) == 0
+	held := true
+	for _, cost := range protocol.Protected {
+		judgedCost := ControlCost{Cost: cost}
+		if cost == runrecord.CostFailures {
+			judgedCost.Control, judgedCost.Candidate = float64(len(verdict.Failed[runrecord.ArmControl])), float64(len(verdict.Failed[runrecord.ArmCandidate]))
+			judgedCost.Held = judgedCost.Candidate <= judgedCost.Control
+		} else if judged {
+			read := func(one controlRead) float64 { return one.costs[cost] }
+			judgedCost.Control, judgedCost.Candidate = slices.Max(of(runrecord.ArmControl, read)), median(of(runrecord.ArmCandidate, read))
+			judgedCost.Held = judgedCost.Candidate <= judgedCost.Control
+		}
+		held = held && (judgedCost.Held || !judged && cost != runrecord.CostFailures)
+		verdict.Costs = append(verdict.Costs, judgedCost)
+	}
+	outcome := ControlRestored
+	for _, comparison := range protocol.Comparisons {
+		judgedComparison := ControlComparison{Key: comparison.Key, Reading: comparison.Reading, Target: comparison.Target, Margin: comparison.Margin, Outcome: ControlInconclusive}
+		if judged {
+			read := func(one controlRead) float64 { return one.readings[comparison.Reading] }
+			judgedComparison.Control, judgedComparison.Candidate = median(of(runrecord.ArmControl, read)), median(of(runrecord.ArmCandidate, read))
+			judgedComparison.Outcome = ControlRestored
+			if judgedComparison.Candidate > judgedComparison.Control+comparison.Margin || !held {
+				judgedComparison.Outcome, outcome = ControlRegressed, ControlRegressed
+			}
+		}
+		verdict.Comparisons = append(verdict.Comparisons, judgedComparison)
+	}
+	switch {
+	case len(verdict.Rejected) > 0:
+		verdict.Outcome = ControlRejected
+	case len(verdict.Short) > 0 && held:
+		verdict.Outcome = ControlInconclusive
+	case len(verdict.Short) > 0:
+		verdict.Outcome = ControlRegressed
+	default:
+		verdict.Outcome = outcome
+	}
+}
+
+// controlInputsDiffer names what of the cell an attempt measured differs from the protocol's: its model, recipe, task,
+// request (a person's size, the preset) or policy; empty where none does.
+func controlInputsDiffer(protocol runrecord.RestorationProtocol, observation runrecord.ServingObservation) string {
+	var differs []string
+	for _, part := range []struct {
+		name  string
+		equal bool
+	}{
+		{"model", observation.Model == protocol.Model}, {"recipe", observation.Recipe == protocol.Recipe}, {"task", observation.Task == protocol.Task},
+		{"request size", observation.UserSize == protocol.UserSize}, {"preset", observation.Preset == protocol.Preset}, {"policy", observation.Policy == protocol.Policy},
+	} {
+		if !part.equal {
+			differs = append(differs, part.name)
+		}
+	}
+	return strings.Join(differs, ", ")
+}
+
+// controlFallback says how an attempt fell back, where it did: a recipe's fallback residency, a preload that failed on
+// memory and streamed, or the host reference path, or a record that lost part of what it measured; empty where it did
+// not.
+func controlFallback(observation runrecord.ServingObservation) string {
+	switch {
+	case observation.RealizedResidency == recipe.RealizedOOMStreamed || observation.RealizedResidency == recipe.RealizedHostReference:
+		return fmt.Sprintf("fell back to the %s residency", observation.RealizedResidency)
+	case len(observation.Lost) > 0:
+		return "lost part of its record: " + strings.Join(observation.Lost, "; ")
+	}
+	return ""
+}
+
+// AttemptReading is the reading a restoration comparison takes of an attempt, in milliseconds: the load phase its
+// record names, none where it names none, or the time to its whole output.
+func AttemptReading(observation runrecord.ServingObservation, reading runrecord.RestorationReading) float64 {
+	if reading == runrecord.ReadingWholeOutput {
+		return milliseconds(observation.MeasuredNS)
+	}
+	for _, phase := range observation.Phases {
+		if phase.Phase == runrecord.PhaseLoad {
+			return milliseconds(phase.DurationNS)
+		}
+	}
+	return 0
+}
+
+// SetAsideControls sets aside every serving attempt a restoration control's trials handed off, failed or not, as
+// SetAsideCaptured does a covered run's: the control ran beside the run that measured it, which dropped its files,
+// under a protocol of its own, so no reading, failure or attempt count of a live scorecard's cell is its.
+func SetAsideControls(ctx context.Context, store *overgodb.Store, protocol artifact.ID, attempts []artifact.ID) (int, error) {
+	return setAsideAttempts(ctx, store, attempts, []string{"a matched restoration control under protocol " + protocol.String()}, true)
+}

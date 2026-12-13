@@ -301,22 +301,6 @@
       ]
     },
     {
-      "id": "finding-reconciliation",
-      "title": "Reconcile historical findings and test candidate decisions against known failure patterns",
-      "steps": [
-        {
-          "id": "promotion",
-          "title": "Check other promotion and reuse decisions for the same missing evidence and displaced costs.",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestCandidateJudgmentRejectsIncompleteOrTransferredEvidence$' \u0026\u0026 go test ./internal/runrecord -count=1 -run '^(TestImprovementFitnessRejectsTransferredCost|TestTrainingDecisionWithholdsPromotionUntilEvaluation)$'",
-          "files": [
-            "internal/runrecord",
-            "cmd/loop"
-          ],
-          "rationale": "Trace resource comparisons and training decisions from recorded inputs to the accepting caller. Replay matched controls, then remove a required observation from both sides, swap an environment, hide a failure, move setup outside timing or trade wall time for CPU or memory. Require the correct refusal or inconclusive result for each invalid input. Preserve legitimate exclusions. Fix confirmed defects at their shared source. Use fixtures, no training. Keep only distinct checks."
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

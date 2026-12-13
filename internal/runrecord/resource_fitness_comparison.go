@@ -60,7 +60,9 @@ type ResourceFitnessLane struct {
 // ResourceFitnessComparison is an immutable no-regression proof over every
 // declared workload/surface lane. Construction refuses missing observations,
 // incomparable metric keysets, or any candidate resource/interaction increase.
-// StrictImprovement reports whether at least one compared dimension decreased.
+// StrictImprovement reports whether at least one compared dimension decreased
+// where the lane observes what that gain could have been bought with
+// (tradedResources).
 type ResourceFitnessComparison struct {
 	Version           uint16                `json:"version"`
 	Lanes             []ResourceFitnessLane `json:"lanes"`
@@ -90,8 +92,10 @@ func newResourceFitnessComparison(lanes []ResourceFitnessLane) (ResourceFitnessC
 }
 
 // CompareResourceFitness constructs a comparison only after replaying every
-// endpoint from its exact immutable summary head. Current attempt aliases are
-// deliberately irrelevant.
+// endpoint from its exact immutable summary head and reading the run each
+// endpoint's attempt is, where it is one (completedRun): every such run
+// succeeded, in the environment its stream names, timing the phases the
+// baseline's timed. Current attempt aliases are deliberately irrelevant.
 func CompareResourceFitness(
 	ctx context.Context,
 	reader artifact.Reader,
@@ -127,7 +131,8 @@ func verifyResourceFitnessComparisonSources(
 				return errors.Join(err, fmt.Errorf("run record: resource fitness lane %q cost provider is not an exact capability", lane.Name))
 			}
 		}
-		for _, endpoint := range lane.endpoints() {
+		var control Run
+		for index, endpoint := range lane.endpoints() {
 			head := endpoint.stream.SummaryIDs[len(endpoint.stream.SummaryIDs)-1]
 			replayed, requireErr := RequireObservationStream(
 				ctx, reader, endpoint.stream.Scope.Attempt, head,
@@ -142,9 +147,38 @@ func verifyResourceFitnessComparisonSources(
 					fmt.Errorf("run record: resource fitness lane %q %s stream differs from exact sources", lane.Name, endpoint.name),
 				)
 			}
+			if endpoint.stream.Scope.Attempt.Kind() != artifact.KindRun {
+				continue
+			}
+			run, err := completedRun(ctx, reader, lane.Name, endpoint)
+			if err != nil {
+				return err
+			}
+			if index == 0 {
+				control = run
+			} else if !slices.EqualFunc(control.Phases, run.Phases, func(timed, other PhaseMetric) bool { return timed.Phase == other.Phase }) {
+				return fmt.Errorf("run record: resource fitness lane %q %s run timed other phases than the baseline's: what one timed the other did outside its clock", lane.Name, endpoint.name)
+			}
 		}
 	}
 	return nil
+}
+
+// completedRun is the run an endpoint's stream is bound to, read to judge what the stream measured: a run that did not
+// succeed measured no completed work, however short its wall, and a stream that names another environment than its
+// run ran in carries that environment's timing into the lane.
+func completedRun(ctx context.Context, reader artifact.Reader, lane string, endpoint resourceFitnessEndpoint) (Run, error) {
+	run, err := RequireRun(ctx, reader, endpoint.stream.Scope.Attempt)
+	if err != nil {
+		return Run{}, errors.Join(err, fmt.Errorf("run record: resource fitness lane %q %s run is not readable", lane, endpoint.name))
+	}
+	if run.Outcome != OutcomeSucceeded {
+		return Run{}, fmt.Errorf("run record: resource fitness lane %q %s run did not succeed: it ended %s", lane, endpoint.name, run.Outcome)
+	}
+	if run.Environment.Valid() && run.Environment != endpoint.stream.Scope.Hardware {
+		return Run{}, fmt.Errorf("run record: resource fitness lane %q %s stream names environment %s, and its run ran in %s", lane, endpoint.name, endpoint.stream.Scope.Hardware, run.Environment)
+	}
+	return run, nil
 }
 
 // resourceFitnessEndpoint names one observation stream of a lane.
@@ -231,7 +265,7 @@ func canonicalizeResourceFitnessLane(lane *ResourceFitnessLane) error {
 		}
 		if _, duplicate := seenAttempts[scope.Attempt]; duplicate ||
 			baselineScope.Surface != scope.Surface || baselineScope.Hardware != scope.Hardware ||
-			baselineScope.Provider != scope.Provider {
+			baselineScope.Provider != scope.Provider || baselineScope.Attempt.Kind() != scope.Attempt.Kind() {
 			return fmt.Errorf("run record: resource fitness lane %q scopes are not comparable", lane.Name)
 		}
 		seenAttempts[scope.Attempt] = struct{}{}
@@ -252,6 +286,11 @@ func canonicalizeResourceFitnessLane(lane *ResourceFitnessLane) error {
 		if _, found := lane.Baseline.Aggregate.Measure(required); !found {
 			return fmt.Errorf("run record: resource fitness lane %q lacks required metric %q", lane.Name, required)
 		}
+	}
+	if !baselineScope.Hardware.Valid() && slices.ContainsFunc(baselineMeasures, func(measure ResourceMeasure) bool {
+		return measure.Metric == ResourceWallNS || measure.Metric.Hardware()
+	}) {
+		return fmt.Errorf("run record: resource fitness lane %q compares time or hardware use with no environment named: where work ran decides both", lane.Name)
 	}
 	// The noise envelope is the measured spread of the same work across the
 	// baseline and its repeats; without repeats it is zero.
@@ -284,6 +323,12 @@ func canonicalizeResourceFitnessLane(lane *ResourceFitnessLane) error {
 			})
 		}
 	}
+	if slices.ContainsFunc(tradedResources, func(metric ResourceMetric) bool {
+		_, observed := lane.Baseline.Aggregate.Measure(metric)
+		return !observed
+	}) {
+		strictMetrics = slices.DeleteFunc(strictMetrics, func(measure ResourceMeasure) bool { return slices.Contains(tradedResources, measure.Metric) })
+	}
 	lane.StrictMetrics = strictMetrics
 	baselineInteractions, candidateInteractions := lane.Baseline.Aggregate.Interactions, lane.Candidate.Aggregate.Interactions
 	if (baselineInteractions != nil) != (candidateInteractions != nil) ||
@@ -302,6 +347,12 @@ func canonicalizeResourceFitnessLane(lane *ResourceFitnessLane) error {
 	}
 	return nil
 }
+
+// tradedResources are the costs a change can buy one with another: a wall time cut by more threads, a larger cache or a
+// resident copy is paid in CPU time or memory, and memory saved by recomputing is paid in time. A lane shows a gain in
+// one of them only when it observes them all; a gain in one where another goes unobserved is inconclusive, neither a
+// regression nor an improvement.
+var tradedResources = []ResourceMetric{ResourceWallNS, resourceCPUNS, ResourcePeakHostBytes, ResourcePeakDeviceBytes}
 
 // sameObservationProtocol compares only observation denominators. Raw byte
 // sizes, chunk boundaries, elapsed timestamps, and aggregate outcome values

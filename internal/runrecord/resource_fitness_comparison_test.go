@@ -103,6 +103,8 @@ func TestImprovementFitnessRejectsTransferredCost(t *testing.T) {
 			Scope: scope,
 			Measures: []ResourceMeasure{
 				{Metric: ResourceCostUnits, Value: cost},
+				{Metric: resourceCPUNS, Value: wall},
+				{Metric: ResourcePeakDeviceBytes, Value: peak},
 				{Metric: ResourcePeakHostBytes, Value: peak},
 				{Metric: ResourceWallNS, Value: wall},
 			},
@@ -301,6 +303,8 @@ func TestImprovementFitnessRejectsTransferredCost(t *testing.T) {
 	}
 	if got := comparison.Lanes[0].StrictMetrics; !reflect.DeepEqual(got, []ResourceMeasure{
 		{Metric: ResourceCostUnits, Value: 5},
+		{Metric: resourceCPUNS, Value: 10},
+		{Metric: ResourcePeakDeviceBytes, Value: 100},
 		{Metric: ResourcePeakHostBytes, Value: 100},
 		{Metric: ResourceWallNS, Value: 10},
 	}) {
@@ -325,6 +329,8 @@ func TestImprovementFitnessRejectsTransferredCost(t *testing.T) {
 	enveloped := testcheck.Must(CompareResourceFitness(ctx, store, []ResourceFitnessLane{envelopeLane}))(t)
 	if got := enveloped.Lanes[0].NoiseEnvelope; !reflect.DeepEqual(got, []ResourceMeasure{
 		{Metric: ResourceCostUnits, Value: 0},
+		{Metric: resourceCPUNS, Value: 10},
+		{Metric: ResourcePeakDeviceBytes, Value: 0},
 		{Metric: ResourcePeakHostBytes, Value: 0},
 		{Metric: ResourceWallNS, Value: 10},
 	}) {

@@ -59,8 +59,7 @@ func TestComparisonRefusesMixedRealizedResidency(t *testing.T) {
 			}
 		})
 	}
-	compared, err := newResourceFitnessComparison([]ResourceFitnessLane{lane(recipe.RealizedDeviceNative, recipe.RealizedDeviceNative)})
-	if err != nil || !compared.StrictImprovement {
+	if compared, err := newResourceFitnessComparison([]ResourceFitnessLane{lane(recipe.RealizedDeviceNative, recipe.RealizedDeviceNative)}); err != nil {
 		t.Fatalf("matched serving comparison = %+v, %v", compared, err)
 	}
 }

@@ -68,8 +68,12 @@ func NewTrainingDecision(run, recipeID, parent, checkpoint, trace artifact.ID) (
 }
 
 // Judged settles the decision on a held-out verdict: approved when it
-// passed, refused when it did not.
+// passed, refused when it did not. A decision takes one verdict: a judged one
+// is not judged again, so a refusal is not overturned by a later verdict.
 func (decision TrainingDecision) Judged(verdict artifact.ID, passed bool) (TrainingDecision, error) {
+	if decision.State != TrainingEvaluationRequired {
+		return TrainingDecision{}, errors.New("training decision: a judged decision takes no further verdict")
+	}
 	decision.State, decision.Verdict = trainingRefused, verdict
 	if passed {
 		decision.State = trainingApproved

@@ -834,21 +834,41 @@ func TestAResidentStartIsPreparedBeforeEachTrial(t *testing.T) {
 	t.Setenv("TMPDIR", shm)
 	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
 	t.Setenv(quietmachine.HeldEnvironment, "1")
-	fixture := newRestorationFixture(t, []restorationLoad{{name: "resident", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	const modelBytes = 64 << 10
+	fixture, protocol, path := runnableRestoration(t, runrecord.LoadStartResident, modelBytes)
+	if read, err := artifact.IdentifyFile(artifact.KindModel, path); err != nil || read != protocol.Model {
+		t.Fatalf("the model of holes reads as %s (%v); want %s", read, err, protocol.Model)
+	}
+	if _, resident, err := processmeasure.PageCacheResident(path); err != nil || resident != 0 {
+		t.Fatalf("the model of holes holds %d bytes resident after a read of all its bytes, as each trial's identity read is (%v); want none, so that only a prepared start makes it resident", resident, err)
+	}
+
+	var said bytes.Buffer
+	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resident"], fixture.pinned}, &said)
+	store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
+	if err != nil || len(records) != 1 || len(records[0].Trials) != 2*protocol.Trials || slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
+		return trial.Cache.FileBytes != modelBytes || trial.Cache.ResidentBytes != modelBytes || trial.Failure != "" || trial.Changed != ""
+	}) {
+		t.Fatalf("the resident-start run = %v, records %+v:\n%s\nwant one record whose every trial began with all %d bytes of its model resident", err, records, said.String(), modelBytes)
+	}
+}
+
+// runnableRestoration is a restoration fixture whose one load, "resident", replaces a target by a protocol frozen from
+// start over a model of modelBytes bytes of holes in the fixture's models, whose arms' command hands off a serving
+// attempt of it, approved by the plan: a run of its control runs every trial. It answers the fixture, the protocol and
+// the model's path.
+func runnableRestoration(t *testing.T, start runrecord.LoadStart, modelBytes int64) (*restorationFixture, runrecord.RestorationProtocol, string) {
+	t.Helper()
+	fixture := newRestorationFixture(t, []restorationLoad{{name: "resident", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	path := filepath.Join(fixture.roots.Models, "resident.safetensors")
 	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
 	holes := testcheck.Must(os.Create(path))(t)
 	testcheck.NoError(t, errors.Join(holes.Truncate(modelBytes), holes.Close()))
 	model := testutil.ArtifactBytesID(t, artifact.KindModel, make([]byte, modelBytes))
-	if read, err := artifact.IdentifyFile(artifact.KindModel, path); err != nil || read != model {
-		t.Fatalf("the model of holes reads as %s (%v); want %s", read, err, model)
-	}
-	if _, resident, err := processmeasure.PageCacheResident(path); err != nil || resident != 0 {
-		t.Fatalf("the model of holes holds %d bytes resident after a read of all its bytes, as each trial's identity read is (%v); want none, so that only a prepared start makes it resident", resident, err)
-	}
 	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/resident model", Artifacts: []artifact.Descriptor{{ID: model, Size: modelBytes}},
+	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/resident model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(modelBytes)}},
 		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
 	handedOff := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
 		Model: model, Recipe: fixture.scopes["resident"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: strings.Repeat("a", 40),
@@ -862,20 +882,62 @@ func TestAResidentStartIsPreparedBeforeEachTrial(t *testing.T) {
 	runTestGit(t, fixture.repo, "add", "-A")
 	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
 	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
-	fixture.machine, fixture.start = testcheck.Must(controlMachine())(t), runrecord.LoadStartResident
-	fixture.models["resident"], fixture.inputs = model, map[string]runrecord.RestorationInput{"resident": {Path: path, Bytes: modelBytes}}
+	fixture.machine, fixture.start = testcheck.Must(controlMachine())(t), start
+	fixture.models["resident"], fixture.inputs = model, map[string]runrecord.RestorationInput{"resident": {Path: path, Bytes: uint64(modelBytes)}}
 	protocol := fixture.freeze("resident")
 	fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
 		fixture.replacement("resident", "replace-resident", fixture.targets["resident"], protocol.ID, "its load start was never recorded")}, nil))
+	return fixture, protocol, path
+}
 
-	var said bytes.Buffer
-	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resident"], fixture.pinned}, &said)
-	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
-	defer func() { testcheck.NoError(t, store.Close()) }()
-	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
-	if err != nil || len(records) != 1 || len(records[0].Trials) != 2*protocol.Trials || slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
-		return trial.Cache.FileBytes != modelBytes || trial.Cache.ResidentBytes != modelBytes || trial.Failure != "" || trial.Changed != ""
-	}) {
-		t.Fatalf("the resident-start run = %v, records %+v:\n%s\nwant one record whose every trial began with all %d bytes of its model resident", err, records, said.String(), modelBytes)
+// TestRestorationPreparesInsideMeasurement holds a restoration trial to one turn of the machine from its first read of
+// its inputs to its binary's end (SQA-828): a trial that waits for the machine, the test holding its shared side as a
+// landing's checks do, reads nothing of its inputs while it waits, so a turn that never comes leaves a resident start's
+// model of holes cold and records no counts and no setup, only that its turn never came, from a dropped start as from a
+// resident one. The checks and the start had been taken before the turn, and TabFM's trials then waited up to 2 min 10 s
+// beside a landing's lanes after 6.56 GB were read in. A trial whose inputs changed still runs nothing and records the
+// change.
+func TestRestorationPreparesInsideMeasurement(t *testing.T) {
+	// The trial takes the host's machine (landing.Measuring), as a run started by hand does, not a landing's command.
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	roots, _ := overgodbtest.DataRoot(t)
+	const modelBytes = 64 << 10
+	machine := testcheck.Must(controlMachine())(t)
+	never := controlArm{worktree: filepath.Join(t.TempDir(), "arm"), binary: filepath.Join(t.TempDir(), "never-run")}
+	// trialOf is the protocol of one model of holes at path from start, and its recorded identity.
+	trialOf := func(path string, start runrecord.LoadStart) (runrecord.RestorationProtocol, map[string]artifact.ID) {
+		holes := testcheck.Must(os.Create(path))(t)
+		testcheck.NoError(t, errors.Join(holes.Truncate(modelBytes), holes.Close()))
+		model := testutil.ArtifactBytesID(t, artifact.KindModel, make([]byte, modelBytes))
+		return runrecord.RestorationProtocol{Model: model, Inputs: []runrecord.RestorationInput{{Path: path, Bytes: modelBytes}}, Machine: machine,
+			Start: start, Task: recipe.TaskForecast}, map[string]artifact.ID{path: model}
+	}
+	checks, _, err := quietmachine.Await(t.Context(), quietmachine.Name, false, func() {})
+	testcheck.NoError(t, err)
+	for _, start := range []runrecord.LoadStart{runrecord.LoadStartResident, runrecord.LoadStartDropped} {
+		path := filepath.Join(roots.Models, string(start)+".safetensors")
+		protocol, identities := trialOf(path, start)
+		ctx, stop := context.WithCancelCause(t.Context())
+		waits := &stopOn{needle: "measuring: waiting", stop: stop}
+		trial, attempts := runTrial(ctx, waits, roots, protocol, identities, runrecord.ArmControl, never, 1)
+		stop(nil)
+		if _, resident, err := processmeasure.PageCacheResident(path); err != nil || resident != 0 {
+			t.Errorf("a %s start's trial whose turn never came left %d bytes of its model resident (%v); want none read while it waited", start, resident, err)
+		}
+		if !strings.Contains(waits.said.String(), "measuring: waiting") || trial.Cache != (runrecord.LoadCache{}) || trial.SetupNS != 0 || trial.Changed != "" ||
+			!strings.Contains(trial.Failure, "the quiet machine") || len(attempts) != 0 {
+			t.Errorf("a %s start's trial whose turn never came = %+v, %d attempts, having said %q; want it to wait, record no counts, setup or change, and say its turn never came",
+				start, trial, len(attempts), waits.said.String())
+		}
+	}
+	testcheck.NoError(t, checks())
+
+	t.Setenv(quietmachine.HeldEnvironment, "1")
+	path := filepath.Join(roots.Models, "changed.safetensors")
+	protocol, identities := trialOf(path, runrecord.LoadStartResident)
+	testcheck.NoError(t, os.WriteFile(path, bytes.Repeat([]byte("x"), modelBytes), 0o600))
+	if trial, _ := runTrial(t.Context(), &bytes.Buffer{}, roots, protocol, identities, runrecord.ArmControl, never, 1); !strings.Contains(trial.Changed, "holds other bytes") ||
+		trial.Failure != "" || trial.Cache != (runrecord.LoadCache{}) {
+		t.Errorf("a trial whose input changed = %+v; want the change named, nothing run and no counts", trial)
 	}
 }

@@ -20,24 +20,6 @@
       "title": "Protect timed trials and restore Un-0 before the longer comparisons",
       "steps": [
         {
-          "id": "quiet-machine",
-          "title": "SQA-828 and SQA-830. Reserve the machine before preparing trials or taking the GPU. Keep builds and lane planning out of timed work. Test the deadlock between a CUDA retest and a paired benchmark.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestRestorationPreparesInsideMeasurement$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestQuietLanePlanningAndArmBuildsWait$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestStartLanesRunnerAndToolBuildsWait$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestAControlTrialReadsItsInputsBytesBeforeItsDrop|TestAResidentStartIsPreparedBeforeEachTrial|TestALaneStepSharesTheQuietMachineBeforeTheCard)$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestAPairedMeasurementTakesTheMachineBeforeTheCard$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^(TestAPairedMeasurementHoldsTheMachinesTurn|TestPairedCaptureBindsTheExecutedArms)$'",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/main.go",
-            "cmd/validate/quiet_lane_test.go",
-            "cmd/loop/land.go",
-            "cmd/loop/improve.go",
-            "cmd/loop/lanes_on_close_test.go",
-            "cmd/benchmark/main.go",
-            "cmd/benchmark/paired_capture.go",
-            "cmd/benchmark/paired_capture_test.go"
-          ],
-          "rationale": "Move runTrial input checks, cache setup, counts, SetupNS and the training store head inside landing.Measuring through execution. Preserve early failures. Use quietmachine.Run for buildChecker, validateTo builds, cycleSuites/reachedStanding and arm builds. For calibration and comparison take one exclusive turn before OpenRunner through close, matching lane order. Retain per-pass WorkBeside. Test both cache starts, exclusion, cancellation and release. Check sibling paths. Add no locks."
-        },
-        {
           "id": "first-pair",
           "title": "Check the eight-frame Un-0 run and its processor budget once after the host fixes.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",

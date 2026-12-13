@@ -28,6 +28,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
 )
@@ -948,11 +949,17 @@ func (builds *validateBuilds) binary(ctx context.Context, checkout string, env [
 	if binary, built := builds.built[at]; built {
 		return binary, nil
 	}
-	identities, err := inferencesurface.LinkFlag(ctx, checkout)
-	if err != nil {
-		return "", err
-	}
-	binary, err := builds.binaries.Binary(ctx, checkout, env, "-ldflags="+identities, "./cmd/validate")
+	// Counting the identities lists the checkout's packages with go, and the build compiles and links, so both share the
+	// machine (quietmachine.Run), saying on standard error where they wait for a timed measurement, and no measurement
+	// starts beside them: a lanes runner's validate built beside Wan's rerun 363e5eb0 (SQA-830).
+	var binary string
+	err = quietmachine.Run(ctx, "the build of validate", os.Stderr, func() error {
+		identities, err := inferencesurface.LinkFlag(ctx, checkout)
+		if err == nil {
+			binary, err = builds.binaries.Binary(ctx, checkout, env, "-ldflags="+identities, "./cmd/validate")
+		}
+		return err
+	})
 	if err != nil {
 		return "", err
 	}

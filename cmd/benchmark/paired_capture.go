@@ -53,13 +53,9 @@ func (hostMachine) Measuring(ctx context.Context, output io.Writer, run func() e
 // WorkBeside names the build and test work beside this process on this machine now (landing.WorkBeside).
 func (hostMachine) WorkBeside() []string { return landing.WorkBeside() }
 
-// machineOf is the machine load runs on: the one it answers for, where it answers for one, or this one.
-func machineOf(load pairedLoad) pairedMachine {
-	if machine, answers := load.(pairedMachine); answers {
-		return machine
-	}
-	return hostMachine{}
-}
+// pairedOpening opens the load a paired measurement passes, taking the card, and answers the inputs the capture binds
+// beside its passes and what closes the load, giving the card up.
+type pairedOpening func(ctx context.Context) (pairedLoad, pairedInputs, func() error, error)
 
 // pairedInputs is what a paired capture binds beside its passes: the frozen protocol, its prompts and forced
 // continuation as token IDs, the checkpoint the load holds, the environment it runs in and the load itself, the
@@ -84,24 +80,48 @@ type pairedArm struct {
 	path   inference.ProjectionPath
 }
 
-// capturePaired passes both arms of the protocol on load and answers the record benchmark -record-paired commits. The
-// control runs the projections the protocol names it by, the candidate those the measured tree serves; each pass puts
-// the load on its arm's path and reads the prompt and its forced continuation (inference.Runner.MeasurePass), in the
+// capturePaired passes both arms of the protocol on the load open opens, under the inputs it answers, and answers the
+// record benchmark -record-paired commits. The control runs the projections the protocol names it by, the candidate
+// those the measured tree serves; each pass puts the load on its arm's path and reads the prompt and its forced
+// continuation (inference.Runner.MeasurePass), in the
 // protocol's order: each prompt's warmups then its rounds, the control first in its even passes, every reading
 // numbered by its place on the load. A pass that fails, whose graphs computed otherwise than its path, or whose decode
 // replayed no graph it captured, is kept as that arm's failure at its place, never run again. Prompts or a forced
 // continuation whose digests are not the protocol's, or a tree that serves the control's projections, are refused
 // before any pass. It prints each pass to progress.
 //
-// The whole measurement holds its machine's measurement turn (pairedMachine, landing.Measuring), waiting for the work
-// that holds the machine first, so the lanes' tests and the landings wait for it to end; each pass names the build and
-// test work that ran beside it all the same (PairedServingReading.Competing), which keeps its round apart from every
-// bound (benchmarkrecord.CheckPairedServing). No pass is taken again in place of one that was.
+// The whole measurement holds machine's measurement turn (pairedMachine, landing.Measuring), taken before open takes
+// the card and given up after the load closes, so it takes the two in the order the lanes take them, the machine and
+// then the card: a calibration that opened its load first held the card while it waited for the machine, and a CUDA
+// lane's test held the machine's shared side while it waited for the card. Waiting for the work that holds the machine
+// first, the lanes' tests and the landings wait for it to end; each pass names the build and test work that ran beside
+// it all the same (PairedServingReading.Competing), which keeps its round apart from every bound
+// (benchmarkrecord.CheckPairedServing). No pass is taken again in place of one that was. A turn never taken opens no
+// load.
 //
 // A loss-limit protocol whose calibration is not yet recorded has no candidate measurement: what it measures is that
 // calibration, the control in both arms, in the same order, for the calibration's rounds, under the protocol as frozen
 // before it (benchmarkrecord.PairedServingProtocol.Calibrating), whatever projections the tree serves.
-func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, progress io.Writer) (benchmarkrecord.PairedServingRecord, error) {
+func capturePaired(ctx context.Context, machine pairedMachine, open pairedOpening, progress io.Writer) (benchmarkrecord.PairedServingRecord, error) {
+	var record benchmarkrecord.PairedServingRecord
+	_, err := machine.Measuring(ctx, progress, func() (err error) {
+		load, inputs, closeLoad, err := open(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, closeLoad()) }()
+		record, err = captureOpened(ctx, load, machine, inputs, progress)
+		return err
+	})
+	if err != nil {
+		return benchmarkrecord.PairedServingRecord{}, err
+	}
+	return record, nil
+}
+
+// captureOpened is capturePaired's capture of the load open opened, inside machine's turn: the protocol's identity,
+// the checks before any pass, and every pass.
+func captureOpened(ctx context.Context, load pairedLoad, machine pairedMachine, inputs pairedInputs, progress io.Writer) (benchmarkrecord.PairedServingRecord, error) {
 	protocol := inputs.Protocol
 	measured, rounds := protocol, protocol.Rounds
 	calibrating := protocol.Rule.Version == benchmarkrecord.PairedServingRuleLossLimit && protocol.Calibration.Record == (artifact.ID{})
@@ -133,13 +153,7 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 	if calibrating {
 		arms[1] = arms[0]
 	}
-	machine := machineOf(load)
-	var record benchmarkrecord.PairedServingRecord
-	_, err = machine.Measuring(ctx, progress, func() error {
-		measured, err := measurePairedPasses(ctx, load, machine, inputs, arms, rounds, progress)
-		record = measured
-		return err
-	})
+	record, err := measurePairedPasses(ctx, load, machine, inputs, arms, rounds, progress)
 	if err != nil {
 		return benchmarkrecord.PairedServingRecord{}, err
 	}
@@ -332,42 +346,52 @@ func runMeasurePaired(ctx context.Context, options options, out, progress io.Wri
 	if err != nil {
 		return err
 	}
-	runner, err := modelcli.OpenRunner(ctx, roots.Store, roots.ResolveModelPath(options.Model), modelcli.BuildOpenOptions(options.Device, nil, 1))
-	if err != nil {
-		return err
-	}
-	defer runner.Close()
-	if runner.ModelID() != protocol.Model {
-		return fmt.Errorf("benchmark: %s loaded %s, not the protocol's checkpoint %s", options.Model, runner.ModelID(), protocol.Model)
-	}
-	served, err := runner.Projections()
-	if err != nil {
-		return err
-	}
-	device, err := runner.DeviceUUID(ctx)
-	if err != nil {
-		return err
-	}
-	// The runner has loaded the model on the card, so the environment names the driver, CUDA and cuBLASLt it runs on.
-	environment, err := runrecord.CurrentEnvironment(device, "cuda")
-	if err != nil {
-		return err
-	}
-	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
-	if err != nil {
-		return err
-	}
-	memory, err := runner.DeviceMemory(ctx)
-	if err != nil {
-		return err
-	}
-	record, err := capturePaired(ctx, runner, pairedInputs{
-		Protocol: protocol, Prompts: prompts, Forced: forced, Model: runner.ModelID(), Environment: environment,
-		Load:    benchmarkrecord.PairedServingLoad{Device: device, Recipe: description.Identity.Recipe, Residency: string(runner.RealizedResidency())},
-		Surface: surface, Commit: commit, Served: served, Budget: memory.FreeBytes,
+	record, err := capturePaired(ctx, hostMachine{}, func(ctx context.Context) (pairedLoad, pairedInputs, func() error, error) {
+		runner, err := modelcli.OpenRunner(ctx, roots.Store, roots.ResolveModelPath(options.Model), modelcli.BuildOpenOptions(options.Device, nil, 1))
+		if err != nil {
+			return nil, pairedInputs{}, nil, err
+		}
+		inputs, err := pairedRunnerInputs(ctx, runner, options.Model, pairedInputs{Protocol: protocol, Prompts: prompts, Forced: forced, Surface: surface, Commit: commit})
+		if err != nil {
+			return nil, pairedInputs{}, nil, errors.Join(err, runner.Close())
+		}
+		return runner, inputs, runner.Close, nil
 	}, progress)
 	if err != nil {
 		return err
 	}
 	return clioptions.WritePrettyJSON(out, record)
+}
+
+// pairedRunnerInputs is inputs with what the runner that loaded model binds of the load: the checkpoint, which must be
+// the protocol's, the projections it serves, the card and the environment it runs in, its recipe and residency, and the
+// card's free bytes with the model loaded.
+func pairedRunnerInputs(ctx context.Context, runner *inference.Runner, model string, inputs pairedInputs) (pairedInputs, error) {
+	if runner.ModelID() != inputs.Protocol.Model {
+		return pairedInputs{}, fmt.Errorf("benchmark: %s loaded %s, not the protocol's checkpoint %s", model, runner.ModelID(), inputs.Protocol.Model)
+	}
+	served, err := runner.Projections()
+	if err != nil {
+		return pairedInputs{}, err
+	}
+	device, err := runner.DeviceUUID(ctx)
+	if err != nil {
+		return pairedInputs{}, err
+	}
+	// The runner has loaded the model on the card, so the environment names the driver, CUDA and cuBLASLt it runs on.
+	environment, err := runrecord.CurrentEnvironment(device, "cuda")
+	if err != nil {
+		return pairedInputs{}, err
+	}
+	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
+	if err != nil {
+		return pairedInputs{}, err
+	}
+	memory, err := runner.DeviceMemory(ctx)
+	if err != nil {
+		return pairedInputs{}, err
+	}
+	inputs.Model, inputs.Environment, inputs.Served, inputs.Budget = runner.ModelID(), environment, served, memory.FreeBytes
+	inputs.Load = benchmarkrecord.PairedServingLoad{Device: device, Recipe: description.Identity.Recipe, Residency: string(runner.RealizedResidency())}
+	return inputs, nil
 }

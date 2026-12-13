@@ -905,9 +905,15 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 		worktree, buildErr := os.MkdirTemp(folder, string(arm)+"-")
 		var binary string
 		if buildErr == nil {
-			if _, buildErr = gitauthority.DetachedCheckout(ctx, root, worktree, commit); buildErr == nil {
-				binary, buildErr = tools.Binary(ctx, worktree, mergeEnvironment(os.Environ(), environment), protocol.Package)
-			}
+			// An arm's checkout and build share the machine (quietmachine.Run): they wait for a timed measurement, and no
+			// measurement starts beside them. Wan's rerun 363e5eb0 lost two trials to a go and a link beside them (SQA-830).
+			buildErr = quietmachine.Run(ctx, fmt.Sprintf("restoration control %s: the %s arm's build", protocol.ID, arm), output, func() error {
+				_, err := gitauthority.DetachedCheckout(ctx, root, worktree, commit)
+				if err == nil {
+					binary, err = tools.Binary(ctx, worktree, mergeEnvironment(os.Environ(), environment), protocol.Package)
+				}
+				return err
+			})
 		}
 		setup, _ := clock.Elapsed()
 		build := runrecord.RestorationBuild{Arm: arm, Commit: commit, SetupNS: uint64(setup)}
@@ -1094,66 +1100,64 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 	return nil
 }
 
-// runTrial runs one trial of arm: it checks the frozen machine and inputs, each input's bytes against its recorded
-// identity (controlChanges), and runs nothing where either changed; it drops the inputs from the page cache, or reads what is resident of them where the protocol starts from a
-// partly resident cache, and records their bytes and resident bytes before the clock; then it runs the arm's binary
-// with the protocol's arguments in the arm's worktree, as a timed cell runs (landing.Measuring), under the data root of
-// the store, the handoff of its attempts (servingattempt.OutputEnvironment), or of a training proof's verification
-// whose run depends on them (provenAttempts), the mark that its load's files are dropped already
-// (servingattempt.LoadDroppedEnvironment) and the mark that the measurement holds the quiet machine; and it
-// records the process's wall, user and system time and peak resident memory, the work seen beside it, the first
-// attempt it handed off, and why it failed, where it did. It returns the trial and every attempt the arm handed off.
+// runTrial runs one trial of arm in one turn of the machine (landing.Measuring), held from before anything the trial
+// reads of the machine until its binary ends: it checks the frozen machine and inputs, each input's bytes against its
+// recorded identity (controlChanges), and runs nothing where either changed; it brings the inputs to the start the
+// protocol froze, dropped or read whole into the page cache, and records their bytes and resident bytes and how long
+// that took; a training proof reads the store's head; then it runs the arm's binary with the protocol's arguments in
+// the arm's worktree, as a timed cell runs, under the data root of the store, the handoff of its attempts
+// (servingattempt.OutputEnvironment), or of a training proof's verification whose run depends on them
+// (provenAttempts), the mark that its load's files are dropped already (servingattempt.LoadDroppedEnvironment) and the
+// mark that the measurement holds the quiet machine; and it records the process's wall, user and system time and peak
+// resident memory, the work seen beside it, the first attempt it handed off, and why it failed, where it did. It
+// returns the trial and every attempt the arm handed off. A trial whose turn never came reads nothing of its inputs
+// and records why. The checks and the start had been taken before the turn, and a landing's lanes that took the
+// machine between two trials evicted a resident start or brought a dropped one back unseen: TabFM's trials waited up to
+// 2 min 10 s after 6.56 GB were read in (SQA-828).
 func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, protocol runrecord.RestorationProtocol, identities map[string]artifact.ID,
 	arm runrecord.RestorationArm, built controlArm, sequence int) (runrecord.RestorationTrial, []artifact.ID) {
 	trial := runrecord.RestorationTrial{Sequence: sequence, Arm: arm}
-	if trial.Changed = controlChanges(protocol, identities); trial.Changed != "" {
-		return trial, nil
-	}
-	clock := processmeasure.NewStopwatch()
-	// A trial begins from the start its protocol froze, prepared here after the bytes were read against their
-	// identities: dropped, or read whole into the page cache, where the count after says whether every page is resident;
-	// one memory pressure left short begins from another start, and the judge keeps it apart (scorecard's Apart). The
-	// previous trial's load and the identity read had warmed a resident start by chance, and TabFM's first trial began
-	// with 5.74 of its 6.56 GB resident.
-	for _, input := range protocol.Inputs {
-		read := processmeasure.DropFromPageCache
-		if protocol.Start == runrecord.LoadStartResident {
-			read = processmeasure.ReadIntoPageCache
-		}
-		size, resident, err := read(input.Path)
-		if err != nil {
-			trial.Failure = fmt.Sprintf("reading the page cache of %s: %v", input.Path, err)
-			return trial, nil
-		}
-		trial.Cache.FileBytes, trial.Cache.ResidentBytes = trial.Cache.FileBytes+size, trial.Cache.ResidentBytes+resident
-	}
-	setup, _ := clock.Elapsed()
-	trial.SetupNS = uint64(setup)
 	handoff := filepath.Join(filepath.Dir(built.worktree), fmt.Sprintf("attempts-%d.json", sequence))
 	environment := []string{dataroot.Env + "=" + filepath.Dir(roots.Store), servingattempt.OutputEnvironment + "=" + handoff, quietmachine.HeldEnvironment + "=1"}
 	if protocol.Start == runrecord.LoadStartDropped {
 		environment = append(environment, servingattempt.LoadDroppedEnvironment+"=1")
 	}
 	// A training proof hands off its verification, whose run depends on its session's attempts (provenAttempts).
-	var before uint64
 	training := protocol.Task == recipe.TaskTraining
 	if training {
 		environment = append(environment, trainingworkflow.VerificationOutputEnvironment+"="+handoff)
-		head, err := storeSequence(roots.Store)
-		if err != nil {
-			trial.Failure = err.Error()
-			return trial, nil
-		}
-		before = head
 	}
+	var before uint64
 	var said bytes.Buffer
 	var receipt processcontrol.Receipt
+	ran := false
 	reading, err := landing.Measuring(ctx, output, func() error {
+		if trial.Changed = controlChanges(protocol, identities); trial.Changed != "" {
+			return nil
+		}
+		if trial.Failure = prepareStart(protocol, &trial); trial.Failure != "" {
+			return nil
+		}
+		if training {
+			head, err := storeSequence(roots.Store)
+			if err != nil {
+				trial.Failure = err.Error()
+				return nil
+			}
+			before = head
+		}
+		ran = true
 		var runErr error
 		receipt, runErr = processcontrol.Run(ctx, processcontrol.Command{Path: built.binary, Args: protocol.Arguments, Dir: built.worktree,
 			Env: mergeEnvironment(os.Environ(), environment), Stderr: &said})
 		return runErr
 	})
+	if !ran {
+		if err != nil && trial.Changed == "" && trial.Failure == "" {
+			trial.Failure = err.Error()
+		}
+		return trial, nil
+	}
 	trial.Competing = reading.Competing
 	trial.WallNS, trial.UserNS, trial.SystemNS, trial.PeakHostBytes = uint64(max(receipt.WallNS, 0)), uint64(max(receipt.UserNS, 0)), uint64(max(receipt.SystemNS, 0)), receipt.PeakResidentBytes
 	attempts, readErr := servingattempt.ReadHandoff(handoff)
@@ -1173,6 +1177,30 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 		trial.Failure = err.Error()
 	}
 	return trial, attempts
+}
+
+// prepareStart brings the protocol's inputs to the start it froze, in the trial's turn of the machine (runTrial):
+// dropped, or read whole into the page cache, where the count after says whether every page is resident; one memory
+// pressure left short begins from another start, and the judge keeps it apart (scorecard's Apart). It records the
+// inputs' bytes, their resident bytes and how long the preparation took on trial, and says why it failed, where it did.
+// The previous trial's load and the identity read had warmed a resident start by chance, and TabFM's first trial began
+// with 5.74 of its 6.56 GB resident.
+func prepareStart(protocol runrecord.RestorationProtocol, trial *runrecord.RestorationTrial) string {
+	clock := processmeasure.NewStopwatch()
+	for _, input := range protocol.Inputs {
+		read := processmeasure.DropFromPageCache
+		if protocol.Start == runrecord.LoadStartResident {
+			read = processmeasure.ReadIntoPageCache
+		}
+		size, resident, err := read(input.Path)
+		if err != nil {
+			return fmt.Sprintf("reading the page cache of %s: %v", input.Path, err)
+		}
+		trial.Cache.FileBytes, trial.Cache.ResidentBytes = trial.Cache.FileBytes+size, trial.Cache.ResidentBytes+resident
+	}
+	setup, _ := clock.Elapsed()
+	trial.SetupNS = uint64(setup)
+	return ""
 }
 
 // storeSequence is the head sequence of the store at storeRoot, read-only: what a training trial's handoff must follow.

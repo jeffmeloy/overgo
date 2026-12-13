@@ -48,6 +48,9 @@ type fakePairedLoad struct {
 	outside    int
 	reads      int
 	beside     func(read int) []string
+	// opened and closed count the load's opens and closes (opening), openedOutside and closedOutside those outside a
+	// turn of its machine.
+	opened, closed, openedOutside, closedOutside int
 }
 
 // Measuring holds the fake machine's measurement turn for run, as landing.Measuring holds the host's.
@@ -57,6 +60,30 @@ func (l *fakePairedLoad) Measuring(_ context.Context, _ io.Writer, run func() er
 	err := run()
 	l.held = false
 	return landing.Reading{}, err
+}
+
+// opening opens the fake load under inputs (pairedOpening), counting its opens and closes and those outside a turn of
+// its machine.
+func (l *fakePairedLoad) opening(inputs pairedInputs) pairedOpening {
+	return func(context.Context) (pairedLoad, pairedInputs, func() error, error) {
+		l.opened++
+		if !l.held {
+			l.openedOutside++
+		}
+		return l, inputs, func() error {
+			l.closed++
+			if !l.held {
+				l.closedOutside++
+			}
+			return nil
+		}, nil
+	}
+}
+
+// captureFake captures inputs on load, its own machine, as benchmark -measure-paired captures them on a runner it opens
+// in its machine's turn.
+func captureFake(ctx context.Context, load *fakePairedLoad, inputs pairedInputs) (benchmarkrecord.PairedServingRecord, error) {
+	return capturePaired(ctx, load, load.opening(inputs), io.Discard)
 }
 
 // WorkBeside is the work the fake machine runs beside the measurement now, beside's for this reading.
@@ -168,7 +195,7 @@ func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
 	surface := strings.Repeat("ab", sha256.Size)
 	protocol, inputs := pairedCaptureCase(t, surface)
 	load := newFakePairedLoad()
-	record := testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+	record := testcheck.Must(captureFake(t.Context(), load, inputs))(t)
 	var order []string
 	for index, prompt := range inputs.Prompts {
 		for pass := range protocol.Warmups + protocol.Rounds {
@@ -211,7 +238,7 @@ func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
 
 	captured := func(t *testing.T, load *fakePairedLoad) benchmarkrecord.PairedServingRecord {
 		t.Helper()
-		return testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+		return testcheck.Must(captureFake(t.Context(), load, inputs))(t)
 	}
 	t.Run("the same decode", func(t *testing.T) {
 		// The candidate decodes slower every other turn: mixed throughput rounds against a control that does not move.
@@ -333,12 +360,12 @@ func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
 		other.Prompts = slices.Clone(inputs.Prompts)
 		other.Prompts[1] = slices.Concat(other.Prompts[1][1:], other.Prompts[1][:1])
 		untouched := newFakePairedLoad()
-		if _, err := capturePaired(t.Context(), untouched, other, io.Discard); err == nil || len(untouched.log) != 0 {
+		if _, err := captureFake(t.Context(), untouched, other); err == nil || len(untouched.log) != 0 {
 			t.Fatalf("a capture of prompts the protocol does not freeze = %v after %d passes, want a refusal before any", err, len(untouched.log))
 		}
 		incumbent := inputs
 		incumbent.Served = inference.NativeProjections
-		if _, err := capturePaired(t.Context(), untouched, incumbent, io.Discard); err == nil || len(untouched.log) != 0 {
+		if _, err := captureFake(t.Context(), untouched, incumbent); err == nil || len(untouched.log) != 0 {
 			t.Fatalf("a capture of a tree serving the control's projections = %v, want a refusal before any pass", err)
 		}
 	})
@@ -360,8 +387,8 @@ func TestPairedEvidencePreservesEarlierCandidates(t *testing.T) {
 		}
 		return nil
 	}
-	earlier := testcheck.Must(capturePaired(t.Context(), slower, earlierInputs, io.Discard))(t)
-	later := testcheck.Must(capturePaired(t.Context(), newFakePairedLoad(), laterInputs, io.Discard))(t)
+	earlier := testcheck.Must(captureFake(t.Context(), slower, earlierInputs))(t)
+	later := testcheck.Must(captureFake(t.Context(), newFakePairedLoad(), laterInputs))(t)
 
 	root := t.TempDir()
 	store := overgodbtest.Create(t, filepath.Join(root, "store"))
@@ -451,7 +478,7 @@ func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 		measured.Decode += time.Duration(pass%3) * time.Millisecond
 		return nil
 	}
-	calibration := testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+	calibration := testcheck.Must(captureFake(t.Context(), load, inputs))(t)
 	native := func(entry string) bool { return strings.HasPrefix(entry, inference.NativeProjections.String()+"@") }
 	if calibration.Candidate != calibration.Control || calibration.Control.Projections != inference.NativeProjections.String() || calibration.Protocol != design ||
 		!slices.ContainsFunc(load.log, native) || slices.ContainsFunc(load.log, func(entry string) bool { return !native(entry) }) {
@@ -487,7 +514,7 @@ func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 	}
 
 	inputs.Protocol = calibrated
-	candidate := testcheck.Must(capturePaired(t.Context(), newFakePairedLoad(), inputs, io.Discard))(t)
+	candidate := testcheck.Must(captureFake(t.Context(), newFakePairedLoad(), inputs))(t)
 	if candidate.Candidate.Projections != inference.ExactProjections.String() || len(candidate.Prompts[0].Rounds) != written.Rounds {
 		t.Fatalf("the candidate ran on %s for %d rounds, want the served exact projections for the protocol's %d", candidate.Candidate.Projections, len(candidate.Prompts[0].Rounds), written.Rounds)
 	}
@@ -517,6 +544,71 @@ func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 			t.Errorf("benchmark -check-paired of the protocol whose decided numbers cite %q = %v, want a refusal naming %q", source, err, reason)
 		}
 	}
+}
+
+// turnRefused is a machine whose measurement turn never comes: its Measuring answers why and runs nothing.
+type turnRefused struct{ *fakePairedLoad }
+
+// Measuring answers that the turn never came, running nothing.
+func (turnRefused) Measuring(context.Context, io.Writer, func() error) (landing.Reading, error) {
+	return landing.Reading{}, errors.New("the turn never came")
+}
+
+// TestAPairedMeasurementTakesTheMachineBeforeTheCard holds a paired measurement, a calibration as a comparison, to the
+// order the lanes take the machine and the card (restoration-trials/quiet-machine): its one measurement turn is taken
+// before the load opens, which takes the card, and given up after the load closes, whether the capture passed, the
+// capture refused the load, or the open failed; a turn that never comes opens no load. A Gemma calibration had opened
+// its load first and held the card while it waited for the machine, which a CUDA lane's test held while it waited for
+// the card.
+func TestAPairedMeasurementTakesTheMachineBeforeTheCard(t *testing.T) {
+	surface := strings.Repeat("d4", sha256.Size)
+	_, inputs := pairedCaptureCase(t, surface)
+	for _, capture := range []struct {
+		name    string
+		inputs  func() pairedInputs
+		refused string
+	}{
+		{name: "a comparison", inputs: func() pairedInputs { return inputs }},
+		{name: "a calibration", inputs: func() pairedInputs {
+			_, calibrating, _ := calibratingPairedCase(t, strings.Repeat("e5", sha256.Size))
+			return calibrating
+		}},
+		{name: "a refused load", refused: "control's", inputs: func() pairedInputs {
+			incumbent := inputs
+			incumbent.Served = inference.NativeProjections
+			return incumbent
+		}},
+	} {
+		t.Run(capture.name, func(t *testing.T) {
+			load := newFakePairedLoad()
+			_, err := captureFake(t.Context(), load, capture.inputs())
+			if capture.refused == "" {
+				testcheck.NoError(t, err)
+			} else if err == nil || !strings.Contains(err.Error(), capture.refused) {
+				t.Fatalf("the capture = %v, want it refused naming %q", err, capture.refused)
+			}
+			if load.turns != 1 || load.opened != 1 || load.closed != 1 || load.openedOutside != 0 || load.closedOutside != 0 || load.held {
+				t.Fatalf("the capture took %d turns, opened its load %d times (%d outside the turn) and closed it %d times (%d outside), holding the turn after: %t; want one turn holding the one open and close",
+					load.turns, load.opened, load.openedOutside, load.closed, load.closedOutside, load.held)
+			}
+		})
+	}
+	t.Run("a failed open", func(t *testing.T) {
+		load := newFakePairedLoad()
+		failed := func(context.Context) (pairedLoad, pairedInputs, func() error, error) {
+			load.opened++
+			return nil, pairedInputs{}, nil, errors.New("the card is gone")
+		}
+		if _, err := capturePaired(t.Context(), load, failed, io.Discard); err == nil || !strings.Contains(err.Error(), "the card is gone") || load.turns != 1 || load.held || len(load.log) != 0 {
+			t.Fatalf("a capture whose open failed = %v after %d turns, holding the turn after: %t, %d passes; want the open's error, one turn given up and no pass", err, load.turns, load.held, len(load.log))
+		}
+	})
+	t.Run("a turn that never comes", func(t *testing.T) {
+		load := newFakePairedLoad()
+		if _, err := capturePaired(t.Context(), turnRefused{load}, load.opening(inputs), io.Discard); err == nil || load.opened != 0 || len(load.log) != 0 {
+			t.Fatalf("a capture whose turn never came = %v after %d opens and %d passes; want why, and no load opened", err, load.opened, len(load.log))
+		}
+	})
 }
 
 // TestAPairedMeasurementHoldsTheMachinesTurn runs benchmark -measure-paired's producer (capturePaired) on a fake load
@@ -554,7 +646,7 @@ func TestAPairedMeasurementHoldsTheMachinesTurn(t *testing.T) {
 		protocol, inputs := pairedCaptureCase(t, surface)
 		load := newFakePairedLoad()
 		load.beside = work
-		record := testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+		record := testcheck.Must(captureFake(t.Context(), load, inputs))(t)
 		var readings struct {
 			Prompts []struct {
 				Warmups []map[string]map[string]any `json:"warmups"`
@@ -621,7 +713,7 @@ func TestAPairedMeasurementHoldsTheMachinesTurn(t *testing.T) {
 	busy := newFakePairedLoad()
 	from = readsBefore(2, 4, 1+8)
 	busy.beside = within(from+1, from+4)
-	calibration := testcheck.Must(capturePaired(t.Context(), busy, inputs, io.Discard))(t)
+	calibration := testcheck.Must(captureFake(t.Context(), busy, inputs))(t)
 	recordPath := filepath.Join(t.TempDir(), "calibration.json")
 	testcheck.NoError(t, os.WriteFile(recordPath, testcheck.Must(json.Marshal(calibration))(t), 0o644))
 	if _, err := recordPaired(t.Context(), protocolPath, recordPath, store, inputs.Surface); err == nil ||

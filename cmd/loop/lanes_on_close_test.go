@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -9,11 +10,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
 
@@ -279,5 +283,94 @@ func TestTheLanesRunnerSurvivesItsOwnHandoff(t *testing.T) {
 	}
 	if said := waited(last); !strings.HasPrefix(said, "runs;") {
 		t.Errorf("the runner started after the others ended said %q", said)
+	}
+}
+
+// TestStartLanesRunnerAndToolBuildsWait holds the builds the loop starts to the machine's shared side (SQA-830): with
+// the machine's turn asked for alone, as a timed measurement asks for it, a lanes runner's start (buildChecker, which
+// builds the gate too) and a run's validate (validateBuilds) wait for the ask before any go runs, saying so on standard
+// error, and build once it is let go. A runner's successor and its validate built beside Wan's rerun 363e5eb0 as a
+// models lane yielded, whose first two trials ran beside their link and go.
+func TestStartLanesRunnerAndToolBuildsWait(t *testing.T) {
+	// Serial: the builds take the host's machine, as the loop's own do, and say their waits on this process's standard
+	// error; a runner's start reads the data root from this process's environment.
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	t.Setenv(dataroot.Env, t.TempDir())
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", "package main\n\nfunc main() {}\n")
+	gitFixture(t, root, "init", "-q", "-b", "master")
+	gitFixture(t, root, "add", ".")
+	gitFixture(t, root, "commit", "-q", "-m", "a runner")
+	trunk := trunkAt(t, root)
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
+
+	read, write, err := os.Pipe()
+	testcheck.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = write
+	var mu sync.Mutex
+	var said strings.Builder
+	var asked func() error
+	var released error
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		lines := bufio.NewScanner(read)
+		for lines.Scan() {
+			mu.Lock()
+			said.WriteString(lines.Text() + "\n")
+			if strings.Contains(lines.Text(), "waiting for a timed measurement") && asked != nil {
+				released, asked = asked(), nil
+			}
+			mu.Unlock()
+		}
+	}()
+	var restored sync.Once
+	restore := func() {
+		restored.Do(func() {
+			os.Stderr = stderr
+			testcheck.NoError(t, write.Close())
+			<-copied
+			testcheck.NoError(t, read.Close())
+		})
+	}
+	t.Cleanup(restore)
+	// built asks for the machine alone, as a timed measurement does (its turn gate, named as quietmachine names it), runs
+	// build, and answers what build answered and whether the ask was let go while build waited, saying so.
+	built := func(build func() error) (error, bool) {
+		var hold func() error
+		testcheck.NoError(t, processcontrol.AwaitResource(t.Context(), func() (err error) {
+			hold, err = processcontrol.HoldResource(quietmachine.Name + "-exclusive")
+			return err
+		}))
+		mu.Lock()
+		asked, released = hold, nil
+		mu.Unlock()
+		err := build()
+		mu.Lock()
+		defer mu.Unlock()
+		waited := asked == nil
+		if !waited {
+			released, asked = asked(), nil
+		}
+		testcheck.NoError(t, released)
+		return err, waited
+	}
+
+	if err, waited := built(func() error { return startLanesRunner(t.Context(), trunk) }); err != nil || !waited {
+		restore()
+		t.Errorf("a lanes runner's start beside a timed measurement's ask = %v, having waited for it %t; want it to wait, saying so, then start the runner:\n%s", err, waited, said.String())
+	}
+	builds := &validateBuilds{}
+	err, waited := built(func() error {
+		_, err := builds.binary(t.Context(), root, os.Environ())
+		return err
+	})
+	testcheck.NoError(t, builds.remove())
+	// The fixture holds none of the inference surface, so the identities the build links refuse once the build runs.
+	if !waited || err == nil || !strings.Contains(err.Error(), "inference surface") {
+		restore()
+		t.Errorf("validate's build beside a timed measurement's ask = %v, having waited for it %t; want it to wait, saying so, then count the checkout's identities:\n%s", err, waited, said.String())
 	}
 }

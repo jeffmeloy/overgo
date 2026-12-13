@@ -40,6 +40,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -428,19 +429,23 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			reach := dueReachOf(ctx, *root)
 			ctx = context.WithValue(ctx, dueReachKey{}, reach)
 			lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine, Yields: lanesYield(ctx, *root)}
-			if err := lanes.beforePlanning(reach); err != nil {
-				return err
-			}
-			if lanes.Suites, err = cycleSuites(ctx, *root); err != nil {
-				return err
-			}
-			if *reached {
-				if err := lanes.beforePlanning(reach); err != nil {
+			// The planning lists packages and reads reach with go, so it shares the machine (quietmachine.Run) as each lane's
+			// step does: it waits for a timed measurement, and no measurement starts beside it (SQA-830).
+			planned := quietmachine.Run(ctx, "validate -run -lanes: the lanes' planning", output, func() (err error) {
+				if err = lanes.beforePlanning(reach); err != nil {
 					return err
 				}
-				if lanes.Standing, err = reachedStanding(ctx, *root, kept); err != nil {
+				if lanes.Suites, err = cycleSuites(ctx, *root); err != nil || !*reached {
 					return err
 				}
+				if err = lanes.beforePlanning(reach); err != nil {
+					return err
+				}
+				lanes.Standing, err = reachedStanding(ctx, *root, kept)
+				return err
+			})
+			if planned != nil {
+				return planned
 			}
 			return executeRun(ctx, output, *root, storeRoot, nil, lanes, scope)
 		}

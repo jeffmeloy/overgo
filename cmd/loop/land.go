@@ -24,6 +24,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 )
 
 // Landing a row is a fixed sequence around the one thing a worker authors:
@@ -210,8 +211,14 @@ func buildChecker(ctx context.Context, trunk processlock.Trunk, root, output, co
 	// The build is told the commit it was built from (builtCommit): go stamps a build from the git root it finds above
 	// its module, and takes only a directory named .git for one, so in this worktree, whose .git is a file, it stamped
 	// the main checkout's HEAD and uncommitted changes, and the runner said "with its tree's changes" of a clean build
-	// (runner-from-commit).
-	return build("go", "-C", tree, "build", "-ldflags=-X main.builtCommit="+commit, "-o", output, command)
+	// (runner-from-commit). The build shares the machine (quietmachine.Run), saying on standard error where it waits for
+	// a timed measurement, and no measurement starts beside it: a runner's successor built beside Wan's rerun 363e5eb0,
+	// whose first two trials ran beside its link and go (SQA-830).
+	err = quietmachine.Run(ctx, "the build of "+command, os.Stderr, func() (built error) {
+		refusal, built = build("go", "-C", tree, "build", "-ldflags=-X main.builtCommit="+commit, "-o", output, command)
+		return built
+	})
+	return refusal, err
 }
 
 // Gate lands the row through the small gate, built from the tree it lands

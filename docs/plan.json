@@ -1683,39 +1683,6 @@
   ],
   "decisions": [
     {
-      "id": "linux-restoration-scope",
-      "question": "All 17 pinned Linux restoration targets came from loads with no recorded start state, and the frozen scorecard 20261211T004147Z names no device libraries on 182 serving cells. Pay for matched controls (build the historical commits, reconstruct on the card each control linux-evidence/recover cannot recover from immutable evidence, record an environment substitution for the frozen scorecard), or re-pin the Linux baseline to a new library-aware dropped-files scorecard and certify current behaviour separately, keeping the old verdicts visible as history? (linux-evidence/reconstruct, a step the plan cannot block alone, is not dispatched before the answer.)",
-      "options": [
-        "matched controls: reconstruct every key recover cannot recover, keeping 32725959b's six substitutions and the other eleven pins (the owner's plan 499fc308d)",
-        "re-pin: a clean library-aware dropped-files scorecard becomes the Linux baseline; the 17 targets stay visible as unverifiable history; close certifies current behaviour only"
-      ],
-      "recommendation": "matched controls: reconstruct every key recover cannot recover, keeping 32725959b's six substitutions and the other eleven pins (the owner's plan 499fc308d)",
-      "blocks": [
-        "restoration-controls",
-        "scorecard-regressed-c24f1dc88d442313",
-        "scorecard-regressed-ff9470d1916d140b",
-        "scorecard-regressed-7c1f81e862bd12f9"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change"
-    },
-    {
-      "id": "gemma-serving-default",
-      "question": "Gemma 4 12B serves exact F32 projections since 4a5cebea1, landed unmeasured; paired against native it loses every bound (first output 3.5x at 312 tokens, 2.6x at 8504; throughput 6-17% lower; +11.2 GB at 8504; context 32,768 vs 262,144). Native parts from transformers on cases 0 and 2406. Native products with prompt attention over fresh keys and values (int8 cells kept; path native-products-fresh-cells-cache at 99f4144ef) holds both, 22 of 24 answers identical, worst token 0.0305, and against native: first output 77.7 vs 81.4 ms at 312, 993 vs 1311 at 4096, 2229 vs 2930 at 8504, peak memory and context equal; it decodes with the same graphs as native, so its throughput rounds land either side of native's (33.7 vs 33.8, 33.15 vs 33.16, 32.6 vs 32.4 tok/s) and the frozen protocol reads them inconclusive, never held. The compensated candidate also holds both (23 of 24) but is 8 ms slower at 312, a full extra BF16 GEMM at the card's peak. Which should serve?",
-      "options": [
-        "keep exact serving until gemma-native-precision/do lands a path that holds both cases within the paired bounds",
-        "restore native serving now and record cases 0 and 2406 as a known answer difference from transformers until gemma-native-precision/do closes it",
-        "serve native products with fresh prompt attention, and let the protocol hold a throughput bound between arms that execute the same decode digest",
-        "serve the compensated candidate, accepting 8 ms more first output at 312 tokens for one more identical answer"
-      ],
-      "recommendation": "serve native products with fresh prompt attention, and let the protocol hold a throughput bound between arms that execute the same decode digest",
-      "blocks": [
-        "linux-close"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change"
-    },
-    {
       "id": "substitution-allowance",
       "question": "The six substitutions approved in 32725959b (needle, Un-0 image load, Fractale, timesfm, webssl, ViTXL load) each pin the bare reading with allowance 0, so a matched control at exactly the same speed fails about half the time. Should each substitution carry the allowance its own reading measured (its noise envelope from the attempts that set it), as every filed decline does, or stay a bare reading?",
       "options": [

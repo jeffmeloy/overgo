@@ -1059,8 +1059,7 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 	})
 	trial.Competing = reading.Competing
 	trial.WallNS, trial.UserNS, trial.SystemNS, trial.PeakHostBytes = uint64(max(receipt.WallNS, 0)), uint64(max(receipt.UserNS, 0)), uint64(max(receipt.SystemNS, 0)), receipt.PeakResidentBytes
-	var attempts []artifact.ID
-	readErr := jsonfile.DecodeStrict(handoff, &attempts)
+	attempts, readErr := servingattempt.ReadHandoff(handoff)
 	if training {
 		attempts, readErr = trainingAttempts(ctx, roots.Store, protocol.Recipe, handoff, before)
 	}

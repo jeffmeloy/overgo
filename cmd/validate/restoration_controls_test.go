@@ -16,10 +16,12 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/servingattempt"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -668,5 +670,54 @@ func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
 		t.Fatalf("the resumed run = %v, with the orphan's %d dependents, records %d with trials %v, and its folder left %t:\n%s\n"+
 			"want the orphan set aside, one record of the two kept trials and the third run again, and the folder removed", err, len(dependents), len(records), sequences,
 			left == nil, said.String())
+	}
+}
+
+// TestAHistoricalArmsOneAttemptHandoffIsRead holds a restoration trial to reading a historical arm's handoff in the form
+// its build wrote (restoration-trials/handoff, servingattempt.ReadHandoff): builds from 65e40939c until
+// contended-siblings/do (0693992c4, SQA-739) hand off their measured request's attempt as one ID, a JSON string, where
+// later builds write a list, and the first pair on the card failed every control trial on it, the arm read as handing
+// off no serving attempt. Both arms here are such a build, writing the one-ID form of a published attempt; every trial
+// of the run's record names that attempt, none failing.
+func TestAHistoricalArmsOneAttemptHandoffIsRead(t *testing.T) {
+	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
+	t.Setenv(quietmachine.HeldEnvironment, "1")
+	fixture := newRestorationFixture(t, []restorationLoad{{name: "historical", column: metric.Load, commit: strings.Repeat("a", 40)}})
+	weights := []byte("the historical control's model, one file")
+	path := filepath.Join(fixture.roots.Models, "historical.safetensors")
+	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
+	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
+	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/historical model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
+		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
+	handedOff := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+		Model: model, Recipe: fixture.scopes["historical"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: strings.Repeat("a", 40),
+		Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
+		Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
+	testcheck.NoError(t, store.Close())
+
+	// The arms' command writes the measured attempt's ID alone, as cmd/recipe's handoffAttempt did before SQA-739.
+	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
+		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `"`+handedOff.String()+`"`))
+	runTestGit(t, fixture.repo, "add", "-A")
+	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "a historical arm's command")
+	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	fixture.machine = testcheck.Must(controlMachine())(t)
+	fixture.models["historical"], fixture.inputs = model, map[string]runrecord.RestorationInput{"historical": {Path: path, Bytes: uint64(len(weights))}}
+	protocol := fixture.freeze("historical")
+	fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
+		fixture.replacement("historical", "replace-historical", fixture.targets["historical"], protocol.ID, "its load start was never recorded")}, nil))
+
+	var said bytes.Buffer
+	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["historical"], fixture.pinned}, &said)
+	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
+	if err != nil || len(records) != 1 || len(records[0].Trials) != 2*protocol.Trials || slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
+		return trial.Attempt != handedOff || trial.Failure != "" || trial.Changed != ""
+	}) {
+		t.Fatalf("the run of arms that hand off one attempt ID = %v, records %+v:\n%s\nwant one record whose every trial names %s, none failing", err, records, said.String(), handedOff)
 	}
 }

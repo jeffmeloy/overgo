@@ -20,19 +20,6 @@
       "title": "Check the smallest approved request before longer comparisons",
       "steps": [
         {
-          "id": "handoff",
-          "title": "A restoration trial reads a historical arm's handoff in either form: the one attempt ID builds wrote before SQA-739, or the list",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestAHistoricalArmsOneAttemptHandoffIsRead$'",
-          "files": [
-            "internal/servingattempt/servingattempt.go",
-            "internal/servingattempt/servingattempt_test.go",
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/run.go"
-          ],
-          "rationale": "first-pair's harness fault: every control trial failed, as the control build 62281ce1e writes its handoff as one attempt ID (a JSON string), the form before SQA-739 made it a list, and the runner reads only the list. Historical builds are fixed, so the reader takes both forms in one home (servingattempt) for every caller. Test end to end through the restoration fixture with an arm writing the old form."
-        },
-        {
           "id": "first-pair",
           "title": "Check Un-0 at eight frames once before longer first-output runs.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",

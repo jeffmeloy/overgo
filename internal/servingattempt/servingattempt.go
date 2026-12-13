@@ -20,6 +20,7 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/strictjson"
 )
 
 // OutputEnvironment names an invocation-owned file that recipe measure writes
@@ -30,6 +31,32 @@ import (
 // work. A handoff of the first alone had left twelve contended readings live
 // (SQA-739).
 const OutputEnvironment = "OVERGO_SERVING_ATTEMPT_OUTPUT"
+
+// ReadHandoff reads the serving attempts an invocation handed off in the file OutputEnvironment named to it, in the form
+// its build wrote: the list every build writes since contended-siblings/do (0693992c4, SQA-739), the measured request's
+// attempt first; or the one attempt ID, a JSON string, that builds from 65e40939c until then wrote, the measured
+// request's alone, which a restoration control's historical arm built from such a commit writes still. Each form is read
+// strictly, and the file is refused where it holds neither. The one ID loses nothing a control counts: a trial counts
+// its arm's first attempt, and the trial's claim sets aside every further attempt such a build published, handed off or
+// not (scorecard.CloseControlClaim). A validate -run cell and a restoration trial read every handoff here.
+func ReadHandoff(path string) ([]artifact.ID, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if strictjson.Kind(data) == strictjson.KindString {
+		var attempt artifact.ID
+		if err := strictjson.DecodeBytes(data, &attempt); err != nil {
+			return nil, fmt.Errorf("the handoff %s names one attempt that cannot be read: %w", path, err)
+		}
+		return []artifact.ID{attempt}, nil
+	}
+	var attempts []artifact.ID
+	if err := strictjson.DecodeBytes(data, &attempts); err != nil {
+		return nil, fmt.Errorf("the handoff %s holds neither one attempt nor a list of them: %w", path, err)
+	}
+	return attempts, nil
+}
 
 // LoadDroppedEnvironment names the mark a harness sets for a measuring process whose load's files it dropped from the
 // page cache itself, just before it started the process, recording the state the load starts from: the process then

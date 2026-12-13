@@ -1486,7 +1486,7 @@ func acquireServing(ctx context.Context, output io.Writer, root, name string, ar
 	path := filepath.Join(scratch, "attempt.json")
 	environment = append(slices.Clone(environment), servingattempt.OutputEnvironment+"="+path)
 	err = runCell(ctx, output, root, name, args, environment...)
-	readErr := jsonfile.DecodeStrict(path, &attempts)
+	attempts, readErr := servingattempt.ReadHandoff(path)
 	if errors.Is(readErr, os.ErrNotExist) && err != nil {
 		return nil, err
 	}

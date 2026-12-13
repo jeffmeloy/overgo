@@ -62,6 +62,8 @@ type restorationFixture struct {
 	protocols   map[string]runrecord.RestorationProtocol
 	// inputs are the file a key's control loads where a test gives one in place of the fixture's (freeze).
 	inputs map[string]runrecord.RestorationInput
+	// machine is the machine a control is frozen on where a test gives one in place of the fixture's (freeze).
+	machine string
 }
 
 // newRestorationFixture publishes the loads' records and commits the plan that files their declines.
@@ -186,7 +188,7 @@ func (fixture *restorationFixture) freeze(name string, together ...string) runre
 	protocol := runrecord.RestorationProtocol{
 		Version: artifact.InitialDocumentVersion, Comparisons: comparisons,
 		Model: fixture.models[name], Recipe: fixture.scopes[name], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{cmp.Or(fixture.inputs[name], runrecord.RestorationInput{Path: "/models/" + name, Bytes: 1000})},
-		Machine: "host fixture", Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
+		Machine: cmp.Or(fixture.machine, "host fixture"), Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
 		Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: map[string]string{},
 	}

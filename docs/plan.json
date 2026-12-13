@@ -26,6 +26,9 @@
           "files": [
             "internal/hostmath",
             "internal/oscillatorimage",
+            "internal/overgodb",
+            "internal/corepool",
+            "internal/processmeasure",
             "docs/plan.json"
           ],
           "rationale": "The pilot (record 5e233d18) restored Un-0's 8-frame whole output, 67.9 ms control to 58.9 ms candidate, but displaced processor time, 1.29 s to 1.93 s a run against an allowance of 0.44 s. Find the change since 62281ce1e that spends it (parallel host kernels are the first suspect), measure both builds on the host, and remove the overhead without giving back the wall. Same machinery for every model."
@@ -240,6 +243,77 @@
       ]
     },
     {
+      "id": "host-throughput",
+      "title": "Remove the host bottlenecks every model pays: pageable synchronous weight uploads, JSON store checkpoints, reflective launches and scalar decoders",
+      "steps": [
+        {
+          "id": "pinned-upload",
+          "title": "A weight load streams through pinned reader buffers on its own copy stream and overlaps hashing and conversion across lanes, as expert residency already uploads (expert_residency.go:1858-1878): one upload mechanism for every model.",
+          "verify": "go test -tags cudatest -count=1 ./internal/modeldevice -run '^TestALoadStreamsPinnedBuffersOnACopyStream$'",
+          "card_work": true,
+          "files": [
+            "internal/modeldevice",
+            "internal/quant",
+            "internal/cuda/driver"
+          ],
+          "rationale": "device_load.go:440 reads into pageable buffers and :609/:683 upload each slice through worker.Do's blocking MemcpyHtoD (device_tensor_store.go:61-65), a hidden driver staging copy per piece; :554-564 hashes serially before dispatch and :667-688 dequantizes on the uploading goroutine. Back the ring with MemHostAlloc, MemcpyHtoDAsync on a copy stream synced at wrap, hash and convert in parallel. Measure cold and warm loads (Flash Next 34.6 s, image/VQA ~13 s) before and after.",
+          "depends_on": [
+            "linux-close/close",
+            "no-magic-numbers/machine-bounds"
+          ]
+        },
+        {
+          "id": "store-checkpoints",
+          "title": "The store opens from compact binary checkpoints without decoding JSON, its small blobs live in small.pack, and scorecard history and dataset materialization decode only what they keep.",
+          "verify": "go test -count=1 ./internal/overgodb -run '^TestABinaryCheckpointOpensWithoutDecodingJSON$'",
+          "files": [
+            "internal/overgodb",
+            "internal/scorecard",
+            "internal/trainingdata"
+          ],
+          "rationale": "Every Open parses 199.1 MiB of JSON checkpoints (artifacts 60.2M, commits 55.5M with [32]byte IDs as integer arrays, contents 35.8M, lineage 31.2M for 2.15M edges, aliases 14.8M) into the heap; a binary, mmap-able form is ~65 MiB. PackSmallBlobs exists but small.pack is empty beside 31k loose blobs. History pages decode 21.2 MB / 172k objects; materializer.go:348 resolves before filtering. Same bytes read back; JSON kept until the binary form is verified.",
+          "depends_on": [
+            "linux-close/close",
+            "restoration-trials/un0-processor"
+          ]
+        },
+        {
+          "id": "launch-path",
+          "title": "Every ungraphed kernel launch, GEMM and cuDNN call submits with no reflection, boxing or per-call pinning, folding in the pattern wan-experiments/launch-abi proves.",
+          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestAnUngraphedLaunchAllocatesNothing$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/driver",
+            "internal/cuda/cublas",
+            "internal/cuda/cudnn",
+            "internal/cuda/cublaslt"
+          ],
+          "rationale": "fallback.go:93-147 boxes every scalar into ...any, allocates []unsafe.Pointer and calls reflect.ValueOf(...).Elem().Size() per argument per ungraphed launch. 30 runtime.Pinner sites pin per call: driver 19, cublas 4, cudnn 4, cublaslt 1, card 1, resource 1. A worker-owned pinned argument area serves them all. Measure allocations and host submission time per launch before and after.",
+          "depends_on": [
+            "wan-experiments/launch-abi"
+          ]
+        },
+        {
+          "id": "simd-and-syncs",
+          "title": "The hottest quant block decoders run AVX2 kernels equal to the scalar code bit for bit, and executor host synchronizations between dependent launches become stream events or deferred frees, both chosen by profile.",
+          "verify": "go test -count=1 ./internal/quant -run '^TestAVX2BlockDecodersMatchScalar$' \u0026\u0026 go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestNoDependentLaunchWaitsOnTheHost$'",
+          "card_work": true,
+          "files": [
+            "internal/quant",
+            "internal/hostmath",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Only internal/hostexpert has assembly; internal/quant and internal/hostmath are scalar Go, and quant decodes inside every converted load. Start with Q8_0, Q4_K/Q6_K and BF16/FP16 packing as the profile after pinned-upload ranks them, with feature detection. Audit the 30+ StreamSynchronize sites (executor.go:1874, :2910, int8_convrot_merge.go:129, moe_host.go:200, moe_matrix.go:225) for events or deferred frees in prefill and MoE steps.",
+          "depends_on": [
+            "host-throughput/pinned-upload",
+            "wan-experiments/packing",
+            "wan-experiments/ada-scheduling"
+          ]
+        }
+      ]
+    },
+    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -253,7 +327,9 @@
           ],
           "rationale": "SQA-807. Use Linux closure identities for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Bind machine, kernels, masks and Q/K/V. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse captures. Keep fit and held-out clips separate. Check parity on host. Compare Windows only on matched hardware, models, requests, cache and quality. Report unmatched results separately.",
           "depends_on": [
-            "linux-close/close"
+            "linux-close/close",
+            "host-throughput/pinned-upload",
+            "host-throughput/store-checkpoints"
           ]
         }
       ]

@@ -16,20 +16,19 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-dbb460b2b672d2ab",
-      "title": "Restore pocket-tts speech load-time to 171.412041 ms",
+      "id": "scoped-measurement",
+      "title": "Keep targeted measurements within the requested models and validations",
       "steps": [
         {
           "id": "do",
-          "title": "Verify pocket-tts speech load-time after BF16 expansion with the original 171.412041 ms target.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041",
+          "title": "Choose the run scope before admitting or benchmarking trained models.",
+          "verify": "go test ./cmd/validate -count=1 -run '^(TestOneModelsCellsAreMeasuredAlone|TestATrainedModelIsMeasuredOnce|TestATrainedModelHasItsBenchmarkBeforeItsGuard)$'",
           "files": [
+            "cmd/validate/main.go",
+            "cmd/validate/only_model_test.go",
             "docs/plan.json"
           ],
-          "rationale": "Note: 32725959b showed that removing the pre-read alone did not explain the residual. Re-measure the same speech recipe, workload, environment, cache start and attempts through the normal measurement command after speech-load/do. Loader-only timing earns no credit. Keep the target and prior evidence. If the gap remains, compare the remaining stages against overgo_lead/loadcold/pair_results.txt.",
-          "depends_on": [
-            "speech-load/do"
-          ]
+          "rationale": "Note: The pocket-tts speech-proof run benchmarked an unrelated trained Qwen before selecting its one cell. Restrict automatic admission to full and cells runs without model or validation filters. Preserve explicit trained measurements, first readings and all scorecard targets. Check before the next targeted run."
         }
       ]
     },

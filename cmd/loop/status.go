@@ -22,14 +22,15 @@ const percent = 100
 
 // workStatus is the state of the work in a checkout, as the owner asks for it: the dispatched step or why none is,
 // the last commit, the decisions waiting on the owner's answer (an act only the owner takes; one that changes a standing
-// rule is the lead's to answer, doctrine-answer) while the other rows run, and the week's pace.
+// rule is the lead's to answer, doctrine-answer) while the other rows run, and the campaign's pace.
 type workStatus struct {
 	Read            time.Time    `json:"read"`
 	Dispatched      string       `json:"dispatched"`
 	LastCommit      string       `json:"last_commit"`
 	WaitingForOwner []string     `json:"waiting_for_owner,omitempty"`
-	Week            landing.Pace `json:"week"`
-	// Day is the day's delivery, the five measures the session start prints too (review-fixes/status-measures).
+	Pace            landing.Pace `json:"pace"`
+	// Day is the delivery since the last measured milestone, the five measures the session start prints too
+	// (review-fixes/status-measures).
 	Day landing.Delivery `json:"day"`
 	// Worklist is the refusals by the rule or test that made each, most first (refusal-advice/worklist).
 	Worklist []landing.WorkItem `json:"worklist,omitzero"`
@@ -216,7 +217,7 @@ func (owes retestOwes) String() string {
 
 // statusOf is the status of a checkout whose dispatch line, last commit, plan and pace are given.
 func statusOf(read time.Time, dispatched, lastCommit string, document plan.Plan, pace landing.Pace) workStatus {
-	status := workStatus{Read: read, Dispatched: dispatched, LastCommit: lastCommit, Week: pace}
+	status := workStatus{Read: read, Dispatched: dispatched, LastCommit: lastCommit, Pace: pace}
 	for _, decision := range document.Decisions {
 		if decision.Answer == "" && decision.IsOwnersAct() {
 			status.WaitingForOwner = append(status.WaitingForOwner, decision.ID+": "+decision.Question)
@@ -242,7 +243,7 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 		return err
 	}
 	now := time.Now()
-	pace, err := landing.WeekPace(trunk, now)
+	pace, err := landing.CampaignPace(ctx, trunk, now)
 	if err != nil {
 		return err
 	}
@@ -284,8 +285,9 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 	if err := jsonfile.Write(path, status, clioptions.PrivateFileMode); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(said, "dispatched: %s\nlast commit: %s\nwaiting for the owner: %d\nweek: %.1f commits a day, %.0f%% of attempts failed, %.1f idle hours\n",
-		status.Dispatched, status.LastCommit, len(status.WaitingForOwner), status.Week.LandingsPerDay, percent*status.Week.RefusedShare, status.Week.IdleHours)
+	_, err = fmt.Fprintf(said, "dispatched: %s\nlast commit: %s\nwaiting for the owner: %d\ncampaign since %s (%s): %.1f commits a day, %.0f%% of attempts failed, %.1f idle hours\n",
+		status.Dispatched, status.LastCommit, len(status.WaitingForOwner), status.Pace.Since.Format(time.DateTime), status.Pace.Opened, status.Pace.LandingsPerDay,
+		percent*status.Pace.RefusedShare, status.Pace.IdleHours)
 	if err != nil {
 		return err
 	}

@@ -39,8 +39,8 @@ func TestFixtureLanding(t *testing.T) {
 // TestALandingEndedFromOutsideLeavesItsAttempt ends a landing from outside while it waits for the card's turn at its
 // check, as the cycle-lanes/do landing was ended at 18:01 on 2026-11-15 and left no entry in landing_waits.json, so the
 // day's first-attempt rate and gate hours read better than the day was. While the landing runs, its record is written
-// and left out of the week's pace, as it has no outcome yet; once its process is gone, the week reads it as a refused
-// attempt and the day as a commit attempt failed at verify, the stage it had reached.
+// and left out of the delivery, as it has no outcome yet; once its process is gone, the delivery reads it as a commit
+// attempt failed at verify, the stage it had reached, with its time.
 func TestALandingEndedFromOutsideLeavesItsAttempt(t *testing.T) {
 	t.Parallel()
 	turnName := testcheck.MachineName("landing-ended-outside")
@@ -76,16 +76,14 @@ func TestALandingEndedFromOutsideLeavesItsAttempt(t *testing.T) {
 	}
 	var runs []spent
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs))
-	if running := testcheck.Must(WeekPace(trunkAt(t, fixture.repo), time.Now()))(t); len(runs) != 1 || !runs[0].Ended.IsZero() || running.RefusedShare != 0 {
-		t.Errorf("while the landing waits its record reads %+v and the week's pace %+v; want one run with no end, left out of the pace", runs, running)
+	if running := testcheck.Must(DayDelivery(ctx, fixture.repo, time.Now(), ""))(t); len(runs) != 1 || !runs[0].Ended.IsZero() || len(running.Refused) != 0 || running.GateHours != 0 {
+		t.Errorf("while the landing waits its record reads %+v and the delivery %d attempts failed over %.4f gate hours; want one run with no end, left out of both",
+			runs, len(running.Refused), running.GateHours)
 	}
 
 	testcheck.NoError(t, landing.Process.Kill())
 	_ = landing.Wait()
 	now := time.Now()
-	if pace := testcheck.Must(WeekPace(trunkAt(t, fixture.repo), now))(t); pace.RefusedShare != 1 {
-		t.Errorf("the week's pace after the landing was ended from outside reads %+v; want its one attempt refused", pace)
-	}
 	if day := testcheck.Must(DayDelivery(ctx, fixture.repo, now, ""))(t); day.Refused["verify"] != 1 || day.GateHours <= 0 {
 		t.Errorf("the day after the landing was ended from outside reads %d attempts failed at verify over %.4f gate hours; want one, with its time",
 			day.Refused["verify"], day.GateHours)

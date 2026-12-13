@@ -36,7 +36,7 @@ var roundoffAllowance = map[string]int{"cmd/validate/parity_bounds.go": 2}
 var toleranceAllowance = map[string]int{
 	"cmd/comfy-reference":       6,
 	"cmd/evaluate":              9,
-	"cmd/loop":                  5,
+	"cmd/loop":                  2,
 	"cmd/seam-align":            2,
 	"cmd/train":                 6,
 	"internal/adaptiveparity":   12,

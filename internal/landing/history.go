@@ -56,6 +56,12 @@ type History struct {
 	Unasserted   []string       `json:"reds_without_an_assertion,omitempty"`
 	PackageReach int            `json:"reruns_by_package_reach,omitempty"`
 	FailedAgain  []string       `json:"failed_tests_rerun_by_package_reach,omitempty"`
+	// RetestHours are the walls of the window's re-test runs, however each ended, and EmptyHours those of the window's
+	// runs that completed no verdict: refused gate runs put down to a cause outside their change or to none known, and
+	// re-test runs that yielded (SQA-805's churn) or ended without a verdict. A run that landed, one refused for its
+	// change, and a re-test that passed or did not pass completed one.
+	RetestHours float64 `json:"retest_hours,omitempty"`
+	EmptyHours  float64 `json:"empty_hours,omitempty"`
 }
 
 // The causes a refused run, or a re-test run that lost its time, is put down to: the change it stopped, or something
@@ -199,6 +205,9 @@ func lastRefused(refused map[string]spent, reference string) (spent, bool) {
 func (history *History) refused(run spent, refusal Refusal, cause string) {
 	history.Refused = counted(history.Refused, cause)
 	history.lostTo(cause, run.Ended.Sub(run.Started))
+	if cause != causeChange {
+		history.EmptyHours += run.Ended.Sub(run.Started).Hours()
+	}
 	if !slices.Contains(unrelatedCauses, cause) {
 		return
 	}
@@ -323,15 +332,17 @@ func undoProof(body string) string {
 	return cmp.Or(proof, undoUnrecorded)
 }
 
-// retestLogRun is one run of the re-test as its runners' log says it (readRetests): the commit it ran at and when it
-// began, how it ended and after how long, the tests that passed, those that failed with their walls, the failed tests
-// whose assertion its output shows, and the tests it began again by their package reach (reran). A test passed where
-// its package passed after it began, so one the run's stop or end cut off passed nothing; and a test its package reach
-// owes is run again once it begins, so an owe the run never reached is no rerun (SQA-815). Owed holds those not begun
-// yet, and running, by package, those begun whose package has not ended.
+// retestLogRun is one run of the re-test as its runners' log says it (readRetests): the commit it ran at, when it began
+// and when it ended where its log says so (none for a run the next one's start cut off), how it ended and after how
+// long, the tests that passed, those that failed with their walls, the failed tests whose assertion its output shows,
+// and the tests it began again by their package reach (reran). A test passed where its package passed after it began,
+// so one the run's stop or end cut off passed nothing; and a test its package reach owes is run again once it begins,
+// so an owe the run never reached is no rerun (SQA-815). Owed holds those not begun yet, and running, by package, those
+// begun whose package has not ended.
 type retestLogRun struct {
 	commit   string
 	began    time.Time
+	ended    time.Time
 	how      string
 	wall     time.Duration
 	passed   []string
@@ -369,6 +380,7 @@ func readRetests(path string) ([]retestLogRun, error) {
 		}
 		if ended, closing := strings.CutPrefix(said, retestEnded); timed && closing && open != nil && strings.HasPrefix(ended, open.commit+" ") {
 			open.how, open.wall = retestHow(strings.TrimPrefix(ended, open.commit+" "))
+			open.ended = at
 			runs = append(runs, *open)
 			open = nil
 			continue
@@ -493,13 +505,16 @@ func (history *History) retests(since time.Time, runs []retestLogRun, commits []
 	}
 }
 
-// retest classes one re-test run of the window by how it ended, and its time where it ended red or without a verdict.
+// retest classes one re-test run of the window by how it ended, and its time where it ended red or without a verdict,
+// or completed none.
 func (history *History) retest(run retestLogRun) {
+	history.RetestHours += run.wall.Hours()
 	switch {
 	case run.how == RetestPassed:
 		history.Retests = counted(history.Retests, "passed")
 	case strings.HasPrefix(run.how, RetestYielded):
 		history.Retests = counted(history.Retests, "yielded")
+		history.EmptyHours += run.wall.Hours()
 	case strings.HasPrefix(run.how, RetestFailed):
 		history.Retests = counted(history.Retests, "red")
 		cause := causeRetestRed
@@ -518,6 +533,7 @@ func (history *History) retest(run retestLogRun) {
 	default:
 		history.Retests = counted(history.Retests, "no verdict")
 		history.lostTo(causeInterrupted, run.wall)
+		history.EmptyHours += run.wall.Hours()
 	}
 }
 

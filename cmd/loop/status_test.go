@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,9 +21,10 @@ import (
 
 // TestTheDriverWritesItsStatus holds what the owner reads in place of asking for progress: the decisions waiting on
 // the owner's answer, those that are an act no session takes and are unanswered (one that changes a standing rule is the
-// lead's to answer, doctrine-answer), and the
-// week's pace from the gate's runs: commits a day, the share of commit attempts refused, a preflight no attempt, and
-// the hours with no run beyond an hour's gap, a run older than the week left out.
+// lead's to answer, doctrine-answer), and the campaign's pace from the gate's runs over the window its plan's baseline
+// opens, here, with no plan, the record's first run (no-magic-numbers/delivery: a typed week before): commits a day, the
+// share of commit attempts refused, a preflight no attempt, and the hours nothing was in flight, no run open and no
+// refused row awaiting the run that followed it, where gaps over a typed hour had counted.
 func TestTheDriverWritesItsStatus(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.November, 7, 18, 0, 0, 0, time.UTC)
@@ -36,11 +36,12 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	runs := []map[string]any{run(200, 199.9, "landed"), run(50, 49.9, "landed"), run(48, 47.9, "rules"), run(47, 46.95, "preflight"), run(10, 9.9, "landed")}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, "landing_waits.json"), runs, clioptions.PrivateFileMode))
-	pace := testcheck.Must(landing.WeekPace(trunkAt(t, root), now))(t)
-	// From the week's start to the first run, between the runs, and from the last to now, each gap past an hour.
-	idle := (168 - 50) + (49.9 - 48) + (47.9 - 10) + 9.9
-	if math.Abs(pace.LandingsPerDay-2.0/7) > 1e-9 || math.Abs(pace.RefusedShare-1.0/3) > 1e-9 || math.Abs(pace.IdleHours-idle) > 1e-6 {
-		t.Fatalf("the week's pace = %+v; want 2 commits over 7 days, 1 of 3 attempts refused and %.2f idle hours", pace, idle)
+	pace := testcheck.Must(landing.CampaignPace(t.Context(), trunkAt(t, root), now))(t)
+	// Between the runs, the refused one's retry the preflight after it, and from the last to now.
+	idle := at(50).Sub(at(199.9)) + at(48).Sub(at(49.9)) + at(10).Sub(at(46.95)) + now.Sub(at(9.9))
+	perDay := float64(3) / (now.Sub(at(200)).Hours() / (24 * time.Hour).Hours())
+	if !pace.Since.Equal(at(200)) || pace.LandingsPerDay != perDay || pace.RefusedShare != float64(1)/float64(4) || pace.IdleHours != idle.Hours() {
+		t.Fatalf("the campaign's pace = %+v; want since the first run, 3 commits over 200 hours, 1 of 4 attempts refused and %.2f idle hours", pace, idle.Hours())
 	}
 	document := plan.Plan{Decisions: []plan.Decision{
 		{ID: "push", Question: "Push the release?", OwnersAct: plan.OwnersActPush},
@@ -49,7 +50,7 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 		{ID: "delete", Question: "Delete the duplicate?", OwnersAct: plan.OwnersActDeleteData, Answer: "keep it"},
 	}}
 	status := statusOf(now, "row / do: the work", "abc123 a commit", document, pace)
-	if want := []string{"push: Push the release?"}; !slices.Equal(status.WaitingForOwner, want) || status.Week != pace || status.Dispatched != "row / do: the work" {
+	if want := []string{"push: Push the release?"}; !slices.Equal(status.WaitingForOwner, want) || status.Pace != pace || status.Dispatched != "row / do: the work" {
 		t.Fatalf("the status = %+v; want the unanswered owner's act waiting for the owner, %v, and the pace", status, want)
 	}
 }

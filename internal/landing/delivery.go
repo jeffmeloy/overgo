@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/plan"
 	"overgo/internal/processlock"
 )
 
@@ -20,21 +21,20 @@ import (
 // added to the plan is one of them, by its identity, never by a commit's wording.
 const ReportFiling = "9479f5815"
 
-// deliveryWindow is the span the status reads the work's delivery over, a day, and unknownCount the count of a measure
-// no record holds.
-const (
-	deliveryWindow = 24 * time.Hour
-	unknownCount   = -1
-)
+// unknownCount is the count of a measure no record holds.
+const unknownCount = -1
 
-// Delivery is what the day before now says of the work's delivery, read from Git and the gate's run records of a
-// checkout and nothing else (review-fixes/status-measures, SQA-376): the commits, those changing the plan alone apart;
-// the steps they landed, the steps added to the plan and those retired; how many landings were of the report's rows;
-// the commit attempts the gate refused, by the stage that refused them, with the refused runs of unknown kind (records
-// from before runs said their kind) and the preflights apart; and the gate's hours over its runs, of which the waits.
-// A measure no record holds is unknown (unknownCount), not zero.
+// Delivery is what the window since the work's last measured milestone says of its delivery (deliveryWindow), read
+// from Git and the gate's run records of a checkout and nothing else (review-fixes/status-measures, SQA-376): the
+// commits, those changing the plan alone apart; the steps they landed, the steps added to the plan and those retired;
+// how many landings were of the report's rows; the commit attempts the gate refused, by the stage that refused them,
+// with the refused runs of unknown kind (records from before runs said their kind) and the preflights apart; the
+// gate's hours over its runs, of which the waits, its processor and card hours; and the hours nothing was in flight. A
+// measure no record holds is unknown (unknownCount), not zero.
 type Delivery struct {
-	Since             time.Time      `json:"since"`
+	Since time.Time `json:"since"`
+	// Opened says the event the window opened at (deliveryWindow).
+	Opened            string         `json:"opened,omitempty"`
 	Revision          string         `json:"revision"`
 	Commits           int            `json:"commits"`
 	PlanOnly          int            `json:"plan_only_commits"`
@@ -67,6 +67,15 @@ type Delivery struct {
 	// and LaneWalls keeps each executed lane's summed wall apart (SQA-581).
 	OverheadHours float64                  `json:"overhead_hours,omitempty"`
 	LaneWalls     map[string]time.Duration `json:"lane_walls,omitempty"`
+	// CPUHours is the processor time the window's runs recorded (spent.CPU), CPUUnrecorded how many of them kept none,
+	// whose time is unknown, and GPUHours the time their checks held the graphics card (spent.modelDuration).
+	CPUHours      float64 `json:"cpu_hours,omitempty"`
+	CPUUnrecorded int     `json:"cpu_unrecorded_runs,omitempty"`
+	GPUHours      float64 `json:"gpu_hours,omitempty"`
+	// IdleHours are the hours of the window to its end nothing was in flight (idleHours), and until the end it is read
+	// to, the moment DayDelivery reads it at, the moment its runs are read where none was given.
+	IdleHours float64 `json:"idle_hours,omitempty"`
+	until     time.Time
 	// History is what the window's records say against the campaign close's zero targets (History.classify), from the
 	// window's commits, newest first, as commits holds them.
 	History History `json:"history,omitzero"`
@@ -150,26 +159,24 @@ func (delivery Delivery) OverheadLine() string {
 
 func (run spent) overheadDuration() time.Duration {
 	total := run.Ended.Sub(run.Started)
-	if total <= 0 {
-		return 0
+	if model := run.modelDuration(); total > model {
+		return total - model
 	}
-	if run.Outcome != outcomeLanded {
-		return total
-	}
-	model := run.Stages["scorecard"]
-	if run.ModelVerify {
-		model += run.Stages["verify"]
-	}
-	if model >= total {
-		return 0
-	}
-	return total - model
+	return 0
 }
 
 // DayDelivery reads the delivery of the day before now in the repository of the checkout at root, its runs from its
 // trunk's record, its report's rows those reportFiling added to the plan. It writes nothing.
 func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling string) (Delivery, error) {
-	delivery := Delivery{Since: now.Add(-deliveryWindow), ReportLandings: unknownCount, Refused: map[string]int{}, UnknownKind: map[string]int{}}
+	trunk, err := processlock.TrunkOf(ctx, root)
+	if err != nil {
+		return Delivery{}, err
+	}
+	window, err := deliveryWindow(ctx, trunk)
+	if err != nil {
+		return Delivery{}, err
+	}
+	delivery := Delivery{Since: window.since, Opened: window.opened, ReportLandings: unknownCount, Refused: map[string]int{}, UnknownKind: map[string]int{}, until: now}
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "--short", "HEAD")
 	if err != nil {
 		return Delivery{}, err
@@ -221,16 +228,12 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 			}
 		}
 	}
-	trunk, err := processlock.TrunkOf(ctx, root)
-	if err != nil {
-		return Delivery{}, err
-	}
 	return delivery, delivery.readRuns(trunk)
 }
 
 // readRuns counts the gate's runs that started in the window, from the trunk's run records, and reads the window's
-// history from them, the refusals recorded and the re-test runners' log beside them (History.classify), each read and
-// never created.
+// history from them, the refusals recorded and the re-test runners' log beside them (History.classify), and the hours
+// nothing was in flight in it, the newest measurement run among what was (idleHours), each read and never created.
 func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 	var runs []spent
 	var refusals []Refusal
@@ -255,6 +258,15 @@ func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 	}
 	delivery.History.classify(delivery.Since, runs, refusals, retests, delivery.commits)
 	runs = settled(runs)
+	measured, recorded, err := plan.ReadMeasurementRun(trunk)
+	if err != nil {
+		return err
+	}
+	until := delivery.until
+	if until.IsZero() {
+		until = time.Now()
+	}
+	delivery.IdleHours = idleHours(delivery.Since, until, runs, retests, measured, recorded).Hours()
 	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
 	// A landing's attempts are the refused commit attempts of the row of it most attempted, since that row last landed,
 	// and itself: rows, not the reference's text, so a batch landed again with a row more is no first pass (sharesRow).
@@ -298,6 +310,11 @@ func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 		delivery.GateHours += run.Ended.Sub(run.Started).Hours()
 		delivery.WaitHours += (run.Queue + run.Measurement + run.Turn + run.Device).Hours()
 		delivery.OverheadHours += run.overheadDuration().Hours()
+		delivery.GPUHours += run.modelDuration().Hours()
+		if run.CPU == 0 {
+			delivery.CPUUnrecorded++
+		}
+		delivery.CPUHours += run.CPU.Hours()
 		for laneName, wall := range run.LaneWalls {
 			if delivery.LaneWalls == nil {
 				delivery.LaneWalls = map[string]time.Duration{}
@@ -440,9 +457,35 @@ func (delivery Delivery) String() string {
 	if delivery.LandingsAll > 0 {
 		first += fmt.Sprintf("; %d of %d since %s", delivery.FirstPassAll, delivery.LandingsAll, delivery.RecordSince.Format(time.DateOnly))
 	}
-	return fmt.Sprintf("day to %s: %s; %d commits (%d plan-only); steps %d landed, %d added, %d retired; report rows landed %s; "+
-		"%d commit attempts failed (%s), %d failed of unknown kind (%s), %d preflights (%d failed); gate %.1f h, %.1f h of it waiting",
-		delivery.Revision, first, delivery.Commits, delivery.PlanOnly, len(delivery.Landed), len(delivery.Added), len(delivery.Retired), report,
-		refused, stages(delivery.Refused), unknown, stages(delivery.UnknownKind), delivery.Preflights, delivery.PreflightsRefused,
-		delivery.GateHours, delivery.WaitHours)
+	return fmt.Sprintf("since %s (%s) to %s: %s; %d commits (%d plan-only); steps %d landed, %d added, %d retired; report rows landed %s; "+
+		"%d commit attempts failed (%s), %d failed of unknown kind (%s), %d preflights (%d failed); gate %.1f h, %.1f h of it waiting; %s",
+		delivery.Since.Format(time.DateTime), delivery.Opened, delivery.Revision, first, delivery.Commits, delivery.PlanOnly, len(delivery.Landed),
+		len(delivery.Added), len(delivery.Retired), report, refused, stages(delivery.Refused), unknown, stages(delivery.UnknownKind), delivery.Preflights,
+		delivery.PreflightsRefused, delivery.GateHours, delivery.WaitHours, delivery.perVerdict())
+}
+
+// perVerdict says what the window's work cost each verdict it completed (no-magic-numbers/delivery): the gate's
+// verdicts, its landings and the refusals put down to their change (History.Refused), with its retries, its waits, the
+// processor time its runs recorded, those that recorded none counted apart, and the card time its checks held, each a
+// verdict; the re-test's, the runs that passed and those that did not, with its hours and its yields; and the hours
+// nothing was in flight, and those of runs that completed no verdict (History.EmptyHours). The cost is read per verdict
+// completed, never from the length of a queue, which checks skipped would shorten for no gain.
+func (delivery Delivery) perVerdict() string {
+	retries := 0
+	for _, count := range delivery.History.Retries {
+		retries += count
+	}
+	each := func(total float64, verdicts int) string {
+		if verdicts == 0 {
+			return fmt.Sprintf("%.2f in all", total)
+		}
+		return fmt.Sprintf("%.2f", total/float64(verdicts))
+	}
+	gate := delivery.Landings + delivery.History.Refused[causeChange]
+	retest := delivery.History.Retests["passed"] + delivery.History.Retests["red"]
+	return fmt.Sprintf("per completed verdict: the gate's %d (%d landed, %d refused for their change): %s retries, %s h waiting, %s processor hours "+
+		"(%d runs recorded none), %s card hours; the re-test's %d (%d passed, %d red): %s h, %d yields; %.1f h with nothing in flight, %.1f h of runs completing no verdict",
+		gate, delivery.Landings, delivery.History.Refused[causeChange], each(float64(retries), gate), each(delivery.WaitHours, gate), each(delivery.CPUHours, gate),
+		delivery.CPUUnrecorded, each(delivery.GPUHours, gate), retest, delivery.History.Retests["passed"], delivery.History.Retests["red"],
+		each(delivery.History.RetestHours, retest), delivery.History.Retests["yielded"], delivery.IdleHours, delivery.History.EmptyHours)
 }

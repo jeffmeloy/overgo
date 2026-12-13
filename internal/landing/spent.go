@@ -10,6 +10,7 @@ import (
 	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/processmeasure"
 )
 
 // spent is where the time of one run of the gate went, a landing or a
@@ -70,6 +71,23 @@ type spent struct {
 	// runs, and this says which ran where (GateRunning, RanIn); none in a record from before (SQA-792), which the
 	// trunk's checkout kept of its own runs.
 	Worktree string `json:"worktree,omitempty"`
+	// CPU is the processor time the run's process and the children it waited for spent from its start to its last
+	// record (processmeasure.ReadTreeCPU), so far where it has not ended; none in a record from before runs kept it, which
+	// a reader counts as unknown, never as no time.
+	CPU time.Duration `json:"cpu_ns,omitzero"`
+}
+
+// modelDuration is the time the run's checks held the graphics card: its scorecard stage, and its verify where that
+// builds with a card tag (ModelVerify), a landing's alone; every other stage and wait is the gate's own (overheadDuration).
+func (run spent) modelDuration() time.Duration {
+	if run.Outcome != outcomeLanded {
+		return 0
+	}
+	model := run.Stages["scorecard"]
+	if run.ModelVerify {
+		model += run.Stages["verify"]
+	}
+	return model
 }
 
 // reachedLane reports whether the run's change reached a card or browser lane.
@@ -102,6 +120,9 @@ const (
 // for the records under ctx. A record that cannot be written is said and changes nothing: the landing stands.
 func (l *landing) writeSpent(ctx context.Context) {
 	l.spent.Heard = time.Now()
+	if cpu, err := processmeasure.ReadTreeCPU(); err == nil && l.cpuAt != nil {
+		l.spent.CPU = cpu - *l.cpuAt
+	}
 	if l.fall != nil {
 		l.spent.Fall = l.fall()
 	}

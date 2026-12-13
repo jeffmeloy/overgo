@@ -40,3 +40,18 @@ func readProcSelfReadBytes() (uint64, error) {
 	}
 	return 0, fmt.Errorf("/proc/self/io omits rchar")
 }
+
+// ReadTreeCPU reads the processor time, user and kernel, that this process and the children it has waited for have
+// spent by now on Linux (getrusage of itself and of its children, which counts their own waited children in turn): a
+// child still running, or one no parent waited for, is not in it yet.
+func ReadTreeCPU() (time.Duration, error) {
+	var cpu time.Duration
+	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {
+		var usage syscall.Rusage
+		if err := syscall.Getrusage(who, &usage); err != nil {
+			return 0, fmt.Errorf("measurement: process tree times: %w", err)
+		}
+		cpu += time.Duration(usage.Utime.Nano()) + time.Duration(usage.Stime.Nano())
+	}
+	return cpu, nil
+}

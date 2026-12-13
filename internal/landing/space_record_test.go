@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -29,17 +30,27 @@ func recordFalls(t *testing.T, root string, landed, measured uint64) {
 	testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path(trunkAt(t, root)), measurement, clioptions.PrivateFileMode))
 }
 
-// TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek holds the space floor to what runs recorded they needed: no figure
-// measured by hand (space-record/do), and no one landing's fall alone (space-week/do), where the last landing's let a
-// change to the plan set the floor at 0.0 GiB on 2026-11-16. Of five landings, one that landed eight days ago after
-// falling 20 GiB, one that landed after falling 3 GiB, one after 5 GiB, a change to the plan that landed after falling
-// almost nothing, and a newest one refused after falling 9 GiB, the floor reads 5 GiB, the greatest a landing that
-// landed fell in the week, beside the last measurement run's 7 GiB: a preflight with a byte less than their sum free is
-// refused at space naming both falls, and one with their sum passes. A run records its own fall: a watch over a write
-// of 64 MiB reads at least that fall.
-func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
+// TestTheSpaceFloorIsTheGreatestLandedFallOfTheCampaign holds the space floor to what runs recorded they needed: no
+// figure measured by hand (space-record/do), and no one landing's fall alone (space-week/do), where the last landing's
+// let a change to the plan set the floor at 0.0 GiB on 2026-11-16. The campaign began a day ago, at the commit its plan
+// stamps as its baseline (no-magic-numbers/delivery: its window had been a typed week). Of five landings, one that landed
+// eight days ago after falling 20 GiB, before the campaign, one that landed after falling 3 GiB, one after 5 GiB, a change
+// to the plan that landed after falling almost nothing, and a newest one refused after falling 9 GiB, the floor reads 5
+// GiB, the greatest a landing that landed fell in the campaign, beside the last measurement run's 7 GiB: a preflight with
+// a byte less than their sum free is refused at space naming both falls, and one with their sum passes. A run records
+// its own fall: a watch over a write of 64 MiB reads at least that fall.
+func TestTheSpaceFloorIsTheGreatestLandedFallOfTheCampaign(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "internal/p/p.go": "// Package p is the fixture.\npackage p\n"})
+	began := exec.Command("git", "-C", fixture.repo, "commit", "-q", "--allow-empty", "-m", "the campaign begins")
+	began.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+time.Now().Add(-24*time.Hour).Format(time.RFC3339))
+	if output, err := began.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v: %s", err, output)
+	}
+	document := testcheck.Must(plan.Load(fixture.planPath()))(t)
+	document.Baseline = &plan.CampaignSize{Commit: fixture.git("rev-parse", "HEAD")}
+	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
+	fixture.git("commit", "-q", "-am", "the campaign's baseline")
 	fixture.write("a.txt", "changed\n")
 	recordFalls(t, fixture.repo, 3*gibibyte, 7*gibibyte)
 	record := filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name())
@@ -62,7 +73,7 @@ func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n"),
 			Free:    func(string) (uint64, error) { return free, nil }})
 		switch below := free < floor; {
-		case below && (err == nil || !strings.Contains(err.Error(), "land: space:") || !strings.Contains(err.Error(), "a landing in the week fell at most 5.0 GiB") ||
+		case below && (err == nil || !strings.Contains(err.Error(), "land: space:") || !strings.Contains(err.Error(), "a landing in the campaign fell at most 5.0 GiB") ||
 			!strings.Contains(err.Error(), "the last measurement run 7.0 GiB")):
 			t.Errorf("a preflight with %d bytes free ended as %v; want it refused at space below the floor of the falls recorded, 5 and 7 GiB", free, err)
 		case !below && (err != nil || !strings.Contains(log.String(), fmt.Sprintf("floor %.1f GiB", float64(floor)/gibibyte))):

@@ -15,10 +15,11 @@ import (
 )
 
 // TestTheStatusSaysTheDaysFiveMeasures holds the status to the five measures the owner asked to see at session start
-// (review-fixes/status-measures, SQA-376), read from Git and the gate's run records alone: the day's commits, plan-only
-// ones apart; its refused commit attempts by the stage that refused them, preflights and runs of unknown kind apart; the
-// gate's hours over its runs, waits named; the steps landed, added and retired; and the landings of the report's rows.
-// A run or commit before the day counts for nothing.
+// (review-fixes/status-measures, SQA-376), read from Git and the gate's run records alone, over the window since the
+// last measurement run began (no-magic-numbers/delivery: a typed day before): its commits, plan-only ones apart; its
+// refused commit attempts by the stage that refused them, preflights and runs of unknown kind apart; the gate's hours
+// over its runs, waits named; the steps landed, added and retired; and the landings of the report's rows. A run or
+// commit before the window counts for nothing.
 func TestTheStatusSaysTheDaysFiveMeasures(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -74,6 +75,8 @@ func TestTheStatusSaysTheDaysFiveMeasures(t *testing.T) {
 	}
 	records := testcheck.Must(json.Marshal(runs))(t)
 	write(".overgo-runtime/landing_waits.json", string(records))
+	measured := testcheck.Must(json.Marshal(map[string]any{"commit": "measured", "started": now.Add(-24 * time.Hour), "ended": now.Add(-23 * time.Hour)}))(t)
+	write(".overgo-runtime/measurement_run.json", string(measured))
 
 	delivery := testcheck.Must(landing.DayDelivery(t.Context(), root, now, filing))(t)
 	if delivery.Commits != 3 || delivery.PlanOnly != 2 {

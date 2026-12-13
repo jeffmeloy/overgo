@@ -1232,16 +1232,6 @@
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
         {
-          "id": "delivery",
-          "title": "Measure pace over recorded work and end retries on existing stop conditions",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheFirstPassRateCountsAttemptsToEachLanding$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Note: Use existing landing events for deliveryWindow, paceWindow and idleGap. Keep paceDay a unit. Replay idle and empty intervals and SQA-805 churn. Distinguish landed work, plan edits, retirements, yields and refusals. Report retries, waits, CPU and GPU cost per completed verdict. A shorter queue from skipped checks is no gain. Reuse history for space estimates. Remove redundant retry limits where progress and stop checks suffice."
-        },
-        {
           "id": "derive-or-decide",
           "title": "Enforce the origin of every production decision after resolving each class",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",

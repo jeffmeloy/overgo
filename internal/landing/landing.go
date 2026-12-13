@@ -55,6 +55,7 @@ import (
 	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/testevidence"
@@ -185,6 +186,9 @@ type landing struct {
 	checkFiles map[string][]string
 	// spent is where the run's time went, for the trunk's record.
 	spent spent
+	// cpuAt is the processor time the process and its waited children had spent as the run began (spent.CPU), none
+	// where it could not be read.
+	cpuAt *time.Duration
 	// fall reads the greatest fall of free space since the run started, nil where nothing reads free space.
 	fall func() uint64
 	// passedWalls is the wall each check took with the change, which bounds its undo run (undo).
@@ -298,6 +302,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.spent.Worktree = canonical
 	}
 	l.spent.Began, _ = processcontrol.ProcessStart(l.spent.Process)
+	if cpu, err := processmeasure.ReadTreeCPU(); err == nil {
+		l.cpuAt = &cpu
+	}
 	l.writeSpent(ctx)
 	defer func() {
 		// How the run ended is recorded after the signal that ended it, if one did: a second signal ends the process

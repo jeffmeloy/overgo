@@ -27,9 +27,9 @@ func initStageWallsRepo(t *testing.T) string {
 }
 
 // TestStatusPrintsEachStagesWall verifies that DayDelivery sums each gate
-// stage's wall across the day's landings separately for changes that reached
+// stage's wall across the window's landings separately for changes that reached
 // card or browser lanes versus changes that reached none, excluding preflights
-// and landings older than 24 hours.
+// and landings from before the window, which opens as the last measurement run began.
 func TestStatusPrintsEachStagesWall(t *testing.T) {
 	t.Parallel()
 	root := initStageWallsRepo(t)
@@ -96,6 +96,8 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 	}
 	encoded := testcheck.Must(json.Marshal(runs))(t)
 	testcheck.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(encoded))
+	measured := testcheck.Must(json.Marshal(map[string]any{"commit": "measured", "started": now.Add(-24 * time.Hour), "ended": now.Add(-23 * time.Hour)}))(t)
+	testcheck.WriteTextFile(t, root, ".overgo-runtime/measurement_run.json", string(measured))
 
 	delivery := testcheck.Must(DayDelivery(t.Context(), root, now, ""))(t)
 	raw := testcheck.Must(json.Marshal(delivery))(t)

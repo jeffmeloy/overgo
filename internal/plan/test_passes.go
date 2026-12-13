@@ -139,8 +139,8 @@ type LaneOwed struct {
 // last result failed (FailedDue) before one whose owed tests all last passed, so a fix is judged before older passes are
 // renewed (SQA-720, SQA-797); then the one whose owed tests have waited longest for a verdict first, by the oldest pass
 // among them, a lane none of whose owed tests ever passed waiting longest of all. It reads no interval and no count, so
-// a lane in flight that a landing moves keeps its place while its owed tests remain the oldest, and a lane passed over
-// waits no longer than the older lanes' owed tests and the failed tests owed beside them take. Ordered by the walls per
+// a lane in flight that a landing moves keeps its place while its owed tests remain the oldest. The re-test starts
+// with the oldest owed package and test so newer importer tests cannot keep an older lane at the front. Ordered by the walls per
 // due test, the cuda lane, 2.2 s a test, went first at each of the 15 landings of 2026-12-12 02:54 to 04:50 and finished
 // at none of 12 of them; models was reached twice and model-journey never, its tests owed since 2026-12-11 21:15
 // (retest-no-lane-starves).

@@ -2,13 +2,67 @@ package main
 
 import (
 	"errors"
+	"io"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
+
+// TestRetestPackagesAdvanceAcrossLanes follows the oldest owed passes
+// through four re-tests that each yield after one test. The models lane's
+// recent importer must give way to the older package that put its lane first.
+func TestRetestPackagesAdvanceAcrossLanes(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	const source = "package fixture\n"
+	testcheck.WriteTextFile(t, root, "core/value.go", source+"const Version = 0\n")
+	const check = "TestCheck"
+	packages := []string{"modelsold", "journey", "host", "cuda", "modelshot"}
+	for _, pkg := range packages {
+		imports := ""
+		if pkg == "modelshot" {
+			imports = "import _ \"overgo/core\"\n"
+		}
+		testcheck.WriteTextFile(t, root, pkg+"/fixture.go", source+imports)
+		testcheck.WriteTextFile(t, root, pkg+"/fixture_test.go", source+"import \"testing\"\nfunc "+check+"(t *testing.T) {}\n")
+	}
+	base := commitFixture(t, root, "the passed lane fixtures")
+	results := map[string]plan.TestResult{}
+	for i, pkg := range packages {
+		results[testKey("./"+pkg, check)] = plan.TestResult{Commit: base, Ended: time.Unix(int64(i+1), 0)}
+	}
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, results))
+	suites := []landing.CycleLane{
+		{Name: "models", Command: []string{"test"}, Packages: []string{"./modelshot", "./modelsold"}},
+		{Name: "journey", Command: []string{"test"}, Packages: []string{"./journey"}},
+		{Name: "host", Command: []string{"test"}, Packages: []string{"./host"}},
+		{Name: "cuda", Command: []string{"test"}, Packages: []string{"./cuda"}},
+	}
+	for _, pkg := range packages[:4] {
+		testcheck.WriteTextFile(t, root, "core/value.go", source+"const Next = "+strconv.Quote(pkg)+"\n")
+		head := commitFixture(t, root, "move the re-test at "+pkg)
+		selected := Plan{Suites: suites, LanesKept: trunk, Standing: func(_, _, _ string) landing.Standing {
+			return landing.Standing{}
+		}}
+		yieldAfterTest(&selected)
+		if err := executeRun(t.Context(), io.Discard, root, "", nil, selected, scopeLanes); err == nil || !strings.Contains(err.Error(), "yielded before finishing") {
+			t.Fatalf("re-test of %s returned %v, want one completed test then yield", pkg, err)
+		}
+		kept := testcheck.Must(plan.ReadTestResults(trunk))(t)
+		if key := testKey("./"+pkg, check); kept[key].Commit != head {
+			t.Fatalf("oldest owed test %s stayed at %.12s after %.12s yielded", key, kept[key].Commit, head)
+		}
+	}
+}
 
 // laneReachFixture builds a self-contained synthetic module tree for cycle-lane
 // reach tests so ordinary cmd/validate runs never walk the live checkout

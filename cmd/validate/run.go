@@ -296,9 +296,14 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
 	// that cannot be listed orders by edits alone, and says so.
-	imports, importsErr := moduleImports(ctx, root)
-	if importsErr != nil {
-		fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
+	retest := selected.Standing != nil
+	var imports map[string][]string
+	if !retest {
+		var importsErr error
+		imports, importsErr = moduleImports(ctx, root)
+		if importsErr != nil {
+			fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
+		}
 	}
 	// Each lane's due steps are read before the lanes are ordered, so the lanes run as the one order takes them up, the
 	// lane whose owed tests have waited longest for a verdict first (orderLanesWaitedLongestFirst, plan.CompareWaited).
@@ -318,7 +323,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		return err
 	}
 	// A long lane needs the plan it computed, but can release the entire reach snapshot now.
-	retest := selected.Standing != nil
 	selected.Standing = nil
 	lanes, err := orderKept(lanes, selected.LanesKept, orderLanesWaitedLongestFirst)
 	if err != nil {
@@ -398,7 +402,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// packages, each once over its steps (laneVerdict).
 		left, failing := lane.left, lane.failing
 		steps, orderErr := orderKept(lane.steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
-			return orderStepsNearestFirst(root, imports, steps, results)
+			return orderStepsNearestFirst(root, imports, steps, results, retest)
 		})
 		if orderErr != nil {
 			return orderErr

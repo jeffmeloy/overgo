@@ -36,27 +36,6 @@
       ]
     },
     {
-      "id": "retest-package-order",
-      "title": "Advance owed packages across lanes before recurring importer work.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Advance owed packages across lanes before recurring importer work.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestRetestPackagesAdvanceAcrossLanes|TestValidateRunCycleLanes)$'",
-          "files": [
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/lane_reach_test.go",
-            "cmd/validate/run.go",
-            "internal/plan/test_passes.go"
-          ],
-          "rationale": "Note: SQA-808. Only the models lane ran across 17 consecutive re-tests. A lane is chosen by its oldest owed pass while its own packages put newer importers first. Preserve failure ordering and reach. Replay consecutive yields and prove the tests that set lane priority move the owed watermark.",
-          "depends_on": [
-            "retest-code-commit/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-32302de5df125913",
       "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
       "steps": [
@@ -134,8 +113,7 @@
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
             "retest-package-order/do",
-            "gemma-native-precision/do",
-            "euler-capture-source/do"
+            "gemma-native-precision/do"
           ]
         },
         {

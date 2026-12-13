@@ -138,15 +138,17 @@ func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 	return 0
 }
 
-// orderStepsNearestFirst orders a lane's due package steps, by package: packages with a failed test first (oldest
+// orderStepsNearestFirst orders a full cycle's due package steps, by package: packages with a failed test first (oldest
 // failure first), then those with a test never run, then those something in whose folder changed since a commit one
 // of their tests last ran at, then those that import such a package, in the checkout at root, then the rest, each tier
 // oldest-recorded first, declaration order on ties (SQA-627); a package's own tests run failed first, then never run,
 // then fastest (compareTestsInPackage). A package is as old as its oldest due test and as near as its nearest: read from
 // its first test after the fastest-first order, a fast test run since an edit had hidden the older tests beside it
 // (SQA-716). The re-test of 1168e7186 spent 4 h 42 min in unrelated packages before a 1.33 s failure in a direct caller
-// of the edited package (SQA-710).
-func orderStepsNearestFirst(root string, imports map[string][]string, steps []laneStep, results map[string]plan.TestResult) []laneStep {
+// of the edited package (SQA-710). In a re-test, prioritize age within and across packages so a run that yields
+// advances the oldest test that put its lane first.
+func orderStepsNearestFirst(root string, imports map[string][]string, steps []laneStep, results map[string]plan.TestResult, retest ...bool) []laneStep {
+	oldestFirst := len(retest) != 0 && retest[0]
 	type pkgGroup struct {
 		steps  []laneStep
 		failed bool
@@ -167,8 +169,17 @@ func orderStepsNearestFirst(root string, imports map[string][]string, steps []la
 	}
 	for i := range groups {
 		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int {
-			return compareTestsInPackage(stepResult(a, results), stepResult(b, results))
+			left, right := stepResult(a, results), stepResult(b, results)
+			if oldestFirst {
+				return compareStepPriority(left.Failed, left.Ended, right.Failed, right.Ended)
+			}
+			return compareTestsInPackage(left, right)
 		})
+		if oldestFirst {
+			first := stepResult(groups[i].steps[0], results)
+			groups[i].failed, groups[i].oldest = first.Failed, first.Ended
+			continue
+		}
 		groups[i].tier = restTier
 		for at, step := range groups[i].steps {
 			result := stepResult(step, results)
@@ -181,6 +192,9 @@ func orderStepsNearestFirst(root string, imports map[string][]string, steps []la
 		}
 	}
 	slices.SortStableFunc(groups, func(a, b pkgGroup) int {
+		if oldestFirst {
+			return compareStepPriority(a.failed, a.oldest, b.failed, b.oldest)
+		}
 		return cmp.Or(cmp.Compare(a.tier, b.tier), compareStepPriority(a.failed, a.oldest, b.failed, b.oldest))
 	})
 	ordered := make([]laneStep, 0, len(steps))

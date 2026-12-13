@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"overgo/internal/plan"
+	"overgo/internal/runrecord"
 )
 
 // The trailers a commit states a row's altered terms with, and a step it removes without landing it.
@@ -63,4 +64,105 @@ func rowChanges(before, after plan.Plan) (removed []string) {
 		}
 	}
 	return removed
+}
+
+// preserveChecks compares the checks before advancing any step, including a filing that lands none.
+// A retirement removes work without earning credit. A surviving step must still prove its own obligations.
+func preserveChecks(before, after plan.Plan) error {
+	for _, item := range before.Items {
+		for _, prior := range item.Steps {
+			next, live := plan.ExactStep(after, item.ID, prior.ID)
+			row := item.ID + "/" + prior.ID
+			if !live && slices.ContainsFunc(after.Retired, func(r plan.Retirement) bool {
+				return (r.Row == row || r.Row == item.ID) && strings.TrimSpace(r.Reason) != ""
+			}) {
+				continue
+			}
+			if prior.VerificationBatch != nil {
+				for _, check := range prior.VerificationBatch.Checkpoints {
+					if next.VerificationBatch == nil || !slices.ContainsFunc(next.VerificationBatch.Checkpoints, func(c plan.VerificationCheckpoint) bool { return c.ID == check.ID && c.Verify == check.Verify }) {
+						return fmt.Errorf("land: %s %s: restore checkpoint %s or explicitly retire the step", row, weakensACheck, check.ID)
+					}
+				}
+			}
+			if prior.Verify == next.Verify || live && answeredCheck(before, after, item.ID, next.Verify) {
+				continue
+			}
+			if err := carriedCheck(prior.Verify, next.Verify); err != nil {
+				return fmt.Errorf("land: %s %s: %w, restore the accepted check or explicitly retire the step without credit", row, weakensACheck, err)
+			}
+		}
+	}
+	return nil
+}
+
+// answeredCheck requires an answer to a question already blocking this item, with the exact replacement
+// command offered and chosen. An unrelated answer or a recommendation conveys no permission.
+func answeredCheck(before, after plan.Plan, item, check string) bool {
+	for _, d := range before.Decisions {
+		if slices.Contains(d.Blocks, item) && slices.Contains(d.Options, check) && slices.ContainsFunc(after.Answered, func(a plan.Decision) bool {
+			return a.ID == d.ID && a.Question == d.Question && a.Answer == check
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// carriedCheck allows literal tests to be split or grouped at the same packages and build settings.
+// A gap's key identifies its cell and direction. Keep its complete command, including any restoration target.
+func carriedCheck(prior, next string) error {
+	old, err := runrecord.ParseVerify(prior)
+	if err != nil {
+		return err
+	}
+	var now runrecord.VerifyCommand
+	if next != "" {
+		if now, err = runrecord.ParseVerify(next); err != nil {
+			return err
+		}
+	}
+	for _, required := range old.Segments {
+		fields := required.Fields
+		scorecard := len(fields) >= 3 && slices.Equal(fields[:3], []string{"go", "run", "./cmd/validate"}) && slices.ContainsFunc(fields[3:], func(field string) bool {
+			name, _, _ := strings.Cut(strings.TrimLeft(field, "-"), "=")
+			return name == "scorecard"
+		})
+		if required.Kind != runrecord.SegmentGoTest && !scorecard && required.Target == nil {
+			continue
+		}
+		if old.Composite || now.Composite {
+			return fmt.Errorf("cannot establish equivalence of a composite verifier")
+		}
+		if required.Kind != runrecord.SegmentGoTest || required.Target == nil || len(required.Target.Names) == 0 {
+			if !slices.ContainsFunc(now.Segments, func(s runrecord.VerifySegment) bool {
+				return slices.Equal(required.Env, s.Env) && slices.Equal(fields, s.Fields)
+			}) {
+				return fmt.Errorf("missing %q", strings.Join(fields, " "))
+			}
+			continue
+		}
+		found := map[string]bool{}
+		for _, s := range now.Segments {
+			if s.Kind != runrecord.SegmentGoTest || s.Target == nil || s.Short != required.Short || !slices.Equal(s.Env, required.Env) ||
+				!slices.Equal(s.Packages, required.Packages) || !slices.Equal(s.Flags, required.Flags) || !slices.Equal(testArguments(s), testArguments(required)) {
+				continue
+			}
+			for _, name := range s.Target.Names {
+				found[name] = true
+			}
+		}
+		if err := required.Target.RequireNames(found); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// testArguments returns the arguments passed to the test binary after Go stops parsing flags.
+func testArguments(s runrecord.VerifySegment) []string {
+	if at := slices.Index(s.Fields, "-args"); at >= 0 {
+		return s.Fields[at:]
+	}
+	return nil
 }

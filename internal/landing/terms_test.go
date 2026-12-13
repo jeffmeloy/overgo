@@ -186,3 +186,83 @@ func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 		t.Fatalf("the landing left the register as\n%s\nin its commit and\n%s\nin the working copy, want it as written:\n%s", committed, working, written)
 	}
 }
+
+// TestChangedCheckPreservesAcceptedObligations exercises the same comparison on filings and code landings.
+func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
+	t.Parallel()
+	const (
+		one  = "go test ./p -count=1 -run '^TestA$'"
+		two  = "go test ./p -count=1 -run '^(TestA|TestB)$'"
+		both = one + " && go test ./p -count=1 -run '^TestB$'"
+		gap  = "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041"
+	)
+	check := func(t *testing.T, fixture *repoFixture, ref string) error {
+		t.Helper()
+		l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: ref, Log: io.Discard, Message: []byte("row/do")}, scratch: t.TempDir(), details: map[string]string{}}
+		testcheck.NoError(t, l.parents(t.Context()))
+		return l.shipSet(t.Context())
+	}
+	for _, tc := range []struct {
+		name, prior, next, refused string
+	}{
+		{"subset", two, one, "TestB"},
+		{"broad check discarded", "go test ./strict", "true", "go test ./strict"},
+		{"other package", one, strings.Replace(one, "./p", "./q", 1), "TestA"},
+		{"different build", one, "OVERGO_CUDA_TEST=1 " + one, "TestA"},
+		{"short", one, one + " -short", "TestA"},
+		{"skip", two, two + " -skip TestB", "TestA"},
+		{"test arguments", one, one + " -args -test.skip TestA", "TestA"},
+		{"conditional", two, two + " || true", "row/do"},
+		{"pattern", two, "go test ./p -count=1 -run Test", "TestA"},
+		{"relaxed", gap, strings.Replace(gap, "171.412041", "172", 1), "scorecard-regressed"},
+		{"other gap", gap, strings.Replace(gap, "dbb460b2b672d2ab", "4f4c71f5d82471cf", 1), "scorecard-regressed"},
+		{"target gone", gap, strings.Split(gap, " -target")[0], "scorecard-regressed"},
+		{"added", one, two, ""},
+		{"split", two, both, ""},
+		{"grouped", both, two, ""},
+		{"more evidence", gap, gap + " && " + two, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newCheckedFixture(t, map[string]string{"a.txt": "before\n"}, tc.prior)
+			editPlan(t, fixture, func(d *plan.Plan) { d.Items[0].Steps[0].Verify = tc.next })
+			for _, ref := range []string{PlanOnlyRef, "row/do"} {
+				if ref != PlanOnlyRef {
+					fixture.write("a.txt", "after\n")
+				}
+				err := check(t, fixture, ref)
+				if tc.refused == "" {
+					testcheck.NoError(t, err)
+				} else if err == nil || !strings.Contains(err.Error(), tc.refused) {
+					t.Errorf("%s gave %v, want refusal naming %s", ref, err, tc.refused)
+				}
+			}
+		})
+	}
+
+	t.Run("a retirement earns no pass", func(t *testing.T) {
+		fixture := newCheckedFixture(t, nil, two)
+		next := rowPlan([2]string{"carry", two})
+		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
+		if err := check(t, fixture, PlanOnlyRef); err == nil || !strings.Contains(err.Error(), "row/do") {
+			t.Fatalf("a mention concealed a deletion: %v", err)
+		}
+		next.Retired = []plan.Retirement{{Row: "row/do", Reason: "the carry step has both checks"}}
+		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
+		testcheck.NoError(t, check(t, fixture, PlanOnlyRef))
+	})
+	t.Run("only the exact answer", func(t *testing.T) {
+		fixture := newCheckedFixture(t, nil, two)
+		prior := rowPlan([2]string{"do", two})
+		prior.Decisions = []plan.Decision{{ID: "choice", Question: "Which check?", Options: []string{two, one}, Recommendation: two, Asked: "2026-12-12", Blocks: []string{"row"}}}
+		fixture.commitPlan(prior)
+		next := testcheck.Must(plan.Answer(prior, "choice", one))(t)
+		next.Items[0].Steps[0].Verify = "true"
+		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
+		if err := check(t, fixture, PlanOnlyRef); err == nil || !strings.Contains(err.Error(), "TestA") {
+			t.Fatalf("unrelated replacement: %v", err)
+		}
+		next.Items[0].Steps[0].Verify = one
+		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
+		testcheck.NoError(t, check(t, fixture, PlanOnlyRef))
+	})
+}

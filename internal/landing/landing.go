@@ -803,6 +803,9 @@ func (l *landing) row(ctx context.Context) error {
 		}
 		// A merge's removed steps are the other line's landings, carried with their own trailers.
 		if len(l.merging) == 0 {
+			if err := preserveChecks(before, document); err != nil {
+				return err
+			}
 			for _, row := range rowChanges(before, document) {
 				retired := slices.ContainsFunc(document.Retired, func(record plan.Retirement) bool {
 					return row == record.Row || strings.HasPrefix(row, record.Row+"/")

@@ -164,9 +164,8 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 	}
 }
 
-// TestAChangedCheckOrCountIsWrittenInTheCommit: a change that weakens a row's check or sets a consolidation's count is free
-// to, and its commit says so, old beside new; a row it adds has nothing to compare, and a row it leaves alone says
-// nothing.
+// TestAChangedCheckOrCountIsWrittenInTheCommit checks the old and new text for a carried check
+// that adds an obligation. A new or unchanged row has nothing to compare.
 func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 	t.Parallel()
 	row := func(id, verify string) plan.Item {
@@ -174,16 +173,16 @@ func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 			Steps: []plan.Step{{ID: "do", Title: id, Verify: verify, Files: []string{"a.txt"}}}}
 	}
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
-	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{row("weakened", "go test ./strict"), row("untouched", "true")}}
+	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{row("extended", "go test ./strict"), row("untouched", "true")}}
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "plan of two rows")
-	document.Items[0].Steps[0].Verify = "true"
+	document.Items[0].Steps[0].Verify = "go test ./strict && go test ./more"
 	document.Items = append(document.Items, row("added", "true"))
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.write("a.txt", "changed\n")
-	message := fixture.candidateOf("weakened/do").message()
-	want := `Changed-Check: weakened/do: "go test ./strict" -> "true"`
+	message := fixture.candidateOf("extended/do").message()
+	want := `Changed-Check: extended/do: "go test ./strict" -> "go test ./strict && go test ./more"`
 	if !strings.Contains(message, want) {
 		t.Fatalf("the commit does not say %q:\n%s", want, message)
 	}

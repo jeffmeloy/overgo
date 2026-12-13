@@ -16,30 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "acceptance-evidence",
-      "title": "Preserve each declared check through batching and changes to a verifier",
-      "steps": [
-        {
-          "id": "changes",
-          "title": "Keep a changed verifier from silently dropping an accepted named test or relaxing a scorecard target.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestChangedCheckPreservesAcceptedObligations$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestChangeIsJudgedByCarriedCheckAndWritesChangedCheck|TestAChangeCannotWeakenACheckWithoutTheToolsEvidence|TestTheLandingUndoesItsChangeAndTheCheckFails)$'",
-          "files": [
-            "internal/landing/terms.go",
-            "internal/landing/terms_test.go",
-            "internal/landing/landing.go",
-            "internal/landing/accepted_check_test.go",
-            "internal/landing/weakened.go",
-            "internal/landing/weakened_test.go",
-            "internal/runrecord/verify_command.go"
-          ],
-          "rationale": "Note: Compare base and candidate in landing.row for plan-only and code edits. Reuse GoTestTarget.Names per invocation. Preserve named tests, gap IDs, directions and targets through regrouping and row merges. Reject a green subset, a silent retirement or a relaxed target. Accept additions, file-only edits, explicit retirements without success credit, moves backed by replacement evidence and exact owner decisions. Keep Changed-Check, skip and undo checks. Unknown equivalence cannot earn credit.",
-          "depends_on": [
-            "acceptance-evidence/named"
-          ]
-        }
-      ]
-    },
-    {
       "id": "strata-placement-state",
       "title": "Expert homing, reclaim and refill cannot move a greedy answer between two runs of one request",
       "steps": [
@@ -52,6 +28,7 @@
             "internal/modeldevice/expert_residency_test.go",
             "internal/inference/runner_lifecycle.go",
             "internal/inference/nextn_device_speculation.go",
+            "internal/inference/draft_probe_release_test.go",
             "internal/cuda/executor/expert_banks.go"
           ],
           "rationale": "Note: a96090a84 removed the link probe and counted kept routes. Start at runner_lifecycle.go and expert_residency.go. Replay the same committed stream across changed free memory, rejected drafts, refill, reclaim and JudgeOwnDrafts. Compare placement and first differing token. Keep allocation safety and refusal under pressure. Leave harmless timing choices alone. Reuse the matched Flash Next run for confirmation before judging polling."

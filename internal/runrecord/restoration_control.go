@@ -422,6 +422,12 @@ func canonicalizeRestorationClaim(value *RestorationClaim) error {
 	return nil
 }
 
+// NewRestorationClaim identifies a claim without committing it: the claim its fields make, as a journal that kept a
+// claim, which keeps no identity, holds it.
+func NewRestorationClaim(value RestorationClaim) (RestorationClaim, error) {
+	return restorationClaimCodec().NewInitial(value)
+}
+
 // RestorationClaimAlias names the claim open on the cell of model and recipe at commit.
 func RestorationClaimAlias(model, recipe artifact.ID, commit string) string {
 	return RestorationClaimAliasRoot + model.String() + "/" + recipe.String() + "/" + commit
@@ -448,9 +454,14 @@ func OpenRestorationClaimOf(ctx context.Context, reader artifact.Reader, model, 
 	return restorationClaimCodec().Resolve(ctx, reader, RestorationClaimAlias(model, recipe, commit))
 }
 
-// CloseRestorationClaim unbinds the claim's cell alias, where it binds the claim still: from then on the cell's
-// attempts at its commit are read as the store judges each by name.
+// CloseRestorationClaim unbinds the claim's cell alias, where it binds the claim still, the claim its fields make
+// (NewRestorationClaim), so one a journal kept, read back with no identity, closes too: from then on the cell's attempts
+// at its commit are read as the store judges each by name.
 func CloseRestorationClaim(ctx context.Context, repository artifact.Repository, claim RestorationClaim) error {
+	claim, err := NewRestorationClaim(claim)
+	if err != nil {
+		return err
+	}
 	alias := RestorationClaimAlias(claim.Model, claim.Recipe, claim.Commit)
 	current, open, err := repository.ResolveAlias(ctx, alias)
 	if err != nil || !open || current != claim.ID {

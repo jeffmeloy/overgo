@@ -351,8 +351,9 @@ func recordStands(code func() (*codeReach, error), protocol runrecord.Restoratio
 }
 
 // claimLines says each restoration trial's claim open in store (runrecord.OpenRestorationClaims): the trial, the cell it
-// holds at its commit, whose attempts there read as set aside while it is open, and the run that resumes and closes it,
-// so a claim a run left open never holds a cell silently. -check-restoration-controls, a decline's -gap and a plan of
+// holds at its commit, whose attempts there read as set aside while it is open, and the run that clears it, resuming the
+// run that left it at that run's candidate and closing it at any other (clearOrphanedClaims), so a claim a run left open
+// never holds a cell silently. -check-restoration-controls, a decline's -gap and a plan of
 // controls each say them.
 func claimLines(ctx context.Context, output io.Writer, store *overgodb.Store) error {
 	claims, err := runrecord.OpenRestorationClaims(ctx, store)
@@ -369,8 +370,9 @@ func claimLines(ctx context.Context, output io.Writer, store *overgodb.Store) er
 			keys[index] = comparison.Key
 		}
 		fmt.Fprintf(output, "open restoration claim %s: trial %d (%s arm) of %s holds the cell of model %s, recipe %s at %.12s, its attempts there set aside "+
-			"until its run resumes: go run ./cmd/validate -restoration-controls run -keys %s\n", claim.ID, claim.Sequence, claim.Arm, claim.Protocol, claim.Model, claim.Recipe,
-			claim.Commit, strings.Join(keys, ","))
+			"until the next run of its keys clears it: go run ./cmd/validate -restoration-controls run -keys %s; at the candidate whose run left it, that run "+
+			"resumes, and at any other commit the run closes it, its attempts kept aside, once no other run of the protocol is running\n", claim.ID, claim.Sequence,
+			claim.Arm, claim.Protocol, claim.Model, claim.Recipe, claim.Commit, strings.Join(keys, ","))
 	}
 	return nil
 }

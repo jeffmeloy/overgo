@@ -16,6 +16,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -719,5 +720,95 @@ func TestAHistoricalArmsOneAttemptHandoffIsRead(t *testing.T) {
 		return trial.Attempt != handedOff || trial.Failure != "" || trial.Changed != ""
 	}) {
 		t.Fatalf("the run of arms that hand off one attempt ID = %v, records %+v:\n%s\nwant one record whose every trial names %s, none failing", err, records, said.String(), handedOff)
+	}
+}
+
+// TestARunClosesAnotherCandidatesOrphanedClaim holds a restoration run to clearing the claim a run of another candidate
+// left open on a cell it measures (restoration-trials/orphaned-claim): the first pilot's run, stopped at its seventh
+// trial, left its control arm's claim, and every later run, of any other candidate, died on it with an alias
+// compare-and-set, as no command cleared it. Here that run's journal names the claim, open in the store, with an
+// attempt it held. While that run's folder lock is held, as by its process, the run is refused, naming that folder,
+// and the claim stays open. Once the lock is free, its process gone, the run closes the claim, the attempt staying set
+// aside by name, removes that run's folder, whose trials cannot resume under this candidate, and runs and publishes
+// every trial of its own.
+func TestARunClosesAnotherCandidatesOrphanedClaim(t *testing.T) {
+	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
+	t.Setenv(quietmachine.HeldEnvironment, "1")
+	fixture := newRestorationFixture(t, []restorationLoad{{name: "claimed", column: metric.Load, commit: strings.Repeat("a", 40)}})
+	weights := []byte("the claimed control's model, one file")
+	path := filepath.Join(fixture.roots.Models, "claimed.safetensors")
+	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
+	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
+	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/claimed model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
+		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
+	attempt := func(commit string) artifact.ID {
+		return testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+			Model: model, Recipe: fixture.scopes["claimed"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: commit,
+			Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
+			Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
+	}
+	handedOff := attempt(strings.Repeat("a", 40))
+	testcheck.NoError(t, store.Close())
+
+	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
+		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `["`+handedOff.String()+`"]`))
+	runTestGit(t, fixture.repo, "add", "-A")
+	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
+	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	fixture.machine = testcheck.Must(controlMachine())(t)
+	fixture.models["claimed"], fixture.inputs = model, map[string]runrecord.RestorationInput{"claimed": {Path: path, Bytes: uint64(len(weights))}}
+	protocol := fixture.freeze("claimed")
+	fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
+		fixture.replacement("claimed", "replace-claimed", fixture.targets["claimed"], protocol.ID, "its load start was never recorded")}, nil))
+
+	// A run of another candidate stopped at its seventh trial, its control arm's claim open and an attempt under it.
+	store = testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	_, after := store.Head()
+	claim := testcheck.Must(runrecord.OpenRestorationClaim(fixture.ctx, store, runrecord.RestorationClaim{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID,
+		Arm: runrecord.ArmControl, Sequence: 7, Model: model, Recipe: protocol.Recipe, Commit: protocol.Control, After: after}))(t)
+	orphan := attempt(protocol.Control)
+	testcheck.NoError(t, store.Close())
+	other := strings.Repeat("b", 40)
+	folder := filepath.Join(fixture.roots.Scratch(), "restoration", "run-"+strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:")[:12]+"-"+other[:12])
+	testcheck.WriteTextFile(t, folder, "journal.json", fmt.Sprintf(`{"record": {"version": 1, "protocol": %q, "candidate": %q, "trials": [
+		{"sequence": 1, "arm": "control", "failure": "the old reader"}, {"sequence": 2, "arm": "candidate", "failure": "the old reader"}]},
+		"pending": {"version": 1, "protocol": %q, "arm": "control", "sequence": 7, "model": %q, "recipe": %q, "commit": %q, "after": %d}}`,
+		protocol.ID, other, protocol.ID, model, protocol.Recipe, protocol.Control, after))
+	run := func() (string, error) {
+		var said bytes.Buffer
+		err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["claimed"], fixture.pinned}, &said)
+		return said.String(), err
+	}
+	open := func() bool {
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		_, found, err := runrecord.OpenRestorationClaimOf(fixture.ctx, store, model, protocol.Recipe, protocol.Control)
+		testcheck.NoError(t, err)
+		return found
+	}
+
+	held := testcheck.Must(processlock.Acquire(filepath.Join(folder, "restoration_run.lock"), 0o600))(t)
+	said, err := run()
+	testcheck.NoError(t, held.Close())
+	if err == nil || !strings.Contains(err.Error(), folder) || !open() {
+		t.Fatalf("a run beside the live run that holds the claim = %v, with the claim open %t:\n%s\nwant it refused naming that run's folder %s, the claim left open",
+			err, open(), said, folder)
+	}
+
+	said, err = run()
+	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	dependents := testcheck.Must(store.Children(fixture.ctx, orphan))(t)
+	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
+	_, left := os.Stat(folder)
+	if err != nil || open() || len(dependents) == 0 || left == nil || len(records) != 1 || len(records[0].Trials) != 2*protocol.Trials ||
+		slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
+			return trial.Attempt != handedOff || trial.Failure != "" || trial.Changed != ""
+		}) {
+		t.Fatalf("the run once the other run is gone = %v: claim %s open %t, the orphan's %d dependents, its folder left %t, records %+v:\n%s\n"+
+			"want the claim closed, the orphan set aside, the folder removed, and one record of every trial", err, claim.ID, open(), len(dependents), left == nil, records, said)
 	}
 }

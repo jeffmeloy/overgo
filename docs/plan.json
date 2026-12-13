@@ -20,22 +20,6 @@
       "title": "Check the smallest approved request before longer comparisons",
       "steps": [
         {
-          "id": "orphaned-claim",
-          "title": "A run closes another candidate's orphaned claim on its cell when the claim's holder is provably gone, and the claim lines say what clears it",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestARunClosesAnotherCandidatesOrphanedClaim$'",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "internal/scorecard/set_aside.go",
-            "internal/scorecard/set_aside_reference_test.go",
-            "internal/runrecord/restoration_control.go",
-            "internal/runrecord/restoration_control_test.go"
-          ],
-          "rationale": "The pilot's stopped run left trial 7's claim open under journal run-4f0ef73dcb2e-2134ce85defe; a run at any other candidate opens its own journal and dies on the claim's alias, and the printed resume works only at 2134ce85d, where it would keep six harness-faulted trials. Close another candidate's orphaned claim when its holder is provably gone; print what clears it."
-        },
-        {
           "id": "resident-start",
           "title": "A resident-start trial begins from its frozen start, prepared and verified before each trial, or is kept apart",
           "verify": "go test -count=1 ./cmd/validate -run '^TestAResidentStartIsPreparedBeforeEachTrial$'",

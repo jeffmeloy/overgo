@@ -67,8 +67,8 @@ func TestARestorationProtocolLeavesNothingOpen(t *testing.T) {
 
 // TestARestorationClaimNamesItsTrialAndCell holds a restoration trial's claim to naming exactly what it holds: its
 // protocol, arm, place, cell and commit, refused where any is missing. Opened, it is listed among the open claims under
-// its cell's alias, so a plan, a check and a gap check can say it; closed, it is listed no more, and closing it again,
-// as a resumed run may, changes nothing.
+// its cell's alias, so a plan, a check and a gap check can say it; closed, though read back as a journal keeps it, with
+// no identity, it is listed no more, and closing it again, as a resumed run may, changes nothing.
 func TestARestorationClaimNamesItsTrialAndCell(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -97,9 +97,12 @@ func TestARestorationClaimNamesItsTrialAndCell(t *testing.T) {
 	if listed := testcheck.Must(OpenRestorationClaims(ctx, store))(t); len(listed) != 1 || listed[0].ID != opened.ID || listed[0].Sequence != 2 {
 		t.Fatalf("the open claims are %+v; want the one opened", listed)
 	}
-	testcheck.NoError(t, CloseRestorationClaim(ctx, store, opened))
-	testcheck.NoError(t, CloseRestorationClaim(ctx, store, opened))
+	// A journal keeps the claim with no identity of its own; read back so, it closes all the same.
+	kept := opened
+	kept.ID = artifact.ID{}
+	testcheck.NoError(t, CloseRestorationClaim(ctx, store, kept))
 	if listed := testcheck.Must(OpenRestorationClaims(ctx, store))(t); len(listed) != 0 {
-		t.Fatalf("after the close the open claims are %+v; want none", listed)
+		t.Fatalf("after the close of the claim as a journal keeps it the open claims are %+v; want none", listed)
 	}
+	testcheck.NoError(t, CloseRestorationClaim(ctx, store, opened))
 }

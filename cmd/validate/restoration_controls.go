@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
@@ -28,6 +29,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
@@ -840,8 +842,19 @@ type journaledBuild struct {
 // (controlChanges), as no later trial can match the protocol; then the folder, its builds and its journal are removed. A run that ends before, cancelled or failing,
 // publishes nothing and keeps its journal: a short record would stand for its keys, and the run resumes instead.
 func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol, identities map[string]artifact.ID,
-	candidate string) error {
+	candidate string) (err error) {
 	folder := filepath.Join(roots.Scratch(), "restoration", fmt.Sprintf("run-%.12s-%.12s", strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:"), candidate))
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return err
+	}
+	holder, err := processlock.Acquire(filepath.Join(folder, controlHolder), clioptions.PrivateFileMode)
+	if errors.Is(err, processlock.ErrBusy) {
+		return fmt.Errorf("restoration control %s: a run for %.12s is running already, holding %s", protocol.ID, candidate, folder)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, holder.Close()) }()
 	journalPath := filepath.Join(folder, "journal.json")
 	journal := controlJournal{Record: runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Candidate: candidate}}
 	resumed, err := jsonfile.DecodeKept(journalPath, &journal)
@@ -852,19 +865,22 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 		return fmt.Errorf("the journal %s keeps a run of %s for %.12s, not of %s for %.12s", journalPath, journal.Record.Protocol, journal.Record.Candidate, protocol.ID, candidate)
 	case resumed:
 		fmt.Fprintf(output, "restoration control %s: resuming the run %s kept, %d trials done\n", protocol.ID, journalPath, len(journal.Record.Trials))
-	default:
-		if err := os.MkdirAll(folder, 0o755); err != nil {
-			return err
-		}
 	}
 	if journal.Pending != nil {
-		set, err := closeControlClaim(ctx, roots.Store, *journal.Pending)
+		pending, err := runrecord.NewRestorationClaim(*journal.Pending)
+		if err != nil {
+			return err
+		}
+		set, err := closeControlClaim(ctx, roots.Store, pending)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(output, "restoration control %s: trial %d (%s) ended before it completed: its %d attempts set aside and its claim %s closed; it runs again\n",
-			protocol.ID, journal.Pending.Sequence, journal.Pending.Arm, set, journal.Pending.ID)
+			protocol.ID, pending.Sequence, pending.Arm, set, pending.ID)
 		journal.Pending = nil
+	}
+	if err := clearOrphanedClaims(ctx, output, root, roots.Store, protocol, candidate, folder); err != nil {
+		return err
 	}
 	var tools gosource.Binaries
 	environment := []string{"TMPDIR=" + folder}
@@ -945,6 +961,81 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 		return err
 	}
 	return errors.Join(os.Remove(journalPath), tools.Remove(), os.RemoveAll(folder), gitauthority.PruneWorktrees(context.WithoutCancel(ctx), root))
+}
+
+// controlHolder is the lock a run holds in its folder for as long as its process lives, which the operating system
+// releases as the process ends however it ends: a run that finds a claim another run left takes it to prove that run
+// gone (clearOrphanedClaims), where no age of a journal could.
+const controlHolder = "restoration_run.lock"
+
+// clearOrphanedClaims closes each claim open on a cell the run's arms measure, the protocol's cell at its control commit
+// or at candidate, that a run of another candidate left. Such a run's trials cannot resume under candidate, and its claim
+// would refuse every claim this run makes there. Its process is proven gone where no other run of the protocol holds its
+// folder's lock (controlHolder), the journal that names the claim among them; then the claim is closed, the attempts it
+// held set aside (scorecard.CloseControlClaim), and the folder of the journal that names it removed. A claim while
+// another run of the protocol holds its lock refuses the run, naming that run's folder. folder is this run's own.
+func clearOrphanedClaims(ctx context.Context, output io.Writer, root, storeRoot string, protocol runrecord.RestorationProtocol, candidate, folder string) error {
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return err
+	}
+	var open []runrecord.RestorationClaim
+	for _, commit := range []string{protocol.Control, candidate} {
+		claim, found, err := runrecord.OpenRestorationClaimOf(ctx, store, protocol.Model, protocol.Recipe, commit)
+		if err != nil {
+			return errors.Join(err, store.Close())
+		}
+		if found && !slices.ContainsFunc(open, func(held runrecord.RestorationClaim) bool { return held.ID == claim.ID }) {
+			open = append(open, claim)
+		}
+	}
+	if err := store.Close(); err != nil || len(open) == 0 {
+		return err
+	}
+	others, err := filepath.Glob(filepath.Join(filepath.Dir(folder), fmt.Sprintf("run-%.12s-*", strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:"))))
+	if err != nil {
+		return err
+	}
+	others = slices.DeleteFunc(others, func(other string) bool { return other == folder })
+	owners := map[artifact.ID]string{}
+	for _, other := range others {
+		holder, err := processlock.Acquire(filepath.Join(other, controlHolder), clioptions.PrivateFileMode)
+		if errors.Is(err, processlock.ErrBusy) {
+			return fmt.Errorf("restoration control %s: the claim %s holds a cell this run measures, and the run whose folder is %s is running: it closes its claims as its trials end",
+				protocol.ID, open[0].ID, other)
+		}
+		if err != nil {
+			return err
+		}
+		var kept controlJournal
+		_, readErr := jsonfile.DecodeKept(filepath.Join(other, "journal.json"), &kept)
+		if err := errors.Join(readErr, holder.Close()); err != nil {
+			return err
+		}
+		if kept.Pending != nil {
+			pending, err := runrecord.NewRestorationClaim(*kept.Pending)
+			if err != nil {
+				return err
+			}
+			owners[pending.ID] = other
+		}
+	}
+	for _, claim := range open {
+		set, err := closeControlClaim(ctx, storeRoot, claim)
+		if err != nil {
+			return err
+		}
+		said := "no journal names it"
+		if owner, named := owners[claim.ID]; named {
+			if err := errors.Join(os.RemoveAll(owner), gitauthority.PruneWorktrees(context.WithoutCancel(ctx), root)); err != nil {
+				return err
+			}
+			said = "its journal " + owner + " removed, whose trials cannot resume under " + candidate[:min(len(candidate), 12)]
+		}
+		fmt.Fprintf(output, "restoration control %s: closed the claim %s on trial %d (%s) of a run whose process is gone, its %d attempts set aside, %s\n",
+			protocol.ID, claim.ID, claim.Sequence, claim.Arm, set, said)
+	}
+	return nil
 }
 
 // openControlClaim claims a trial in the store at storeRoot, opened for the writing alone (runrecord.OpenRestorationClaim).

@@ -112,6 +112,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
 	draftOf := flags.String("draft", "", "a model GGUF the library has activated: register the draft layer GGUF beside it, replay the library's validation prompts speculatively through it, and activate it when the trunk keeps its share of the drafts; records nothing of the model's own")
+	checkCycle := flags.Bool("check-cycle", false, "fail unless the newest scorecard is the publication of the newest measurement run, whole, on this Linux machine, and still covers what a cycle measures; given the Linux baseline's file name as its argument, fail too unless every cell holds against that baseline, the rolling reference and each decline's restoration target. Reads records alone: runs and writes nothing")
 	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish or -gap, fails while no published scorecard covers what a cycle measures at -root")
 	readme := flags.Bool("readme", false, "write the README's written parts, each between its two marker lines: the served-model table and the speed table from the newest scorecard record beside the store, and the training line from the training specifications and that record; reads them alone and runs nothing")
 	readmeCheck := flags.Bool("check", false, "with -readme: write nothing, and fail when any written part of the README is not what the record and the specifications give")
@@ -171,6 +172,16 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 	if handled, err := command.ParseForHelp(flags, args, output); err != nil || handled {
 		return err
+	}
+	if *checkCycle {
+		if flags.NArg() > 1 || flags.NArg() == 1 && flags.Arg(0) != linuxBaseline {
+			return fmt.Errorf("-check-cycle takes no argument but the Linux baseline, %s", linuxBaseline)
+		}
+		roots, err := resolveRoots()
+		if err != nil {
+			return err
+		}
+		return checkPublication(ctx, output, *root, roots.Store, flags.NArg() == 1)
 	}
 	switch {
 	case *parityRun:
@@ -466,7 +477,13 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 // of the judge the data root's calibration suites name is calibrated
 // (judgeCalibration). No per-model knowledge participates.
 func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidation, error) {
-	entries, truncated, err := discovery.RegisteredCatalog(ctx, store, catalogLimit, nil)
+	return registeredOver(ctx, store, nil)
+}
+
+// registeredOver is registeredCells with each file judged through memo, which the caller keeps or not: a check that
+// writes nothing reads the store's memo and keeps none (measuredSelection); none is the store's own, kept.
+func registeredOver(ctx context.Context, store *overgodb.Store, memo *discovery.Memo) ([]ModelValidation, error) {
+	entries, truncated, err := discovery.RegisteredCatalog(ctx, store, catalogLimit, memo)
 	if err != nil {
 		return nil, err
 	}

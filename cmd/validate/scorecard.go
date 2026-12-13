@@ -140,6 +140,17 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	if err != nil {
 		return err
 	}
+	// A measurement run's publication names the record it published, by its name and digest, in the run's record: the
+	// one record the run answers for (validate -check-cycle).
+	if record := recordsOf(ctx).record; record != "" {
+		id, err := artifact.IdentifyFile(artifact.KindFile, path)
+		if err != nil {
+			return err
+		}
+		if err := plan.RecordPublication(record, filepath.Base(path)+" "+id.DigestHex()); err != nil {
+			return err
+		}
+	}
 	if !earlier {
 		_, err = fmt.Fprintf(output, "\nPublished %s, the first record: nothing to compare with.\n", path)
 		return err
@@ -173,13 +184,18 @@ func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record
 	if err != nil {
 		return nil, err
 	}
-	published := history.Records()
-	for index := len(published) - 1; index >= 0; index-- {
-		if published[index].Machine == machine && (head == "" || published[index].Commit != head) {
-			return &published[index], nil
+	return comparedBefore(history, machine, head), nil
+}
+
+// comparedBefore is the record a run at head of machine compares with (reachedFrom): the history's newest of machine at
+// another commit, whatever head published since, or the newest of machine where no head is known; nil where none is.
+func comparedBefore(history scorecard.History, machine runrecord.Machine, head string) *scorecard.Record {
+	for _, record := range slices.Backward(history.Records()) {
+		if record.Machine == machine && (head == "" || record.Commit != head) {
+			return &record
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // modelNamed answers whether a cell is of the model name names: by the name its scorecard row shows, which a decline's
@@ -335,10 +351,6 @@ func runOf(ctx context.Context) (run plan.MeasurementRun, recorded bool, err err
 	return run, true, nil
 }
 
-// cellsPhase is the phase of a measurement run that measures or credits each cell the run chose, as the loop names it
-// in the run's record.
-const cellsPhase = "cells"
-
 // cycleOf is the commit the record a publication at head writes names as its cycle (scorecard.Record.Cycle): head, when
 // the measurement run of the phase under ctx (runOf) is at head and its newest cells phase passed, or was credited from
 // the interrupted run of its key, which had passed. None outside a run, for a run at another commit, and after cells
@@ -349,7 +361,7 @@ func cycleOf(ctx context.Context, head string) (string, error) {
 		return "", err
 	}
 	for _, phase := range slices.Backward(run.Phases) {
-		if phase.Name == cellsPhase {
+		if phase.Name == plan.PhaseCells {
 			if phase.Passed || phase.Credited {
 				return head, nil
 			}

@@ -20,20 +20,6 @@
       "title": "Build the read-only checks for Linux publication and closure before spending another full cycle",
       "steps": [
         {
-          "id": "comparison",
-          "title": "Implement the full-cycle publication check and the missing scorecard test. Compare every required cell with its own allowance against the frozen and rolling references and its original restoration target.",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestPublicationReadsTheCellsPhasesChoice$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/plan/measurement_run.go",
-            "cmd/loop/improve.go",
-            "cmd/loop/chosen_handoff_test.go",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Note: Add validate -check-cycle to confirm the full Linux run published the record covering the measured inputs. Refuse partial runs, manual publishes and stale credit. Pin scorecard-20261211T004147Z.json at fc0a24612 (c17eacac5). Reuse Pairs, Compare and Earlier. Test cumulative drift, removed cells and incompatible protocols, environments or load starts. Preserve b8e6d3057's seven-case limit and 11e4f6a25's six matched cases. No new allowances."
-        },
-        {
           "id": "audit",
           "title": "Implement the missing landing history test and loop -check-campaign. Read the actual publication, landing and re-test records without starting a cycle. Prove acceptance and refusal on fixtures.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$'",

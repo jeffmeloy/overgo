@@ -124,12 +124,22 @@ func (r *runRecorder) environment() []string {
 	return []string{clioptions.MeasurementRunEnvironment + "=" + processlock.MeasurementRun.Path(r.trunk)}
 }
 
-// credited records the phase named as one an interrupted run's credit stood for.
-func (r *runRecorder) credited(name string) {
+// credited records the phase named as one an interrupted run's credit stood for, with what the phase kept in that run's
+// record as it ran (records).
+func (r *runRecorder) credited(name string, records plan.PhaseRecords) {
 	if r != nil {
-		r.run.Phases = append(r.run.Phases, plan.MeasurementPhase{Name: name, Started: time.Now(), Credited: true})
+		r.run.Phases = append(r.run.Phases, plan.MeasurementPhase{Name: name, Started: time.Now(), Credited: true, PhaseRecords: records})
 		r.write()
 	}
+}
+
+// kept is what the run's newest phase kept in its record as it ran (plan.PhaseRecords), as the recorder read it back
+// when it wrote the phase's end; none where no run is kept.
+func (r *runRecorder) kept() plan.PhaseRecords {
+	if r == nil || len(r.run.Phases) == 0 {
+		return plan.PhaseRecords{}
+	}
+	return r.run.Phases[len(r.run.Phases)-1].PhaseRecords
 }
 
 // filed counts the rows filed in the measurement run's record kept: the run's own where the recorder has begun one,
@@ -521,7 +531,7 @@ func (w improvement) Fill(commit string, finished bool) {
 	if finished {
 		defer os.Remove(processlock.CycleCredit.Path(w.trunk))
 	}
-	filled := w.run.phase("fill")
+	filled := w.run.phase(plan.PhaseFill)
 	err := w.inCycle(commit, func(checkout string) error {
 		fmt.Printf("loop: filling the background validations at %.12s in %s\n", commit, checkout)
 		return w.fill(checkout)
@@ -600,6 +610,10 @@ type cycleState struct {
 	Lanes     bool   `json:"lanes"`
 	Cells     bool   `json:"cells"`
 	Published bool   `json:"published"`
+	// Records is what each phase kept in the run's record as it ran (plan.PhaseRecords), which a run of the key that
+	// credits the phase keeps in its own: the run begun again writes a record of its own, in which a credited cells phase
+	// had stood with no progress and a credited publication with no record named (cmd/validate -check-cycle).
+	Records map[string]plan.PhaseRecords `json:"records,omitempty"`
 	// Chosen is the choice the cells phase kept in the run's record when it ran (plan.MeasurementRun.Chosen), which a
 	// run of the key that credits the phase gives its publication; nil where it kept none.
 	Chosen []string `json:"chosen"`
@@ -767,6 +781,10 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 			err = fmt.Errorf("validate %s failed: %w: %s", strings.Join(arguments, " "), err, clioptions.CommandCause(errorFile, ""))
 		}
 		ended(err)
+		if state.Records == nil {
+			state.Records = map[string]plan.PhaseRecords{}
+		}
+		state.Records[name] = run.kept()
 		verdict := "passed"
 		if err != nil {
 			verdict = "did not pass"
@@ -783,23 +801,23 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 		}
 	}
 	credit := func(name string) {
-		run.credited(name)
+		run.credited(name, state.Records[name])
 		fmt.Fprintf(report, "loop: cycle phase %s credited from the interrupted run of this key: not run again\n", name)
 	}
-	if !phase("preflight", onTheHost, "-run", "-preflight") {
+	if !phase(plan.PhasePreflight, onTheHost, "-run", "-preflight") {
 		return errors.Join(failed...)
 	}
 	if state.Lanes {
-		credit("lanes")
+		credit(plan.PhaseLanes)
 	} else {
-		if state.Lanes = phase("lanes", onTheHost, "-run", "-lanes", "-reached"); !state.Lanes {
+		if state.Lanes = phase(plan.PhaseLanes, onTheHost, "-run", "-lanes", "-reached"); !state.Lanes {
 			return errors.Join(failed...)
 		}
 		remember()
 	}
 	remeasured := !state.Cells
 	if remeasured {
-		state.Cells = phase("cells", turn, "-run", "-cells", "-reached")
+		state.Cells = phase(plan.PhaseCells, turn, "-run", "-cells", "-reached")
 		chosen, err := run.chosen()
 		if err != nil {
 			return errors.Join(append(failed, err)...)
@@ -807,14 +825,14 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 		state.Chosen = chosen
 		remember()
 	} else {
-		credit("cells")
+		credit(plan.PhaseCells)
 		run.choose(state.Chosen)
 	}
 	if remeasured || !state.Published {
-		state.Published = phase("publication", onTheHost, "-scorecard", "-publish")
+		state.Published = phase(plan.PhasePublication, onTheHost, "-scorecard", "-publish")
 		remember()
 	} else {
-		credit("publication")
+		credit(plan.PhasePublication)
 	}
 	if published != nil && state.Published {
 		if err := published(); err != nil {

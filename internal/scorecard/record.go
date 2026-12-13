@@ -1,6 +1,7 @@
 package scorecard
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -24,6 +25,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/strictjson"
 	"overgo/internal/tensorstats"
 )
 
@@ -56,6 +58,9 @@ type Record struct {
 	Machine runrecord.Machine `json:"machine,omitzero"`
 	Rows    []Row             `json:"rows"`
 	Name    string            `json:"-"`
+	// Digest is the hex SHA-256 of the file it was read from, as published, whatever the store judges of its readings
+	// since (History): what a measurement run's record names its publication by (cmd/validate -check-cycle).
+	Digest string `json:"-"`
 }
 
 // Directory is where the scorecards of the store at root are published.
@@ -91,8 +96,16 @@ func readRecords(directory string) ([]Record, error) {
 	}
 	var records []Record
 	for _, name := range names {
-		record := Record{Name: name}
-		if err := jsonfile.DecodeStrict(filepath.Join(directory, name), &record); err != nil {
+		data, err := os.ReadFile(filepath.Join(directory, name))
+		if err != nil {
+			return nil, err
+		}
+		published, _, err := artifact.Identify(artifact.KindFile, bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		record := Record{Name: name, Digest: published.DigestHex()}
+		if err := strictjson.DecodeBytes(data, &record); err != nil {
 			return nil, err
 		}
 		if err := record.explained(); err != nil {
@@ -228,32 +241,49 @@ func Reference(history History) *Record {
 	if reference == nil {
 		return nil
 	}
-	earlier := history.records[:len(history.records)-1]
-	for _, row := range reference.Rows {
+	reference.judge(history.records[:len(history.records)-1], false)
+	return reference
+}
+
+// judge gives each of the record's cells, as a reference, what it holds and how far a later reading may move from it,
+// read from the readings earlier holds of it (judged, held). A frozen reference keeps each value as its record published
+// it and takes from earlier only what each repeated cell is allowed, so the readings earlier stops at decide the
+// allowance and no later level moves the value; a rolling one holds each cell at the best level its readings held
+// (Reference).
+func (record *Record) judge(earlier []Record, frozen bool) {
+	measure := func(row Row, column metric.Name, cell Cell, read func(Row) Cell) Cell {
+		result := judged(earlier, row, column, cell, read)
+		if frozen {
+			result.Value = cell.Value
+		}
+		return result
+	}
+	for _, row := range record.Rows {
 		for _, column := range repeated {
 			if cell := row.Cells[column]; cell.Measured() {
-				row.Cells[column] = judged(earlier, row, column, cell, func(one Row) Cell { return one.Cells[column] })
+				row.Cells[column] = measure(row, column, cell, func(one Row) Cell { return one.Cells[column] })
 			}
 		}
-		// A longer prompt's first output and peak memory are judged on their own readings, as the row's own are.
-		for index, cell := range row.Lengths {
-			row.Lengths[index] = judged(earlier, row, lengthColumn(cell), cell, func(one Row) Cell {
-				at := slices.IndexFunc(one.Lengths, func(other Cell) bool { return other.Contract.measures(cell.Contract) })
-				if at < 0 {
-					return Cell{}
-				}
-				return one.Lengths[at]
-			})
+		// A longer prompt's first output and peak memory are judged on their own readings, as the row's own are, and so
+		// are a warm request's cells, each by the column it measures.
+		for _, listed := range []struct {
+			cells  []Cell
+			column func(Cell) metric.Name
+			of     func(Row) []Cell
+		}{{row.Lengths, lengthColumn, func(one Row) []Cell { return one.Lengths }}, {row.Warm, warmColumn, func(one Row) []Cell { return one.Warm }}} {
+			for index, cell := range listed.cells {
+				listed.cells[index] = measure(row, listed.column(cell), cell, func(one Row) Cell {
+					cells := listed.of(one)
+					at := slices.IndexFunc(cells, func(other Cell) bool { return other.Contract.measures(cell.Contract) })
+					if at < 0 {
+						return Cell{}
+					}
+					return cells[at]
+				})
+			}
 		}
-		// A warm request's cells are judged on their own readings too, each by the column it measures.
-		for index, cell := range row.Warm {
-			row.Warm[index] = judged(earlier, row, warmColumn(cell), cell, func(one Row) Cell {
-				at := slices.IndexFunc(one.Warm, func(other Cell) bool { return other.Contract.measures(cell.Contract) })
-				if at < 0 {
-					return Cell{}
-				}
-				return one.Warm[at]
-			})
+		if frozen {
+			continue
 		}
 		if cell := row.Cells[metric.Quality]; cell.Measured() {
 			row.Cells[metric.Quality] = held(earlier, row, cell)
@@ -262,7 +292,6 @@ func Reference(history History) *Record {
 			row.Heldout[index] = held(earlier, row, cell)
 		}
 	}
-	return reference
 }
 
 // judged is a reference's measured cell of a repeated column with what it

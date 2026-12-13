@@ -255,7 +255,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if len(cells)+len(suites) == 0 {
 		fmt.Fprintf(output, "validate -run: nothing to re-acquire; %d operator-owned, %d registered-inactive\n",
 			len(selected.OperatorOwned), len(selected.RegisteredInactive))
-		return nil
+		if scope != scopeCells {
+			return nil
+		}
+		// A cells phase that a cycle's reach gives no cell covers what it measures as one that measured them all does.
+		credit, err := cycleCellCredit(ctx, root, storeRoot)
+		if err != nil {
+			return err
+		}
+		return keepCoverage(ctx, root, selected, credit)
 	}
 	// besideWork are the timed cells measured beside other work both times, which keep the times the scorecard had and
 	// earn no credit, so a resumed cycle measures them again (contended-credit, SQA-481).
@@ -799,6 +807,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	if len(incomplete) > 0 {
 		return fmt.Errorf("validate -run: %w: %d lane(s) did not finish:\n  %s", processcontrol.ErrIncompleteRun, len(incomplete), strings.Join(incomplete, "\n  "))
+	}
+	// A cells phase whose every cell passed keeps what they were measured under, which its publication covers while it
+	// holds (validate -check-cycle).
+	if scope == scopeCells {
+		if err := keepCoverage(ctx, root, selected, credit); err != nil {
+			return fmt.Errorf("validate -run: re-acquired %d cell(s), and what they were measured under is not kept: %w", acquired, err)
+		}
 	}
 	fmt.Fprintf(output, "validate -run: re-acquired %d cell(s)\n", acquired)
 	return nil

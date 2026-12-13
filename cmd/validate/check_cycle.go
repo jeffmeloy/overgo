@@ -1,0 +1,384 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"overgo/internal/discovery"
+	"overgo/internal/gitauthority"
+	"overgo/internal/overgodb"
+	"overgo/internal/plan"
+	"overgo/internal/processlock"
+	"overgo/internal/runrecord"
+	"overgo/internal/scorecard"
+)
+
+// The Linux baseline a campaign closes against: the first Linux-only scorecard, which the cycle at fc0a24612 published
+// (linux-baseline/complete, c17eacac5), held to its name, its commit and the SHA-256 of its bytes.
+const (
+	linuxBaseline       = "scorecard-20261211T004147Z.json"
+	linuxBaselineCommit = "fc0a24612d078d009b11bad7d947a27f96d9aebf"
+	linuxBaselineDigest = "1a2446819a6df245f2183810516830bfa0cf8401db32c651efb36dda74869f3e"
+)
+
+// restorationPlan is the plan that holds every decline filed since the baseline with the target it was filed with,
+// but for the six load-time rows the owner's load-time-targets-cold answer (b8e6d3057) let take the unprimed baseline,
+// each on its own matched pair (32725959b): the parent of 11e4f6a25, which closed those six. A target that differs from
+// it later is a target moved.
+const restorationPlan = "11e4f6a25823bb3834a4601520825f3fe803b69f^"
+
+// measurementPhases are the phases a run's publication rests on, in the order the loop runs them (plan.PhasePreflight);
+// the background fill after them supplies none of its evidence.
+var measurementPhases = []string{plan.PhasePreflight, plan.PhaseLanes, plan.PhaseCells, plan.PhasePublication}
+
+// checkPublication refuses the newest scorecard published beside the store at storeRoot unless it is the publication
+// of the newest measurement run the trunk of root keeps, whole (fullPublication), at a commit HEAD descends from, with
+// no commit since that moved what a cycle measures (scorecard.CheckPublishedCoversSurface), and still covering what a
+// cycle's cells phase would measure now (checkCoverage). With closing it also judges the record for the campaign's
+// close (checkCampaign). It reads records alone: it measures, admits and keeps nothing.
+func checkPublication(ctx context.Context, output io.Writer, root, storeRoot string, closing bool) error {
+	trunk, err := processlock.TrunkOf(ctx, root)
+	if err != nil {
+		return err
+	}
+	run, recorded, err := plan.ReadMeasurementRun(trunk)
+	if err != nil {
+		return err
+	}
+	if !recorded {
+		return errors.New("validate -check-cycle: no measurement run is on record")
+	}
+	if storeRoot, err = filepath.Abs(storeRoot); err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
+	if err != nil {
+		return err
+	}
+	record, published := history.Newest()
+	if !published {
+		return errors.New("validate -check-cycle: no scorecard is published")
+	}
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return err
+	}
+	if err := fullPublication(run, record, machine); err != nil {
+		return fmt.Errorf("validate -check-cycle: %w", err)
+	}
+	if _, err := gitauthority.Query(ctx, root, "merge-base", "--is-ancestor", run.Commit, "HEAD"); err != nil {
+		return fmt.Errorf("validate -check-cycle: the measured commit %.12s is not an ancestor of HEAD: %w", run.Commit, err)
+	}
+	if err := scorecard.CheckPublishedCoversSurface(ctx, root, scorecard.Directory(storeRoot)); err != nil {
+		return fmt.Errorf("validate -check-cycle: %w", err)
+	}
+	cells := run.Phases[slices.Index(measurementPhases, plan.PhaseCells)]
+	if err := checkCoverage(ctx, root, storeRoot, store, history, record, cells); err != nil {
+		return fmt.Errorf("validate -check-cycle: %w", err)
+	}
+	fmt.Fprintf(output, "%s (sha256 %s) is the full Linux publication of the run at %.12s: %d cells measured or credited, %d rows\n",
+		record.Name, record.Digest, run.Commit, cells.Cells.Total, len(record.Rows))
+	if !closing {
+		return nil
+	}
+	return checkCampaign(ctx, output, root, history)
+}
+
+// fullPublication refuses record unless the measurement run published it whole on this Linux machine:
+//   - a partial run: one not ended, or whose preflight, lanes, cells and publication did not each pass or stand credited
+//     from the interrupted run of its key, or whose cells phase kept no coverage or ended a cell failed or unended
+//   - a hand publication: a record other than the one the run's publication phase named by its name and digest, or one
+//     that names another commit than the run's, or no cycle (scorecard.Record.Cycle)
+func fullPublication(run plan.MeasurementRun, record scorecard.Record, machine runrecord.Machine) error {
+	if machine.OS != "linux" || record.Machine != machine {
+		return fmt.Errorf("%s was read on %+v, not on this Linux machine %+v", record.Name, record.Machine, machine)
+	}
+	if run.Ended.IsZero() {
+		return fmt.Errorf("a partial run: the measurement run at %.12s begun %s has not ended", run.Commit, run.Started)
+	}
+	phases := run.Phases
+	if len(phases) > 0 && phases[len(phases)-1].Name == plan.PhaseFill {
+		phases = phases[:len(phases)-1]
+	}
+	names := make([]string, len(phases))
+	for index, phase := range phases {
+		names[index] = phase.Name
+		if !phase.Passed && !phase.Credited {
+			return fmt.Errorf("a partial run: the measurement run at %.12s did not pass its %s phase: %s", run.Commit, phase.Name, phase.Cause)
+		}
+	}
+	if !slices.Equal(names, measurementPhases) {
+		return fmt.Errorf("a partial run: the measurement run at %.12s ran %v, not %v", run.Commit, names, measurementPhases)
+	}
+	if cells := phases[slices.Index(measurementPhases, plan.PhaseCells)].Cells; cells == nil || cells.Inputs == "" || cells.Done != cells.Total || cells.Failed != 0 || cells.Current != "" {
+		return fmt.Errorf("a partial run: the cells phase of the measurement run at %.12s kept no coverage of every cell it chose passed: %+v", run.Commit, cells)
+	}
+	if named := phases[slices.Index(measurementPhases, plan.PhasePublication)].Publication; named != record.Name+" "+record.Digest {
+		return fmt.Errorf("a hand publication: the newest record is %s (sha256 %s), and the measurement run at %.12s published %q", record.Name, record.Digest, run.Commit, named)
+	}
+	if record.Commit != run.Commit || record.Cycle != run.Commit {
+		return fmt.Errorf("a hand publication: %s names commit %.12s and cycle %.12s, not the measured commit %.12s", record.Name, record.Commit, record.Cycle, run.Commit)
+	}
+	return nil
+}
+
+// checkCoverage refuses a record whose run's cells phase (cells) no longer covers what a cells phase would measure now:
+// the cells it would choose and their inputs (cycleInputs) are not those the phase kept, or the data root no
+// longer holds what their runs read (cellCredit.holds). Where the phase was credited from the interrupted run of its
+// key, the credit is stale.
+func checkCoverage(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History, record scorecard.Record, cells plan.MeasurementPhase) error {
+	selected, err := measuredSelection(ctx, root, storeRoot, store, history, record)
+	if err != nil {
+		return err
+	}
+	inputs, err := cycleInputs(selected, root, storeRoot)
+	if err != nil {
+		return err
+	}
+	stale := ""
+	if cells.Credited {
+		stale = "stale credit: "
+	}
+	if len(selected.Run) != cells.Cells.Total || inputs != cells.Cells.Inputs {
+		return fmt.Errorf("%s%s does not cover what a cycle measures now: its cells phase measured %d cells under inputs %s, and one now measures %d under %s",
+			stale, record.Name, cells.Cells.Total, cells.Cells.Inputs, len(selected.Run), inputs)
+	}
+	holds, err := (&cellCredit{Store: storeRoot}).holds(cells.Cells.Reads)
+	if err != nil {
+		return err
+	}
+	if !holds {
+		return fmt.Errorf("%s%s does not cover what a cycle measures now: the data root no longer holds what its cells read", stale, record.Name)
+	}
+	return nil
+}
+
+// measuredSelection is what a cells phase at record's commit would choose now, as runArgs chooses for -run -cells
+// -reached: the registered cells and the machine's own, joined to the contracts of the record it compares with (the
+// newest of record's machine at another commit, comparedBefore), the measured models list's choice, bound, then those
+// a change since that record reaches. Its files are judged through the store's digest memo, read and never kept, and no
+// trained model is admitted, so the check writes nothing to the store.
+func measuredSelection(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History, record scorecard.Record) (Plan, error) {
+	memo := discovery.LoadMemo(ctx, store)
+	registered, err := registeredOver(ctx, store, memo)
+	if err != nil {
+		return Plan{}, err
+	}
+	compared := comparedBefore(history, record.Machine, record.Commit)
+	registered = compareContracts(append(registered, upscaleReadingCells(store.DataRoots())...), compared)
+	chosen, listed, err := chosenModels(ctx, store, root, registered)
+	if err != nil {
+		return Plan{}, err
+	}
+	if err := bindOver(ctx, root, store, registered, memo); err != nil {
+		return Plan{}, err
+	}
+	reached, err := reachedCells(ctx, root, storeRoot, compared, registered)
+	if err != nil {
+		return Plan{}, err
+	}
+	selected := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
+	if listed {
+		selected = selected.Chosen(chosen, compared)
+	}
+	return selected.Chosen(reached, compared), nil
+}
+
+// cycleInputs names what the cells selected runs are measured under, whatever order their cost gives them: the store, the
+// machine (plan.MachineIdentity), the record their choice compared with and, for each cell, what it consumes (cellKey)
+// and the checkout's files its command reads (repositoryInputs). The code they run is no part of it: a commit that moves
+// what a cycle measures is read from the commits since (scorecard.CheckPublishedCoversSurface), so a plan's edit alone
+// keeps a publication's coverage. A cell whose inputs binding could not judge (Withheld) has none to name.
+func cycleInputs(selected Plan, root, store string) (string, error) {
+	files := map[string]string{}
+	keys := make([]string, 0, len(selected.Run))
+	for _, sel := range selected.Run {
+		key := cellKey(sel.ModelValidation)
+		if key == "" {
+			return "", fmt.Errorf("%s %s has no inputs to cover: %s", displayName(sel.ModelValidation), sel.Validation, sel.Withheld)
+		}
+		_, args, _, err := cellCommand(sel.ModelValidation, store)
+		if err != nil {
+			return "", err
+		}
+		read, err := repositoryInputs(root, sel.ModelValidation, args, files)
+		if err != nil {
+			return "", err
+		}
+		keys = append(keys, key+" "+read)
+	}
+	slices.Sort(keys)
+	sum := sha256.Sum256([]byte(strings.Join([]string{store, plan.MachineIdentity(), selected.Scorecard, strings.Join(keys, "\n")}, "\x00")))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// keepCoverage keeps, in the cells phase of the run under ctx, what its cells were measured under (cycleInputs) and
+// what their runs read of the data root (plan.CellProgress): every tree the cells are held by, as it is now, and what
+// each cell's passing run under the inputs it has now read, which the credit keeps for its ending. A cell that ended no
+// such run, as one at a size its model states no size for, read nothing. Two versions of one entry are refused: a cell
+// measured before another rewrote what it read stands on a data root that is gone. Outside a run, or with no credit kept,
+// nothing is kept.
+func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellCredit) error {
+	record := recordsOf(ctx).record
+	if record == "" || credit.path == "" {
+		return nil
+	}
+	inputs, err := cycleInputs(selected, root, credit.Store)
+	if err != nil {
+		return err
+	}
+	trees, err := credit.heldTrees()
+	if err != nil {
+		return err
+	}
+	reads := maps.Clone(trees)
+	for _, sel := range selected.Run {
+		end, kept := credit.Cells[cellIdentity(sel.ModelValidation)]
+		if !kept || end.Failed {
+			continue
+		}
+		key, err := credit.inputs(sel.ModelValidation)
+		if err != nil {
+			return err
+		}
+		if key != end.Inputs {
+			continue
+		}
+		for name, digest := range end.Reads {
+			if earlier, read := reads[name]; read && earlier != digest {
+				return fmt.Errorf("%s %s read %s as the data root no longer holds it", displayName(sel.ModelValidation), sel.Validation, name)
+			}
+			reads[name] = digest
+		}
+	}
+	return plan.RecordCells(record, func(progress *plan.CellProgress) { progress.Inputs, progress.Reads = inputs, reads })
+}
+
+// checkCampaign judges the history's newest record for the campaign's close (scorecard.History.CheckCampaign): against
+// the Linux baseline, published as it was pinned, the rolling reference and every decline's restoration target as the
+// plan filed it (restorationTargets) in the checkout at root.
+func checkCampaign(ctx context.Context, output io.Writer, root string, history scorecard.History) error {
+	if !slices.ContainsFunc(history.Records(), func(record scorecard.Record) bool {
+		return record.Name == linuxBaseline && record.Commit == linuxBaselineCommit && record.Digest == linuxBaselineDigest
+	}) {
+		return fmt.Errorf("validate -check-cycle: the baseline %s is not published as it was at %.12s (sha256 %s)", linuxBaseline, linuxBaselineCommit, linuxBaselineDigest)
+	}
+	targets, err := restorationTargets(ctx, root, restorationPlan)
+	if err != nil {
+		return fmt.Errorf("validate -check-cycle: %w", err)
+	}
+	if err := history.CheckCampaign(linuxBaseline, targets); err != nil {
+		return fmt.Errorf("validate -check-cycle: the campaign does not close:\n%w", err)
+	}
+	now, _ := history.Newest()
+	fmt.Fprintf(output, "%s holds against %s, the rolling reference and %d restoration targets\n", now.Name, linuxBaseline, len(targets))
+	return nil
+}
+
+// restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the
+// plan at revision pinned filed it with, and those the plan in the checkout at root files since at theirs. A decline the
+// checkout's plan holds to another target than the pinned plan's, or checks with no target, has had its target moved.
+func restorationTargets(ctx context.Context, root, pinned string) (map[string]float64, error) {
+	original, err := gitauthority.Query(ctx, root, "show", pinned+":"+plan.Path)
+	if err != nil {
+		return nil, err
+	}
+	live, err := os.ReadFile(filepath.Join(root, plan.Path))
+	if err != nil {
+		return nil, err
+	}
+	targets, _, err := planTargets(original)
+	if err != nil {
+		return nil, fmt.Errorf("%s:%s: %w", pinned, plan.Path, err)
+	}
+	filed, untargeted, err := planTargets(live)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", plan.Path, err)
+	}
+	for _, key := range untargeted {
+		if target, held := targets[key]; held {
+			return nil, fmt.Errorf("%s is checked with no target where %s filed %g", key, pinned, target)
+		}
+	}
+	for key, target := range filed {
+		if was, held := targets[key]; held && was != target {
+			return nil, fmt.Errorf("%s is held to %g where %s filed %g", key, target, pinned, was)
+		}
+		targets[key] = target
+	}
+	return targets, nil
+}
+
+// planTargets reads each step of the plan document data whose check is validate's gap verifier (openGap), go run
+// ./cmd/validate -scorecard -gap <key> -target <value> as the loop files a decline: the target of each key, and the keys
+// checked with none. One key at two targets is refused. A plan of another revision is read for its checks alone, as
+// landing reads one for its steps, so a field the plan has gained or lost since does not refuse it.
+func planTargets(data []byte) (targets map[string]float64, untargeted []string, err error) {
+	var document struct {
+		Items []struct {
+			ID    string `json:"id"`
+			Steps []struct {
+				ID     string `json:"id"`
+				Verify string `json:"verify"`
+			} `json:"steps"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil, nil, err
+	}
+	targets = map[string]float64{}
+	for _, item := range document.Items {
+		for _, step := range item.Steps {
+			check, err := runrecord.ParseVerify(step.Verify)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s/%s: %w", item.ID, step.ID, err)
+			}
+			for _, segment := range check.Segments {
+				fields := segment.Fields
+				if len(fields) < 3 || !slices.Equal(fields[:3], []string{"go", "run", "./cmd/validate"}) {
+					continue
+				}
+				key, target := flagValue(fields, "-gap"), flagValue(fields, "-target")
+				switch {
+				case key == "":
+				case target == "":
+					untargeted = append(untargeted, key)
+				default:
+					value, err := strconv.ParseFloat(target, 64)
+					if err != nil {
+						return nil, nil, fmt.Errorf("%s/%s: %w", item.ID, step.ID, err)
+					}
+					if was, held := targets[key]; held && was != value {
+						return nil, nil, fmt.Errorf("%s is held to %g and to %g", key, was, value)
+					}
+					targets[key] = value
+				}
+			}
+		}
+	}
+	return targets, untargeted, nil
+}
+
+// flagValue is the word after name in fields, empty where none follows it.
+func flagValue(fields []string, name string) string {
+	if at := slices.Index(fields, name); at >= 0 && at+1 < len(fields) {
+		return fields[at+1]
+	}
+	return ""
+}

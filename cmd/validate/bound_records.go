@@ -175,6 +175,13 @@ func proofCost(ctx context.Context, store *overgodb.Store, cell ModelValidation)
 // cannot be judged, why its credit is withheld (Withheld). A read of a record that fails fails the command:
 // an unread record is no reason to spend a device re-acquiring blind.
 func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation) error {
+	return discovery.Remembered(ctx, store, func(memo *discovery.Memo) error {
+		return bindOver(ctx, root, store, cells, memo)
+	})
+}
+
+// bindOver is bindCells with each file judged through memo, which the caller keeps or not (measuredSelection).
+func bindOver(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation, memo *discovery.Memo) error {
 	var benchmarks *benchmarkEvidence
 	for index, cell := range cells {
 		var err error
@@ -204,17 +211,15 @@ func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []
 	// phases had kept the digests they took in the run's record, by path alone: a run's dry selection and its preflight
 	// each read every consumed file (230.95 GB in 3m24s at fc0a24612), and a file changed during a run was judged as it
 	// was when the run first read it (SQA-756).
-	return discovery.Remembered(ctx, store, func(memo *discovery.Memo) error {
-		for index, cell := range cells {
-			consumed, err := consumedFiles(ctx, store, cell, memo.Identify)
-			switch {
-			case errors.Is(err, errUnjudged):
-				cells[index].Withheld = err.Error()
-			case err != nil:
-				return err
-			}
-			cells[index].Consumed = consumed
+	for index, cell := range cells {
+		consumed, err := consumedFiles(ctx, store, cell, memo.Identify)
+		switch {
+		case errors.Is(err, errUnjudged):
+			cells[index].Withheld = err.Error()
+		case err != nil:
+			return err
 		}
-		return nil
-	})
+		cells[index].Consumed = consumed
+	}
+	return nil
 }

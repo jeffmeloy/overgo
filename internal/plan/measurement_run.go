@@ -47,6 +47,22 @@ func RecordChosen(path string, chosen []string) error {
 	return jsonfile.Write(path, run, runRecordMode)
 }
 
+// The phases of a measurement run, each by the name the loop records it under (cmd/loop measureCyclePhases), in the order
+// it runs them: the checks the cells depend on, the cells, the publication of what they measured, and, once the cycle has
+// decided, the background fill. A publication rests on the first four (cmd/validate -check-cycle).
+const (
+	// PhasePreflight runs each cell the scorecard waits on to where its measurement begins, measuring nothing.
+	PhasePreflight = "preflight"
+	// PhaseLanes runs the cycle lanes' tests the changes since each one's pass reach.
+	PhaseLanes = "lanes"
+	// PhaseCells measures, or credits, each cell the run chose.
+	PhaseCells = "cells"
+	// PhasePublication publishes the scorecard of what the cells measured.
+	PhasePublication = "publication"
+	// PhaseFill runs the background validations the scorecard does not compare.
+	PhaseFill = "fill"
+)
+
 // MeasurementPhase is one phase of a run: when it began, when it is expected to
 // end by the wall the same phase took in the run before (zero where none took
 // it), when it ended and whether it passed, or that an interrupted run's credit
@@ -71,7 +87,11 @@ type MeasurementPhase struct {
 // whole when it writes the phase's end over it: one struct, so a record added here outlives the phase's end with the
 // rest, where a field the recorder had to copy by name would be dropped the moment the phase ended.
 type PhaseRecords struct {
-	Failed []string `json:"failed,omitempty"`
+	// Publication is the scorecard record the phase published, its file's name and the hex SHA-256 of its bytes, as its
+	// process writes it the moment the record is published (RecordPublication): the one record the run answers for, which
+	// a record published beside the run, by hand or by loop -publish-scorecard, is not (cmd/validate -check-cycle).
+	Publication string   `json:"publication,omitempty"`
+	Failed      []string `json:"failed,omitempty"`
 	// Packages is each test package a lane of the phase ran, as its process records it the moment the package ends
 	// (RecordPackage): on 2026-10-31 the lanes took 5h30m of the run's 9h05m, and the walls of a minute or more were
 	// kept only in the lane's own process state.
@@ -87,9 +107,15 @@ type PhaseRecords struct {
 // the pass the repeats are on and the attempts the cell measuring holds of those it needs. Once repeats begin no cell
 // ends anew: a cell measured again is the cell it was, never one more ended (Again, End).
 type CellProgress struct {
-	Total  int `json:"total"`
-	Done   int `json:"done"`
-	Failed int `json:"failed,omitzero"`
+	// Inputs is what the cells the phase measured or credited were measured under, as its process keeps it once every
+	// one has passed: the store, the machine, the record their choice compared with and each cell's bound inputs and the
+	// checkout's files its command reads. Reads is what their runs read of the data root, each entry by what it was
+	// then. A publication covers what a cycle measures while both still hold (cmd/validate -check-cycle).
+	Inputs string            `json:"inputs,omitempty"`
+	Reads  map[string]string `json:"reads,omitempty"`
+	Total  int               `json:"total"`
+	Done   int               `json:"done"`
+	Failed int               `json:"failed,omitzero"`
 	// Current is the cell measuring now, empty between cells and once the cells have ended (Finish).
 	Current        string    `json:"current,omitempty"`
 	CurrentStarted time.Time `json:"current_started,omitzero"`
@@ -192,6 +218,12 @@ const reportedFailures = 3
 // running is left as it is.
 func RecordFailure(path, failed string) error {
 	return recordRunning(path, func(phase *MeasurementPhase) { phase.Failed = append(phase.Failed, failed) })
+}
+
+// RecordPublication keeps, in the phase of the run recorded at path that is running, the record it published: its file's
+// name and digest (PhaseRecords.Publication).
+func RecordPublication(path, publication string) error {
+	return recordRunning(path, func(phase *MeasurementPhase) { phase.Publication = publication })
 }
 
 // recordRunning changes the phase of the run recorded at path that is running, and keeps the record; a record with

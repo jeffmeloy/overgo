@@ -108,6 +108,10 @@ func (history History) CampaignFindings(baseline string, targets map[string]Targ
 			}
 		}
 	}
-	sources, unbound := history.restorationSources(targets)
-	return append(findings, history.restorations(now.Rows, targets, sources, unbound)...), nil
+	sources, unbound, err := history.restorationSources(targets)
+	if err != nil {
+		return nil, err
+	}
+	restorations, err := history.restorations(now.Rows, targets, sources, unbound)
+	return append(findings, restorations...), err
 }

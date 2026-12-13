@@ -16,22 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "serving-evidence",
-      "title": "P0. Use the same evidence for scheduling, scorecards, restoration and campaign checks",
-      "steps": [
-        {
-          "id": "starts",
-          "title": "SQA-818. Recover a cache start only from unanimous complete source attempts and use the same result in replay and restoration.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestRecoveredLoadStartIsSharedByGapAndCampaign$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationInventoryAccountsForEveryFiledKey$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestMissingLoadStatesCannotProveRestoration|TestRestorationReplaysTheFiledAllowanceOnce)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestOpenGapRefusesIncompatibleRestoration|TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing)$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard"
-          ],
-          "rationale": "SQA-818. Replace the report-only check requiring source.Start with one read-only resolution from the bound attempts. Test a blank cell with unanimous dropped or partly resident records. Missing, mixed, conflicting or lost evidence stays unknown. Reject mismatched declared starts. Keep timings excluding load separate. Check inventory, -gap and campaign agree. Replay 0d367fde9 before device work. All 17 pins and six earlier values lacked attempt starts. Never infer them from speed or rewrite history."
-        }
-      ]
-    },
-    {
       "id": "linux-evidence",
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [

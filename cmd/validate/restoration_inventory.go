@@ -10,9 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
-	"overgo/internal/overgodb"
 	"overgo/internal/plan"
-	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 )
 
@@ -20,10 +18,9 @@ import (
 // (scorecard.History.Restorations): its cell and target; the key's life in the plan in the checkout at root
 // (planLives), where a target the plan moved keeps the target its decline was filed with and the readings that set it;
 // each reading that set a target, what the target adds to it, the conditions it was read under and the serving attempts
-// it was read from, with the page-cache start each attempt's own record in store states (recordedStarts); and why the
-// target is open. A start a reading did not record is recovered only where every one of its attempts' own records
-// states one start: no value, date or other attempt recovers it. It reads, and grants nothing.
-func restorationInventory(ctx context.Context, output io.Writer, root string, store *overgodb.Store, history scorecard.History, targets map[string]scorecard.Target) error {
+// it was read from, with what their own records state of its page-cache start (scorecard.RestorationSource.Recovery),
+// the one reading of it -gap and a campaign's close judge by; and why the target is open. It reads, and grants nothing.
+func restorationInventory(ctx context.Context, output io.Writer, root string, history scorecard.History, targets map[string]scorecard.Target) error {
 	keys := slices.Sorted(maps.Keys(targets))
 	lives, err := planLives(ctx, root, keys)
 	if err != nil {
@@ -36,10 +33,17 @@ func restorationInventory(ctx context.Context, output io.Writer, root string, st
 		}
 	}
 	original := map[string]scorecard.Restoration{}
-	for _, restoration := range history.Restorations(filed) {
+	earlier, err := history.Restorations(filed)
+	if err != nil {
+		return err
+	}
+	for _, restoration := range earlier {
 		original[restoration.Key] = restoration
 	}
-	inventory := history.Restorations(targets)
+	inventory, err := history.Restorations(targets)
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(output, "restoration inventory: %d targets, each once by its key; it grants no restoration and no cycle credit\n", len(inventory))
 	for _, restoration := range inventory {
 		fmt.Fprintf(output, "- %s %s %s %s %q: target %v\n  plan: %s\n", restoration.Key, restoration.Row, restoration.Task, restoration.Column, restoration.Measure,
@@ -53,12 +57,8 @@ func restorationInventory(ctx context.Context, output io.Writer, root string, st
 				fmt.Fprintf(output, "  target %g: set by nothing the history holds\n", set.Target.Value)
 			}
 			for _, source := range set.Sources {
-				recovery, err := recordedStarts(ctx, store, source)
-				if err != nil {
-					return fmt.Errorf("%s: %w", restoration.Key, err)
-				}
 				fmt.Fprintf(output, "  target %g: set by %s: %g %s, allowed %g, under %s\n    %d attempts: %s\n    %s\n", set.Target.Value, source.From, source.Value, source.Unit,
-					source.Allowed, source.Conditions(), len(source.Attempts), joinIDs(source.Attempts), recovery)
+					source.Allowed, source.Conditions(), len(source.Attempts), joinIDs(source.Attempts), source.Recovery)
 			}
 		}
 		if restoration.Open == "" {
@@ -68,48 +68,6 @@ func restorationInventory(ctx context.Context, output io.Writer, root string, st
 		fmt.Fprintf(output, "  open: %s\n", strings.TrimPrefix(restoration.Open, restoration.Key+" is open: "))
 	}
 	return nil
-}
-
-// recordedStarts says what the serving records of the attempts source was read from, as store holds them, state of the
-// page-cache state each attempt's load started from (runrecord.LoadCache.Start), the one immutable evidence of it, and
-// whether they recover the start of a reading whose timing includes its load: every one states one start, the start
-// the reading was judged under.
-func recordedStarts(ctx context.Context, store *overgodb.Store, source scorecard.RestorationSource) (string, error) {
-	if !source.TimesItsLoad {
-		return "a timing that excludes its load: no start to recover", nil
-	}
-	stated := map[runrecord.LoadStart]int{}
-	for _, attempt := range source.Attempts {
-		descriptor, found, err := store.Artifact(ctx, attempt)
-		if err != nil {
-			return "", err
-		}
-		if !found || descriptor.Schema != runrecord.ServingObservationSchema {
-			return "", fmt.Errorf("attempt %s, which set a target, has no serving record in the store", attempt)
-		}
-		observation, err := runrecord.RequireServingObservation(ctx, store, attempt)
-		if err != nil {
-			return "", err
-		}
-		stated[observation.LoadCache.Start()]++
-	}
-	said := make([]string, 0, len(stated))
-	for _, start := range slices.Sorted(maps.Keys(stated)) {
-		said = append(said, fmt.Sprintf("%d %s", stated[start], statedStart(start)))
-	}
-	recovered := "so their records do not recover its start"
-	if len(source.Attempts) > 0 && source.Start != "" && stated[source.Start] == len(source.Attempts) {
-		recovered = "so their records recover its start: " + string(source.Start)
-	}
-	return fmt.Sprintf("their own records state: %s; %s", strings.Join(said, ", "), recovered), nil
-}
-
-// statedStart names a start an attempt's record states, none where it states no drop.
-func statedStart(start runrecord.LoadStart) string {
-	if start == "" {
-		return "no load start"
-	}
-	return "a load from files " + string(start)
 }
 
 // joinIDs is the attempts by their identities, none said where there are none.

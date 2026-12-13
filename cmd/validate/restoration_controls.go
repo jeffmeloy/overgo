@@ -276,7 +276,11 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 		if targets, err = restorationTargets(ctx, root, restorationPlan); err == nil {
 			var drafts []controlDraft
 			var unresolved map[string]string
-			if drafts, unresolved, err = controlDrafts(ctx, reader, history.Restorations(targets), options.substitution); err == nil {
+			var restorations []scorecard.Restoration
+			if restorations, err = history.Restorations(targets); err == nil {
+				drafts, unresolved, err = controlDrafts(ctx, reader, restorations, options.substitution)
+			}
+			if err == nil {
 				drafts, unresolved = selectedDrafts(drafts, unresolved, options.keys)
 				if options.verb == restorationPlanVerb {
 					err = planControls(ctx, output, root, reader, drafts, unresolved, options)

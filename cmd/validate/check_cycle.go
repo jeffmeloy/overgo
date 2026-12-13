@@ -350,7 +350,7 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 			fmt.Fprintf(output, "  - %s\n", strings.Join(append(cell, finding.Why), " "))
 		}
 	}
-	return restorationInventory(ctx, output, root, store, replayed, targets)
+	return restorationInventory(ctx, output, root, replayed, targets)
 }
 
 // restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the

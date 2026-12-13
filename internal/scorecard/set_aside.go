@@ -48,7 +48,14 @@ func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool,
 // baseline of two false declines, and would have widened the 4096 tokens' allowance to 571 MB for as long as the cell's
 // window held it (set-aside-references). Outside the package only ReadHistory makes one, and the published records
 // reach a caller only through one, so no caller reads or compares a published reading the store has not judged.
-type History struct{ records []Record }
+// attempt reads a serving attempt's own record, and whether the store holds one, from the store ReadHistory judged
+// with, under its context, while its caller holds the store open, so a restoration reads the page-cache start the
+// attempts it was read from state (recordedStart); a history that holds none, as OpenHistory's, whose store it closes,
+// takes the starts its cells name.
+type History struct {
+	records []Record
+	attempt func(artifact.ID) (runrecord.ServingObservation, bool, error)
+}
 
 // ReadHistory is the records published in directory, oldest first, as the store judges their serving readings now
 // (History). It judges with the store its caller holds, refreshed first, and opens none: the web UI's history reads the
@@ -61,7 +68,16 @@ func ReadHistory(ctx context.Context, store *overgodb.Store, directory string) (
 	if err := store.Refresh(ctx); err != nil {
 		return History{}, err
 	}
-	return judgedHistory(ctx, store, published)
+	history, err := judgedHistory(ctx, store, published)
+	history.attempt = func(id artifact.ID) (runrecord.ServingObservation, bool, error) {
+		descriptor, found, err := store.Artifact(ctx, id)
+		if err != nil || !found || descriptor.Schema != runrecord.ServingObservationSchema {
+			return runrecord.ServingObservation{}, false, err
+		}
+		observation, err := runrecord.RequireServingObservation(ctx, store, id)
+		return observation, true, err
+	}
+	return history, err
 }
 
 // OpenHistory is the records published beside the store at storeRoot (Directory) as the store judges them now
@@ -75,6 +91,8 @@ func OpenHistory(ctx context.Context, storeRoot string) (History, error) {
 		return History{}, err
 	}
 	history, err := ReadHistory(ctx, store, Directory(storeRoot))
+	// The store closes here, so the history reads no attempt's record after (History.attempt).
+	history.attempt = nil
 	return history, errors.Join(err, store.Close())
 }
 
@@ -82,14 +100,14 @@ func OpenHistory(ctx context.Context, storeRoot string) (History, error) {
 // attempt the store has set aside, and not yet published, or an empty one, beside which every published record is
 // earlier.
 func (history History) Then(current Record) History {
-	return History{records: append(slices.Clip(history.records), current)}
+	return History{records: append(slices.Clip(history.records), current), attempt: history.attempt}
 }
 
 // Through is the history as it stood when the record named was published: that record and those published before it,
 // it the newest; false where no record is so named.
 func (history History) Through(name string) (History, bool) {
 	at := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == name })
-	return History{records: slices.Clip(history.records[:at+1])}, at >= 0
+	return History{records: slices.Clip(history.records[:at+1]), attempt: history.attempt}, at >= 0
 }
 
 // Newest is the history's newest record, false where it holds none.

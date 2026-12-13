@@ -15,12 +15,12 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// readsLiveStore says a test file's source reads the live store, as its syntax says, or why it cannot be parsed: it calls overgodbtest.LiveStore,
-// or it hands a call the live store's path, the Store of the live data root's folders (a value a call of
-// dataroot.Resolve made) or a name bound to it, other than a call that reads the path alone (its parent, its name, a
-// stat) or the test's own report of it; folders a test builds of its own (dataroot.ForBase) are none. The rule had
-// matched a store opener's text with .Store inside its parentheses, and missed 15 files that named the store first and
-// opened it after, two of them writing it (SQA-719).
+// readsLiveStore says a test file's source reads the live store, as its syntax says, or why it cannot be parsed: it
+// hands a call the live store's path, the Store of the live data root's folders (a value a call of dataroot.Resolve
+// made) or a name bound to it, other than a call that reads the path alone (its parent, its name, a stat) or the test's
+// own report of it; folders a test builds of its own (dataroot.ForBase) are none. The rule had matched a store opener's
+// text with .Store inside its parentheses, and missed 15 files that named the store first and opened it after, two of
+// them writing it (SQA-719).
 func readsLiveStore(source string) (bool, error) {
 	parsed, err := parser.ParseFile(token.NewFileSet(), "", source, parser.SkipObjectResolution)
 	if err != nil {
@@ -43,9 +43,6 @@ func readsLiveStore(source string) (bool, error) {
 			return !found
 		})
 		return found
-	}
-	if calls(parsed, "overgodbtest", "LiveStore") {
-		return true, nil
 	}
 	// roots are the names bound to the live data root's folders, and stores the names bound to its store's path.
 	roots, stores := map[string]bool{}, map[string]bool{}
@@ -117,13 +114,10 @@ func readsLiveStore(source string) (bool, error) {
 
 // liveStoreInputs are the test files that still read the live store (readsLiveStore), each with what it reads there.
 // store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
-// reading was their only value; these wait on a change outside a test: their frozen inputs placed under the data root's
-// references, a producer that writes the store moved out of its test, a store of the test's own activated as the live
-// one is, the browser journey's store prepared without the live one, or a reason to load real weights.
+// reading was their only value, and store-pins/frozen-inputs the frozen requests to references; these wait on a change
+// outside a test: a producer that writes the store moved out of its test, a store of the test's own activated as the
+// live one is, the browser journey's store prepared without the live one, or a reason to load real weights.
 var liveStoreInputs = map[string]string{
-	"internal/latentvideo/frozen_generation_cuda_test.go":      "the frozen Wan and LiveEdit requests, 11 to 22 MB each, read from the store's content",
-	"internal/mediacapability/frozen_krea_cuda_test.go":        "the frozen Krea requests, read from the store's content",
-	"internal/sensenovarecipe/frozen_generation_cuda_test.go":  "the frozen SenseNova requests, read from the store's content",
 	"cmd/evaluate/reader_model_test.go":                        "Unlimited-OCR's active projection and recipe, which the reader opens through",
 	"cmd/evaluate/render_mp4_model_test.go":                    "Self-Forcing's active recipe and verified request, rendering into the live store",
 	"cmd/evaluate/judge_residency_model_test.go":               "Self-Forcing's active recipe and verified request, rendering into the live store",
@@ -156,13 +150,12 @@ func TestTheLiveStoreIsFoundByWhatATestHandsACall(t *testing.T) {
 		"roots := testcheck.Must(dataroot.Resolve())(t)\n\t_ = overgodbtest.Create(t, roots.Store)":     true,
 		"_, _ = overgodb.Open(testcheck.Must(dataroot.Resolve())(t).Store)":                             true,
 		"roots, _ := dataroot.Resolve()\n\t_, _ = os.ReadFile(filepath.Join(roots.Store, \"journal\"))": true,
-		"_ = overgodbtest.LiveStore(t)": true,
-		"roots, _ := dataroot.Resolve()\n\t_, _ = os.Stat(roots.Store)\n\tt.Logf(\"%s\", roots.Store)": false,
-		"roots, _ := dataroot.Resolve()\n\t_ = dataroot.ForBase(filepath.Dir(roots.Store))":            false,
-		"roots, _ := dataroot.Resolve()\n\tif roots.Store == \"\" {\n\t\tt.Skip()\n\t}":                false,
-		"roots := dataroot.ForBase(t.TempDir())\n\t_, _ = overgodb.Open(roots.Store)":                  false,
-		"roots, _ := dataroot.Resolve()\n\t_ = overgodbtest.Open(t, t.TempDir())":                      false,
-		"roots, _ := dataroot.Resolve()\n\t_ = roots.ResolveModelPath(\"x\")":                          false,
+		"roots, _ := dataroot.Resolve()\n\t_, _ = os.Stat(roots.Store)\n\tt.Logf(\"%s\", roots.Store)":  false,
+		"roots, _ := dataroot.Resolve()\n\t_ = dataroot.ForBase(filepath.Dir(roots.Store))":             false,
+		"roots, _ := dataroot.Resolve()\n\tif roots.Store == \"\" {\n\t\tt.Skip()\n\t}":                 false,
+		"roots := dataroot.ForBase(t.TempDir())\n\t_, _ = overgodb.Open(roots.Store)":                   false,
+		"roots, _ := dataroot.Resolve()\n\t_ = overgodbtest.Open(t, t.TempDir())":                       false,
+		"roots, _ := dataroot.Resolve()\n\t_ = roots.ResolveModelPath(\"x\")":                           false,
 	} {
 		source := "package p\n\nfunc TestP(t *testing.T) {\n\t" + body + "\n}\n"
 		if got := testcheck.Must(readsLiveStore(source))(t); got != want {

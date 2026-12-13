@@ -17,7 +17,6 @@ import (
 	"overgo/internal/latentimage"
 	"overgo/internal/mediatest"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -31,20 +30,8 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	reference, err := overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store))
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := reference.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	inputID, err := artifact.ParseID("file:sha256:1d840594046f2981e9fb7c335808a4f3399101072ab0a8ab2768492642f9b6e2")
-	testcheck.NoError(t, err)
-	input, present, err := artifact.ReadContent(t.Context(), reference, inputID)
-	if err != nil || !present {
-		t.Fatalf("required frozen request: present=%v error=%v", present, err)
-	}
-	testcheck.NoError(t, input.Validate())
+	inputID := testcheck.Must(artifact.ParseID("file:sha256:1d840594046f2981e9fb7c335808a4f3399101072ab0a8ab2768492642f9b6e2"))(t)
+	input := mediatest.FrozenInput(t, inputID)
 	var request latentimage.Request
 	testcheck.NoError(t, strictjson.DecodeBytes(input.Data, &request))
 	// The accepted sample, with its run and review: mediatest.AcceptedCoveragePath.

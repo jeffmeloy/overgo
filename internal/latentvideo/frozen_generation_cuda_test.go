@@ -87,12 +87,6 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 	if own.Schema != "overgo.wan-frozen-own-generation/v1" {
 		t.Fatalf("%s schema=%q", wanFrozenOwnGeneration, own.Schema)
 	}
-	reference := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
-	t.Cleanup(func() {
-		if err := reference.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	for _, edit := range []bool{false, true} {
 		name := "Wan2.1-T2V-1.3B"
 		if edit {
@@ -129,14 +123,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 				t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
 					inputs := make([]artifact.Content, len(tc.inputs))
 					for index, hash := range tc.inputs {
-						id, err := artifact.ParseID("file:sha256:" + hash)
-						testcheck.NoError(t, err)
-						content, present, err := artifact.ReadContent(t.Context(), reference, id)
-						if err != nil || !present {
-							t.Fatalf("required input %s: present=%v error=%v", id, present, err)
-						}
-						testcheck.NoError(t, content.Validate())
-						inputs[index] = content
+						inputs[index] = mediatest.FrozenInput(t, testcheck.Must(artifact.ParseID("file:sha256:"+hash))(t))
 					}
 					// LiveEdit's case is held to the clip the coverage accepted for its request (mediatest.AcceptedOutput), bit
 					// for bit, and a clip that parts from it fails with the gap.

@@ -19,9 +19,9 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/routedlm"
@@ -65,12 +65,6 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	}
 	checkGenerationSource(t, native.Source)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	referenceStore := testcheck.Must(overgodb.OpenReadOnly(overgodbtest.LiveStore(roots.Store)))(t)
-	t.Cleanup(func() {
-		if err := referenceStore.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	directory := overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "SenseNova-U1-8B-MoT-Infographic-V3"))
 	inventory := testcheck.Must(modelartifact.FromHFPath(directory))(t)
@@ -118,11 +112,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 		t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
 			inputID, err := artifact.ParseID("file:sha256:" + tc.input)
 			testcheck.NoError(t, err)
-			input, present, err := artifact.ReadContent(t.Context(), referenceStore, inputID)
-			if err != nil || !present {
-				t.Fatalf("required frozen input %s: present=%v error=%v", inputID, present, err)
-			}
-			testcheck.NoError(t, input.Validate())
+			input := mediatest.FrozenInput(t, inputID)
 			var request GenerationRequest
 			testcheck.NoError(t, strictjson.DecodeBytes(input.Data, &request))
 			at := slices.IndexFunc(native.Cases, func(held frozenNativeCase) bool { return held.Case == tc.name })

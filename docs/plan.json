@@ -1097,19 +1097,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "frozen-inputs",
-          "title": "The frozen requests are references held to their digests, and overgodbtest.LiveStore goes",
-          "verify": "go test ./internal/mediatest -count=1 -run '^TestAFrozenInputMatchesItsDigest$'",
-          "files": [
-            "internal/mediatest",
-            "internal/overgodbtest"
-          ],
-          "rationale": "The frozen requests of latentvideo, krea and sensenova (11-22 MB each, too big to commit) are hard-linked once into references/frozen-inputs/\u003csha256\u003e with plain ln; one reader holds each to its digest, and overgodbtest.LiveStore goes.",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "staging",
           "title": "A test's private store reaches live model files through a read-only view, and staging creates nothing under the data root",
           "verify": "go test ./internal/overgodbtest -count=1 -run '^TestStagingCreatesNothingUnderTheDataRoot$'",

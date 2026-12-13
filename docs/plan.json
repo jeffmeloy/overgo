@@ -16,27 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "paired-evidence",
-      "title": "P0. Judge measured serving costs independently of arithmetic identity",
-      "steps": [
-        {
-          "id": "rules",
-          "title": "Freeze the judging rules with each protocol and replay the landed Gemma evidence before any new measurement.",
-          "verify": "go test ./internal/benchmarkrecord -count=1 -run '^TestPairedProtocolBindsItsDecisionRule$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^(TestPairedEvidencePreservesEarlierCandidates|TestPairedReplaySeparatesHistoricalAndCurrentVerdicts)$'",
-          "files": [
-            "internal/benchmarkrecord",
-            "cmd/benchmark",
-            "docs/verification/gemma-native-precision.json",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Bind rule version, metrics, margins and stop rule to the protocol ID before capture. Changed rules require a new ID. Replay 1e3b98766 record 2af20d5bc8a3 read-only. Preserve the historical digest pass. Measured throughput is mixed at 312, 4096 and 8504 tokens. First output, peak and context hold. Test changed rules and missing inputs through the command. No relabeling, automatic rollback or change to serving in this step.",
-          "depends_on": [
-            "paired-evidence/throughput"
-          ]
-        }
-      ]
-    },
-    {
       "id": "serving-evidence",
       "title": "P0. Use the same evidence for scheduling, scorecards, restoration and campaign checks",
       "steps": [

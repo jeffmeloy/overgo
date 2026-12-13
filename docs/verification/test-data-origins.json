@@ -313,6 +313,10 @@
     {
       "path": "fixtures/e4b_protocol/cases.json",
       "recorded": "E4B's eighteen protocol cases, each of six input modes over the three serving routes, written once from the request preparation TestE4BHTTPModalities had done in internal/server (6ca79e2c3) when it moved to recipe verify's protocol input (store-pins/producers): each case's prompt tokens and accepted answers are fixtures/e4b_multimodal_golden.json's native FP32 and BF16 SDPA captures of checkpoint ee0ef6023621cff504d758262d4e04895a5af4a2, and the identities it names are the media it sends, held to their bytes: the picture and the LibriSpeech clean validation waveform of row 2277-149896-0000 the captures read (the oracle's image_sha256 and audio_wav_sha256), that picture mirrored, and the two pictures as a lossless PNG-codec Matroska clip"
+    },
+    {
+      "path": "cmd/benchmark/testdata/gemma_native_fresh_paired.json",
+      "recorded": "the paired serving record benchmark -measure-paired wrote on the card for docs/verification/gemma-native-precision.json as frozen before rules were (profile:sha256:fa1bd048), the native control against native products over cells read fresh, measured at 299cb0fc3c44b20f15eb7f384b352f027e53aa2e and committed by benchmark -record-paired as evidence:sha256:2af20d5bc8a3814ee1d16bdce64a3caaa6706bf63b32c7c469246e7513731fc2, the record 1e3b98766 landed gemma-4-12B-it's serving on; kept byte for byte (sha256 8d97865f616623b906e50c55cccb6828067bfc50f5d819c4da95c86ed1ca3042) so its replay (paired-evidence/rules) commits it as that same record, which it names with its model, recipe and environment"
     }
   ]
 }

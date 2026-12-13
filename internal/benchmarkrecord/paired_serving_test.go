@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,5 +125,69 @@ func TestSameDecodeCannotOverrideMeasuredThroughput(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestPairedProtocolBindsItsDecisionRule reads the Gemma paired protocol (docs/verification/gemma-native-precision.json),
+// which freezes its decision rule, and variants of it. The protocol parses, and its rule is its identity: without the
+// rule it is the protocol 1e3b98766 landed its record on (profile:sha256:fa1bd048), another protocol, and with any part of
+// its rule changed - its version to one no judge defines or to the refused decode-digest rule, its metrics, its margin
+// or its stop - it is yet another. A reader refuses each of those for measurement, and a rule without its source.
+func TestPairedProtocolBindsItsDecisionRule(t *testing.T) {
+	data := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "gemma-native-precision.json")))(t)
+	variant := func(change func(fields map[string]any)) []byte {
+		var fields map[string]any
+		testcheck.NoError(t, json.Unmarshal(data, &fields))
+		change(fields)
+		return testcheck.Must(json.Marshal(fields))(t)
+	}
+	// identity is what the protocol data names freezes, read whatever it holds.
+	identity := func(data []byte) artifact.ID {
+		var protocol PairedServingProtocol
+		testcheck.NoError(t, json.Unmarshal(data, &protocol))
+		return testcheck.Must(protocol.ID())(t)
+	}
+	frozen, err := ParsePairedServingProtocol(data)
+	if err != nil {
+		t.Fatalf("the frozen Gemma protocol = %v, want it read", err)
+	}
+	id := testcheck.Must(frozen.ID())(t)
+	unruled := variant(func(fields map[string]any) {
+		delete(fields, "rule")
+		delete(fields["sources"].(map[string]any), "rule")
+	})
+	if _, err := ParsePairedServingProtocol(unruled); err == nil || !strings.Contains(err.Error(), "freezes no decision rule") {
+		t.Fatalf("the protocol without its rule = %v, want a refusal naming its missing rule", err)
+	}
+	if landed := identity(unruled); landed.String() != "profile:sha256:fa1bd048a8a8eb304aff1d239fc637d87d5c9269791f198b0c23d350ac2c8dea" || landed == id {
+		t.Fatalf("the protocol without its rule is %s and with it %s, want the landed protocol and another", landed, id)
+	}
+	rule := func(change func(rule map[string]any)) []byte {
+		return variant(func(fields map[string]any) { change(fields["rule"].(map[string]any)) })
+	}
+	for name, test := range map[string]struct {
+		data   []byte
+		reason string
+	}{
+		"an undefined version": {rule(func(rule map[string]any) { rule["version"] = "measured-rounds/2" }), "no judge defines"},
+		"the digest rule":      {rule(func(rule map[string]any) { rule["version"] = "decode-digest/1" }), "only replays the records it judged"},
+		"fewer metrics": {rule(func(rule map[string]any) {
+			rule["metrics"] = []string{"first-output", "peak-device-memory", "usable-context"}
+		}), "changes the measured-rounds/1 rule"},
+		"a wider margin": {rule(func(rule map[string]any) { rule["margin"] = "eight-times-control-spread" }), "changes the measured-rounds/1 rule"},
+		"an open stop":   {rule(func(rule map[string]any) { rule["stop"] = "until-held" }), "changes the measured-rounds/1 rule"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParsePairedServingProtocol(test.data); err == nil || !strings.Contains(err.Error(), test.reason) {
+				t.Fatalf("the protocol with %s = %v, want a refusal naming %q", name, err, test.reason)
+			}
+			if changed := identity(test.data); changed == id {
+				t.Fatalf("the protocol with %s is %s, the frozen protocol's own", name, changed)
+			}
+		})
+	}
+	unsourced := variant(func(fields map[string]any) { delete(fields["sources"].(map[string]any), "rule") })
+	if _, err := ParsePairedServingProtocol(unsourced); err == nil || !strings.Contains(err.Error(), "rule") {
+		t.Fatalf("the protocol whose rule has no source = %v, want a refusal", err)
 	}
 }

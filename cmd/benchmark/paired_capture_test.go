@@ -106,6 +106,7 @@ func pairedCaptureCase(t *testing.T, surface string) (benchmarkrecord.PairedServ
 	for _, prompt := range prompts {
 		protocol.Prompts = append(protocol.Prompts, pairedTokensDigest(prompt))
 	}
+	protocol = ruled(t, protocol)
 	return protocol, pairedInputs{
 		Protocol: protocol, Prompts: prompts, Forced: forced, Model: protocol.Model, Environment: environment, Load: load,
 		Surface: surface, Commit: "3b98e34a17eede4d78b6ce8a785de345c13982b3", Served: inference.ExactProjections, Budget: 1 << 34,

@@ -68,6 +68,7 @@ type options struct {
 	CheckPaired    string
 	RecordPaired   string
 	PairedRecord   string
+	ReplayPaired   string
 	MeasurePaired  string
 	Fixture        string
 	Case           string
@@ -194,20 +195,21 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&result.MeasurePaired, "measure-paired", "", "measure this frozen paired serving protocol (JSON) on one load of the model, the argument, and print its record for -record-paired; its prompts and forced continuation are -case's in -fixture's fixtures")
 	flags.StringVar(&result.Fixture, "fixture", "", "the fixtures under fixtures/prompt_ids and fixtures/answer_log_probabilities a -measure-paired protocol's tokens come from")
 	flags.StringVar(&result.Case, "case", "", "the fixture case whose prompt, repeated end to end, and generated tokens a -measure-paired protocol's prompts and forced continuation are")
+	flags.StringVar(&result.ReplayPaired, "replay-paired", "", "judge the store record (its ID, the argument) of this frozen paired serving protocol (JSON) again, read-only and without a device: as its protocol's rule judged it when it was measured, and as the rule the protocol freezes judges it now")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
 	if result.MeasurePaired != "" || result.Fixture != "" || result.Case != "" {
 		if result.MeasurePaired == "" || result.Fixture == "" || result.Case == "" || flags.NArg() != 1 ||
-			result.CheckPaired != "" || result.RecordPaired != "" {
+			result.CheckPaired != "" || result.RecordPaired != "" || result.ReplayPaired != "" {
 			return options{}, errors.New("usage: benchmark -measure-paired <protocol.json> -fixture <name> -case <name> [-device n] <model>")
 		}
 		result.Model, result.Device = flags.Arg(0), *modelFlags.DeviceOrdinal
 		return result, nil
 	}
-	if result.CheckPaired != "" || result.RecordPaired != "" {
-		if flags.NFlag() != 1 || result.CheckPaired != "" && flags.NArg() != 0 || result.RecordPaired != "" && flags.NArg() != 1 {
-			return options{}, errors.New("usage: benchmark -check-paired <protocol.json> | benchmark -record-paired <protocol.json> <record.json>")
+	if result.CheckPaired != "" || result.RecordPaired != "" || result.ReplayPaired != "" {
+		if flags.NFlag() != 1 || result.CheckPaired != "" && flags.NArg() != 0 || result.CheckPaired == "" && flags.NArg() != 1 {
+			return options{}, errors.New("usage: benchmark -check-paired <protocol.json> | benchmark -record-paired <protocol.json> <record.json> | benchmark -replay-paired <protocol.json> <record id>")
 		}
 		result.PairedRecord = flags.Arg(0)
 		return result, nil
@@ -276,6 +278,9 @@ func run(args []string) error {
 	}
 	if options.RecordPaired != "" {
 		return runRecordPaired(context.Background(), options.RecordPaired, options.PairedRecord, os.Stdout)
+	}
+	if options.ReplayPaired != "" {
+		return runReplayPaired(context.Background(), options.ReplayPaired, options.PairedRecord, os.Stdout)
 	}
 	if options.MeasurePaired != "" {
 		return runMeasurePaired(context.Background(), options, os.Stdout, os.Stderr)

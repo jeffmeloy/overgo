@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,6 +79,7 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 			Warmups: passes[:protocol.Warmups], Rounds: passes[protocol.Warmups:]})
 	}
 	ranInOrder(&record, protocol.Forced.Tokens)
+	protocol = ruled(t, protocol)
 	check := func(t *testing.T, protocol benchmarkrecord.PairedServingProtocol, record *benchmarkrecord.PairedServingRecord, checked string) benchmarkrecord.PairedServingVerdict {
 		t.Helper()
 		return judgedPaired(t, protocol, record, surface, checked)
@@ -161,6 +163,31 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ruled is protocol freezing the decision rule docs/verification/gemma-native-precision.json freezes, with that file's
+// source for it, written into the protocol's JSON as a protocol file holds it.
+func ruled(t *testing.T, protocol benchmarkrecord.PairedServingProtocol) benchmarkrecord.PairedServingProtocol {
+	t.Helper()
+	var frozen struct {
+		Rule    json.RawMessage   `json:"rule"`
+		Sources map[string]string `json:"sources"`
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(gemmaProtocolPath(t)))(t), &frozen))
+	var fields map[string]any
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(protocol))(t), &fields))
+	sources := maps.Clone(protocol.Sources)
+	sources["rule"] = frozen.Sources["rule"]
+	fields["rule"], fields["sources"] = frozen.Rule, sources
+	var changed benchmarkrecord.PairedServingProtocol
+	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(json.Marshal(fields))(t), &changed))
+	return changed
+}
+
+// gemmaProtocolPath is the frozen paired serving protocol of gemma-4-12B-it's native checkpoint.
+func gemmaProtocolPath(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "gemma-native-precision.json")
 }
 
 // withDecode is record with every reading naming the decode arithmetic it executed, the control's control and the
@@ -282,6 +309,7 @@ func TestMixedPairedServingEvidenceCannotPass(t *testing.T) {
 			Warmups: []benchmarkrecord.PairedServingTurn{turn}, Rounds: slices.Repeat([]benchmarkrecord.PairedServingTurn{turn}, protocol.Rounds)})
 	}
 	ranInOrder(&record, protocol.Forced.Tokens)
+	protocol = ruled(t, protocol)
 	// rounds is the record with the candidate's reading in each round of the prompt at index changed by harm, where
 	// harm holds one round's change each.
 	rounds := func(index int, harm func(round int, reading *benchmarkrecord.PairedServingReading)) *benchmarkrecord.PairedServingRecord {

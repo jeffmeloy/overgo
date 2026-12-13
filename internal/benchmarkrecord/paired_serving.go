@@ -29,9 +29,10 @@ const (
 
 // PairedServingProtocol is a paired serving comparison frozen before a candidate is measured: the checkpoint both arms
 // load, the control path and the commit its code is, the candidate path, the prompts and the forced continuation every
-// pass decodes, the prompt chunk the load reads them in, and how many warmup and measured passes each prompt takes.
-// Sources says where each field's value came from; it explains the protocol and is no part of the identity a record
-// binds (ID).
+// pass decodes, the prompt chunk the load reads them in, how many warmup and measured passes each prompt takes, and the
+// rule its records are judged by (Rule). Sources says where each field's value came from; it explains the protocol and
+// is no part of the identity a record binds (ID), which the rule is: judged by another rule, the same measurements are
+// evidence of another protocol.
 type PairedServingProtocol struct {
 	Model     artifact.ID           `json:"model"`
 	Control   PairedServingPath     `json:"control"`
@@ -41,7 +42,51 @@ type PairedServingProtocol struct {
 	Chunk     int                   `json:"chunk_tokens"`
 	Warmups   int                   `json:"warmups"`
 	Rounds    int                   `json:"rounds"`
+	Rule      PairedServingRule     `json:"rule,omitzero"`
 	Sources   map[string]string     `json:"sources"`
+}
+
+// PairedServingRule is the decision rule a protocol freezes with itself before its first record: its version, which
+// names what the judge does (judgePairedServing), and the parts of it a reader checks against the version, each fixed
+// by it - the bounds it protects, the margin a round is held within and when the measurement stops. A rule is one a
+// version defines whole (pairedServingRules), so a changed rule is a new version, and a new version a new protocol ID.
+// A protocol frozen before rules were (its rule absent) is replayed (ReplayPairedServing), never measured again.
+type PairedServingRule struct {
+	Version string        `json:"version"`
+	Metrics []metric.Name `json:"metrics"`
+	Margin  string        `json:"margin"`
+	Stop    string        `json:"stop"`
+}
+
+// The decision rules a version names. PairedServingRuleMeasuredRounds judges every protected bound by its measured
+// rounds alone. pairedServingRuleDecodeDigest is 1e3b98766's, which held a throughput bound where both arms executed
+// the same decode in every round whatever the rounds read: the owner refused it (313367b7b), so no protocol freezes it
+// and it judges only the replay of the records it judged (ReplayPairedServing).
+const (
+	PairedServingRuleMeasuredRounds = "measured-rounds/1"
+	pairedServingRuleDecodeDigest   = "decode-digest/1"
+	// pairedServingMarginControlSpread holds a round within the control's own movement between consecutive rounds
+	// (tensorstats.ConsecutiveSpread), no multiple of it.
+	pairedServingMarginControlSpread = "control-consecutive-spread"
+	// pairedServingStopFixedRounds measures exactly the protocol's warmups and rounds, never more, and takes no pass
+	// again.
+	pairedServingStopFixedRounds = "fixed-rounds"
+)
+
+// pairedServingRules are the rules each version defines: every protected metric at each prompt, then the load's usable
+// context, within the control's own movement, over the fixed rounds.
+func pairedServingRules() map[string]PairedServingRule {
+	metrics := []metric.Name{metric.FirstOutput, metric.Throughput, metric.PeakMemory, usableContext}
+	rules := make(map[string]PairedServingRule)
+	for _, version := range []string{PairedServingRuleMeasuredRounds, pairedServingRuleDecodeDigest} {
+		rules[version] = PairedServingRule{Version: version, Metrics: metrics, Margin: pairedServingMarginControlSpread, Stop: pairedServingStopFixedRounds}
+	}
+	return rules
+}
+
+// equal reports whether rule is other, part for part.
+func (rule PairedServingRule) equal(other PairedServingRule) bool {
+	return rule.Version == other.Version && slices.Equal(rule.Metrics, other.Metrics) && rule.Margin == other.Margin && rule.Stop == other.Stop
 }
 
 // PairedServingPath names a serving path as an arm's record names it, the commit its code is, and the projections its
@@ -61,8 +106,9 @@ type PairedServingTokens struct {
 }
 
 // ParsePairedServingProtocol reads a frozen protocol: every field set, each with its source, two named paths of which
-// only the control names a commit, distinct prompts, and at least two measured rounds, the fewest with a distance
-// between them that says how far the control moves on its own.
+// only the control names a commit, distinct prompts, at least two measured rounds, the fewest with a distance between
+// them that says how far the control moves on its own, and a decision rule a measurement may freeze, whole as its
+// version defines it. A protocol without one was frozen before rules were, and is replayed (ReplayPairedServing).
 func ParsePairedServingProtocol(data []byte) (PairedServingProtocol, error) {
 	var protocol PairedServingProtocol
 	if err := strictjson.DecodeBytes(data, &protocol); err != nil {
@@ -83,6 +129,9 @@ func ParsePairedServingProtocol(data []byte) (PairedServingProtocol, error) {
 		protocol.Warmups < 0 || protocol.Rounds < 2 {
 		return PairedServingProtocol{}, errors.New("benchmark: paired serving protocol is incomplete")
 	}
+	if err := measuredRule(protocol.Rule); err != nil {
+		return PairedServingProtocol{}, err
+	}
 	fields := reflect.TypeFor[PairedServingProtocol]()
 	for field := range fields.Fields() {
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
@@ -96,8 +145,24 @@ func ParsePairedServingProtocol(data []byte) (PairedServingProtocol, error) {
 	return protocol, nil
 }
 
-// ID identifies what the protocol freezes, its sources aside: a record measured under another protocol is no
-// evidence for this one.
+// measuredRule refuses a rule no measurement may freeze: none, the refused decode-digest rule, or one other than its
+// version defines.
+func measuredRule(rule PairedServingRule) error {
+	switch defined, known := pairedServingRules()[rule.Version]; {
+	case rule.Version == "":
+		return errors.New("benchmark: paired serving protocol freezes no decision rule: it was frozen before rules were, and its records are replayed (benchmark -replay-paired), never measured again")
+	case rule.Version == pairedServingRuleDecodeDigest:
+		return fmt.Errorf("benchmark: paired serving protocol freezes the %s rule, which held throughput by the same decode whatever the rounds read, and which only replays the records it judged", rule.Version)
+	case !known:
+		return fmt.Errorf("benchmark: paired serving protocol freezes the %s rule, which no judge defines", rule.Version)
+	case !rule.equal(defined):
+		return fmt.Errorf("benchmark: paired serving protocol changes the %s rule (%+v, not %+v): a changed rule is a new version and a new protocol", rule.Version, rule, defined)
+	}
+	return nil
+}
+
+// ID identifies what the protocol freezes, its sources aside, its decision rule among it: a record measured under
+// another protocol, or judged by another rule, is no evidence for this one.
 func (protocol PairedServingProtocol) ID() (artifact.ID, error) {
 	protocol.Sources = nil
 	return artifact.JSONID(artifact.KindProfile, protocol)
@@ -411,8 +476,10 @@ func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol Pa
 // peak memory or context that repeats to the unit has no noise: the candidate breaks it by holding more memory, or
 // serving less context, in every round, and holds it by holding no more, or serving no less, in every round. Arms that
 // executed the same decode arithmetic are judged by their rounds as any others are: the same arithmetic is not the same
-// time, and a verdict reports it beside the throughput bound only to say what ran (SameDecode). The rule is frozen
-// before the measurements it judges: no more rounds than the protocol's, no margin past the control's own.
+// time, and a verdict reports it beside the throughput bound only to say what ran (SameDecode). The rule is the
+// protocol's, frozen with it before the measurements it judges (PairedServingRule): no more rounds than the protocol's,
+// no margin past the control's own; only the replay of a record 1e3b98766's rule judged (ReplayPairedServing) holds a
+// throughput bound by the same decode, as that rule did.
 func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface, host string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
 	var mismatched, harmed, short []string
@@ -506,6 +573,9 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 			}
 			bound := pairedServingBound(want.Tokens, protected.name, controls, candidates, protected.higher)
 			bound.SameDecode = protected.decode && sameDecode(prompt.Rounds)
+			if bound.SameDecode && protocol.Rule.Version == pairedServingRuleDecodeDigest {
+				bound.Broken, bound.Held = false, true
+			}
 			verdict.Bounds = append(verdict.Bounds, bound)
 			switch {
 			case bound.Broken:
@@ -531,6 +601,68 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 		verdict.Outcome = PairedServingPass
 	}
 	return verdict
+}
+
+// PairedServingReplay is what a record said of its candidate and what it says now (ReplayPairedServing): the record, the
+// protocol it measured, and two judgements of it, the historical one under the rule its protocol was judged by and the
+// current one under the rule the protocol freezes now. Neither relabels the record or moves any alias.
+type PairedServingReplay struct {
+	Record     artifact.ID         `json:"record"`
+	Protocol   artifact.ID         `json:"protocol"`
+	Historical PairedServingJudged `json:"historical"`
+	Current    PairedServingJudged `json:"current"`
+}
+
+// PairedServingJudged is one judgement of a replayed record: the protocol whose rule judges it - the one the record
+// measured, historically, and the frozen protocol, now - the rule's version, and the verdict it gives.
+type PairedServingJudged struct {
+	Protocol artifact.ID          `json:"protocol"`
+	Rule     string               `json:"rule"`
+	Verdict  PairedServingVerdict `json:"verdict"`
+}
+
+// ReplayPairedServing judges the record id in reader again, read-only, as evidence of the tree and machine it measured,
+// under protocol, a frozen protocol with its decision rule (ParsePairedServingProtocol): historically, under the rule
+// its protocol was judged by when it was measured, and now, under protocol's rule. A record of protocol itself was
+// judged by its rule both times. A record of protocol as frozen before rules were (its rule absent, its ID that form's)
+// was last judged by 1e3b98766's decode-digest rule, which holds a throughput bound by the same decode, so its
+// historical verdict is that rule's; its current verdict is protocol's rule over the same terms. A record of any other
+// protocol, or one the store does not hold, is refused.
+func ReplayPairedServing(ctx context.Context, reader artifact.Reader, protocol PairedServingProtocol, id artifact.ID) (PairedServingReplay, error) {
+	if err := measuredRule(protocol.Rule); err != nil {
+		return PairedServingReplay{}, err
+	}
+	current, err := protocol.ID()
+	if err != nil {
+		return PairedServingReplay{}, err
+	}
+	frozen := protocol
+	frozen.Rule = PairedServingRule{}
+	unruled, err := frozen.ID()
+	if err != nil {
+		return PairedServingReplay{}, err
+	}
+	record, found, err := pairedServingCodec().Read(ctx, reader, id)
+	if err != nil {
+		return PairedServingReplay{}, err
+	}
+	if !found {
+		return PairedServingReplay{}, fmt.Errorf("benchmark: the store holds no paired serving record %s", id)
+	}
+	historical := protocol
+	switch record.Protocol {
+	case current:
+	case unruled:
+		historical.Rule = pairedServingRules()[pairedServingRuleDecodeDigest]
+	default:
+		return PairedServingReplay{}, fmt.Errorf("benchmark: paired serving record %s measured protocol %s, neither %s nor its form frozen before rules (%s)", id, record.Protocol, current, unruled)
+	}
+	judge := func(judging artifact.ID, rules PairedServingProtocol) PairedServingJudged {
+		return PairedServingJudged{Protocol: judging, Rule: rules.Rule.Version,
+			Verdict: judgePairedServing(rules, record.Protocol, record, record.Surface, record.Environment.Host)}
+	}
+	return PairedServingReplay{Record: record.ID, Protocol: record.Protocol,
+		Historical: judge(record.Protocol, historical), Current: judge(current, protocol)}, nil
 }
 
 // sameDecode reports whether both arms executed the same decode in every round: one decode arithmetic, read

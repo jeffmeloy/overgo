@@ -98,6 +98,40 @@ func checkPaired(ctx context.Context, path string, store artifact.Reader, surfac
 	return benchmarkrecord.CheckPairedServing(ctx, store, protocol, surface, host)
 }
 
+// runReplayPaired judges the store record recordID of the frozen protocol at path again, reading the store without its
+// write lock and running nothing on a device (benchmarkrecord.ReplayPairedServing), and prints the historical and the
+// current judgement. It changes nothing in the store, whatever either says.
+func runReplayPaired(ctx context.Context, path, recordID string, out io.Writer) error {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.Close() }()
+	replay, err := replayPaired(ctx, path, recordID, store)
+	if err != nil {
+		return err
+	}
+	return clioptions.WritePrettyJSON(out, replay)
+}
+
+// replayPaired reads the protocol at path and replays the record recordID names in store
+// (benchmarkrecord.ReplayPairedServing).
+func replayPaired(ctx context.Context, path, recordID string, store artifact.Reader) (benchmarkrecord.PairedServingReplay, error) {
+	protocol, err := readPairedProtocol(path)
+	if err != nil {
+		return benchmarkrecord.PairedServingReplay{}, err
+	}
+	id, err := artifact.ParseID(recordID)
+	if err != nil {
+		return benchmarkrecord.PairedServingReplay{}, fmt.Errorf("benchmark: paired serving record %q: %w", recordID, err)
+	}
+	return benchmarkrecord.ReplayPairedServing(ctx, store, protocol, id)
+}
+
 // readPairedProtocol reads the frozen protocol at path.
 func readPairedProtocol(path string) (benchmarkrecord.PairedServingProtocol, error) {
 	data, err := os.ReadFile(path)

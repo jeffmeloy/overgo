@@ -3,25 +3,16 @@
 package main
 
 import (
-	"cmp"
-	"context"
-	"fmt"
-	"slices"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
-	"overgo/internal/evaluation"
-	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
-	"overgo/internal/modelartifact"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/modelcli"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // soakGenerations is how many sequential chat-template generations the
@@ -43,23 +34,19 @@ const soakSentence = "It is not always easy to see who is related to whom, and i
 
 var soakRepeats = []int{1, 3, 7, 15, 31, 63, 2, 30, 62, 8, 4, 16}
 
-// TestGenerationSoakSurvivesLengthSweep drives the smallest servable text
-// model through hundreds of chat-template generations whose prompt lengths
-// sweep the capacity bands, asserting that no generation errors and that
-// the first prompt, repeated at the end, generates the same text as at the
-// start. It runs under the models lane with the store resolved through the
-// data-root contract.
+// TestGenerationSoakSurvivesLengthSweep drives Qwen2.5-0.5B, the smallest
+// text model on the card, through hundreds of chat-template generations whose
+// prompt lengths sweep the capacity bands, asserting that no generation
+// errors and that the first prompt, repeated at the end, generates the
+// same text as at the start. The model opens from its own file over a store
+// of the test's own: the live store's catalog had picked it, through a
+// writable open of that store (store-pins/mixed).
 func TestGenerationSoakSurvivesLengthSweep(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
-	store := overgodbtest.Create(t, roots.Store)
-	path := soakModelPath(t, ctx, store)
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, path, hfconvert.OpenDirectory))(t)
-	runner, err := inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{})
-	if err != nil {
-		_ = loaded.Close()
-		t.Fatal(err)
-	}
+	private, _ := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen2.5-0.5B-f16.gguf")
+	runner := testcheck.Must(modelcli.OpenRunner(ctx, private.Store, path, inference.OpenOptions{}))(t)
 	defer runner.Close()
 	runtime := chatShapedRuntime{runner}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
@@ -164,35 +151,4 @@ func soakPromptWithTokens(t *testing.T, runtime chatShapedRuntime, tokens int) s
 
 func soakPrompt(repeats int) string {
 	return "Q: " + strings.Repeat(soakSentence, repeats) + "Is the argument valid or invalid?\nA:\nOptions:\nA. invalid\nB. valid\nAnswer with the letter only."
-}
-
-// soakModelPath picks the smallest present servable model whose declared
-// evaluation domains admit text, the model every pass runs first.
-func soakModelPath(t *testing.T, ctx context.Context, store *overgodb.Store) string {
-	t.Helper()
-	entries := testcheck.Must(discovery.ServableWithMemo(ctx, store, discovery.CatalogBound, nil))(t)
-	type sized struct {
-		path  string
-		bytes int64
-	}
-	var models []sized
-	for _, entry := range entries {
-		if !entry.Present || entry.Stale != "" || entry.Location == "" {
-			continue
-		}
-		domains, declared, err := modelartifact.EvalDomains(ctx, store, entry.Model)
-		testcheck.NoError(t, err)
-		if declared && !slices.Contains(domains, evaluation.DomainText) {
-			continue
-		}
-		// A split model's first shard holds only its metadata, so the model is sized by every shard.
-		size := testcheck.Must(testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory))(t)
-		models = append(models, sized{path: entry.Location, bytes: size})
-	}
-	if len(models) == 0 {
-		t.Skip("no servable text model is present")
-	}
-	slices.SortFunc(models, func(a, b sized) int { return cmp.Compare(a.bytes, b.bytes) })
-	t.Log(fmt.Sprintf("soak model %s (%d bytes)", models[0].path, models[0].bytes))
-	return models[0].path
 }

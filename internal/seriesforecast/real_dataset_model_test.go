@@ -14,7 +14,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/modeltest"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
@@ -81,17 +80,11 @@ func identifyDataset(t *testing.T, path string) artifact.ID {
 	return id
 }
 
+// supernovaDataset is the split of the Supernova light curves under the bound datasets root, read by name: the live
+// store's registration had located it (store-pins/mixed).
 func supernovaDataset(t *testing.T, split string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
-	defer store.Close()
-	id, found, err := store.ResolveAlias(t.Context(), "dataset.registered.supernova-timeseries")
-	if err != nil || !found {
-		t.Fatalf("Supernova dataset registration unavailable: found=%t, error=%v", found, err)
-	}
-	directory := testcheck.Must(artifact.AvailablePath(t.Context(), store, id, artifact.LocationDirectory))(t)
-	return filepath.Join(directory, split+".jsonl")
+	return filepath.Join(testcheck.Must(dataroot.Resolve())(t).Datasets, "supernova-timeseries", split+".jsonl")
 }
 
 // leadingRecords returns up to limit leading JSONL records.

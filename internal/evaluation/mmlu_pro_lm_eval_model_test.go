@@ -61,7 +61,8 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 			declarations = append(declarations, benchmarkDeclaration{Name: seed.Name, Path: seed.Path, Spec: seed.Spec})
 		}
 	}
-	answers := testcheck.Must(overgodb.Open(t.TempDir()))(t)
+	repository := t.TempDir()
+	answers := testcheck.Must(overgodb.Open(repository))(t)
 	defer answers.Close()
 	testcheck.Must(catalogBenchmarkDeclarations(t.Context(), answers, "", declarations))(t)
 	authorities := ExactAuthorities{
@@ -78,7 +79,8 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	}
 	suite := suites[0]
 
-	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, roots.ResolveModelPath("Qwen2.5-0.5B"), inference.OpenOptions{}))(t)
+	// The model opens from its own files over the test's own store: what the live store records of it is no input.
+	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), repository, roots.ResolveModelPath("Qwen2.5-0.5B"), inference.OpenOptions{}))(t)
 	defer func() { testcheck.NoError(t, runner.Close()) }()
 	publishPlanFixtureAuthorities(t, answers, suite.plan)
 	result := testcheck.Must(suite.execute(context.WithoutCancel(t.Context()), answers, runner))(t)

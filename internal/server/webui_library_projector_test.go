@@ -10,39 +10,16 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
 	"overgo/internal/libraryintake"
-	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
 
-// storedProjectorPair finds, from the store alone, a model whose active
-// projection recipe binds a projector with bytes on disk.
-func storedProjectorPair(t *testing.T) (modelPath, projectorPath string) {
+// projectorPair is a model and the projector it is served with, read by name: E4B's conversion and its projector. The
+// live store's activation had chosen the pair (store-pins/mixed).
+func projectorPair(t *testing.T) (modelPath, projectorPath string) {
 	t.Helper()
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		t.Fatalf("projector pair unavailable: %v", err)
-	}
-	store, err := overgodb.OpenReadOnly(roots.Store)
-	if err != nil {
-		t.Fatalf("projector pair unavailable: %v", err)
-	}
-	defer store.Close()
-	ctx := t.Context()
-	memo := discovery.LoadMemo(ctx, store)
-	entries, _, err := discovery.CapabilityCatalog(ctx, store, 256, memo)
-	testcheck.NoError(t, err)
-	for _, entry := range entries {
-		if !entry.Present || entry.Location == "" {
-			continue
-		}
-		if declared, ok, err := discovery.ActiveProjector(ctx, store, entry.Model, memo); err == nil && ok {
-			return entry.Location, declared
-		}
-	}
-	t.Fatal("projector pair unavailable: the store activates no projector with bytes on disk")
-	return "", ""
+	converted := filepath.Join(testcheck.Must(dataroot.Resolve())(t).Checkpoints, "overgo-hfconvert")
+	return filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"), filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf")
 }
 
 // TestFrontPageLibraryProjector pins the projector half of the library
@@ -53,7 +30,7 @@ func storedProjectorPair(t *testing.T) (modelPath, projectorPath string) {
 // validate.
 func TestFrontPageLibraryProjector(t *testing.T) {
 	t.Parallel()
-	modelPath, projectorPath := storedProjectorPair(t)
+	modelPath, projectorPath := projectorPair(t)
 	model, projector, err := libraryintake.ModelFiles(modelPath, projectorPath)
 	if err != nil || model != modelPath || projector != projectorPath {
 		t.Fatalf("libraryintake.ModelFiles(%s, %s) = (%s, %s, %v)", modelPath, projectorPath, model, projector, err)

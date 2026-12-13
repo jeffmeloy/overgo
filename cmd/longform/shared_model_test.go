@@ -14,6 +14,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
@@ -23,7 +24,9 @@ func TestSharedModelValidationAdmission(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	path := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen2.5-0.5B-f16.gguf")
-	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, path, inference.OpenOptions{}))(t)
+	// The model opens from its own file over a store of the test's own: what the live store records of it is no input.
+	private, _ := overgodbtest.DataRoot(t)
+	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), private.Store, path, inference.OpenOptions{}))(t)
 	defer runner.Close()
 	if runner.ModelID().String() != "model:sha256:2164ee6535ced88ef8f705243eecaad686de45521f7a33e84bff5ba7643587e8" {
 		t.Fatal("shared-model fixture identity differs")

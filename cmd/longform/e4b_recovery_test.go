@@ -5,11 +5,11 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
@@ -47,15 +47,17 @@ func TestE4BResourceRecovery(t *testing.T) {
 		}))
 		return free
 	}
-	store := overgodbtest.OpenReadOnly(t, roots.Store)
-	weights := testcheck.Must(artifact.ParseID("tensor-set:sha256:cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501"))(t)
-	path := testcheck.Must(artifact.AvailablePath(ctx, store, weights, artifact.LocationFile))(t)
+	// E4B opens from its own file over a store of the test's own, whose records the first open makes and the next
+	// ones claim: what the live store records of it is no input.
+	path := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
+	private, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, store.Close())
 	const requiredContext = 32768 // Explicit E4B resource acceptance scope in the plan.
 	corpus := testcheck.Must(longform.Corpus(root, corpusBytesPerToken*(requiredContext+longform.DeclaredFloors().ScoreTokens)))(t)
 	expected := make(map[int][]tokenizer.TokenID)
 	var ceiling driver.MemoryStats
 	for reload := range 3 {
-		runner := testcheck.Must(modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{}))(t)
+		runner := testcheck.Must(modelcli.OpenRunner(ctx, private.Store, path, inference.OpenOptions{}))(t)
 		// Loaded footprint: weights, module and load-time buffers before any
 		// generation allocates workspace. Every later retained byte must be
 		// this footprint plus a named executor owner; an unattributed excess

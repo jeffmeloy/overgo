@@ -21,6 +21,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/servingtest"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -32,31 +33,24 @@ import (
 // become canonical model verification or isolated performance evidence.
 func TestE4BProjectedTranscription(t *testing.T) {
 	ctx := t.Context()
-	roots, err := dataroot.Resolve()
-	testcheck.NoError(t, err)
-	canonical := overgodbtest.OpenReadOnly(t, roots.Store)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
-	location := func(value string, kind artifact.LocationKind) string {
-		t.Helper()
-		path := testcheck.Must(artifact.AvailablePath(ctx, canonical, parse(value), kind))(t)
-		return path
-	}
-	modelPath := overgodbtest.StageModel(t, privateRoots, location("tensor-set:sha256:cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501", artifact.LocationFile))
-	projectorPath := overgodbtest.StageModel(t, privateRoots, location("tensor-set:sha256:185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e", artifact.LocationFile))
+	// E4B, its projector and the LibriSpeech validation shard are read by name, and the intake's candidates are
+	// prepared over the test's own store, holding the architecture profiles and the model config the converter records
+	// from the checkpoint's directory: what the live store records of them is no input (store-pins/mixed).
+	converted := filepath.Join(roots.Checkpoints, "overgo-hfconvert")
+	modelPath := overgodbtest.StageModel(t, privateRoots, filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"))
+	projectorPath := overgodbtest.StageModel(t, privateRoots, filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf"))
 	datasetID := parse("dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3")
-	corpus := filepath.Join(location(datasetID.String(), artifact.LocationDirectory), "0000.parquet")
-	candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, canonical, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
-	if err = modelrecipe.PublishResolvedModelDefinition(ctx, store, candidate.Inventory, candidate.Resolved); err != nil {
-		t.Fatal(err)
-	}
-	if err = modelrecipetest.PublishActivation(ctx, store, "transcription-fixture/inference", candidate.Definition); err != nil {
-		t.Fatal(err)
-	}
-	projection := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, canonical, modelPath, projectorPath))(t)
-	if err = modelintake.RegisterProjectionCandidate(ctx, store, projection); err != nil {
-		t.Fatal(err)
-	}
+	corpus := filepath.Join(roots.Datasets, "librispeech_asr-clean-xet", "clean", "validation", "0000.parquet")
+	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
+	candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
+	servingtest.RecordModelConfig(t, store, candidate.Inventory, filepath.Join(roots.Models, "gemma-4-E4B-it"))
+	testcheck.NoError(t, modelrecipe.PublishResolvedModelDefinition(ctx, store, candidate.Inventory, candidate.Resolved))
+	testcheck.NoError(t, modelrecipetest.PublishActivation(ctx, store, "transcription-fixture/inference", candidate.Definition))
+	projection := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath))(t)
+	testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, store, projection))
 	var oracle struct {
 		Prompt       string `json:"prompt"`
 		MaxTokens    int    `json:"max_tokens"`
@@ -71,9 +65,7 @@ func TestE4BProjectedTranscription(t *testing.T) {
 		} `json:"cases"`
 	}
 	data := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_audio_validation_golden.json")))(t)
-	if err = json.Unmarshal(data, &oracle); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(data, &oracle))
 	if len(oracle.Cases) != 8 {
 		t.Fatal("native validation denominator differs")
 	}
@@ -83,9 +75,7 @@ func TestE4BProjectedTranscription(t *testing.T) {
 	environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "hybrid-native"))(t)
 	batch := testcheck.Must(environment.Batch("transcription-fixture/environment"))(t)
 	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: datasetID}, artifact.Descriptor{ID: container})
-	if _, err = artifact.CommitBatch(ctx, store, batch); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.Must(artifact.CommitBatch(ctx, store, batch))(t)
 	var maxSamples uint64
 	for _, row := range oracle.Cases {
 		maxSamples = max(maxSamples, row.Samples)

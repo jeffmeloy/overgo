@@ -13,16 +13,13 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
-	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/projector"
-	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -31,12 +28,6 @@ import (
 // pinned native hidden-state capture, including a deliberately wrong mask.
 // It establishes influence parity, not full hidden-value or task-quality parity.
 func TestE4BImageMaskCausality(t *testing.T) {
-	started := time.Now()
-	publish := os.Getenv("OVERGO_E4B_PUBLISH_MASK") == "1"
-	var revision string
-	if publish {
-		revision = testcheck.Must(runrecord.VerifyingCommit(testcheck.RepoRoot(t)))(t)
-	}
 	var golden struct {
 		ConfigSHA string              `json:"config_sha256"`
 		ImageSHA  string              `json:"image_sha256"`
@@ -57,16 +48,23 @@ func TestE4BImageMaskCausality(t *testing.T) {
 		t.Fatal("native capture does not distinguish causal and wrong vision masks")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, modelPath, nil))(t)
+	// E4B runs from its own file over a store of the test's own, holding the model config its converter records from
+	// the checkpoint's directory: what the live store records of it is no input (store-pins/mixed).
+	_, store := overgodbtest.DataRoot(t)
+	loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, modelPath, nil, nil))(t)
+	model, hashed := loaded.Hashed()
+	if !hashed {
+		t.Fatal("E4B's resolution proved no inventory by hashing")
+	}
+	servingtest.RecordModelConfig(t, store, model, filepath.Join(roots.Models, "gemma-4-E4B-it"))
 	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
 	defer runner.Close()
 	if runner.ModelID().String() != "model:sha256:fb09299dd00edd7ffdcf8cb48e475d2a9c9e30a22c51f79f6d4d793e983c557b" {
 		t.Fatal("model differs from native checkpoint binding")
 	}
-	inventory, media, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil)
+	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil)
 	if err != nil || processor == nil {
 		t.Fatalf("processor: %v", err)
 	}
@@ -170,27 +168,4 @@ func TestE4BImageMaskCausality(t *testing.T) {
 		}
 	}
 	t.Log("native influence parity: 2 policies x 2 interventions x 2 captured layers; no complete hidden-value parity or model-quality claim")
-	if publish {
-		current, err := runrecord.VerifyingCommit(testcheck.RepoRoot(t))
-		if err != nil || current != revision {
-			t.Fatalf("mask producer source changed: %v", err)
-		}
-		definition := testcheck.Must(modelrecipe.ProjectionDefinition(runner.ModelID(), inventory.Manifest.ID, bound.ID, media...))(t)
-		if _, err := recipe.RequireDefinition(t.Context(), store, definition.ID); err != nil {
-			t.Fatalf("publish the config-bound projection candidate through the protocol producer first: %v", err)
-		}
-		environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
-		duration := uint64(time.Since(started).Nanoseconds())
-		record := testcheck.Must(runrecord.NewGateRecord(definition.ID, environment.ID, revision, runrecord.OutcomeSucceeded, "", duration,
-			[]runrecord.GateStep{{Name: "image-mask-causality", Phase: runrecord.PhaseTest, Outcome: runrecord.StepSucceeded, DurationNS: duration,
-				Evidence: fmt.Sprintf("native_hidden_sha256=%x;policies=2;interventions=2;layers=2", sha256.Sum256(data))}}))(t)
-		batch := testcheck.Must(record.Batch("validation/image-mask/" + record.Result.ID.String()))(t)
-		content := testcheck.Must(environment.Content())(t)
-		batch.Contents = append(batch.Contents, content)
-		writer := overgodbtest.Create(t, roots.Store)
-		if _, err := artifact.CommitBatch(t.Context(), writer, batch); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("published mask influence proof: gate=%s run=%s recipe=%s", record.Result.ID, record.Run.ID, definition.ID)
-	}
 }

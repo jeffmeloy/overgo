@@ -20,11 +20,14 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/gguf"
 	"overgo/internal/inference"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -138,9 +141,14 @@ func testGemma4InputParity(t *testing.T) {
 	if decodeErr != nil || closeErr != nil {
 		t.Fatal(errors.Join(decodeErr, closeErr))
 	}
-	store, err := overgodb.OpenReadOnly(roots.Store)
+	// The projection candidate is the intake's, over a store of the test's own holding the model config the converter
+	// records from the checkpoint's directory: what the live store records of the model is no input (store-pins/mixed).
+	_, store := overgodbtest.DataRoot(t)
+	model, err := gguf.Open(modelPath)
 	testcheck.NoError(t, err)
-	defer store.Close()
+	inventory, err := modelartifact.FromGGUF(model, artifact.KindModel)
+	testcheck.NoError(t, errors.Join(err, model.Close()))
+	servingtest.RecordModelConfig(t, store, inventory, filepath.Join(roots.Models, "gemma-4-12B-it-fp8"))
 	candidate, err := modelintake.PrepareProjectionCandidate(t.Context(), store, modelPath, projectorPath)
 	testcheck.NoError(t, err)
 	runner, err := projector.OpenAs[*projector.Gemma4Runner](t.Context(), projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: candidate.Processor})

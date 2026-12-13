@@ -19,6 +19,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -136,7 +137,10 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 			if _, err := os.Stat(model); err != nil {
 				t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
 			}
-			runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, model, inference.OpenOptions{}))(t)
+			// The model opens from its own files over a store of the test's own: what the live store records of it is
+			// no input.
+			private, _ := overgodbtest.DataRoot(t)
+			runner := testcheck.Must(modelcli.OpenRunner(t.Context(), private.Store, model, inference.OpenOptions{}))(t)
 			t.Cleanup(func() { _ = runner.Close() })
 			widest, same, tokens := 0.0, 0, 0
 			for index, own := range reference.Cases {
@@ -287,7 +291,8 @@ func TestGemmaPrecisionAxes(t *testing.T) {
 	testcheck.NoError(t, err)
 	var prompts promptReference
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(reference.Prompts))))(t), &prompts))
-	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, roots.ResolveModelPath(reference.File), inference.OpenOptions{}))(t)
+	private, _ := overgodbtest.DataRoot(t)
+	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), private.Store, roots.ResolveModelPath(reference.File), inference.OpenOptions{}))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	budget := testcheck.Must(runner.DeviceMemory(t.Context()))(t).FreeBytes

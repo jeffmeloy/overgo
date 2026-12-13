@@ -115,48 +115,33 @@ func readsLiveStore(source string) (bool, error) {
 	return reads, nil
 }
 
-// liveStoreInputs are the test files that read the live store (liveStoreReader), each with the product code it runs on
-// what it reads there. They still assert, beside that code, what the store holds measured, which leaves with their
-// inputs moved to committed fixtures in store-pins/mixed, and the list empties.
+// liveStoreInputs are the test files that still read the live store (readsLiveStore), each with what it reads there.
+// store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
+// reading was their only value; these wait on a change outside a test: their frozen inputs placed under the data root's
+// references, a producer that writes the store moved out of its test, a store of the test's own activated as the live
+// one is, the browser journey's store prepared without the live one, or a reason to load real weights.
 var liveStoreInputs = map[string]string{
-	"internal/latentvideo/frozen_generation_cuda_test.go":      "a latent video generation against its frozen reference",
-	"internal/mediacapability/frozen_krea_cuda_test.go":        "a Krea generation against its frozen reference",
-	"internal/sensenovarecipe/frozen_generation_cuda_test.go":  "a SenseNova generation against its frozen reference",
-	"cmd/evaluate/judge_repeat_model_test.go":                  "the served judge answering the same questions twice",
-	"cmd/evaluate/reader_model_test.go":                        "the command's OCR reader over a reference page and a drawn-text picture",
-	"cmd/evaluate/render_mp4_model_test.go":                    "the Wan student's render to MP4 and the judge's runtime binding it",
-	"cmd/evaluate/transcription_projected_test.go":             "Parquet selection, projection and transcription on E4B",
-	"cmd/longform/e4b_recovery_test.go":                        "the long-form plan's text resource recovery on E4B",
-	"cmd/recipe/projection_execution_test.go":                  "the recipe's projection execution on E4B",
-	"cmd/validate/viewed_text_models_model_test.go":            "serving every text model a view serves from its directory",
-	"internal/adaptiveparity/multimodal_input_test.go":         "the multimodal input matrix through the projector sessions",
-	"internal/audioparity/reference_roots_test.go":             "the reference roots the package's audio parity tests read",
-	"internal/audioparity/second_asr_test.go":                  "the second ASR's transducer over its stored captures",
-	"internal/discovery/catalog_bound_model_test.go":           "the servable catalog's read under CatalogBound",
-	"internal/inference/continuation_score_model_test.go":      "the device-cache and host continuation scoring paths",
-	"internal/inference/e4b_image_mask_test.go":                "E4B's image mask under a future-image intervention",
-	"internal/modelcli/dense_tensor_cores_model_test.go":       "the tensor-core prompt attention of the dense models",
-	"internal/modelintake/projection_test.go":                  "the intake's projection candidate against its stored binding",
-	"internal/modelrecipe/moss_ultra_import_modeltest_test.go": "the MOSS Ultra workflow's import of its six files",
-	"internal/seriesforecast/real_dataset_model_test.go":       "the forecast stream over the supernova dataset",
-	"internal/server/e4b_resource_test.go":                     "request preparation, projection and media resource recovery on E4B",
-	"internal/server/generation_store_workspace_model_test.go": "the generation workspace serving the store's media",
-	"internal/server/webui_browser_library_validation_test.go": "the library's validation journey from a cold proxy",
-	"internal/server/webui_library_projector_test.go":          "the front page library's projector",
-	// Found by what they hand a call, which the rule had missed (SQA-719); one writes the live store.
-	"cmd/evaluate/answers_model_test.go":                        "each local model's answers against transformers' on the host",
-	"cmd/evaluate/judge_residency_model_test.go":                "the judge's answers beside the resident video student",
-	"cmd/evaluate/soak_test.go":                                 "generation across a sweep of lengths on the active GGUF, in a store it opens writable",
-	"cmd/longform/shared_model_test.go":                         "the shared model's validation admission",
-	"cmd/validate/smoke_accepted_oracles_model_test.go":         "the accepted smoke oracles over the catalog's identities",
-	"internal/evaluation/flashnext_long_context_model_test.go":  "FlashNext's long-context serving under the device's memory",
-	"internal/evaluation/mmlu_pro_lm_eval_model_test.go":        "MMLU-Pro read as lm-eval reads it",
-	"internal/hybridtrain/served_nine_b_model_test.go":          "the hybrid reference against the served 9B",
-	"internal/mediacapability/activity_detection_model_test.go": "activity detection's request overrides and weight declarations",
-	"internal/modeltest/modeltest_model_test.go":                "a registered model's resolution through the store",
-	"internal/server/e4b_modalities_test.go":                    "E4B's HTTP modalities under its active recipe",
-	"internal/server/webui_browser_preparation_test.go":         "the browser journey's store prepared from the live one",
-	"internal/server/webui_served_projector_test.go":            "the model journey's served projector check",
+	"internal/latentvideo/frozen_generation_cuda_test.go":      "the frozen Wan and LiveEdit requests, 11 to 22 MB each, read from the store's content",
+	"internal/mediacapability/frozen_krea_cuda_test.go":        "the frozen Krea requests, read from the store's content",
+	"internal/sensenovarecipe/frozen_generation_cuda_test.go":  "the frozen SenseNova requests, read from the store's content",
+	"cmd/evaluate/reader_model_test.go":                        "Unlimited-OCR's active projection and recipe, which the reader opens through",
+	"cmd/evaluate/render_mp4_model_test.go":                    "Self-Forcing's active recipe and verified request, rendering into the live store",
+	"cmd/evaluate/judge_residency_model_test.go":               "Self-Forcing's active recipe and verified request, rendering into the live store",
+	"internal/audioparity/reference_roots_test.go":             "the reference store it hands the CPU acceptances, and the retained alignment annotation located there",
+	"internal/audioparity/second_asr_test.go":                  "the second ASR's captures and their tensors, kept as store content",
+	"internal/evaluation/flashnext_long_context_model_test.go": "Flash-Next's activation and projector, served by a server over the live store",
+	"internal/server/e4b_resource_test.go":                     "E4B's activation and locations, and a publication its switch writes into the live store",
+	"internal/server/e4b_modalities_test.go":                   "E4B's activation and locations, the protocol producer validate -run publishes through",
+	"internal/server/webui_browser_library_validation_test.go": "the browser journey's store, prepared from the live one",
+	"internal/server/webui_browser_preparation_test.go":        "the browser journey's store, prepared from the live one",
+	"internal/server/webui_served_projector_test.go":           "the smallest declared projector in the live store's catalog, served by a server over the live store",
+	// Each reads its model's location there, and loads real weights with no reason TestOnlyANumericCheckLoadsRealWeights
+	// recognizes: a change that moves it to the model's own path touches it, and owes it a recorded reference or a tiny
+	// fixture first.
+	"internal/hybridtrain/served_nine_b_model_test.go":          "the 9B's activation, served against the host reference",
+	"internal/inference/continuation_score_model_test.go":       "the smallest local servable GGUF in the live store's catalog",
+	"internal/mediacapability/activity_detection_model_test.go": "FireRedVAD's registered directory",
+	"internal/server/generation_store_workspace_model_test.go":  "the live store's media activations and the oscillator's location",
 }
 
 // TestTheLiveStoreIsFoundByWhatATestHandsACall holds readsLiveStore to the live store's path handed to a call (SQA-719):

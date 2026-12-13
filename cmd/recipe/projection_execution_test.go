@@ -5,18 +5,21 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"overgo/internal/evaluation"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelintake"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -29,18 +32,16 @@ import (
 // 44a5922da8725064fe6028c157d53c003b1fbc2147f88b29d0762c5b0dcc556c.
 func TestProjectionExecutionE4B(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := overgodbtest.OpenReadOnly(t, roots.Store)
-	var paths []string
-	for _, reference := range []string{
-		"tensor-set:sha256:cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501",
-		"tensor-set:sha256:185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e",
-	} {
-		id := testcheck.Must(artifact.ParseID(reference))(t)
-		path := testcheck.Must(artifact.AvailablePath(t.Context(), store, id, artifact.LocationFile))(t)
-		paths = append(paths, path)
-	}
-	candidate := testcheck.Must(modelintake.PrepareProjectionCandidate(t.Context(), store, paths[0], paths[1]))(t)
+	converted := filepath.Join(roots.Checkpoints, "overgo-hfconvert")
+	paths := []string{filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"), filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf")}
+	// The intake's candidates over a store of the test's own, holding the architecture profiles and the model config
+	// the converter records from the checkpoint's directory: what the live store records of E4B is no input
+	// (store-pins/mixed).
+	_, store := overgodbtest.DataRoot(t)
+	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store))(t)
 	language := testcheck.Must(modelintake.PrepareInferenceCandidate(t.Context(), store, paths[0], modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
+	servingtest.RecordModelConfig(t, store, language.Inventory, filepath.Join(roots.Models, "gemma-4-E4B-it"))
+	candidate := testcheck.Must(modelintake.PrepareProjectionCandidate(t.Context(), store, paths[0], paths[1]))(t)
 	projection := testcheck.Must(projector.OpenSession(t.Context(), paths[1], projector.OpenOptions{CUDA: true, MediaPreprocess: candidate.Processor}))(t)
 	runtime := &deferredExactRuntime{release: projection.Close, open: func(ctx context.Context) (exactRuntime, error) {
 		runner, err := openExactCandidate(ctx, store, paths[0], language)

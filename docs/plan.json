@@ -83,6 +83,16 @@
           ]
         },
         {
+          "id": "decline-cases",
+          "title": "A held-out quality decline reads every case its earlier reading answered, and a case the later reading left out keeps the decline standing",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestADeclineCannotLoseACaseTheLaterReadingLeftOut$'",
+          "files": [
+            "internal/scorecard/record.go",
+            "internal/scorecard/record_test.go"
+          ],
+          "rationale": "Found beside preset-evidence/do: pairedByOutput (internal/scorecard/record.go) pairs only cases both readings answered, so a case either reading left out drops from judgeQuality silently, the class preset-evidence closed for presets. Lead's call: the earlier reading's cases are the reference; a case the later reading lacks keeps the decline standing and is named; a case only the later reading has stays outside the pair until a new reference. Share evaluation's declared-case home; no second matcher."
+        },
+        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",
@@ -102,7 +112,8 @@
             "journey-stall/drain",
             "journey-stall/do",
             "linux-evidence/decisions",
-            "linux-evidence/history-counts"
+            "linux-evidence/history-counts",
+            "linux-evidence/decline-cases"
           ]
         }
       ]

@@ -1277,6 +1277,32 @@
             "implicit-invariants/census-results",
             "implicit-invariants/census-loop"
           ]
+        },
+        {
+          "id": "swallowed-conditions",
+          "title": "No production error condition drops its error: an == nil branch names it, and a partial read names the error it accepts",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorConditionDropsTheError$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "From rest-of-tree's measurement (types, production files): an error condition that drops its error, an == nil branch no else names and nothing after reads (299 in 81 packages), and a partial read err != nil \u0026\u0026 X where X does not name the error (44 in 29). Fix each at its source; the rule reads production first, tests in a later step.",
+          "depends_on": [
+            "implicit-invariants/rest-of-tree"
+          ]
+        },
+        {
+          "id": "blank-errors",
+          "title": "No production call's error is discarded with a blank, but for writes whose API says they never fail",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBlankDiscardsAnError$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "From rest-of-tree's measurement: a _ blank error on a call that returns one, 532 in 99 production packages. Writes their API documents never fail (strings.Builder, bytes.Buffer, hash.Hash, fmt.Fprint to those) are exempt by that contract, named by type. Fix each at its source: hand the error on, or fail loud. Tests and bare or deferred calls that drop an error come later.",
+          "depends_on": [
+            "implicit-invariants/swallowed-conditions"
+          ]
         }
       ]
     },

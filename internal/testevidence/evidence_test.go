@@ -243,6 +243,26 @@ func TestVerifyGoTestEvidenceMixedCommand(t *testing.T) {
 	}
 }
 
+// TestAVerifyReadsAnIndentedJSONDocumentBesideItsTests holds a verify that runs another command beside go test to
+// that command's indented JSON: benchmark -check-paired printed its verdict as one, and the reader took the document's
+// opening "{" for a malformed go test event, so gemma-native-precision/do's verify, whose check and tests all passed,
+// read as VACUOUS. A one-line malformed event still fails, and a document left open credits no test after it.
+func TestAVerifyReadsAnIndentedJSONDocumentBesideItsTests(t *testing.T) {
+	passing := "{\"Action\":\"pass\",\"Package\":\"x\",\"Test\":\"TestOne\"}\n" +
+		"{\"Action\":\"pass\",\"Package\":\"x\"}\n"
+	verdict := "{\n  \"outcome\": \"pass\",\n  \"bounds\": [\n    {\n      \"held\": true\n    }\n  ]\n}\n"
+	command := "go run ./cmd/benchmark -check-paired protocol.json && go test ./x -count=1 -run '^TestOne$'"
+	if err := VerifyGoTestEvidence(command, verdict+passing); err != nil {
+		t.Fatalf("a verify printing an indented verdict beside its passing test was refused: %v", err)
+	}
+	if err := VerifyGoTestEvidence(command, verdict+"{malformed event\n"+passing); err == nil {
+		t.Fatal("a malformed go test event beside an indented verdict was accepted")
+	}
+	if err := VerifyGoTestEvidence(command, "{\n  \"outcome\": \"pass\",\n"+passing); err == nil {
+		t.Fatal("a document left open credited the tests after it")
+	}
+}
+
 // TestFailureSummary holds a failed run's summary to what failed and where it hung: the failed tests and packages,
 // and a test that started and never ended, with what it said last, as a goroutine dump that ended its process
 // (no-endless-loops: a browser lane hung 80 minutes, and the dump of the test it hung in was left out).

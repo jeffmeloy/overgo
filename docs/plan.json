@@ -280,22 +280,6 @@
       ]
     },
     {
-      "id": "verify-json-documents",
-      "title": "A verify reads another command's indented JSON document beside its go test events",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A verify reads another command's indented JSON document beside its go test events",
-          "verify": "go test ./internal/testevidence -count=1 -run '^TestAVerifyReadsAnIndentedJSONDocumentBesideItsTests$'",
-          "files": [
-            "internal/testevidence/evidence.go",
-            "internal/testevidence/evidence_test.go"
-          ],
-          "rationale": "Note: gemma-native-precision/do's verify (benchmark -check-paired, then two go tests) passed every part and read as VACUOUS: the verify reader skips another command's lines that do not start with {, and took the opening { of check-paired's indented verdict for a malformed go test event. In a verify that runs more than go test, an indented JSON document, from a line that is only { or [ to the line that only closes it, is that command's output; a one-line malformed event still fails."
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

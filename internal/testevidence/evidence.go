@@ -172,14 +172,31 @@ func readGoTestJSON(reader io.Reader, short, allowAuxiliary bool, diagnosticByte
 			}
 		}
 	}()
+	// document says the stream is inside an indented JSON document another command of the verify printed.
+	document := false
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+		raw := scanner.Text()
+		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue
 		}
 		var event goTestEvent
-		if allowAuxiliary && !strings.HasPrefix(line, "{") {
-			continue
+		if allowAuxiliary {
+			// A verify that runs more than go test interleaves the other commands' output, which may be an indented
+			// JSON document (benchmark -check-paired prints its verdict so): from a line that is only "{" or "[" to the
+			// line that only closes it, the lines are that document's, not go test events. A document left open
+			// leaves every later line unread, so the verify credits no test it did not see.
+			if document {
+				document = raw != "}" && raw != "]"
+				continue
+			}
+			if raw == "{" || raw == "[" {
+				document = true
+				continue
+			}
+			if !strings.HasPrefix(line, "{") {
+				continue
+			}
 		}
 		if decodeErr := json.Unmarshal([]byte(line), &event); decodeErr != nil {
 			err = cmp.Or(err, fmt.Errorf("decode go test event: %w", decodeErr))

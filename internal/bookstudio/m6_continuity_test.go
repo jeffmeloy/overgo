@@ -258,3 +258,51 @@ func TestFullMonkeysPawThreeActScreenplayZeroIssues(t *testing.T) {
 		t.Fatalf("expected all 30 shots compiled, got %d", compiledTotal)
 	}
 }
+
+func TestImportBuiltinFullScreenplayEndpointAndYedpExport(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.UseSparseAttention = true
+	runner := NewRunner(store)
+	srv := NewServer(store, runner, cfg)
+
+	p, err := store.Create("The Monkey's Paw — Full 3-Act", "W.W. Jacobs", cfg)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+p.ID+"/import-screenplan", strings.NewReader(`{"example_id":"monkeys-paw-full-3act"}`))
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("import-screenplan status=%d body=%s", w.Code, w.Body.String())
+	}
+	var importRes struct {
+		Project    Project          `json:"project"`
+		Continuity ContinuityReport `json:"continuity"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &importRes); err != nil {
+		t.Fatalf("decode import response: %v", err)
+	}
+	if !importRes.Continuity.Pass || importRes.Continuity.TotalShots != 30 {
+		t.Fatalf("expected pass with 30 shots, got pass=%v shots=%d issues=%+v",
+			importRes.Continuity.Pass, importRes.Continuity.TotalShots, importRes.Continuity.Issues)
+	}
+	if importRes.Project.StageStatus[StageScreenPlan].Status != StatusCompleted {
+		t.Fatalf("expected StageScreenPlan completed, got %+v", importRes.Project.StageStatus[StageScreenPlan])
+	}
+
+	// Verify Yedp 3D Action Director export works on the prop-handoff shot ch1-sc2-sh05!
+	yReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+p.ID+"/shots/ch1-sc2-sh05/yedp", nil)
+	yW := httptest.NewRecorder()
+	srv.ServeHTTP(yW, yReq)
+	if yW.Code != http.StatusOK {
+		t.Fatalf("yedp export status=%d body=%s", yW.Code, yW.Body.String())
+	}
+	if !strings.Contains(yW.Body.String(), "prop-paw") {
+		t.Fatalf("expected prop-paw in Yedp export for ch1-sc2-sh05, got %s", yW.Body.String())
+	}
+}

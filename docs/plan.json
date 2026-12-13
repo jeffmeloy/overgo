@@ -37,16 +37,6 @@
           ]
         },
         {
-          "id": "refiled-keys",
-          "title": "A restoration key refiled at another target is held by its newest binding filing, not refused",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestARefiledKeyIsHeldByItsNewestFiling$'",
-          "files": [
-            "cmd/validate/check_cycle.go",
-            "cmd/validate/check_cycle_test.go"
-          ],
-          "rationale": "From linux-evidence/recover: restorationTargets (cmd/validate/check_cycle.go) refuses a key whose row landed and was later refiled under key-\u003crecord\u003e at another target, so the whole close fails instead of holding the newer filing. The newest binding filing of a key holds and the older stays visible as history; a key with two live bindings is still refused."
-        },
-        {
           "id": "decisions",
           "title": "Require an explicit decision for each replacement control and preserve the historical verdict in every check.",
           "verify": "go test ./cmd/validate -count=1 -run '^TestRestorationControlsRequireTheExactScopeDecision$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$'",

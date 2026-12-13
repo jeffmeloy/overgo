@@ -354,18 +354,23 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 }
 
 // restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the
-// plan at revision pinned filed it with, and those every revision of the plan since, and the plan in the checkout at
-// root, file at theirs, each with the filing it names: a decline filed since whose row has left the plan, landed or
-// retired, keeps its target and its filing, which the checkout's plan alone had lost. A decline a later plan holds to
-// another target or filing than an earlier one, its filing dropped included, or checks with no target, has had its
-// target moved.
+// plan at revision pinned filed it with, and those every revision of the trunk's plan since, its first parents, and the
+// plan in the checkout at root, file at theirs, each with the filing it names: a decline filed since whose row has left
+// the plan, landed or retired, keeps its target and its filing, which the checkout's plan alone had lost. A key the plan
+// left and a later revision files again, as the loop files a decline whose row has landed under the key and the record
+// it was found on, is held by that newest filing where it names the record it was filed from (scorecard.Target): the
+// older filing is history, which the key's life in the plan keeps (planLives). A decline a later plan holds to another
+// target or filing than an earlier one while its row stands, its filing dropped included, one filed again with no record
+// named, one checked with no target, and one key held to two targets in one plan (planTargets) have had their target
+// moved, and are refused.
 func restorationTargets(ctx context.Context, root, pinned string) (map[string]scorecard.Target, error) {
-	revisions, err := gitauthority.Query(ctx, root, "rev-list", "--reverse", pinned+"..HEAD", "--", plan.Path)
+	revisions, err := gitauthority.Query(ctx, root, "rev-list", "--first-parent", "--reverse", pinned+"..HEAD", "--", plan.Path)
 	if err != nil {
 		return nil, err
 	}
 	targets := map[string]scorecard.Target{}
 	held := map[string]string{}
+	var standing []string
 	take := func(name string, data []byte) error {
 		filed, untargeted, err := planTargets(data)
 		if err != nil {
@@ -377,13 +382,16 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]sc
 			}
 		}
 		for _, key := range slices.Sorted(maps.Keys(filed)) {
-			if was, kept := targets[key]; kept && was != filed[key] {
+			was, kept := targets[key]
+			refiled := !slices.Contains(standing, key) && filed[key].Record != ""
+			if kept && was != filed[key] && !refiled {
 				return fmt.Errorf("%s is held to %v in %s where %s filed %v", key, filed[key], name, held[key], was)
 			}
-			if _, kept := targets[key]; !kept {
+			if !kept || was != filed[key] {
 				targets[key], held[key] = filed[key], name
 			}
 		}
+		standing = append(slices.Collect(maps.Keys(filed)), untargeted...)
 		return nil
 	}
 	for _, revision := range append([]string{pinned}, strings.Fields(string(revisions))...) {

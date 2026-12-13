@@ -318,3 +318,68 @@ func filesUnder(t *testing.T, tree string) map[string]string {
 	}))
 	return files
 }
+
+// TestARefiledKeyIsHeldByItsNewestFiling holds a campaign's close (restorationTargets) to the newest filing of a key
+// the plan filed again (linux-evidence/refiled-keys): the loop files a decline whose row has landed again under the key
+// and the record it was found on, at the target that record files, which the close had refused as a target moved, so a
+// decline found again after its row landed failed the whole close. A key filed at its pinned target, landed, and filed
+// again from a later record, naming it, is held at the newest filing's target, its first filing named or not, and the
+// older filing stays in the key's life in the plan (planLives). A target moved while its row stands, a key filed again
+// naming no record, and one key held to two filings in one plan stay refused.
+func TestARefiledKeyIsHeldByItsNewestFiling(t *testing.T) {
+	t.Parallel()
+	const key = "scorecard-regressed-4123456789abcdef"
+	row := func(id, target string) string {
+		return `{"id": "` + id + `", "steps": [{"id": "do", "verify": "go run ./cmd/validate -scorecard -gap ` + key + ` -target ` + target + `"}]}`
+	}
+	document := func(rows ...string) string { return `{"items": [` + strings.Join(rows, ", ") + `]}` + "\n" }
+	landed := document(`{"id": "other", "steps": [{"id": "do", "verify": "go test ./internal/plan"}]}`)
+	const first, again, later = "2.5 -filed scorecard-a.json@aa", "3.5 -filed scorecard-b.json@bb", "4.5 -filed scorecard-c.json@cc"
+	for name, test := range map[string]struct {
+		pinned  string
+		plans   []string
+		want    scorecard.Target
+		refused string
+	}{
+		"filed, landed, filed again from a later record": {pinned: first, plans: []string{landed, document(row(key+"-20261214t000000z", again))},
+			want: scorecard.Target{Value: 3.5, Record: "scorecard-b.json", Digest: "bb"}},
+		"filed naming no record, landed, filed again from a later record": {pinned: "2.5", plans: []string{landed, document(row(key+"-20261214t000000z", again))},
+			want: scorecard.Target{Value: 3.5, Record: "scorecard-b.json", Digest: "bb"}},
+		"filed again twice, landing between": {pinned: first, plans: []string{landed, document(row(key+"-b", again)), landed, document(row(key+"-c", later))},
+			want: scorecard.Target{Value: 4.5, Record: "scorecard-c.json", Digest: "cc"}},
+		"filed again naming no record": {pinned: first, plans: []string{landed, document(row(key+"-again", "3.5"))}, refused: key + " is held to 3.5 in "},
+		"moved while its row stands":   {pinned: first, plans: []string{document(row(key, again))}, refused: key + " is held to 3.5 filed by scorecard-b.json (sha256 bb) in "},
+		"filed again beside its standing row": {pinned: first, plans: []string{document(row(key, first), row(key+"-20261214t000000z", again))},
+			refused: key + " is held to 2.5 filed by scorecard-a.json (sha256 aa) and to 3.5 filed by scorecard-b.json (sha256 bb)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo, _ := fixtureRepository(t)
+			commit := func(plan, message string) string {
+				testcheck.WriteTextFile(t, repo, "docs/plan.json", plan)
+				runTestGit(t, repo, "add", "-A")
+				runTestGit(t, repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", message)
+				return runTestGit(t, repo, "rev-parse", "HEAD")
+			}
+			revisions := []string{commit(document(row(key, test.pinned)), "pinned")}
+			for index, plan := range test.plans {
+				revisions = append(revisions, commit(plan, fmt.Sprintf("plan %d", index)))
+			}
+			targets, err := restorationTargets(t.Context(), repo, revisions[0])
+			switch {
+			case test.refused != "":
+				if err == nil || !strings.Contains(err.Error(), test.refused) {
+					t.Fatalf("restoration targets %v, %v; want a refusal saying %q", targets, err, test.refused)
+				}
+				return
+			case err != nil || !maps.Equal(targets, map[string]scorecard.Target{key: test.want}):
+				t.Fatalf("restoration targets %v, %v; want %s held by its newest filing, %v", targets, err, key, test.want)
+			}
+			life := testcheck.Must(planLives(t.Context(), repo, []string{key}))(t)[key].say()
+			pinned := testcheck.Must(scorecard.ParseTarget(2.5, strings.TrimPrefix(strings.TrimPrefix(test.pinned, "2.5"), " -filed ")))(t)
+			if want := fmt.Sprintf("filed at %v in %.12s; left out in %.12s; filed at ", pinned, revisions[0], revisions[1]); !strings.HasPrefix(life, want) || !strings.HasSuffix(life, fmt.Sprintf("filed at %v in %.12s", test.want, revisions[len(revisions)-1])) {
+				t.Errorf("the key's life in the plan reads %q; want its first filing, its leaving and each filing after, beginning %q and ending with the newest", life, want)
+			}
+		})
+	}
+}

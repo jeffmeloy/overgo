@@ -3,7 +3,6 @@ package executor
 import (
 	"context"
 	"errors"
-	"math/bits"
 	"sync/atomic"
 	"testing"
 )
@@ -114,8 +113,36 @@ func TestStrataWaitQueryCost(t *testing.T) {
 		asks++
 		return false, nil
 	})
-	if !errors.Is(err, context.Canceled) || polls != (intervals+2)*ringPolls || asks != bits.Len(intervals) {
-		t.Fatalf("cancellation after %d polls, %d queries: %v, want %d polls and %d queries", polls, asks, err, (intervals+2)*ringPolls, bits.Len(intervals))
+	if !errors.Is(err, context.Canceled) || polls != (intervals+2)*ringPolls || asks != intervals+1 {
+		t.Fatalf("cancellation after %d polls, %d queries: %v, want %d polls and %d queries", polls, asks, err, (intervals+2)*ringPolls, intervals+1)
+	}
+	// A device failure or a run that finishes without its ring, arising after many intervals, is noticed at the next
+	// interval's boundary, not after a gap that grows with the time already waited (SQA-811).
+	const arises = intervals*ringPolls + ringPolls/2
+	failure := errors.New("the stream failed")
+	// The unrung run reads its ring once more after the stream says done (the ring may have come meanwhile).
+	for _, outcome := range []struct {
+		name   string
+		ask    func() (bool, error)
+		want   error
+		reread int
+	}{
+		{"failure", func() (bool, error) { return false, failure }, failure, 0},
+		{"unrung", func() (bool, error) { return true, nil }, errUnrung, 1},
+	} {
+		polls = 0
+		err = awaitRing(t.Context(), func() bool {
+			polls++
+			return false
+		}, func() (bool, error) {
+			if polls < arises {
+				return false, nil
+			}
+			return outcome.ask()
+		})
+		if boundary := (intervals+1)*ringPolls + outcome.reread; !errors.Is(err, outcome.want) || polls != boundary {
+			t.Fatalf("%s arising after %d polls was seen after %d polls: %v, want %v at the next boundary, %d polls", outcome.name, arises, polls, err, outcome.want, boundary)
+		}
 	}
 	// A late ring across wrap is visible on its very first read, even between queries.
 	var word = ^uint32(0)

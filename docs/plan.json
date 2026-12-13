@@ -1110,7 +1110,7 @@
         },
         {
           "id": "render-request",
-          "title": "renderMedia reads its verified request apart from the store it renders into",
+          "title": "A render test activates its model in a store of its own with the request its verification ran on, so renderMedia reads nothing from the live store",
           "verify": "go test ./cmd/evaluate -count=1 -run '^TestRenderReadsItsRequestApartFromItsStore$'",
           "files": [
             "cmd/evaluate"

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"overgo/internal/landing"
+	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -22,19 +24,34 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 	root, commitPlan := closingFixture(t, "")
 	commitPlan("kept")
 	first := commitPlan("kept", "x")
+	planPath := filepath.Join(root, plan.Path)
+	document := testcheck.Must(plan.Load(planPath))(t)
+	document.Items = document.Items[:1]
+	testcheck.NoError(t, plan.Save(planPath, document))
+	gitFixture(t, root, "add", plan.Path)
+	gitFixture(t, root, "commit", "-q", "-m", "Close a scorecard gap")
+	metadata := gitFixture(t, root, "rev-parse", "HEAD")
 	second := commitPlan("kept", "x", "y")
 	third := commitPlan("kept", "x", "y", "z")
-	start := func() error { return nil }
+	starts := 0
+	start := func() error { starts++; return nil }
+	trunk := trunkAt(t, root)
 	read := func() lanesDue {
 		t.Helper()
-		held, _, err := lanesRecords(trunkAt(t, root))
+		held, _, err := lanesRecords(trunk)
 		testcheck.NoError(t, err)
 		return held
 	}
 
-	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first, start))(t)
-	if said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), landing.PlanOnlyRef, second, start))(t); said != "" || read().Commit != first {
-		t.Fatalf("a plan-only landing said %q and left %.12s due; want nothing said and %.12s due", said, read().Commit, first)
+	testcheck.Must(lanesAfterLanding(trunk, "kept/do", first, start))(t)
+	duePath := processlock.LanesDue.Path(trunk)
+	before := testcheck.Must(os.Stat(duePath))(t)
+	for _, ref := range []string{"closed-gap/do", landing.PlanOnlyRef} {
+		said := testcheck.Must(lanesAfterLanding(trunk, ref, metadata, start))(t)
+		after := testcheck.Must(os.Stat(duePath))(t)
+		if said != "" || read().Commit != first || starts != 1 || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {
+			t.Fatalf("%s changed the due record or started a runner: %q, %.12s due, %d starts", ref, said, read().Commit, starts)
+		}
 	}
 	said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second, start))(t)
 	moved := read()

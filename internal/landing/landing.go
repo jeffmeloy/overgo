@@ -705,7 +705,21 @@ var reviewerFiles = []string{plan.Path, findingsRegister, reviewProcess}
 
 // planOnly reports a change to the plan alone, or to the plan and the files a review left uncommitted.
 func (l *landing) planOnly() bool {
-	return !slices.ContainsFunc(l.paths, func(changed string) bool { return !slices.Contains(reviewerFiles, changed) })
+	return onlyReviewerFiles(l.paths)
+}
+
+func onlyReviewerFiles(paths []string) bool {
+	return !slices.ContainsFunc(paths, func(changed string) bool { return !slices.Contains(reviewerFiles, changed) })
+}
+
+// PlanOnlyCommit reports whether a landing changed only reviewer files
+// relative to its first parent, regardless of the step that named it.
+func PlanOnlyCommit(ctx context.Context, root, commit string) (bool, error) {
+	paths, err := gitauthority.Query(ctx, root, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", "-m", "--first-parent", commit, "--")
+	if err != nil {
+		return false, err
+	}
+	return onlyReviewerFiles(slices.Collect(strings.FieldsFuncSeq(string(paths), func(r rune) bool { return r == 0 }))), nil
 }
 
 // capture writes the working tree, as git add -A stages it, through the

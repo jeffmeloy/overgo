@@ -45,8 +45,9 @@ type lanesDue struct {
 // landings put off is recorded nowhere: the runner runs every lane, and a test put off is owed because it is not
 // current (landing.RetestLanes).
 func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start func() error) (string, error) {
-	if landing.IsPlanOnlyRef(reference) {
-		return "", nil
+	planOnly, err := landing.PlanOnlyCommit(context.Background(), trunk.Checkout(), commit)
+	if err != nil || planOnly {
+		return "", err
 	}
 	earlier, completed, err := lanesRecords(trunk)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

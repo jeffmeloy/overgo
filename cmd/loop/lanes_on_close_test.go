@@ -15,8 +15,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// closingFixture is a repository whose plan a commit rewrites: it answers the repository, which keeps roots as its data
-// roots, and a function that commits a plan of the rows named, a step each, and answers the commit.
+// closingFixture creates a repository and a function that commits changed
+// inputs alongside a plan with one step for each named row.
 func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string) {
 	t.Helper()
 	root := t.TempDir()
@@ -28,7 +28,9 @@ func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string
 		}
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
 		testcheck.NoError(t, plan.Save(filepath.Join(root, filepath.FromSlash(plan.Path)), document))
-		gitFixture(t, root, "add", plan.Path)
+		const input = "fixture-input.txt"
+		testcheck.WriteTextFile(t, root, input, strings.Join(rows, "\n"))
+		gitFixture(t, root, "add", plan.Path, input)
 		gitFixture(t, root, "commit", "-q", "-m", "plan of "+strings.Join(rows, ", "))
 		return gitFixture(t, root, "rev-parse", "HEAD")
 	}

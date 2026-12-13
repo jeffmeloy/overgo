@@ -183,7 +183,7 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 		}
 		delivery.Commits++
 		touched := strings.Fields(files)
-		if len(touched) != 0 && !slices.ContainsFunc(touched, func(file string) bool { return !slices.Contains(reviewerFiles, file) }) {
+		if len(touched) != 0 && onlyReviewerFiles(touched) {
 			delivery.PlanOnly++
 		}
 		for line := range strings.Lines(body) {

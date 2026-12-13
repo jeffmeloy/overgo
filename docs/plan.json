@@ -16,6 +16,233 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "retest-progress",
+      "title": "Keep background tests moving while changes land on master",
+      "steps": [
+        {
+          "id": "affected",
+          "title": "SQA-824. Continue unaffected tests and yield before work a newer commit invalidates.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestAnUnrelatedCommitKeepsTheLaneRunning$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestALanesRunYieldsAtAPackageToANewerClose|TestARunYieldsBetweenTests|TestAYieldTakesNoMoreTurns|TestYieldAfterCommitAttemptSkipsCardTurn)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestEveryCodeLandingMakesItsCommitDue$'",
+          "files": [
+            "cmd/validate/lanes_yield.go",
+            "cmd/validate/lanes_yield_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/main.go",
+            "internal/landing/executed_reach.go"
+          ],
+          "rationale": "62 of 67 runs yielded, 11 before a test. Reuse loaded executed reach once per distinct due commit across planning, test and resource turns. Yield on affected or unknown reach. Retain valid passes and reconcile at the newest commit. Avoid per-test go list and opening OvergoDB for lanes alone. Use roots.Scratch(). Extend lanes_yield_test.go for repeated unrelated, relevant and unreadable changes. Check empty runs, startup and tests owed against SQA-824. Keep signatures stable for undo."
+        },
+        {
+          "id": "handoff",
+          "title": "Keep the active runner and its successor alive through the handoff on Linux and Windows.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestTheLanesRunnerSurvivesItsOwnHandoff$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestAnInterruptedLanesRunRemainsDue|TestACanceledLanesRunStartsNoLaterRun|TestALinkedWorktreeLandingStartsNoSecondRunner|TestTheLanesRunnerIsBuiltFromTheCommitItRuns)$'",
+          "files": [
+            "cmd/loop/lanes_on_close.go",
+            "cmd/loop/lanes_on_close_test.go",
+            "cmd/loop/runner_commit_test.go",
+            "internal/processlock"
+          ],
+          "rationale": "Removing the running executable on Linux broke git rev-parse during successor startup. Use existing locks to protect active and starting directories and reap only proven leftovers. Exercise a real detached handoff, overlapping closes, cancellation and failed setup. A newer due commit must start once without another landing. Keep failures visible and retryable. Batch with affected when ready."
+        }
+      ]
+    },
+    {
+      "id": "restoration-evidence",
+      "title": "Check approval, independent measurements and reuse before spending the card on historical comparisons",
+      "steps": [
+        {
+          "id": "admission",
+          "title": "SQA-825. Require active approval for every key before dispatch or starting a matched control.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestUnapprovedControlsStartNoWork$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestRestorationReusesOnlyExactEvidence|TestRestorationControlsRequireTheExactScopeDecision)$' \u0026\u0026 go test -count=1 ./internal/plan -run '^(TestAStepDecisionLeavesItsSiblingsRunnable|TestAReplacementIsApprovedForOneKeyPinAndControl)$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "internal/plan/replacement.go",
+            "internal/plan/replacement_test.go",
+            "internal/plan/dispatch.go",
+            "internal/plan/decision_dispatch_test.go",
+            "internal/scorecard/replacement.go"
+          ],
+          "rationale": "Share approvalsOf and the exact match with launch and judgment. Require current trunk approval of each key, pin, filing and frozen ID before worktrees, builds or GPU use. Refuse stale aliases, local, revoked, late or partial approval. Reapproval starts a new interval. Bind future questions to affected steps via blocks, including grouped checks. Keep unrelated keys runnable. Extend the existing fixtures to prove refusal creates no work or credit.",
+          "depends_on": [
+            "restoration-controls/readings",
+            "linux-evidence/decisions"
+          ]
+        },
+        {
+          "id": "trials",
+          "title": "Count each serving attempt once in actual trial order. Reject mismatched inputs and missing costs.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestControlTrialsRequireDistinctOrderedAttempts$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestReconstructedControlsRequireMatchedAttempts|TestARestorationControlCountsNoUnreadReading|TestAProtectedCostIsHeldByTheControlsOwnNoise)$' \u0026\u0026 go test -count=1 ./internal/runrecord -run '^TestARestorationProtocolLeavesNothingOpen$'",
+          "files": [
+            "internal/scorecard/reconstructed_control.go",
+            "internal/scorecard/reconstructed_control_test.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go",
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go"
+          ],
+          "rationale": "The judge credited ten slots from two attempts and accepted reversed chronology. Check IDs, arm, observed start order and build identity before counting readings. Verify existing artifact digests outside timing before cache preparation, including same-size changes. Reject duplicate trials even on replay. One valid attempt may supply multiple metrics. Preserve missing readings, failures, CPU, memory and wall costs. Use stable signatures and prove rejection by undo or an overlay mutation.",
+          "depends_on": [
+            "restoration-controls/readings"
+          ]
+        },
+        {
+          "id": "reuse",
+          "title": "Select the same evidence for planning, execution, gap checks and certification. Resume interrupted work safely.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestControlPlanningAndJudgmentAgreeAcrossRetries$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestRestorationReusesOnlyExactEvidence|TestRestorationControlCheckAccountsForEveryKeyOfTheMetric|TestASetAsideReadingIsNoReference)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go",
+            "internal/scorecard/set_aside.go",
+            "internal/scorecard/set_aside_reference_test.go"
+          ],
+          "rationale": "Replace first-by-ID and latest-by-time selection with one rule for exact protocols and unchanged executed code. Conflicts stay inconclusive. Preserve losses and inconclusive outcomes. Require a recorded input change for a new run. Reuse unchanged freezes and aliases on partial retry. Isolate trials from live history before exposure. Simulate a crash before set-aside and resume only missing work. Prove identical verdicts regardless of record order.",
+          "depends_on": [
+            "restoration-evidence/admission",
+            "restoration-evidence/trials"
+          ]
+        },
+        {
+          "id": "margins",
+          "title": "Bound load allowances with independent control data and review the wide historical margins before timing candidates.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestSubstitutionAllowancesRequireIndependentCalibration$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAControlRebuildsTheCommitItsTargetWasReadFrom$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestRestorationReplaysTheFiledAllowanceOnce|TestAProtectedCostIsHeldByTheControlsOwnNoise)$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "cmd/validate/main.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/protected_cost_test.go"
+          ],
+          "rationale": "Keep 32725959b pins bare. Reject three-attempt margins. Freeze practical caps from documented workload limits before A/A. Use at least five independent trials per arm. Apply the smaller of measured noise and the cap once. Reject inadequate power. Check the frozen Un-0 image and 12-frame, Pocket-TTS, Nemotron and TabFM margins. Changed terms need a fresh ID and approval. Reject unknown modes. Make plan -substitution-allowance calibrated require six frozen calibration records.",
+          "depends_on": [
+            "restoration-evidence/trials"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "load-conditions",
+      "title": "Separate load regressions from page residency and memory fragmentation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
+          "verify": "go test ./internal/servingattempt -count=1 -run '^TestALoadRecordsItsFaultsAndFreeHugePages$'",
+          "files": [
+            "internal/servingattempt",
+            "internal/runrecord",
+            "internal/scorecard",
+            "cmd/recipe"
+          ],
+          "rationale": "Note: From promotion-blocks' measurement: a large host load's wall follows free huge-page memory (TabFM warm 507-1,357 ms as free 2 MiB-block memory falls from 4.6 to under 0.5 GiB; minor faults 0.17-1.42 M), so a load-time attempt that records neither reads fragmentation as a regression. Each load-time attempt records its load's minor faults and the free huge-page memory at its start, and the restoration control and scorecard name them beside the reading."
+        },
+        {
+          "id": "matching",
+          "title": "Match actual cache residency and expose host conditions for both arms of TabFM.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestMatchedLoadsRejectUnequalResidentBytes$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestRestorationRequiresTheOriginalMeasurementConditions|TestAProtectedCostIsHeldByTheControlsOwnNoise)$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRestorationReusesOnlyExactEvidence$'",
+          "files": [
+            "internal/scorecard/reconstructed_control.go",
+            "internal/scorecard/reconstructed_control_test.go",
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go"
+          ],
+          "rationale": "A control with 1 of 1000 bytes resident and a fully resident candidate both counted as partly resident. Compare measured fractions under a predeclared, independently justified tolerance and reject impossible counts. Record free huge pages and faults at the runner for historical builds. Keep unmatched starts inconclusive. Check order bias and protect CPU, wall, peak and failures. Retain the serial loader from 79d7299c6. A revised comparison needs fresh approval.",
+          "depends_on": [
+            "load-conditions/do",
+            "restoration-evidence/trials"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restoration-trials",
+      "title": "Run the smallest eligible comparison first and calibrate the six outstanding loads independently",
+      "steps": [
+        {
+          "id": "first-pair",
+          "title": "Check the full comparison path on the short Un-0 eight-frame request before the long runs.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Start with the shortest approved narrow-margin request. Read standing evidence first. If absent, run its frozen 16 by 16, eight-frame, four-step pair once. Verify all ten independent attempts, matched cache starts, setup and protected costs. Share the record with outputs. If the harness fails, correct it once before larger runs. File a genuine workload regression separately so other models can proceed.",
+          "depends_on": [
+            "restoration-evidence/reuse",
+            "restoration-controls/readings",
+            "load-conditions/do"
+          ]
+        },
+        {
+          "id": "calibrate",
+          "title": "Calibrate the six substituted load targets with controls alone and freeze each eligible protocol.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestSubstitutionAllowancesRequireIndependentCalibration$' \u0026\u0026 go run ./cmd/validate -restoration-controls plan -substitution-allowance calibrated",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Calibrate Un-0, needle, timesfm, ViTXL, webssl and Fractale against their own controls. Reuse exact control-only calibration, smallest first. Verify recorded starts, sample floor, uncertainty, cap and source for each margin. Keep the six historical values. File a separate replacement decision per newly frozen ID with blocks on restoration-controls/loads before any candidate runs. Do not transfer any of the eleven approvals.",
+          "depends_on": [
+            "restoration-evidence/margins",
+            "restoration-evidence/reuse",
+            "load-conditions/do"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paired-evidence",
+      "title": "Qualify Gemma throughput using a frozen paired comparison at every prompt length",
+      "steps": [
+        {
+          "id": "noninferiority",
+          "title": "Implement measured-rounds/2 and keep replay under earlier rules reproducible.",
+          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^(TestPairedProtocolBindsItsDecisionRule|TestSameDecodeCannotOverrideMeasuredThroughput)$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^(TestPairedReplaySeparatesHistoricalAndCurrentVerdicts|TestPairedServingRequiresEveryProtectedBound|TestMixedPairedServingEvidenceCannotPass)$'",
+          "files": [
+            "internal/benchmarkrecord",
+            "cmd/benchmark/paired_serving.go",
+            "cmd/benchmark/paired_capture.go",
+            "cmd/benchmark/paired_serving_test.go",
+            "cmd/benchmark/paired_capture_test.go",
+            "cmd/benchmark/paired_replay_test.go",
+            "cmd/benchmark/main.go"
+          ],
+          "rationale": "For each prompt require the one-sided upper confidence bound on mean paired wall-throughput loss below a practical limit fixed before candidate timing. Use independent A/A variability to size the fixed sample. Test equal arms, known harm, insufficient power, optional stopping, swapped order and a failed prompt hidden by an average. Bind metrics, calibration and stop to the protocol ID. Preserve 2af20d5bc8a3 and its inconclusive v1 replay. Device events are diagnostic.",
+          "depends_on": [
+            "paired-evidence/rules"
+          ]
+        },
+        {
+          "id": "calibration",
+          "title": "Freeze the new Gemma protocol from independent same-card control measurements before comparing the candidate.",
+          "verify": "go test -tags wholetree -count=1 ./cmd/benchmark -run '^TestGemmaProtocolBindsItsControlCalibration$' \u0026\u0026 go test -tags wholetree -count=1 ./cmd/benchmark -run '^TestGemmaProtocolTokensComeFromItsFixtures$'",
+          "card_work": true,
+          "files": [
+            "docs/verification/gemma-native-precision.json",
+            "cmd/benchmark/paired_capture_wholetree_test.go"
+          ],
+          "rationale": "Keep aa109b1a8, the same forced tokens, prompts and load. Source maximum losses, confidence and power as for no-magic-numbers. Fix the A/A design first. Bind the control-only record and derived pair counts to measured-rounds/2 in the existing campaign file. Check the actual frozen inputs offline. Do not fit a cap to noise or candidate data. Retain the incumbent on insufficient power. Keep BF16 and FP8 coverage separate.",
+          "depends_on": [
+            "paired-evidence/noninferiority"
+          ]
+        }
+      ]
+    },
+    {
       "id": "scorecard-regressed-c24f1dc88d442313",
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [
@@ -23,14 +250,18 @@
           "id": "do",
           "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
+          "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck the 300.363 ms legacy allowance before measuring. Keep finite-pass evidence. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
           "depends_on": [
             "scorecard-regressed-c24f1dc88d442313/finite-pass",
             "linux-evidence/restoration",
-            "linux-evidence/decisions"
+            "linux-evidence/decisions",
+            "restoration-controls/readings",
+            "restoration-evidence/reuse",
+            "restoration-evidence/margins"
           ]
         }
       ]
@@ -47,11 +278,13 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nPreserve the 21-frame request and the measured UMT5 payload improvement. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
           "depends_on": [
             "scorecard-regressed-ff9470d1916d140b/umt5-payload",
             "linux-evidence/restoration",
-            "linux-evidence/decisions"
+            "linux-evidence/decisions",
+            "restoration-controls/readings",
+            "restoration-evidence/reuse"
           ]
         }
       ]
@@ -64,50 +297,64 @@
           "id": "do",
           "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
+          "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nMatch resident bytes and huge-page conditions. Keep CPU and peak costs visible. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
           "depends_on": [
             "linux-evidence/restoration",
-            "linux-evidence/decisions"
+            "linux-evidence/decisions",
+            "restoration-controls/readings",
+            "restoration-evidence/reuse",
+            "restoration-evidence/margins",
+            "load-conditions/matching"
           ]
         }
       ]
     },
     {
       "id": "restoration-controls",
-      "title": "Run only missing comparisons and account for every historical target before Linux preflight",
+      "title": "Reuse the 17 historical comparisons for Linux preflight and check each unresolved key separately",
       "steps": [
         {
           "id": "loads",
-          "title": "Compare the ten load times against their own controls. Preserve exactly the six approved substitutions.",
+          "title": "Account for all ten load times and reuse exact results from the individual checks.",
           "verify": "go run ./cmd/validate -check-restoration-controls load-time",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Keep 32725959b's pins for needle, Un-0, Fractale, timesfm, webssl and ViTXL. Verify each with a recorded cold start. An unprimed run may still have resident pages. Keep the original limits for Pocket-TTS, Nemotron, Wan and TabFM. Recheck 75fd41057 and isolate remaining loader costs, including TabFM's actual training residency. Reuse exact evidence with the three open load checks. Run only missing pairs, smallest first. File unresolved keys separately so independent work continues.",
+          "rationale": "Keep the 32725959b targets and recorded cold starts for needle, Un-0, Fractale, timesfm, webssl and ViTXL. Require each exact approval before its run. Check Pocket-TTS and reuse Nemotron, Wan and TabFM records. Check 75fd41057 and remaining loader costs. Run only missing eligible pairs by increasing cost. Record setup, residency and failures. File unresolved keys individually. A blocked key earns no restoration.",
           "depends_on": [
             "linux-evidence/decisions",
             "scorecard-regressed-c24f1dc88d442313/finite-pass",
             "scorecard-regressed-ff9470d1916d140b/umt5-payload",
             "restoration-controls/tabfm-load",
-            "restoration-controls/readings"
+            "restoration-controls/readings",
+            "restoration-evidence/reuse",
+            "restoration-evidence/margins",
+            "restoration-trials/calibrate",
+            "scorecard-regressed-c24f1dc88d442313/do",
+            "scorecard-regressed-ff9470d1916d140b/do",
+            "scorecard-regressed-7c1f81e862bd12f9/do"
           ]
         },
         {
           "id": "outputs",
-          "title": "Compare all seven first-output timings including load, keeping each original workload and preset.",
+          "title": "Compare all seven first outputs including load with the individually approved historical builds.",
           "verify": "go run ./cmd/validate -check-restoration-controls first-output",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Cover Un-0 image and both video requests, both Krea-2-Turbo requests, ViTXL reconstruction and SenseNova. Match dimensions, frames, steps, seeds, quality and cache state. Share a load reading only from the exact same attempt. Check SenseNova at 2048×2048 and 50 steps. Its 110.3 s beats 129580.115941 ms numerically but cannot establish recovery without matching provenance. Keep partial, failed and contended attempts visible. Run missing pairs one model at a time.",
+          "rationale": "Reuse the first Un-0 pair. Check its image and 12-frame margins before running them. Then compare ViTXL reconstruction, Krea-2-Turbo at 512 and 2048, and SenseNova at 2048 and 50 steps. Keep presets, seeds, quality and cache state. A 110.3 s result alone cannot prove recovery. Share only exact attempts. Retain partial, failed and contended runs. Start the shortest remaining eligible comparison first.",
           "depends_on": [
             "linux-evidence/decisions",
-            "restoration-controls/readings"
+            "restoration-controls/readings",
+            "restoration-evidence/reuse",
+            "restoration-evidence/margins",
+            "restoration-trials/first-pair"
           ]
         }
       ]
@@ -118,16 +365,17 @@
       "steps": [
         {
           "id": "gemma",
-          "title": "Require measured Gemma throughput under the frozen rule before Linux qualification.",
+          "title": "Qualify native Gemma on one matched load under the frozen measured-rounds/2 rule.",
           "verify": "go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Read existing evidence first. Keep aa109b1a8, all prompts, forced IDs, BF16 and FP8 coverage and each cost bound. If unresolved, require a materially changed input or independently justified protocol before one matched run on one load. Freeze its budget and stop rule first. Never retry unchanged inputs or fit margins to candidate timings. Keep failures and inconclusive outcomes open. File a specific fix or decision and continue unrelated work. No default change here.",
+          "rationale": "Require measured wall throughput at 312, 4096 and 8504 tokens and all bounds on first output, quality, peak device memory and usable context. Check BF16 and FP8 coverage. Use the aa109b1a8 control, forced IDs and interleaved pairs. Keep the wait change and verify failure detection. Use existing exact evidence first. No digest override, retries, extra rounds, automatic fallback to exact F32 or serving change. Preserve inconclusive results and file a specific cause.",
           "depends_on": [
             "paired-evidence/rules",
-            "linux-evidence/audit"
+            "linux-evidence/audit",
+            "paired-evidence/calibration"
           ]
         },
         {
@@ -145,7 +393,9 @@
             "restoration-controls/outputs",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do"
+            "scorecard-regressed-7c1f81e862bd12f9/do",
+            "retest-progress/affected",
+            "retest-progress/handoff"
           ]
         },
         {
@@ -173,28 +423,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Block all campaign_gaps kinds including unmeasured, plus unknown, stale or dropped required evidence. Report proposed suites and pending training under heldout-intake separately. Reconcile SQA-779 and open findings. Compare code, tests, flags, selector size, gate minutes per landing, refused hours, waits, coverage and peak memory with 189885c1a and campaign start. Check backup ancestry and resolve master versus origin/main before any authorized push.",
+          "rationale": "Block all campaign gaps including unmeasured, missing, stale and unknown evidence. Keep heldout-intake separate. Reconcile SQA and backup ancestry before any authorized push. Compare code, tests, flags, selectors, gate and refusal time, yields, empty runs, tests owed and peak memory against 189885c1a and campaign start. Check stable signatures and assertion failures on undo or focused overlay mutations where undo cannot build. A compile failure proves no behavior.",
           "depends_on": [
             "linux-close/measure"
           ]
-        }
-      ]
-    },
-    {
-      "id": "load-conditions",
-      "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
-          "verify": "go test ./internal/servingattempt -count=1 -run '^TestALoadRecordsItsFaultsAndFreeHugePages$'",
-          "files": [
-            "internal/servingattempt",
-            "internal/runrecord",
-            "internal/scorecard",
-            "cmd/recipe"
-          ],
-          "rationale": "Note: From promotion-blocks' measurement: a large host load's wall follows free huge-page memory (TabFM warm 507-1,357 ms as free 2 MiB-block memory falls from 4.6 to under 0.5 GiB; minor faults 0.17-1.42 M), so a load-time attempt that records neither reads fragmentation as a regression. Each load-time attempt records its load's minor faults and the free huge-page memory at its start, and the restoration control and scorecard name them beside the reading."
         }
       ]
     },
@@ -210,7 +442,7 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "Note: SQA-807. Use Linux closure identities for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind machine, kernels, masks and matched Q/K/V. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse sampled captures across lengths, heads and stages. Split fit from held-out clips before tuning. Check records on host. Refresh changed inputs and require parity.",
+          "rationale": "SQA-807. Use Linux closure identities for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Bind machine, kernels, masks and Q/K/V. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse captures. Keep fit and held-out clips separate. Check parity on host. Compare Windows only on matched hardware, models, requests, cache and quality. Report unmatched results separately.",
           "depends_on": [
             "linux-close/close"
           ]
@@ -1692,222 +1924,83 @@
       ]
     }
   ],
-  "decisions": [
+  "replacements": [
     {
-      "id": "substitution-allowance",
-      "question": "The six substitutions approved in 32725959b (needle, Un-0 image load, Fractale, timesfm, webssl, ViTXL load) each pin the bare reading with allowance 0, so a matched control at exactly the same speed fails about half the time. Should each substitution carry the allowance its own reading measured (its noise envelope from the attempts that set it), as every filed decline does, or stay a bare reading? Note: each substitution's reading rests on 3 attempts at 0d367fde9, while the scorecard judges a cell from no fewer than 5, so a measured allowance would come from 3.",
-      "options": [
-        "carry the reading's measured allowance, as every filed decline does",
-        "keep the bare reading with no allowance"
-      ],
-      "recommendation": "carry the reading's measured allowance, as every filed decline does",
-      "blocks": [
-        "restoration-controls/loads"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change"
+      "key": "scorecard-regressed-4f4c71f5d82471cf",
+      "pin": 93.03873200000018,
+      "control": "evidence:sha256:3918de32d542bb699715970f1b0f427ef2e3d28608dbfae769682c224be87bb6",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-4f4c71f5d82471cf"
     },
     {
-      "id": "gemma-throughput-qualification",
-      "question": "linux-close/gemma needs measured Gemma throughput under the frozen rule (measured-rounds/1, 57b645566). Native-fresh serving decodes with the same graphs as its native control, and the rule holds throughput only if every round's loss stays within the control's consecutive spread: a dominance test that equal arms pass by chance (simulated 28% of prompts at 5 rounds, 2.3% for all three, worse with more rounds). The landed record's paired differences average -0.05, +0.06 and -0.06 tok/s against a paired spread of about 0.2 tok/s: noise around zero, read as mixed. Change what the protocol measures, under a new protocol ID?",
-      "options": [
-        "measured-rounds/2: a paired non-inferiority test on the per-round differences, passing when the one-sided upper confidence bound on the mean loss is below the control's own consecutive spread (the margin the rule uses now), with the round count fixed beforehand from an A/A run of the control against itself on this card",
-        "keep measured-rounds/1; linux-close/gemma stays open and the Linux close waits on it",
-        "first time the decode on the device (CUDA events around the decode graphs) beside wall time, then decide between the two above"
-      ],
-      "recommendation": "measured-rounds/2: a paired non-inferiority test on the per-round differences, passing when the one-sided upper confidence bound on the mean loss is below the control's own consecutive spread (the margin the rule uses now), with the round count fixed beforehand from an A/A run of the control against itself on this card",
-      "blocks": [
-        "linux-close"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change"
+      "key": "scorecard-regressed-e1b6dd8ef99a22ad",
+      "pin": 67.40706300000002,
+      "control": "evidence:sha256:4f0ef73dcb2eb554e0f67c17fa690f3e2b8241387720ca72ffe9bed58d00d05f",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-e1b6dd8ef99a22ad"
     },
     {
-      "id": "replace-pin-4f4c71f5d82471cf",
-      "question": "Replace the restoration target of scorecard-regressed-4f4c71f5d82471cf (control 62281ce1e85c, image-gen 8 x 8, 4 steps, Kuramoto Euler; pin 93.03873200000018 ms, margin 39.71570400000019 ms) with its matched control, protocol evidence:sha256:3918de3..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-4f4c71f5d82471cf",
-        "pin": 93.03873200000018,
-        "control": "evidence:sha256:3918de32d542bb699715970f1b0f427ef2e3d28608dbfae769682c224be87bb6",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-2af660c27dcb3d51",
+      "pin": 93.55533599999995,
+      "control": "evidence:sha256:42f7a9b4379c21b5c0c3ae7d7dd0a1954de75cddd58da21d89c342b6bdc26428",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-2af660c27dcb3d51"
     },
     {
-      "id": "replace-pin-e1b6dd8ef99a22ad",
-      "question": "Replace the restoration target of scorecard-regressed-e1b6dd8ef99a22ad (control 62281ce1e85c, video-gen 16 x 16, 8 frames, 4 steps, Kuramoto Euler at a person's size; pin 67.40706300000002 ms, margin 7.596468000000016 ms) with its matched control, protocol evidence:sha256:4f0ef73..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-e1b6dd8ef99a22ad",
-        "pin": 67.40706300000002,
-        "control": "evidence:sha256:4f0ef73dcb2eb554e0f67c17fa690f3e2b8241387720ca72ffe9bed58d00d05f",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-dbb460b2b672d2ab",
+      "pin": 171.412041,
+      "control": "evidence:sha256:e6cc89abf2eddc9e5de1366e46ca96fc71307e94d7d25c7c41f49b8bb0792618",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-dbb460b2b672d2ab"
     },
     {
-      "id": "replace-pin-2af660c27dcb3d51",
-      "question": "Replace the restoration target of scorecard-regressed-2af660c27dcb3d51 (control 948e194a4082, video-gen 16 x 16, 12 frames, 4 steps, Kuramoto Euler; pin 93.55533599999995 ms, margin 31.21436799999995 ms) with its matched control, protocol evidence:sha256:42f7a9b..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-2af660c27dcb3d51",
-        "pin": 93.55533599999995,
-        "control": "evidence:sha256:42f7a9b4379c21b5c0c3ae7d7dd0a1954de75cddd58da21d89c342b6bdc26428",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-255b61214e7f9bda",
+      "pin": 3495.043034000001,
+      "control": "evidence:sha256:4ee2337986a1847440545ee775f3da9843b230eac8c2fbc92e5cdc15dbbb461e",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-255b61214e7f9bda"
     },
     {
-      "id": "replace-pin-dbb460b2b672d2ab",
-      "question": "Replace the restoration target of scorecard-regressed-dbb460b2b672d2ab (control 62281ce1e85c, speech its verified request; pin 171.412041 ms, margin 38.94191999999998 ms) with its matched control, protocol evidence:sha256:e6cc89a..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-dbb460b2b672d2ab",
-        "pin": 171.412041,
-        "control": "evidence:sha256:e6cc89abf2eddc9e5de1366e46ca96fc71307e94d7d25c7c41f49b8bb0792618",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-c24f1dc88d442313",
+      "pin": 900.5629999999999,
+      "control": "evidence:sha256:6cd7a27af887b426f4c418ae0ffbb989b32671c0c46452960deb6c0d0a79aa9d",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-c24f1dc88d442313"
     },
     {
-      "id": "replace-pin-255b61214e7f9bda",
-      "question": "Replace the restoration target of scorecard-regressed-255b61214e7f9bda (control fc0a24612d07, reconstruction its verified request; pin 3495.043034000001 ms, margin 353.6810400000013 ms) with its matched control, protocol evidence:sha256:4ee2337..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-255b61214e7f9bda",
-        "pin": 3495.043034000001,
-        "control": "evidence:sha256:4ee2337986a1847440545ee775f3da9843b230eac8c2fbc92e5cdc15dbbb461e",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-ff9470d1916d140b",
+      "pin": 7232.230169,
+      "control": "evidence:sha256:f443240178a0c59e020a677ffe79d6ea032fba845b6934a2664a31b4bc3965b2",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-ff9470d1916d140b"
     },
     {
-      "id": "replace-pin-c24f1dc88d442313",
-      "question": "Replace the restoration target of scorecard-regressed-c24f1dc88d442313 (control c4456fd8b63c, transcription its verified request; pin 900.5629999999999 ms, margin 300.3629759999999 ms) with its matched control, protocol evidence:sha256:6cd7a27..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-c24f1dc88d442313",
-        "pin": 900.5629999999999,
-        "control": "evidence:sha256:6cd7a27af887b426f4c418ae0ffbb989b32671c0c46452960deb6c0d0a79aa9d",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-59d564ead45b5f58",
+      "pin": 15938.401498999994,
+      "control": "evidence:sha256:656da8c3c6e258d91b3881f4692ba9a8047b11844586bad59b5cc5ec732f47a6",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-59d564ead45b5f58"
     },
     {
-      "id": "replace-pin-ff9470d1916d140b",
-      "question": "Replace the restoration target of scorecard-regressed-ff9470d1916d140b (control 106258a2a240, video-gen 32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5; pin 7232.230169 ms, margin 233.57174400000076 ms) with its matched control, protocol evidence:sha256:f443240..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-ff9470d1916d140b",
-        "pin": 7232.230169,
-        "control": "evidence:sha256:f443240178a0c59e020a677ffe79d6ea032fba845b6934a2664a31b4bc3965b2",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-081dfaaf34e1c67a",
+      "pin": 63332.68963200002,
+      "control": "evidence:sha256:28ad270a73b11b18d19422b33841e1409ab7a107fc5ff6143286829c731b8c43",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-081dfaaf34e1c67a"
     },
     {
-      "id": "replace-pin-59d564ead45b5f58",
-      "question": "Replace the restoration target of scorecard-regressed-59d564ead45b5f58 (control 106258a2a240, image-gen 512 x 512, 4 steps, flow Euler, shift 3.158; pin 15938.401498999994 ms, margin 1746.4978319999937 ms) with its matched control, protocol evidence:sha256:656da8c..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-59d564ead45b5f58",
-        "pin": 15938.401498999994,
-        "control": "evidence:sha256:656da8c3c6e258d91b3881f4692ba9a8047b11844586bad59b5cc5ec732f47a6",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-32302de5df125913",
+      "pin": 129580.115941,
+      "control": "evidence:sha256:78bbde4bda5ff0fa06306890d2916bc02adf40a7b6483cb570655472a7dd6418",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-32302de5df125913"
     },
     {
-      "id": "replace-pin-081dfaaf34e1c67a",
-      "question": "Replace the restoration target of scorecard-regressed-081dfaaf34e1c67a (control 9fc75293dce5, image-gen 2048 x 2048, 8 steps, flow Euler, shift 3.158 at a person's size; pin 63332.68963200002 ms, margin 5322.892432000022 ms) with its matched control, protocol evidence:sha256:28ad270..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-081dfaaf34e1c67a",
-        "pin": 63332.68963200002,
-        "control": "evidence:sha256:28ad270a73b11b18d19422b33841e1409ab7a107fc5ff6143286829c731b8c43",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-32302de5df125913",
-      "question": "Replace the restoration target of scorecard-regressed-32302de5df125913 (control 9fc75293dce5, image-gen 2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3 at a person's size; pin 129580.115941 ms, margin 4429.141831999994 ms) with its matched control, protocol evidence:sha256:78bbde4..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-32302de5df125913",
-        "pin": 129580.115941,
-        "control": "evidence:sha256:78bbde4bda5ff0fa06306890d2916bc02adf40a7b6483cb570655472a7dd6418",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-7c1f81e862bd12f9",
-      "question": "Replace the restoration target of scorecard-regressed-7c1f81e862bd12f9 (control 106258a2a240, training its verified request; pin 1937.5450040000005 ms, margin 567.5232240000005 ms) with its matched control, protocol evidence:sha256:3600819..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-7c1f81e862bd12f9",
-        "pin": 1937.5450040000005,
-        "control": "evidence:sha256:36008193fc8703644da38304017cb0185fd90bbec9131028eb0ae648ff732581",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
-      }
+      "key": "scorecard-regressed-7c1f81e862bd12f9",
+      "pin": 1937.5450040000005,
+      "control": "evidence:sha256:36008193fc8703644da38304017cb0185fd90bbec9131028eb0ae648ff732581",
+      "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
+      "decision": "replace-pin-7c1f81e862bd12f9"
     }
   ],
   "campaign_obligations": [

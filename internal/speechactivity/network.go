@@ -96,10 +96,8 @@ func (l *weightLoader) tensor(ctx context.Context, name string, rank int) ([]flo
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, value := range values {
-		if !checked.Finite32(value) {
-			return nil, nil, fmt.Errorf("speech activity: non-finite tensor %q", name)
-		}
+	if !checked.AllFinite32(values) {
+		return nil, nil, fmt.Errorf("speech activity: non-finite tensor %q", name)
 	}
 	l.bytes += uint64(len(values)) * binaryschema.Uint32Bytes
 	l.values[name] = values
@@ -286,20 +284,16 @@ func (n *Network) Evaluate(ctx context.Context, features []float32, frames int, 
 	if !ok || len(features) != count || len(previous) != 0 && (!n.causal || len(previous) != len(n.blocks)) {
 		return nil, nil, errors.New("speech activity: invalid input or restart geometry")
 	}
-	for _, value := range features {
-		if !checked.Finite32(value) {
-			return nil, nil, errors.New("speech activity: non-finite features")
-		}
+	if !checked.AllFinite32(features) {
+		return nil, nil, errors.New("speech activity: non-finite features")
 	}
 	for index, values := range previous {
 		block := n.blocks[index]
 		if len(values)%block.project.out != 0 || len(values)/block.project.out > block.context {
 			return nil, nil, errors.New("speech activity: invalid restart cache extent")
 		}
-		for _, value := range values {
-			if !checked.Finite32(value) {
-				return nil, nil, errors.New("speech activity: non-finite input or state")
-			}
+		if !checked.AllFinite32(values) {
+			return nil, nil, errors.New("speech activity: non-finite input or state")
 		}
 		for _, earlier := range previous[:index] {
 			if checked.SlicesOverlap(values, earlier) {
@@ -334,10 +328,8 @@ func (n *Network) Evaluate(ctx context.Context, features []float32, frames int, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for _, value := range values {
-			if !checked.Finite32(value) {
-				return errors.New("speech activity: non-finite intermediate output")
-			}
+		if !checked.AllFinite32(values) {
+			return errors.New("speech activity: non-finite intermediate output")
 		}
 		if observe != nil {
 			return observe(Trace{Stage: stage, Index: index, Frames: frames, Width: width, Values: values})

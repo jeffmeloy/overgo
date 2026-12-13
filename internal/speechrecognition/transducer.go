@@ -226,10 +226,8 @@ func (t *Transducer) recognize(ctx context.Context, features []float32, frames i
 	if err := ctx.Err(); err != nil {
 		return TransducerResult{}, err
 	}
-	for _, x := range features {
-		if !checked.Finite32(x) {
-			return TransducerResult{}, errors.New("transducer: non-finite features")
-		}
+	if !checked.AllFinite32(features) {
+		return TransducerResult{}, errors.New("transducer: non-finite features")
 	}
 	remaining := t.memoryBytes - t.weightBytes
 	var acoustic *encoderStream

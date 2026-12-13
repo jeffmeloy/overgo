@@ -74,10 +74,8 @@ func NewFlowEuler(sigmas []float64, deltas []float32) (*FlowEuler, error) {
 			return nil, errors.New("sampling: a flow Euler table is not finite")
 		}
 	}
-	for _, delta := range deltas {
-		if !checked.Finite32(delta) {
-			return nil, errors.New("sampling: a flow Euler delta is not finite")
-		}
+	if !checked.AllFinite32(deltas) {
+		return nil, errors.New("sampling: a flow Euler delta is not finite")
 	}
 	return &FlowEuler{sigmas: append([]float64(nil), sigmas...), deltas: append([]float32(nil), deltas...)}, nil
 }

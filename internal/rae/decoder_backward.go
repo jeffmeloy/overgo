@@ -96,10 +96,8 @@ func (d *vitDecoder) decodeTraced(rows []float32) ([]float32, decoderTrace, erro
 			}
 		}
 	}
-	for _, value := range pixels {
-		if !checked.Finite32(value) {
-			return nil, decoderTrace{}, errors.New("rae: the decoder produced a non-finite value")
-		}
+	if !checked.AllFinite32(pixels) {
+		return nil, decoderTrace{}, errors.New("rae: the decoder produced a non-finite value")
 	}
 	return pixels, trace, nil
 }

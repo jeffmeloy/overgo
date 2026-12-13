@@ -194,10 +194,8 @@ func (m *Model) checkpointWeights(directory string) (map[string][]float32, error
 		if err != nil || len(loaded) != len(values) {
 			return nil, errors.Join(errors.New("speechsynth: checkpoint tensor length differs"), err)
 		}
-		for _, value := range loaded {
-			if !checked.Finite32(value) {
-				return nil, errors.New("speechsynth: checkpoint weight is nonfinite")
-			}
+		if !checked.AllFinite32(loaded) {
+			return nil, errors.New("speechsynth: checkpoint weight is nonfinite")
 		}
 		expected[name] = loaded
 	}
@@ -217,10 +215,8 @@ func (t *JointTrainer) forward(state *jointTrainingState) error {
 			return errors.New("speechsynth: training token outside vocabulary")
 		}
 	}
-	for _, value := range example.Latents {
-		if !checked.Finite32(value) {
-			return errors.New("speechsynth: non-finite training target")
-		}
+	if !checked.AllFinite32(example.Latents) {
+		return errors.New("speechsynth: non-finite training target")
 	}
 	return nil
 }
@@ -241,10 +237,8 @@ func (t *JointTrainer) backward(state *jointTrainingState) error {
 
 func (t *JointTrainer) optimize(state *jointTrainingState) error {
 	for _, values := range t.gradients {
-		for _, value := range values {
-			if !checked.Finite32(value) {
-				return errors.New("speechsynth: non-finite training gradient")
-			}
+		if !checked.AllFinite32(values) {
+			return errors.New("speechsynth: non-finite training gradient")
 		}
 	}
 	if err := t.pack.GatherGradients(t.gradients); err != nil {
@@ -268,10 +262,8 @@ func (t *JointTrainer) optimize(state *jointTrainingState) error {
 
 func (t *JointTrainer) finiteWeights() bool {
 	for _, values := range t.weights {
-		for _, value := range values {
-			if !checked.Finite32(value) {
-				return false
-			}
+		if !checked.AllFinite32(values) {
+			return false
 		}
 	}
 	return true

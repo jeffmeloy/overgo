@@ -442,10 +442,8 @@ func (e *Encoder) embed(pixels []float32, rows, columns int, position []float32)
 
 // finite is tokens, refused when one holds a non-finite value.
 func finite(tokens []float32) ([]float32, error) {
-	for _, value := range tokens {
-		if !checked.Finite32(value) {
-			return nil, errors.New("vitencoder: the encoder produced a non-finite value")
-		}
+	if !checked.AllFinite32(tokens) {
+		return nil, errors.New("vitencoder: the encoder produced a non-finite value")
 	}
 	return tokens, nil
 }

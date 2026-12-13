@@ -29,10 +29,8 @@ func (e *Encoder) Project(ctx context.Context, hidden []float32, frames int, w *
 		checked.SlicesOverlap(hidden, w.logits) {
 		return nil, errors.New("encoder: projection shape, storage or overlap differs")
 	}
-	for _, value := range hidden {
-		if !checked.Finite32(value) {
-			return nil, errors.New("encoder: non-finite projection input")
-		}
+	if !checked.AllFinite32(hidden) {
+		return nil, errors.New("encoder: non-finite projection input")
 	}
 	logits := w.logits[:outputs]
 	if len(e.inputProjection) == 0 {
@@ -44,10 +42,8 @@ func (e *Encoder) Project(ctx context.Context, hidden []float32, frames int, w *
 		hostmath.LinearInputProjection(logits, w.branch[:features], hidden, e.inputProjection,
 			e.output.weight, e.output.bias, frames, e.output.in, e.output.out)
 	}
-	for _, value := range logits {
-		if !checked.Finite32(value) {
-			return nil, errors.New("encoder: non-finite projection output")
-		}
+	if !checked.AllFinite32(logits) {
+		return nil, errors.New("encoder: non-finite projection output")
 	}
 	return logits, ctx.Err()
 }

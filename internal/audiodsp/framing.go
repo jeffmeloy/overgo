@@ -49,10 +49,8 @@ func (p *Frontend) prepare(ctx context.Context, chunks [][]float32, sampleRate i
 			return chunkSource{}, 0, errors.New("audio frontend: input extent overflows")
 		}
 		source.count = count
-		for _, value := range chunk {
-			if !checked.Finite32(value) {
-				return chunkSource{}, 0, errors.New("audio frontend: non-finite input")
-			}
+		if !checked.AllFinite32(chunk) {
+			return chunkSource{}, 0, errors.New("audio frontend: non-finite input")
 		}
 		if err := ctx.Err(); err != nil {
 			return chunkSource{}, 0, err

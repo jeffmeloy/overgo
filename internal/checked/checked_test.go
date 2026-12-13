@@ -118,3 +118,31 @@ func TestUnitInterval64(t *testing.T) {
 		}
 	}
 }
+
+// TestAllFinite32IsFinite32OfEach: a slice is all finite exactly when Finite32 holds for each value, for every sign
+// and exponent with the mantissas at the edges and the middle of their range, alone and among finite values at every
+// position; an empty slice is all finite.
+func TestAllFinite32IsFinite32OfEach(t *testing.T) {
+	if !AllFinite32(nil) {
+		t.Fatal("an empty slice is not all finite")
+	}
+	const signs, exponents = 2, 256
+	for sign := range uint32(signs) {
+		for exponent := range uint32(exponents) {
+			for _, mantissa := range []uint32{0, 1, 0x400000, 0x7fffff} {
+				value := math.Float32frombits(sign<<31 | exponent<<23 | mantissa)
+				want := Finite32(value)
+				for position := range 3 {
+					values := []float32{1, -2, 3}
+					values[position] = value
+					if got := AllFinite32(values); got != want {
+						t.Fatalf("AllFinite32 of %#x at %d = %v, want %v", math.Float32bits(value), position, got, want)
+					}
+				}
+				if got := AllFinite32([]float32{value}); got != want {
+					t.Fatalf("AllFinite32 of %#x alone = %v, want %v", math.Float32bits(value), got, want)
+				}
+			}
+		}
+	}
+}

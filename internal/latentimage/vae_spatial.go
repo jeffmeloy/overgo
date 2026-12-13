@@ -69,10 +69,8 @@ func (s *spatialCodecBuilder) need(name string, extent ...int) ([]float32, error
 	if err := checked.Length(v, extent...); err != nil {
 		return nil, fmt.Errorf("spatial VAE: tensor %s: %w", name, err)
 	}
-	for _, x := range v {
-		if !checked.Finite32(x) {
-			return nil, fmt.Errorf("spatial VAE: nonfinite tensor %s", name)
-		}
+	if !checked.AllFinite32(v) {
+		return nil, fmt.Errorf("spatial VAE: nonfinite tensor %s", name)
 	}
 	s.consumed[name] = true
 	bytes, _ := dtype.F32.ScalarBytes()

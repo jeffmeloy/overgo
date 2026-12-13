@@ -248,10 +248,8 @@ func canonicalizeBridgeTrainingCheckpoint(value *bridgeTrainingCheckpoint) error
 	if err := optimizer.ValidateState(value.Optimizer, value.Optimizer.PlanIdentity, len(value.Weights)); err != nil {
 		return err
 	}
-	for _, weight := range value.Weights {
-		if !checked.Finite32(weight) {
-			return errors.New("bridge training: checkpoint contains non-finite weights")
-		}
+	if !checked.AllFinite32(value.Weights) {
+		return errors.New("bridge training: checkpoint contains non-finite weights")
 	}
 	for _, metric := range value.Metrics {
 		if metric.Name == "" || !checked.Finite64(metric.Value) ||

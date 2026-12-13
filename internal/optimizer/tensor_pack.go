@@ -222,10 +222,8 @@ func (p *TensorPack) RestoreWeights(tensors map[string][]float32) error {
 		if !found || len(values) != group.End-group.Start {
 			return fmt.Errorf("optimizer tensor pack: %s restored shape differs", group.Name)
 		}
-		for _, value := range values {
-			if !checked.Finite32(value) {
-				return fmt.Errorf("optimizer tensor pack: %s restored value is non-finite", group.Name)
-			}
+		if !checked.AllFinite32(values) {
+			return fmt.Errorf("optimizer tensor pack: %s restored value is non-finite", group.Name)
 		}
 	}
 	// Stage before publishing: replacement views may alias packed or bound

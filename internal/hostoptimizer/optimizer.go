@@ -191,10 +191,8 @@ func ValidateState(state State, planIdentity string, parameterCount int) error {
 			return errors.New("optimizer state: non-finite momentum")
 		}
 	}
-	for _, value := range state.MomentumF32 {
-		if !checked.Finite32(value) {
-			return errors.New("optimizer state: non-finite momentum")
-		}
+	if !checked.AllFinite32(state.MomentumF32) {
+		return errors.New("optimizer state: non-finite momentum")
 	}
 	return nil
 }

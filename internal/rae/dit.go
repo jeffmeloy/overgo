@@ -226,10 +226,8 @@ func (m *diffusionTransformer) velocity(latent []float32, t float32, label int) 
 			out[channel*tokens+token] = predicted[token*m.latent+channel]
 		}
 	}
-	for _, value := range out {
-		if !checked.Finite32(value) {
-			return nil, errors.New("rae: the DiT produced a non-finite velocity")
-		}
+	if !checked.AllFinite32(out) {
+		return nil, errors.New("rae: the DiT produced a non-finite velocity")
 	}
 	return out, nil
 }

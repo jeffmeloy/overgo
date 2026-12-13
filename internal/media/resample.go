@@ -21,10 +21,8 @@ func ResamplePoly(ctx context.Context, destination, x []float32, up, down int, t
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	for _, value := range x {
-		if !checked.Finite32(value) {
-			return nil, errors.New("audio resample: non-finite input")
-		}
+	if !checked.AllFinite32(x) {
+		return nil, errors.New("audio resample: non-finite input")
 	}
 	for _, tap := range taps {
 		if !checked.Finite64(tap) {

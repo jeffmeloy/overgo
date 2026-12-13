@@ -81,10 +81,8 @@ func (voice *VoiceState) validate(dims Dims) error {
 			if len(values) != count {
 				return fmt.Errorf("speechsynth: voice layer %d rows differ from frame count", layer)
 			}
-			for _, value := range values {
-				if !checked.Finite32(value) {
-					return fmt.Errorf("speechsynth: voice layer %d contains nonfinite state", layer)
-				}
+			if !checked.AllFinite32(values) {
+				return fmt.Errorf("speechsynth: voice layer %d contains nonfinite state", layer)
 			}
 		}
 	}

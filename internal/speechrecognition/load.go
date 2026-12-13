@@ -101,10 +101,8 @@ func (l *loader) tensor(ctx context.Context, name string, dimensions ...int) ([]
 	if err != nil {
 		return nil, err
 	}
-	for _, x := range v {
-		if !checked.Finite32(x) {
-			return nil, fmt.Errorf("tensor %q contains non-finite values", name)
-		}
+	if !checked.AllFinite32(v) {
+		return nil, fmt.Errorf("tensor %q contains non-finite values", name)
 	}
 	l.bytes += uint64(len(v)) * binaryschema.Uint32Bytes
 	l.values[name] = v

@@ -81,10 +81,8 @@ func SpeechLatentProcessor(reader artifact.Reader, profile SpeechLatentProfile) 
 		if _, found, err := reader.Artifact(ctx, record.Source); err != nil || !found {
 			return Example{}, errors.Join(fmt.Errorf("speech latent data: source %s is unavailable", record.Source), err)
 		}
-		for _, value := range record.Latents {
-			if !checked.Finite32(value) {
-				return Example{}, errors.New("speech latent data: nonfinite normalized target")
-			}
+		if !checked.AllFinite32(record.Latents) {
+			return Example{}, errors.New("speech latent data: nonfinite normalized target")
 		}
 		payload := make([]byte, binaryschema.Uint64Bytes+len(record.Latents)*binaryschema.Uint32Bytes)
 		binary.LittleEndian.PutUint64(payload, uint64(record.Seed))

@@ -125,10 +125,8 @@ func (transcriber *transcriptionModel) restoreStream(ctx context.Context, work w
 		state.Frontend.Frames-consumed != uint64(len(state.Pending)/bands) {
 		return state, errors.New("transcription stream: restored pending mel extent differs")
 	}
-	for _, value := range state.Pending {
-		if !checked.Finite32(value) {
-			return state, errors.New("transcription stream: non-finite pending features")
-		}
+	if !checked.AllFinite32(state.Pending) {
+		return state, errors.New("transcription stream: non-finite pending features")
 	}
 	return state, nil
 }

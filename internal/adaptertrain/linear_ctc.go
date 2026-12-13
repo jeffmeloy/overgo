@@ -75,7 +75,7 @@ func NewLinearCTC(spec LinearCTCSpec) (*LinearCTC, error) {
 		return nil, errors.New("linear CTC: invalid projection geometry")
 	}
 	for _, values := range [][]float32{spec.OutputWeight, spec.OutputBias} {
-		if !finiteProjectionValues(values) {
+		if !checked.AllFinite32(values) {
 			return nil, errors.New("linear CTC: non-finite frozen projection")
 		}
 	}
@@ -187,7 +187,7 @@ func (m *LinearCTC) Bind(ctx context.Context) (trainingprogram.Execution[LinearC
 			hostmath.LinearBackwardInput(dProjected, m.dLogits[:len(example.Logits)], m.outputWeight, example.Frames, m.width, m.vocabulary)
 			clear(m.gradients)
 			hostmath.LinearWeightGradient(m.gradients, example.Hidden, dProjected, example.Frames, m.width, m.width)
-			if !finiteProjectionValues(m.gradients) {
+			if !checked.AllFinite32(m.gradients) {
 				return errors.New("linear CTC: non-finite input-projection gradient")
 			}
 			example.Gradient = m.gradients
@@ -205,11 +205,11 @@ func (m *LinearCTC) Bind(ctx context.Context) (trainingprogram.Execution[LinearC
 				return err
 			}
 			m.phase = ""
-			if !finiteProjectionValues(m.gradients) {
+			if !checked.AllFinite32(m.gradients) {
 				return errors.New("linear CTC: non-finite optimizer input")
 			}
 			result := m.optimizer.Step()
-			if !finiteProjectionValues(m.weights) {
+			if !checked.AllFinite32(m.weights) {
 				return errors.New("linear CTC: non-finite input-projection update")
 			}
 			example.Update = result
@@ -228,7 +228,7 @@ func (m *LinearCTC) requirePhase(example *LinearCTCExample, phase trainingprogra
 
 func (m *LinearCTC) admit(example *LinearCTCExample) error {
 	if example.Frames <= 0 || example.Frames > m.maxFrames || len(example.Targets) > m.maxTargets ||
-		len(example.Hidden) != example.Frames*m.width || !finiteProjectionValues(example.Hidden) {
+		len(example.Hidden) != example.Frames*m.width || !checked.AllFinite32(example.Hidden) {
 		return errors.New("linear CTC: example exceeds admitted geometry or contains non-finite features")
 	}
 	for _, buffer := range [][]float32{m.weights, m.gradients, m.projected, m.dProjected, m.logits, m.dLogits} {
@@ -237,13 +237,4 @@ func (m *LinearCTC) admit(example *LinearCTCExample) error {
 		}
 	}
 	return nil
-}
-
-func finiteProjectionValues(values []float32) bool {
-	for _, value := range values {
-		if !checked.Finite32(value) {
-			return false
-		}
-	}
-	return true
 }

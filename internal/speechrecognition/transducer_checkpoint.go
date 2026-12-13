@@ -68,10 +68,8 @@ func (t *Transducer) checkpoint(w *TransducerWorkspace) (transducerCheckpoint, e
 		if len(*buffer) != counts[i] {
 			return transducerCheckpoint{}, errors.New("transducer checkpoint: live state shape differs")
 		}
-		for _, value := range *buffer {
-			if !checked.Finite32(value) {
-				return transducerCheckpoint{}, errors.New("transducer checkpoint: non-finite live state")
-			}
+		if !checked.AllFinite32(*buffer) {
+			return transducerCheckpoint{}, errors.New("transducer checkpoint: non-finite live state")
 		}
 		state.Values = append(state.Values, binaryschema.LittleEndian.Float32s(*buffer))
 	}

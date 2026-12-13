@@ -145,16 +145,6 @@
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [
         {
-          "id": "finite-pass",
-          "title": "Isolate Nemotron's finite scan and share the branchless slice check only with equivalent callers.",
-          "verify": "go test ./internal/checked -count=1 -run '^TestAllFinite32IsFinite32OfEach$'",
-          "files": [
-            "internal/checked",
-            "internal/speechrecognition"
-          ],
-          "rationale": "The cold OpenRecognizer probe at 1a921deee fell from 1059–1131 to 819–837 ms. The older 600 ms baseline hashed weights before timing. Isolate the 0.41 s finite pass, verify NaN, infinity, tails and exact recognition. Check all 35 callers for identical semantics before sharing. Reuse existing validation. Charge setup, CPU and peak memory. Require comparable controls before claiming load-time recovery."
-        },
-        {
           "id": "do",
           "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",

@@ -41,7 +41,7 @@ func (m *LinearCTC) Program() trainingprogram.TrainingProgram { return m.program
 // OptimizerSnapshot returns exact optimizer/scheduler progress
 // only at initialization or a successfully completed update boundary.
 func (m *LinearCTC) OptimizerSnapshot() (optimizer.State, error) {
-	if m == nil || !m.checkpointReady || !finiteProjectionValues(m.weights) {
+	if m == nil || !m.checkpointReady || !checked.AllFinite32(m.weights) {
 		return optimizer.State{}, errors.New("linear CTC: checkpoint boundary is unavailable")
 	}
 	return m.optimizer.Snapshot(), nil
@@ -50,7 +50,7 @@ func (m *LinearCTC) OptimizerSnapshot() (optimizer.State, error) {
 // Restore validates the entire replacement before changing parameters. It
 // invalidates unfinished executions and restores the shared Muon scheduler.
 func (m *LinearCTC) Restore(weights []float32, state optimizer.State) error {
-	if m == nil || len(weights) != len(m.weights) || !finiteProjectionValues(weights) {
+	if m == nil || len(weights) != len(m.weights) || !checked.AllFinite32(weights) {
 		return errors.New("linear CTC: restored weights differ in shape or are non-finite")
 	}
 	if err := m.optimizer.Restore(state); err != nil {
@@ -70,7 +70,7 @@ func (m *LinearCTC) SaveWeights(directory string, binding InputProjectionBinding
 	if err != nil {
 		return err
 	}
-	if m == nil || !m.checkpointReady || !finiteProjectionValues(m.weights) {
+	if m == nil || !m.checkpointReady || !checked.AllFinite32(m.weights) {
 		return errors.New("linear CTC: checkpoint boundary is unavailable")
 	}
 	return safetensors.Save(filepath.Join(directory, trainingprogram.CheckpointWeights),
@@ -117,7 +117,7 @@ func LoadInputProjection(directory string, binding InputProjectionBinding, weigh
 	if err != nil {
 		return nil, err
 	}
-	if !finiteProjectionValues(weights) {
+	if !checked.AllFinite32(weights) {
 		return nil, errors.New("input projection: non-finite weights")
 	}
 	return weights, nil

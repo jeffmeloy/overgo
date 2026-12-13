@@ -175,10 +175,8 @@ func (e *Encoder) encode(ctx context.Context, features []float32, frames int, w 
 			return nil, 0, errors.New("encoder: input aliases workspace")
 		}
 	}
-	for _, v := range features {
-		if !checked.Finite32(v) {
-			return nil, 0, errors.New("encoder: non-finite input")
-		}
+	if !checked.AllFinite32(features) {
+		return nil, 0, errors.New("encoder: non-finite input")
 	}
 	bufferRows := frames
 	if stream != nil {
@@ -259,10 +257,8 @@ func (e *Encoder) encode(ctx context.Context, features []float32, frames int, w 
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
-	for _, v := range x {
-		if !checked.Finite32(v) {
-			return nil, 0, errors.New("encoder: non-finite output")
-		}
+	if !checked.AllFinite32(x) {
+		return nil, 0, errors.New("encoder: non-finite output")
 	}
 	if stream != nil {
 		stream.frames += frames

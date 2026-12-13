@@ -205,10 +205,8 @@ func (p *SpeakerActivity) Predict(ctx context.Context, features []float32, frame
 	if !ok || n != len(features) {
 		return nil, 0, errors.New("speaker activity: feature shape differs")
 	}
-	for _, value := range features {
-		if !checked.Finite32(value) {
-			return nil, 0, errors.New("speaker activity: non-finite input")
-		}
+	if !checked.AllFinite32(features) {
+		return nil, 0, errors.New("speaker activity: non-finite input")
 	}
 	for _, buffer := range append(w.buffers(), w.encoder.buffers()...) {
 		if checked.SlicesOverlap(features, (*buffer)[:cap(*buffer)]) {

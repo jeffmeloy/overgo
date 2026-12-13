@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/checked"
 	"overgo/internal/optimizer"
 	"overgo/internal/roundoff"
 	"overgo/internal/strictjson"
@@ -57,7 +58,7 @@ func linearCTCOracle(t *testing.T) []linearCTCOracleCase {
 	}
 	for index, tc := range fixture.Cases {
 		if tc.Name != names[index] || len(tc.ProjectionGradient) != tc.Width*tc.Width || len(tc.LogitsGradient) != tc.Frames*tc.Vocabulary ||
-			!finiteProjectionValues(tc.Hidden) || math.IsNaN(tc.Loss) || math.IsInf(tc.Loss, 0) {
+			!checked.AllFinite32(tc.Hidden) || math.IsNaN(tc.Loss) || math.IsInf(tc.Loss, 0) {
 			t.Fatalf("invalid oracle case %s", tc.Name)
 		}
 	}

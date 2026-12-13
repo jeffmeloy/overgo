@@ -23,10 +23,8 @@ func AppendFrameDeltas(ctx context.Context, dst, source []float32, bands, radius
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, value := range source {
-		if !checked.Finite32(value) {
-			return errors.New("audio deltas: non-finite input")
-		}
+	if !checked.AllFinite32(source) {
+		return errors.New("audio deltas: non-finite input")
 	}
 	frames := len(source) / bands
 	r := float64(radius)

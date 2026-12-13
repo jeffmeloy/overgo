@@ -102,10 +102,8 @@ func (p *StreamFrontend) validateState(state StreamState) error {
 	if state.Final || state.Frames != frames || state.Samples-p.tailStart(frames) != uint64(len(state.Tail)) || len(state.Tail) > p.tailSize {
 		return errors.New("audio stream frontend: invalid or finalized restart boundary")
 	}
-	for _, value := range state.Tail {
-		if !checked.Finite32(value) {
-			return errors.New("audio stream frontend: non-finite restart samples")
-		}
+	if !checked.AllFinite32(state.Tail) {
+		return errors.New("audio stream frontend: non-finite restart samples")
 	}
 	return nil
 }
@@ -132,10 +130,8 @@ func (p *StreamFrontend) Process(ctx context.Context, samples []float32, sampleR
 	if !ok || uint64(len(samples)) > math.MaxUint64-previous.Samples {
 		return nil, 0, StreamState{}, errors.New("audio stream frontend: sample extent overflows")
 	}
-	for _, value := range samples {
-		if !checked.Finite32(value) {
-			return nil, 0, StreamState{}, errors.New("audio stream frontend: non-finite samples")
-		}
+	if !checked.AllFinite32(samples) {
+		return nil, 0, StreamState{}, errors.New("audio stream frontend: non-finite samples")
 	}
 	f := p.frontend
 	for _, input := range [][]float32{previous.Tail, samples} {

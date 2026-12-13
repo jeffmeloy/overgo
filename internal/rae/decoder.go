@@ -282,10 +282,8 @@ func (d *vitDecoder) decodeTokens(rows []float32) ([]float32, error) {
 			}
 		}
 	}
-	for _, value := range pixels {
-		if !checked.Finite32(value) {
-			return nil, errors.New("rae: the decoder produced a non-finite value")
-		}
+	if !checked.AllFinite32(pixels) {
+		return nil, errors.New("rae: the decoder produced a non-finite value")
 	}
 	return pixels, nil
 }

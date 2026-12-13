@@ -116,10 +116,8 @@ func MergeGGUF(basePath string, tasks []GGUFTask, directory gguf.DirectoryOpener
 				values[position] += task.Scale * value
 			}
 		}
-		for _, value := range values {
-			if !checked.Finite32(value) {
-				return errors.New("model merge: task arithmetic produced a non-finite weight")
-			}
+		if !checked.AllFinite32(values) {
+			return errors.New("model merge: task arithmetic produced a non-finite weight")
 		}
 		return nil
 	})

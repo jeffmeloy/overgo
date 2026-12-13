@@ -157,10 +157,8 @@ func NewLeftOutBatch(ctx context.Context, reader artifact.Reader, stepRef, rawPa
 	if len(shortCommit) > 12 {
 		shortCommit = shortCommit[:12]
 	}
-	title := fmt.Sprintf("Path left outside a scoped landing: %s", cleaned)
-	evidence := []string{
-		fmt.Sprintf("step %s landed as %s leaving out %s", ref, shortCommit, cleaned),
-	}
+	title := leftOutTitle + cleaned
+	evidence := []string{leftOutStep + ref + leftOutLanded + shortCommit + leftOutPath + cleaned}
 	closure := fmt.Sprintf("Land the left-out changes to %s under their own plan step or revert them intentionally and close this finding.", cleaned)
 	check := fmt.Sprintf("go run ./cmd/finding -clean %s", cleaned)
 	owners, ownerContents, err := textContents(artifact.KindFile, []string{cleaned})
@@ -186,6 +184,44 @@ func NewLeftOutBatch(ctx context.Context, reader artifact.Reader, stepRef, rawPa
 	contents := append(append(ownerContents, evidenceContents...), content)
 	batch, err := artifact.NewDocumentBatch("finding/"+document.ID.String(), contents, document.Lineage(), []artifact.AliasBinding{alias})
 	return document, batch, false, err
+}
+
+// The words a left-out finding is filed in (NewLeftOutBatch) and read back by (ReadLeftOut): its title is
+// leftOutTitle and its path, and its evidence names the landing as leftOutStep, the step, leftOutLanded, the
+// commit, leftOutPath and the path.
+const (
+	leftOutTitle  = "Path left outside a scoped landing: "
+	leftOutStep   = "step "
+	leftOutLanded = " landed as "
+	leftOutPath   = " leaving out "
+)
+
+// LeftOut is the landing a left-out finding (NewLeftOutBatch) records: the step that landed, the commit it landed as,
+// abbreviated as it was filed, and the path the landing left out of that commit.
+type LeftOut struct {
+	Step, Commit, Path string
+}
+
+// ReadLeftOut reads the landing a left-out finding records from its evidence, in the words NewLeftOutBatch filed it
+// in, and false for a finding of any other kind.
+func ReadLeftOut(ctx context.Context, reader artifact.Reader, document Document) (LeftOut, bool, error) {
+	path, filed := strings.CutPrefix(document.Title, leftOutTitle)
+	if !filed {
+		return LeftOut{}, false, nil
+	}
+	for _, id := range document.Evidence {
+		content, found, err := artifact.ReadContent(ctx, reader, id)
+		if err != nil || !found {
+			return LeftOut{}, false, err
+		}
+		landing, named := strings.CutSuffix(string(content.Data), leftOutPath+path)
+		landing, stepNamed := strings.CutPrefix(landing, leftOutStep)
+		step, commit, landed := strings.Cut(landing, leftOutLanded)
+		if named && stepNamed && landed {
+			return LeftOut{Step: step, Commit: commit, Path: path}, true, nil
+		}
+	}
+	return LeftOut{}, false, nil
 }
 
 func textContents(kind artifact.Kind, values []string) ([]artifact.ID, []artifact.Content, error) {

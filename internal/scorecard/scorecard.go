@@ -915,13 +915,14 @@ type servingSummary struct {
 
 // failureTally is what a recipe's attempts, read newest first, say of how it fails (tally). It is the recipe's, not the
 // measured attempt's, so a summary a newer measurement replaces carries it over whole: on 2026-11-09 the replacement
-// copied the counts field by field and dropped fixedBy, so eight failures under the commit of the one success that
-// followed them read as fixed, 0 failed of 1 attempt where 8 of 9 failed (the owner's review).
+// copied the counts field by field and dropped the newest success's commit, so eight failures under the commit of the
+// one success that followed them read as fixed, 0 failed of 1 attempt where 8 of 9 failed (the owner's review).
 type failureTally struct {
 	attempts, failures, cancelled int
 	succeeded                     bool
-	// fixedBy is the commit of the newest success, which a failure older than it ran the same code as or was fixed by.
-	fixedBy string
+	// fix is the newest success, which clears each failure older than it that it ran other code than
+	// (runrecord.ServingObservation.Clears).
+	fix runrecord.ServingObservation
 }
 
 // failureWindow is how many of a recipe's newest attempts its failure rate reads: the readings a cell is judged over
@@ -938,13 +939,13 @@ func (summary *failureTally) tally(observation runrecord.ServingObservation) boo
 	switch observation.Outcome {
 	case runrecord.OutcomeSucceeded:
 		if !summary.succeeded {
-			summary.succeeded, summary.fixedBy = true, observation.CodeCommit
+			summary.succeeded, summary.fix = true, observation
 		}
 		if !full {
 			summary.attempts++
 		}
 	case runrecord.OutcomeFailed:
-		if fixed := summary.succeeded && (summary.fixedBy == "" || observation.CodeCommit != summary.fixedBy); !fixed && !full {
+		if fixed := summary.succeeded && summary.fix.Clears(observation); !fixed && !full {
 			summary.failures++
 			summary.attempts++
 		}

@@ -90,3 +90,44 @@ func TestLeftOutCleanCheckFailsWhenDirtyAndPassesWhenClean(t *testing.T) {
 		t.Fatalf("removed untracked file failed -clean: %v", err)
 	}
 }
+
+// TestOneResolutionDisposesEveryFindingItProves closes two parked findings with one -resolution, a reconciliation's
+// proof that covers both, and holds a run that names a finding already disposed, or one finding twice, to publishing
+// nothing: every finding named is checked before any disposition is.
+func TestOneResolutionDisposesEveryFindingItProves(t *testing.T) {
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o755))
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	park := func(title string) artifact.ID {
+		t.Helper()
+		var output bytes.Buffer
+		testcheck.NoError(t, runArgs([]string{"-title", title, "-severity", "high", "-owner", "internal/x", "-evidence", "seen",
+			"-closure", "fix it", "-check", "go test ./internal/x"}, &output))
+		parked, found := strings.CutPrefix(strings.TrimSpace(output.String()), "FINDING parked: ")
+		if !found {
+			t.Fatalf("parking %q said %q", title, output.String())
+		}
+		return testcheck.Must(artifact.ParseID(parked))(t)
+	}
+	first, second, third := park("first failure"), park("second failure"), park("third failure")
+	var output bytes.Buffer
+	testcheck.NoError(t, runArgs([]string{"-close", first.String(), "-close", second.String(), "-resolution", "the recipe's newest success"}, &output))
+	if lines := strings.Split(strings.TrimSpace(output.String()), "\n"); len(lines) != 2 ||
+		!strings.HasPrefix(lines[0], "FINDING closed: "+first.String()) || !strings.HasPrefix(lines[1], "FINDING closed: "+second.String()) {
+		t.Fatalf("closing two findings said %q", output.String())
+	}
+	for _, refused := range [][]string{
+		{"-close", third.String(), "-close", first.String(), "-resolution", "again"},
+		{"-close", third.String(), "-close", third.String(), "-resolution", "twice"},
+	} {
+		if err := runArgs(refused, &bytes.Buffer{}); err == nil {
+			t.Fatalf("finding %v published a disposition", refused)
+		}
+	}
+	store := overgodbtest.Create(t, roots.Store)
+	for id, want := range map[artifact.ID]bool{first: true, second: true, third: false} {
+		if _, disposed, err := finding.Disposition(t.Context(), store, id); err != nil || disposed != want {
+			t.Errorf("finding %s disposed = %v, %v; want %v", id, disposed, err, want)
+		}
+	}
+}

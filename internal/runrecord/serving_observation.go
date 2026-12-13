@@ -149,6 +149,14 @@ func ParseServingObservation(content []byte) (ServingObservation, error) {
 	return servingObservationCodec().Parse(content)
 }
 
+// Clears says value, its recipe's newest success, ends failure, an older failure of the recipe, in the recipe's
+// failure rate: it ran other code than failure did, or one of them names no commit and so says nothing of its code. A
+// recipe failing on and off under one commit is not cleared by its successes. The scorecard's failure tally and the
+// findings ledger's proposed closures read this one rule.
+func (value ServingObservation) Clears(failure ServingObservation) bool {
+	return value.CodeCommit == "" || value.CodeCommit != failure.CodeCommit
+}
+
 // RequireServingObservation returns a validated repository record.
 func RequireServingObservation(ctx context.Context, reader artifact.Reader, id artifact.ID) (ServingObservation, error) {
 	return servingObservationCodec().Require(ctx, reader, id)

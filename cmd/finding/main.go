@@ -30,11 +30,11 @@ func runArgs(args []string, output io.Writer) error {
 	severity := flags.String("severity", "", "low, medium, or high")
 	closure := flags.String("closure", "", "bounded implementation path")
 	check := flags.String("check", "", "command or condition that fails while the finding remains true")
-	closeID := flags.String("close", "", "dispose a parked finding by id: publish its closed (or -status refuted|deferred) disposition citing -resolution")
 	status := flags.String("status", string(finding.StatusClosed), "disposition status for -close: closed, refuted, or deferred")
 	resolution := flags.String("resolution", "", "what resolved, refuted, or defers the finding (commit, owner decision, or measurement) for -close")
 	cleanPath := flags.String("clean", "", "fail while this checkout path has uncommitted changes, pass once clean (cross-OS check for left-out findings)")
-	var owners, evidence []string
+	var owners, evidence, closeIDs []string
+	flags.Func("close", "dispose a parked finding by id: publish its closed (or -status refuted|deferred) disposition citing -resolution; repeat it to dispose every finding the one -resolution proves", func(value string) error { closeIDs = append(closeIDs, value); return nil })
 	flags.Func("owner", "repeatable owner surface", func(value string) error { owners = append(owners, value); return nil })
 	flags.Func("evidence", "repeatable observed evidence: free text kept as a content-addressed anchor, or an artifact id bound as itself", func(value string) error { evidence = append(evidence, value); return nil })
 	command := clioptions.Command{
@@ -43,7 +43,7 @@ func runArgs(args []string, output io.Writer) error {
 		Audience: "an agent that must record a finding without growing prompt state, and the owner who later disposes it",
 		Constraints: []string{
 			"create requires -title, -severity, at least one -owner and -evidence, -closure and -check",
-			"disposition requires -close <finding-id> and -resolution, with -status closed|refuted|deferred",
+			"disposition requires -close <finding-id>, repeatable, and -resolution, with -status closed|refuted|deferred; every finding named is checked before any disposition is published",
 			"clean check (-clean <path>) opens no store, fails while path is dirty, and passes once clean",
 			"help opens no store and writes no finding",
 		},
@@ -52,7 +52,7 @@ func runArgs(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: finding -title <text> -severity <low|medium|high> -owner <surface> -evidence <observation> -closure <path> -check <failable-check> | finding -close <finding-id> -resolution <text> [-status closed|refuted|deferred] | finding -clean <path>")
+		return errors.New("usage: finding -title <text> -severity <low|medium|high> -owner <surface> -evidence <observation> -closure <path> -check <failable-check> | finding -close <finding-id> [-close <finding-id> ...] -resolution <text> [-status closed|refuted|deferred] | finding -clean <path>")
 	}
 	if target := strings.TrimSpace(*cleanPath); target != "" {
 		dir, err := os.Getwd()
@@ -78,23 +78,45 @@ func runArgs(args []string, output io.Writer) error {
 	}
 	defer store.Close()
 	ctx := context.Background()
-	var line string
-	var batch artifact.Batch
-	if strings.TrimSpace(*closeID) != "" {
-		line, batch, err = dispositionBatch(ctx, store, *closeID, finding.Status(*status), *resolution)
+	var lines []string
+	var batches []artifact.Batch
+	if len(closeIDs) > 0 {
+		lines, batches, err = dispositionBatches(ctx, store, closeIDs, finding.Status(*status), *resolution)
 	} else {
-		var document finding.Document
-		document, batch, err = finding.NewTextBatch(*title, finding.Severity(*severity), owners, evidence, *closure, *check)
-		line = "FINDING parked: " + document.ID.String()
+		document, batch, parkErr := finding.NewTextBatch(*title, finding.Severity(*severity), owners, evidence, *closure, *check)
+		lines, batches, err = []string{"FINDING parked: " + document.ID.String()}, []artifact.Batch{batch}, parkErr
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := store.Commit(ctx, batch); err != nil {
-		return err
+	for index, batch := range batches {
+		if _, err := store.Commit(ctx, batch); err != nil {
+			return err
+		}
+		fmt.Fprintln(output, lines[index])
 	}
-	fmt.Fprintln(output, line)
 	return nil
+}
+
+// dispositionBatches builds the disposition of each parked finding closeIDs names, every one checked before any is
+// published, so a resolution that proves many findings disposes them in one run or none of them.
+func dispositionBatches(ctx context.Context, store *overgodb.Store, closeIDs []string, status finding.Status, resolution string) ([]string, []artifact.Batch, error) {
+	lines := make([]string, 0, len(closeIDs))
+	batches := make([]artifact.Batch, 0, len(closeIDs))
+	named := map[string]bool{}
+	for _, closeID := range closeIDs {
+		closeID = strings.TrimSpace(closeID)
+		if named[closeID] {
+			return nil, nil, fmt.Errorf("finding: -close names %s twice", closeID)
+		}
+		named[closeID] = true
+		line, batch, err := dispositionBatch(ctx, store, closeID, status, resolution)
+		if err != nil {
+			return nil, nil, err
+		}
+		lines, batches = append(lines, line), append(batches, batch)
+	}
+	return lines, batches, nil
 }
 
 // dispositionBatch builds the closed, refuted, or deferred disposition of one

@@ -305,18 +305,6 @@
       "title": "Reconcile historical findings and test candidate decisions against known failure patterns",
       "steps": [
         {
-          "id": "do",
-          "title": "Group active findings by cause and affected recipe. Show the evidence for each proposed disposition in the existing findings query.",
-          "verify": "go test ./cmd/overgodb -count=1 -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go test ./internal/finding -count=1 -run '^(TestDispositionSupersedesAnOpenFinding|TestNewLeftOutBatchDeduplicatesAndRefilesAfterClose)$' \u0026\u0026 go test ./cmd/finding -count=1 -run '^TestOneResolutionDisposesEveryFindingItProves$'",
-          "files": [
-            "cmd/overgodb",
-            "cmd/finding",
-            "internal/finding",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Recheck 1,168 left-out paths against the actual changes and landing history. A clean path alone proves little. Join 122 pre-baseline failures to attempts, recipe successors and failure-rate. Only 12 attempts matched a recipe in the latest publication by ID. Preserve every failure and unknown. Reconcile through existing dispositions only on proof. File reproducible current issues once by cause. Keep SQA review independent and unrelated debt off Linux closure."
-        },
-        {
           "id": "promotion",
           "title": "Check other promotion and reuse decisions for the same missing evidence and displaced costs.",
           "verify": "go test ./internal/runrecord -count=1 -run '^TestCandidateJudgmentRejectsIncompleteOrTransferredEvidence$' \u0026\u0026 go test ./internal/runrecord -count=1 -run '^(TestImprovementFitnessRejectsTransferredCost|TestTrainingDecisionWithholdsPromotionUntilEvaluation)$'",

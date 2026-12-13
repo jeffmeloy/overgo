@@ -3,6 +3,8 @@ package evaluation
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -317,6 +319,32 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 		}
 	}
 	return media, true
+}
+
+// DeclaredCases are, in order, the cases a reading declares, media naming what each asks about, once every arm answers
+// each of them and no other: the one place a reading's cases meet its arms' answers. A preset's reading declares its
+// suite's cases (CaseMedia; AdmitPreset, ReadPairwise, ReadingRoomOf) and a decline of a held-out quality its earlier
+// reading's (scorecard). A case an arm left unanswered would be read as though it was never asked, as 0 and then 1 of 2
+// cases answered alike in both arms admitted a preset (preset-evidence/do), so a reading that declares no case, an
+// answer to a case it does not declare and a declared case an arm left unanswered are each refused, the case named.
+func DeclaredCases(media map[string]string, arms ...map[string]bool) ([]string, error) {
+	if len(media) == 0 {
+		return nil, errors.New("evaluation: the reading declares no case, so it has no evidence")
+	}
+	cases := slices.Sorted(maps.Keys(media))
+	for _, answered := range arms {
+		for _, name := range slices.Sorted(maps.Keys(answered)) {
+			if _, declared := media[name]; !declared {
+				return nil, fmt.Errorf("evaluation: case %s asks about no medium the suite names, so its evidence has no unit", name)
+			}
+		}
+		for _, name := range cases {
+			if _, held := answered[name]; !held {
+				return nil, fmt.Errorf("evaluation: an arm left case %s unanswered, which the reading declares; a reading reads every case it declares", name)
+			}
+		}
+	}
+	return cases, nil
 }
 
 // CaseOutcomes reads whether each case an evaluation record's share rests on was answered right, by case name, from the report of the run that scored the cases (scoredAnswers).

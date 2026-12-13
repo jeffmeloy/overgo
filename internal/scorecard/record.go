@@ -1147,7 +1147,8 @@ func (record Record) gaps(reference *Record) []Gap {
 }
 
 // Supported keeps each gap except a decline of a held-out quality that what its two readings rest on does not support, read from the store at root, and returns a line for each decline it drops.
-//   - both readings' reports name each case's outcome (evaluation.CaseOutcomes) => the decline stands <=> the exact paired test over the cases answered differently gives pairedTail or less
+//   - both readings' reports name each case's outcome (evaluation.CaseOutcomes) => the decline stands <=> the exact paired test over the cases answered differently gives pairedTail or less, over every case the earlier reading answered (pairedByOutput)
+//   - a case the earlier reading answered and the later left out => the decline stands, the case named
 //   - no such outcomes and a standard error stated => the decline stands <=> it moved more than noiseDeviates times the two readings' errors taken as independent
 //   - neither => the decline stands, judged by its value as Gaps judged it
 //   - a decline that stands says in its Detail what judged it
@@ -1197,24 +1198,35 @@ func outputsOf(ctx context.Context, store *overgodb.Store, source artifact.ID) (
 	return func(name string) string { return name }, false
 }
 
-// pairedByOutput sets the cases two readings both answered side by side, and counts where the later answered fewer
-// right, more, or as many, each output of a suite that asks several questions of one once (outputsOf).
-func pairedByOutput(ctx context.Context, store *overgodb.Store, source artifact.ID, before, after map[string]bool) (lost, gained, same uint64, outputs bool) {
+// pairedByOutput sets each case the earlier reading answered, the reference, beside the later reading's answer to it,
+// and counts where the later answered fewer right, more, or as many, each output of a suite that asks several questions
+// of one once (outputsOf, by the earlier reading's suite). A case the later reading left out is refused, named
+// (evaluation.DeclaredCases), as a decline it may hide stands until a reading answers it; a case only the later reading
+// answered stays outside the pair until a reading that answered it is the reference, and beyond counts them.
+func pairedByOutput(ctx context.Context, store *overgodb.Store, source artifact.ID, before, after map[string]bool) (lost, gained, same, beyond uint64, outputs bool, err error) {
 	key, outputs := outputsOf(ctx, store, source)
-	// right counts, by output, the paired cases each reading answered right, the earlier reading's first.
+	declared, later := make(map[string]string, len(before)), maps.Clone(after)
+	for name := range before {
+		declared[name] = key(name)
+	}
+	maps.DeleteFunc(later, func(name string, _ bool) bool {
+		_, answered := before[name]
+		return !answered
+	})
+	cases, err := evaluation.DeclaredCases(declared, before, later)
+	if err != nil {
+		return 0, 0, 0, 0, outputs, err
+	}
+	// right counts, by output, the cases each reading answered right, the earlier reading's first.
 	right := map[string][comparedReadings]int{}
-	for name, now := range after {
-		was, paired := before[name]
-		if !paired {
-			continue
-		}
-		counts := right[key(name)]
-		for at, answered := range []bool{was, now} {
+	for _, name := range cases {
+		counts := right[declared[name]]
+		for at, answered := range []bool{before[name], after[name]} {
 			if answered {
 				counts[at]++
 			}
 		}
-		right[key(name)] = counts
+		right[declared[name]] = counts
 	}
 	for _, counts := range right {
 		switch {
@@ -1226,7 +1238,7 @@ func pairedByOutput(ctx context.Context, store *overgodb.Store, source artifact.
 			same++
 		}
 	}
-	return lost, gained, same, outputs
+	return lost, gained, same, uint64(len(after) - len(later)), outputs, nil
 }
 
 // judgeQuality says whether a decline of a held-out quality stands by what its two readings rest on, and why (Supported).
@@ -1241,15 +1253,22 @@ func judgeQuality(ctx context.Context, store *overgodb.Store, unopened error, de
 	default:
 		before, beforeRead := evaluation.CaseOutcomes(ctx, store, then.Source)
 		after, afterRead := evaluation.CaseOutcomes(ctx, store, now.Source)
-		lost, gained, same, outputs := pairedByOutput(ctx, store, now.Source, before, after)
-		if beforeRead && afterRead && lost+gained+same > 0 {
+		if beforeRead && afterRead {
+			lost, gained, same, beyond, outputs, err := pairedByOutput(ctx, store, then.Source, before, after)
+			if err != nil {
+				return true, "the later reading left out a case the earlier answered, and a decline it may hide stands until a reading answers it (" + err.Error() + ")"
+			}
 			tail := tensorstats.ExactPairedBinary(lost, gained, same).Tail
+			said := fmt.Sprintf("%d of the %d cases both readings answered went from right to wrong and %d from wrong to right, and so many go wrong with chance %.3g where either way is as likely, against the %.3g a decline stands at",
+				lost, lost+gained+same, gained, tail, pairedTail)
 			if outputs {
-				return tail <= pairedTail, fmt.Sprintf("%d of the %d outputs both readings answered questions of had fewer of their questions answered right and %d more, and so many go fewer with chance %.3g where either way is as likely, against the %.3g a decline stands at",
+				said = fmt.Sprintf("%d of the %d outputs both readings answered questions of had fewer of their questions answered right and %d more, and so many go fewer with chance %.3g where either way is as likely, against the %.3g a decline stands at",
 					lost, lost+gained+same, gained, tail, pairedTail)
 			}
-			return tail <= pairedTail, fmt.Sprintf("%d of the %d cases both readings answered went from right to wrong and %d from wrong to right, and so many go wrong with chance %.3g where either way is as likely, against the %.3g a decline stands at",
-				lost, lost+gained+same, gained, tail, pairedTail)
+			if beyond > 0 {
+				said += fmt.Sprintf("; the later reading answered %d more, outside the pair until a reading of them is the reference", beyond)
+			}
+			return tail <= pairedTail, said
 		}
 		unpaired = "the store names no outcome of a case both readings answered"
 	}

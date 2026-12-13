@@ -32,9 +32,9 @@ type ReadingRoom struct {
 func (room ReadingRoom) Possible() bool { return room.BestTail <= room.PassMark }
 
 // ReadingRoomOf is the room a reading has against the reference whose outcomes (CaseOutcomes) answer every case its
-// suite declares, each case's medium named by media (CaseMedia, declaredCases).
+// suite declares, each case's medium named by media (CaseMedia, DeclaredCases).
 func ReadingRoomOf(outcomes map[string]bool, media map[string]string) (ReadingRoom, error) {
-	cases, err := declaredCases(media, outcomes)
+	cases, err := DeclaredCases(media, outcomes)
 	if err != nil {
 		return ReadingRoom{}, err
 	}

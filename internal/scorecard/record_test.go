@@ -2,6 +2,8 @@ package scorecard
 
 import (
 	"cmp"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,9 +13,12 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -536,6 +541,57 @@ func TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget(t *testing.T) {
 		err := filing.Restored(test.rows, map[string]float64{first[0].Key: 0.7})
 		if test.open == "" && err != nil || test.open != "" && (err == nil || !strings.Contains(err.Error(), test.open)) {
 			t.Errorf("%s: Restored = %v, want it open saying %q (none: closed)", name, err, test.open)
+		}
+	}
+}
+
+// TestADeclineCannotLoseACaseTheLaterReadingLeftOut holds a decline of a held-out quality to every case its earlier
+// reading answered (linux-evidence/decline-cases): pairedByOutput paired only the cases both readings answered, so a
+// case the later reading left out dropped from the paired test unseen, the class preset-evidence/do closed for presets.
+// One model answers a suite of 40 cases, 10 wrong, and later a suite of 39 of them, one more wrong, case-39 left out:
+// the one case lost of 39 read as chance and dropped the decline, which now stands, naming case-39. Read later on all
+// 40 and one more, case-40, answered wrong, the decline pairs the 40 the earlier reading answered, its one case lost
+// chance, and says case-40 stays outside the pair.
+func TestADeclineCannotLoseACaseTheLaterReadingLeftOut(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := testcheck.Must(overgodb.Create(filepath.Join(t.TempDir(), "store")))(t)
+	identity := modelrecipe.ProgramIdentity{
+		Model:      testutil.ArtifactID(t, artifact.KindModel, "declining model"),
+		Definition: testutil.ArtifactID(t, artifact.KindModelDefinition, "declining definition"),
+		Recipe:     testutil.ArtifactID(t, artifact.KindRecipe, "declining recipe"),
+	}
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "fixture/declining", Artifacts: []artifact.Descriptor{{ID: identity.Model}, {ID: identity.Definition}, {ID: identity.Recipe}}}))(t)
+	environment := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "fixture", Arch: "fixture", Device: "fixture", Backend: "fixture", Driver: "fixture"}))(t)
+	contract := Contract{Metric: shareMetric, Origin: originEvaluation, Suite: "declining", Protocol: "raw-completion", Comparison: testutil.ArtifactID(t, artifact.KindProfile, "declining comparison")}
+	// read answers a suite of the first cases at a commit of its own, wrong on the first wrong of them and on also, and
+	// gives the cell the scorecard reads.
+	read := func(commit string, cases, wrong int, also ...int) Cell {
+		t.Helper()
+		suite := evaluation.MultipleChoiceSuite{Kind: evaluation.MultipleChoiceKind, Schema: "fixture/declining/v1", Source: "declining", Normalization: sequencescore.NormalizationSum, Aggregation: evaluation.AggregationAccuracy}
+		answered := answerer{wrong: map[string]bool{}}
+		for index := range cases {
+			prompt := fmt.Sprintf("Question %d\nAnswer:", index)
+			suite.Cases = append(suite.Cases, evaluation.MultipleChoiceCase{Name: fmt.Sprintf("case-%02d", index), Prompt: prompt, Candidates: []string{" A", " B"}})
+			answered.wrong[prompt] = index < wrong || slices.Contains(also, index)
+		}
+		campaign := testcheck.Must(evaluation.NewCampaign(store, answered, identity, environment, strings.Repeat(commit, 40)))(t)
+		result := testcheck.Must(campaign.Evaluate(ctx, testcheck.Must(evaluation.CompileSuite(testcheck.Must(json.Marshal(suite))(t), campaign.Authorities()))(t)))(t)
+		return Cell{Value: result.Metrics[0].Value, Source: result.Evaluation, Direction: runrecord.DirectionMaximize, Cases: uint64(cases), Contract: contract}
+	}
+	earlier := read("a", 40, 10)
+	for _, later := range []struct {
+		name   string
+		now    Cell
+		stands bool
+		says   []string
+	}{
+		{"39 of the 40 cases, case-39 left out", read("b", 39, 11), true, []string{"the later reading left out a case the earlier answered", "case-39"}},
+		{"the 40 cases and case-40", read("c", 41, 11, 40), false, []string{"1 of the 40 cases both readings answered went from right to wrong", "the later reading answered 1 more, outside the pair"}},
+	} {
+		stands, why := judgeQuality(ctx, store, nil, Comparison{Then: earlier, Now: later.now})
+		if stands != later.stands || slices.ContainsFunc(later.says, func(said string) bool { return !strings.Contains(why, said) }) {
+			t.Errorf("a later reading of %s: the decline stands %t because %q; want it standing %t, saying %q", later.name, stands, why, later.stands, later.says)
 		}
 	}
 }

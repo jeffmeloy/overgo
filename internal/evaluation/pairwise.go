@@ -76,11 +76,11 @@ func BuildPairwise(reference, candidate PresetArm, prompts map[string]string) (G
 
 // ReadPairwise is a preset's pairwise verdict from its judged suite (BuildPairwise): chose says, by case, that the
 // judge chose the preset's picture, for every case the suite declares, media naming each case's medium (CaseMedia,
-// declaredCases). A medium counts for the preset where both its cases chose the preset, against it where both chose
+// DeclaredCases). A medium counts for the preset where both its cases chose the preset, against it where both chose
 // the reference, and ties where they split, so a judge that answers by side ties every medium; the media's nets are
 // read as AdmitPreset reads them (presetVerdict).
 func ReadPairwise(preset string, chose map[string]bool, media map[string]string) (PresetVerdict, error) {
-	cases, err := declaredCases(media, chose)
+	cases, err := DeclaredCases(media, chose)
 	if err != nil {
 		return PresetVerdict{}, err
 	}

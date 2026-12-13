@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 	"overgo/internal/tensorstats"
@@ -18,9 +19,11 @@ import (
 const (
 	// PairedServingMediaType identifies the record of one load that served a frozen paired protocol.
 	PairedServingMediaType = "application/vnd.overgo.paired-serving+json"
-	// PairedServingSchema identifies its wire contract.
-	PairedServingSchema = "overgo/paired-serving/v1"
-	// PairedServingAliasRoot scopes the newest record of each protocol (PairedServingAlias).
+	// PairedServingSchema identifies its wire contract: v2 binds the observed environment and load, each arm's
+	// projections, the execution order and each decode's graph reuse, which a v1 record did not, so none is read.
+	PairedServingSchema = "overgo/paired-serving/v2"
+	// PairedServingAliasRoot scopes the newest record of each protocol and measured tree (PairedServingAlias) and the
+	// one record of each set of inputs.
 	PairedServingAliasRoot = "benchmarks/paired-serving/"
 )
 
@@ -41,12 +44,14 @@ type PairedServingProtocol struct {
 	Sources   map[string]string     `json:"sources"`
 }
 
-// PairedServingPath names a serving path as an arm's record names it, and the commit its code is. A candidate's
-// commit is the code a record measured (PairedServingRecord.Surface binds it), which no protocol frozen before it
-// can name.
+// PairedServingPath names a serving path as an arm's record names it, the commit its code is, and the projections its
+// load runs it on (inference.ProjectionPath's name), which an arm's executed arithmetic must be. A candidate's commit
+// and projections are the code a record measured and the path that code serves (PairedServingRecord.Surface binds
+// it), which no protocol frozen before it can name.
 type PairedServingPath struct {
-	Name   string `json:"name"`
-	Commit string `json:"commit,omitzero"`
+	Name        string `json:"name"`
+	Commit      string `json:"commit,omitzero"`
+	Projections string `json:"projections,omitzero"`
 }
 
 // PairedServingTokens names a token sequence by its length and the digest of its IDs.
@@ -71,8 +76,9 @@ func ParsePairedServingProtocol(data []byte) (PairedServingProtocol, error) {
 		digests = append(digests, prompt.Digest)
 	}
 	if protocol.Model.Kind() != artifact.KindModel || strings.TrimSpace(protocol.Control.Name) == "" ||
-		!validCodeCommit(protocol.Control.Commit) || strings.TrimSpace(protocol.Candidate.Name) == "" ||
-		protocol.Candidate.Commit != "" || protocol.Candidate.Name == protocol.Control.Name ||
+		!validCodeCommit(protocol.Control.Commit) || strings.TrimSpace(protocol.Control.Projections) == "" ||
+		strings.TrimSpace(protocol.Candidate.Name) == "" || protocol.Candidate.Commit != "" ||
+		protocol.Candidate.Projections != "" || protocol.Candidate.Name == protocol.Control.Name ||
 		len(protocol.Prompts) == 0 || !validTokens(protocol.Forced) || protocol.Chunk <= 0 ||
 		protocol.Warmups < 0 || protocol.Rounds < 2 {
 		return PairedServingProtocol{}, errors.New("benchmark: paired serving protocol is incomplete")
@@ -97,21 +103,24 @@ func (protocol PairedServingProtocol) ID() (artifact.ID, error) {
 	return artifact.JSONID(artifact.KindProfile, protocol)
 }
 
-// PairedServingAlias names the newest record of the protocol identified by protocol.
-func PairedServingAlias(protocol artifact.ID) string {
-	return PairedServingAliasRoot + protocol.String()
+// PairedServingAlias names the newest record of the protocol identified by protocol that a tree whose inference surface
+// is surface measured: each measured tree's verdict stays its own, a later candidate's beside an earlier's.
+func PairedServingAlias(protocol artifact.ID, surface string) string {
+	return PairedServingAliasRoot + protocol.String() + "/" + surface
 }
 
-// PairedServingRecord is what one load measured of a frozen protocol: on the model, under one environment, a binary
-// whose inference surface (inferencesurface.Digest) is Surface ran both arms through every pass of each prompt in the
-// protocol's order, the control leading pass i of a prompt where i is even, warmups counted first, each decoding the
-// forced tokens. It keeps every pass, warmups and failures among them, and each arm's own peak, and states no verdict:
-// CheckPairedServing derives it.
+// PairedServingRecord is what one load measured of a frozen protocol: on the model, in the environment the load ran in
+// (its host, card and device libraries, read after the load), a binary whose inference surface
+// (inferencesurface.Digest) is Surface ran both arms through every pass of each prompt in the protocol's order, the
+// control leading pass i of a prompt where i is even, warmups counted first, each decoding the forced tokens, and each
+// reading numbered by its place in the load's order from 1 (PairedServingReading.Sequence). It keeps every pass,
+// warmups and failures among them, and each arm's own peak, and states no verdict: CheckPairedServing derives it.
 type PairedServingRecord struct {
 	Version     uint16                `json:"version"`
 	Protocol    artifact.ID           `json:"protocol"`
 	Model       artifact.ID           `json:"model"`
-	Environment artifact.ID           `json:"environment"`
+	Environment runrecord.Environment `json:"environment"`
+	Load        PairedServingLoad     `json:"load"`
 	Surface     string                `json:"surface"`
 	Forced      string                `json:"forced"`
 	Chunk       int                   `json:"chunk_tokens"`
@@ -121,11 +130,21 @@ type PairedServingRecord struct {
 	ID          artifact.ID           `json:"-"`
 }
 
-// PairedServingArm is one arm of a load: the path the protocol names it by, the commit its code is, and the longest
-// context the load could serve on it, its usable context.
+// PairedServingLoad is the one load a record measured: the card it loaded on, as its environment names it, the recipe
+// it served the model by and the residency its weights realized.
+type PairedServingLoad struct {
+	Device    string      `json:"device"`
+	Recipe    artifact.ID `json:"recipe"`
+	Residency string      `json:"residency"`
+}
+
+// PairedServingArm is one arm of a load: the path the protocol names it by, the commit its code is, the projections
+// the load ran it on (inference.ProjectionPath's name), and the longest context the load could serve on it, its usable
+// context.
 type PairedServingArm struct {
 	Path          string `json:"path"`
 	Commit        string `json:"commit"`
+	Projections   string `json:"projections"`
 	ContextTokens int    `json:"context_tokens"`
 }
 
@@ -143,14 +162,18 @@ type PairedServingTurn struct {
 	Candidate PairedServingReading `json:"candidate"`
 }
 
-// PairedServingReading is what one arm read in one pass: the time to its first output, the forced tokens it decoded
-// a second after that, the most device memory it held from the pass's start, and a digest of the kernels and
-// precisions it executed, which a fallback changes; or why it failed, with no reading.
+// PairedServingReading is what one arm read in one pass, the pass's place in the load's order (Sequence): the time to
+// its first output, the forced tokens it decoded a second after that, the most device memory it held from the pass's
+// start, a digest of the arithmetic its graphs executed (executor.RecordPrecision), which a fallback changes, and the
+// captured graphs its decode launched and instantiated, which show it reused them; or why it failed, with no reading.
 type PairedServingReading struct {
+	Sequence                  int     `json:"sequence"`
 	FirstOutputMilliseconds   float64 `json:"first_output_ms,omitzero"`
 	ThroughputTokensPerSecond float64 `json:"throughput_tokens_per_second,omitzero"`
 	PeakDeviceBytes           uint64  `json:"peak_device_bytes,omitzero"`
 	Executed                  string  `json:"executed,omitzero"`
+	GraphLaunches             uint64  `json:"graph_launches,omitzero"`
+	GraphInstantiations       uint64  `json:"graph_instantiations,omitzero"`
 	Failure                   string  `json:"failure,omitzero"`
 }
 
@@ -163,9 +186,12 @@ var pairedServingCodec = sync.OnceValue(func() artifact.DocumentCodec[PairedServ
 	)
 })
 
-// PublishPairedServing commits the record data holds as the newest of protocol (PairedServingAlias), citing the
-// checkpoint it loaded. The committing tree is the measured code: a record of another protocol, or whose inference
-// surface is not surface, the committing tree's, is refused.
+// PublishPairedServing commits the record data holds, with the environment it ran in, as the newest of protocol that
+// the tree whose inference surface is surface measured (PairedServingAlias), citing the checkpoint it loaded and the
+// environment. The committing tree is the measured code: a record of another protocol, or whose inference surface is
+// not surface, the committing tree's, is refused. Its inputs, every field but the readings, hold one record: the same
+// record again is answered as committed, and other readings at the same inputs are refused, so a measurement taken
+// again of unchanged code on an unchanged load cannot replace the one before.
 func PublishPairedServing(ctx context.Context, repository artifact.Repository, protocol PairedServingProtocol, data []byte, surface string) (PairedServingRecord, error) {
 	id, err := protocol.ID()
 	if err != nil {
@@ -182,13 +208,34 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 	if err != nil {
 		return PairedServingRecord{}, err
 	}
-	alias := PairedServingAlias(id)
+	inputs, err := pairedServingInputsAlias(record)
+	if err != nil {
+		return PairedServingRecord{}, err
+	}
+	committed, found, err := pairedServingCodec().Resolve(ctx, repository, inputs)
+	switch {
+	case err != nil:
+		return PairedServingRecord{}, err
+	case found && committed.ID == record.ID:
+		return committed, nil
+	case found:
+		return PairedServingRecord{}, fmt.Errorf("benchmark: the store holds paired serving record %s at the inputs of %s: other readings of unchanged code on an unchanged load are refused", committed.ID, record.ID)
+	}
+	environment, err := record.Environment.Batch(inputs + "/environment")
+	if err != nil {
+		return PairedServingRecord{}, err
+	}
+	// An environment an earlier record ran in is held already, which changes nothing.
+	if _, err := artifact.Publish(ctx, repository, environment); err != nil {
+		return PairedServingRecord{}, err
+	}
+	alias := PairedServingAlias(id, surface)
 	previous, _, err := artifact.ResolveAlias(ctx, repository, alias)
 	if err != nil {
 		return PairedServingRecord{}, err
 	}
-	batch, err := pairedServingCodec().Batch(alias, record, artifact.DependencyLineage(record.ID, record.Model),
-		[]artifact.AliasBinding{artifact.AliasMove(alias, record.ID, previous)})
+	batch, err := pairedServingCodec().Batch(inputs, record, artifact.DependencyLineage(record.ID, record.Model, record.Environment.ID),
+		[]artifact.AliasBinding{artifact.AliasMove(inputs, record.ID, artifact.ID{}), artifact.AliasMove(alias, record.ID, previous)})
 	if err != nil {
 		return PairedServingRecord{}, err
 	}
@@ -196,14 +243,37 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 	return record, err
 }
 
+// pairedServingInputsAlias names the one record of record's inputs: every field of it but its readings.
+func pairedServingInputsAlias(record PairedServingRecord) (string, error) {
+	inputs := record
+	inputs.ID = artifact.ID{}
+	inputs.Prompts = slices.Clone(record.Prompts)
+	for index := range inputs.Prompts {
+		inputs.Prompts[index].Warmups, inputs.Prompts[index].Rounds = nil, nil
+	}
+	id, err := artifact.JSONID(artifact.KindProfile, inputs)
+	return PairedServingAliasRoot + "inputs/" + id.String(), err
+}
+
 func canonicalizePairedServing(value *PairedServingRecord) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion || value.Protocol.Kind() != artifact.KindProfile ||
-		value.Model.Kind() != artifact.KindModel || value.Environment.Kind() != artifact.KindEvidence ||
+		value.Model.Kind() != artifact.KindModel ||
 		!validLowerDigest(value.Surface, 32) || !validLowerDigest(value.Forced, 32) || value.Chunk <= 0 ||
 		!validArm(value.Control) || !validArm(value.Candidate) || value.Control.Path == value.Candidate.Path ||
-		len(value.Prompts) == 0 {
+		value.Control.Projections == value.Candidate.Projections || len(value.Prompts) == 0 {
 		return errors.New("run record: incomplete paired serving identity")
 	}
+	environment, err := runrecord.NewEnvironment(value.Environment)
+	if err != nil {
+		return fmt.Errorf("run record: paired serving environment: %w", err)
+	}
+	libraries := environment.Libraries
+	if environment.Device != value.Load.Device || strings.TrimSpace(value.Load.Device) == "" ||
+		libraries.Driver == "" || libraries.CUDA <= 0 || len(libraries.Numeric) == 0 ||
+		value.Load.Recipe.Kind() != artifact.KindRecipe || strings.TrimSpace(value.Load.Residency) == "" {
+		return errors.New("run record: a paired serving load names no card it ran on, the device libraries it ran on, its recipe or its residency")
+	}
+	value.Environment = environment
 	for _, prompt := range value.Prompts {
 		if !validTokens(PairedServingTokens{Tokens: prompt.Tokens, Digest: prompt.Digest}) {
 			return errors.New("run record: paired serving prompt is unnamed")
@@ -218,20 +288,25 @@ func canonicalizePairedServing(value *PairedServingRecord) error {
 }
 
 func validArm(arm PairedServingArm) bool {
-	return strings.TrimSpace(arm.Path) != "" && validCodeCommit(arm.Commit) && arm.ContextTokens > 0
+	return strings.TrimSpace(arm.Path) != "" && validCodeCommit(arm.Commit) && strings.TrimSpace(arm.Projections) != "" &&
+		arm.ContextTokens > 0
 }
 
 func validTokens(tokens PairedServingTokens) bool {
 	return tokens.Tokens > 0 && validLowerDigest(tokens.Digest, 32)
 }
 
-// validReading is a failure with no reading, or a reading of every metric and the path it executed.
+// validReading is a pass at its place in the load's order that failed, with no reading, or read every metric, the
+// arithmetic it executed and its decode's graphs, none instantiated past those launched.
 func validReading(reading PairedServingReading) bool {
+	if reading.Sequence <= 0 {
+		return false
+	}
 	if reading.Failure != "" {
-		return reading == PairedServingReading{Failure: reading.Failure}
+		return reading == PairedServingReading{Sequence: reading.Sequence, Failure: reading.Failure}
 	}
 	return finitePositive(reading.FirstOutputMilliseconds) && finitePositive(reading.ThroughputTokensPerSecond) &&
-		reading.PeakDeviceBytes > 0 && validLowerDigest(reading.Executed, 32)
+		reading.PeakDeviceBytes > 0 && validLowerDigest(reading.Executed, 32) && reading.GraphInstantiations <= reading.GraphLaunches
 }
 
 // PairedServingOutcome is what a paired serving record says of its candidate.
@@ -288,27 +363,29 @@ var pairedServingMetrics = []struct {
 	{metric.PeakMemory, func(reading PairedServingReading) float64 { return float64(reading.PeakDeviceBytes) }, false},
 }
 
-// CheckPairedServing judges the protocol's newest record in reader (PairedServingAlias) for a tree whose inference
-// surface is surface. A protocol no record measured is inconclusive.
-func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol PairedServingProtocol, surface string) (PairedServingVerdict, error) {
+// CheckPairedServing judges the newest record in reader of the protocol that a tree whose inference surface is surface
+// measured (PairedServingAlias), for that tree on the machine named host. A tree no record measured is inconclusive.
+func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol PairedServingProtocol, surface, host string) (PairedServingVerdict, error) {
 	id, err := protocol.ID()
 	if err != nil {
 		return PairedServingVerdict{}, err
 	}
-	record, found, err := pairedServingCodec().Resolve(ctx, reader, PairedServingAlias(id))
+	record, found, err := pairedServingCodec().Resolve(ctx, reader, PairedServingAlias(id, surface))
 	if err != nil {
 		return PairedServingVerdict{}, err
 	}
 	if !found {
 		return PairedServingVerdict{Protocol: id, Outcome: PairedServingInconclusive,
-			Reasons: []string{"no record measured the protocol: run its paired serving measurement first"}}, nil
+			Reasons: []string{"no record measured the protocol on this tree: run its paired serving measurement first"}}, nil
 	}
-	return judgePairedServing(protocol, id, record, surface), nil
+	return judgePairedServing(protocol, id, record, surface, host), nil
 }
 
 // judgePairedServing decides what record says of its candidate under protocol, identified by id, for a tree whose
-// inference surface is surface. Evidence of another protocol, checkpoint, control, candidate path, chunk, forced continuation or code, or
-// whose arms executed one path or changed path between passes, compares nothing: inconclusive. Otherwise a candidate
+// inference surface is surface on the machine named host. Evidence of another protocol, checkpoint, control or its
+// projections, candidate path, chunk, forced continuation, code or machine, whose arms executed one path or changed
+// path between passes, whose passes did not run one after another on one load in the protocol's order (their
+// sequence), or whose decode replayed no graph it captured, compares nothing: inconclusive. Otherwise a candidate
 // that failed a pass or broke a bound of a fully measured prompt or of the load is measured harm: fail. Otherwise a
 // prompt the record lacks or holds other than the protocol's warmups and rounds of, a control that failed, or a bound
 // the rounds hold mixed evidence of, leaves the evidence short: inconclusive. Only complete evidence with every bound
@@ -325,7 +402,7 @@ func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol Pa
 // peak memory or context that repeats to the unit has no noise: the candidate breaks it by holding more memory, or
 // serving less context, in every round, and holds it by holding no more, or serving no less, in every round. The rule is
 // frozen before the measurements it judges: no more rounds than the protocol's, no margin past the control's own.
-func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface string) PairedServingVerdict {
+func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface, host string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
 	var mismatched, harmed, short []string
 	if record.Protocol != id {
@@ -337,8 +414,12 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 	if record.Surface != surface {
 		mismatched = append(mismatched, fmt.Sprintf("the record measured inference surface %s, not the checked tree's %s", record.Surface, surface))
 	}
-	if record.Control.Path != protocol.Control.Name || record.Control.Commit != protocol.Control.Commit {
-		mismatched = append(mismatched, fmt.Sprintf("the control ran %q at %s, not %q at %s", record.Control.Path, record.Control.Commit, protocol.Control.Name, protocol.Control.Commit))
+	if record.Environment.Host != host {
+		mismatched = append(mismatched, fmt.Sprintf("the record ran on %s, not on this machine, %s", record.Environment.Host, host))
+	}
+	if record.Control.Path != protocol.Control.Name || record.Control.Commit != protocol.Control.Commit ||
+		record.Control.Projections != protocol.Control.Projections {
+		mismatched = append(mismatched, fmt.Sprintf("the control ran %q at %s on %s projections, not %q at %s on %s", record.Control.Path, record.Control.Commit, record.Control.Projections, protocol.Control.Name, protocol.Control.Commit, protocol.Control.Projections))
 	}
 	if record.Candidate.Path != protocol.Candidate.Name {
 		mismatched = append(mismatched, fmt.Sprintf("the candidate ran %q, not %q", record.Candidate.Path, protocol.Candidate.Name))
@@ -347,10 +428,27 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 		mismatched = append(mismatched, "the record decoded another forced continuation or read prompts in another chunk")
 	}
 	var controlPaths, candidatePaths []string
+	sequence, ordered, reused := 1, true, true
 	for _, prompt := range record.Prompts {
-		for _, pass := range slices.Concat(prompt.Warmups, prompt.Rounds) {
-			controlPaths, candidatePaths = executedPaths(controlPaths, pass.Control), executedPaths(candidatePaths, pass.Candidate)
+		for pass, turn := range slices.Concat(prompt.Warmups, prompt.Rounds) {
+			controlPaths, candidatePaths = executedPaths(controlPaths, turn.Control), executedPaths(candidatePaths, turn.Candidate)
+			first, second := turn.Control, turn.Candidate
+			if pass%2 == 1 {
+				first, second = second, first
+			}
+			ordered = ordered && first.Sequence == sequence && second.Sequence == sequence+1
+			sequence += 2
+			// A decode of more than one forced token replays the graph its first step captured.
+			for _, reading := range []PairedServingReading{turn.Control, turn.Candidate} {
+				reused = reused && (reading.Failure != "" || protocol.Forced.Tokens <= 1 || reading.GraphLaunches > reading.GraphInstantiations)
+			}
 		}
+	}
+	if !ordered {
+		mismatched = append(mismatched, "the record's passes did not run one after another on one load in the protocol's order, the control leading each prompt's even passes")
+	}
+	if !reused {
+		mismatched = append(mismatched, "a pass's decode replayed no graph it captured, which a measured pass's does")
 	}
 	if len(controlPaths) > 1 || len(candidatePaths) > 1 || len(controlPaths) == 1 && slices.Equal(controlPaths, candidatePaths) {
 		mismatched = append(mismatched, fmt.Sprintf("the control executed %d paths and the candidate %d, which must be one each and differ", len(controlPaths), len(candidatePaths)))

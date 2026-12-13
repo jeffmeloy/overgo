@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/overgodb"
+	"overgo/internal/runrecord"
 )
 
 // runRecordPaired commits the paired serving record at recordPath, measured by this checkout under the frozen protocol
@@ -35,7 +36,7 @@ func runRecordPaired(ctx context.Context, protocolPath, recordPath string, out i
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "paired serving record %s committed as %s\n", record.ID, benchmarkrecord.PairedServingAlias(record.Protocol))
+	_, err = fmt.Fprintf(out, "paired serving record %s committed as %s\n", record.ID, benchmarkrecord.PairedServingAlias(record.Protocol, record.Surface))
 	return err
 }
 
@@ -53,9 +54,9 @@ func recordPaired(ctx context.Context, protocolPath, recordPath string, reposito
 	return benchmarkrecord.PublishPairedServing(ctx, repository, protocol, data, surface)
 }
 
-// runCheckPaired judges the newest store record of the frozen protocol at path for this checkout's inference surface,
-// reading the store without its write lock and running nothing on a device. It prints the verdict and fails unless it
-// is a pass.
+// runCheckPaired judges the newest store record of the frozen protocol at path that this checkout's inference surface
+// measured, for this machine, reading the store without its write lock and running nothing on a device. It prints the
+// verdict and fails unless it is a pass.
 func runCheckPaired(ctx context.Context, path string, out io.Writer) error {
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -70,7 +71,11 @@ func runCheckPaired(ctx context.Context, path string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("benchmark: inference surface of the checked tree: %w", err)
 	}
-	verdict, err := checkPaired(ctx, path, store, surface)
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return err
+	}
+	verdict, err := checkPaired(ctx, path, store, surface, machine.Host)
 	if err != nil {
 		return err
 	}
@@ -83,14 +88,14 @@ func runCheckPaired(ctx context.Context, path string, out io.Writer) error {
 	return nil
 }
 
-// checkPaired reads the protocol at path and judges its newest record in store for a tree whose inference surface is
-// surface (benchmarkrecord.CheckPairedServing).
-func checkPaired(ctx context.Context, path string, store artifact.Reader, surface string) (benchmarkrecord.PairedServingVerdict, error) {
+// checkPaired reads the protocol at path and judges its newest record in store that a tree whose inference surface is
+// surface measured, for that tree on the machine named host (benchmarkrecord.CheckPairedServing).
+func checkPaired(ctx context.Context, path string, store artifact.Reader, surface, host string) (benchmarkrecord.PairedServingVerdict, error) {
 	protocol, err := readPairedProtocol(path)
 	if err != nil {
 		return benchmarkrecord.PairedServingVerdict{}, err
 	}
-	return benchmarkrecord.CheckPairedServing(ctx, store, protocol, surface)
+	return benchmarkrecord.CheckPairedServing(ctx, store, protocol, surface, host)
 }
 
 // readPairedProtocol reads the frozen protocol at path.

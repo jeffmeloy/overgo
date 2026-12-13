@@ -8,32 +8,34 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-// nativeBF16TiedKV identifies a checkpoint served from its own BF16 projections
-// where a layer uses the same projection for keys and values. The directory
-// loader preserves FP8 feed-forward weights, while a converted file may have
-// widened them to BF16. The two sources have separate reference comparisons.
-// On the native source, int8 K/V changed a choice leading by 0.713. Keeping
-// F32 K/V alone still changed one leading by 1.211 after prompt inputs were
-// rounded to BF16. Keep both in F32 (TestModelsAnswerAsTransformersDoes).
-func nativeBF16TiedKV(directory string, layers []model.LayerWeights) bool {
+// servedProjections is the path a checkpoint is served on: exact (ExactProjections) for one served from its own BF16
+// projections where a layer uses the same projection for keys and values, native (NativeProjections) for every other.
+// The directory loader preserves FP8 feed-forward weights, while a converted file may have widened them to BF16. The
+// two sources have separate reference comparisons. On the native source, int8 K/V changed a choice leading by 0.713.
+// Keeping F32 K/V alone still changed one leading by 1.211 after prompt inputs were rounded to BF16. Keep both in F32
+// (TestModelsAnswerAsTransformersDoes).
+func servedProjections(directory string, layers []model.LayerWeights) ProjectionPath {
 	if directory == "" {
-		return false
+		return NativeProjections
 	}
 	tied := false
 	for _, layer := range layers {
 		for _, weight := range [...]*gguf.TensorInfo{layer.AttentionQ, layer.AttentionK, layer.AttentionOutput,
 			layer.FeedForwardGate, layer.FeedForwardUp, layer.FeedForwardDown} {
 			if weight == nil || weight.Type != dtype.BF16 {
-				return false
+				return NativeProjections
 			}
 		}
 		if layer.AttentionV == nil {
 			tied = true
 		} else if layer.AttentionV.Type != dtype.BF16 {
-			return false
+			return NativeProjections
 		}
 	}
-	return tied
+	if tied {
+		return ExactProjections
+	}
+	return NativeProjections
 }
 
 // catalogLayers: the model's layers, then each draft head's.

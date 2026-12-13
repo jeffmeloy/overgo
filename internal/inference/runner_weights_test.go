@@ -34,7 +34,7 @@ func TestNativeBF16TiedKVPreservesProjectionInputs(t *testing.T) {
 		{"shared", "source", model.LayerWeights{}, tensor.MulMatComputeNativeTensorCore},
 	} {
 		r := &Runner{}
-		r.card.exactProjections = nativeBF16TiedKV(tc.directory, []model.LayerWeights{separate, tc.layer})
+		r.card.projections = servedProjections(tc.directory, []model.LayerWeights{separate, tc.layer})
 		b := r.newGraphBuilder()
 		product := b.MulMat(b.Input("w", dtype.BF16, tensor.MustShape(64, 64)), b.Input("x", dtype.F32, tensor.MustShape(64, 16)))
 		testcheck.NoError(t, b.Err())

@@ -192,26 +192,13 @@ func (r heldRunner) checkDevicePrefillMemory(ctx context.Context, execution *exe
 		}
 	}
 	var capacities []uint64
-	fresh := r.reusableDeviceCacheStorage(past, plan) == nil
-	if plan.elements > 0 && fresh {
-		shape, err := tensor.NewShape(plan.elements)
-		if err != nil {
+	if r.reusableDeviceCacheStorage(past, plan) == nil {
+		var err error
+		if capacities, err = r.newStorageBuffers(plan); err != nil {
 			return err
 		}
-		bytes, err := shape.Bytes(r.cacheType)
-		if err != nil {
-			return err
-		}
-		capacities = []uint64{bytes}
 	}
-	// New QSA or attention cells, and the rotation table at the first QSA step, are buffers the read allocates beside
-	// its graph.
-	if plan.qsaCapacity > 0 && fresh {
-		capacities = append(capacities, r.qsaCellBytes(plan.qsaCapacity))
-	}
-	if plan.cellCapacity > 0 && fresh {
-		capacities = append(capacities, r.attentionCellBytes(plan.cellCapacity))
-	}
+	// The rotation table at the first QSA step is a buffer the read allocates beside its graph.
 	if plan.qsaCapacity > 0 && r.qsaRope == nil {
 		capacities = append(capacities, qsaRopeBytes(r.qsaRopeRows()))
 	}
@@ -219,4 +206,29 @@ func (r heldRunner) checkDevicePrefillMemory(ctx context.Context, execution *exe
 		capacities = append(capacities, qsaStageBytes(plan.qsaCapacity))
 	}
 	return r.cuda.CheckRetainedMemory(ctx, execution.Graph, execution.Inputs, slots, capacities)
+}
+
+// newStorageBuffers are the buffers a new cache storage for plan takes beside a prompt read's graph: its keys, values
+// and token states in one buffer at the cache's type (a BF16 cache keeps no state beside them, cacheTypeOf), and its
+// new QSA or attention cells.
+func (r *Runner) newStorageBuffers(plan deviceCacheTargetPlan) ([]uint64, error) {
+	var sizes []uint64
+	if plan.elements > 0 {
+		shape, err := tensor.NewShape(plan.elements)
+		if err != nil {
+			return nil, err
+		}
+		bytes, err := shape.Bytes(r.cacheType)
+		if err != nil {
+			return nil, err
+		}
+		sizes = append(sizes, bytes)
+	}
+	if plan.qsaCapacity > 0 {
+		sizes = append(sizes, r.qsaCellBytes(plan.qsaCapacity))
+	}
+	if plan.cellCapacity > 0 {
+		sizes = append(sizes, r.attentionCellBytes(plan.cellCapacity))
+	}
+	return sizes, nil
 }

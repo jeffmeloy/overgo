@@ -151,7 +151,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 			residency: residency, deviceOrdinal: options.DeviceOrdinal, claims: claims, expertProfile: expertProfile,
 			strataRound: strataRound, strataDraft: options.Draft, holdExperts: options.HoldExperts,
 			spanKernels: options.SpanKernels, f32Cache: options.F32Cache, judgeOwnDrafts: options.JudgeOwnDrafts,
-			exactProjections: nativeBF16TiedKV(file.ViewDirectory(), weights.Layers),
+			projections: servedProjections(file.ViewDirectory(), weights.Layers),
 		},
 	}, runnerState: runnerState{loraAdapters: loraAdapters, parked: true}}
 	if err := runner.loadCard(ctx); err != nil {
@@ -172,8 +172,10 @@ type cardLoad struct {
 	strataRound                        bool
 	strataDraft                        string
 	holdExperts, spanKernels, f32Cache bool
-	exactProjections                   bool
-	judgeOwnDrafts                     bool
+	// projections is the path the load multiplies its projections and keeps its cache on: the open's choice for its
+	// checkpoint (servedProjections), which a paired measurement may switch (ServeProjections).
+	projections    ProjectionPath
+	judgeOwnDrafts bool
 	// ownDraftVerdict is the verdict the first load's judgement reached (JudgeOwnDrafts), nil before it.
 	ownDraftVerdict *bool
 }
@@ -299,13 +301,7 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 		}
 	}
 	r.qsaLayers = r.qsaLayerSet()
-	r.cellLayers = nil
-	f32Cache := plan.f32Cache || plan.exactProjections
-	if !f32Cache {
-		r.cellLayers = r.cellLayerSet()
-	}
-	r.cacheType = r.cacheTypeOf(f32Cache)
-	r.qsaWindows = r.qsaWindowSet()
+	r.layOutCache()
 	return nil
 }
 

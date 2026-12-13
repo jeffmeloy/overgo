@@ -173,14 +173,26 @@ func (c *CompiledGraph) retainedAllocations(inputs *DeviceInputs, slots []Output
 	if err = addPooled(uint64(c.attributeWords) * uint64(unsafe.Sizeof(uint32(0)))); err != nil {
 		return 0, 0, 0, err
 	}
-	for _, bytes := range capacities {
-		bucket, ok := deviceBufferClass(bytes)
-		if !ok {
-			return 0, 0, 0, errors.New("CUDA memory plan capacity is invalid")
-		}
-		if capacity, err = addMemoryBytes(capacity, bucket); err != nil {
-			return 0, 0, 0, err
-		}
+	if capacity, err = AllocatedBytes(capacities...); err != nil {
+		return 0, 0, 0, err
 	}
 	return arena, pooled, capacity, nil
+}
+
+// AllocatedBytes is what the card holds for new buffers of sizes, each in the class the executor allocates it at
+// (AllocateDeviceBuffer): what memory admission charges a graph's new caller-owned buffers (CheckRetainedMemory), and
+// what a cache plan weighed against the card's memory takes.
+func AllocatedBytes(sizes ...uint64) (uint64, error) {
+	var total uint64
+	for _, size := range sizes {
+		bucket, ok := deviceBufferClass(size)
+		if !ok {
+			return 0, errors.New("CUDA memory plan capacity is invalid")
+		}
+		var err error
+		if total, err = addMemoryBytes(total, bucket); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
 }

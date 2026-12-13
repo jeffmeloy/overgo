@@ -35,6 +35,8 @@ type Executor struct {
 	resources  executorResources
 	// preloaded closes once the newest background preload has ended (preload).
 	preloaded chan struct{}
+	// precision is the recording a pass keeps of the graphs it runs (RecordPrecision), nil while none records.
+	precision atomic.Pointer[precisionRecord]
 }
 
 type executorResources struct {
@@ -2111,6 +2113,9 @@ func (e *Executor) runCompiled(
 	}
 	if deviceInputs != nil && (deviceInputs.compiled != compiled || len(deviceInputs.Pointers) != int(compiled.inputCount)) {
 		return nil, errors.New("CUDA device inputs belong to another compiled graph")
+	}
+	if record := e.precision.Load(); record != nil {
+		record.add(compiled)
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()

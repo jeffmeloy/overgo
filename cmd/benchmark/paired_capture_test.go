@@ -1,0 +1,316 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/benchmarkrecord"
+	"overgo/internal/cuda/executor"
+	"overgo/internal/devicelibraries"
+	"overgo/internal/inference"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
+	"overgo/internal/tokenizer"
+)
+
+// fakePairedLoad passes each arm as a load on the arm's path would (pairedLoad): the arithmetic digest of the path it
+// is on, the same times and peak on either path unless change makes a pass otherwise, a decode that captures its graph
+// once and replays it after, and the usable context each path's layout holds. It logs each pass it ran by path and
+// prompt length, and with ignore set its switch takes no effect.
+type fakePairedLoad struct {
+	path     inference.ProjectionPath
+	ignore   bool
+	contexts map[inference.ProjectionPath]uint32
+	change   func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error
+	log      []string
+}
+
+func (l *fakePairedLoad) ServeProjections(_ context.Context, path inference.ProjectionPath) error {
+	if !l.ignore {
+		l.path = path
+	}
+	return nil
+}
+
+func (l *fakePairedLoad) MeasurePass(_ context.Context, prompt, forced []tokenizer.TokenID) (inference.MeasuredPass, error) {
+	pass := len(l.log)
+	l.log = append(l.log, fmt.Sprintf("%s@%d", l.path, len(prompt)))
+	sum := sha256.Sum256([]byte(l.path.String()))
+	measured := inference.MeasuredPass{
+		FirstOutput: 80 * time.Millisecond, Decode: time.Duration(len(forced)) * 30 * time.Millisecond, PeakDeviceBytes: 24 << 30,
+		Executed:      executor.ExecutedPrecision{Digest: hex.EncodeToString(sum[:])},
+		GraphLaunches: uint64(len(forced)), GraphInstantiations: 1,
+	}
+	if l.change != nil {
+		if err := l.change(pass, l.path, &measured); err != nil {
+			return inference.MeasuredPass{}, err
+		}
+	}
+	return measured, nil
+}
+
+func (l *fakePairedLoad) UsableContext(uint64) (uint32, error) { return l.contexts[l.path], nil }
+
+func (l *fakePairedLoad) PromptChunkTokens() int { return 8192 }
+
+// pairedCaptureCase is a protocol of three prompts cycled from one, three forced tokens, one warmup and five rounds,
+// and the inputs a capture of it on this machine binds: a tree that serves exact projections against the native
+// control.
+func pairedCaptureCase(t *testing.T, surface string) (benchmarkrecord.PairedServingProtocol, pairedInputs) {
+	t.Helper()
+	base := []tokenizer.TokenID{2, 7, 1, 8, 2, 8}
+	var prompts [][]tokenizer.TokenID
+	for _, tokens := range []int{5, 9, 13} {
+		prompt := make([]tokenizer.TokenID, tokens)
+		for position := range prompt {
+			prompt[position] = base[position%len(base)]
+		}
+		prompts = append(prompts, prompt)
+	}
+	forced := []tokenizer.TokenID{3, 1, 4}
+	environment, load := pairedEnvironment(t)
+	protocol := benchmarkrecord.PairedServingProtocol{
+		Model:     testcheck.Must(artifact.IdentifyBytes(artifact.KindModel, []byte("a native BF16 checkpoint")))(t),
+		Control:   benchmarkrecord.PairedServingPath{Name: "control path", Commit: "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92", Projections: "native"},
+		Candidate: benchmarkrecord.PairedServingPath{Name: "candidate path"},
+		Forced:    pairedTokensDigest(forced), Chunk: 8192, Warmups: 1, Rounds: 5,
+		Sources: map[string]string{"model": "a checkpoint", "control": "the native path", "candidate": "the served path",
+			"prompts": "three cycled prompts", "forced": "three tokens", "chunk_tokens": "the load's chunk", "warmups": "one", "rounds": "five"},
+	}
+	for _, prompt := range prompts {
+		protocol.Prompts = append(protocol.Prompts, pairedTokensDigest(prompt))
+	}
+	return protocol, pairedInputs{
+		Protocol: protocol, Prompts: prompts, Forced: forced, Model: protocol.Model, Environment: environment, Load: load,
+		Surface: surface, Commit: "3b98e34a17eede4d78b6ce8a785de345c13982b3", Served: inference.ExactProjections, Budget: 1 << 34,
+	}
+}
+
+// newFakePairedLoad is a fake load whose two paths' layouts hold the same context.
+func newFakePairedLoad() *fakePairedLoad {
+	return &fakePairedLoad{contexts: map[inference.ProjectionPath]uint32{inference.NativeProjections: 262144, inference.ExactProjections: 262144}}
+}
+
+// TestPairedCaptureBindsTheExecutedArms runs the producer benchmark -measure-paired runs (capturePaired) on a fake load
+// and commits and judges what it writes as benchmark -record-paired and -check-paired do. The load passes the arms in
+// the protocol's order, each prompt's warmup and five rounds with the control first in even passes, each pass on its
+// arm's path, and the record numbers every reading by its place on the load, names each arm's projections and the
+// usable context its layout holds, and passes. A switch that does not take leaves both arms one executed path,
+// inconclusive; a candidate pass the load refuses for computing otherwise than its path, or whose decode replayed no
+// captured graph, is kept as that arm's failure at its place and fails it, as a shorter context does. Relabelled
+// evidence - arms swapped, or two readings of a pass swapped - and a record of another machine are inconclusive;
+// a record whose environment names no device libraries, whose load is not on its environment's card, or of the earlier
+// record schema, is refused at its commit. Prompts the protocol does not freeze, or a tree serving the control's
+// projections, are refused before a pass.
+func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
+	surface := strings.Repeat("ab", sha256.Size)
+	protocol, inputs := pairedCaptureCase(t, surface)
+	load := newFakePairedLoad()
+	record := testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+	var order []string
+	for index, prompt := range inputs.Prompts {
+		for pass := range protocol.Warmups + protocol.Rounds {
+			arms := []string{"native", "exact"}
+			if pass%2 == 1 {
+				slices.Reverse(arms)
+			}
+			for _, arm := range arms {
+				order = append(order, fmt.Sprintf("%s@%d", arm, len(prompt)))
+			}
+		}
+		if got := record.Prompts[index]; got.Tokens != len(prompt) || len(got.Warmups) != protocol.Warmups || len(got.Rounds) != protocol.Rounds {
+			t.Fatalf("prompt %d recorded %d tokens, %d warmups and %d rounds", index, got.Tokens, len(got.Warmups), len(got.Rounds))
+		}
+	}
+	if !slices.Equal(load.log, order) {
+		t.Fatalf("the load passed %v, want the protocol's order %v", load.log, order)
+	}
+	last := record.Prompts[2].Rounds[protocol.Rounds-1]
+	if record.Control.Projections != "native" || record.Candidate.Projections != "exact" || record.Candidate.ContextTokens != 262144 ||
+		last.Control.Sequence != len(order) || last.Candidate.Sequence != len(order)-1 {
+		t.Fatalf("the record names arms %+v and %+v and its last pass places %d and %d of %d", record.Control, record.Candidate, last.Control.Sequence, last.Candidate.Sequence, len(order))
+	}
+	judged := func(t *testing.T, record benchmarkrecord.PairedServingRecord, want benchmarkrecord.PairedServingOutcome, reason string) {
+		t.Helper()
+		got := judgedPaired(t, protocol, &record, surface, surface)
+		if got.Outcome != want || !strings.Contains(strings.Join(got.Reasons, "; "), reason) {
+			t.Fatalf("verdict = %s (%q), want %s naming %q", got.Outcome, got.Reasons, want, reason)
+		}
+	}
+	judged(t, record, benchmarkrecord.PairedServingPass, "")
+
+	captured := func(t *testing.T, load *fakePairedLoad) benchmarkrecord.PairedServingRecord {
+		t.Helper()
+		return testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+	}
+	t.Run("a switch that does not take", func(t *testing.T) {
+		stuck := newFakePairedLoad()
+		stuck.ignore, stuck.path = true, inference.NativeProjections
+		judged(t, captured(t, stuck), benchmarkrecord.PairedServingInconclusive, "must be one each and differ")
+	})
+	t.Run("a fallback", func(t *testing.T) {
+		fallen := newFakePairedLoad()
+		fallen.change = func(pass int, path inference.ProjectionPath, _ *inference.MeasuredPass) error {
+			if pass == 6 && path == inference.ExactProjections {
+				return errors.New("inference: the exact path multiplied a product natively")
+			}
+			return nil
+		}
+		record := captured(t, fallen)
+		if failure := record.Prompts[0].Rounds[2].Candidate; failure.Failure == "" || failure.Sequence != 7 {
+			t.Fatalf("the refused pass was recorded as %+v, want the candidate's failure at place 7", failure)
+		}
+		judged(t, record, benchmarkrecord.PairedServingFail, "the candidate failed pass 3 of the 5-token prompt")
+	})
+	t.Run("no graph reuse", func(t *testing.T) {
+		recaptured := newFakePairedLoad()
+		recaptured.change = func(_ int, path inference.ProjectionPath, measured *inference.MeasuredPass) error {
+			if path == inference.ExactProjections {
+				measured.GraphInstantiations = measured.GraphLaunches
+			}
+			return nil
+		}
+		judged(t, captured(t, recaptured), benchmarkrecord.PairedServingFail, "replaying none")
+	})
+	t.Run("a shorter context", func(t *testing.T) {
+		shorter := newFakePairedLoad()
+		shorter.contexts[inference.ExactProjections] = 32768
+		judged(t, captured(t, shorter), benchmarkrecord.PairedServingFail, "usable-context")
+	})
+	t.Run("relabelled arms", func(t *testing.T) {
+		swapped := *changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) {
+			record.Control, record.Candidate = record.Candidate, record.Control
+			for index := range record.Prompts {
+				for _, turns := range [][]benchmarkrecord.PairedServingTurn{record.Prompts[index].Warmups, record.Prompts[index].Rounds} {
+					for turn := range turns {
+						turns[turn].Control, turns[turn].Candidate = turns[turn].Candidate, turns[turn].Control
+					}
+				}
+			}
+		})
+		judged(t, swapped, benchmarkrecord.PairedServingInconclusive, "the control ran")
+		reordered := *changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) {
+			turn := &record.Prompts[1].Rounds[0]
+			turn.Control, turn.Candidate = turn.Candidate, turn.Control
+		})
+		judged(t, reordered, benchmarkrecord.PairedServingInconclusive, "protocol's order")
+	})
+	t.Run("another machine", func(t *testing.T) {
+		elsewhere := record
+		elsewhere.Environment.Host += "-elsewhere"
+		elsewhere.Environment = testcheck.Must(runrecord.NewEnvironment(elsewhere.Environment))(t)
+		judged(t, elsewhere, benchmarkrecord.PairedServingInconclusive, "not on this machine")
+	})
+	refused := func(t *testing.T, data []byte, reason string) {
+		t.Helper()
+		store, protocolPath, recordPath := measuredPairedStore(t, protocol, nil)
+		testcheck.NoError(t, os.WriteFile(recordPath, data, 0o644))
+		if _, err := recordPaired(t.Context(), protocolPath, recordPath, store, surface); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Fatalf("committing the record = %v, want a refusal naming %q", err, reason)
+		}
+	}
+	measured := func(t *testing.T, record benchmarkrecord.PairedServingRecord) []byte {
+		t.Helper()
+		record.Protocol = testcheck.Must(protocol.ID())(t)
+		return testcheck.Must(json.Marshal(record))(t)
+	}
+	t.Run("no device libraries", func(t *testing.T) {
+		bare := record
+		bare.Environment.Libraries = devicelibraries.Libraries{}
+		refused(t, measured(t, bare), "device libraries")
+	})
+	t.Run("another card", func(t *testing.T) {
+		moved := record
+		moved.Load.Device = "GPU-another-card"
+		refused(t, measured(t, moved), "card it ran on")
+	})
+	t.Run("legacy evidence", func(t *testing.T) {
+		var legacy map[string]any
+		testcheck.NoError(t, json.Unmarshal(measured(t, record), &legacy))
+		delete(legacy, "load")
+		legacy["environment"] = record.Environment.ID.String()
+		refused(t, testcheck.Must(json.Marshal(legacy))(t), "paired serving record")
+	})
+	t.Run("unmatched prompts", func(t *testing.T) {
+		other := inputs
+		other.Prompts = slices.Clone(inputs.Prompts)
+		other.Prompts[1] = slices.Concat(other.Prompts[1][1:], other.Prompts[1][:1])
+		untouched := newFakePairedLoad()
+		if _, err := capturePaired(t.Context(), untouched, other, io.Discard); err == nil || len(untouched.log) != 0 {
+			t.Fatalf("a capture of prompts the protocol does not freeze = %v after %d passes, want a refusal before any", err, len(untouched.log))
+		}
+		incumbent := inputs
+		incumbent.Served = inference.NativeProjections
+		if _, err := capturePaired(t.Context(), untouched, incumbent, io.Discard); err == nil || len(untouched.log) != 0 {
+			t.Fatalf("a capture of a tree serving the control's projections = %v, want a refusal before any pass", err)
+		}
+	})
+}
+
+// TestPairedEvidencePreservesEarlierCandidates commits two candidates' records of one protocol to one store, their
+// controls unchanged: an earlier tree's, whose first output at its shortest prompt lost 10 ms in every round, and a
+// later tree's, which held every bound. Each tree's verdict stays its own, the earlier failing and the later passing,
+// and the earlier record stays in the store beside the later. The earlier record committed again is answered as the
+// one committed, the store unchanged; other readings at its inputs are refused.
+func TestPairedEvidencePreservesEarlierCandidates(t *testing.T) {
+	earlierSurface, laterSurface := strings.Repeat("e0", sha256.Size), strings.Repeat("1a", sha256.Size)
+	protocol, earlierInputs := pairedCaptureCase(t, earlierSurface)
+	_, laterInputs := pairedCaptureCase(t, laterSurface)
+	slower := newFakePairedLoad()
+	slower.change = func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error {
+		if path == inference.ExactProjections && pass < 2*(protocol.Warmups+protocol.Rounds) {
+			measured.FirstOutput += 10 * time.Millisecond
+		}
+		return nil
+	}
+	earlier := testcheck.Must(capturePaired(t.Context(), slower, earlierInputs, io.Discard))(t)
+	later := testcheck.Must(capturePaired(t.Context(), newFakePairedLoad(), laterInputs, io.Discard))(t)
+
+	root := t.TempDir()
+	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: protocol.Model}}}))(t)
+	protocolPath := filepath.Join(root, "protocol.json")
+	testcheck.NoError(t, os.WriteFile(protocolPath, testcheck.Must(json.Marshal(protocol))(t), 0o644))
+	commit := func(record benchmarkrecord.PairedServingRecord, surface string) (benchmarkrecord.PairedServingRecord, error) {
+		path := filepath.Join(t.TempDir(), "record.json")
+		testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(record))(t), 0o644))
+		return recordPaired(t.Context(), protocolPath, path, store, surface)
+	}
+	committed := testcheck.Must(commit(earlier, earlierSurface))(t)
+	testcheck.Must(commit(later, laterSurface))(t)
+	host := testcheck.Must(runrecord.ThisMachine())(t).Host
+	for surface, want := range map[string]benchmarkrecord.PairedServingOutcome{earlierSurface: benchmarkrecord.PairedServingFail, laterSurface: benchmarkrecord.PairedServingPass} {
+		if got := testcheck.Must(checkPaired(t.Context(), protocolPath, store, surface, host))(t); got.Outcome != want {
+			t.Fatalf("the tree %s… = %s (%q), want %s", surface[:8], got.Outcome, got.Reasons, want)
+		}
+	}
+	if _, found, err := store.Artifact(t.Context(), committed.ID); err != nil || !found {
+		t.Fatalf("the earlier record %s after the later commit: found %t, %v", committed.ID, found, err)
+	}
+	head, _ := store.Head()
+	if again, err := commit(earlier, earlierSurface); err != nil || again.ID != committed.ID {
+		t.Fatalf("the earlier record committed again = %s, %v, want %s as committed", again.ID, err, committed.ID)
+	}
+	if after, _ := store.Head(); after != head {
+		t.Fatalf("committing the same record again moved the store from %s to %s", head, after)
+	}
+	remeasured := *changedPaired(earlier, func(record *benchmarkrecord.PairedServingRecord) {
+		record.Prompts[0].Rounds[0].Candidate.FirstOutputMilliseconds -= 10
+	})
+	if _, err := commit(remeasured, earlierSurface); err == nil || !strings.Contains(err.Error(), "other readings") {
+		t.Fatalf("other readings at the earlier record's inputs = %v, want a refusal", err)
+	}
+}

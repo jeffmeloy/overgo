@@ -66,6 +66,9 @@ type options struct {
 	CheckPaired    string
 	RecordPaired   string
 	PairedRecord   string
+	MeasurePaired  string
+	Fixture        string
+	Case           string
 }
 
 type benchmarkOptions = options
@@ -186,8 +189,19 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&result.CPUProfile, "cpuprofile", "", "write a Go CPU profile of the whole run to this file (host-side time between kernels)")
 	flags.StringVar(&result.CheckPaired, "check-paired", "", "judge the newest store record of this frozen paired serving protocol (JSON) without a device; exits 0 only on a pass")
 	flags.StringVar(&result.RecordPaired, "record-paired", "", "commit the paired serving record (JSON, the argument) this checkout measured under this frozen protocol (JSON) to the store")
+	flags.StringVar(&result.MeasurePaired, "measure-paired", "", "measure this frozen paired serving protocol (JSON) on one load of the model, the argument, and print its record for -record-paired; its prompts and forced continuation are -case's in -fixture's fixtures")
+	flags.StringVar(&result.Fixture, "fixture", "", "the fixtures under fixtures/prompt_ids and fixtures/answer_log_probabilities a -measure-paired protocol's tokens come from")
+	flags.StringVar(&result.Case, "case", "", "the fixture case whose prompt, repeated end to end, and generated tokens a -measure-paired protocol's prompts and forced continuation are")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
+	}
+	if result.MeasurePaired != "" || result.Fixture != "" || result.Case != "" {
+		if result.MeasurePaired == "" || result.Fixture == "" || result.Case == "" || flags.NArg() != 1 ||
+			result.CheckPaired != "" || result.RecordPaired != "" {
+			return options{}, errors.New("usage: benchmark -measure-paired <protocol.json> -fixture <name> -case <name> [-device n] <model>")
+		}
+		result.Model, result.Device = flags.Arg(0), *modelFlags.DeviceOrdinal
+		return result, nil
 	}
 	if result.CheckPaired != "" || result.RecordPaired != "" {
 		if flags.NFlag() != 1 || result.CheckPaired != "" && flags.NArg() != 0 || result.RecordPaired != "" && flags.NArg() != 1 {
@@ -260,6 +274,9 @@ func run(args []string) error {
 	}
 	if options.RecordPaired != "" {
 		return runRecordPaired(context.Background(), options.RecordPaired, options.PairedRecord, os.Stdout)
+	}
+	if options.MeasurePaired != "" {
+		return runMeasurePaired(context.Background(), options, os.Stdout, os.Stderr)
 	}
 	if options.CPUProfile != "" {
 		profile, profileErr := os.Create(options.CPUProfile)

@@ -193,28 +193,6 @@
       ]
     },
     {
-      "id": "paired-evidence",
-      "title": "Require proof of every protected bound before changing serving defaults",
-      "steps": [
-        {
-          "id": "capture",
-          "title": "Bind paired records to the observed load, environment, execution order and actual code paths. Keep previous verdicts reproducible.",
-          "verify": "go test ./cmd/benchmark -count=1 -run '^TestPairedCaptureBindsTheExecutedArms$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedEvidencePreservesEarlierCandidates$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedComparison$'",
-          "files": [
-            "cmd/benchmark",
-            "internal/benchmarkrecord",
-            "internal/inference",
-            "docs/api_manifest.json",
-            "docs/verification/gemma-native-precision.json"
-          ],
-          "rationale": "A stable fallback digest and another environment passed replay. A different inference surface under one protocol hit the prior batch key. Use the real producer. Check one load, interleaving, forced IDs, graph reuse, device libraries and expected paths. Reject relabelled, unmatched or legacy evidence. Bind distinct surfaces under unchanged controls and keep exact replay idempotent. Reject changed readings at unchanged inputs. Preserve failed attempts. Exercise the real path in Gemma.",
-          "depends_on": [
-            "paired-evidence/verdict"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-c24f1dc88d442313",
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [

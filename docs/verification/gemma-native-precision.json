@@ -2,7 +2,8 @@
   "model": "model:sha256:e093a96b8a17ab4d8a4762351b238041fcfc692bfe68ad71eb2c1f595d77a976",
   "control": {
     "name": "aa109b1a8 serving path",
-    "commit": "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92"
+    "commit": "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92",
+    "projections": "native"
   },
   "candidate": {
     "name": "native BF16"
@@ -18,7 +19,7 @@
   "rounds": 5,
   "sources": {
     "model": "The gemma-4-12B-it inference row of the published scorecards scorecard-20261211T004147Z.json and scorecard-20261212T035053Z.json: the native BF16 checkpoint the scorecard serves, apart from gemma-4-12B-it-fp8's model:sha256:2cc612d5. The packed TF32 probe loaded the same model's active GGUF on the device-native residency.",
-    "control": "docs/plan.json gemma-native-precision: restore serving against aa109b1a8. 4a5cebea1, after it, made exact F32 projections Gemma's default; the control arm runs the aa109b1a8 path on the same load, as the probe's incumbent arm did (exact projections off, the incumbent cell layers).",
+    "control": "docs/plan.json gemma-native-precision: restore serving against aa109b1a8. 4a5cebea1, after it, made exact F32 projections Gemma's default; the control arm runs the aa109b1a8 path on the same load, as the probe's incumbent arm did (exact projections off, the incumbent cell layers): inference.NativeProjections, named native, which the load's switch (inference.Runner.ServeProjections) puts it on and its executed arithmetic must be.",
     "candidate": "docs/plan.json gemma-native-precision/do: restore native BF16 serving. A record's candidate arm names this path; the code it ran is bound by the record's inference surface, which must be the checked tree's.",
     "prompts": "fixtures/prompt_ids/gemma-4-12B-it.json (sha256 646bb0e761070f84b7df74daf42f5d36b2b3c077b6a93e9a0f221f5d232d50fa), case mmlu-pro/default/test/481, 312 tokens; then the first 4096 and the first 8504 (8192 + 312) tokens of its IDs repeated end to end, as internal/inference TestGemmaNativePrecisionCosts built them for the packed TF32 probe. Each digest is cmd/benchmark's token digest (overgo/benchmark/token-ids/v1: SHA-256 over the domain and each ID as a little-endian uint32).",
     "forced": "fixtures/answer_log_probabilities/gemma-4-12B-it.json (sha256 337f66293e4b87d25e6ebe9b2ee79f6217dd75df7d89bd20a899089d47fdbc4f), case mmlu-pro/default/test/481: its 8 generated tokens but the last, the 7 a decode feeds after the prompt's first output, as the probe fed them to both arms; the token digest as for prompts.",

@@ -1589,21 +1589,6 @@
       ]
     }
   ],
-  "decisions": [
-    {
-      "id": "gemma-first-output-rule",
-      "question": "measured-rounds/2 judges Gemma's throughput by a frozen loss limit, but keeps measured-rounds/1's every-round rule for first output: a round may lose by no more than the control's own consecutive spread. That rule's pass chance falls as rounds grow and depends on the noise, not the candidate: from 2af20d5bc8a3, a candidate genuinely about 3.1 ms faster at 312 tokens (paired spread 1.86 ms) holds over the 48 calibrated rounds with probability about 0.44 to 0.63, and equal arms almost never. How does measured-rounds/2 judge first output? Peak device memory and usable context repeat to the unit and keep the exact every-round rule.",
-      "options": [
-        "the one-sided upper confidence bound on the mean paired first-output loss below 1% of the control's mean first output at each prompt, at paired-judge-levels' confidence, the same judge as throughput",
-        "keep the every-round rule"
-      ],
-      "recommendation": "the one-sided upper confidence bound on the mean paired first-output loss below 1% of the control's mean first output at each prompt, at paired-judge-levels' confidence, the same judge as throughput",
-      "blocks": [
-        "linux-close/gemma"
-      ],
-      "asked": "2026-12-13"
-    }
-  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

@@ -356,9 +356,10 @@ func (r *Runner) RegenerateShot(ctx context.Context, projectID, shotID, editInst
 		Segments:         res.Segments,
 		VideoPath:        res.VideoRelPath,
 		PreviewPath:      res.PreviewRelPath,
-		LatentTailPath:   res.LatentTailPath,
-		ContinuationMode: res.ContinuationMode,
-		QAScore:          res.QAScore,
+		LatentTailPath:     res.LatentTailPath,
+		ContinuationMode:   res.ContinuationMode,
+		GuideOverlapFrames: res.GuideOverlapFrames,
+		QAScore:            res.QAScore,
 		QANotes:          res.QANotes,
 		CreatedAt:        time.Now().UTC(),
 	}
@@ -673,9 +674,10 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						Segments:         res.Segments,
 						VideoPath:        res.VideoRelPath,
 						PreviewPath:      res.PreviewRelPath,
-						LatentTailPath:   res.LatentTailPath,
-						ContinuationMode: res.ContinuationMode,
-						QAScore:          res.QAScore,
+						LatentTailPath:     res.LatentTailPath,
+						ContinuationMode:   res.ContinuationMode,
+						GuideOverlapFrames: res.GuideOverlapFrames,
+						QAScore:            res.QAScore,
 						QANotes:          res.QANotes,
 						CreatedAt:        time.Now().UTC(),
 					}
@@ -921,8 +923,13 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 							dur = actualDur
 						}
 						if sh.Mode == "continue" && sh.TransitionIn == "continuous_latent" {
-							// Trim the 5 overlapped motion-tail anchor frames (5/24s = 0.208s) so Shot N -> Shot N+1 flows with zero repeat.
-							trimStart = 5.0 / float64(maxInt(1, p.Config.FPS))
+							// Trim the exact anchored overlap prefix frames (e.g. last-half overlap 90-175f, or legacy 5f)
+							// so Shot N -> Shot N+1 plays seamlessly with zero repeated frames!
+							overlapF := att.GuideOverlapFrames
+							if overlapF <= 0 {
+								overlapF = 5
+							}
+							trimStart = float64(overlapF) / float64(maxInt(1, p.Config.FPS))
 							if dur > trimStart+0.5 {
 								dur -= trimStart
 							}

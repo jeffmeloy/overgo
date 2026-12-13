@@ -293,6 +293,76 @@ func probeMediaDuration(ctx context.Context, mediaPath string) float64 {
 	return v
 }
 
+// ExtractTailClipVideo extracts the exact trailing overlapFrames (snapped onto MiniMax H3's
+// 17*k + 5 temporal latent grid, e.g. the last half of a clip: 90, 141, or 175 frames) with
+// synchronized 32 kHz stereo audio into one high-quality MP4 so ComfyUI's LoadVideo ->
+// GetVideoComponents -> MiniMaxH3AddGuide(frame_idx=0) seeds the next clip's latent prefix
+// with full multi-second motion velocity, room geometry, and voice continuity.
+func ExtractTailClipVideo(ctx context.Context, videoPath, outDir, prefix string, overlapFrames, fps int) (string, int) {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return "", 0
+	}
+	if fps <= 0 {
+		fps = 24
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return "", 0
+	}
+	dur := probeMediaDuration(ctx, videoPath)
+	if dur <= 0.25 {
+		return "", 0
+	}
+	totalFrames := int(math.Round(dur * float64(fps)))
+	if overlapFrames <= 0 {
+		overlapFrames = DeriveHalfClipOverlapFrames(totalFrames, 0.50, totalFrames/2)
+	}
+	// Snap overlap onto valid H3 17*k + 5 grid and keep strictly shorter than source clip.
+	if overlapFrames >= totalFrames {
+		overlapFrames = AlignH3FramesDown(maxInt(5, totalFrames-5))
+	} else {
+		overlapFrames = AlignH3FramesDown(overlapFrames)
+	}
+	if overlapFrames < 5 {
+		overlapFrames = 5
+	}
+	tailDur := float64(overlapFrames) / float64(fps)
+	startSec := dur - tailDur
+	if startSec < 0 {
+		startSec = 0
+	}
+	outMP4 := filepath.Join(outDir, fmt.Sprintf("%s_tail_clip_%df.mp4", prefix, overlapFrames))
+	cmd := exec.CommandContext(ctx, ffmpegPath,
+		"-y", "-v", "error",
+		"-ss", fmt.Sprintf("%.4f", startSec),
+		"-i", videoPath,
+		"-r", fmt.Sprintf("%d", fps),
+		"-frames:v", fmt.Sprintf("%d", overlapFrames),
+		"-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p",
+		"-ar", "32000", "-ac", "2", "-c:a", "aac", "-b:a", "192k",
+		"-t", fmt.Sprintf("%.4f", tailDur+0.02),
+		outMP4,
+	)
+	if _, err := cmd.CombinedOutput(); err != nil {
+		return "", 0
+	}
+	// Verify actual encoded frame count and snap down to 17*k + 5 (MiniMaxH3AddGuide crops to 17*k + 5).
+	actualFrames := overlapFrames
+	if ffprobePath, pErr := exec.LookPath("ffprobe"); pErr == nil {
+		out, pErr := exec.CommandContext(ctx, ffprobePath,
+			"-v", "error", "-count_frames", "-select_streams", "v:0",
+			"-show_entries", "stream=nb_read_frames",
+			"-of", "default=noprint_wrappers=1:nokey=1", outMP4,
+		).Output()
+		if pErr == nil {
+			if n, nErr := strconv.Atoi(strings.TrimSpace(string(out))); nErr == nil && n >= 5 {
+				actualFrames = AlignH3FramesDown(n)
+			}
+		}
+	}
+	return outMP4, actualFrames
+}
+
 // ExtractTailClip5Frames extracts the final 5 frames (valid MiniMax H3 17*0+5 guide length)
 // and final 0.21s 32 kHz stereo WAV audio tail of a rendered clip so the next continuous_latent
 // shot can anchor BOTH motion velocity and room acoustics at frame_idx=0 via MiniMaxH3AddGuide.

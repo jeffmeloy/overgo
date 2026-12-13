@@ -856,8 +856,11 @@ func (s *Server) handleExportDraft(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				trimStart, trimEnd := 0.0, 0.0
+				if sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") && att.GuideOverlapFrames > 0 {
+					trimStart += float64(att.GuideOverlapFrames) / fpsF
+				}
 				if sh.NLE != nil {
-					trimStart = float64(sh.NLE.TrimInFrames) / fpsF
+					trimStart += float64(sh.NLE.TrimInFrames) / fpsF
 					trimEnd = float64(sh.NLE.TrimOutFrames) / fpsF
 				}
 				items = append(items, ShotTimelineItem{

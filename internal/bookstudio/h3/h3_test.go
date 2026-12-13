@@ -174,3 +174,66 @@ func writeFakeSafetensors(t *testing.T, path string, header map[string]any) {
 		t.Fatalf("write header: %v", err)
 	}
 }
+
+func TestBuildWorkflowGraphHalfClipVideoGuideAndContextWindows(t *testing.T) {
+	spec := RenderSpec{
+		Graph:                  "ref2va",
+		Prompt:                 "Continuous Victorian parlour shot.",
+		Width:                  960,
+		Height:                 544,
+		Frames:                 532, // ~22.2s (>362f triggers MiniMaxH3ContextWindows)
+		FPS:                    24,
+		Steps:                  8,
+		Seed:                   777,
+		UseSparseAttention:     true,
+		ContextWindowFrames:    362, // 15.08s window
+		ContextWindowOverlap:   175, // 7.29s half-window overlap
+		ContextSequentialSteps: 4,
+	}
+	graph := BuildWorkflowGraphWithGuides(spec, []string{"mr_white_card.png"}, "prev_tail_clip_175f.mp4", nil, "")
+
+	// Verify LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide(frame_idx=0)
+	var loadVidID, compID string
+	for id, raw := range graph {
+		node := raw.(map[string]any)
+		switch node["class_type"] {
+		case "LoadVideo":
+			loadVidID = id
+			inputs := node["inputs"].(map[string]any)
+			if inputs["file"] != "prev_tail_clip_175f.mp4" {
+				t.Fatalf("LoadVideo file = %v, want prev_tail_clip_175f.mp4", inputs["file"])
+			}
+		case "GetVideoComponents":
+			compID = id
+		}
+	}
+	if loadVidID == "" || compID == "" {
+		t.Fatalf("expected LoadVideo and GetVideoComponents nodes, got loadVidID=%q compID=%q", loadVidID, compID)
+	}
+	guide, ok := graph["52"].(map[string]any)
+	if !ok || guide["class_type"] != "MiniMaxH3AddGuide" {
+		t.Fatalf("expected MiniMaxH3AddGuide at node 52, got %+v", guide)
+	}
+	gIn := guide["inputs"].(map[string]any)
+	if gIn["frame_idx"] != 0 {
+		t.Fatalf("expected frame_idx=0, got %v", gIn["frame_idx"])
+	}
+	imgRef, _ := gIn["image"].([]any)
+	audRef, _ := gIn["audio"].([]any)
+	if len(imgRef) != 2 || imgRef[0] != compID || imgRef[1] != 0 {
+		t.Fatalf("expected MiniMaxH3AddGuide image from GetVideoComponents:0, got %+v", imgRef)
+	}
+	if len(audRef) != 2 || audRef[0] != compID || audRef[1] != 1 {
+		t.Fatalf("expected MiniMaxH3AddGuide audio from GetVideoComponents:1, got %+v", audRef)
+	}
+
+	// Verify MiniMaxH3ContextWindows at node 48 with half-window carry_frames
+	cw, ok := graph["48"].(map[string]any)
+	if !ok || cw["class_type"] != "MiniMaxH3ContextWindows" {
+		t.Fatalf("expected MiniMaxH3ContextWindows at node 48, got %+v", cw)
+	}
+	cwIn := cw["inputs"].(map[string]any)
+	if cwIn["context_length"] != 362 || cwIn["context_overlap"] != 175 || cwIn["carry_frames"] != 175 || cwIn["sequential_steps"] != 4 {
+		t.Fatalf("unexpected MiniMaxH3ContextWindows inputs: %+v", cwIn)
+	}
+}

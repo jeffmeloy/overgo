@@ -43,6 +43,53 @@ type ShotPacing struct {
 	ExceedsRenderLimit bool    `json:"exceeds_render_limit"`
 }
 
+// AlignH3Frames snaps frames UP onto MiniMax H3's 17*k + 5 temporal latent grid (min 5).
+func AlignH3Frames(frames int) int {
+	if frames <= 5 {
+		return 5
+	}
+	rem := (frames - 5) % 17
+	if rem == 0 {
+		return frames
+	}
+	return frames + (17 - rem)
+}
+
+// AlignH3FramesDown snaps frames DOWN onto MiniMax H3's 17*k + 5 temporal latent grid (min 5).
+func AlignH3FramesDown(frames int) int {
+	if frames <= 5 {
+		return 5
+	}
+	return 5 + ((frames-5)/17)*17
+}
+
+// DeriveHalfClipOverlapFrames computes the multi-second overlap frame count from a previous
+// clip's length so the next continuous_latent clip seeds its latent prefix from the last half
+// (default ratio=0.50) of the previous clip, snapped onto MiniMax H3's 17*k + 5 grid.
+func DeriveHalfClipOverlapFrames(prevFrames int, ratio float64, maxOverlap int) int {
+	if prevFrames <= 5 {
+		return 5
+	}
+	if ratio <= 0 {
+		ratio = 0.50
+	}
+	if ratio < 0.10 {
+		ratio = 0.10
+	}
+	if ratio > 0.65 {
+		ratio = 0.65
+	}
+	target := int(math.Round(float64(prevFrames) * ratio))
+	if maxOverlap > 0 && target > maxOverlap {
+		target = maxOverlap
+	}
+	// Always keep overlap strictly shorter than the source clip so we carry the trailing half.
+	if target >= prevFrames {
+		target = prevFrames - 1
+	}
+	return AlignH3FramesDown(target)
+}
+
 // DeriveSegmentLimitSeconds derives the single authoritative per-segment frame and second
 // limit from the project's VRAMPlan snapped onto MiniMax H3's 17*k + 5 temporal latent grid.
 func DeriveSegmentLimitSeconds(cfg ProjectConfig, plan VRAMPlan) (int, float64) {

@@ -42,13 +42,14 @@ type AudioResult struct {
 
 // VideoResult is returned by the video render or edit stage.
 type VideoResult struct {
-	VideoRelPath     string
-	PreviewRelPath   string
-	LatentTailPath   string
-	ContinuationMode string
-	Segments         int
-	QAScore          float64
-	QANotes          string
+	VideoRelPath       string
+	PreviewRelPath     string
+	LatentTailPath     string
+	ContinuationMode   string
+	GuideOverlapFrames int // exact anchored overlap frames seeded at frame_idx=0 from previous clip's tail
+	Segments           int
+	QAScore            float64
+	QANotes            string
 }
 
 // CompositeResult returns both the stitched video and its synchronized SRT subtitles.
@@ -1235,20 +1236,16 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		dur = shot.TargetSeconds
 	}
 	frames := int(math.Ceil(dur * float64(fps)))
-	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
-		// Reserve 5 guide overlap frames so net story duration survives the 5-frame seam trim.
-		frames += 5
-	}
 	maxSeg := maxInt(fps, p.VRAMPlan.MaxFramesPerSegment)
-	if frames > maxSeg {
-		frames = maxSeg
-	}
 
 	// If MiniMax H3 is selected AND a ComfyUI H3 worker URL is configured, dispatch directly
-	// to the H3 worker with uploaded character cards, LoRA chain, and validated tail state.
+	// to the H3 worker with uploaded character cards, LoRA chain, and validated last-half tail state.
 	isH3 := p.Config.VideoEngine == EngineMiniMaxH3FL2VA || p.Config.VideoEngine == EngineMiniMaxH3Ref2VA
 	if isH3 && strings.TrimSpace(p.Config.ComfyURL) != "" {
 		return b.renderViaComfyH3(ctx, p, shot, attemptID, prompt, loras, parentTailPath, frames, fps, maxSeg, dur)
+	}
+	if frames > maxSeg {
+		frames = maxSeg
 	}
 
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
@@ -1379,6 +1376,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	contMode := "new_clip"
 	validatedTail := ""
 	parentLastFrameRel := ""
+	parentTailClipRel := ""
+	parentOverlapFrames := 0
 	var parentTailFramesRel []string
 	parentTailAudioRel := ""
 	if shot.Mode == "continue" {
@@ -1390,6 +1389,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		contMode = res.Mode
 		if res.State != nil {
 			parentLastFrameRel = strings.TrimSpace(res.State.LastFramePNGPath)
+			parentTailClipRel = strings.TrimSpace(res.State.TailClipPath)
+			parentOverlapFrames = res.State.OverlapFrames
 			parentTailFramesRel = append([]string(nil), res.State.TailFramePaths...)
 			parentTailAudioRel = strings.TrimSpace(res.State.TailAudioWAVPath)
 		}
@@ -1433,14 +1434,28 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 
-	// True seamless continuity: for continuous_latent shots, anchor the previous shot's
-	// closing 5-frame motion clip + 0.21s audio tail (or closing frame) at frame_idx=0
-	// inside MiniMax H3's Video+Audio VAE latent space via MiniMaxH3AddGuide!
+	// True seamless continuity: for continuous_latent shots, prefer anchoring the ENTIRE last half
+	// of the previous clip (TailClipPath, 17*k+5 frames + stereo audio) at frame_idx=0 inside
+	// MiniMax H3's Video+Audio VAE latent space via LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide!
+	// Falls back cleanly to legacy 5-frame PNGs + WAV or closing frame when older tails exist.
+	var startGuideVideoAbs string
 	var startGuideAbs string
 	var startGuideFramesAbs []string
 	var startGuideAudioAbs string
+	guideOverlapFrames := 0
 	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
-		if len(parentTailFramesRel) == 5 {
+		if parentTailClipRel != "" {
+			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailClipRel))
+			if _, err := os.Stat(cand); err == nil {
+				startGuideVideoAbs = cand
+				if parentOverlapFrames >= 5 {
+					guideOverlapFrames = AlignH3FramesDown(parentOverlapFrames)
+				} else {
+					guideOverlapFrames = 5
+				}
+			}
+		}
+		if startGuideVideoAbs == "" && len(parentTailFramesRel) == 5 {
 			allOK := true
 			for _, rel := range parentTailFramesRel {
 				cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
@@ -1452,15 +1467,18 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			}
 			if !allOK {
 				startGuideFramesAbs = nil
+			} else {
+				guideOverlapFrames = 5
 			}
 		}
-		if len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
+		if startGuideVideoAbs == "" && len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentLastFrameRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideAbs = cand
+				guideOverlapFrames = 1
 			}
 		}
-		if parentTailAudioRel != "" {
+		if startGuideVideoAbs == "" && parentTailAudioRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailAudioRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideAudioAbs = cand
@@ -1477,6 +1495,38 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			}
 		}
 	}
+
+	// Reserve the anchored prefix frames (e.g., last half of previous clip) on top of net target
+	// duration so the rendered clip carries the full anchored prefix PLUS the full new story beat!
+	// Whenever total frames exceed MiniMax H3's 362f (15.08s) single-window ceiling, engage
+	// MiniMaxH3ContextWindows with half-window sequential carry_frames automatically.
+	renderFrames := AlignH3Frames(frames + guideOverlapFrames)
+	ctxWindowFrames := 0
+	ctxWindowOverlap := 0
+	if renderFrames > 362 {
+		ctxWindowFrames = p.Config.ContextWindowFrames
+		if ctxWindowFrames < 124 || ctxWindowFrames > 362 {
+			ctxWindowFrames = 362
+		}
+		ctxWindowFrames = AlignH3FramesDown(ctxWindowFrames)
+		ctxWindowOverlap = DeriveHalfClipOverlapFrames(ctxWindowFrames, p.Config.ContinuationOverlapRatio, ctxWindowFrames/2)
+		// Cap total clip length safely so memory/runtime stay bounded (max ~22.2s = 532f on 24GB, ~28s = 668f on 48GB).
+		hardCap := 532
+		if p.VRAMPlan.BudgetVRAMGB >= 40 {
+			hardCap = 668
+		}
+		if renderFrames > hardCap {
+			renderFrames = AlignH3FramesDown(hardCap)
+		}
+	} else if maxSeg > 0 && renderFrames > maxSeg {
+		// Inside single-window mode, if net+overlap exceeds maxSeg but <=362, allow up to 362 when sparse attention is on.
+		if p.Config.UseSparseAttention && renderFrames <= 362 {
+			// keep full native H3 window up to 362f (15.08s)
+		} else {
+			renderFrames = AlignH3FramesDown(maxSeg)
+		}
+	}
+	frames = renderFrames
 
 	steps := p.Config.VideoSteps
 	if steps <= 0 {
@@ -1519,30 +1569,34 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
-		Graph:               graph,
-		UNETFile:            customUNet,
-		Prompt:              prompt,
-		Width:               p.Config.Width,
-		Height:              p.Config.Height,
-		Frames:              frames,
-		FPS:                 fps,
-		Steps:               steps,
-		Seed:                shot.Seed,
-		SamplerName:         samplerName,
-		SchedulerName:       schedulerName,
-		ShiftVideo:          shiftVideo,
-		ShiftAudio:          shiftAudio,
-		UseSpeedLoRA:        useSpeedLoRA,
-		LoRAs:               loraNodes,
-		RefImagePaths:       refPaths,
-		StartGuideImagePath: startGuideAbs,
-		StartGuideFrames:    startGuideFramesAbs,
-		StartGuideAudioPath: startGuideAudioAbs,
-		ParentTailFile:      validatedTail,
-		LatentUpscaleModel:  latentUpscaler,
-		RefineWidth:         refW,
-		RefineHeight:        refH,
-		UseSparseAttention:  p.Config.UseSparseAttention,
+		Graph:                  graph,
+		UNETFile:               customUNet,
+		Prompt:                 prompt,
+		Width:                  p.Config.Width,
+		Height:                 p.Config.Height,
+		Frames:                 frames,
+		FPS:                    fps,
+		Steps:                  steps,
+		Seed:                   shot.Seed,
+		SamplerName:            samplerName,
+		SchedulerName:          schedulerName,
+		ShiftVideo:             shiftVideo,
+		ShiftAudio:             shiftAudio,
+		UseSpeedLoRA:           useSpeedLoRA,
+		LoRAs:                  loraNodes,
+		RefImagePaths:          refPaths,
+		StartGuideVideoPath:    startGuideVideoAbs,
+		StartGuideImagePath:    startGuideAbs,
+		StartGuideFrames:       startGuideFramesAbs,
+		StartGuideAudioPath:    startGuideAudioAbs,
+		ParentTailFile:         validatedTail,
+		ContextWindowFrames:    ctxWindowFrames,
+		ContextWindowOverlap:   ctxWindowOverlap,
+		ContextSequentialSteps: maxInt(2, steps/2),
+		LatentUpscaleModel:     latentUpscaler,
+		RefineWidth:            refW,
+		RefineHeight:           refH,
+		UseSparseAttention:     p.Config.UseSparseAttention,
 	})
 	if err != nil {
 		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)
@@ -1556,15 +1610,28 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		return VideoResult{}, err
 	}
 
-	// Extract final frame AND final 5-frame motion clip + 0.21s 32kHz audio tail
-	// so the next continuous_latent shot anchors motion velocity & acoustics seamlessly!
+	// Extract final frame, trailing LAST-HALF video+audio MP4 (default 50% of clip snapped onto
+	// H3's 17*k+5 grid), and legacy 5-frame fallback so the next continuous_latent shot seeds its
+	// latent prefix from the full last half of this clip (motion velocity, room geometry, voices)!
 	lastFrameRel := fmt.Sprintf("video/%s/%s_last_frame.png", shot.ID, attemptID)
 	lastFrameAbs, cleanLastFrame, _ := b.store.ArtifactPath(p.ID, lastFrameRel)
 	if err := ExtractLastFramePNG(ctx, abs, lastFrameAbs); err != nil {
 		cleanLastFrame = ""
 	}
+	netRenderedFrames := frames - guideOverlapFrames
+	if netRenderedFrames < 39 {
+		netRenderedFrames = frames
+	}
+	desiredOverlap := DeriveHalfClipOverlapFrames(netRenderedFrames, p.Config.ContinuationOverlapRatio, 175)
+	tailClipAbs, actualOverlap := ExtractTailClipVideo(ctx, abs, filepath.Dir(abs), attemptID, desiredOverlap, fps)
 	tailFramesAbs, tailAudioAbs := ExtractTailClip5Frames(ctx, abs, filepath.Dir(abs), attemptID)
 	projDir := b.store.ProjectDir(p.ID)
+	tailClipRel := ""
+	if tailClipAbs != "" {
+		if r, rErr := filepath.Rel(projDir, tailClipAbs); rErr == nil {
+			tailClipRel = filepath.ToSlash(r)
+		}
+	}
 	var tailFramesRel []string
 	for _, tf := range tailFramesAbs {
 		if r, rErr := filepath.Rel(projDir, tf); rErr == nil {
@@ -1587,21 +1654,25 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			Width:            p.Config.Width,
 			Height:           p.Config.Height,
 			FPS:              fps,
+			TailFrames:       actualOverlap,
+			OverlapFrames:    actualOverlap,
 			HasAudioLatent:   true,
 			LastFramePNGPath: cleanLastFrame,
+			TailClipPath:     tailClipRel,
 			TailFramePaths:   tailFramesRel,
 			TailAudioWAVPath: tailAudioRel,
 		}, nil)
 	}
 
 	return VideoResult{
-		VideoRelPath:     rel,
-		PreviewRelPath:   rel,
-		LatentTailPath:   cleanTail,
-		ContinuationMode: contMode,
-		Segments:         maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
-		QAScore:          0.92,
-		QANotes:          fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %d LoRAs)", graph, len(loraNodes)),
+		VideoRelPath:       rel,
+		PreviewRelPath:     rel,
+		LatentTailPath:     cleanTail,
+		ContinuationMode:   contMode,
+		GuideOverlapFrames: guideOverlapFrames,
+		Segments:           maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
+		QAScore:            0.92,
+		QANotes:            fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %df total, %df anchored prefix, %d LoRAs)", graph, frames, guideOverlapFrames, len(loraNodes)),
 	}, nil
 }
 

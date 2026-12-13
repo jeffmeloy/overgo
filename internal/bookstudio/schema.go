@@ -134,10 +134,12 @@ type ProjectConfig struct {
 	VideoSteps         int           `json:"video_steps,omitempty"`
 	FlavourSkill       string        `json:"flavour_skill,omitempty"`
 	CrossfadeSec       float64       `json:"crossfade_sec,omitempty"`
-	LatentUpscale      bool          `json:"latent_upscale,omitempty"`
-	RefineWidth        int           `json:"refine_width,omitempty"`
-	RefineHeight       int           `json:"refine_height,omitempty"`
-	UseSparseAttention bool          `json:"use_sparse_attention,omitempty"`
+	LatentUpscale            bool    `json:"latent_upscale,omitempty"`
+	RefineWidth              int     `json:"refine_width,omitempty"`
+	RefineHeight             int     `json:"refine_height,omitempty"`
+	UseSparseAttention       bool    `json:"use_sparse_attention,omitempty"`
+	ContinuationOverlapRatio float64 `json:"continuation_overlap_ratio,omitempty"` // fraction of previous clip seeded into next clip's latent prefix (default 0.50 = last half)
+	ContextWindowFrames      int     `json:"context_window_frames,omitempty"`      // optional MiniMax H3 rolling context window length on 17*k+5 grid (default 362 when >362f)
 }
 
 // LoRASelection binds one catalog or custom LoRA with a weight.
@@ -435,8 +437,9 @@ type ShotAttempt struct {
 	RangeStartSec    float64         `json:"range_start_sec,omitempty"`
 	RangeEndSec      float64         `json:"range_end_sec,omitempty"`
 	FixFramePath     string          `json:"fix_frame_path,omitempty"`
-	ContinuationMode string          `json:"continuation_mode,omitempty"`
-	QAScore          float64         `json:"qa_score"`
+	ContinuationMode   string          `json:"continuation_mode,omitempty"`
+	GuideOverlapFrames int             `json:"guide_overlap_frames,omitempty"` // exact anchored overlap frames seeded at frame_idx=0 from previous clip's tail
+	QAScore            float64         `json:"qa_score"`
 	QANotes          string          `json:"qa_notes,omitempty"`
 	CreatedAt        time.Time       `json:"created_at"`
 }

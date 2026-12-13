@@ -217,3 +217,27 @@ func TestRegenerateShotUsesH3DirectorPrompt(t *testing.T) {
 		t.Fatalf("expected RegenerateShot to use sh.DirectorPrompt for MiniMax H3, got %q", sh.Attempts[0].Prompt)
 	}
 }
+
+func TestHalfClipOverlapAndLongWindowPlan(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.VRAMBudgetGB = 24.0
+	cfg.Width = 960
+	cfg.Height = 544
+	cfg.FPS = 24
+	cfg.VideoEngine = EngineMiniMaxH3Ref2VA
+	cfg.UseSparseAttention = true
+
+	plan := DeriveVRAMPlan(cfg)
+	if plan.MaxFramesPerSegment != 362 {
+		t.Fatalf("expected L4 sparse H3 MaxFramesPerSegment=362 (15.08s), got %d", plan.MaxFramesPerSegment)
+	}
+	if plan.ContinuationOverlap != 175 {
+		t.Fatalf("expected 50%% half-clip overlap=175 (7.29s on 17k+5 grid), got %d", plan.ContinuationOverlap)
+	}
+	if got := DeriveHalfClipOverlapFrames(192, 0.50, 175); got != 90 {
+		t.Fatalf("DeriveHalfClipOverlapFrames(192, 0.50) = %d, want 90 (3.75s)", got)
+	}
+	if got := DeriveHalfClipOverlapFrames(294, 0.50, 175); got != 141 {
+		t.Fatalf("DeriveHalfClipOverlapFrames(294, 0.50) = %d, want 141 (5.88s)", got)
+	}
+}

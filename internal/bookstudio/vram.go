@@ -133,20 +133,21 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 	}
 
 	isH3 := cfg.VideoEngine == EngineMiniMaxH3FL2VA || cfg.VideoEngine == EngineMiniMaxH3Ref2VA
-	if isH3 {
-		plan.ContinuationOverlap = 22
-	} else {
-		plan.ContinuationOverlap = 9
-	}
 
 	// Max frames per diffusion pass derived from usable VRAM and resolution.
+	// MiniMax H3's native trained temporal range is 124-362 frames (~5.2-15.08s @ 24 fps),
+	// and BlockSparseAttention + MiniMaxH3LowVRAM + MiniMaxH3ContextWindows scale cleanly to 15-22s.
 	switch {
 	case usable >= 40:
-		plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*10)/math.Sqrt(pixelRatio))), fps*4, fps*15)
+		if isH3 && cfg.UseSparseAttention {
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*16)/math.Sqrt(pixelRatio))), fps*8, fps*22)
+		} else {
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*10)/math.Sqrt(pixelRatio))), fps*4, fps*15)
+		}
 	case usable >= 20: // Colab L4 24 GB (~21.6 GB usable)
 		if isH3 && cfg.UseSparseAttention {
-			// BlockSparseAttention + MiniMaxH3LowVRAM chunking supports up to ~9s (209 H3 frames) on 24 GB L4.
-			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*9)/math.Sqrt(pixelRatio))), fps*4, fps*9)
+			// BlockSparseAttention + MiniMaxH3LowVRAM supports MiniMax H3's full 15s (362f = 17*21+5) native window on 24 GB L4.
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*15)/math.Sqrt(pixelRatio))), fps*8, 362)
 		} else {
 			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*5)/math.Sqrt(pixelRatio))), fps*3, fps*8)
 		}
@@ -154,6 +155,18 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 		plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*4)/math.Sqrt(pixelRatio))), fps*2, fps*5)
 	default: // 8-12 GB consumer card
 		plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*3)/math.Sqrt(pixelRatio))), fps*2, fps*4)
+	}
+
+	if isH3 {
+		// Seed each continuous_latent shot's latent prefix from the last half (default 50%)
+		// of the previous clip, snapped onto H3's 17*k + 5 temporal latent grid (e.g. 175f = 7.29s on a 362f clip).
+		ratio := cfg.ContinuationOverlapRatio
+		if ratio <= 0 {
+			ratio = 0.50
+		}
+		plan.ContinuationOverlap = DeriveHalfClipOverlapFrames(plan.MaxFramesPerSegment, ratio, plan.MaxFramesPerSegment/2)
+	} else {
+		plan.ContinuationOverlap = 9
 	}
 
 	// LoRA runtime overhead: on-the-fly low-rank application keeps memory tiny (~0.25 GB/LoRA).

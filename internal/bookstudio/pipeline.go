@@ -428,53 +428,131 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 			ss.ModelSwaps++
 			r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to Image model: %s", p.Config.ImageModel))
 		}
-		for i := range p.Characters {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			c := &p.Characters[i]
-			if c.TurnaroundSheetPath == "" {
-				cardPrompt := buildCharacterTurnaroundPrompt(*c)
-				rel, err := backend.GenerateImage(ctx, p, cardPrompt, fmt.Sprintf("assets/%s_card.png", c.ID))
-				if err != nil {
+		refBackend, hasRefBackend := backend.(RefImageBackend)
+		useTwoPassCards := hasRefBackend && strings.TrimSpace(p.Config.ComfyURL) != "" && !p.Config.DryRun
+		if useTwoPassCards {
+			// Batch 1a (FLUX.1-Krea-dev loaded ONCE): 1024x1024 hero close-up portraits
+			// + single full-resolution 1344x768 empty architectural location plates & prop stills.
+			for i := range p.Characters {
+				if err := ctx.Err(); err != nil {
 					return err
 				}
-				c.TurnaroundSheetPath = rel
-				c.FaceImagePath = rel
-				c.BodyImagePath = rel
-			}
-			done++
-			ss.Completed = done
-			p.StageStatus[st] = ss
-			_ = r.store.Save(p)
-		}
-		for i := range p.Locations {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			loc := &p.Locations[i]
-			if loc.GridSheetPath == "" && loc.ImagePath == "" {
-				var locPrompt, outRel string
-				if strings.EqualFold(loc.Kind, "prop") {
-					locPrompt = loc.VisualPrompt
-					outRel = fmt.Sprintf("assets/%s.png", loc.ID)
-				} else {
-					locPrompt = buildLocationGridPrompt(*loc)
-					outRel = fmt.Sprintf("assets/%s_grid2x2.png", loc.ID)
+				c := &p.Characters[i]
+				if c.TurnaroundSheetPath == "" && c.FaceImagePath == "" {
+					rel, err := refBackend.GenerateSizedImage(ctx, p, buildCharacterHeroPortraitPrompt(*c), fmt.Sprintf("assets/%s_portrait.png", c.ID), 1024, 1024)
+					if err != nil {
+						return err
+					}
+					c.FaceImagePath = rel
+					_ = r.store.Save(p)
 				}
-				rel, err := backend.GenerateImage(ctx, p, locPrompt, outRel)
-				if err != nil {
+			}
+			for i := range p.Locations {
+				if err := ctx.Err(); err != nil {
 					return err
 				}
-				loc.ImagePath = rel
-				if !strings.EqualFold(loc.Kind, "prop") {
-					loc.GridSheetPath = rel
+				loc := &p.Locations[i]
+				if loc.GridSheetPath == "" && loc.ImagePath == "" {
+					var locPrompt, outRel string
+					if strings.EqualFold(loc.Kind, "prop") {
+						locPrompt = loc.VisualPrompt
+						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+					} else {
+						locPrompt = buildLocationEstablishingPrompt(*loc)
+						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+					}
+					rel, err := refBackend.GenerateSizedImage(ctx, p, locPrompt, outRel, 1344, 768)
+					if err != nil {
+						return err
+					}
+					loc.ImagePath = rel
+					if !strings.EqualFold(loc.Kind, "prop") {
+						loc.GridSheetPath = rel
+					}
 				}
+				done++
+				ss.Completed = done
+				p.StageStatus[st] = ss
+				_ = r.store.Save(p)
 			}
-			done++
-			ss.Completed = done
-			p.StageStatus[st] = ss
-			_ = r.store.Save(p)
+			// Batch 1b (FLUX.1-Kontext-dev loaded ONCE): identity-locked 768x1024 full-body
+			// standing views conditioned on each verified hero portrait, then lossless Go diptych stitch.
+			for i := range p.Characters {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				c := &p.Characters[i]
+				if c.TurnaroundSheetPath == "" && c.FaceImagePath != "" {
+					bodyRel, err := refBackend.GenerateRefGuidedImage(ctx, p, buildCharacterFullBodyFromPortraitPrompt(*c), c.FaceImagePath, fmt.Sprintf("assets/%s_fullbody.png", c.ID), 768, 1024)
+					if err != nil {
+						return err
+					}
+					c.BodyImagePath = bodyRel
+					cardAbs, cardRel, err := r.store.ArtifactPath(p.ID, fmt.Sprintf("assets/%s_card.png", c.ID))
+					if err != nil {
+						return err
+					}
+					faceAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(c.FaceImagePath))
+					bodyAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(bodyRel))
+					if err := StitchCharacterDiptych(faceAbs, bodyAbs, cardAbs); err != nil {
+						return err
+					}
+					c.TurnaroundSheetPath = cardRel
+				}
+				done++
+				ss.Completed = done
+				p.StageStatus[st] = ss
+				_ = r.store.Save(p)
+			}
+		} else {
+			for i := range p.Characters {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				c := &p.Characters[i]
+				if c.TurnaroundSheetPath == "" {
+					cardPrompt := buildCharacterTurnaroundPrompt(*c)
+					rel, err := backend.GenerateImage(ctx, p, cardPrompt, fmt.Sprintf("assets/%s_card.png", c.ID))
+					if err != nil {
+						return err
+					}
+					c.TurnaroundSheetPath = rel
+					c.FaceImagePath = rel
+					c.BodyImagePath = rel
+				}
+				done++
+				ss.Completed = done
+				p.StageStatus[st] = ss
+				_ = r.store.Save(p)
+			}
+			for i := range p.Locations {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				loc := &p.Locations[i]
+				if loc.GridSheetPath == "" && loc.ImagePath == "" {
+					var locPrompt, outRel string
+					if strings.EqualFold(loc.Kind, "prop") {
+						locPrompt = loc.VisualPrompt
+						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+					} else {
+						locPrompt = buildLocationEstablishingPrompt(*loc)
+						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+					}
+					rel, err := backend.GenerateImage(ctx, p, locPrompt, outRel)
+					if err != nil {
+						return err
+					}
+					loc.ImagePath = rel
+					if !strings.EqualFold(loc.Kind, "prop") {
+						loc.GridSheetPath = rel
+					}
+				}
+				done++
+				ss.Completed = done
+				p.StageStatus[st] = ss
+				_ = r.store.Save(p)
+			}
 		}
 		// Bake 3D Action Director spatial blocking passes (Pose, Depth, Shaded, End-Keyframe)
 		// and compile deterministic baseline H3 prompts before Batch 2 VLM/Director pass.
@@ -1029,29 +1107,52 @@ func locationSheetImagePath(l AssetCard) string {
 	return nonEmpty(l.GridSheetPath, l.ImagePath)
 }
 
-func buildCharacterTurnaroundPrompt(c CharacterCard) string {
+func cleanCharacterVisualPrompt(c CharacterCard) string {
 	clean := strings.TrimSpace(c.VisualPrompt)
-	// Strip single-portrait and outdoor-weather phrasing so every character card is a clean neutral studio sheet.
 	for _, rm := range []string{", 35mm cinema portrait.", "35mm cinema portrait.", ", 35mm cinema portrait", "rain-slicked ", "rain-soaked ", "wet "} {
 		clean = strings.ReplaceAll(clean, rm, "")
 	}
-	clean = strings.TrimRight(strings.TrimSpace(clean), "., ")
+	return strings.TrimRight(strings.TrimSpace(clean), "., ")
+}
+
+func buildCharacterHeroPortraitPrompt(c CharacterCard) string {
+	clean := cleanCharacterVisualPrompt(c)
 	return fmt.Sprintf(
-		"16:9 live-action film production character turnaround reference sheet on a plain solid neutral mid-grey studio cyclorama backdrop with even softbox studio lighting, zero background scenery, zero outdoor elements, zero rain, zero text or labels: left third displays two crisp close-up head-and-shoulders portraits (front-facing and 3/4 view), right two-thirds displays four full-body head-to-toe standing turnaround views side-by-side (front, 3/4, side profile, back) of the exact same person wearing identical costume: %s. Photorealistic 35mm film stills.",
+		"Authentic 35mm film studio close-up head-and-shoulders portrait photograph on a plain solid neutral mid-grey studio cyclorama backdrop with soft balanced three-point key lighting, natural human skin pores and fine hair texture, eyes sharp in focus looking calmly slightly off-camera: %s. Shot on 85mm cinema prime lens, subtle Kodak 35mm film grain, realistic costume tailoring and fabric weave.",
 		clean,
 	)
 }
 
-func buildLocationGridPrompt(l AssetCard) string {
+func buildCharacterFullBodyFromPortraitPrompt(c CharacterCard) string {
+	clean := cleanCharacterVisualPrompt(c)
+	return fmt.Sprintf(
+		"Keep the exact same person, identical face, hair, age, and facial features from the reference portrait, now photographed head-to-toe in a single full-body standing studio reference portrait centered on the exact same plain solid neutral mid-grey studio cyclorama backdrop with soft even studio lighting, wearing the complete matching period costume with period shoes visible on the studio floor: %s. Single standing person facing slightly three-quarters toward camera, relaxed natural posture, razor-sharp face and hands, authentic 35mm film photography.",
+		clean,
+	)
+}
+
+func buildCharacterTurnaroundPrompt(c CharacterCard) string {
+	clean := cleanCharacterVisualPrompt(c)
+	return fmt.Sprintf(
+		"16:9 live-action film production two-panel character reference card on a plain solid neutral mid-grey studio cyclorama backdrop with soft balanced studio lighting: left panel shows one large close-up head-and-shoulders portrait, right panel shows one single full-body head-to-toe standing view of the exact same person wearing identical costume: %s. Authentic 35mm cinema photography.",
+		clean,
+	)
+}
+
+func buildLocationEstablishingPrompt(l AssetCard) string {
 	clean := strings.TrimRight(strings.TrimSpace(l.VisualPrompt), ". ")
 	extra := ""
 	if rev := strings.TrimRight(strings.TrimSpace(l.ReverseVisualPrompt), ". "); rev != "" {
-		extra = " Opposite walls show: " + rev + "."
+		extra = " Far background details: " + rev + "."
 	}
 	return fmt.Sprintf(
-		"16:9 clean 2x2 four-panel empty architectural film set reference grid (four distinct wide interior camera angles of the exact same room, strictly empty with zero people, zero characters, zero text): %s.%s Consistent lighting, furniture placement, and period architecture across all four panels, 35mm cinema photography.",
+		"Single full-frame 16:9 wide-angle 35mm cinema architectural establishing photograph of a completely empty film set interior with zero people: %s.%s Authentic 1902 period craftsmanship, motivated practical lighting, natural shadow depth, shot on 28mm cinema prime lens with fine 35mm film grain.",
 		clean, extra,
 	)
+}
+
+func buildLocationGridPrompt(l AssetCard) string {
+	return buildLocationEstablishingPrompt(l)
 }
 
 func assignReferenceLines(p *Project) {

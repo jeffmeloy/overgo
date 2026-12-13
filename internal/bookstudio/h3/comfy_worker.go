@@ -174,7 +174,7 @@ func BuildImageWorkflowGraph(spec ImageSpec, uploadedRefs []string) map[string]a
 	height := snap32(spec.Height, 768)
 	steps := spec.Steps
 	if steps <= 0 {
-		steps = 8
+		steps = 20
 	}
 
 	graph := map[string]any{
@@ -251,6 +251,234 @@ func BuildImageWorkflowGraph(spec ImageSpec, uploadedRefs []string) map[string]a
 		"inputs":     map[string]any{"images": []any{"65", 0}, "filename_prefix": "bookstudio_h3_asset"},
 	}
 	return graph
+}
+
+// FluxImageSpec configures a dedicated FLUX.1-Krea-dev or FLUX.1-Kontext-dev studio image render on ComfyUI.
+type FluxImageSpec struct {
+	Prompt        string
+	Width         int
+	Height        int
+	Steps         int
+	Guidance      float64
+	Seed          int64
+	UNETFile      string // defaults to flux1-krea-dev_fp8_scaled.safetensors (or flux1-dev-kontext_fp8_scaled.safetensors)
+	ClipLFile     string // defaults to clip_l.safetensors
+	T5File        string // defaults to t5xxl_fp8_e4m3fn_scaled.safetensors
+	VAEFile       string // defaults to ae.safetensors
+	FilenamePrefx string
+}
+
+// BuildFluxKreaWorkflowGraph builds a ComfyUI API graph for FLUX.1-Krea-dev (FP8 scaled)
+// for high-photorealism 35mm hero character portraits, full-res empty room plates, and prop stills.
+func BuildFluxKreaWorkflowGraph(spec FluxImageSpec) map[string]any {
+	unet := spec.UNETFile
+	if unet == "" {
+		unet = "flux1-krea-dev_fp8_scaled.safetensors"
+	}
+	clipL := spec.ClipLFile
+	if clipL == "" {
+		clipL = "clip_l.safetensors"
+	}
+	t5 := spec.T5File
+	if t5 == "" {
+		t5 = "t5xxl_fp8_e4m3fn_scaled.safetensors"
+	}
+	vae := spec.VAEFile
+	if vae == "" {
+		vae = "ae.safetensors"
+	}
+	w := snap32(spec.Width, 1024)
+	h := snap32(spec.Height, 1024)
+	steps := spec.Steps
+	if steps <= 0 {
+		steps = 28
+	}
+	guidance := spec.Guidance
+	if guidance <= 0 {
+		guidance = 3.5
+	}
+	prefix := spec.FilenamePrefx
+	if prefix == "" {
+		prefix = "bookstudio_krea_asset"
+	}
+	return map[string]any{
+		"1": map[string]any{
+			"class_type": "UNETLoader",
+			"inputs":     map[string]any{"unet_name": unet, "weight_dtype": "default"},
+		},
+		"2": map[string]any{
+			"class_type": "DualCLIPLoader",
+			"inputs":     map[string]any{"clip_name1": clipL, "clip_name2": t5, "type": "flux", "device": "default"},
+		},
+		"3": map[string]any{
+			"class_type": "VAELoader",
+			"inputs":     map[string]any{"vae_name": vae},
+		},
+		"4": map[string]any{
+			"class_type": "CLIPTextEncode",
+			"inputs":     map[string]any{"clip": []any{"2", 0}, "text": spec.Prompt},
+		},
+		"5": map[string]any{
+			"class_type": "FluxGuidance",
+			"inputs":     map[string]any{"conditioning": []any{"4", 0}, "guidance": guidance},
+		},
+		"6": map[string]any{
+			"class_type": "CLIPTextEncode",
+			"inputs":     map[string]any{"clip": []any{"2", 0}, "text": ""},
+		},
+		"7": map[string]any{
+			"class_type": "EmptySD3LatentImage",
+			"inputs":     map[string]any{"width": w, "height": h, "batch_size": 1},
+		},
+		"8": map[string]any{
+			"class_type": "KSampler",
+			"inputs": map[string]any{
+				"model":        []any{"1", 0},
+				"positive":     []any{"5", 0},
+				"negative":     []any{"6", 0},
+				"latent_image": []any{"7", 0},
+				"seed":         spec.Seed,
+				"steps":        steps,
+				"cfg":          1.0,
+				"sampler_name": "euler",
+				"scheduler":    "simple",
+				"denoise":      1.0,
+			},
+		},
+		"9": map[string]any{
+			"class_type": "VAEDecode",
+			"inputs":     map[string]any{"samples": []any{"8", 0}, "vae": []any{"3", 0}},
+		},
+		"90": map[string]any{
+			"class_type": "SaveImage",
+			"inputs":     map[string]any{"images": []any{"9", 0}, "filename_prefix": prefix},
+		},
+	}
+}
+
+// BuildFluxKontextWorkflowGraph builds a ComfyUI API graph for FLUX.1-Kontext-dev (FP8 scaled)
+// conditioned on an uploaded hero portrait via FluxKontextImageScale -> VAEEncode -> ReferenceLatent,
+// producing a single high-resolution identity-locked full-body standing reference view.
+func BuildFluxKontextWorkflowGraph(spec FluxImageSpec, uploadedRef string) map[string]any {
+	unet := spec.UNETFile
+	if unet == "" {
+		unet = "flux1-dev-kontext_fp8_scaled.safetensors"
+	}
+	clipL := spec.ClipLFile
+	if clipL == "" {
+		clipL = "clip_l.safetensors"
+	}
+	t5 := spec.T5File
+	if t5 == "" {
+		t5 = "t5xxl_fp8_e4m3fn_scaled.safetensors"
+	}
+	vae := spec.VAEFile
+	if vae == "" {
+		vae = "ae.safetensors"
+	}
+	w := snap32(spec.Width, 768)
+	h := snap32(spec.Height, 1024)
+	steps := spec.Steps
+	if steps <= 0 {
+		steps = 24
+	}
+	guidance := spec.Guidance
+	if guidance <= 0 {
+		guidance = 2.5
+	}
+	prefix := spec.FilenamePrefx
+	if prefix == "" {
+		prefix = "bookstudio_kontext_asset"
+	}
+	return map[string]any{
+		"1": map[string]any{
+			"class_type": "UNETLoader",
+			"inputs":     map[string]any{"unet_name": unet, "weight_dtype": "default"},
+		},
+		"2": map[string]any{
+			"class_type": "DualCLIPLoader",
+			"inputs":     map[string]any{"clip_name1": clipL, "clip_name2": t5, "type": "flux", "device": "default"},
+		},
+		"3": map[string]any{
+			"class_type": "VAELoader",
+			"inputs":     map[string]any{"vae_name": vae},
+		},
+		"10": map[string]any{
+			"class_type": "LoadImage",
+			"inputs":     map[string]any{"image": uploadedRef},
+		},
+		"11": map[string]any{
+			"class_type": "FluxKontextImageScale",
+			"inputs":     map[string]any{"image": []any{"10", 0}},
+		},
+		"12": map[string]any{
+			"class_type": "VAEEncode",
+			"inputs":     map[string]any{"pixels": []any{"11", 0}, "vae": []any{"3", 0}},
+		},
+		"4": map[string]any{
+			"class_type": "CLIPTextEncode",
+			"inputs":     map[string]any{"clip": []any{"2", 0}, "text": spec.Prompt},
+		},
+		"13": map[string]any{
+			"class_type": "ReferenceLatent",
+			"inputs":     map[string]any{"conditioning": []any{"4", 0}, "latent": []any{"12", 0}},
+		},
+		"5": map[string]any{
+			"class_type": "FluxGuidance",
+			"inputs":     map[string]any{"conditioning": []any{"13", 0}, "guidance": guidance},
+		},
+		"6": map[string]any{
+			"class_type": "CLIPTextEncode",
+			"inputs":     map[string]any{"clip": []any{"2", 0}, "text": ""},
+		},
+		"7": map[string]any{
+			"class_type": "EmptySD3LatentImage",
+			"inputs":     map[string]any{"width": w, "height": h, "batch_size": 1},
+		},
+		"8": map[string]any{
+			"class_type": "KSampler",
+			"inputs": map[string]any{
+				"model":        []any{"1", 0},
+				"positive":     []any{"5", 0},
+				"negative":     []any{"6", 0},
+				"latent_image": []any{"7", 0},
+				"seed":         spec.Seed,
+				"steps":        steps,
+				"cfg":          1.0,
+				"sampler_name": "euler",
+				"scheduler":    "simple",
+				"denoise":      1.0,
+			},
+		},
+		"9": map[string]any{
+			"class_type": "VAEDecode",
+			"inputs":     map[string]any{"samples": []any{"8", 0}, "vae": []any{"3", 0}},
+		},
+		"90": map[string]any{
+			"class_type": "SaveImage",
+			"inputs":     map[string]any{"images": []any{"9", 0}, "filename_prefix": prefix},
+		},
+	}
+}
+
+// RenderFluxKrea queues FLUX.1-Krea-dev on ComfyUI and downloads the resulting PNG bytes.
+func (w *ComfyWorker) RenderFluxKrea(ctx context.Context, spec FluxImageSpec) ([]byte, error) {
+	if w.BaseURL == "" {
+		return nil, fmt.Errorf("comfy worker URL is empty")
+	}
+	return w.queueAndDownload(ctx, BuildFluxKreaWorkflowGraph(spec))
+}
+
+// RenderFluxKontext uploads refImagePath and queues FLUX.1-Kontext-dev on ComfyUI for identity-locked generation.
+func (w *ComfyWorker) RenderFluxKontext(ctx context.Context, spec FluxImageSpec, refImagePath string) ([]byte, error) {
+	if w.BaseURL == "" {
+		return nil, fmt.Errorf("comfy worker URL is empty")
+	}
+	uploaded, err := w.UploadImage(ctx, refImagePath)
+	if err != nil {
+		return nil, fmt.Errorf("upload kontext reference %s: %w", refImagePath, err)
+	}
+	return w.queueAndDownload(ctx, BuildFluxKontextWorkflowGraph(spec, uploaded))
 }
 
 func snap32(v, fallback int) int {

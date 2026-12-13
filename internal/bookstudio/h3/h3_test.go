@@ -262,3 +262,37 @@ func TestPollHistoryPrefersSaveVideoOverLoadVideoInputPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildFluxKreaAndKontextGraphs(t *testing.T) {
+	krea := BuildFluxKreaWorkflowGraph(FluxImageSpec{
+		Prompt: "35mm studio portrait of Mr. White",
+		Width:  1024,
+		Height: 1024,
+		Seed:   123,
+	})
+	if krea["1"].(map[string]any)["inputs"].(map[string]any)["unet_name"] != "flux1-krea-dev_fp8_scaled.safetensors" {
+		t.Fatalf("unexpected krea unet: %+v", krea["1"])
+	}
+	if krea["90"].(map[string]any)["class_type"] != "SaveImage" {
+		t.Fatalf("expected SaveImage at node 90, got %+v", krea["90"])
+	}
+
+	kontext := BuildFluxKontextWorkflowGraph(FluxImageSpec{
+		Prompt: "Full-body standing portrait matching reference",
+		Width:  768,
+		Height: 1024,
+		Seed:   456,
+	}, "portrait.png")
+	if kontext["1"].(map[string]any)["inputs"].(map[string]any)["unet_name"] != "flux1-dev-kontext_fp8_scaled.safetensors" {
+		t.Fatalf("unexpected kontext unet: %+v", kontext["1"])
+	}
+	if kontext["11"].(map[string]any)["class_type"] != "FluxKontextImageScale" {
+		t.Fatalf("expected FluxKontextImageScale at node 11, got %+v", kontext["11"])
+	}
+	if kontext["13"].(map[string]any)["class_type"] != "ReferenceLatent" {
+		t.Fatalf("expected ReferenceLatent at node 13, got %+v", kontext["13"])
+	}
+	if kontext["90"].(map[string]any)["class_type"] != "SaveImage" {
+		t.Fatalf("expected SaveImage at node 90, got %+v", kontext["90"])
+	}
+}

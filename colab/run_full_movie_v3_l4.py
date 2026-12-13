@@ -116,7 +116,7 @@ def phase_init(refine_w: int, refine_h: int):
         "height": 544,
         "fps": 24,
         "llm_model": "Swift-Qwen4-35B-A3B-LiberShift-MACaQ-R-Q3_K_M",
-        "image_model": "minimax-h3-image",
+        "image_model": "flux-krea-dev",
         "vlm_model": "Swift-Qwen4-35B-A3B-LiberShift-MACaQ-R-Q3_K_M",
         "tts_model": "minimax-h3-native",
         "asr_model": "nemotron-3.5-asr-streaming-0.6b",
@@ -166,17 +166,47 @@ def phase_init(refine_w: int, refine_h: int):
     reuse_verified_act1_cards(pid)
 
 
-def phase_assets():
+def phase_assets(fresh_cards: bool = False):
     base.ensure_bookstudio()
     base.start_comfy()
     pid = get_full_pid()
-    # StageAssets automatically skips any card whose image file already exists on disk!
+    pdir = base.DATA_DIR / pid
+    if fresh_cards:
+        pjson = pdir / "project.json"
+        proj = json.loads(pjson.read_text())
+        proj["config"]["image_model"] = "flux-krea-dev"
+        for c in proj.get("characters", []):
+            c["turnaround_sheet_path"] = ""
+            c["face_image_path"] = ""
+            c["body_image_path"] = ""
+            c["consistency_pass"] = False
+            c["consistency_note"] = ""
+        for l in proj.get("locations", []):
+            l["grid_sheet_path"] = ""
+            l["image_path"] = ""
+            l["reverse_image_path"] = ""
+            l["consistency_pass"] = False
+            l["consistency_note"] = ""
+        # Reset any earlier rendered attempts so renders use the new Krea+Kontext cards.
+        for ch in proj.get("chapters", []):
+            for sc in ch.get("scenes", []):
+                for sh in sc.get("shots", []):
+                    sh["selected_attempt_id"] = ""
+                    sh["attempts"] = []
+                    sh["latent_tail_path"] = ""
+                    sh["review"] = None
+        if "stage_status" in proj and "assets" in proj["stage_status"]:
+            proj["stage_status"]["assets"] = {"status": "idle"}
+        if (pdir / "assets").is_dir():
+            for old_png in (pdir / "assets").glob("*.png"):
+                old_png.unlink()
+        pjson.write_text(json.dumps(proj, indent=2))
+        print(f"[full-assets] cleared old card paths & renders on {pid} for fresh FLUX.1-Krea + Kontext cards", flush=True)
     base.run_until_stage_done(pid, "assets")
     base.stop_comfy()
-    pdir = base.DATA_DIR / pid
-    out = "/content/v3_full_new_cards.tar.gz"
+    out = "/content/v3_full_krea_cards.tar.gz"
     subprocess.run(["tar", "-czf", out, "-C", str(base.DATA_DIR), f"{pid}/assets", f"{pid}/project.json"], check=True)
-    print(f"[full-assets] packaged all 10 reference cards -> {out} ({os.path.getsize(out)/(1024*1024):.1f} MB)", flush=True)
+    print(f"[full-assets] packaged all 10 Krea+Kontext cards -> {out} ({os.path.getsize(out)/(1024*1024):.1f} MB)", flush=True)
 
 
 def iter_shots_for_acts(proj: dict, acts: list[int]) -> list[tuple[int, dict]]:
@@ -370,13 +400,14 @@ def main():
     ap.add_argument("--refine-width", type=int, default=1344)
     ap.add_argument("--refine-height", type=int, default=768)
     ap.add_argument("--force-direct", action="store_true")
+    ap.add_argument("--fresh-cards", action="store_true")
     args = ap.parse_args()
     for ph in args.phases:
         print(f"=== FULL V3 PHASE: {ph} (acts={args.acts or 'ALL'}) ===", flush=True)
         if ph == "init":
             phase_init(args.refine_width, args.refine_height)
         elif ph == "assets":
-            phase_assets()
+            phase_assets(fresh_cards=args.fresh_cards)
         elif ph == "direct":
             phase_direct(args.acts, force=args.force_direct)
         elif ph == "render":

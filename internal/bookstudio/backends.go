@@ -878,7 +878,17 @@ Return ONLY valid JSON matching:
 	}, nil
 }
 
+func isFluxKreaImageModel(model string) bool {
+	low := strings.ToLower(strings.TrimSpace(model))
+	return strings.Contains(low, "krea") || strings.Contains(low, "flux")
+}
+
 func (b *OvergoHTTPBackend) GenerateImage(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
+	if strings.TrimSpace(p.Config.ComfyURL) != "" && isFluxKreaImageModel(p.Config.ImageModel) {
+		if pngRel, err := b.GenerateSizedImage(ctx, p, prompt, outRel, 1344, 768); err == nil {
+			return pngRel, nil
+		}
+	}
 	// When MiniMax H3 ComfyUI worker is active and no dedicated Overgo image server is configured
 	// (or image_model explicitly targets H3), synthesize crisp cinema reference cards directly in H3's VAE space.
 	isH3 := p.Config.VideoEngine == EngineMiniMaxH3FL2VA || p.Config.VideoEngine == EngineMiniMaxH3Ref2VA
@@ -937,8 +947,97 @@ func freeComfyVRAM(ctx context.Context, p *Project) {
 	_ = h3.NewComfyWorker(p.Config.ComfyURL).FreeMemory(ctx)
 }
 
+// GenerateSizedImage generates a full-resolution studio reference image at exact dimensions
+// via FLUX.1-Krea-dev on ComfyUI (falling back to 20-step MiniMax-H3-Image if Flux is unavailable).
+func (b *OvergoHTTPBackend) GenerateSizedImage(ctx context.Context, p *Project, prompt, outRel string, width, height int) (string, error) {
+	if strings.TrimSpace(p.Config.ComfyURL) == "" {
+		return b.GenerateImage(ctx, p, prompt, outRel)
+	}
+	worker := h3.NewComfyWorker(p.Config.ComfyURL)
+	seed := seedFromString(outRel)
+	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".png"
+	absPNG, relPNG, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return "", err
+	}
+	if isFluxKreaImageModel(p.Config.ImageModel) {
+		if imgBytes, err := worker.RenderFluxKrea(ctx, h3.FluxImageSpec{
+			Prompt:   prompt,
+			Width:    width,
+			Height:   height,
+			Steps:    28,
+			Guidance: 3.5,
+			Seed:     seed,
+		}); err == nil && len(imgBytes) > 1024 {
+			if err := os.WriteFile(absPNG, imgBytes, 0o644); err != nil {
+				return "", err
+			}
+			return relPNG, nil
+		}
+	}
+	if imgBytes, err := worker.RenderImage(ctx, h3.ImageSpec{
+		Prompt: prompt,
+		Width:  width,
+		Height: height,
+		Steps:  20,
+		Seed:   seed,
+	}); err == nil && len(imgBytes) > 1024 {
+		if err := os.WriteFile(absPNG, imgBytes, 0o644); err != nil {
+			return "", err
+		}
+		return relPNG, nil
+	}
+	return b.generateStillViaComfyH3(ctx, p, prompt, outRel)
+}
+
+// GenerateRefGuidedImage generates an identity-locked reference image (e.g. full-body standing
+// studio view conditioned on a verified close-up portrait) via FLUX.1-Kontext-dev on ComfyUI,
+// falling back to 20-step MiniMax-H3-Image image-conditioned generation if Kontext is unavailable.
+func (b *OvergoHTTPBackend) GenerateRefGuidedImage(ctx context.Context, p *Project, prompt, refRel, outRel string, width, height int) (string, error) {
+	if strings.TrimSpace(p.Config.ComfyURL) == "" {
+		return b.GenerateImage(ctx, p, prompt, outRel)
+	}
+	worker := h3.NewComfyWorker(p.Config.ComfyURL)
+	seed := seedFromString(outRel)
+	refAbs := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(refRel))
+	outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ".png"
+	absPNG, relPNG, err := b.store.ArtifactPath(p.ID, outRel)
+	if err != nil {
+		return "", err
+	}
+	if isFluxKreaImageModel(p.Config.ImageModel) {
+		if imgBytes, err := worker.RenderFluxKontext(ctx, h3.FluxImageSpec{
+			Prompt:   prompt,
+			Width:    width,
+			Height:   height,
+			Steps:    24,
+			Guidance: 2.5,
+			Seed:     seed,
+		}, refAbs); err == nil && len(imgBytes) > 1024 {
+			if err := os.WriteFile(absPNG, imgBytes, 0o644); err != nil {
+				return "", err
+			}
+			return relPNG, nil
+		}
+	}
+	if imgBytes, err := worker.RenderImage(ctx, h3.ImageSpec{
+		Prompt:        prompt,
+		RefImagePaths: []string{refAbs},
+		Width:         width,
+		Height:        height,
+		Steps:         20,
+		Seed:          seed,
+	}); err == nil && len(imgBytes) > 1024 {
+		if err := os.WriteFile(absPNG, imgBytes, 0o644); err != nil {
+			return "", err
+		}
+		return relPNG, nil
+	}
+	return "", fmt.Errorf("reference-guided image generation failed for %s", outRel)
+}
+
 // generateStillViaComfyH3 generates a crisp cinema reference card PNG via dedicated
-// MiniMax-H3-Image (1344x768 INT8 ConvRot, 8-step euler) when installed on ComfyUI,
+// MiniMax-H3-Image (1344x768 INT8 ConvRot, 20-step euler) when installed on ComfyUI,
 // falling back to a 5-frame MiniMax H3 Ref2VA still if H3-Image weights are absent.
 func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
 	worker := h3.NewComfyWorker(p.Config.ComfyURL)
@@ -954,7 +1053,7 @@ func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Proj
 		Prompt: "Ultra-sharp 35mm cinema reference photograph, natural film grain, balanced studio key lighting, crisp facial skin texture and fabric weave: " + prompt,
 		Width:  1344,
 		Height: 768,
-		Steps:  8,
+		Steps:  20,
 		Seed:   seed,
 	}); err == nil && len(imgBytes) > 1024 {
 		if err := os.WriteFile(absPNG, imgBytes, 0o644); err != nil {

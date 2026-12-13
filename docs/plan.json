@@ -1585,7 +1585,7 @@
     },
     {
       "id": "replace-pin-4f4c71f5d82471cf",
-      "question": "Replace the restoration target of scorecard-regressed-4f4c71f5d82471cf (control 9fc75293dce5, image-gen 8 x 8, 4 steps, Kuramoto Euler; pin 93.03873200000018 ms, margin 39.71570400000019 ms) with its matched control, protocol evidence:sha256:9c9b965..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-4f4c71f5d82471cf (control 62281ce1e85c, image-gen 8 x 8, 4 steps, Kuramoto Euler; pin 93.03873200000018 ms, margin 39.71570400000019 ms) with its matched control, protocol evidence:sha256:3918de3..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1596,13 +1596,13 @@
       "replaces": {
         "key": "scorecard-regressed-4f4c71f5d82471cf",
         "pin": 93.03873200000018,
-        "control": "evidence:sha256:9c9b9651ef592165d79155e6f24f16b67aa01e0e12bdd2152a14bbb5c8d51977",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:3918de32d542bb699715970f1b0f427ef2e3d28608dbfae769682c224be87bb6",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-e1b6dd8ef99a22ad",
-      "question": "Replace the restoration target of scorecard-regressed-e1b6dd8ef99a22ad (control 9fc75293dce5, video-gen 16 x 16, 8 frames, 4 steps, Kuramoto Euler at a person's size; pin 67.40706300000002 ms, margin 7.596468000000016 ms) with its matched control, protocol evidence:sha256:a2b2837..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-e1b6dd8ef99a22ad (control 62281ce1e85c, video-gen 16 x 16, 8 frames, 4 steps, Kuramoto Euler at a person's size; pin 67.40706300000002 ms, margin 7.596468000000016 ms) with its matched control, protocol evidence:sha256:4f0ef73..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1613,13 +1613,13 @@
       "replaces": {
         "key": "scorecard-regressed-e1b6dd8ef99a22ad",
         "pin": 67.40706300000002,
-        "control": "evidence:sha256:a2b28371b938aec20fd1ee27e80d7893f56fc922ee25a8485ea39406b19006af",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:4f0ef73dcb2eb554e0f67c17fa690f3e2b8241387720ca72ffe9bed58d00d05f",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-2af660c27dcb3d51",
-      "question": "Replace the restoration target of scorecard-regressed-2af660c27dcb3d51 (control 9fc75293dce5, video-gen 16 x 16, 12 frames, 4 steps, Kuramoto Euler; pin 93.55533599999995 ms, margin 31.21436799999995 ms) with its matched control, protocol evidence:sha256:86e738e..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-2af660c27dcb3d51 (control 948e194a4082, video-gen 16 x 16, 12 frames, 4 steps, Kuramoto Euler; pin 93.55533599999995 ms, margin 31.21436799999995 ms) with its matched control, protocol evidence:sha256:42f7a9b..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1630,13 +1630,13 @@
       "replaces": {
         "key": "scorecard-regressed-2af660c27dcb3d51",
         "pin": 93.55533599999995,
-        "control": "evidence:sha256:86e738ef5ba67ebdad84f3d46c0accadd9fefb77081cb7f9a33c06443ea49547",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:42f7a9b4379c21b5c0c3ae7d7dd0a1954de75cddd58da21d89c342b6bdc26428",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-dbb460b2b672d2ab",
-      "question": "Replace the restoration target of scorecard-regressed-dbb460b2b672d2ab (control 9fc75293dce5, speech its verified request; pin 171.412041 ms, margin 38.94191999999998 ms) with its matched control, protocol evidence:sha256:75035e5..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-dbb460b2b672d2ab (control 62281ce1e85c, speech its verified request; pin 171.412041 ms, margin 38.94191999999998 ms) with its matched control, protocol evidence:sha256:e6cc89a..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1647,13 +1647,13 @@
       "replaces": {
         "key": "scorecard-regressed-dbb460b2b672d2ab",
         "pin": 171.412041,
-        "control": "evidence:sha256:75035e5c3a61b8f59107c7568993daceb2b1fb49b9cd39d7e3d0bcb2c04d8491",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:e6cc89abf2eddc9e5de1366e46ca96fc71307e94d7d25c7c41f49b8bb0792618",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-255b61214e7f9bda",
-      "question": "Replace the restoration target of scorecard-regressed-255b61214e7f9bda (control 106258a2a240, reconstruction its verified request; pin 3495.043034000001 ms, margin 353.6810400000013 ms) with its matched control, protocol evidence:sha256:ec04857..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-255b61214e7f9bda (control fc0a24612d07, reconstruction its verified request; pin 3495.043034000001 ms, margin 353.6810400000013 ms) with its matched control, protocol evidence:sha256:4ee2337..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1664,13 +1664,13 @@
       "replaces": {
         "key": "scorecard-regressed-255b61214e7f9bda",
         "pin": 3495.043034000001,
-        "control": "evidence:sha256:ec04857b43d070fc9d1f0291672bf15fc4a81fc1426ac108e60522796338f73d",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:4ee2337986a1847440545ee775f3da9843b230eac8c2fbc92e5cdc15dbbb461e",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-c24f1dc88d442313",
-      "question": "Replace the restoration target of scorecard-regressed-c24f1dc88d442313 (control 106258a2a240, transcription its verified request; pin 900.5629999999999 ms, margin 300.3629759999999 ms) with its matched control, protocol evidence:sha256:e1c248e..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-c24f1dc88d442313 (control c4456fd8b63c, transcription its verified request; pin 900.5629999999999 ms, margin 300.3629759999999 ms) with its matched control, protocol evidence:sha256:6cd7a27..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1681,13 +1681,13 @@
       "replaces": {
         "key": "scorecard-regressed-c24f1dc88d442313",
         "pin": 900.5629999999999,
-        "control": "evidence:sha256:e1c248ee3cef8aa21086f0f5aed90e998bf569f7b490fbb7b056c05bbb18e909",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:6cd7a27af887b426f4c418ae0ffbb989b32671c0c46452960deb6c0d0a79aa9d",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-ff9470d1916d140b",
-      "question": "Replace the restoration target of scorecard-regressed-ff9470d1916d140b (control 106258a2a240, video-gen 32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5; pin 7232.230169 ms, margin 233.57174400000076 ms) with its matched control, protocol evidence:sha256:f443240..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-ff9470d1916d140b (control 106258a2a240, video-gen 32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5; pin 7232.230169 ms, margin 233.57174400000076 ms) with its matched control, protocol evidence:sha256:f443240..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1699,12 +1699,12 @@
         "key": "scorecard-regressed-ff9470d1916d140b",
         "pin": 7232.230169,
         "control": "evidence:sha256:f443240178a0c59e020a677ffe79d6ea032fba845b6934a2664a31b4bc3965b2",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-59d564ead45b5f58",
-      "question": "Replace the restoration target of scorecard-regressed-59d564ead45b5f58 (control 106258a2a240, image-gen 512 x 512, 4 steps, flow Euler, shift 3.158; pin 15938.401498999994 ms, margin 1746.4978319999937 ms) with its matched control, protocol evidence:sha256:656da8c..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-59d564ead45b5f58 (control 106258a2a240, image-gen 512 x 512, 4 steps, flow Euler, shift 3.158; pin 15938.401498999994 ms, margin 1746.4978319999937 ms) with its matched control, protocol evidence:sha256:656da8c..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1716,12 +1716,12 @@
         "key": "scorecard-regressed-59d564ead45b5f58",
         "pin": 15938.401498999994,
         "control": "evidence:sha256:656da8c3c6e258d91b3881f4692ba9a8047b11844586bad59b5cc5ec732f47a6",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-081dfaaf34e1c67a",
-      "question": "Replace the restoration target of scorecard-regressed-081dfaaf34e1c67a (control 106258a2a240, image-gen 2048 x 2048, 8 steps, flow Euler, shift 3.158 at a person's size; pin 63332.68963200002 ms, margin 5322.892432000022 ms) with its matched control, protocol evidence:sha256:f5aaf58..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-081dfaaf34e1c67a (control 9fc75293dce5, image-gen 2048 x 2048, 8 steps, flow Euler, shift 3.158 at a person's size; pin 63332.68963200002 ms, margin 5322.892432000022 ms) with its matched control, protocol evidence:sha256:28ad270..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1732,13 +1732,13 @@
       "replaces": {
         "key": "scorecard-regressed-081dfaaf34e1c67a",
         "pin": 63332.68963200002,
-        "control": "evidence:sha256:f5aaf582115de18565747e91a5b8f5572212a1361712ce3f13bf8c64d968db2a",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:28ad270a73b11b18d19422b33841e1409ab7a107fc5ff6143286829c731b8c43",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     },
     {
       "id": "replace-pin-32302de5df125913",
-      "question": "Replace the restoration target of scorecard-regressed-32302de5df125913 (control 106258a2a240, image-gen 2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3 at a person's size; pin 129580.115941 ms, margin 4429.141831999994 ms) with its matched control, protocol evidence:sha256:d5bc441..., frozen at 3f1777b6d before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "question": "Replace the restoration target of scorecard-regressed-32302de5df125913 (control 9fc75293dce5, image-gen 2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3 at a person's size; pin 129580.115941 ms, margin 4429.141831999994 ms) with its matched control, protocol evidence:sha256:78bbde4..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
       "options": [
         "replace the pin with the matched control",
         "keep the pin"
@@ -1749,8 +1749,25 @@
       "replaces": {
         "key": "scorecard-regressed-32302de5df125913",
         "pin": 129580.115941,
-        "control": "evidence:sha256:d5bc44165ed03e8b9bd6702d286dd66e6786746306d87284873ac0b8f85d8097",
-        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit that set it and runs it beside the candidate under this frozen protocol"
+        "control": "evidence:sha256:78bbde4bda5ff0fa06306890d2916bc02adf40a7b6483cb570655472a7dd6418",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
+      }
+    },
+    {
+      "id": "replace-pin-7c1f81e862bd12f9",
+      "question": "Replace the restoration target of scorecard-regressed-7c1f81e862bd12f9 (control 106258a2a240, training its verified request; pin 1937.5450040000005 ms, margin 567.5232240000005 ms) with its matched control, protocol evidence:sha256:3600819..., frozen at fc4325277 from the commit whose attempt set the target, before any candidate trial? Answer before the control runs; an answer landed after its first candidate trial reads approved late.",
+      "options": [
+        "replace the pin with the matched control",
+        "keep the pin"
+      ],
+      "recommendation": "replace the pin with the matched control",
+      "asked": "2026-12-13",
+      "owners_act": "scope-change",
+      "replaces": {
+        "key": "scorecard-regressed-7c1f81e862bd12f9",
+        "pin": 1937.5450040000005,
+        "control": "evidence:sha256:36008193fc8703644da38304017cb0185fd90bbec9131028eb0ae648ff732581",
+        "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     }
   ]

@@ -49,14 +49,18 @@ func BindInputs(model artifact.ID, corpus string, tokens []tokenizer.TokenID, pr
 	return Inputs{Model: model, CorpusDigest: hex.EncodeToString(text[:]), TokenDigest: hex.EncodeToString(hash.Sum(nil)), Protocol: protocol}
 }
 
-func (inputs Inputs) valid() bool {
-	if inputs.Model.Kind() != artifact.KindModel || !inputs.Model.Valid() || inputs.Protocol.validate() != nil {
-		return false
+// validate says why inputs bind no comparison: no model, an unknown protocol, or a digest that is none.
+func (inputs Inputs) validate() error {
+	if inputs.Model.Kind() != artifact.KindModel || !inputs.Model.Valid() {
+		return fmt.Errorf("longform: inputs bind no model (%s)", inputs.Model)
+	}
+	if err := inputs.Protocol.validate(); err != nil {
+		return err
 	}
 	for _, digest := range []string{inputs.CorpusDigest, inputs.TokenDigest} {
 		if !artifact.ValidHexDigest(digest) {
-			return false
+			return fmt.Errorf("longform: inputs digest %q is no digest", digest)
 		}
 	}
-	return true
+	return nil
 }

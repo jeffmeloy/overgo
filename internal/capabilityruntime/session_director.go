@@ -21,6 +21,10 @@ import (
 var (
 	ErrAdmissionQueueFull = errors.New("capability runtime: admission queue is full")
 	ErrSessionUnavailable = errors.New("capability runtime: model session is unavailable")
+	// ErrResidentRefuses is what a resident session's reset returns for a request it cannot take and a session loaded
+	// for the request would: another geometry, checkpoint variant or attention. The director retires the session and
+	// serves the request from one loaded for it.
+	ErrResidentRefuses = errors.New("the resident session refuses the request; a session loaded for it takes it")
 )
 
 type sessionKey struct {

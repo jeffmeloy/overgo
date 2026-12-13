@@ -404,7 +404,7 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 				if err == nil {
 					_, err = adapter.Train(batches, trained, config.BaseLearningRate, config.Momentum, observe)
 				}
-				if err == nil && adapter.AverageState() != nil {
+				if average := adapter.AverageState(); err == nil && average != nil {
 					err = adapter.UseAverage()
 				}
 				if err == nil {

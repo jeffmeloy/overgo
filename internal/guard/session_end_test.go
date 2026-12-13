@@ -19,11 +19,11 @@ import (
 func TestASessionsEndIsRecordedAndRead(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	if SessionEnded(root, "quiet") {
+	if testcheck.Must(SessionEnded(root, "quiet"))(t) {
 		t.Fatal("a session with no record and no hold has ended; want it running")
 	}
 	testcheck.NoError(t, RecordSessionEnd(root, "recorded"))
-	if !SessionEnded(root, "recorded") || SessionEnded(root, "quiet") {
+	if !testcheck.Must(SessionEnded(root, "recorded"))(t) || testcheck.Must(SessionEnded(root, "quiet"))(t) {
 		t.Fatal("a recorded end was not read, or was read for another session")
 	}
 	if err := RecordSessionEnd(root, filepath.Join("a", "b")); err == nil {
@@ -31,7 +31,7 @@ func TestASessionsEndIsRecordedAndRead(t *testing.T) {
 	}
 	hold := filepath.Join(root, processlock.StateDirectory, processlock.WorktreeHolder.Name())
 	testcheck.NoError(t, os.WriteFile(hold, []byte("held\n"+strconv.Itoa(os.Getpid())+"\n"), 0o600))
-	if SessionEnded(root, "held") {
+	if testcheck.Must(SessionEnded(root, "held"))(t) {
 		t.Fatal("a session whose hold names a running process has ended")
 	}
 	// The holder exited and a running process took its id, as Windows hands an exited id on at once: the hold names
@@ -40,7 +40,7 @@ func TestASessionsEndIsRecordedAndRead(t *testing.T) {
 	start, _ := processcontrol.ProcessStart(exited)
 	start++
 	testcheck.NoError(t, os.WriteFile(hold, []byte("held\n"+strconv.Itoa(exited)+"\n"+strconv.FormatInt(start, 10)+"\n"), 0o600))
-	if !SessionEnded(root, "held") || SessionEnded(root, "quiet") {
+	if !testcheck.Must(SessionEnded(root, "held"))(t) || testcheck.Must(SessionEnded(root, "quiet"))(t) {
 		t.Fatal("a hold whose process exited did not end its session alone")
 	}
 }

@@ -302,8 +302,12 @@ func tokenizerMetadata(directory string, vocabulary uint32, configuredEOS json.R
 			metadata = append(metadata, gguf.Uint32Metadata(item.key, uint32(item.id)))
 		}
 	}
+	addsBOS, err := postProcessorAddsBOS(file.PostProcessor)
+	if err != nil {
+		return nil, err
+	}
 	metadata = append(metadata,
-		gguf.BoolMetadata("tokenizer.ggml.add_bos_token", postProcessorAddsBOS(file.PostProcessor)),
+		gguf.BoolMetadata("tokenizer.ggml.add_bos_token", addsBOS),
 		gguf.BoolMetadata("tokenizer.ggml.add_eos_token", false),
 	)
 	if len(special.eog) > 1 {
@@ -473,16 +477,17 @@ type postProcessorNode struct {
 	Processors []postProcessorNode `json:"processors"`
 }
 
-// postProcessorAddsBOS: TemplateProcessing with a leading special token prepends BOS.
-func postProcessorAddsBOS(raw json.RawMessage) bool {
+// postProcessorAddsBOS: TemplateProcessing with a leading special token prepends BOS. A post-processor that does not
+// decode is an error: whether the tokenizer prepends BOS is unknown, never no.
+func postProcessorAddsBOS(raw json.RawMessage) (bool, error) {
 	if !strictjson.HasValue(raw) {
-		return false
+		return false, nil
 	}
 	var root postProcessorNode
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return false
+		return false, fmt.Errorf("hfconvert: tokenizer post_processor does not decode, so whether it prepends BOS is unknown: %w", err)
 	}
-	return templateAddsSpecialPrefix(root)
+	return templateAddsSpecialPrefix(root), nil
 }
 
 func templateAddsSpecialPrefix(node postProcessorNode) bool {

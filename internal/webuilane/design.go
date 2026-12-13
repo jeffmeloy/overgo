@@ -167,7 +167,11 @@ func measureScheme(name string, tokens map[string]string, painted [][2]string) (
 	scheme := DesignScheme{Name: name, Colours: map[string]string{}}
 	colours := map[string]colour{}
 	for token, value := range tokens {
-		if parsed, ok := parseColour(value); ok {
+		parsed, ok, err := parseColour(value)
+		if err != nil {
+			return DesignScheme{}, fmt.Errorf("webui design: %s %s: %w", name, token, err)
+		}
+		if ok {
 			colours[token], scheme.Colours[token] = parsed, strings.ToLower(strings.TrimSpace(value))
 		}
 	}
@@ -213,8 +217,9 @@ type colour struct {
 }
 
 // parseColour reads a hex colour or an rgb()/rgba() colour; any other
-// value (a shadow, a length) names no colour.
-func parseColour(value string) (colour, bool) {
+// value (a shadow, a length) names no colour. A value written as a colour
+// that does not read as one is an error, never a token with no colour.
+func parseColour(value string) (colour, bool, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
 	parsed := colour{alpha: 1}
 	if digits, hexadecimal := strings.CutPrefix(value, "#"); hexadecimal {
@@ -223,27 +228,33 @@ func parseColour(value string) (colour, bool) {
 			digits = string([]byte{digits[0], digits[0], digits[1], digits[1], digits[2], digits[2]})
 		}
 		decoded, err := hex.DecodeString(digits)
-		if err != nil || len(decoded) != len(parsed.channels) {
-			return colour{}, false
+		if err == nil && len(decoded) != len(parsed.channels) {
+			err = fmt.Errorf("%d channels, not %d", len(decoded), len(parsed.channels))
+		}
+		if err != nil {
+			return colour{}, false, fmt.Errorf("the hex colour %q does not read: %w", value, err)
 		}
 		for index, channel := range decoded {
 			parsed.channels[index] = float64(channel)
 		}
-		return parsed, true
+		return parsed, true, nil
 	}
 	inner, functional := strings.CutPrefix(value, "rgba(")
 	if !functional {
 		inner, functional = strings.CutPrefix(value, "rgb(")
 	}
+	if !functional {
+		return colour{}, false, nil
+	}
 	inner, closed := strings.CutSuffix(inner, ")")
 	parts := strings.Split(inner, ",")
-	if !functional || !closed || len(parts) < len(parsed.channels) || len(parts) > len(parsed.channels)+1 {
-		return colour{}, false
+	if !closed || len(parts) < len(parsed.channels) || len(parts) > len(parsed.channels)+1 {
+		return colour{}, false, fmt.Errorf("the colour %q does not read: it is not %d or %d numbers in parentheses", value, len(parsed.channels), len(parsed.channels)+1)
 	}
 	for index, part := range parts {
 		number, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
 		if err != nil {
-			return colour{}, false
+			return colour{}, false, fmt.Errorf("the colour %q does not read: %w", value, err)
 		}
 		if index < len(parsed.channels) {
 			parsed.channels[index] = number
@@ -251,7 +262,7 @@ func parseColour(value string) (colour, bool) {
 			parsed.alpha = number
 		}
 	}
-	return parsed, true
+	return parsed, true, nil
 }
 
 // over is the colour seen where a translucent colour lies on an opaque one.

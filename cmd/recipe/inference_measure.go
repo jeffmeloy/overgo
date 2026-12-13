@@ -414,7 +414,10 @@ func observeInference(ctx context.Context, open func(context.Context) (servedMod
 		released = model.Close()
 	}
 	observation.StartedUnixNS, observation.MeasuredNS = started, load+observation.MeasuredNS
-	observation.Stages = stagedParts(stages, time.Duration(observation.MeasuredNS))
+	var unstaged error
+	if observation.Stages, unstaged = stagedParts(stages, time.Duration(observation.MeasuredNS)); unstaged != nil {
+		observation.Lost = append(observation.Lost, unstaged.Error())
+	}
 	if observation.MeasuredNS > load {
 		fmt.Fprintf(said, "recipe: the load and the request took %.3f s\n", time.Duration(observation.MeasuredNS).Seconds())
 		if _, reportErr := stages.Report(said, time.Duration(observation.MeasuredNS)); reportErr != nil {
@@ -461,6 +464,10 @@ func observeRequest(ctx context.Context, model servedModel, request evaluation.E
 	// decode the request past its prefill.
 	decode := total - min(cmp.Or(generation.evaluated, prefill), total)
 	observation.MeasuredNS, observation.Hardware = total, generation.samples
+	// An attempt that lost a sample holds none, so no reader takes a peak lower than the one it held, as the server's.
+	if len(generation.lost) != 0 {
+		observation.Hardware, observation.Lost = nil, append(observation.Lost, generation.lost...)
+	}
 	observation.Usage.InputTokens, observation.Usage.CachedTokens = generation.tokens, min(generation.cached, generation.tokens)
 	observation.Usage.OutputTokens = uint64(max(result.GeneratedTokens, 0))
 	observation.Phases = slices.DeleteFunc([]runrecord.PhaseMetric{
@@ -484,6 +491,8 @@ type observedGeneration struct {
 	evaluated, sampled, first uint64
 	tokens, cached            uint64
 	samples                   []runrecord.ServingHardwareSample
+	// lost names each stage the device gave no reading of (runrecord.ServingObservation.Lost).
+	lost []string
 }
 
 // Generate runs the model, timing its prefill and sampling device memory when
@@ -519,15 +528,19 @@ func (generation *observedGeneration) Generate(ctx context.Context, prompt strin
 }
 
 // sample records device memory at one stage of the request, the prefill once.
-// A model whose device memory cannot be read records none, as the server's
-// does.
+// A model whose weights stay on the host records none, and a stage the device
+// gave no reading of is lost, named, as the server's are.
 func (generation *observedGeneration) sample(ctx context.Context, stage runrecord.ServingHardwareStage) {
 	if slices.ContainsFunc(generation.samples, func(sample runrecord.ServingHardwareSample) bool { return sample.Stage == stage }) {
 		return
 	}
 	defer processmeasure.Stage(ctx, "device memory sampled")()
 	stats, err := generation.DeviceMemoryStats(ctx)
+	if errors.Is(err, devicestats.ErrNoDeviceWorker) {
+		return
+	}
 	if err != nil {
+		generation.lost = append(generation.lost, fmt.Sprintf("the %s hardware sample, which the device did not give: %v", stage, err))
 		return
 	}
 	generation.samples = append(generation.samples, runrecord.ServingHardwareSample{

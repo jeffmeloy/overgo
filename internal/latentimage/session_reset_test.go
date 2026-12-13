@@ -1,10 +1,11 @@
 package latentimage
 
 import (
+	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/testcheck"
 )
 
@@ -34,7 +35,7 @@ func TestSessionRefusesAnotherTimestepScale(t *testing.T) {
 	}
 	rescaled := loaded
 	rescaled.NumTrainTimesteps = another
-	if err := generator.Reset(t.Context(), rescaled); err == nil || !strings.Contains(err.Error(), "requires another resident session") {
+	if err := generator.Reset(t.Context(), rescaled); !errors.Is(err, capabilityruntime.ErrResidentRefuses) {
 		t.Fatalf("a session loaded for %d training timesteps, given a request for %d = %v, want it refused as needing a session of its own", loadedFor, another, err)
 	}
 	if generator.request != loaded || !reflect.DeepEqual(generator.schedule, schedule) || !generator.completed {

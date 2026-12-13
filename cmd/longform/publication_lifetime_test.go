@@ -58,7 +58,7 @@ func TestPublicationStoreLifetime(t *testing.T) {
 		t.Fatalf("publisher outlived command scope: %v", err)
 	}
 	store := overgodbtest.OpenReadOnly(t, repository)
-	latest := longform.LatestByLocation(t.Context(), store, 0)
+	latest := testcheck.Must(longform.LatestByLocation(t.Context(), store, 0))(t)
 	for _, result := range []longform.Result{record, otherRecord} {
 		if _, found := latest[longform.Key(result.ModelPath)]; !found {
 			t.Fatalf("completed result disappeared: %s", result.ModelPath)

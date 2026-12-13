@@ -1,9 +1,11 @@
 package longform
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"overgo/internal/devicestats"
 )
@@ -26,9 +28,14 @@ func Compare(record, fresh Result, floors Floors, ceiling int) Verdict {
 	if record.Device.UUID == "" {
 		device.UUID = ""
 	}
-	if !record.Inputs.valid() || !fresh.Inputs.valid() || record.Inputs != fresh.Inputs || record.Floors != fresh.Floors || record.Floors != floors ||
+	unbound := errors.Join(record.Inputs.validate(), fresh.Inputs.validate())
+	if unbound != nil || record.Inputs != fresh.Inputs || record.Floors != fresh.Floors || record.Floors != floors ||
 		record.Program != fresh.Program || record.Device != device || record.ContextLength != fresh.ContextLength {
-		return Verdict{Reasons: []string{"comparison inputs differ or are unbound: model, corpus, tokens, protocol, floors, recipe, device or context"}}
+		reason := "comparison inputs differ or are unbound: model, corpus, tokens, protocol, floors, recipe, device or context"
+		if unbound != nil {
+			reason += " (" + strings.ReplaceAll(unbound.Error(), "\n", "; ") + ")"
+		}
+		return Verdict{Reasons: []string{reason}}
 	}
 	var reasons []string
 	reasons = append(reasons, compareTokens("short", record.Shape.OutputIDs, fresh.Shape.OutputIDs, floors)...)

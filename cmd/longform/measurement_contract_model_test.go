@@ -91,7 +91,7 @@ func TestCampaignMeasurementContract(t *testing.T) {
 			t.Fatalf("calls=%d err=%v output=%s", calls, err, output.String())
 		}
 		store := overgodbtest.OpenReadOnly(t, repository)
-		if _, found := longform.LatestByLocation(t.Context(), store, 0)[longform.Key(record.ModelPath)]; !found {
+		if _, found := testcheck.Must(longform.LatestByLocation(t.Context(), store, 0))(t)[longform.Key(record.ModelPath)]; !found {
 			t.Fatal("completed model evidence was lost")
 		}
 	})

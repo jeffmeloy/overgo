@@ -91,7 +91,9 @@ type WholeOutput struct {
 	Stages []processmeasure.Part
 	// LoadCache is the page-cache state the request's load started from (ServingObservation.LoadCache).
 	LoadCache runrecord.LoadCache
-	Cause     error
+	// Lost names what the attempt's record lost (ServingObservation.Lost).
+	Lost  []string
+	Cause error
 }
 
 // failureCode is the code a failed attempt records.
@@ -106,7 +108,7 @@ func RecordWholeOutput(ctx context.Context, store artifact.Repository, attempt W
 		Version: artifact.InitialDocumentVersion, Model: attempt.Model, Recipe: attempt.Recipe,
 		Run: attempt.Run, Task: attempt.Task, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: attempt.Started.UnixNano(),
 		MeasuredNS: uint64(max(attempt.Wall, 0)), Resources: runrecord.ServingResources{PeakDeviceBytes: attempt.PeakDeviceBytes},
-		Usage: runrecord.ServingUsage{OutputTokens: attempt.OutputTokens}, UserSize: attempt.UserSize, Preset: attempt.Preset, Encoding: attempt.Encoding, Stages: attempt.Stages,
+		Usage: runrecord.ServingUsage{OutputTokens: attempt.OutputTokens}, UserSize: attempt.UserSize, Preset: attempt.Preset, Encoding: attempt.Encoding, Stages: attempt.Stages, Lost: attempt.Lost,
 		LoadCache: attempt.LoadCache,
 	}
 	if attempt.Load > 0 {

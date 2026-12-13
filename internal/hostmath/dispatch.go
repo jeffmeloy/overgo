@@ -86,13 +86,15 @@ type dispatchCalibration struct {
 }
 
 // dispatchOnce measures the host once; a failed measurement is reported
-// once and every kernel then runs serial.
-var dispatchOnce = sync.OnceValues(func() (dispatchCalibration, error) {
+// once, and its calibration prices a dispatched task beyond any kernel's
+// saving, so every kernel then runs serial.
+var dispatchOnce = sync.OnceValue(func() dispatchCalibration {
 	cal, err := measureDispatch()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[hostmath-dispatch-calibration] failed: %v; every kernel runs serial\n", err)
+		return dispatchCalibration{perTaskNs: math.Inf(1)}
 	}
-	return cal, err
+	return cal
 })
 
 func poolWorkerLimit() int { return runtime.GOMAXPROCS(0) }
@@ -186,10 +188,7 @@ func dispatchWorkers(n, unitMACs int, rate macRate) int {
 	if limit < 2 {
 		return 1
 	}
-	cal, err := dispatchOnce()
-	if err != nil {
-		return 1
-	}
+	cal := dispatchOnce()
 	s := float64(n) * float64(unitMACs) * cal.macNs[rate]
 	w := int(math.Sqrt(s / cal.perTaskNs))
 	w = min(w, limit)

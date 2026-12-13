@@ -54,7 +54,7 @@ func TestPublishedRunIsTheLatestRecordOfItsLocation(t *testing.T) {
 	passing.Measure.PromptTokensPerSecond = 2400
 	passing.Verdict = Judge(passing.Measure, passing.Short, floors)
 	record := testcheck.Must(Publish(ctx, store, model, passing))(t)
-	byLocation := LatestByLocation(ctx, store, 0)
+	byLocation := testcheck.Must(LatestByLocation(ctx, store, 0))(t)
 	summary, found := byLocation[Key(strings.ToUpper(filepath.ToSlash(weightsPath)))]
 	if !found || summary.Record != record || !summary.Result.Verdict.Passed || summary.Result.Measure.PromptTokensPerSecond != 2400 {
 		t.Fatalf("latest = (%+v, %t)", summary, found)

@@ -95,7 +95,7 @@ func (r *Runner) CardReadings(ctx context.Context) ([]devicestats.CardReading, e
 	if err != nil {
 		return nil, err
 	}
-	return driver.CardReadings(uuid), nil
+	return driver.CardReadings(uuid)
 }
 
 // DeviceUUID is the identity of the card the runner serves on, as its driver names it.

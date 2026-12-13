@@ -444,7 +444,10 @@ func (c *expertResidency) allocate(ctx context.Context, limit uint64, profile *E
 	// open. Where the commit does not hold them, a card expert's copy waits for the open's other pins (HomeExperts):
 	// each pinned and each card byte takes the commit, and Flash-Next's every expert pinned beside its card share
 	// outran a 98 GB machine's with a 16 GB page file (flash-next-load).
-	whole := c.copiesFit(ctx, marks)
+	whole, err := c.copiesFit(ctx, marks)
+	if err != nil {
+		return err
+	}
 	for _, blob := range c.blobs {
 		experts, onCard := uint64(len(blob.head().pointers)), uint64(0)
 		for _, card := range marks[blob] {
@@ -630,11 +633,12 @@ func (c *expertResidency) giveCopies(ctx context.Context, keys []expertKey) erro
 }
 
 // copiesFit says the machine's commit, a reservation's counted, holds a copy of every expert in host memory beside the
-// card's share the marks place and what the open pins after its load.
-func (c *expertResidency) copiesFit(ctx context.Context, marks map[*expertBlob][]bool) bool {
+// card's share the marks place and what the open pins after its load. A commit that cannot be read is an error, as it
+// is to HomeExperts: where the copies go is unknown.
+func (c *expertResidency) copiesFit(ctx context.Context, marks map[*expertBlob][]bool) (bool, error) {
 	commit, err := c.mem.commit(ctx)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("reading the machine's commit for the experts' copies: %w", err)
 	}
 	need := uint64(expertOpenStagingCommitBytes + expertHomeCommitReserveBytes)
 	for _, blob := range c.blobs {
@@ -645,7 +649,7 @@ func (c *expertResidency) copiesFit(ctx context.Context, marks map[*expertBlob][
 			}
 		}
 	}
-	return commit.Left >= need
+	return commit.Left >= need, nil
 }
 
 // allocateResident makes the card's residency table where every routed layer holds the same expert count: every expert
@@ -1199,8 +1203,6 @@ func (c *expertResidency) start(ctx context.Context) error {
 			move.key.bank.blob.setMoving(move.key.index, false)
 		}
 		c.promoting = c.promoting[:c.queuedPromoting]
-	}
-	if err != nil {
 		return err
 	}
 	// Asking after the copies submits them, which the driver may otherwise hold until the next run's wait.

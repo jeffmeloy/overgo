@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"overgo/internal/gguf"
@@ -205,9 +204,6 @@ func qwen35ProjectorTensorName(source string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if _, err := strconv.Atoi(layer); err != nil {
-		return "", false
-	}
 	return "v.blk." + layer + "." + destination, true
 }
 
@@ -252,6 +248,7 @@ func qwen35TemporalPatchReader(tensor safetensors.Tensor, selected int, config q
 					}
 				}
 				if _, err := writer.Write(planes[selected]); err != nil {
+					_ = writer.CloseWithError(err) // the reader has gone, with its own error: it reads nothing more
 					return
 				}
 			}

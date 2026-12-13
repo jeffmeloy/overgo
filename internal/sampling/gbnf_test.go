@@ -79,7 +79,7 @@ func TestGBNFUnicodeCanSpanByteTokens(t *testing.T) {
 	state := testcheck.Must(grammar.initialState())(t)
 	for _, token := range []int{0, 1, 2, 3} {
 		var ok bool
-		state, ok = grammar.advanceToken(state, token)
+		state, ok = advanced(t, grammar, state, token)
 		if !ok {
 			t.Fatalf("Unicode grammar rejected token %d", token)
 		}
@@ -88,11 +88,11 @@ func TestGBNFUnicodeCanSpanByteTokens(t *testing.T) {
 		t.Fatal("Unicode grammar did not terminate on EOS")
 	}
 	state = testcheck.Must(grammar.initialState())(t)
-	state, ok := grammar.advanceToken(state, 0)
+	state, ok := advanced(t, grammar, state, 0)
 	if !ok {
 		t.Fatal("Unicode grammar rejected a valid leading byte")
 	}
-	if _, ok := grammar.advanceToken(state, 4); ok {
+	if _, ok := advanced(t, grammar, state, 4); ok {
 		t.Fatal("Unicode grammar accepted an invalid continuation")
 	}
 }
@@ -195,7 +195,7 @@ func TestLazyGBNFPatternReplaysOverlappingTokenPieces(t *testing.T) {
 	}
 	for _, token := range []int{0, 1} {
 		var ok bool
-		state, ok = grammar.advanceToken(state, token)
+		state, ok = advanced(t, grammar, state, token)
 		if !ok {
 			t.Fatalf("lazy grammar rejected buffered token %d", token)
 		}
@@ -203,7 +203,7 @@ func TestLazyGBNFPatternReplaysOverlappingTokenPieces(t *testing.T) {
 	if state.awaitingTrigger || len(state.triggerBuffer) != 0 {
 		t.Fatal("lazy grammar did not activate and clear its trigger buffer")
 	}
-	state, ok := grammar.advanceToken(state, 2)
+	state, ok := advanced(t, grammar, state, 2)
 	if !ok || !state.terminated {
 		t.Fatal("activated lazy grammar did not accept EOS")
 	}
@@ -279,17 +279,22 @@ func TestLazyGBNFTriggerResourceLimits(t *testing.T) {
 		GBNFLazyOptions{Enabled: true, Patterns: []string{"trigger"}},
 	))(t)
 	state := testcheck.Must(grammar.initialState())(t)
-	state, ok := grammar.advanceToken(state, 0)
+	state, ok := advanced(t, grammar, state, 0)
 	if !ok {
 		t.Fatal("lazy grammar rejected trigger buffer at limit")
 	}
-	if _, ok = grammar.advanceToken(state, 1); ok {
+	if _, ok = advanced(t, grammar, state, 1); ok {
 		t.Fatal("lazy grammar accepted trigger buffer above limit")
 	}
 
 	bounded := testcheck.Must(compileGBNFTriggerRegex(`(?:^){40000}`))(t)
 	if _, _, err = bounded.findStart(nil); err == nil {
 		t.Fatal("bounded trigger accepted excessive backtracking stack")
+	}
+	// A trigger that cannot be matched leaves the token's fate unknown: an error, never a refused token.
+	unmatched := testcheck.Must(small.Compile(`root ::= "a"`, "root", GBNFLazyOptions{Enabled: true, Patterns: []string{`(?:^){40000}`}}))(t)
+	if _, ok, err := unmatched.advanceToken(testcheck.Must(unmatched.initialState())(t), 0); err == nil {
+		t.Fatalf("a trigger past its matching bound answered the token %t without an error", ok)
 	}
 }
 
@@ -512,11 +517,21 @@ func gbnfAcceptsTokens(t *testing.T, grammar *GBNFGrammar, tokens []int) bool {
 	t.Helper()
 	state := testcheck.Must(grammar.initialState())(t)
 	for _, token := range tokens {
-		next, ok := grammar.advanceToken(state, token)
+		next, ok := advanced(t, grammar, state, token)
 		if !ok {
 			return false
 		}
 		state = next
 	}
 	return state.terminated
+}
+
+// advanced advances state by token, failing the test where the grammar cannot say.
+func advanced(t *testing.T, grammar *GBNFGrammar, state gbnfState, token int) (gbnfState, bool) {
+	t.Helper()
+	next, ok, err := grammar.advanceToken(state, token)
+	if err != nil {
+		t.Fatalf("token %d: %v", token, err)
+	}
+	return next, ok
 }

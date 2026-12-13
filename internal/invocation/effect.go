@@ -6,6 +6,7 @@ package invocation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -120,12 +121,15 @@ func (value Effect) Lineage() []artifact.Lineage {
 
 // InspectionCovers reports whether an exact inspection is relevant to every
 // mutation target. Equality is sufficient for non-hierarchical scopes;
-// workspace paths may cover descendants but never siblings.
-func InspectionCovers(inspection, mutation Effect) bool {
+// workspace paths may cover descendants but never siblings. An effect whose
+// identity does not validate is an error: what it covers is unknown.
+func InspectionCovers(inspection, mutation Effect) (bool, error) {
+	if err := errors.Join(inspection.ValidateIdentity(), mutation.ValidateIdentity()); err != nil {
+		return false, fmt.Errorf("invocation: an effect's identity does not validate, so what the inspection covers is unknown: %w", err)
+	}
 	if inspection.Class != ClassInspection || mutation.Class != ClassMutation ||
-		inspection.ValidateIdentity() != nil || mutation.ValidateIdentity() != nil ||
 		!mutation.Known || mutation.OpaqueMutation || len(mutation.Targets) == 0 {
-		return false
+		return false, nil
 	}
 	return !slices.ContainsFunc(mutation.Targets, func(target Target) bool {
 		return !slices.ContainsFunc(inspection.Targets, func(observed Target) bool {
@@ -138,7 +142,7 @@ func InspectionCovers(inspection, mutation Effect) bool {
 			return target.Scope == ScopeWorkspace &&
 				strings.HasPrefix(strings.TrimSuffix(target.Value, "/"), strings.TrimSuffix(observed.Value, "/")+"/")
 		})
-	})
+	}), nil
 }
 
 func canonicalizeEffect(value *Effect) error {

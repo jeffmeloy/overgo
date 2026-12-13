@@ -58,7 +58,7 @@ func TestBrowserLegFailsWhenTheBrowserStopsAnswering(t *testing.T) {
 		}
 		socket, send = pageSide(t)
 		send(`{"method":"` + event + `","params":{}}`)
-		if err := socket.awaitEvent(t.Context(), func(string, json.RawMessage) bool { return false }); err == nil || !strings.Contains(err.Error(), event) {
+		if err := socket.awaitEvent(t.Context(), func(string, json.RawMessage) (bool, error) { return false, nil }); err == nil || !strings.Contains(err.Error(), event) {
 			t.Fatalf("%s: event wait = %v", event, err)
 		}
 	}

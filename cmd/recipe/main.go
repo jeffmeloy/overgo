@@ -505,12 +505,13 @@ func attemptCapability(
 	end, _ := processmeasure.Counter()
 	measured, _ := output.(capabilityruntime.Measured)
 	peak, peakMeasured := devicePeak(processDevicePeak(ctx), measured, err)
+	parts, unstaged := stagedParts(stages, end-begin)
 	defer processmeasure.Stage(ctx, "serving attempt recorded")()
 	recorded, recordErr := servingattempt.RecordWholeOutput(context.WithoutCancel(ctx), store, servingattempt.WholeOutput{
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
 		Load: measured.Load, Decode: measured.Decode, OutputTokens: measured.OutputTokens,
-		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: stagedParts(stages, end-begin),
-		LoadCache: cache, Cause: err,
+		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: parts,
+		LoadCache: cache, Lost: lostOf(unstaged), Cause: err,
 	})
 	return output, recorded, errors.Join(err, recordErr)
 }
@@ -519,20 +520,29 @@ func attemptCapability(
 const unnamedPart = "(no part names)"
 
 // stagedParts are the named parts of a request of wall, and what of it none names as one more: none where no ledger
-// was kept, or where its parts overlapped and so divide nothing.
-func stagedParts(stages *processmeasure.Stages, wall time.Duration) []processmeasure.Part {
+// was kept, and why where its parts divide nothing (a clock unread, parts that overlapped), which its record names as
+// lost.
+func stagedParts(stages *processmeasure.Stages, wall time.Duration) ([]processmeasure.Part, error) {
 	if stages == nil {
-		return nil
+		return nil, nil
 	}
 	parts, err := stages.Parts()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("its stages, which divide nothing: %w", err)
 	}
 	unnamed := wall
 	for _, part := range parts {
 		unnamed -= part.Wall
 	}
-	return append(parts, processmeasure.Part{Name: unnamedPart, Wall: max(unnamed, 0), Times: 1})
+	return append(parts, processmeasure.Part{Name: unnamedPart, Wall: max(unnamed, 0), Times: 1}), nil
+}
+
+// lostOf is what a record names lost of err: nothing for none.
+func lostOf(err error) []string {
+	if err == nil {
+		return nil
+	}
+	return []string{err.Error()}
 }
 
 // devicePeakKey keys, in a run's context, what the run reads the device memory its process peaked at from, in place of

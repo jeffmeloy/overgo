@@ -241,10 +241,16 @@ func launchLinearLayout(
 			if blas == nil || blas.staging == 0 {
 				return errors.New("fp8 mul_mat weight workspace is unavailable")
 			}
-			if fp8TensorCoreMulMat(node) && kernel.SupportsSM89(state.Driver) {
-				return launchFP8TensorCoreMulMat(
-					state, functions, blas, rightNode, left, scale, right, output, inner, leftRows, rightRows,
-				)
+			if fp8TensorCoreMulMat(node) {
+				sm89, err := kernel.SupportsSM89(state.Driver)
+				if err != nil {
+					return err
+				}
+				if sm89 {
+					return launchFP8TensorCoreMulMat(
+						state, functions, blas, rightNode, left, scale, right, output, inner, leftRows, rightRows,
+					)
+				}
 			}
 			if quantStagedMulMat(node) && rightRows >= quantStagedColumnFloor {
 				// Under the native policy, in a shape outside the FP8

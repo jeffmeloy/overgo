@@ -13,12 +13,16 @@ import (
 )
 
 func main() {
+	// A call the guard cannot read, or a checkout it cannot place, is let through, said: a guard that refused what it
+	// cannot read would hold every tool of the session.
 	var call guard.ToolCall
 	if err := json.NewDecoder(os.Stdin).Decode(&call); err != nil {
+		fmt.Fprintln(os.Stderr, "guard: the tool call is unread, so it passes:", err)
 		os.Exit(0)
 	}
 	root, err := os.Getwd()
 	if err != nil {
+		fmt.Fprintln(os.Stderr, "guard: the checkout is unplaced, so the call passes:", err)
 		os.Exit(0)
 	}
 	message, wrapped := guard.Verdict(call, root)

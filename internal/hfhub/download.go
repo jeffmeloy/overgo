@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -89,8 +90,8 @@ func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revi
 		return err
 	}
 	defer lock.Close()
-	if alreadyComplete(ctx, local, file) {
-		return nil
+	if complete, err := alreadyComplete(ctx, local, file); complete || err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -192,28 +193,32 @@ func observedCopy(ctx context.Context, destination io.Writer, source io.Reader, 
 
 // alreadyComplete reports whether the local file exactly matches the hub's
 // declaration; without a declared digest, matching size is the best claim
-// available and re-download is skipped on it.
-func alreadyComplete(ctx context.Context, local string, file RepoFile) bool {
+// available and re-download is skipped on it. A file there that cannot be read
+// or digested is an error, never one to download over.
+func alreadyComplete(ctx context.Context, local string, file RepoFile) (bool, error) {
 	info, err := os.Stat(local)
-	if err != nil || info.IsDir() {
-		return false
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
 	}
-	if file.Size > 0 && info.Size() != file.Size {
-		return false
+	if err != nil {
+		return false, fmt.Errorf("the file already at %s cannot be read: %w", local, err)
+	}
+	if info.IsDir() || file.Size > 0 && info.Size() != file.Size {
+		return false, nil
 	}
 	if file.SHA256 == "" {
-		return file.Size > 0
+		return file.Size > 0, nil
 	}
 	handle, err := os.Open(local)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("the file already at %s cannot be read: %w", local, err)
 	}
 	defer handle.Close()
 	digest := sha256.New()
 	if _, err := observedCopy(ctx, digest, handle, file, 0, nil); err != nil {
-		return false
+		return false, fmt.Errorf("the file already at %s cannot be digested: %w", local, err)
 	}
-	return strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), file.SHA256)
+	return strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), file.SHA256), nil
 }
 
 // bookkeepingPath: where a file's lock and resumable partial live, a hidden

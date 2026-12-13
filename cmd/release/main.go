@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"overgo/internal/clioptions"
@@ -220,10 +221,13 @@ func releaseFiles(root string) ([]string, error) {
 	var files []string
 	for _, name := range releaseDocuments {
 		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil {
+		if errors.Is(err, syscall.ENOTDIR) {
 			// A name no directory holds is a file of its own.
 			files = append(files, name)
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, entry := range entries {
 			if !entry.IsDir() {

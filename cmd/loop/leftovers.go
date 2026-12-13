@@ -826,7 +826,11 @@ func sessionFolders(f *facts, line place) []leftover {
 // line carries. Otherwise it is finished, and the walk still holds it for a link or a store in it (weighed).
 func (f *facts) sessionState(line place, path string, rows func() (map[string]bool, error)) (state, rule string) {
 	session := filepath.Base(path)
-	if !guard.SessionEnded(f.checkout, session) {
+	ended, err := guard.SessionEnded(f.checkout, session)
+	if err != nil {
+		return stateUnknown, err.Error()
+	}
+	if !ended {
 		return stateHeld, "its session's end is not recorded: the session-end hook records it, and go run ./cmd/loop -leftovers -end-session " + session + " records one that ended before the hook"
 	}
 	for _, tree := range f.trees[1:] {

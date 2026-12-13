@@ -1,11 +1,10 @@
 package tensorcatalog
 
 import (
-	"strconv"
 	"strings"
 	"sync"
 
-	"overgo/internal/binaryschema"
+	"overgo/internal/textcheck"
 )
 
 // DenseLayerNames maps a dense decoder layer's Hugging Face tensor suffix to
@@ -63,7 +62,7 @@ func HFDenseTensorName(name string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if _, err := strconv.ParseUint(block, binaryschema.DecimalRadix, binaryschema.Width32Bits); err != nil {
+	if !textcheck.Only(block, textcheck.Digits) {
 		return "", false
 	}
 	hfSuffix, ok := hfDenseLayerNames()[suffix]

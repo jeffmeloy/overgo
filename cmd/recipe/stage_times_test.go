@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"overgo/internal/processmeasure"
+	"overgo/internal/testcheck"
 )
 
 // TestAGenerationRecordsItsStageTimes holds a measured request's record to where its wall went: on 2026-11-08 LiveEdit
@@ -19,7 +20,7 @@ func TestAGenerationRecordsItsStageTimes(t *testing.T) {
 		processmeasure.Stage(ctx, name)()
 	}
 	wall := time.Since(started) + time.Millisecond
-	parts := stagedParts(stages, wall)
+	parts := testcheck.Must(stagedParts(stages, wall))(t)
 	var sum time.Duration
 	for _, part := range parts {
 		sum += part.Wall
@@ -27,7 +28,7 @@ func TestAGenerationRecordsItsStageTimes(t *testing.T) {
 	if len(parts) != 4 || parts[3].Name != unnamedPart || sum != wall || parts[0].Name != "text encoder run" {
 		t.Fatalf("the parts read %+v summing to %s, want the three named and what none names, summing to %s", parts, sum, wall)
 	}
-	if parts := stagedParts(nil, wall); parts != nil {
-		t.Fatalf("a request no ledger timed records %+v", parts)
+	if parts, err := stagedParts(nil, wall); err != nil || parts != nil {
+		t.Fatalf("a request no ledger timed records %+v (%v)", parts, err)
 	}
 }

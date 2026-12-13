@@ -1071,20 +1071,6 @@
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
         {
-          "id": "rest-of-tree",
-          "title": "Finish the error census and enforce zero unnamed fallbacks across the tree",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "internal/repoanalysis/error_fallback_test.go"
-          ],
-          "rationale": "Finish server and results coverage and refresh the tree inventory against namedAreas. Add packages only once clean. File distinct failures at the owning boundary with focused checks. Escalate serving and measurement defects to Linux close immediately. Enforce zero unreviewed fallbacks across all packages, including unchanged lines.",
-          "depends_on": [
-            "implicit-invariants/census-serving",
-            "implicit-invariants/census-results",
-            "implicit-invariants/census-loop"
-          ]
-        },
-        {
           "id": "swallowed-conditions",
           "title": "No production error condition drops its error: an == nil branch names it, and a partial read names the error it accepts",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorConditionDropsTheError$'",

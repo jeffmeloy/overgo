@@ -25,9 +25,11 @@ func PackedCopy(values []DeviceValue, storage dtype.Type) (DeviceCopy, error) {
 	return DeviceCopy{Shape: shape, Storage: storage, Segments: segments}, nil
 }
 
+// PackedView is values as one device value where they lie packed, one after another, and false where they pack into
+// none (errNotPacked).
 func PackedView(values []DeviceValue, storage dtype.Type) (DeviceValue, bool) {
 	shape, bytes, err := packedLayout(values, storage)
-	if err != nil {
+	if errors.Is(err, errNotPacked) {
 		return DeviceValue{}, false
 	}
 	last := uint64(len(values) - tensor.SingletonExtent)
@@ -44,19 +46,25 @@ func PackedView(values []DeviceValue, storage dtype.Type) (DeviceValue, bool) {
 	return DeviceValue{Pointer: values[0].Pointer, Shape: shape}, true
 }
 
+// errNotPacked is values that pack into no one device value: one alone, of no shape a batch packs, or differing.
+var errNotPacked = errors.New("executor: the device values pack into none")
+
 func packedLayout(values []DeviceValue, storage dtype.Type) (tensor.Shape, uint64, error) {
 	if len(values) <= tensor.SingletonExtent {
-		return tensor.Shape{}, 0, errors.New("packed device values require multiple inputs")
+		return tensor.Shape{}, 0, fmt.Errorf("%w: packed device values require multiple inputs", errNotPacked)
 	}
 	base := values[0].Shape
 	shape, err := tensor.PackBatchShape(base, uint64(len(values)))
 	bytes, byteErr := base.Bytes(storage)
-	if err != nil || byteErr != nil || bytes == 0 {
-		return tensor.Shape{}, 0, errors.New("packed device shape is invalid")
+	if joined := errors.Join(err, byteErr); joined != nil {
+		return tensor.Shape{}, 0, fmt.Errorf("%w: packed device shape is invalid: %w", errNotPacked, joined)
+	}
+	if bytes == 0 {
+		return tensor.Shape{}, 0, fmt.Errorf("%w: packed device shape holds no bytes", errNotPacked)
 	}
 	for _, value := range values {
 		if value.Pointer == 0 || !value.Shape.Equal(base) {
-			return tensor.Shape{}, 0, errors.New("packed device values differ")
+			return tensor.Shape{}, 0, fmt.Errorf("%w: packed device values differ", errNotPacked)
 		}
 	}
 	return shape, bytes, nil

@@ -74,11 +74,11 @@ func TestCaptureCacheAdmitsOnlyItsOwnInputs(t *testing.T) {
 	key := testcheck.Must(sampleKey("the inputs", clip, "a caption"))(t)
 	values, tokens := []float32{1, 2, 3}, []float32{4, 5, 6, 7}
 	frame := testcheck.Must(keepSample(cache, "clip", key, values, tokens))(t)
-	held, heldFrame, kept := cachedSample(cache, "clip", key, len(values))
-	if !kept || !slices.Equal(held, values) || heldFrame != frame {
+	held, heldFrame, kept, err := cachedSample(cache, "clip", key, len(values))
+	if err != nil || !kept || !slices.Equal(held, values) || heldFrame != frame {
 		t.Fatalf("a sample kept under its key read back as %v, %v (%t); want %v and %v", held, heldFrame, kept, values, frame)
 	}
-	if _, _, kept := cachedSample(cache, "clip", key, len(values)+1); kept {
+	if _, _, kept, err := cachedSample(cache, "clip", key, len(values)+1); err != nil || kept {
 		t.Error("a sample of another count of values was a hit")
 	}
 	others := map[string]string{
@@ -88,17 +88,17 @@ func TestCaptureCacheAdmitsOnlyItsOwnInputs(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(clip, []byte("another clip"), 0o600))
 	others["other clip bytes"] = testcheck.Must(sampleKey("the inputs", clip, "a caption"))(t)
 	for change, other := range others {
-		if _, _, kept := cachedSample(cache, "clip", other, len(values)); other == key || kept {
+		if _, _, kept, err := cachedSample(cache, "clip", other, len(values)); err != nil || other == key || kept {
 			t.Errorf("with %s the sample kept under the old inputs was a hit", change)
 		}
 	}
 	testcheck.NoError(t, writeFloats(filepath.Join(cache, "clip"+tokensSuffix), tokens[:2]))
-	if _, _, kept := cachedSample(cache, "clip", key, len(values)); kept {
-		t.Error("frame tokens cut short were a hit")
+	if _, _, kept, err := cachedSample(cache, "clip", key, len(values)); err != nil || kept {
+		t.Errorf("frame tokens cut short were a hit (%v)", err)
 	}
 	testcheck.Must(keepSample(cache, "unbound", key, values, tokens))(t)
 	testcheck.NoError(t, os.Remove(filepath.Join(cache, "unbound"+bindingSuffix)))
-	if _, _, kept := cachedSample(cache, "unbound", key, len(values)); kept {
+	if _, _, kept, err := cachedSample(cache, "unbound", key, len(values)); err != nil || kept {
 		t.Error("a sample whose binding was never written was a hit")
 	}
 }

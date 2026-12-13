@@ -260,9 +260,12 @@ func (s *vaeDecoderCUDASession) libraryConvolve(state *device.State, out driver.
 	plan, planned := held.plans[shape]
 	if !planned {
 		var err error
-		if plan, err = held.library.Plan(shape, cudnn.DataF16, cudnn.DataF32); err != nil {
+		if plan, err = held.library.Plan(shape, cudnn.DataF16, cudnn.DataF32); errors.Is(err, cudnn.ErrUnsupported) {
 			held.refused[shape] = true
 			return false, 0, nil
+		}
+		if err != nil {
+			return false, 0, err
 		}
 		held.plans[shape] = plan
 	}

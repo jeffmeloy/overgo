@@ -95,7 +95,7 @@ func (p *Proxy) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	if mediaType == "application/x-ndjson" {
 		release, err := httpstream.OpenDuplex(response, request)
 		if err != nil {
-			http.Error(response, "bidirectional proxy transport is unavailable", http.StatusNotImplemented)
+			http.Error(response, "bidirectional proxy transport is unavailable: "+err.Error(), http.StatusNotImplemented)
 			return
 		}
 		defer release()

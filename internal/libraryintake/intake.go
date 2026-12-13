@@ -86,7 +86,11 @@ func ModelFiles(path, explicitProjector string) (model, projectorPath string, er
 	var models []string
 	for _, candidate := range candidates {
 		// A draft beside the model is the model's draft (draftBeside), not a model of its own.
-		if draftFile(candidate) {
+		draft, err := draftFile(candidate)
+		if err != nil {
+			return "", "", err
+		}
+		if draft {
 			continue
 		}
 		describes, err := projector.DescribesProjection(candidate)
@@ -117,14 +121,15 @@ func ModelFiles(path, explicitProjector string) (model, projectorPath string, er
 	return models[0], "", nil
 }
 
-// draftFile reports whether a GGUF declares a draft layer; a file the store cannot read declares none.
-func draftFile(path string) bool {
+// draftFile reports whether a GGUF declares a draft layer; a file the store cannot read is an error, never a model's
+// draft or a model of its own.
+func draftFile(path string) (bool, error) {
 	file, err := gguf.Open(path)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("library: %s is not a GGUF the store can read: %w", path, err)
 	}
 	defer file.Close()
-	return model.DescribesHyperDraft(file)
+	return model.DescribesHyperDraft(file), nil
 }
 
 // draftBeside finds the draft layer GGUF in a model file's directory, the draft its decoding speculates through, or
@@ -136,7 +141,14 @@ func draftBeside(modelPath string) (string, error) {
 	}
 	var drafts []string
 	for _, candidate := range candidates {
-		if !strings.EqualFold(filepath.Clean(candidate), filepath.Clean(modelPath)) && draftFile(candidate) {
+		if strings.EqualFold(filepath.Clean(candidate), filepath.Clean(modelPath)) {
+			continue
+		}
+		draft, err := draftFile(candidate)
+		if err != nil {
+			return "", err
+		}
+		if draft {
 			drafts = append(drafts, candidate)
 		}
 	}
@@ -178,7 +190,11 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 		}
 		// A directory the view serves registers as a GGUF does, under the identity it runs by: the HF inventory would name
 		// another model, and the catalog would list the one directory twice.
-		if !hfconvert.Viewed(path) {
+		viewed, err := hfconvert.Viewed(path)
+		if err != nil {
+			return nil, refusal{err}
+		}
+		if !viewed {
 			inspection, err := modelintake.InspectImport(ctx, path, "")
 			if err != nil {
 				return nil, refusal{err}
@@ -287,10 +303,14 @@ func validationAt(ctx context.Context, repository *overgodb.Store, path, project
 			return operation.Request{}, nil, refusal{err}
 		}
 		source, err := modelrecipe.ResolveGenerationSource("", identity)
-		if err != nil && (!errors.Is(err, modelrecipe.ErrGenerationSourceAbsent) || !hfconvert.Viewed(path)) {
+		switch {
+		case errors.Is(err, modelrecipe.ErrGenerationSourceAbsent):
+			if viewed, viewErr := hfconvert.Viewed(path); viewErr != nil || !viewed {
+				return operation.Request{}, nil, refusal{errors.Join(err, viewErr)}
+			}
+		case err != nil:
 			return operation.Request{}, nil, refusal{err}
-		}
-		if err == nil {
+		default:
 			return prepareGenerationValidation(ctx, repository, path, source.Task, mediacapability.Catalog()[source.Task], revision, policy.ImagePrompt)
 		}
 	}

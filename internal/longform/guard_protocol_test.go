@@ -33,7 +33,7 @@ func TestGuardGenerationProtocol(t *testing.T) {
 	testcheck.NoError(t, err)
 	rawInputs := BindInputs(model, "same corpus", eog, RawContinuation)
 	guardInputs := BindInputs(model, "same corpus", eog, GuardContinuation)
-	if !rawInputs.valid() || !guardInputs.valid() || rawInputs == guardInputs ||
+	if rawInputs.validate() != nil || guardInputs.validate() != nil || rawInputs == guardInputs ||
 		rawInputs.CorpusDigest != guardInputs.CorpusDigest || rawInputs.TokenDigest != guardInputs.TokenDigest {
 		t.Fatal("protocol failed to distinguish otherwise identical inputs")
 	}
@@ -44,8 +44,8 @@ func TestGuardGenerationProtocol(t *testing.T) {
 	}
 	for _, protocol := range []Protocol{"", "unknown"} {
 		decoded.Protocol = protocol
-		if decoded.valid() {
-			t.Fatal("unbound stored protocol accepted")
+		if err := decoded.validate(); err == nil || !strings.Contains(err.Error(), "unknown generation protocol") {
+			t.Fatalf("unbound stored protocol accepted: %v", err)
 		}
 	}
 	reference := Result{Inputs: rawInputs, Floors: DeclaredFloors(), RealizedResidency: recipe.RealizedHostReference}

@@ -117,7 +117,11 @@ func requireVerificationInvocation(
 		return errors.Join(errors.New("model recipe: supervised verification preflight differs"), err)
 	}
 	inspection, err := invocation.RequireEffect(ctx, reader, stimulus.InspectionEffect)
-	if err != nil || !invocation.InspectionCovers(inspection, effect) {
+	covers := false
+	if err == nil {
+		covers, err = invocation.InspectionCovers(inspection, effect)
+	}
+	if err != nil || !covers {
 		return errors.Join(errors.New("model recipe: supervised verification inspection is irrelevant"), err)
 	}
 	if _, err := artifact.RequireTypedContent(ctx, reader, binding.Inspection); err != nil {

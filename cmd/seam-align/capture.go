@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"io/fs"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -196,14 +197,25 @@ func sampleKey(inputs, clip, caption string) (string, error) {
 }
 
 // cachedSample is a sample's count representations and its frame tokens' identity as the cache keeps them, when it
-// keeps them under key and its frame tokens are the bytes it recorded.
-func cachedSample(cache, vid, key string, count int) ([]float32, artifact.ID, bool) {
+// keeps them under key and its frame tokens are the bytes it recorded: no hit where it keeps none, and why where what it
+// keeps cannot be read. Both are written whole, the tokens before the binding (keepSample).
+func cachedSample(cache, vid, key string, count int) ([]float32, artifact.ID, bool, error) {
 	var binding sampleBinding
-	if jsonfile.DecodeStrict(filepath.Join(cache, vid+bindingSuffix), &binding) != nil || binding.Inputs != key || len(binding.Values) != count {
-		return nil, artifact.ID{}, false
+	err := jsonfile.DecodeStrict(filepath.Join(cache, vid+bindingSuffix), &binding)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, artifact.ID{}, false, nil
+	}
+	if err != nil {
+		return nil, artifact.ID{}, false, fmt.Errorf("seam-align: the cached binding of %s: %w", vid, err)
+	}
+	if binding.Inputs != key || len(binding.Values) != count {
+		return nil, artifact.ID{}, false, nil
 	}
 	frame, err := artifact.IdentifyFile(artifact.KindFile, filepath.Join(cache, vid+tokensSuffix))
-	return binding.Values, frame, err == nil && frame == binding.Frame
+	if err != nil {
+		return nil, artifact.ID{}, false, fmt.Errorf("seam-align: the cached frame tokens of %s: %w", vid, err)
+	}
+	return binding.Values, frame, frame == binding.Frame, nil
 }
 
 // keepSample caches a sample's representations and its frame tokens under key, and returns the tokens' identity. The
@@ -233,8 +245,9 @@ func capturedSample(
 	if err != nil {
 		return nil, identity, err
 	}
-	if values, frame, kept := cachedSample(spec.Cache, sample.Vid, key, encoderOutputs*hidden+width); kept {
-		return values, frame, nil
+	cached, cachedFrame, kept, err := cachedSample(spec.Cache, sample.Vid, key, encoderOutputs*hidden+width)
+	if err != nil || kept {
+		return cached, cachedFrame, err
 	}
 	frames, err := media.DecodeVideoFile(ctx, clip, ffmpeg, captureFrameFPS, captureFrameCount)
 	if err != nil || len(frames) == 0 {

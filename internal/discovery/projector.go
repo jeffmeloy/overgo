@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"overgo/internal/artifact"
@@ -9,6 +10,10 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 )
+
+// ErrNoBytesOnDisk is the refusal of an activation whose component, a projector or a draft, has no recorded bytes on
+// disk: the store names it and this machine does not hold it.
+var ErrNoBytesOnDisk = errors.New("discovery: the component has no recorded bytes on disk")
 
 // ActiveProjector resolves the projector bytes a model's active projection
 // recipe binds: the file the server loads when its command line names no
@@ -69,7 +74,7 @@ func activeComponent(
 		return "", false, err
 	}
 	if !present {
-		return "", false, fmt.Errorf("discovery: %s %s for model %s has no recorded bytes on disk (recorded location %q)", role, componentID, modelID, location)
+		return "", false, fmt.Errorf("discovery: %s %s for model %s has no recorded bytes on disk (recorded location %q): %w", role, componentID, modelID, location, ErrNoBytesOnDisk)
 	}
 	return location, true, nil
 }

@@ -253,7 +253,10 @@ func (h *HostRows) prefetch() {
 		slots := make(map[uint32]int, len(indices))
 		var missing []uint32
 		for _, index := range indices {
-			if _, seen := slots[index]; seen || uint64(index) >= h.layout.Count || h.find(index) != nil || h.reading[index] != nil {
+			if _, seen := slots[index]; seen || uint64(index) >= h.layout.Count || h.reading[index] != nil {
+				continue
+			}
+			if cached := h.find(index); cached != nil {
 				continue
 			}
 			slots[index] = len(missing)

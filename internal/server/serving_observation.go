@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicestats"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
@@ -186,6 +187,9 @@ func (collector *servingHardwareCollector) sample(ctx context.Context, stage run
 	case err != nil && ctx.Err() != nil:
 		// A cancelled request's stage is not read: the device refuses a read under a cancelled context, and its finish
 		// is read under one the cancel does not end (finish).
+		return
+	case errors.Is(err, devicestats.ErrNoDeviceWorker):
+		// A model whose weights stay on the host holds no card: no stage of it has a device reading, and none is lost.
 		return
 	case err != nil:
 		collector.lost = append(collector.lost, fmt.Sprintf("the %s hardware sample, which the device did not give: %v", stage, err))

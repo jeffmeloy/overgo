@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -149,13 +150,16 @@ func Publish(ctx context.Context, store artifact.Repository, model artifact.ID, 
 }
 
 // LatestByLocation reads the newest committed long-form record per
-// weights location. A limit of zero visits the whole history.
-func LatestByLocation(ctx context.Context, store *overgodb.Store, limit int) map[string]Summary {
+// weights location. A limit of zero visits the whole history. A claim whose
+// evidence the store does not hold is passed over; a record, evidence or
+// location the store holds and cannot read is an error, never a model with no
+// long-form record.
+func LatestByLocation(ctx context.Context, store *overgodb.Store, limit int) (map[string]Summary, error) {
 	latest := map[string]Summary{}
 	if store == nil {
-		return latest
+		return latest, nil
 	}
-	_, _ = overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
+	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
 		Contracts: []artifact.DocumentContract{{
 			Kind: artifact.KindEvidence, MediaType: runrecord.ModelVerificationMediaType, Schema: runrecord.ModelVerificationSchema,
 		}},
@@ -166,12 +170,15 @@ func LatestByLocation(ctx context.Context, store *overgodb.Store, limit int) map
 				continue
 			}
 			content, found, err := artifact.ReadContent(ctx, store, claim.Evidence[0])
-			if err != nil || !found {
+			if err != nil {
+				return err
+			}
+			if !found {
 				return nil
 			}
 			var result Result
-			if json.Unmarshal(content.Data, &result) != nil {
-				return nil
+			if err := json.Unmarshal(content.Data, &result); err != nil {
+				return fmt.Errorf("longform: evidence %s of record %s does not decode: %w", claim.Evidence[0], record.ID, err)
 			}
 			// The record is keyed by the weights file the run opened, which
 			// the evidence names, and by every file location the store
@@ -182,11 +189,13 @@ func LatestByLocation(ctx context.Context, store *overgodb.Store, limit int) map
 			if result.ModelPath != "" {
 				keys = append(keys, Key(result.ModelPath))
 			}
-			if locations, err := store.Locations(ctx, record.Model); err == nil {
-				for _, location := range locations {
-					if location.Kind == artifact.LocationFile {
-						keys = append(keys, Key(location.Value))
-					}
+			locations, err := store.Locations(ctx, record.Model)
+			if err != nil {
+				return err
+			}
+			for _, location := range locations {
+				if location.Kind == artifact.LocationFile {
+					keys = append(keys, Key(location.Value))
 				}
 			}
 			for _, key := range keys {
@@ -198,7 +207,7 @@ func LatestByLocation(ctx context.Context, store *overgodb.Store, limit int) map
 		}
 		return nil
 	})
-	return latest
+	return latest, err
 }
 
 // Key normalizes a weights path so a record registered with one

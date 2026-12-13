@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataroot"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
@@ -75,9 +77,9 @@ func resident(tb testing.TB, ctx, staged context.Context, held *Generator, root 
 }
 
 // anotherSession says err is a resident session's refusal of a request another session must take, one of another
-// extent or geometry (Generator.Reset), which names no error of its own but says so.
+// extent or geometry (Generator.Reset, capabilityruntime.ErrResidentRefuses).
 func anotherSession(err error) bool {
-	return strings.Contains(err.Error(), "requires another resident")
+	return errors.Is(err, capabilityruntime.ErrResidentRefuses)
 }
 
 // readComfySection reads the recording of section (its slug) from run, and its section's request.

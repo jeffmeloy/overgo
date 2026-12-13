@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,13 +20,13 @@ func TestAnUnknownSessionEndIsNoEnd(t *testing.T) {
 	root := t.TempDir()
 	const session = "unknown"
 	testcheck.NoError(t, RecordSessionEnd(root, session))
-	if !SessionEnded(root, session) {
+	if !testcheck.Must(SessionEnded(root, session))(t) {
 		t.Fatal("a recorded end with no hold and no later turn reads as live; want it ended")
 	}
 	// A directory where the hold is kept cannot be read as a file, as an unreadable hold cannot.
 	testcheck.NoError(t, os.Mkdir(filepath.Join(root, processlock.StateDirectory, processlock.WorktreeHolder.Name()), 0o700))
-	if SessionEnded(root, session) {
-		t.Fatal("a session beside a hold that cannot be read reads as ended; want its end unknown, so unended")
+	if ended, err := SessionEnded(root, session); ended || err == nil {
+		t.Fatalf("a session beside a hold that cannot be read reads as ended %t (%v); want its end unknown, so unended, saying why", ended, err)
 	}
 }
 
@@ -56,7 +57,7 @@ func TestAnUnreadableSessionStateIsNoEnd(t *testing.T) {
 		}
 		return read(path)
 	}
-	if SessionEnded(root, session) {
-		t.Fatal("a session whose state cannot be read reads as ended; want its end unknown, so unended")
+	if ended, err := SessionEnded(root, session); ended || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("a session whose state cannot be read reads as ended %t (%v); want its end unknown, so unended, saying why", ended, err)
 	}
 }

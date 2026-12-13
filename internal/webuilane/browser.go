@@ -490,28 +490,29 @@ func (browser *Browser) AwaitDownload(ctx context.Context, filename string) erro
 	}
 	var guid string
 	canceled := false
-	err := browser.socket.awaitEvent(ctx, func(method string, params json.RawMessage) bool {
+	err := browser.socket.awaitEvent(ctx, func(method string, params json.RawMessage) (bool, error) {
+		if method != "Browser.downloadWillBegin" && method != "Browser.downloadProgress" {
+			return false, nil
+		}
 		var event struct {
 			GUID              string `json:"guid"`
 			SuggestedFilename string `json:"suggestedFilename"`
 			State             string `json:"state"`
 		}
-		if json.Unmarshal(params, &event) != nil {
-			return false
+		if err := json.Unmarshal(params, &event); err != nil {
+			return false, fmt.Errorf("webui lane: the browser's %s does not decode: %w", method, err)
 		}
-		switch method {
-		case "Browser.downloadWillBegin":
+		if method == "Browser.downloadWillBegin" {
 			if event.SuggestedFilename == filename {
 				guid = event.GUID
 			}
-		case "Browser.downloadProgress":
-			if guid == "" || event.GUID != guid {
-				return false
-			}
-			canceled = event.State == "canceled"
-			return canceled || event.State == "completed"
+			return false, nil
 		}
-		return false
+		if guid == "" || event.GUID != guid {
+			return false, nil
+		}
+		canceled = event.State == "canceled"
+		return canceled || event.State == "completed", nil
 	})
 	if err == nil && canceled {
 		return fmt.Errorf("webui lane: the browser canceled the download of %s", filename)
@@ -655,7 +656,7 @@ func (socket *webSocket) call(ctx context.Context, method string, parameters any
 			cdpEvent
 		}
 		if err := json.Unmarshal(message, &envelope); err != nil {
-			continue
+			return fmt.Errorf("webui lane: DevTools %s: a message from the browser does not decode: %w", method, err)
 		}
 		if envelope.ID != id {
 			if err := targetEnded(envelope.cdpEvent); err != nil {
@@ -749,15 +750,16 @@ func (socket *webSocket) note(event cdpEvent) {
 }
 
 // awaitEvent feeds every retained and arriving event to the observer until
-// one satisfies it or the context ends; the events fed are consumed.
-func (socket *webSocket) awaitEvent(ctx context.Context, observe func(method string, params json.RawMessage) bool) error {
+// one satisfies it, the observer fails or the context ends; the events fed
+// are consumed. A message from the browser that does not decode fails it.
+func (socket *webSocket) awaitEvent(ctx context.Context, observe func(method string, params json.RawMessage) (bool, error)) error {
 	socket.mu.Lock()
 	defer socket.mu.Unlock()
 	retained := socket.events
 	socket.events = nil
 	for _, event := range retained {
-		if observe(event.Method, event.Params) {
-			return nil
+		if satisfied, err := observe(event.Method, event.Params); satisfied || err != nil {
+			return err
 		}
 	}
 	ctx, release := socket.cancelReads(ctx)
@@ -768,15 +770,18 @@ func (socket *webSocket) awaitEvent(ctx context.Context, observe func(method str
 			return errors.Join(err, context.Cause(ctx))
 		}
 		var event cdpEvent
-		if json.Unmarshal(message, &event) != nil || event.Method == "" {
-			continue
+		if err := json.Unmarshal(message, &event); err != nil {
+			return fmt.Errorf("webui lane: a message from the browser does not decode: %w", err)
+		}
+		if event.Method == "" {
+			continue // an answer to a call that has returned
 		}
 		if err := targetEnded(event); err != nil {
 			return err
 		}
 		socket.note(event)
-		if observe(event.Method, event.Params) {
-			return nil
+		if satisfied, err := observe(event.Method, event.Params); satisfied || err != nil {
+			return err
 		}
 	}
 }

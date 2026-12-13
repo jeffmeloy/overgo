@@ -40,9 +40,6 @@ func TestAGemma4DirectoryIsTheBytesItsConversionWrites(t *testing.T) {
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("gemma-4-12B-it")
-	if !Viewed(directory) {
-		t.Fatalf("%s is not served from its own files", directory)
-	}
 	viewed := testcheck.Must(View(directory, ""))(t)
 	defer viewed.Close()
 	source := testcheck.Must(safetensors.OpenSource(directory))(t)

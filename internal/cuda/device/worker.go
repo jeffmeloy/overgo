@@ -188,10 +188,11 @@ func (w *Worker) run(open func() (*State, error), stop func(*State) error, initi
 	defer close(w.done)
 
 	state, err := open()
-	initialized <- err
 	if err != nil {
+		initialized <- err
 		return
 	}
+	initialized <- nil
 
 	serve := func(req request) {
 		if err := req.ctx.Err(); err != nil {

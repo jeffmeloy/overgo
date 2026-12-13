@@ -86,7 +86,7 @@ func snakeCase(name string) string {
 // text that is not JSON is returned as it is.
 func normalizeTools(tools string) (string, map[string]string) {
 	value, err := parseOrdered(tools)
-	if err != nil {
+	if errors.Is(err, errNotJSON) {
 		return tools, nil
 	}
 	var names map[string]string
@@ -121,7 +121,7 @@ func restoreToolNames(answer string, names map[string]string) string {
 		return answer
 	}
 	value, err := parseOrdered(answer)
-	if err != nil {
+	if errors.Is(err, errNotJSON) {
 		snakes := make([]string, 0, len(names))
 		for snake := range names {
 			snakes = append(snakes, snake)
@@ -189,13 +189,17 @@ func parseOrdered(text string) (ordered, error) {
 	decoder.UseNumber()
 	value, err := readOrdered(decoder)
 	if err != nil {
-		return ordered{}, err
+		return ordered{}, fmt.Errorf("%w: %w", errNotJSON, err)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return ordered{}, errors.New("seq2seq: the text holds more than one JSON value")
+		return ordered{}, fmt.Errorf("%w: it holds more than one", errNotJSON)
 	}
 	return value, nil
 }
+
+// errNotJSON is every failure of parseOrdered, which reads text in memory: the text is not one JSON value, which its
+// caller passes on as it is.
+var errNotJSON = errors.New("seq2seq: the text is not one JSON value")
 
 func readOrdered(decoder *json.Decoder) (ordered, error) {
 	token, err := decoder.Token()
@@ -305,8 +309,11 @@ func pythonNumber(literal string) string {
 		return literal
 	}
 	number, err := strconv.ParseFloat(literal, floatBits)
+	if errors.Is(err, strconv.ErrRange) {
+		return literal // beyond a float64, the number has no shorter digits that read back the same
+	}
 	if err != nil {
-		return literal
+		panic(fmt.Sprintf("seq2seq: the decoder's number %q is no number: %v", literal, err)) // the decoder reads only numbers
 	}
 	mantissa, power, _ := strings.Cut(strconv.FormatFloat(number, 'e', -1, floatBits), "e")
 	exponent, _ := strconv.Atoi(power)

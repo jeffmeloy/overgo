@@ -34,7 +34,7 @@ func TestAProfileViewIsTheBytesTheConverterWrites(t *testing.T) {
 		t.Run(modelType, func(t *testing.T) {
 			t.Parallel()
 			directory := profileDirectory(t, modelType)
-			if !Viewed(directory) {
+			if !testcheck.Must(Viewed(directory))(t) {
 				t.Fatalf("a %s directory is not served as it is", modelType)
 			}
 			requireViewIsConversion(t, directory)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/media"
@@ -145,10 +146,10 @@ func (r *WanStudentRuntime) Reset(_ context.Context, request WanRequest) error {
 	}
 	latent := r.runtime.editPlan.Latent
 	if !checked.Equal(media.VolumeGeometry{Frames: latent.LatentFrames, Height: latent.LatentHeight, Width: latent.LatentWidth}, volume) {
-		return errors.New("latent video: request differs from the resident student's geometry")
+		return fmt.Errorf("latent video: request differs from the resident student's geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	if request.Guidance.Attention != r.attention {
-		return errors.New("latent video: request differs from the resident student's NAG")
+		return fmt.Errorf("latent video: request differs from the resident student's NAG (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	return nil
 }
@@ -164,7 +165,7 @@ func (r *WanStudentRuntime) Generate(ctx context.Context, request WanRequest) (E
 		return EncodedVideo{}, err
 	}
 	if request.Guidance.Attention != r.attention {
-		return EncodedVideo{}, errors.New("latent video: request differs from the resident student's NAG")
+		return EncodedVideo{}, fmt.Errorf("latent video: request differs from the resident student's NAG (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	prompts := []string{request.Prompt}
 	if r.attention.On() {

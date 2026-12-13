@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
+	"syscall"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodb"
@@ -245,7 +247,8 @@ func ReleaseRetiredAlias(ctx context.Context, store artifact.Repository, model a
 var ErrTrustedActivation = errors.New("model recipe: the activation is trusted and its bytes are present; retire it through the evidence-backed path")
 
 // liveLocalLocations returns every recorded file or directory location of model
-// that still exists on this machine, canonicalized and deduplicated.
+// that still exists on this machine, canonicalized and deduplicated. A location
+// that cannot be read is an error, never one that is gone.
 func liveLocalLocations(ctx context.Context, store artifact.Reader, model artifact.ID) ([]artifact.Location, error) {
 	type key struct {
 		kind  artifact.LocationKind
@@ -262,8 +265,11 @@ func liveLocalLocations(ctx context.Context, store artifact.Reader, model artifa
 			continue
 		}
 		canonical, canonicalErr := artifact.CanonicalLocalLocation(model, location.Kind, location.Value)
+		if errors.Is(canonicalErr, fs.ErrNotExist) || errors.Is(canonicalErr, syscall.ENOTDIR) {
+			continue // gone from this machine, so not live
+		}
 		if canonicalErr != nil {
-			continue
+			return nil, canonicalErr
 		}
 		k := key{kind: canonical.Kind, value: canonical.Value}
 		if _, dup := seen[k]; dup {

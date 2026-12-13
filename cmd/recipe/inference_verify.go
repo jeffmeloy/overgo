@@ -734,8 +734,13 @@ func bindProtocolExact(ctx context.Context, store *overgodb.Store, definition re
 			Messages  []modelapi.ChatMessage `json:"messages"`
 			MaxTokens int                    `json:"max_tokens"`
 		}
-		if test.Route != protocolChatRoute || test.Cancel || json.Unmarshal(test.Body, &body) != nil ||
-			len(body.Messages) == 0 || body.MaxTokens <= 0 {
+		if test.Route != protocolChatRoute || test.Cancel {
+			continue
+		}
+		if err := json.Unmarshal(test.Body, &body); err != nil {
+			return plan, report, fmt.Errorf("recipe: the protocol case %s: %w", test.Name, err)
+		}
+		if len(body.Messages) == 0 || body.MaxTokens <= 0 {
 			continue
 		}
 		prompt, err := formatter.FormatChatWithOptions(body.Messages, modelapi.ChatFormatOptions{AddGenerationPrompt: true})

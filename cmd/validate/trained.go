@@ -77,7 +77,12 @@ func unmeasuredTrained(ctx context.Context, repository string) (models []trained
 			continue
 		}
 		path := entry.Location
-		if directory := filepath.Dir(path); hfconvert.Viewed(directory) {
+		directory := filepath.Dir(path)
+		viewed, err := hfconvert.Viewed(directory)
+		if err != nil {
+			return nil, err
+		}
+		if viewed {
 			path = directory
 		}
 		models = append(models, trainedModel{path: path, admitted: len(entry.Capabilities) != 0})

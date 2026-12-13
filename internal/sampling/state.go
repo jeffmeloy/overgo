@@ -121,7 +121,10 @@ func (s *Sampler) LoadState(data []byte) error {
 		}
 		nextGBNFHistory[index] = int(token)
 		var ok bool
-		nextGBNFState, ok = s.gbnf.advanceToken(nextGBNFState, int(token))
+		var err error
+		if nextGBNFState, ok, err = s.gbnf.advanceToken(nextGBNFState, int(token)); err != nil {
+			return fmt.Errorf("sampler state GBNF history token %d: %w", index, err)
+		}
 		if !ok {
 			return fmt.Errorf(
 				"sampler state GBNF history token %d is rejected",

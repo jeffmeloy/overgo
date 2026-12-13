@@ -129,14 +129,15 @@ func View(directory, name string) (*gguf.File, error) {
 
 // Viewed reports whether View serves directory as it is, so its model is
 // served from its own files and never converted: a Qwen 3.5 checkpoint, or one
-// of a text architecture the converter writes by profile.
-func Viewed(directory string) bool {
+// of a text architecture the converter writes by profile. A directory with no config.json is not served; one whose
+// config.json cannot be read is an error, never a model the converter would rewrite.
+func Viewed(directory string) (bool, error) {
 	var config modelConfig
-	if jsonfile.Decode(filepath.Join(directory, "config.json"), &config) != nil {
-		return false
+	if kept, err := jsonfile.DecodeKept(filepath.Join(directory, "config.json"), &config); !kept {
+		return false, err
 	}
 	_, profiled := archProfiles[config.ModelType]
-	return config.ModelType == qwen35ModelType || config.ModelType == gemma4ModelType || profiled
+	return config.ModelType == qwen35ModelType || config.ModelType == gemma4ModelType || profiled, nil
 }
 
 // OpenDirectory is the gguf.DirectoryOpener for a model directory's language model, its View under no name: a model

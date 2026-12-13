@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/graphruntime"
@@ -215,7 +216,7 @@ func (g *Generator) resetRotary(ctx context.Context, request Request) error {
 		return errors.New("rotary image: resident session is unavailable")
 	}
 	if request.Width != g.request.Width || request.Height != g.request.Height {
-		return errors.New("rotary image: request requires another resident geometry")
+		return fmt.Errorf("rotary image: request requires another resident geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	if err := g.configureRotary(ctx, request); err != nil {
 		return err
@@ -248,7 +249,7 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request) (_ *Gene
 	controlsAlike := sameControl(normalized.Control, expected.Control)
 	normalized.Control, expected.Control = nil, nil
 	if !controlsAlike || normalized != expected || actualGuidance != g.rotary.guidance {
-		return nil, errors.New("rotary image: request differs from loaded session")
+		return nil, fmt.Errorf("rotary image: request differs from loaded session (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	if g.observe != nil {
 		for name, values := range map[string][]float64{"schedule.sigmas": g.schedule.Sigmas, "schedule.timesteps": g.schedule.Timesteps} {

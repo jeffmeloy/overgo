@@ -2,6 +2,7 @@ package speechrecognitiontest
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,7 +87,10 @@ func PublishNative(t *testing.T, destination artifact.Repository) NativeFixture 
 			directory := ModelDirectory(t, capture.Model)
 			if provider, ok := destination.(artifact.DataRootProvider); ok {
 				destRoots := provider.DataRoots()
-				if _, underErr := artifact.CanonicalManagedLocation(destRoots, capture.Model, artifact.LocationDirectory, directory); underErr != nil {
+				_, underErr := artifact.CanonicalManagedLocation(destRoots, capture.Model, artifact.LocationDirectory, directory)
+				if !errors.Is(underErr, artifact.ErrUnmanagedLocation) {
+					testcheck.NoError(t, underErr)
+				} else {
 					staged := filepath.Join(destRoots.Models, filepath.Base(directory))
 					testcheck.NoError(t, os.MkdirAll(staged, 0o755))
 					entries, readErr := os.ReadDir(directory)

@@ -40,7 +40,7 @@ func TestDeclaredBudgetEndsAWaitThePageNeverAnswers(t *testing.T) {
 			return (&Browser{socket: socket}).Evaluate(ctx, "new Promise(() => {})", nil)
 		}, nil},
 		{"an event the page never sends", nil, func(ctx context.Context, socket *webSocket) error {
-			return socket.awaitEvent(ctx, func(string, json.RawMessage) bool { return false })
+			return socket.awaitEvent(ctx, func(string, json.RawMessage) (bool, error) { return false, nil })
 		}, nil},
 	} {
 		t.Run(wait.name, func(t *testing.T) {

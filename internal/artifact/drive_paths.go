@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -50,18 +51,18 @@ func NormalizeSlashes(raw string) string {
 // NewManagedLocation constructs and validates a portable managed location.
 func NewManagedLocation(role dataroot.Role, relative string) (ManagedLocation, error) {
 	if !dataroot.ValidRole(role) {
-		return ManagedLocation{}, fmt.Errorf("artifact: unsupported managed root role %q", role)
+		return ManagedLocation{}, fmt.Errorf("%w: unsupported managed root role %q", ErrInvalidManagedLocation, role)
 	}
 	normalized := NormalizeSlashes(strings.TrimSpace(relative))
 	if normalized == "" || normalized == "." {
 		return ManagedLocation{Role: role}, nil
 	}
 	if strings.HasPrefix(normalized, "/") || IsWindowsDrivePath(normalized) || strings.ContainsAny(normalized, "\x00\r\n") {
-		return ManagedLocation{}, fmt.Errorf("artifact: invalid managed relative path %q", relative)
+		return ManagedLocation{}, fmt.Errorf("%w: invalid managed relative path %q", ErrInvalidManagedLocation, relative)
 	}
 	for segment := range strings.SplitSeq(normalized, "/") {
 		if segment == ".." {
-			return ManagedLocation{}, fmt.Errorf("artifact: managed relative path %q escapes its root", relative)
+			return ManagedLocation{}, fmt.Errorf("%w: managed relative path %q escapes its root", ErrInvalidManagedLocation, relative)
 		}
 	}
 	cleaned := path.Clean(normalized)
@@ -69,7 +70,7 @@ func NewManagedLocation(role dataroot.Role, relative string) (ManagedLocation, e
 		cleaned = ""
 	}
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
-		return ManagedLocation{}, fmt.Errorf("artifact: managed relative path %q escapes its root", relative)
+		return ManagedLocation{}, fmt.Errorf("%w: managed relative path %q escapes its root", ErrInvalidManagedLocation, relative)
 	}
 	loc := ManagedLocation{Role: role, Relative: cleaned}
 	if err := loc.Validate(); err != nil {
@@ -81,16 +82,16 @@ func NewManagedLocation(role dataroot.Role, relative string) (ManagedLocation, e
 // Validate checks that m names a valid managed role and non-escaping relative path.
 func (m ManagedLocation) Validate() error {
 	if !dataroot.ValidRole(m.Role) {
-		return fmt.Errorf("artifact: unsupported managed root role %q", m.Role)
+		return fmt.Errorf("%w: unsupported managed root role %q", ErrInvalidManagedLocation, m.Role)
 	}
 	if m.Relative == "" {
 		return nil
 	}
 	if strings.ContainsAny(m.Relative, "\\\x00\r\n") || strings.HasPrefix(m.Relative, "/") || IsWindowsDrivePath(m.Relative) {
-		return fmt.Errorf("artifact: invalid managed relative path %q", m.Relative)
+		return fmt.Errorf("%w: invalid managed relative path %q", ErrInvalidManagedLocation, m.Relative)
 	}
 	if m.Relative != path.Clean(m.Relative) || m.Relative == "." || m.Relative == ".." || strings.HasPrefix(m.Relative, "../") {
-		return fmt.Errorf("artifact: unnormalized or escaping managed relative path %q", m.Relative)
+		return fmt.Errorf("%w: unnormalized or escaping managed relative path %q", ErrInvalidManagedLocation, m.Relative)
 	}
 	return nil
 }
@@ -122,13 +123,20 @@ func ParseManagedLocation(raw string) (ManagedLocation, bool) {
 	if hasSlash && rel == "" || source && dataroot.Role(roleName) == dataroot.RoleStore {
 		return ManagedLocation{}, false
 	}
+	// A role or path no managed location holds makes the value no managed location (ErrInvalidManagedLocation).
 	loc, err := NewManagedLocation(dataroot.Role(roleName), rel)
-	if err != nil {
+	if errors.Is(err, ErrInvalidManagedLocation) {
 		return ManagedLocation{}, false
 	}
 	loc.Source = source
 	return loc, true
 }
+
+// ErrUnmanagedLocation is a local path no managed role folder of the data root holds, so no managed location names it.
+var ErrUnmanagedLocation = errors.New("artifact: unmanaged location")
+
+// ErrInvalidManagedLocation is a managed root role or relative path no managed location holds (NewManagedLocation).
+var ErrInvalidManagedLocation = errors.New("artifact: invalid managed location")
 
 // EncodeManagedLocation converts a local path that lies under one of roots'
 // managed directories into its portable ManagedLocation, or, where it lies under
@@ -235,7 +243,7 @@ func ManagedBatch(repository Repository, batch Batch) (Batch, error) {
 			if _, already := ParseManagedLocation(loc.Value); !already {
 				managed, inRoot := EncodeManagedLocation(roots, loc.Value)
 				if !inRoot {
-					return Batch{}, fmt.Errorf("artifact: local path %q lies outside data root %q managed role folders", loc.Value, filepath.Dir(roots.Store))
+					return Batch{}, fmt.Errorf("%w: local path %q lies outside data root %q managed role folders", ErrUnmanagedLocation, loc.Value, filepath.Dir(roots.Store))
 				}
 				loc.Value = managed.String()
 			}
@@ -265,7 +273,7 @@ func CanonicalManagedLocation(roots dataroot.Roots, id ID, kind LocationKind, lo
 	}
 	managed, ok := EncodeManagedLocation(roots, canonical.Value)
 	if !ok {
-		return Location{}, fmt.Errorf("artifact: local path %q lies outside data root %q managed role folders", canonical.Value, filepath.Dir(roots.Store))
+		return Location{}, fmt.Errorf("%w: local path %q lies outside data root %q managed role folders", ErrUnmanagedLocation, canonical.Value, filepath.Dir(roots.Store))
 	}
 	loc := Location{Artifact: id, Kind: kind, Value: managed.String()}
 	if err := loc.Validate(); err != nil {

@@ -294,7 +294,11 @@ func onboardingModel(path, conversions string) (model, projector string, convert
 	if _, err := os.Stat(filepath.Join(path, modelConfigFile)); err != nil {
 		return "", "", false, fmt.Errorf("onboard: %s holds neither a GGUF nor a Hugging Face %s", path, modelConfigFile)
 	}
-	if hfconvert.Viewed(path) {
+	viewed, err := hfconvert.Viewed(path)
+	if err != nil {
+		return "", "", false, err
+	}
+	if viewed {
 		return path, "", false, nil
 	}
 	return filepath.Join(conversions, filepath.Base(path)+ggufExtension), "", true, nil

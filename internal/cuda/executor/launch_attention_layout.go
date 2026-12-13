@@ -433,10 +433,11 @@ func decodePartialBytes(node *tensor.Tensor) (uint64, bool) {
 	if queryNode.Shape.Rank == 4 {
 		rows *= queryNode.Shape.Dims[3]
 	}
-	capacity, err := uint32Checked(keyNode.Shape.Dims[2], "attention capacity")
-	if err != nil {
+	// A capacity past a launch word's uint32 has no decode split.
+	if keyNode.Shape.Dims[2] > math.MaxUint32 {
 		return 0, false
 	}
+	capacity := uint32(keyNode.Shape.Dims[2])
 	splits := decodeSplits(capacity, valueNode.Shape.Dims[0])
 	if splits == 1 {
 		return 0, false
@@ -461,13 +462,13 @@ func blasAttentionScoreBytes(node *tensor.Tensor) (uint64, bool) {
 		queryNode.Shape.Dims[1], keyNode.Shape.Dims[1],
 		queryNode.Shape.Dims[2], keyNode.Shape.Dims[2],
 	}
+	// A dimension past a launch word's uint32 has no such layout.
 	checked := make([]uint32, len(dims))
 	for i, dim := range dims {
-		value, err := uint32Checked(dim, "attention dimension")
-		if err != nil {
+		if dim > math.MaxUint32 {
 			return 0, false
 		}
-		checked[i] = value
+		checked[i] = uint32(dim)
 	}
 	keyWidth, valueWidth := checked[0], checked[1]
 	queryHeads, keyValueHeads := checked[2], checked[3]
@@ -663,8 +664,14 @@ func launchAttentionLayout(
 		if attributes.NativeMath {
 			return launchNativeAttention(state, functions, blas, node, pointers)
 		}
-		if attributes.EightBit && kernel.SupportsSM89(state.Driver) {
-			return launchEightBitAttention(state, functions, blas, node, attributes, pointers)
+		if attributes.EightBit {
+			sm89, err := kernel.SupportsSM89(state.Driver)
+			if err != nil {
+				return err
+			}
+			if sm89 {
+				return launchEightBitAttention(state, functions, blas, node, attributes, pointers)
+			}
 		}
 		if attributes.Int8 {
 			if !int8AttentionNode(node, attributes) {

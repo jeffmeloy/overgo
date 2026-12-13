@@ -23,7 +23,9 @@ import (
 // of git worktree remove names that command, which follows no link, in place
 // of sending the session to the user. And a delete by hand under the data
 // root's experiments folder is refused, as one under its models and
-// checkpoints is: an experiment's outputs go only through the command.
+// checkpoints is: an experiment's outputs go only through the command. A
+// session whose state cannot be read may be either, so it is refused too, and
+// told why.
 func TestReviewSessionRemovesNothing(t *testing.T) {
 	root := t.TempDir()
 	if output, err := exec.CommandContext(t.Context(), "git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
@@ -31,7 +33,7 @@ func TestReviewSessionRemovesNothing(t *testing.T) {
 	}
 	state := filepath.Join(root, processlock.StateDirectory)
 	testcheck.NoError(t, os.MkdirAll(state, 0o755))
-	for session, content := range map[string]string{"reviewer": `{"review": true}`, "second": `{"holder": "s9"}`, "implementer": `{"head": "abc123"}`} {
+	for session, content := range map[string]string{"reviewer": `{"review": true}`, "second": `{"holder": "s9"}`, "implementer": `{"head": "abc123"}`, "garbled": `{"review": tru`} {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), []byte(content), 0o600))
 	}
 	call := func(session, command string) string {
@@ -48,6 +50,9 @@ func TestReviewSessionRemovesNothing(t *testing.T) {
 		"go run ./cmd/loop -leftovers -withdraw C:/data/experiments/pilot/run -confirm 0123456789abcdef",
 		`go run ./cmd/loop -leftovers --withdraw=C:\data\experiments\pilot\run`,
 	} {
+		if message := call("garbled", command); !strings.Contains(message, "state cannot be read") {
+			t.Errorf("a session whose state cannot be read was answered %q for %q, want a refusal that says its state cannot be read", message, command)
+		}
 		for _, refused := range []string{"reviewer", "second"} {
 			if message := call(refused, command); !strings.Contains(message, "removes nothing here") {
 				t.Errorf("session %q was answered %q for %q, want it refused as one that removes nothing here", refused, message, command)

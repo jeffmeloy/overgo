@@ -417,7 +417,11 @@ func (s *Sampler) SampleWithHistory(logits []float32, history []int) (int, error
 	// The shortcut is taken only over logits of the grammar's own vocabulary; any other length goes on to applyGrammar,
 	// which refuses it before the grammar advances (SQA-357).
 	if s.greedyBeyondGrammar() && s.gbnf != nil && !s.gbnfState.awaitingTrigger && len(s.gbnf.tokenPieces) == len(adjusted) {
-		if best, found := s.greedyAllowed(adjusted); found {
+		best, found, err := s.greedyAllowed(adjusted)
+		if err != nil {
+			return 0, err
+		}
+		if found {
 			s.recordGreedyProbability(best)
 			return s.acceptGrammar(best)
 		}
@@ -1241,7 +1245,7 @@ const greedyGrammarTries = 16
 // allows is that argmax. Masking first asked it about every token of the vocabulary for each token drawn, which held a
 // tool call's reply on the CPU with the GPU idle (Qwen3.8-27B's edit_file replies took twenty minutes on 2026-11-09).
 // It marks each token refused in logits, and finds none once greedyGrammarTries are refused or none is left.
-func (s *Sampler) greedyAllowed(logits []float32) (int, bool) {
+func (s *Sampler) greedyAllowed(logits []float32) (int, bool, error) {
 	for range greedyGrammarTries {
 		best := 0
 		for index, value := range logits {
@@ -1250,14 +1254,14 @@ func (s *Sampler) greedyAllowed(logits []float32) (int, bool) {
 			}
 		}
 		if math.IsInf(float64(logits[best]), -1) {
-			return 0, false
+			return 0, false, nil
 		}
-		if _, allowed := s.gbnf.advanceToken(s.gbnfState, best); allowed {
-			return best, true
+		if _, allowed, err := s.gbnf.advanceToken(s.gbnfState, best); allowed || err != nil {
+			return best, allowed, err
 		}
 		logits[best] = float32(math.Inf(-1))
 	}
-	return 0, false
+	return 0, false, nil
 }
 
 func (s *Sampler) applyGrammar(logits []float32) error {
@@ -1274,7 +1278,11 @@ func (s *Sampler) applyGrammar(logits []float32) error {
 		}
 		allowed := 0
 		for token := range logits {
-			if _, ok := s.gbnf.advanceToken(s.gbnfState, token); !ok {
+			_, ok, err := s.gbnf.advanceToken(s.gbnfState, token)
+			if err != nil {
+				return err
+			}
+			if !ok {
 				logits[token] = float32(math.Inf(-1))
 			} else {
 				allowed++
@@ -1312,7 +1320,10 @@ func (s *Sampler) applyGrammar(logits []float32) error {
 
 func (s *Sampler) acceptGrammar(token int) (int, error) {
 	if s.gbnf != nil {
-		next, ok := s.gbnf.advanceToken(s.gbnfState, token)
+		next, ok, err := s.gbnf.advanceToken(s.gbnfState, token)
+		if err != nil {
+			return 0, err
+		}
 		if !ok {
 			return 0, errors.New("sampling selected a token rejected by GBNF")
 		}

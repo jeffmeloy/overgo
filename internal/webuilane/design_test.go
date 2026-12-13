@@ -82,7 +82,10 @@ func TestDesignMeasuresThePairsTheStylesheetPaints(t *testing.T) {
 	if pairs := paintedPairs(cssRule{rules: parseCSS(rule)}); len(pairs) != 1 || pairs[0] != [2]string{"ink", "acc-soft"} {
 		t.Fatalf("painted pairs of %q = %v", rule, pairs)
 	}
-	soft, _ := parseColour("rgba(255,255,255,.5)")
+	soft, ok, err := parseColour("rgba(255,255,255,.5)")
+	if !ok || err != nil {
+		t.Fatalf("half white does not read: %t %v", ok, err)
+	}
 	if seen := soft.over(colour{alpha: 1}); seen.channels[0] != 127.5 || seen.alpha != 1 {
 		t.Fatalf("half white over black = %+v", seen)
 	}
@@ -107,10 +110,19 @@ func TestCraftFloorTokenContrast(t *testing.T) {
 	if least := 2 * len(textTokens) * len(surfaceTokens); pairs <= least {
 		t.Fatalf("measured %d pairs, want every text token on every surface (%d) and the painted pairs beside", pairs, least)
 	}
-	white, okWhite := parseColour("#fff")
-	black, okBlack := parseColour("#000000")
-	if !okWhite || !okBlack {
-		t.Fatal("short and long hex colours must parse")
+	white, okWhite, whiteErr := parseColour("#fff")
+	black, okBlack, blackErr := parseColour("#000000")
+	if !okWhite || !okBlack || whiteErr != nil || blackErr != nil {
+		t.Fatalf("short and long hex colours must parse: %v %v", whiteErr, blackErr)
+	}
+	// A value that is no colour names none; one written as a colour that does not read is an error.
+	if _, ok, err := parseColour("0 1px 2px rgba(0,0,0,.2)"); ok || err != nil {
+		t.Fatalf("a shadow reads as a colour %t (%v)", ok, err)
+	}
+	for _, unread := range []string{"rgb(1,2,x)", "rgba(1,2)", "#ggg", "#12345"} {
+		if _, ok, err := parseColour(unread); ok || err == nil {
+			t.Errorf("%q reads as colour %t with no error; want an error", unread, ok)
+		}
 	}
 	if ratio := contrast(white, black); ratio != 21 {
 		t.Fatalf("white on black = %v, want 21", ratio)

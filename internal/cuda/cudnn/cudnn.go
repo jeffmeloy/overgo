@@ -16,6 +16,15 @@ import (
 // ErrAbsent is what Open returns on a machine that has no cuDNN to load.
 var ErrAbsent = errors.New("cudnn: no cuDNN library is on the search path, under CUDA_PATH or beside overgo's data")
 
+// ErrUnsupported is what a call returns when the library does not do what it is asked, a shape or a pair of types it
+// does not convolve: a status of the category of CUDNN_STATUS_NOT_SUPPORTED. Its caller keeps the path that needs no
+// library; any other status is a failure.
+var ErrUnsupported = errors.New("cudnn: the library does not do this")
+
+// notSupported is CUDNN_STATUS_NOT_SUPPORTED, the first status of its category: cuDNN 9 numbers a category's statuses
+// within the thousand its first begins.
+const notSupported = 3000
+
 // DataType is the element type of a tensor or a filter, or the type a
 // convolution's sums are kept in, by cuDNN's own values of cudnnDataType_t.
 type DataType int32
@@ -91,8 +100,12 @@ func (shape Shape) valid() bool {
 
 // result is the failure of a cuDNN call that did not succeed.
 func result(operation string, status uintptr) error {
-	if int32(status) == 0 {
+	code := int32(status)
+	if code == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s: cuDNN status %d", operation, int32(status))
+	if code/1000*1000 == notSupported {
+		return fmt.Errorf("%s: cuDNN status %d: %w", operation, code, ErrUnsupported)
+	}
+	return fmt.Errorf("%s: cuDNN status %d", operation, code)
 }

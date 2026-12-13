@@ -271,7 +271,8 @@ func TestParameterizedDecodeAttributesCoverDynamicNodes(t *testing.T) {
 		execution: &executor.IndexedGraph{Graph: compiled, Inputs: compiled.NewDeviceInputs()},
 		program:   program,
 	}
-	needed, ok := compiled.InputBytes(program.branches[0].cacheInputs[0].key.slot)
+	needed, ok, err := compiled.InputBytes(program.branches[0].cacheInputs[0].key.slot)
+	testcheck.NoError(t, err)
 	if !ok || needed != 2*1*uint64(capacityTokens)*4 {
 		t.Fatalf("compiled cache input bytes = %d/%t", needed, ok)
 	}

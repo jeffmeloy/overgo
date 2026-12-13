@@ -534,16 +534,16 @@ func (c *CompiledGraph) InputSlot(input *tensor.Tensor) (InputSlot, bool) {
 // resident buffer into the slot compares it with the buffer's capacity; a
 // smaller buffer would be read past its end by the kernels that consume
 // the slot.
-func (c *CompiledGraph) InputBytes(slot InputSlot) (uint64, bool) {
+func (c *CompiledGraph) InputBytes(slot InputSlot) (uint64, bool, error) {
 	if c == nil || int(slot) >= len(c.inputs) {
-		return 0, false
+		return 0, false, nil
 	}
 	node := c.inputs[slot]
 	bytes, err := node.Shape.Bytes(node.Type)
 	if err != nil {
-		return 0, false
+		return 0, false, fmt.Errorf("executor: input %d's bytes: %w", slot, err)
 	}
-	return bytes, true
+	return bytes, true, nil
 }
 
 func (c *CompiledGraph) NewDeviceInputs() *DeviceInputs {

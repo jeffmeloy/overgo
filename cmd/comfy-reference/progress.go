@@ -139,7 +139,11 @@ func (w *progressWatch) hear() error {
 				Timestamp int64  `json:"timestamp"`
 			} `json:"data"`
 		}
-		if json.Unmarshal(message, &event) != nil || (event.Type != "execution_start" && event.Type != "executing" && event.Type != "progress" && event.Type != "execution_success") {
+		// A text message is JSON; one of a type the watch does not keep is passed over.
+		if err := json.Unmarshal(message, &event); err != nil {
+			return fmt.Errorf("comfy-reference: an event %.80q: %w", message, err)
+		}
+		if event.Type != "execution_start" && event.Type != "executing" && event.Type != "progress" && event.Type != "execution_success" {
 			continue
 		}
 		w.mu.Lock()

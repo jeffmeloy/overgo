@@ -110,7 +110,10 @@ func generate(ctx context.Context, repository string) ([]byte, error) {
 	if len(index.Unread) != 0 {
 		return nil, fmt.Errorf("benchmark report: the evidence index could not read: %s", strings.Join(index.Unread, "; "))
 	}
-	longForms := longform.LatestByLocation(ctx, store, 0)
+	longForms, err := longform.LatestByLocation(ctx, store, 0)
+	if err != nil {
+		return nil, err
+	}
 	rows := make([]modelRow, 0, len(entries))
 	for _, entry := range entries {
 		row := modelRow{

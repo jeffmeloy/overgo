@@ -86,8 +86,11 @@ func ServeBehaviour(t testing.TB, basePath, key string, pieces []string, models 
 			return
 		}
 		body, err := io.ReadAll(request.Body)
-		if err != nil || json.Unmarshal(body, received) != nil {
-			http.Error(response, "bad request", http.StatusBadRequest)
+		if err == nil {
+			err = json.Unmarshal(body, received)
+		}
+		if err != nil {
+			http.Error(response, "bad request: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 		response.Header().Set("Content-Type", "text/event-stream")

@@ -1,12 +1,15 @@
 package driver
 
 import (
-	"overgo/internal/cuda/dynlib"
-	"overgo/internal/devicelibraries"
-	"overgo/internal/devicestats"
+	"errors"
+	"fmt"
 	"runtime"
 	"sync"
 	"unsafe"
+
+	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
+	"overgo/internal/devicestats"
 )
 
 const (
@@ -42,8 +45,8 @@ var cardQueries = []cardQuery{
 
 // nvml is the NVIDIA Management Library the display driver installs beside
 // libcuda.so.1, started once for the process's life; nil when it is absent or
-// does not start.
-var nvml = sync.OnceValue(func() *dynlib.Library {
+// does not start, and why when it lacks the function that starts it.
+var nvml = sync.OnceValues(func() (*dynlib.Library, error) {
 	var dll *dynlib.Library
 	for _, candidate := range devicelibraries.NVMLCandidates() {
 		if loaded, err := dynlib.Open(candidate); err == nil {
@@ -52,33 +55,41 @@ var nvml = sync.OnceValue(func() *dynlib.Library {
 		}
 	}
 	if dll == nil {
-		return nil
+		return nil, nil
 	}
-	if !nvmlCall(dll, "nvmlInit_v2") {
-		_ = dll.Close()
-		return nil
+	started, err := nvmlCall(dll, "nvmlInit_v2")
+	if err != nil {
+		return nil, errors.Join(err, dll.Close())
 	}
-	return dll
+	if !started {
+		return nil, dll.Close()
+	}
+	return dll, nil
 })
 
-// nvmlCall reports whether an NVML function answered NVML_SUCCESS.
-func nvmlCall(dll *dynlib.Library, function string, arguments ...uintptr) bool {
+// nvmlCall reports whether an NVML function answered NVML_SUCCESS, and why it cannot be called: the library holds no
+// such function.
+func nvmlCall(dll *dynlib.Library, function string, arguments ...uintptr) (bool, error) {
 	proc, err := dll.Find(function)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("driver: NVML's %s: %w", function, err)
 	}
 	result := proc.Call(arguments...)
-	return result == 0
+	return result == 0, nil
 }
 
 // CardReadings reads the live load of the card uuid names (as DeviceUUID
 // answers it) from NVML. A reading NVML refuses is left out, and none is
-// read without NVML, because a card's load is optional.
-func CardReadings(uuid string) []devicestats.CardReading {
-	dll := nvml()
+// read without NVML, because a card's load is optional; an NVML that lacks a
+// function a reading calls is an error.
+func CardReadings(uuid string) ([]devicestats.CardReading, error) {
+	dll, err := nvml()
+	if err != nil || dll == nil {
+		return nil, err
+	}
 	name, err := dynlib.BytePtrFromString(uuid)
-	if dll == nil || err != nil {
-		return nil
+	if err != nil {
+		return nil, err
 	}
 	var card uintptr
 	// nvmlUtilization_t, the widest answer, leads with the GPU's share.
@@ -88,14 +99,19 @@ func CardReadings(uuid string) []devicestats.CardReading {
 	pinned.Pin(name)
 	pinned.Pin(&card)
 	pinned.Pin(&answer)
-	if !nvmlCall(dll, "nvmlDeviceGetHandleByUUID", uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&card))) {
-		return nil
+	found, err := nvmlCall(dll, "nvmlDeviceGetHandleByUUID", uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&card)))
+	if err != nil || !found {
+		return nil, err
 	}
 	var readings []devicestats.CardReading
 	for _, query := range cardQueries {
-		if nvmlCall(dll, query.function, append(append([]uintptr{card}, query.arguments...), uintptr(unsafe.Pointer(&answer)))...) {
+		answered, err := nvmlCall(dll, query.function, append(append([]uintptr{card}, query.arguments...), uintptr(unsafe.Pointer(&answer)))...)
+		if err != nil {
+			return nil, err
+		}
+		if answered {
 			readings = append(readings, devicestats.CardReading{Name: query.reading, Value: float64(answer.gpu) * query.scale})
 		}
 	}
-	return readings
+	return readings, nil
 }

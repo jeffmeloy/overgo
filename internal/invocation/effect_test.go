@@ -19,14 +19,14 @@ func TestMutationRequiresBoundPreflightInspection(t *testing.T) {
 		Manual: manual, Arguments: arguments, Class: ClassMutation, Known: true,
 		Targets: []Target{{Scope: ScopeWorkspace, Value: "internal/modelrecipe/lifecycle.go"}},
 	}))(t)
-	if !InspectionCovers(inspection, mutation) {
+	if !testcheck.Must(InspectionCovers(inspection, mutation))(t) {
 		t.Fatal("relevant parent inspection did not cover mutation")
 	}
 	unrelated := inspection
 	unrelated.ID = artifact.ID{}
 	unrelated.Targets[0].Value = "internal/dataset"
 	unrelated = testcheck.Must(NewEffect(unrelated))(t)
-	if InspectionCovers(unrelated, mutation) {
+	if testcheck.Must(InspectionCovers(unrelated, mutation))(t) {
 		t.Fatal("unrelated inspection covered mutation")
 	}
 }

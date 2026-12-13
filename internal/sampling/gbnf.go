@@ -1020,9 +1020,11 @@ func (g *GBNFGrammar) initialState() (gbnfState, error) {
 	return gbnfState{stacks: stacks, awaitingTrigger: g.lazy}, nil
 }
 
-func (g *GBNFGrammar) advanceToken(state gbnfState, token int) (gbnfState, bool) {
+// advanceToken advances state by token, reporting false for a token the grammar refuses. A grammar that cannot say,
+// its stack expansion past its safety limit or a trigger's match past its time, is an error, never a refused token.
+func (g *GBNFGrammar) advanceToken(state gbnfState, token int) (gbnfState, bool, error) {
 	if state.terminated || token < 0 || token >= len(g.tokenPieces) {
-		return gbnfState{}, false
+		return gbnfState{}, false, nil
 	}
 	if state.awaitingTrigger {
 		return g.advanceAwaitingTrigger(state, token)
@@ -1033,7 +1035,7 @@ func (g *GBNFGrammar) advanceToken(state gbnfState, token int) (gbnfState, bool)
 func (g *GBNFGrammar) advanceAwaitingTrigger(
 	state gbnfState,
 	token int,
-) (gbnfState, bool) {
+) (gbnfState, bool, error) {
 	if _, triggered := g.triggerTokens[token]; triggered {
 		state.awaitingTrigger = false
 		state.triggerBuffer = nil
@@ -1043,7 +1045,7 @@ func (g *GBNFGrammar) advanceAwaitingTrigger(
 	buffer := slices.Clone(state.triggerBuffer)
 	positions := slices.Clone(state.triggerPositions)
 	if len(buffer)+len(g.tokenPieces[token]) > maxGBNFSourceBytes {
-		return gbnfState{}, false
+		return gbnfState{}, false, nil
 	}
 	start := len(buffer)
 	buffer = append(buffer, g.tokenPieces[token]...)
@@ -1055,7 +1057,7 @@ func (g *GBNFGrammar) advanceAwaitingTrigger(
 	for _, trigger := range g.triggerPatterns {
 		matchStart, matched, err := trigger.regex.findStart(buffer)
 		if err != nil {
-			return gbnfState{}, false
+			return gbnfState{}, false, fmt.Errorf("GBNF trigger match: %w", err)
 		}
 		if !matched {
 			continue
@@ -1069,39 +1071,39 @@ func (g *GBNFGrammar) advanceAwaitingTrigger(
 			}
 			pieceStart := max(position.start, matchStart)
 			var ok bool
-			state, ok = g.advanceConstrainedToken(
+			state, ok, err = g.advanceConstrainedToken(
 				state,
 				position.token,
 				buffer[pieceStart:position.end],
 			)
-			if !ok {
-				return gbnfState{}, false
+			if err != nil || !ok {
+				return gbnfState{}, false, err
 			}
 		}
-		return state, true
+		return state, true, nil
 	}
 	state.triggerBuffer = buffer
 	state.triggerPositions = positions
-	return state, true
+	return state, true, nil
 }
 
 func (g *GBNFGrammar) advanceConstrainedToken(
 	state gbnfState,
 	token int,
 	piece []byte,
-) (gbnfState, bool) {
+) (gbnfState, bool, error) {
 	if g.eos[token] {
 		if len(state.partial) != 0 || !stacksAccepting(state.stacks) {
-			return gbnfState{}, false
+			return gbnfState{}, false, nil
 		}
-		return gbnfState{terminated: true}, true
+		return gbnfState{terminated: true}, true, nil
 	}
 	if len(piece) == 0 {
-		return gbnfState{}, false
+		return gbnfState{}, false, nil
 	}
 	codePoints, partial, ok := decodeGBNFTokenPiece(state.partial, piece)
 	if !ok {
-		return gbnfState{}, false
+		return gbnfState{}, false, nil
 	}
 	var tokenPending, characterStacks [][]gbnfSymbol
 	for _, stack := range state.stacks {
@@ -1127,14 +1129,15 @@ func (g *GBNFGrammar) advanceConstrainedToken(
 		var err error
 		survivors, err = g.normalizeStacks(tokenPending)
 		if err != nil {
-			return gbnfState{}, false
+			return gbnfState{}, false, err
 		}
 	}
 	for _, value := range codePoints {
 		var err error
-		characterStacks, err = g.acceptRune(characterStacks, value)
-		if err != nil || len(characterStacks) == 0 {
-			characterStacks = nil
+		if characterStacks, err = g.acceptRune(characterStacks, value); err != nil {
+			return gbnfState{}, false, err
+		}
+		if len(characterStacks) == 0 {
 			break
 		}
 	}
@@ -1143,16 +1146,16 @@ func (g *GBNFGrammar) advanceConstrainedToken(
 	}
 	survivors = append(survivors, characterStacks...)
 	if len(survivors) == 0 {
-		return gbnfState{}, false
+		return gbnfState{}, false, nil
 	}
 	survivors, err := g.normalizeStacks(survivors)
 	if err != nil {
-		return gbnfState{}, false
+		return gbnfState{}, false, err
 	}
 	return gbnfState{
 		stacks:  survivors,
 		partial: partial,
-	}, true
+	}, true, nil
 }
 
 func decodeGBNFTokenPiece(

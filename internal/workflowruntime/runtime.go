@@ -667,10 +667,13 @@ func (r *Runtime) recoverStage(
 		outputs[binding.Port] = value
 	}
 	validated, err := validateOutputs(stage.Module, outputs)
-	if err != nil {
+	if errors.Is(err, errOutputsUnsatisfied) {
 		// A receipt that no longer satisfies the module contract is not
 		// evidence to serve from; the stage executes again.
 		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
 	}
 	return validated, true, nil
 }
@@ -756,6 +759,11 @@ func (r *Runtime) adapter(module recipe.ModuleID) (Adapter, bool) {
 	return adapter, ok
 }
 
+// errOutputsUnsatisfied is every failure of validateOutputs: outputs that do not satisfy the module's contract.
+var errOutputsUnsatisfied = errors.New("outputs do not satisfy the module")
+
+// validateOutputs keeps the outputs the module declares, refusing one it does not declare or one whose kind or count
+// its port does not take (errOutputsUnsatisfied).
 func validateOutputs(module recipe.Module, values map[recipe.PortName]Value) (map[recipe.PortName]Value, error) {
 	ports := make(map[recipe.PortName]recipe.Port, len(module.Outputs))
 	for _, port := range module.Outputs {
@@ -763,7 +771,7 @@ func validateOutputs(module recipe.Module, values map[recipe.PortName]Value) (ma
 	}
 	for name := range values {
 		if _, ok := ports[name]; !ok {
-			return nil, fmt.Errorf("unknown output %q", name)
+			return nil, fmt.Errorf("%w: unknown output %q", errOutputsUnsatisfied, name)
 		}
 	}
 	result := make(map[recipe.PortName]Value, len(values))
@@ -773,7 +781,7 @@ func validateOutputs(module recipe.Module, values map[recipe.PortName]Value) (ma
 			value = Value{Kind: port.Data}
 		}
 		if value.Kind != port.Data || !cardinalityValid(port.Cardinality, len(value.Items)) {
-			return nil, fmt.Errorf("invalid output %q: kind %s with %d items does not satisfy %s %s",
+			return nil, fmt.Errorf("%w: invalid output %q: kind %s with %d items does not satisfy %s %s", errOutputsUnsatisfied,
 				port.Name, value.Kind, len(value.Items), port.Cardinality, port.Data)
 		}
 		if ok {

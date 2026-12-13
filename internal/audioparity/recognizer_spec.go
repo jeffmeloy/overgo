@@ -3,6 +3,7 @@ package audioparity
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"overgo/internal/audiodsp"
@@ -51,14 +52,21 @@ type declaredRecognizer struct {
 // itself to be.
 var reviewedRecognizers = map[string]declaredRecognizer{}
 
+// reviewUnread is why a reviewed declaration this package embeds did not read, which every lookup reports
+// (RecognizerSpecFor) rather than answer as a model type no review names.
+var reviewUnread error
+
 func init() {
 	var recurrent recurrentDeclaration
-	if err := json.Unmarshal(transducerExecutionJSON, &recurrent); err == nil && recurrent.ModelType != "" {
+	if err := json.Unmarshal(transducerExecutionJSON, &recurrent); err != nil {
+		reviewUnread = errors.Join(reviewUnread, fmt.Errorf("audio parity: the reviewed transducer declaration: %w", err))
+	} else if recurrent.ModelType != "" {
 		reviewedRecognizers[recurrent.ModelType] = declaredRecognizer{recurrent: &recurrent}
 	}
 	recipe, _, err := graniteRecipe()
 	if err != nil {
-		return // the recipe's own validation reports this where it is read
+		reviewUnread = errors.Join(reviewUnread, fmt.Errorf("audio parity: the reviewed Granite recipe: %w", err))
+		return
 	}
 	reviewedRecognizers[recipe.ModelType] = declaredRecognizer{
 		execution: graniteExecutionJSON, frontend: graniteFrontendJSON,
@@ -91,6 +99,9 @@ type ReviewedRecognizer struct {
 // reviewed here is refused by its caller rather than loaded against another
 // family's bindings.
 func RecognizerSpecFor(modelType string) (ReviewedRecognizer, bool, error) {
+	if reviewUnread != nil {
+		return ReviewedRecognizer{}, false, reviewUnread
+	}
 	declared, known := reviewedRecognizers[modelType]
 	if !known {
 		return ReviewedRecognizer{}, false, nil

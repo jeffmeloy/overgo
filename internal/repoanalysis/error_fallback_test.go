@@ -293,23 +293,13 @@ func comparedWithNil(cond ast.Expr, alone bool) (name string, call bool) {
 	return "", false
 }
 
-// TestNoErrorFallsBackToABuiltInValue refuses an error branch a change adds that answers the error without naming it
+// TestNoErrorFallsBackToABuiltInValue refuses an error branch of the tree that answers the error without naming it
 // (implicit-invariants): a fallback hides the failure it answers, as CycleLanes' compiled-in list answered a lane whose
 // packages could not be found on 2026-12-05, and RetestLanes dropped such a lane from the re-test. The branch returns
-// or wraps the error, tests it for the case it means (errors.Is(err, fs.ErrNotExist)), or says it. The whole tree's
-// count is logged, falling as each area is cleaned. A branch that refuses in words of its own, as one that leaves
-// out git's words, which carry a person's name and address, fails loud and stands.
-// namedAreas are the directories whose error branches have been read (implicit-invariants/rest-of-tree): the rule refuses
-// every unnamed one there, not only an added one, so an area once read stays named. The list grows area by area until it
-// holds the tree.
-var namedAreas = []string{
-	"cmd/evaluate", "cmd/loop", "cmd/loophook", "cmd/overgodb", "cmd/plan", "cmd/server", "cmd/validate",
-	"internal/discovery", "internal/evaluation", "internal/inference", "internal/jinja", "internal/landing",
-	"internal/latentimage", "internal/mediacapability", "internal/modeltest", "internal/overgodb",
-	"internal/overgodbimport", "internal/overgodbtest", "internal/plan", "internal/processcontrol",
-	"internal/repoanalysis", "internal/runrecord", "internal/scorecard", "internal/server", "internal/testevidence",
-}
-
+// or wraps the error, tests it for the case it means (errors.Is(err, fs.ErrNotExist)), or says it. A branch that
+// refuses in words of its own, as one that leaves out git's words, which carry a person's name and address, fails loud
+// and stands. Every Go file of the tree is read whole (implicit-invariants/rest-of-tree), unchanged lines with added
+// ones, so the tree holds none.
 func TestNoErrorFallsBackToABuiltInValue(t *testing.T) {
 	t.Parallel()
 	const fixture = `package p
@@ -354,7 +344,7 @@ func read() (int, error) {
 		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the built-in return, the skipped item and the inline call's built-in return, 5, 21 and 25", got)
 	}
 	lines := readAddedLines(t, checkoutRoot)
-	readWhole(t, checkoutRoot, lines, namedAreas...)
+	readWhole(t, checkoutRoot, lines, "cmd", "internal")
 	total, added := scanGoFiles(t, checkoutRoot, lines, false, unnamedErrorBranches)
 	t.Logf("%sunnamed_error_branch=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {

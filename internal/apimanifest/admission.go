@@ -31,7 +31,7 @@ const RefusalOrigin = "cross_origin_request"
 // any mutation of its own, so a foreign origin can neither reach a route
 // nor turn a proxy-side key or launch.
 func AdmitCredentialless(request *http.Request) *Refusal {
-	if request.Context().Value(http.LocalAddrContextKey) != nil {
+	if local := request.Context().Value(http.LocalAddrContextKey); local != nil {
 		host := (&url.URL{Host: request.Host}).Hostname()
 		if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
 			return &Refusal{Type: RefusalHost, Message: "credential-less requests require a loopback Host"}

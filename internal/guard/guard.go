@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -137,30 +138,37 @@ func RecordSessionEnd(root, session string) error {
 // that has exited, or, where the hold names it with no process, its end recorded. A sign of life outranks an old end: a
 // session the hold names with a running process resumed after its end was recorded, and its new scratch is not
 // finished (SQA-384). A session with no sign may be running, a review session among them, which holds nothing, so it
-// is never taken to have ended; a folder's age is no sign.
-func SessionEnded(root, session string) bool {
+// is never taken to have ended; a folder's age is no sign. A sign that cannot be read leaves the end unknown, so no
+// end, and says why.
+func SessionEnded(root, session string) (bool, error) {
 	raw, err := os.ReadFile(processlock.WorktreeHolder.Path(root))
 	switch {
 	case err == nil:
 		if held, process, start := ReadHold(raw); held == session && process > 0 {
-			return !processcontrol.Running(process, start)
+			return !processcontrol.Running(process, start), nil
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		// A hold that cannot be read may name the session, so its end is unknown, and an unknown end is no end.
-		return false
+		return false, fmt.Errorf("guard: the worktree's hold, which may name session %s: %w", session, err)
 	}
 	end, err := statSession(processlock.SessionState.Path(root, SessionSuffix(session), sessionEnded))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, fmt.Errorf("guard: session %s's end record: %w", session, err)
 	}
 	// The hooks write a session's state at its turns, so a turn after the recorded end outranks it: a session that
 	// resumed is live whether or not the session-start hook could remove its end record (SQA-384). A state that is not
 	// there leaves the end standing; one that cannot be read leaves it unknown.
 	turn, err := statSession(processlock.SessionState.Path(root, SessionSuffix(session)))
 	if errors.Is(err, fs.ErrNotExist) {
-		return true
+		return true, nil
 	}
-	return err == nil && !turn.ModTime().After(end.ModTime())
+	if err != nil {
+		return false, fmt.Errorf("guard: session %s's state, which may hold a turn after its end: %w", session, err)
+	}
+	return !turn.ModTime().After(end.ModTime()), nil
 }
 
 // statSession reads a session file's metadata: os.Stat, which a test replaces to fail as the file system can.
@@ -229,15 +237,24 @@ func reviewVerdict(call ToolCall, root string) string {
 		Review bool
 		Holder string
 	}
-	if data, err := os.ReadFile(processlock.SessionState.Path(root, SessionSuffix(call.Session))); err == nil && json.Unmarshal(data, &state) != nil {
-		state.Review, state.Holder = false, ""
+	statePath := processlock.SessionState.Path(root, SessionSuffix(call.Session))
+	data, unread := os.ReadFile(statePath)
+	if errors.Is(unread, fs.ErrNotExist) {
+		data, unread = []byte("{}"), nil
+	}
+	if unread == nil {
+		unread = json.Unmarshal(data, &state)
 	}
 	state.Holder = cmp.Or(state.Holder, heldBy(root, call.Session))
 	session, instead := "a review session", "report what it found (go run ./cmd/finding)"
-	if !state.Review {
+	switch {
+	case unread != nil:
+		// A state that cannot be read may be a review session's or name a holder, so the session is kept to both.
+		session, instead = "a session whose state cannot be read ("+unread.Error()+")", "repair its state file "+statePath
+	case !state.Review:
 		session, instead = "a session in a worktree session "+state.Holder+" holds", "work in a worktree of its own (git worktree add)"
 	}
-	kept := state.Review || state.Holder != ""
+	kept := state.Review || state.Holder != "" || unread != nil
 	if kept && Landing(call.ToolInput.Command) {
 		return session + " lands nothing here; " + instead
 	}

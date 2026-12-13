@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/graphruntime"
@@ -579,7 +580,7 @@ func (g *Generator) Reset(ctx context.Context, request Request) error {
 	// new schedule and the old encoding. It is refused here, before anything
 	// of the session changes, and whoever holds the session loads one for it.
 	if request.Width != g.request.Width || request.Height != g.request.Height || request.NumTrainTimesteps != g.request.NumTrainTimesteps {
-		return errors.New("latent image: request requires another resident session")
+		return fmt.Errorf("latent image: request requires another resident session (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	// The denoiser compiled with its attention, 8-bit or not, is recompiled with the prompt for a request asking the other.
 	if request.Prompt != g.request.Prompt || request.guide() != g.request.guide() || request.EightBitAttention != g.request.EightBitAttention {

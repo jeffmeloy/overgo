@@ -978,8 +978,11 @@ func bindParameterizedDecodeInputs(session *deviceDecodeSession, appends []devic
 				if !binding.input.present {
 					continue
 				}
-				if needed, ok := session.execution.Graph.InputBytes(binding.input.slot); !ok ||
-					binding.value.CapacityBytes < needed {
+				needed, ok, err := session.execution.Graph.InputBytes(binding.input.slot)
+				if err != nil {
+					return err
+				}
+				if !ok || binding.value.CapacityBytes < needed {
 					return fmt.Errorf("inference: parameterized decode %s cache layer %d holds %d bytes, the session reads %d",
 						binding.kind, layer, binding.value.CapacityBytes, needed)
 				}

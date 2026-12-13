@@ -17,11 +17,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
@@ -162,9 +162,9 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						request := wanRequest
 						if wan != nil {
 							// A request of another checkpoint variant, geometry or attention needs a runtime loaded for it
-							// (WanRuntime.Reset, which names no error of its own but says so); any other refusal is a failure.
+							// (WanRuntime.Reset, capabilityruntime.ErrResidentRefuses); any other refusal is a failure.
 							if err := wan.Reset(t.Context(), request); err != nil {
-								if !strings.Contains(err.Error(), "request differs from") {
+								if !errors.Is(err, capabilityruntime.ErrResidentRefuses) {
 									t.Fatalf("the resident Wan runtime refused a request it should take: %v", err)
 								}
 								closeFrozenVideo(t, wan.Close, wanLibraries)

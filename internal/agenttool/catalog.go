@@ -154,6 +154,9 @@ func LoadManual(ctx context.Context, reader artifact.Reader, id artifact.ID) (Ma
 	return RequireManual(ctx, reader, id)
 }
 
+// ErrManualUnregistered is a tool name no registered manual of the active catalog answers (ResolveRegisteredManual).
+var ErrManualUnregistered = errors.New("agent tool: the tool is not registered")
+
 // ResolveRegisteredManual requires the store-published manual currently
 // bound to name, refusing an absent or mistargeted alias.
 func ResolveRegisteredManual(ctx context.Context, reader artifact.Reader, name string) (Manual, error) {
@@ -166,7 +169,7 @@ func ResolveRegisteredManual(ctx context.Context, reader artifact.Reader, name s
 		return Manual{}, err
 	}
 	if !found {
-		return Manual{}, fmt.Errorf("agent tool: registered alias %q is absent", alias)
+		return Manual{}, fmt.Errorf("%w: registered alias %q is absent", ErrManualUnregistered, alias)
 	}
 	manual, err := RequireManual(ctx, reader, target)
 	if err != nil {
@@ -192,7 +195,7 @@ func ResolveRegisteredManual(ctx context.Context, reader artifact.Reader, name s
 			}
 		}
 		if !admitted {
-			return Manual{}, fmt.Errorf("agent tool: registered alias %q is outside the active catalog", alias)
+			return Manual{}, fmt.Errorf("%w: registered alias %q is outside the active catalog", ErrManualUnregistered, alias)
 		}
 	}
 	return manual, nil

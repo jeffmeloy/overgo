@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-
 	"path/filepath"
 	"slices"
 	"strings"
@@ -282,11 +281,14 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 				taken.Texts[node] = append(taken.Texts[node], texts...)
 				continue
 			}
-			var files []struct{ Filename, Subfolder, Type string }
-			if json.Unmarshal(raw, &files) != nil || slices.ContainsFunc(files, func(file struct{ Filename, Subfolder, Type string }) bool { return file.Filename == "" }) {
-				// An output that is neither files nor text (a flag, a count, or Create Bounding Boxes' boxes, objects that
-				// name no file) names nothing to keep: a filled builder's boxes were asked of /view by no name, which
-				// refused the recording (moss-real-prompt).
+			// An output that is neither files nor text (a flag, a count, or Create Bounding Boxes' boxes, objects that
+			// name no file) names nothing to keep: a filled builder's boxes were asked of /view by no name, which refused
+			// the recording (moss-real-prompt).
+			files, named, err := outputFiles(raw)
+			if err != nil {
+				return recording{}, fmt.Errorf("comfy-reference: node %s's %s output: %w", node, kind, err)
+			}
+			if !named {
 				continue
 			}
 			for _, file := range files {
@@ -493,4 +495,32 @@ func commits(ctx context.Context, install string) (map[string]string, error) {
 func hashOf(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// outputFile is a file a node's output names.
+type outputFile struct{ Filename, Subfolder, Type string }
+
+// outputFiles reads a node's output as the files it names: none for an output that is no list of objects each naming a
+// file, and why for one that is no JSON.
+func outputFiles(raw json.RawMessage) ([]outputFile, bool, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, false, err
+	}
+	items, isList := value.([]any)
+	if !isList {
+		return nil, false, nil
+	}
+	files := make([]outputFile, 0, len(items))
+	for _, item := range items {
+		fields, isObject := item.(map[string]any)
+		name, named := fields["filename"].(string)
+		if !isObject || !named || name == "" {
+			return nil, false, nil
+		}
+		subfolder, _ := fields["subfolder"].(string)
+		kind, _ := fields["type"].(string)
+		files = append(files, outputFile{Filename: name, Subfolder: subfolder, Type: kind})
+	}
+	return files, true, nil
 }

@@ -25,12 +25,12 @@ func TestAnEndRecordOlderThanTheSessionsLastTurnIsNoEnd(t *testing.T) {
 	testcheck.NoError(t, os.Chtimes(processlock.SessionState.Path(root, SessionSuffix(session), sessionEnded), ended, ended))
 	turned := ended.Add(time.Minute)
 	testcheck.NoError(t, os.Chtimes(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), turned, turned))
-	if SessionEnded(root, session) {
+	if testcheck.Must(SessionEnded(root, session))(t) {
 		t.Fatal("a session whose turn came after its recorded end reads as ended; want it live")
 	}
 	turned = ended.Add(-time.Minute)
 	testcheck.NoError(t, os.Chtimes(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), turned, turned))
-	if !SessionEnded(root, session) {
+	if !testcheck.Must(SessionEnded(root, session))(t) {
 		t.Fatal("a session whose last turn came before its recorded end reads as live; want it ended")
 	}
 }

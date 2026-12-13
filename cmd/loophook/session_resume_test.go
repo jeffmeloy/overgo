@@ -16,7 +16,7 @@ func TestAStartedSessionDropsItsEndRecord(t *testing.T) {
 	const session = "restarted-session"
 	testcheck.NoError(t, guard.RecordSessionEnd(".", session))
 	runDoctrine(fmt.Sprintf(`{"session_id": %q}`, session))
-	if guard.SessionEnded(".", session) {
+	if testcheck.Must(guard.SessionEnded(".", session))(t) {
 		t.Fatal("a session that started again is ended by its last incarnation's record")
 	}
 }

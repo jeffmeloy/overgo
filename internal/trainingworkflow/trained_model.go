@@ -207,11 +207,12 @@ func RecordCheckpoint(ctx context.Context, store artifact.Repository, directory 
 	if isGGUFModelInput(weights) {
 		return publishTrainedModel(ctx, store, weights, checkpoint)
 	}
-	if !hfconvert.Viewed(directory) {
-		return modelintake.Candidate{}, nil
-	}
 	// The run trained and its checkpoint is kept, so a directory that cannot be listed costs it nothing: it says so.
-	candidate, err := publishTrainedModel(ctx, store, directory, checkpoint)
+	var candidate modelintake.Candidate
+	viewed, err := hfconvert.Viewed(directory)
+	if viewed {
+		candidate, err = publishTrainedModel(ctx, store, directory, checkpoint)
+	}
 	if err != nil {
 		fmt.Printf("trained model at %s is not listed: %v\n", directory, err)
 		return modelintake.Candidate{}, nil

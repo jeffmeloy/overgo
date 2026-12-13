@@ -1,7 +1,7 @@
 package hostmath
 
 import (
-	"errors"
+	"math"
 	"runtime"
 	"slices"
 	"testing"
@@ -12,11 +12,11 @@ func TestDispatchSchedulingPreservesResults(t *testing.T) {
 	previous, processors := dispatchOnce, runtime.GOMAXPROCS(2)
 	t.Cleanup(func() { dispatchOnce = previous; runtime.GOMAXPROCS(processors) })
 	for _, failed := range []bool{false, true} {
-		dispatchOnce = func() (dispatchCalibration, error) {
+		dispatchOnce = func() dispatchCalibration {
 			if failed {
-				return dispatchCalibration{}, errors.New("fixture counter unavailable")
+				return dispatchCalibration{perTaskNs: math.Inf(1)}
 			}
-			return dispatchCalibration{perTaskNs: 1, macNs: [macRateCount]float64{1, 1}}, nil
+			return dispatchCalibration{perTaskNs: 1, macNs: [macRateCount]float64{1, 1}}
 		}
 		for _, width := range []int{1, 3, 17} {
 			const rows, input, frames, kernel = 3, 5, 7, 3

@@ -274,8 +274,12 @@ func (c *Coordinator) stepInspection(ctx context.Context, interaction runrecord.
 			} else {
 				manual, resolveErr = agenttool.ResolveRegisteredManual(ctx, c.store, call.Name)
 			}
-			if resolveErr != nil {
+			// A step written before manuals had identities, whose tool is no longer registered, names no tool to read.
+			if errors.Is(resolveErr, agenttool.ErrManualUnregistered) {
 				continue
+			}
+			if resolveErr != nil {
+				return artifact.ID{}, false, fmt.Errorf("agent loop: the tool of step %s: %w", call.ID, resolveErr)
 			}
 			known = true
 			effect = artifact.ID{}
@@ -405,8 +409,8 @@ func (c *Coordinator) approve(
 	if err != nil {
 		return artifact.ID{}, fmt.Errorf("agent loop: inspection effect is not durable: %w", err)
 	}
-	if !invocation.InspectionCovers(inspectionEffect, plannedEffect) {
-		return artifact.ID{}, fmt.Errorf("agent loop: inspection is not relevant to mutation %q", name)
+	if covers, err := invocation.InspectionCovers(inspectionEffect, plannedEffect); err != nil || !covers {
+		return artifact.ID{}, errors.Join(fmt.Errorf("agent loop: inspection is not relevant to mutation %q", name), err)
 	}
 	callID := fmt.Sprintf("%s-step-%d", session.ID, session.Steps+1)
 	// The grant must name the previewed operation identity before anything
@@ -476,8 +480,12 @@ func (c *Coordinator) requireMutationDecision(
 		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q preflight binds different action facts", manual.Name)
 	}
 	inspectionEffect, err := invocation.RequireEffect(ctx, c.store, stimulus.InspectionEffect)
-	if err != nil || !invocation.InspectionCovers(inspectionEffect, plannedEffect) {
-		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q preflight inspection is not relevant", manual.Name)
+	covers := false
+	if err == nil {
+		covers, err = invocation.InspectionCovers(inspectionEffect, plannedEffect)
+	}
+	if err != nil || !covers {
+		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, errors.Join(fmt.Errorf("agent loop: mutation %q preflight inspection is not relevant", manual.Name), err)
 	}
 	decision, found, err := runrecord.ResolveHumanDecision(ctx, c.store, operation)
 	if err != nil {

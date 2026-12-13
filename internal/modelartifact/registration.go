@@ -231,9 +231,13 @@ func verifyGitTrackedBytes(ctx context.Context, directory string) error {
 			Env:  gitauthority.ReaderEnvironment(), Stdout: &blob,
 		})
 		if err != nil || blobReceipt.ExitCode != 0 {
-			return errors.New("read HEAD blob failed")
+			return errors.Join(errors.New("read HEAD blob failed"), err)
 		}
-		if digest, size, ok := parseGitLFSPointer(blob.Bytes()); ok {
+		digest, size, ok, err := parseGitLFSPointer(blob.Bytes())
+		if err != nil {
+			return err
+		}
+		if ok {
 			file, err := os.Open(target)
 			if err != nil {
 				return err
@@ -242,7 +246,7 @@ func verifyGitTrackedBytes(ctx context.Context, directory string) error {
 			written, copyErr := io.Copy(hasher, file)
 			closeErr := file.Close()
 			if copyErr != nil || closeErr != nil || written != size || hex.EncodeToString(hasher.Sum(nil)) != digest {
-				return errors.New("LFS payload differs from pointer")
+				return errors.Join(errors.New("LFS payload differs from pointer"), copyErr, closeErr)
 			}
 			continue
 		}
@@ -260,9 +264,11 @@ func verifyGitTrackedBytes(ctx context.Context, directory string) error {
 	return nil
 }
 
-func parseGitLFSPointer(blob []byte) (digest string, size int64, ok bool) {
+// parseGitLFSPointer reads a blob as a Git LFS pointer: one that does not begin as a pointer is none (ok false), and
+// one that begins as a pointer and names no digest and size is an error, never a text file to compare.
+func parseGitLFSPointer(blob []byte) (digest string, size int64, ok bool, err error) {
 	if len(blob) == 0 || len(blob) > maxGitLFSPointerBytes || !bytes.HasPrefix(blob, []byte("version https://git-lfs.github.com/spec/v1\n")) {
-		return "", 0, false
+		return "", 0, false, nil
 	}
 	size = -1
 	for line := range strings.SplitSeq(string(blob), "\n") {
@@ -271,16 +277,16 @@ func parseGitLFSPointer(blob []byte) (digest string, size int64, ok bool) {
 		} else if value, found := strings.CutPrefix(line, "size "); found {
 			parsed, err := strconv.ParseInt(value, 10, 64)
 			if err != nil || parsed < 0 {
-				return "", 0, false
+				return "", 0, false, errors.Join(fmt.Errorf("the Git LFS pointer size %q is no size", value), err)
 			}
 			size = parsed
 		}
 	}
 	if len(digest) != 64 || size < 0 {
-		return "", 0, false
+		return "", 0, false, fmt.Errorf("the Git LFS pointer names no sha256 digest and size (digest %q, size %d)", digest, size)
 	}
 	if _, err := hex.DecodeString(digest); err != nil {
-		return "", 0, false
+		return "", 0, false, fmt.Errorf("the Git LFS pointer digest %q is no hex: %w", digest, err)
 	}
-	return strings.ToLower(digest), size, true
+	return strings.ToLower(digest), size, true, nil
 }

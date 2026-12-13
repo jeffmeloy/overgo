@@ -14,9 +14,6 @@ import (
 	"overgo/internal/processlock"
 )
 
-// unreadableHold stands for the holder of a hold that cannot be read, where a message names the session holding.
-const unreadableHold = "(unknown: its hold cannot be read)"
-
 // heldBy is the session the hold of the checkout at root names (processlock.WorktreeHolder), when that is another session than
 // session and its process still runs, or was not recorded: a hold whose process has exited names a session that has
 // ended, which the next implementing session's turn clears.
@@ -27,8 +24,8 @@ func heldBy(root, session string) string {
 	}
 	if err != nil {
 		// A hold that cannot be read may name another session, so the checkout is held until it can be read: an unknown
-		// holder is no free checkout (SQA-384's class).
-		return unreadableHold
+		// holder is no free checkout (SQA-384's class). It stands, where a message names the session holding, as why.
+		return "(unknown: its hold cannot be read: " + err.Error() + ")"
 	}
 	held, process, start := ReadHold(raw)
 	if held == session || process > 0 && !processcontrol.Running(process, start) {

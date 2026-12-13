@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/graphruntime"
@@ -375,7 +376,7 @@ func (r *WanRuntime) Reset(_ context.Context, request WanRequest) error {
 		return errors.New("latent video: Wan runtime is closed")
 	}
 	if wanRequestMode(request) != r.artifacts.mode {
-		return errors.New("latent video: request differs from resident Wan checkpoint variant")
+		return fmt.Errorf("latent video: request differs from resident Wan checkpoint variant (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	request, err := r.profile.complete(request)
 	if err != nil {
@@ -387,13 +388,13 @@ func (r *WanRuntime) Reset(_ context.Context, request WanRequest) error {
 		return err
 	}
 	if !checked.Equal(geometry.LatentFrames, volume.Frames) {
-		return errors.New("latent video: request differs from resident Wan geometry")
+		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	if !checked.Equal(geometry.LatentHeight, volume.Height) {
-		return errors.New("latent video: request differs from resident Wan geometry")
+		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	if !checked.Equal(geometry.LatentWidth, volume.Width) {
-		return errors.New("latent video: request differs from resident Wan geometry")
+		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	return r.admitsAttention(request)
 }
@@ -402,7 +403,7 @@ func (r *WanRuntime) Reset(_ context.Context, request WanRequest) error {
 // with, so its director loads one for it.
 func (r *WanRuntime) admitsAttention(request WanRequest) error {
 	if request.EightBitAttention != r.generator.eightBitAttention {
-		return errors.New("latent video: request differs from the resident Wan's attention")
+		return fmt.Errorf("latent video: request differs from the resident Wan's attention (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	return nil
 }

@@ -313,8 +313,9 @@ func (batcher *Batcher) decode(ctx context.Context, references []recordRef) ([]E
 					})
 				}
 				if err != nil {
+					failed := fmt.Errorf("training data: process %q: %w", reference.id, err)
 					errorOnce.Do(func() {
-						first = fmt.Errorf("training data: process %q: %w", reference.id, err)
+						first = failed
 						cancel()
 					})
 				}

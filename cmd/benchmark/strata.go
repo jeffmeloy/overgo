@@ -326,8 +326,8 @@ func (s *strataSuite) chat(messages []strataMessage, maxTokens int, tools bool) 
 				break
 			}
 			chunk.Choices = nil
-			if json.Unmarshal([]byte(payload), &chunk) != nil {
-				err = fmt.Errorf("malformed stream data %.40q", payload)
+			if decodeErr := json.Unmarshal([]byte(payload), &chunk); decodeErr != nil {
+				err = fmt.Errorf("malformed stream data %.40q: %w", payload, decodeErr)
 				break
 			}
 			for _, choice := range chunk.Choices {

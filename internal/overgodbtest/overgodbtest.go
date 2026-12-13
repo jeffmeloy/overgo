@@ -210,7 +210,7 @@ func held(t testing.TB, open func(string) (*overgodb.Store, error), directory st
 }
 
 // MainDataRoot runs a package's untagged tests, from its TestMain, on a data root of their own under the temporary
-// directory, removed after them, and its tests built with the cycle's tags on the live one they read
+// directory, removed after them, and its tests built with the cycle's tags on the live one they read, its store withheld
 // (dataroot.RealDataTests): a package whose tests run the gate's machinery, which keeps its temporary folder in the data
 // root's scratch, or the page's, which finds FFmpeg through the data root's record of its runtimes, had used the live
 // root, which an untagged test may not open (dataroot's testReach).

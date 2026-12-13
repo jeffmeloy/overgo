@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 
 	"overgo/internal/envsetting"
 )
@@ -66,19 +67,27 @@ func ValidRole(role Role) bool {
 }
 
 // ForBase constructs the fixed role layout rooted at base without consulting
-// the environment or disk.
+// the environment or disk, but that a test binary is withheld the store of the
+// data root it was started with (withheldStore): the live root's layout built
+// from its base names no store a test opens (store-pins/no-live-path).
 func ForBase(base string) Roots {
 	clean := filepath.Clean(base)
-	return Roots{
+	roots := Roots{
 		Store:       filepath.Join(clean, string(RoleStore)),
 		Models:      filepath.Join(clean, string(RoleModels)),
 		Datasets:    filepath.Join(clean, string(RoleDatasets)),
 		Checkpoints: filepath.Join(clean, string(RoleCheckpoints)),
 	}
+	if testing.Testing() && liveRoot != "" && clean == filepath.Clean(liveRoot) && !within(liveRoot, os.TempDir()) {
+		roots.Store = filepath.Join(clean, withheldStore)
+	}
+	return roots
 }
 
 // OpenBase validates that base is an existing directory holding an
-// overgodb-store directory and returns its fixed role layout.
+// overgodb-store directory and returns its fixed role layout, as this process
+// may hold it: a test binary holds the live data root without its store, or
+// not at all (reach).
 func OpenBase(base string) (Roots, error) {
 	trimmed := strings.TrimSpace(base)
 	if trimmed == "" {
@@ -88,19 +97,20 @@ func OpenBase(base string) (Roots, error) {
 	if err != nil {
 		return Roots{}, fmt.Errorf("dataroot: resolve %s=%q: %w", Env, trimmed, err)
 	}
-	if err := testReach(abs); err != nil {
+	roots := ForBase(abs)
+	held, err := reach(roots, testing.Testing(), RealDataTests, liveRoot)
+	if err != nil {
 		return Roots{}, err
 	}
 	info, err := os.Stat(abs)
 	if err != nil || !info.IsDir() {
 		return Roots{}, fmt.Errorf("dataroot: %s=%q is not a directory", Env, abs)
 	}
-	roots := ForBase(abs)
-	storeInfo, err := os.Stat(roots.Store)
+	storeInfo, err := os.Stat(filepath.Join(abs, string(RoleStore)))
 	if err != nil || !storeInfo.IsDir() {
 		return Roots{}, fmt.Errorf("dataroot: %s=%q holds no overgodb-store directory", Env, abs)
 	}
-	return roots, nil
+	return held, nil
 }
 
 // Resolve reads OVERGO_DATA_ROOT and returns its validated fixed role layout,

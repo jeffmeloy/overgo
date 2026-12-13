@@ -1037,37 +1037,6 @@
       ]
     },
     {
-      "id": "store-pins",
-      "title": "No test reads or writes the live store: test binaries get no path to it",
-      "steps": [
-        {
-          "id": "no-live-path",
-          "title": "No test binary receives the live store's path: models are found by name read-only and the live-store rule and its list are deleted",
-          "verify": "go test ./internal/dataroot -count=1 -run '^TestATestBinaryCannotResolveTheLiveStore$'",
-          "files": [
-            "internal/dataroot",
-            "internal/modeltest",
-            "internal/overgodbtest",
-            "internal/testutil",
-            "internal/repoanalysis"
-          ],
-          "rationale": "From store-pins/mixed (part): 18 tests still read the live store and six still write it (renderMedia publishes renders; servers and modelcli.OpenRunner over the live store; e4b producers), through holes a syntax rule cannot close (Roots parameters, struct fields, modeltest helpers). Make it impossible: a test binary gets no live store path, modeltest finds model files by name read-only, frozen inputs become hard-linked references, producers leave tests; then delete the rule and liveStoreInputs.",
-          "depends_on": [
-            "store-pins/mixed",
-            "store-pins/models-by-name",
-            "store-pins/frozen-inputs",
-            "store-pins/staging",
-            "store-pins/activated-store",
-            "store-pins/render-request",
-            "store-pins/producers",
-            "store-pins/audio-references",
-            "store-pins/browser-journey",
-            "store-pins/reasons-first"
-          ]
-        }
-      ]
-    },
-    {
       "id": "no-magic-numbers",
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [

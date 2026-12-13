@@ -14,17 +14,36 @@ import (
 // fixture roots, set by t.Setenv, never are.
 var liveRoot = envsetting.Neutral(Env, "says which data root is the live one, which an untagged test may not open; it changes no result")
 
-// testReach refuses the live data root to a test that is no real-data test, as the card refuses a test without its
-// lane's switch (driver.hostTestReach): a test binary built without the cycle's tags (RealDataTests) opens only a data
-// root of its own fixture's, never the one it was started with where that is no fixture under the temporary directory,
-// as the root a test hands a child process it starts is (the training command's stand-in, cmd/train). A test that read the real data untagged ran in every
-// commit's test stage, loading models of gigabytes there, and the gate kept its pass by a record of the readers that
-// four helpers alone wrote (SQA-707). A program that is no test is not refused.
-func testReach(base string) error {
-	if !testing.Testing() || RealDataTests || liveRoot == "" || !sameDirectory(base, liveRoot) || within(liveRoot, os.TempDir()) {
-		return nil
+// withheldStore is the store a test binary built with the real-data tags holds for the live data root (reach), beside
+// the live root's folders, which it reads by name: a path no system call opens or creates, its first byte NUL, and its
+// text the reason, so a test that opens it, or makes a store under it, fails saying why, and no test reads or writes the
+// live store (store-pins/no-live-path).
+const withheldStore = "\x00the live store is withheld from test binaries: read a model by name (modeltest) and keep a store of the test's own (overgodbtest, activated)"
+
+// reach is roots as this process may hold them. A program that is no test holds the root it opens whole, as does a
+// test binary any root but the one it was started with (live), and that one too where it is a fixture under the
+// temporary directory, as the root a test hands a child process it starts is (the training command's stand-in,
+// cmd/train). The live root itself a test binary built with the real-data tags (realData) holds with its store withheld
+// (withheldStore), its models, checkpoints, datasets and references where they lie, and one built without them not at
+// all, as the card refuses a test without its lane's switch (driver.hostTestReach): a test that read the real data
+// untagged ran in every commit's test stage, loading models of gigabytes there (SQA-707), and tests that read the live
+// store did so through holes a syntax rule over their files could not see (store-pins/no-live-path).
+func reach(roots Roots, testBinary, realData bool, live string) (Roots, error) {
+	base := filepath.Dir(roots.Store)
+	if !testBinary || live == "" || !sameDirectory(base, live) || within(live, os.TempDir()) {
+		return roots, nil
 	}
-	return fmt.Errorf("dataroot: a test built without the real-data tags opened the live data root %s; tag a test that reads the real data //go:build modeltest, which the cycle's lanes run after the commit, or give it a fixture's root (overgodbtest.DataRoot)", base)
+	if !realData {
+		return Roots{}, fmt.Errorf("dataroot: a test built without the real-data tags opened the live data root %s; tag a test that reads the real data //go:build modeltest, which the cycle's lanes run after the commit, or give it a fixture's root (overgodbtest.DataRoot)", base)
+	}
+	roots.Store = filepath.Join(base, withheldStore)
+	return roots, nil
+}
+
+// testReach refuses the live data root to a test that is no real-data test (reach).
+func testReach(base string) error {
+	_, err := reach(ForBase(base), testing.Testing(), RealDataTests, liveRoot)
+	return err
 }
 
 // Admit refuses base to a test built without the real-data tags where it is the live data root (testReach), for a

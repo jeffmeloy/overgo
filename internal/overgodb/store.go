@@ -215,7 +215,9 @@ type Store struct {
 	closed    bool
 	fault     error
 	root      string
-	snapshot  SnapshotReplay
+	// source is the data root the store's base reads files from, read-only (dataroot.ReadSource).
+	source   string
+	snapshot SnapshotReplay
 	// anchored is the sequence of the checkpoint the state was loaded from, zero when it was
 	// replayed whole, and tail is how many records past it a writer may leave when it closes.
 	anchored, tail uint64
@@ -331,7 +333,11 @@ func open(ctx context.Context, root string, mode openMode) (*Store, error) {
 			}
 		}
 	}
-	store := &Store{readOnly: readOnly, root: root, blobs: newBlobStore(root), tail: checkpointTail}
+	source, err := dataroot.ReadSource(filepath.Dir(root))
+	if err != nil {
+		return nil, err
+	}
+	store := &Store{readOnly: readOnly, root: root, source: source, blobs: newBlobStore(root), tail: checkpointTail}
 	if err := store.replayLocked(); err != nil {
 		return nil, err
 	}
@@ -1018,7 +1024,7 @@ func (s *Store) Children(ctx context.Context, id artifact.ID) ([]artifact.Lineag
 // store lies in, with Store bound to this store's own root directory.
 func (s *Store) DataRoots() dataroot.Roots {
 	roots := dataroot.ForBase(filepath.Dir(s.root))
-	roots.Store = s.root
+	roots.Store, roots.Source = s.root, s.source
 	return roots
 }
 
@@ -1035,7 +1041,7 @@ func (s *Store) dataRoots() (dataroot.Roots, error) {
 		return dataroot.Roots{}, fmt.Errorf("overgodb: data root %q is not a directory", base)
 	}
 	roots := dataroot.ForBase(base)
-	roots.Store = s.root
+	roots.Store, roots.Source = s.root, s.source
 	return roots, nil
 }
 

@@ -12,57 +12,59 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot proves that a
-// private store built with ScratchDataRoot stages live read-only model files
-// and directories into its own models role folder so artifact.CommitBatch
-// encodes them as managed locations while refusing unstaged external paths.
-func TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot(t *testing.T) {
+// TestStagingCreatesNothingUnderTheDataRoot holds a private root a test stages live models into to the test's own
+// temporary folder (store-pins/staging): staging a model directory and a single file creates nothing under the data
+// root it reads from; its store records the staged files and a live file it reads where it lies (a source location),
+// each resolving to the live bytes; and a file under no root of its own or its source is refused. The private root had
+// been made in the live root's scratch, so its hard links crossed no device (SQA-622).
+func TestStagingCreatesNothingUnderTheDataRoot(t *testing.T) {
+	t.Parallel()
 	liveBase := t.TempDir()
 	liveRoots := dataroot.ForBase(liveBase)
 	liveModelDir := filepath.Join(liveRoots.Models, "demo-model")
-	testcheck.NoError(t, os.MkdirAll(liveModelDir, 0o700))
-	payload := []byte("demo weights")
-	liveFile := filepath.Join(liveModelDir, "weights.bin")
-	testcheck.NoError(t, os.WriteFile(liveFile, payload, 0o600))
-
+	testcheck.WriteTextFile(t, liveModelDir, "weights.bin", "demo weights")
+	testcheck.WriteTextFile(t, liveRoots.Checkpoints, "demo.gguf", "demo conversion")
+	tree := func() []string {
+		var paths []string
+		testcheck.NoError(t, filepath.WalkDir(liveBase, func(path string, _ fs.DirEntry, err error) error {
+			paths = append(paths, path)
+			return err
+		}))
+		return paths
+	}
+	before := tree()
 	privateRoots, store := ScratchDataRoot(t, liveBase)
 	stagedDir := StageModel(t, privateRoots, liveModelDir)
-	stagedFile := filepath.Join(stagedDir, "weights.bin")
-	liveInfo := testcheck.Must(os.Stat(liveFile))(t)
-	stagedInfo := testcheck.Must(os.Stat(stagedFile))(t)
-	if !os.SameFile(liveInfo, stagedInfo) {
-		t.Fatalf("staged %s did not hard-link %s on same volume", stagedFile, liveFile)
+	stagedFile := StageModel(t, privateRoots, filepath.Join(liveRoots.Checkpoints, "demo.gguf"))
+	if after := tree(); !slices.Equal(after, before) {
+		t.Fatalf("staging made %v under the data root it reads from, which held %v", after, before)
 	}
-
-	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, payload))(t)
-	_, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{
-		Key:       "overgodbtest/staged-file",
-		Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(payload))}},
-		Locations: []artifact.LocationEvent{{
-			Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: stagedFile},
-			Action:   artifact.LocationAdd,
-		}},
-	})
-	testcheck.NoError(t, err)
-
-	// Unstaged live path outside privateRoots must still be refused.
+	for path, want := range map[string]string{
+		filepath.Join(stagedDir, "weights.bin"):           "demo weights",
+		stagedFile:                                        "demo conversion",
+		filepath.Join(liveRoots.Checkpoints, "demo.gguf"): "demo conversion",
+		filepath.Join(liveModelDir, "weights.bin"):        "demo weights",
+	} {
+		id := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte(path)))(t)
+		testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{
+			Key:       "overgodbtest/staged/" + path,
+			Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(path))}},
+			Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: path}, Action: artifact.LocationAdd}},
+		}))(t)
+		located := testcheck.Must(store.Locations(t.Context(), id))(t)
+		if len(located) != 1 || string(testcheck.Must(os.ReadFile(located[0].Value))(t)) != want {
+			t.Errorf("%s is recorded at %+v; want it read as %q", path, located, want)
+		}
+	}
+	outside := filepath.Join(t.TempDir(), "weights.bin")
+	testcheck.NoError(t, os.WriteFile(outside, []byte("elsewhere"), 0o600))
+	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte("elsewhere")))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{
-		Key:       "overgodbtest/external-file",
-		Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(payload))}},
-		Locations: []artifact.LocationEvent{{
-			Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: liveFile},
-			Action:   artifact.LocationAdd,
-		}},
+		Key:       "overgodbtest/outside",
+		Artifacts: []artifact.Descriptor{{ID: id, Size: 9}},
+		Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: outside}, Action: artifact.LocationAdd}},
 	}); err == nil {
-		t.Fatal("external path outside private data root was accepted")
-	}
-
-	// Staging a live OVERGO_DATA_ROOT artifact outside OVERGO_DATA_ROOT/scratch
-	// must be refused even when both paths live on the same volume (SQA-622).
-	testcheck.NoError(t, os.MkdirAll(liveRoots.Store, 0o700))
-	t.Setenv(dataroot.Env, liveBase)
-	if _, err := linkFile(filepath.Join(t.TempDir(), "weights.bin"), liveFile); err == nil {
-		t.Fatal("linkFile accepted staging a live OVERGO_DATA_ROOT file outside scratch")
+		t.Fatal("a file under no root of the store's own or of its source was recorded")
 	}
 }
 

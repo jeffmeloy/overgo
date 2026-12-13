@@ -11,15 +11,24 @@ import (
 	"overgo/internal/pathidentity"
 )
 
-const managedLocationPrefix = "managed:"
+// managedLocationPrefix spells a location in the store's own data root, sourceLocationPrefix one in the data root it
+// reads from, read-only (dataroot.Roots.Source).
+const (
+	managedLocationPrefix = "managed:"
+	sourceLocationPrefix  = "source:"
+)
 
 // ManagedLocation addresses a managed file or directory by its dataroot.Role
 // and slash-normalized relative path (serialized as "managed:<role>/<relative>"
 // or "managed:<role>" for the root itself). It is portable across hosts and
-// resolves strictly through the store's own data root.
+// resolves strictly through the store's own data root, or, where Source is set
+// (serialized as "source:<role>/<relative>"), through the data root that one
+// reads from, read-only: a test's private store records the live models it
+// reads where they lie (store-pins/staging).
 type ManagedLocation struct {
 	Role     dataroot.Role `json:"role"`
 	Relative string        `json:"relative"`
+	Source   bool          `json:"source,omitempty"`
 }
 
 // IsWindowsDrivePath reports whether raw starts with an ASCII Windows drive
@@ -86,56 +95,69 @@ func (m ManagedLocation) Validate() error {
 	return nil
 }
 
-// String encodes m in its portable "managed:<role>/<relative>" form.
+// String encodes m in its portable "managed:<role>/<relative>" form, or "source:<role>/<relative>" for a file of the
+// data root its store reads from.
 func (m ManagedLocation) String() string {
-	if m.Relative == "" {
-		return managedLocationPrefix + string(m.Role)
+	prefix := managedLocationPrefix
+	if m.Source {
+		prefix = sourceLocationPrefix
 	}
-	return managedLocationPrefix + string(m.Role) + "/" + m.Relative
+	if m.Relative == "" {
+		return prefix + string(m.Role)
+	}
+	return prefix + string(m.Role) + "/" + m.Relative
 }
 
-// ParseManagedLocation parses a serialized "managed:<role>[/<relative>]" value.
+// ParseManagedLocation parses a serialized "managed:<role>[/<relative>]" or "source:<role>[/<relative>]" value.
 func ParseManagedLocation(raw string) (ManagedLocation, bool) {
 	rest, ok := strings.CutPrefix(raw, managedLocationPrefix)
-	if !ok || rest == "" {
+	source := false
+	if !ok {
+		rest, source = strings.CutPrefix(raw, sourceLocationPrefix)
+	}
+	if !ok && !source || rest == "" {
 		return ManagedLocation{}, false
 	}
 	roleName, rel, hasSlash := strings.Cut(rest, "/")
-	if hasSlash && rel == "" {
+	if hasSlash && rel == "" || source && dataroot.Role(roleName) == dataroot.RoleStore {
 		return ManagedLocation{}, false
 	}
 	loc, err := NewManagedLocation(dataroot.Role(roleName), rel)
 	if err != nil {
 		return ManagedLocation{}, false
 	}
+	loc.Source = source
 	return loc, true
 }
 
 // EncodeManagedLocation converts a local path that lies under one of roots'
-// managed directories into its portable ManagedLocation.
+// managed directories into its portable ManagedLocation, or, where it lies under
+// none, under one of the directories of the data root roots read from
+// (dataroot.Roots.SourceRoot) into its source location.
 func EncodeManagedLocation(roots dataroot.Roots, localPath string) (ManagedLocation, bool) {
 	if managed, ok := ParseManagedLocation(localPath); ok {
 		return managed, true
 	}
 	cleanedPath := filepath.Clean(localPath)
 	canonicalPath, _ := pathidentity.Canonical(localPath)
-	for _, role := range dataroot.ManagedRoles() {
-		root := roots.RoleRoot(role)
-		if root == "" {
-			continue
-		}
-		if rel, ok := relativeWithinRoot(root, cleanedPath); ok {
-			if loc, err := NewManagedLocation(role, rel); err == nil {
-				return loc, true
+	for _, source := range []bool{false, true} {
+		for _, role := range dataroot.ManagedRoles() {
+			root := roots.RoleRoot(role)
+			if source {
+				root = roots.SourceRoot(role)
 			}
-		}
-		if canonicalPath != "" {
-			if canonicalRoot, err := pathidentity.Canonical(root); err == nil {
-				if rel, ok := relativeWithinRoot(canonicalRoot, canonicalPath); ok {
-					if loc, err := NewManagedLocation(role, rel); err == nil {
-						return loc, true
-					}
+			if root == "" {
+				continue
+			}
+			rel, ok := relativeWithinRoot(root, cleanedPath)
+			if !ok && canonicalPath != "" {
+				if canonicalRoot, err := pathidentity.Canonical(root); err == nil {
+					rel, ok = relativeWithinRoot(canonicalRoot, canonicalPath)
 				}
+			}
+			if loc, err := NewManagedLocation(role, rel); ok && err == nil {
+				loc.Source = source
+				return loc, true
 			}
 		}
 	}
@@ -166,6 +188,9 @@ func (m ManagedLocation) Path(roots dataroot.Roots) (string, error) {
 		return "", err
 	}
 	roleRoot := roots.RoleRoot(m.Role)
+	if m.Source {
+		roleRoot = roots.SourceRoot(m.Role)
+	}
 	if roleRoot == "" {
 		return "", fmt.Errorf("artifact: managed location %q has no root for role %q", m.String(), m.Role)
 	}

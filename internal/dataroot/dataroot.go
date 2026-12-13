@@ -27,6 +27,9 @@ type Roots struct {
 	Models      string `json:"models"`
 	Datasets    string `json:"datasets"`
 	Checkpoints string `json:"checkpoints"`
+	// Source is the data root these read files from, read-only, where their base declares one (SourceDeclaration): a store
+	// under them records such a file where it lies, as source:<role>/<relative> (SourceRoot).
+	Source string `json:"source,omitempty"`
 }
 
 // Role names a managed bulk root under Roots.

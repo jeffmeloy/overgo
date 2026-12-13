@@ -1097,18 +1097,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "staging",
-          "title": "A test's private store reaches live model files through a read-only view, and staging creates nothing under the data root",
-          "verify": "go test ./internal/overgodbtest -count=1 -run '^TestStagingCreatesNothingUnderTheDataRoot$'",
-          "files": [
-            "internal/overgodbtest"
-          ],
-          "rationale": "SQA-622 staged live models by hard links into \u003clive\u003e/scratch because a store records only managed:\u003crole\u003e/\u003crelative\u003e locations. A test's private root is a view whose role folders resolve to the live ones read-only, so a private store reaches live files with no link or copy (fallback: record read-only sources outside the root). Every ScratchDataRoot caller migrates.",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "activated-store",
           "title": "One servingtest helper activates a model and its projector from their own files in a store of the test's own",
           "verify": "go test ./internal/servingtest -count=1 -run '^TestAnActivatedStoreServesFromTheModelsOwnFiles$'",

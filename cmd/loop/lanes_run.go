@@ -16,16 +16,6 @@ import (
 	"overgo/internal/processlock"
 )
 
-// How a run of the lanes ended, as its record says: it passed, it did not pass (with what failed), it yielded to a later
-// commit before it finished, or it reached no verdict, a signal ending it or its process gone. A run that passed or did
-// not pass completed its commit, which no runner runs again (lanesRecords).
-const (
-	lanesPassed         = "ended without a failure"
-	lanesFailed         = "did not pass: "
-	lanesYielded        = "stopped incomplete (yielded): "
-	endedWithoutVerdict = "ended without a verdict"
-)
-
 // lanesRun is one run of the lanes: the commit it ran at, the runner's process by its id and start
 // (processcontrol.Running), when it began, and, once it ended, when and how.
 type lanesRun struct {
@@ -72,23 +62,23 @@ func lastLanesRun(trunk processlock.Trunk) (lanesRun, bool, error) {
 		return lanesRun{}, false, err
 	}
 	if run.Ended.IsZero() && !processcontrol.Running(run.Process, run.Start) {
-		run.How = endedWithoutVerdict + ": its process is gone (killed, or the machine stopped)"
+		run.How = landing.RetestWithoutVerdict + ": its process is gone (killed, or the machine stopped)"
 	}
 	return run, true, nil
 }
 
 // completed says the run reached a verdict at its commit: it passed or did not pass, neither yielding nor ending without
-// one.
+// one. A run that completed its commit is one no runner runs again (lanesRecords).
 func (run lanesRun) completed() bool {
-	return !run.Ended.IsZero() && (run.How == lanesPassed || strings.HasPrefix(run.How, lanesFailed))
+	return !run.Ended.IsZero() && (run.How == landing.RetestPassed || strings.HasPrefix(run.How, landing.RetestFailed))
 }
 
 // passed says the run completed passing.
-func (run lanesRun) passed() bool { return run.completed() && run.How == lanesPassed }
+func (run lanesRun) passed() bool { return run.completed() && run.How == landing.RetestPassed }
 
 // String says a run that reached no verdict, for the next runner's output and status; empty for one that did or runs.
 func (run lanesRun) String() string {
-	if !strings.HasPrefix(run.How, endedWithoutVerdict) {
+	if !strings.HasPrefix(run.How, landing.RetestWithoutVerdict) {
 		return ""
 	}
 	return fmt.Sprintf("the lanes at %.12s, begun %s by process %d under the runner built at %s, %s; %.12s stays due",

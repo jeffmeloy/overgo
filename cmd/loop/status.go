@@ -297,8 +297,11 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 			return err
 		}
 	}
-	if overhead := status.Day.OverheadLine(); overhead != "" {
-		if _, err := fmt.Fprintln(said, overhead); err != nil {
+	for _, line := range []string{status.Day.OverheadLine(), status.Day.History.String()} {
+		if line == "" {
+			continue
+		}
+		if _, err := fmt.Fprintln(said, line); err != nil {
 			return err
 		}
 	}

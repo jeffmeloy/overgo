@@ -61,6 +61,11 @@ type spent struct {
 	ModelVerify bool `json:"model_verify,omitzero"`
 	// Commit is the commit a landed run landed as.
 	Commit string `json:"commit,omitempty"`
+	// Tree and Base are the run's inputs, the tree its checks read and the commit it publishes onto, once it has taken
+	// them: a run of the same row at both again after a refusal judged the same change (History.retry). A record from
+	// before runs kept them keeps neither.
+	Tree string `json:"tree,omitempty"`
+	Base string `json:"base,omitempty"`
 	// Worktree is the checkout the run started in, its links resolved: the trunk's checkout keeps every worktree's
 	// runs, and this says which ran where (GateRunning, RanIn); none in a record from before (SQA-792), which the
 	// trunk's checkout kept of its own runs.

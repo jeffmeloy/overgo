@@ -67,6 +67,10 @@ type Delivery struct {
 	// and LaneWalls keeps each executed lane's summed wall apart (SQA-581).
 	OverheadHours float64                  `json:"overhead_hours,omitempty"`
 	LaneWalls     map[string]time.Duration `json:"lane_walls,omitempty"`
+	// History is what the window's records say against the campaign close's zero targets (History.classify), from the
+	// window's commits, newest first, as commits holds them.
+	History History `json:"history,omitzero"`
+	commits []historyCommit
 }
 
 // StageWalls sums each gate stage's wall duration across a day's landings,
@@ -172,20 +176,28 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 	}
 	delivery.Revision = strings.TrimSpace(string(head))
 	since := delivery.Since.Format(time.RFC3339)
-	log, err := gitauthority.Query(ctx, root, "log", "--since="+since, "--format=%x1e%B%x1f", "--name-only", "HEAD")
+	log, err := gitauthority.Query(ctx, root, "log", "--since="+since, "--format=%x1e%H%x00%cI%x00%B%x1f", "--name-only", "HEAD")
 	if err != nil {
 		return Delivery{}, err
 	}
 	for entry := range strings.SplitSeq(string(log), "\x1e") {
-		body, files, found := strings.Cut(entry, "\x1f")
+		message, files, found := strings.Cut(entry, "\x1f")
 		if !found {
 			continue
 		}
+		hash, message, _ := strings.Cut(message, "\x00")
+		committed, body, _ := strings.Cut(message, "\x00")
+		at, err := time.Parse(time.RFC3339, committed)
+		if err != nil {
+			return Delivery{}, err
+		}
 		delivery.Commits++
 		touched := strings.Fields(files)
-		if len(touched) != 0 && onlyReviewerFiles(touched) {
+		planOnly := len(touched) != 0 && onlyReviewerFiles(touched)
+		if planOnly {
 			delivery.PlanOnly++
 		}
+		delivery.commits = append(delivery.commits, historyCommit{hash: hash, body: body, at: at, planOnly: planOnly})
 		for line := range strings.Lines(body) {
 			if row, landed := strings.CutPrefix(strings.TrimSpace(line), "Landed-Row: "); landed {
 				delivery.Landed = append(delivery.Landed, row)
@@ -216,19 +228,32 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 	return delivery, delivery.readRuns(trunk)
 }
 
-// readRuns counts the gate's runs that started in the window, from the trunk's run records, read and never created.
+// readRuns counts the gate's runs that started in the window, from the trunk's run records, and reads the window's
+// history from them, the refusals recorded and the re-test runners' log beside them (History.classify), each read and
+// never created.
 func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
-	data, err := os.ReadFile(processlock.LandingWaits.Path(trunk))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	var runs []spent
+	var refusals []Refusal
+	for _, record := range []struct {
+		entry processlock.TrunkEntry
+		into  any
+	}{{processlock.LandingWaits, &runs}, {processlock.LandingRefusals, &refusals}} {
+		data, err := os.ReadFile(record.entry.Path(trunk))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, record.into); err != nil {
+			return err
+		}
 	}
+	retests, err := readRetests(processlock.LanesLog.Path(trunk))
 	if err != nil {
 		return err
 	}
-	var runs []spent
-	if err := json.Unmarshal(data, &runs); err != nil {
-		return err
-	}
+	delivery.History.classify(delivery.Since, runs, refusals, retests, delivery.commits)
 	runs = settled(runs)
 	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
 	// A landing's attempts are the refused commit attempts of the row of it most attempted, since that row last landed,

@@ -91,7 +91,7 @@ func TestStatusShowsTheRunningRetestAndMeasurement(t *testing.T) {
 		t.Fatalf("status.json keeps the measurement run as %q; want it", kept["measurement_run"])
 	}
 
-	yielded := lanesYielded + "exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\nthe last of what validate printed"
+	yielded := landing.RetestYielded + "exit status 76: validate: validate -run: incomplete run: 1 lane(s) did not finish: cycle lane cuda: yielded to the newer commit due 0123456789ab\nthe last of what validate printed"
 	testcheck.NoError(t, jsonfile.Write(lanesPath, lanesRun{Commit: "c7d16c8438c6dcc6", Runner: "fixture", Process: os.Getpid(), Start: start, Began: began, Ended: time.Now(), How: yielded}, clioptions.PrivateFileMode))
 	said.Reset()
 	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))

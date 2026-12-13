@@ -83,17 +83,6 @@
           ]
         },
         {
-          "id": "history",
-          "title": "Audit the campaign history from campaign 0 and distinguish violations from missing records.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCampaignHistorySeparatesUnknownsFromViolations$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop"
-          ],
-          "rationale": "Since campaign 0 classify each commit, refusal, retry, plan edit, yield and missing undo proof from Git and run records. Separate unrelated refusals and unchanged reruns from unknown evidence. Keep counterexamples to the zero targets visible. Prefer stable signatures so undo fails by assertion. Distinguish compile failures and shrinking changes from actual proof. Replay a known mutation at the existing API when a signature must change. Report time lost per cause once."
-        },
-        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",

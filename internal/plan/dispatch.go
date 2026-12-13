@@ -392,8 +392,12 @@ func admits(document Plan, role string, worker bool, ref Ref) error {
 	case worker:
 		return fmt.Errorf("plan: a worker lands only the step dispatch gives it (%s), never %s", dispatch.Line, ref)
 	}
-	return fmt.Errorf("plan: dispatch would not give %s to %s: %s", ref, role, dispatch.Line)
+	return fmt.Errorf("plan: %s %s to %s: %s", DispatchWithheld, ref, role, dispatch.Line)
 }
+
+// DispatchWithheld says, in the refusal of a landing of a step dispatch would not give the role landing it, what
+// dispatch did: the landing's history puts such a refusal down to the request.
+const DispatchWithheld = "dispatch would not give"
 
 // otherLane says why role takes no row of the plan, which is its lane's alone: a role named that is another lane's
 // (single-source/step-fields, where every row's owner was the plan's lane); empty when role takes its rows.

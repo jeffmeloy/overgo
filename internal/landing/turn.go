@@ -115,6 +115,10 @@ func (l *landing) holdTurn(ctx context.Context) (release func() error, err error
 	return lock.Close, nil
 }
 
+// writtenOn says, in the refusal of a change whose files the trunk changed since, which commit it was written on: the
+// history puts such a refusal down to the trunk that moved.
+const writtenOn = "which this change was written on"
+
 // integrate brings the trunk's tip into a worktree that is not the trunk's
 // own checkout, before anything of the commit is read: a linked worktree's,
 // or the one a change from a ref is landed in (enterFrom). Such a worktree's
@@ -176,8 +180,8 @@ func (l *landing) integrate(ctx context.Context) error {
 		if l.From != "" {
 			settle = fmt.Sprintf("rebase %s onto the trunk's %.12s where it was written and settle them (git rebase %.12s in that clone, after git fetch of the trunk), then land it again", l.From, tip, tip)
 		}
-		return fmt.Errorf("land: the trunk %s changed since %.12s, which this change was written on, files this change also changes: %s; %s",
-			l.onto, head, strings.ReplaceAll(contested, "\n", ", "), settle)
+		return fmt.Errorf("land: the trunk %s changed since %.12s, %s, files this change also changes: %s; %s",
+			l.onto, head, writtenOn, strings.ReplaceAll(contested, "\n", ", "), settle)
 	}
 	if _, err := l.staged(ctx, "read-tree", "-m", "-u", candidate, tree); err != nil {
 		return err

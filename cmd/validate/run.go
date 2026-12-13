@@ -443,7 +443,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// the fallback is read from its log (selection-cleanup).
 		for _, step := range steps {
 			if step.fallback != "" {
-				fmt.Fprintf(output, "validate -run: cycle lane %s owes %s by its package reach: %s\n", suite.Name, testKey(step.path, step.test), step.fallback)
+				fmt.Fprintln(output, landing.OwedByPackageReach(suite.Name, testKey(step.path, step.test), step.fallback))
 			}
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))

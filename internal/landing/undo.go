@@ -24,6 +24,14 @@ import (
 // undoSection opens the message's account of the undo run.
 const undoSection = "Checked by undoing:"
 
+// What the message's account of the undo run says of each check, which the history reads back (undoProof): a check
+// that failed, after what it failed on; one that failed before a test asserted anything; and a rule by which none ran.
+const (
+	undoFails           = " fails: "
+	undoBeforeAssertion = " fails before a test asserts anything, so it is no evidence: "
+	undoExempt          = "none run: "
+)
+
 // undoOverrun is how many times the wall a check took with the change its tests without the change run before they are
 // said: they are the same tests, and the change's wall holds its build besides.
 const undoOverrun = 2
@@ -131,7 +139,7 @@ func (l *landing) undo(ctx context.Context) error {
 	for _, check := range checks {
 		own := l.restoredFor(check, restored)
 		if len(own) == 0 {
-			l.undone = append(l.undone, check+": none run: its steps list no production Go the change wrote")
+			l.undone = append(l.undone, check+": "+undoExempt+"its steps list no production Go the change wrote")
 			continue
 		}
 		set := strings.Join(own, "\n")
@@ -165,9 +173,9 @@ func (l *landing) undo(ctx context.Context) error {
 		case err == nil:
 			return fmt.Errorf("land: a check passes with the change's production Go restored, so it proves nothing of the change; make it fail without the change: %q, with %s", check, said)
 		case errors.Is(err, planverify.ErrAssertion):
-			l.undone = append(l.undone, "with "+said+", "+check+" fails: "+failure)
+			l.undone = append(l.undone, "with "+said+", "+check+undoFails+failure)
 		default:
-			l.undone = append(l.undone, "with "+said+", "+check+" fails before a test asserts anything, so it is no evidence: "+failure)
+			l.undone = append(l.undone, "with "+said+", "+check+undoBeforeAssertion+failure)
 			l.unevidenced = append(l.unevidenced, check)
 		}
 	}
@@ -192,7 +200,7 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	restored = slices.DeleteFunc(slices.Clone(l.written), func(path string) bool { return !produced[path] })
 	checks = slices.DeleteFunc(slices.Clone(l.verifiers), func(check string) bool { return strings.TrimSpace(check) == "" })
 	if len(restored) == 0 {
-		none = "none run: the change touches no production Go"
+		none = undoExempt + "the change touches no production Go"
 		return restored, checks, none, nil
 	}
 	// A production file whose edit is only comments and layout changes nothing a check can catch, as the declaration
@@ -205,7 +213,7 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 		return nil, nil, "", err
 	}
 	if restored = slices.DeleteFunc(restored, changes.silent); len(restored) == 0 {
-		none = "none run: the change's production Go changes only its comments and layout"
+		none = undoExempt + "the change's production Go changes only its comments and layout"
 		return restored, checks, none, nil
 	}
 	shrinks, err := l.shrinksProductionGo(ctx, restored)
@@ -213,7 +221,7 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 		return nil, nil, "", err
 	}
 	if shrinks {
-		none = "none run: the change shrinks production Go"
+		none = undoExempt + "the change shrinks production Go"
 	}
 	return restored, checks, none, nil
 }

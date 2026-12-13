@@ -546,6 +546,8 @@ type check struct {
 	name  string
 	run   func(context.Context) error
 	cheap bool
+	// tests says the stage runs tests, whose refusal speaks for the change only where it names what failed (testStage).
+	tests bool
 }
 
 // checks are the gate's stages in the order they run; a refusal names the
@@ -563,8 +565,8 @@ func (l *landing) checks() []check {
 		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true},
 	}
 	onCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
-	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true}
-	test, lanes := check{name: "test", run: l.test}, check{name: "lanes", run: l.lanes}
+	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true, tests: true}
+	test, lanes := check{name: "test", run: l.test, tests: true}, check{name: "lanes", run: l.lanes, tests: true}
 	if onCard {
 		return slices.Concat(early, []check{invariants, test, verify, lanes})
 	}
@@ -584,12 +586,21 @@ func (l *landing) onCard(stage string) bool {
 // stagePrefix opens the refusal of a stage, before the stage's name.
 const stagePrefix = "land: "
 
+// The phrases of the refusals of what a landing asks for and the plan or the gate refuses, which the history puts down
+// to the request (saidCauses): a message crediting a co-author, a plan losing a step it does not land, and a landing of
+// the plan alone that changes nothing.
+const (
+	creditsCoAuthor   = "the message credits a co-author"
+	removedUnlanded   = "from the plan without landing it"
+	planOnlyUnchanged = "plan-only landing has no changes to"
+)
+
 // creditsNoCoAuthor refuses the lead's words when a line of them credits a co-author: a landing's message carries none.
 // The landing writes the rest of the message itself (compose).
 func creditsNoCoAuthor(message []byte) error {
 	for line := range strings.Lines(string(message)) {
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "co-authored-by:") {
-			return errors.New("land: the message credits a co-author; a landing's message carries none")
+			return fmt.Errorf("land: %s; a landing's message carries none", creditsCoAuthor)
 		}
 	}
 	return nil
@@ -643,6 +654,9 @@ func (l *landing) shipSet(ctx context.Context) error {
 	if l.candidate, err = l.capture(ctx); err != nil {
 		return err
 	}
+	// The run's inputs, the tree it checks and the commit it publishes onto, are kept with its record, so a run of the
+	// same row after a refusal reads as changed or not (History.retry).
+	l.spent.Tree, l.spent.Base = l.candidate, l.head
 	if !recapture {
 		l.first, l.firstOn = l.candidate, l.builtOn()
 	}
@@ -825,7 +839,7 @@ func (l *landing) row(ctx context.Context) error {
 					return row == record.Row || strings.HasPrefix(row, record.Row+"/")
 				})
 				if !retired && !strings.Contains(string(l.Message), row) {
-					return fmt.Errorf("land: the change removes %s from the plan without landing it: retire it with go run ./cmd/plan -retire -reason <why> %s", row, row)
+					return fmt.Errorf("land: the change removes %s %s: retire it with go run ./cmd/plan -retire -reason <why> %s", row, removedUnlanded, row)
 				}
 				l.changedTerms = append(l.changedTerms, retiredRowTrailer+": "+row)
 			}
@@ -836,7 +850,7 @@ func (l *landing) row(ctx context.Context) error {
 		return err
 	}
 	if len(named) == 0 && len(l.paths) == 0 {
-		return fmt.Errorf("land: plan-only landing has no changes to %s or %s", plan.Path, findingsRegister)
+		return fmt.Errorf("land: %s %s or %s", planOnlyUnchanged, plan.Path, findingsRegister)
 	}
 	if l.Dispatch != nil && len(named) > 0 {
 		refs := make([]plan.Ref, len(named))

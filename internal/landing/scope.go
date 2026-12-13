@@ -16,6 +16,10 @@ import (
 	"overgo/internal/repoanalysis"
 )
 
+// notOpenStep says, in the refusal of a landing that names a step its plan holds no open step for, what the step is
+// not: the history puts such a refusal down to the request.
+const notOpenStep = "is not an open step in"
+
 // commitScope is what a landing commits: the files the plan it carries gives its named steps, the plan and the findings
 // register a review left; what the repository's generators derive enters only as derive wrote it from the candidate, or
 // as a step that lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them.
@@ -48,7 +52,7 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 			step, found = plan.ExactStep(terms, row.item, row.step)
 		}
 		if !found {
-			return nil, fmt.Errorf("land: %s/%s is not an open step in %s; cannot scope commit", row.item, row.step, plan.Path)
+			return nil, fmt.Errorf("land: %s/%s %s %s; cannot scope commit", row.item, row.step, notOpenStep, plan.Path)
 		}
 		files := step.Files
 		if len(files) == 0 && step.Record != "" {

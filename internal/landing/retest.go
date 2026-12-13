@@ -111,9 +111,12 @@ func (l *landing) checkRedRetest(ctx context.Context) error {
 	if reaches, err := l.reachesFailing(failingPackages(failing)); err != nil || reaches {
 		return err
 	}
-	return fmt.Errorf("land: the trunk is red, %s failing at inputs no commit since changed; only a change reaching them may land",
-		strings.Join(failing, ", "))
+	return fmt.Errorf("land: %s, %s failing at inputs no commit since changed; only a change reaching them may land",
+		trunkRed, strings.Join(failing, ", "))
 }
+
+// trunkRed opens the refusal of a change while a test fails on the trunk, which the history puts down to that failure.
+const trunkRed = "the trunk is red"
 
 // failingPackages are the module-relative package directories of failing tests, as plan.PassedTest names them.
 func failingPackages(failing []string) map[string]bool {

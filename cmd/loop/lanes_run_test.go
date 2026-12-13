@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -84,7 +85,7 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	}
 	testcheck.NoError(t, runner.Process.Signal(syscall.SIGTERM))
 	_ = runner.Wait()
-	if run, found, err := lastLanesRun(trunkAt(t, signalled)); err != nil || !found || run.How != endedWithoutVerdict+": terminated" || run.Ended.IsZero() {
+	if run, found, err := lastLanesRun(trunkAt(t, signalled)); err != nil || !found || run.How != landing.RetestWithoutVerdict+": terminated" || run.Ended.IsZero() {
 		t.Fatalf("a runner ended by SIGTERM is recorded as %+v (%v), want the signal", run, err)
 	}
 }
@@ -136,7 +137,7 @@ func TestACanceledLanesRunStartsNoLaterRun(t *testing.T) {
 	defer stop(nil)
 	var said bytes.Buffer
 	testcheck.NoError(t, runLanesDue(ctx, trunk, &said, func(string) error { return stopped(ctx, stop) }, next))
-	if run, found, err := lastLanesRun(trunk); started != 0 || err != nil || !found || run.Commit != first || run.How != endedWithoutVerdict+": terminated" {
+	if run, found, err := lastLanesRun(trunk); started != 0 || err != nil || !found || run.Commit != first || run.How != landing.RetestWithoutVerdict+": terminated" {
 		t.Fatalf("a run stopped by SIGTERM started %d runners and is recorded as %+v (%v); want none started, its run ended without a verdict\n%s", started, run, err, said.String())
 	}
 	measuring, stopMeasuring := context.WithCancelCause(t.Context())

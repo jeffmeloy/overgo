@@ -310,7 +310,7 @@ func killedRefusals(runs []spent, recorded []Refusal) []Refusal {
 		refusal := Refusal{
 			Reference:  run.Reference,
 			Class:      stage,
-			Cause:      fmt.Sprintf("%s: landing process %d ended without finishing (interrupted or killed)", stage, run.Process),
+			Cause:      fmt.Sprintf("%s: landing process %d %s", stage, run.Process, endedUnfinished),
 			DryRun:     run.Kind == kindPreflight,
 			By:         []string{stage},
 			RunStarted: run.Started,
@@ -321,6 +321,9 @@ func killedRefusals(runs []spent, recorded []Refusal) []Refusal {
 	}
 	return killed
 }
+
+// endedUnfinished says, in a refusal read for a run ended from outside, how it ended: the history puts it down to that.
+const endedUnfinished = "ended without finishing (interrupted or killed)"
 
 // ReadRefusals returns the refusals the trunk's checkout records, and one for each run ended without finishing
 // (killedRefusals). It writes nothing.

@@ -181,13 +181,13 @@ func lanesHow(runErr error) string {
 	var signalled processcontrol.SignalError
 	switch {
 	case runErr == nil:
-		return lanesPassed
+		return landing.RetestPassed
 	case errors.As(runErr, &signalled):
-		return endedWithoutVerdict + ": " + signalled.Signal.String()
+		return landing.RetestWithoutVerdict + ": " + signalled.Signal.String()
 	case errors.Is(runErr, processcontrol.ErrIncompleteRun):
-		return lanesYielded + runErr.Error()
+		return landing.RetestYielded + runErr.Error()
 	}
-	return lanesFailed + runErr.Error()
+	return landing.RetestFailed + runErr.Error()
 }
 
 // laterDue starts the runner (next) for a commit named due that no run began: a close that named its commit while the
@@ -312,9 +312,9 @@ func runLanesAt(ctx context.Context, trunk processlock.Trunk, checkout string, d
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s under the runner built at %s\n", began.Format(time.DateTime), due.Commit, runner)
+	fmt.Fprintln(output, landing.RetestBeganLine(began, due.Commit, runner))
 	how := lanesHow(run(checkout))
-	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, howSaid(how), time.Since(began).Round(time.Second))
+	fmt.Fprintln(output, landing.RetestEndedLine(time.Now(), due.Commit, how, time.Since(began)))
 	return end(how)
 }
 

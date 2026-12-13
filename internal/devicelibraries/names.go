@@ -25,9 +25,6 @@ func CuBLASNames() (blas, blasLt []string) {
 // CuDNNNames returns the candidate primary shared library names for cuDNN.
 func CuDNNNames() []string { return []string{"libcudnn.so.9", "libcudnn.so"} }
 
-// CuDNNParts returns the sidecar cuDNN library files that must be preloaded on this host.
-func CuDNNParts() []string { return nil }
-
 // ToolkitSearchDirs returns platform search directories for CUDA toolkit shared libraries.
 func ToolkitSearchDirs(cudaPath, cudaHome string) []string {
 	var dirs []string

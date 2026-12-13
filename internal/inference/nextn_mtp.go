@@ -164,21 +164,25 @@ func (r *Runner) validateNextNMTPSession(session *NextNMTPSession) error {
 	indexerState, hasIndexerState := session.Layer.States[model.CacheStateIndexerKey]
 	if layer.Attention == model.AttentionSparseLatent && !sparseTopK {
 		wantTokens := uint64(session.Position - session.MTPStart)
+		_, unheld := reference.BorrowedValue(indexerState.Value.Shape, indexerState.Value.Data)
 		if (wantTokens == 0 && hasIndexerState) || (wantTokens > 0 &&
 			(!hasIndexerState || !indexerState.Mode.TokenAligned() ||
 				!tensor.HasDimensions(indexerState.Value.Shape,
 					uint64(r.spec.IndexerKeyLength), tensor.SingletonExtent, wantTokens) ||
-				validateStateValue(indexerState.Value) != nil)) {
+				unheld != nil)) {
 			return errors.New("inference: NextN MTP indexer cache is incompatible")
 		}
 	} else if hasIndexerState {
 		return errors.New("inference: NextN MTP session has unexpected indexer state")
 	}
 	if sparseTopK {
-		if session.Layer.Auxiliary == nil ||
-			!tensor.IsMatrix(session.Layer.Auxiliary.Shape,
-				uint64(r.spec.IndexerTopK), tensor.SingletonExtent) ||
-			validateStateValue(*session.Layer.Auxiliary) != nil {
+		auxiliary := session.Layer.Auxiliary
+		incompatible := auxiliary == nil || !tensor.IsMatrix(auxiliary.Shape, uint64(r.spec.IndexerTopK), tensor.SingletonExtent)
+		if !incompatible {
+			_, unheld := reference.BorrowedValue(auxiliary.Shape, auxiliary.Data)
+			incompatible = unheld != nil
+		}
+		if incompatible {
 			return errors.New("inference: GLM-DSA NextN MTP top-k handoff is incompatible")
 		}
 	} else if session.Layer.Auxiliary != nil {

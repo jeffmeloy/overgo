@@ -227,7 +227,7 @@ func validateLayerCacheSchema(layer LayerCache, schema model.LayerCacheSchema) e
 				schema.Label, item.name, item.value.Shape.Slice(), item.expected.Shape.Slice(),
 			)
 		}
-		if err := validateStateValue(item.value); err != nil {
+		if _, err := reference.BorrowedValue(item.value.Shape, item.value.Data); err != nil {
 			return fmt.Errorf("%s %s: %w", schema.Label, item.name, err)
 		}
 	}
@@ -513,7 +513,7 @@ func marshalCache(cache *KVCache) ([]byte, error) {
 				}, cache.Tokens); err != nil {
 					return nil, fmt.Errorf("inference: KV cache layer %d state %q: %w", index, record.name, err)
 				}
-			} else if err := validateStateValue(record.value); err != nil {
+			} else if _, err := reference.BorrowedValue(record.value.Shape, record.value.Data); err != nil {
 				return nil, fmt.Errorf("inference: KV cache layer %d state %q: %w", index, record.name, err)
 			}
 			bytes, ok := checked.Bytes(uint64(len(record.value.Data)), cacheScalarBytes)
@@ -702,26 +702,11 @@ func validateLayerState(name model.CacheStateName, state LayerState, tokens uint
 	if !state.Mode.Valid() {
 		return fmt.Errorf("invalid mode %d", state.Mode)
 	}
-	if err := validateStateValue(state.Value); err != nil {
+	if _, err := reference.BorrowedValue(state.Value.Shape, state.Value.Data); err != nil {
 		return err
 	}
 	if !state.Mode.MatchesTokenExtent(state.Value.Shape, tokens) {
 		return fmt.Errorf("token-aligned shape %v does not contain %d tokens", state.Value.Shape.Slice(), tokens)
-	}
-	return nil
-}
-
-func validateStateValue(value reference.Value) error {
-	elements, err := value.Shape.Elements()
-	if err != nil {
-		return err
-	}
-	if elements != uint64(len(value.Data)) {
-		return fmt.Errorf(
-			"tensor has %d values, shape requires %d",
-			len(value.Data),
-			elements,
-		)
 	}
 	return nil
 }

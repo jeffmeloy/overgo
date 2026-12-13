@@ -1,9 +1,9 @@
 package inference
 
 import (
-	"strings"
 	"testing"
 
+	"overgo/internal/model"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 )
@@ -26,18 +26,23 @@ func TestEffectiveCachePositionEdges(t *testing.T) {
 	}
 }
 
-// TestValidateStateValueRefusesShapeMismatch pins the cache-state schema
-// gate: a state tensor whose data length disagrees with its shape refuses
-// with both counts named, and a consistent one admits.
-func TestValidateStateValueRefusesShapeMismatch(t *testing.T) {
-	consistent := reference.Value{Shape: tensor.MustShape(2, 3), Data: make([]float32, 6)}
-	if err := validateStateValue(consistent); err != nil {
-		t.Fatalf("consistent state refused: %v", err)
+// TestStateValuesAreCheckedByTheReference holds the cache-state check to the reference's one check of a value's data
+// against its shape (reference.BorrowedValue): a layer state whose data length disagrees with its shape is refused with
+// the reference's own error, both counts named, and a consistent one is admitted.
+func TestStateValuesAreCheckedByTheReference(t *testing.T) {
+	shape := tensor.MustShape(2, 3)
+	consistent := reference.Value{Shape: shape, Data: make([]float32, 6)}
+	mismatched := reference.Value{Shape: shape, Data: make([]float32, 5)}
+	_, want := reference.BorrowedValue(mismatched.Shape, mismatched.Data)
+	if want == nil {
+		t.Fatal("the reference admitted 5 values for a shape of 6")
 	}
-	mismatched := reference.Value{Shape: tensor.MustShape(2, 3), Data: make([]float32, 5)}
-	if err := validateStateValue(mismatched); err == nil ||
-		!strings.Contains(err.Error(), "5") || !strings.Contains(err.Error(), "6") {
-		t.Fatalf("shape mismatch admitted: %v", err)
+	state := func(value reference.Value) LayerState { return LayerState{Mode: model.CacheStateFixed, Value: value} }
+	if err := validateLayerState("conv", state(consistent), 0); err != nil {
+		t.Fatalf("a consistent layer state = %v, want it admitted", err)
+	}
+	if err := validateLayerState("conv", state(mismatched), 0); err == nil || err.Error() != want.Error() {
+		t.Fatalf("a layer state of 5 values for a shape of 6 = %v, want the reference's %q", err, want)
 	}
 }
 

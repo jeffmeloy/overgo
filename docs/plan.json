@@ -191,22 +191,6 @@
       ]
     },
     {
-      "id": "unreachable-device-code",
-      "title": "Code no Linux path reaches leaves the cuDNN loader, and inference uses reference.BorrowedValue as its one state check",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Code no Linux path reaches leaves the cuDNN loader, and inference uses reference.BorrowedValue as its one state check",
-          "verify": "go test ./internal/inference -count=1 -run '^TestStateValuesAreCheckedByTheReference$'",
-          "files": [
-            "internal/cuda/cudnn",
-            "internal/inference"
-          ],
-          "rationale": "Note: From runtime-types-apart: devicelibraries.CuDNNParts() is nil on Linux, so the second half of load and loadWhole in internal/cuda/cudnn/cudnn_cuda.go never run (about 35 lines); inference.validateStateValue repeats reference.BorrowedValue at eight call sites. Delete the unreachable branch and use the one check."
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

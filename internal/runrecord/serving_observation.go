@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -90,6 +92,11 @@ type ServingObservation struct {
 	Phases        []PhaseMetric           `json:"phases,omitempty"`
 	Hardware      []ServingHardwareSample `json:"hardware,omitempty"`
 	Failure       string                  `json:"failure,omitzero"`
+	// Lost names, each in words, what the attempt's record lost: a hardware sample the device gave no reading of, an
+	// attempt that lost one holding no sample and no peak, so no reader takes a peak lower than the one it held; its
+	// serving policy where it could not be bound; and an attempt its server measured before it whose record was lost.
+	// A record from before this field, and an attempt that lost nothing, holds none.
+	Lost []string `json:"lost,omitempty"`
 	// UserSize marks an attempt at the size a person asks for, beside the small request a model's cells time.
 	UserSize bool `json:"user_size,omitzero"`
 	// Preset is what a generated picture or clip ran: its size, steps, guidance, sampler and shift. A record from before
@@ -327,6 +334,9 @@ func canonicalizeServingObservation(value *ServingObservation) error {
 	}
 	if err := errors.Join(canonicalizePhases(&value.Phases), validCausal(value.Causal)); err != nil {
 		return err
+	}
+	if slices.ContainsFunc(value.Lost, func(lost string) bool { return strings.TrimSpace(lost) == "" }) {
+		return errors.New("run record: a serving observation names a loss in no words")
 	}
 	var elapsed uint64
 	var previousStage ServingHardwareStage

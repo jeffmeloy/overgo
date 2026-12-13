@@ -2,23 +2,26 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"overgo/internal/processmeasure"
-	"overgo/internal/testcheck"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -312,5 +315,95 @@ func (recorder *countingRecorder) Flush() {
 	select {
 	case recorder.flushes <- struct{}{}:
 	default:
+	}
+}
+
+// losingMemory is a served model whose device answers its first memory reading and refuses every one after it, under
+// a request that is still live.
+type losingMemory struct {
+	*recipeInspectorGenerator
+	readings atomic.Int32
+}
+
+func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, error) {
+	if memory.readings.Add(1) > 1 {
+		return driver.MemoryStats{}, errors.New("the device did not answer")
+	}
+	return memory.recipeInspectorGenerator.DeviceMemoryStats(ctx)
+}
+
+// TestAServingObservationNamesWhatItLost holds a serving observation to everything its record lost
+// (linux-evidence/serving-observation): a hardware sample the device gave no reading of was dropped, so the published
+// peak device memory could read lower than the attempt held with no reason given; and an attempt whose record failed
+// was counted (PublishFail) but kept nowhere a close reads. A completion whose device answers only its start sample
+// is recorded with no sample and no peak, naming its prefill and finish samples as lost; and after an attempt whose
+// record is refused, the next recorded attempt names it.
+func TestAServingObservationNamesWhatItLost(t *testing.T) {
+	t.Parallel()
+	// served is a handler over a store of its own, serving model, and the raw records of the observations its store holds.
+	served := func(name string, model func(*recipeInspectorGenerator) Generator) (*Handler, func() []string) {
+		t.Helper()
+		store := overgodbtest.Open(t, t.TempDir())
+		modelID := testutil.ArtifactID(t, artifact.KindModel, name+" model")
+		recipeID := testutil.ArtifactID(t, artifact.KindRecipe, name+" recipe")
+		testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "serving/lost/" + name, Artifacts: []artifact.Descriptor{{ID: modelID}, {ID: recipeID}}}))(t)
+		inspector := &recipeInspectorGenerator{
+			fakeGenerator: &fakeGenerator{promptDuration: time.Nanosecond},
+			description:   modelrecipe.RuntimeDescription{Task: recipe.TaskInference, Identity: modelrecipe.ProgramIdentity{Model: modelID, Recipe: recipeID}},
+		}
+		handler := testcheck.Must(New(Config{Repository: store}, model(inspector)))(t)
+		t.Cleanup(func() { testcheck.NoError(t, handler.Close()) })
+		return handler, func() []string {
+			t.Helper()
+			result := testcheck.Must(store.Query(t.Context(), overgodb.Query{
+				Artifact: &modelID, Follow: overgodb.FollowChildren, MaxDepth: 1,
+				MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
+				MaxResults: 8, Projection: overgodb.ProjectArtifacts,
+			}))(t)
+			var records []string
+			for _, descriptor := range result.Artifacts {
+				content, found, err := artifact.ReadContent(t.Context(), store, descriptor.ID)
+				if err != nil || !found {
+					t.Fatalf("observation %s reads (%t, %v)", descriptor.ID, found, err)
+				}
+				records = append(records, string(content.Data))
+			}
+			return records
+		}
+	}
+	complete := func(handler *Handler) {
+		t.Helper()
+		if response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"lost","max_tokens":1}`); response.Code != http.StatusOK {
+			t.Fatalf("completion status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+
+	losing, records := served("losing", func(inspector *recipeInspectorGenerator) Generator {
+		return &losingMemory{recipeInspectorGenerator: inspector}
+	})
+	complete(losing)
+	held := records()
+	if len(held) != 1 {
+		t.Fatalf("the losing model's store holds %d observations, want its one attempt", len(held))
+	}
+	observation := testcheck.Must(runrecord.ParseServingObservation([]byte(held[0])))(t)
+	if len(observation.Hardware) != 0 || observation.Resources.PeakDeviceBytes != 0 ||
+		!strings.Contains(held[0], `"lost"`) || !strings.Contains(held[0], "the prefill hardware sample") || !strings.Contains(held[0], "the finish hardware sample") {
+		t.Errorf("an attempt that lost its prefill and finish samples is recorded with samples %+v and peak %d as %s; want neither, and both samples named as lost",
+			observation.Hardware, observation.Resources.PeakDeviceBytes, held[0])
+	}
+
+	refusing, records := served("refusing", func(inspector *recipeInspectorGenerator) Generator { return inspector })
+	refused := runrecord.ServingObservation{
+		Model: testutil.ArtifactID(t, artifact.KindModel, "refusing model"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "refusing recipe"), Task: recipe.TaskInference,
+		Outcome: runrecord.OutcomeSucceeded, Failure: "a succeeded attempt no record holds a failure of", StartedUnixNS: time.Now().UnixNano(),
+	}
+	if id := refusing.publishServing(t.Context(), refused); id.Valid() {
+		t.Fatalf("an attempt no record can hold was recorded as %s", id)
+	}
+	complete(refusing)
+	held = records()
+	if len(held) != 1 || !strings.Contains(held[0], `"lost"`) || !strings.Contains(held[0], "whose record failed") {
+		t.Errorf("after an attempt whose record failed, the store holds %q; want the next attempt naming it", held)
 	}
 }

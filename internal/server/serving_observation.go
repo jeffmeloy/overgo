@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -53,6 +54,7 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 	if err != nil {
 		h.observationErrors.Add(1)
 		log.Printf("server: the environment of a %s attempt: %v", observation.Task, err)
+		h.servingEvents.lost = append(h.servingEvents.lost, fmt.Sprintf("a %s attempt before this one, whose environment could not be named: %v", observation.Task, err))
 		return artifact.ID{}
 	}
 	observation.Environment = environment.ID
@@ -63,12 +65,19 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 		if err := modelrecipe.BindServingPolicy(context.WithoutCancel(ctx), h.repository, &observation, h.host.runtimePolicy()); err != nil {
 			h.observationErrors.Add(1)
 			log.Printf("server: bind the serving policy of a %s attempt: %v", observation.Task, err)
+			observation.Lost = append(observation.Lost, "its serving policy, which could not be bound: "+err.Error())
 		}
 	}
+	// An attempt measured before this one whose record was lost is named in this one, the record a close reads.
+	observation.Lost = append(observation.Lost, h.servingEvents.lost...)
 	published, err := servingattempt.Record(context.WithoutCancel(ctx), h.repository, observation)
 	if err != nil {
 		h.observationErrors.Add(1)
+		log.Printf("server: record a %s attempt: %v", observation.Task, err)
+		h.servingEvents.lost = append(h.servingEvents.lost, fmt.Sprintf("a %s attempt before this one, whose record failed: %v", observation.Task, err))
+		return artifact.ID{}
 	}
+	h.servingEvents.lost = nil
 	if !published.ID.Valid() {
 		return artifact.ID{}
 	}
@@ -157,13 +166,15 @@ func servingTransferDelta(before, after uint64) uint64 {
 }
 
 // servingHardwareCollector samples the served model's device memory through a generation by api, the host view's
-// reading (servedHost.deviceMemoryStats), nil where the model reads none.
+// reading (servedHost.deviceMemoryStats), nil where the model reads none, and names each stage the device gave no
+// reading of (lost).
 type servingHardwareCollector struct {
 	clock   processmeasure.Stopwatch
 	walls   processmeasure.Walls
 	api     deviceMemoryAPI
 	samples []runrecord.ServingHardwareSample
 	prefill bool
+	lost    []string
 }
 
 func (collector *servingHardwareCollector) sample(ctx context.Context, stage runrecord.ServingHardwareStage) {
@@ -171,7 +182,13 @@ func (collector *servingHardwareCollector) sample(ctx context.Context, stage run
 		return
 	}
 	stats, err := collector.api.DeviceMemoryStats(ctx)
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		// A cancelled request's stage is not read: the device refuses a read under a cancelled context, and its finish
+		// is read under one the cancel does not end (finish).
+		return
+	case err != nil:
+		collector.lost = append(collector.lost, fmt.Sprintf("the %s hardware sample, which the device did not give: %v", stage, err))
 		return
 	}
 	if stage == runrecord.ServingHardwarePrefill {
@@ -189,6 +206,17 @@ func (collector *servingHardwareCollector) sample(ctx context.Context, stage run
 // run is exactly the one whose release a person waits for.
 func (collector *servingHardwareCollector) finish(ctx context.Context) {
 	collector.sample(context.WithoutCancel(ctx), runrecord.ServingHardwareFinish)
+}
+
+// observe writes what the collector read into observation: its samples and their peak, or, where the device gave no
+// reading of a stage, neither and each stage it lost named (runrecord.ServingObservation.Lost), so the peak of an
+// attempt that lost a sample never reads lower than the one it held.
+func (collector *servingHardwareCollector) observe(observation *runrecord.ServingObservation) {
+	if len(collector.lost) != 0 {
+		observation.Lost = append(observation.Lost, collector.lost...)
+		return
+	}
+	observation.Hardware, observation.Resources.PeakDeviceBytes = collector.samples, collector.peakDeviceBytes()
 }
 
 func (collector *servingHardwareCollector) peakDeviceBytes() uint64 {

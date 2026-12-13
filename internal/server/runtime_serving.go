@@ -19,4 +19,7 @@ type runtimeServingEvent struct {
 type servingEvents struct {
 	mu     sync.Mutex
 	cursor uint64
+	// lost names each attempt measured since the last recorded one whose record was lost (Handler.publishServing),
+	// which the next recorded attempt names (runrecord.ServingObservation.Lost).
+	lost []string
 }

@@ -55,16 +55,6 @@
           ]
         },
         {
-          "id": "serving-observation",
-          "title": "A serving observation names every hardware sample and attempt it lost, so a peak or a failure count never reads low unseen",
-          "verify": "go test ./internal/server -count=1 -run '^TestAServingObservationNamesWhatItLost$'",
-          "files": [
-            "internal/server/serving_observation.go",
-            "internal/server/serving_observation_test.go"
-          ],
-          "rationale": "From the error census: serving_observation.go drops a hardware sample when DeviceMemoryStats fails, so a published peak device-memory cell can understate the real peak with no reason given; and a servingattempt.Record failure is counted (PublishFail) but its error is not kept, so the scorecard misses the attempt and why. A lost sample or attempt is named in the observation the close reads."
-        },
-        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",

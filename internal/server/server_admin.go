@@ -1101,7 +1101,7 @@ func (h *Handler) generate(
 			return ids, text, errors.Join(err, wallErr)
 		}
 		outcome, failure := executionOutcome(err)
-		h.publishServing(ctx, runrecord.ServingObservation{
+		observation := runrecord.ServingObservation{
 			Model: modelID, Recipe: recipeID, Task: recipe.TaskInference,
 			Outcome: outcome, Failure: failure, StartedUnixNS: started.UnixNano(), MeasuredNS: wall,
 			Usage: runrecord.ServingUsage{
@@ -1109,12 +1109,13 @@ func (h *Handler) generate(
 				InputBytes: uint64(len(prompt)), OutputBytes: uint64(len(text)),
 			},
 			Resources: runrecord.ServingResources{
-				PeakDeviceBytes:   hardware.peakDeviceBytes(),
 				HostToDeviceBytes: servingTransferDelta(before.HostToDeviceBytes, after.HostToDeviceBytes),
 				DeviceToHostBytes: servingTransferDelta(before.DeviceToHostBytes, after.DeviceToHostBytes),
 			},
-			Phases: servingPhases(uint64(promptDuration.Load()), promptEvaluated.Load(), wall), Hardware: hardware.samples,
-		})
+			Phases: servingPhases(uint64(promptDuration.Load()), promptEvaluated.Load(), wall),
+		}
+		hardware.observe(&observation)
+		h.publishServing(ctx, observation)
 	}
 	return ids, text, err
 }

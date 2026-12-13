@@ -945,6 +945,227 @@
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
         {
+          "id": "protobuf-varint",
+          "title": "A SentencePiece model's protobuf is read by one walker whose integers are binary.Uvarint, and an integer that overflows refuses the model",
+          "verify": "go test ./internal/tokenizer ./internal/seq2seq -count=1 -run '^(TestAnOverflowingSentencePieceIntegerIsRefused|TestAnOverflowingIntegerInAMergeModelIsRefused)$'",
+          "files": [
+            "internal/tokenizer",
+            "internal/seq2seq",
+            "internal/sampling",
+            "internal/evaluation",
+            "internal/hfgguf",
+            "internal/torchrng"
+          ],
+          "rationale": "Part 1 of derive-or-decide: two hand-rolled protobuf varint readers (seq2seq, tokenizer) kept the low 64 bits of an overflowing integer; tokenizer.ProtoFields is the one walker, read by encoding/binary's Uvarint. betaQuantile bisects to its fixed point without the 200 cap; \\frac's operands are walked; the Qwen 3.5 temporal patch reads InChannels; cpuSqrtHalf is 1/math.Sqrt2."
+        },
+        {
+          "id": "reference-binding",
+          "title": "The census accepts a definitions package's constant only where a test in that package binds it to the definition it states",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADefinitionIsBoundToWhatItStates$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/extent"
+          ],
+          "rationale": "A constants-only package passed the census whatever it held, the loophole renamed thresholds name. A constant in a definitions package is accepted only where a test there binds it to what it states (roundoff's test is the precedent; reference parity where only behaviour binds it).",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "comfy-boundary",
+          "title": "ComfyUI's whole-schedule boundary is one definition, above 0.9999, read by sampling and latentimage",
+          "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$'",
+          "files": [
+            "internal/sampling",
+            "internal/latentimage/runtime_cuda.go"
+          ],
+          "rationale": "sampling.Denoised draws the whole schedule at \u003e= 0.9999 while ComfyUI's KSampler draws it at denoise \u003e 0.9999 (comfy/samplers.py) and latentimage's copy agrees with ComfyUI: at exactly 0.9999 they diverge. One definition, bound to ComfyUI's recorded schedule at the boundary.",
+          "depends_on": [
+            "no-magic-numbers/reference-binding"
+          ]
+        },
+        {
+          "id": "ggml-definitions",
+          "title": "llama.cpp's quantization constants are definitions bound by the quant parity",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestQuantNumbersAreDefinitions$'",
+          "files": [
+            "internal/quant",
+            "internal/repoanalysis"
+          ],
+          "rationale": "12 sites: GROUP_MAX_EPS 1e-15, 1e-8, 1e-12 and 1e-7 across quantize.go and quantize_weighted.go, make_q3/qp's 5 tries, NVFP4's 4 scales; a definitions package beside quant, bound by its llama.cpp parity.",
+          "depends_on": [
+            "no-magic-numbers/reference-binding"
+          ]
+        },
+        {
+          "id": "formula-definitions",
+          "title": "Kernel, colour and format constants are definitions bound to their references",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestFormulaNumbersAreDefinitions$'",
+          "files": [
+            "internal/audiodsp",
+            "internal/media",
+            "internal/vitencoder",
+            "internal/webuilane",
+            "internal/hostexpert",
+            "internal/dataset",
+            "internal/latentvideo",
+            "internal/seriesforecast",
+            "internal/hostmath",
+            "internal/thoughtbank",
+            "internal/repoanalysis"
+          ],
+          "rationale": "24 sites: Slaney mel 1000 and 200/3, Pillow Lanczos 3, OpenCV area 1e-3, bicubic 2, WCAG 0.03928, half 0.5, snappy tag 60, Wan camera 1280, RevIN 1e-6, SwiGLU 10, FastWeight 8. Each bound to its reference; RevIN, SwiGLU and FastWeight go to the model's config or a measurement where the reference does not state them.",
+          "depends_on": [
+            "no-magic-numbers/reference-binding"
+          ]
+        },
+        {
+          "id": "decided-record",
+          "title": "A number the owner decides is an internal/decided constant naming the plan commit that holds its answer, and the check holds that answer to the value",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADecidedNumberIsTheAnswerItsCommitHolds$'",
+          "files": [
+            "internal/decided",
+            "internal/repoanalysis"
+          ],
+          "rationale": "An owner's decision had no record a check could read. Each decided constant names the plan commit holding its answer (an answered decision leaves the plan at the next landing); the check reads that commit's plan through gitauthority.Blob and requires the answer to state the value.",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "owner-numbers",
+          "title": "The significance level and the request limits are the owner's decided numbers",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOwnerNumbersAreDecided$'",
+          "files": [
+            "internal/evaluation",
+            "internal/server",
+            "internal/decided",
+            "internal/repoanalysis"
+          ],
+          "rationale": "7 sites: falseGain 0.05 (preset admission and reading room), the 24 MiB media request bound and the 32 Mpx pixel bound in the server. Each waits on an owner decision (the request limits may instead derive from the model's context and memory).",
+          "depends_on": [
+            "no-magic-numbers/decided-record"
+          ]
+        },
+        {
+          "id": "flag-defaults",
+          "title": "A numeric flag's default is derived from what its command reads, required, or a decided constant",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoNumericFlagDefaultIsTypedByHand$'",
+          "files": [
+            "cmd",
+            "internal/discovery",
+            "internal/repoanalysis"
+          ],
+          "rationale": "36 numeric flag defaults typed by hand (cmd/train 11, cmd/evaluate 10, the rest 1-3 each, and discovery's CatalogBound): each is derived from the recipe or record its command reads, made required, or a decided constant; the rule holds them as TestNoFixedTimers holds timers.",
+          "depends_on": [
+            "no-magic-numbers/decided-record"
+          ]
+        },
+        {
+          "id": "strata-policy",
+          "title": "The Strata draft policy's thresholds read from the draft records' measured acceptance",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestStrataPolicyNumbersAreRead$'",
+          "files": [
+            "internal/strataspec",
+            "internal/inference",
+            "internal/repoanalysis"
+          ],
+          "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading.",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "sampling-guards",
+          "title": "The sampler's guards and llama.cpp-style constants are bound to their reference or derived",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$'",
+          "files": [
+            "internal/sampling",
+            "internal/repoanalysis"
+          ],
+          "rationale": "11 sites: GBNF work units 1\u003c\u003c20, greedy tries 16, regex match time 50 ms, adaptive decay 0.99 and tail 0.2, DRY 1.000001 (bound to llama.cpp where they are its values), regularizedBeta's tiny, epsilon and 1000 cap, UniPC's 1e-18 pivot.",
+          "depends_on": [
+            "no-magic-numbers/reference-binding"
+          ]
+        },
+        {
+          "id": "validate-bounds",
+          "title": "validate's SenseNova parity bounds bind to the reference and its repeats derive from the noise",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestValidateNumbersAreBoundOrDerived$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis"
+          ],
+          "rationale": "5 sites: SenseNova parity 1e-9 and 1e-4 (bound to the reference, as media-bounds did), warm 3 and iters 30 (repeats derived from the noise), lane_walls' reportedTestWall.",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "machine-bounds",
+          "title": "Reader, batch and card-unit counts derive from the machine",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestMachineNumbersAreDerived$'",
+          "files": [
+            "internal/modeldevice",
+            "internal/overgodb",
+            "internal/processcontrol",
+            "internal/repoanalysis"
+          ],
+          "rationale": "3 sites: device load's 4 readers, the store rebuild's 16 MiB batch, the card's 48 units; each derived from the machine they run on.",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "suite-sizes",
+          "title": "A suite's size is its record's",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSuiteSizesAreTheirRecords$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/train",
+            "cmd/evaluate",
+            "cmd/benchmark",
+            "internal/repoanalysis"
+          ],
+          "rationale": "4 sites: wikitext passages 64, MOSS held-out paths 8, strongest repair 4, Strata agent turns 5; each read from the suite's record.",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "event-waits",
+          "title": "ComfyUI polls wait on events, and the swap and chain timeouts are declared limits or event windows",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestWaitNumbersAreEventsOrDeclaredLimits$'",
+          "files": [
+            "cmd/comfy-reference",
+            "cmd/swap",
+            "internal/trainingworkflow",
+            "internal/repoanalysis"
+          ],
+          "rationale": "6 sites: comfy-reference's four time.Second polls (wait on ComfyUI's events), swap's 30 s ReadHeaderTimeout (a declared external limit), the training chain's hour expiry (an event window, as delivery's).",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
+          "id": "numeric-floors",
+          "title": "Numeric floors derive from roundoff where outputs are unchanged",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNumericFloorsAreDerived$'",
+          "files": [
+            "internal/server",
+            "internal/hostoptimizer",
+            "internal/optimizer",
+            "internal/hfconvert",
+            "internal/mosstrain",
+            "internal/cuda/executor",
+            "internal/repoanalysis"
+          ],
+          "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card).",
+          "depends_on": [
+            "no-magic-numbers/protobuf-varint"
+          ]
+        },
+        {
           "id": "derive-or-decide",
           "title": "Enforce the origin of every production decision after resolving each class",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",
@@ -953,7 +1174,22 @@
           ],
           "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.",
           "depends_on": [
-            "no-magic-numbers/delivery"
+            "no-magic-numbers/delivery",
+            "no-magic-numbers/protobuf-varint",
+            "no-magic-numbers/reference-binding",
+            "no-magic-numbers/comfy-boundary",
+            "no-magic-numbers/ggml-definitions",
+            "no-magic-numbers/formula-definitions",
+            "no-magic-numbers/decided-record",
+            "no-magic-numbers/owner-numbers",
+            "no-magic-numbers/flag-defaults",
+            "no-magic-numbers/strata-policy",
+            "no-magic-numbers/sampling-guards",
+            "no-magic-numbers/validate-bounds",
+            "no-magic-numbers/machine-bounds",
+            "no-magic-numbers/suite-sizes",
+            "no-magic-numbers/event-waits",
+            "no-magic-numbers/numeric-floors"
           ]
         }
       ]

@@ -120,7 +120,7 @@ def ensure_bookstudio():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     log = open("/content/bookstudio_act1.log", "a")
     subprocess.Popen(
-        ["/content/bin/bookstudio", "-addr", "127.0.0.1:8090", "-data", str(DATA_DIR)],
+        ["/content/bin/bookstudio", "-listen", "127.0.0.1:8090", "-data", str(DATA_DIR), "-comfy", COMFY_URL, "-overgo", QWEN_URL, "-live"],
         stdin=subprocess.DEVNULL,
         stdout=log,
         stderr=subprocess.STDOUT,

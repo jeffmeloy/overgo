@@ -130,28 +130,21 @@ func (w *Worker) Cleanup(function func(*State) error) error {
 // without either waiting for its thread to be woken, about 10 to 40 us a call, several a decode window. A spinning
 // worker holds a processor; the caller stops it once its loop ends.
 func (w *Worker) Spin(ctx context.Context, on bool) error {
-	w.handing.Lock()
-	changed := w.spinning.Load() != on
-	w.spinning.Store(on)
-	w.handing.Unlock()
-	if !on || !changed {
+	if !on {
+		w.handing.Lock()
+		w.spinning.Store(false)
+		w.handing.Unlock()
 		return nil
 	}
-	// the worker waits on its channel: a request through it wakes it to poll
-	result := make(chan error, 1)
-	select {
-	case w.requests <- request{ctx: ctx, function: func(*State) error { return nil }, result: result}:
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-w.done:
-		return errors.New("CUDA worker is closed")
+	if w.spinning.Load() {
+		return nil
 	}
-	select {
-	case err := <-result:
-		return err
-	case <-w.done:
-		return errors.New("CUDA worker closed before request completed")
-	}
+	// Only the awake worker can invite handoffs. A cancelled request can
+	// leave it waiting on requests, where it cannot see handed.
+	return w.Do(ctx, func(*State) error {
+		w.spinning.Store(true)
+		return nil
+	})
 }
 
 // Close synchronizes and destroys worker's CUDA resources

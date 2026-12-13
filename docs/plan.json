@@ -16,22 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "worker-wakeup",
-      "title": "Keep a cancelled CUDA worker wake-up from hanging Strata requests and cleanup",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Publish spin mode only when the worker can accept a handoff. Prove a cancelled wake-up leaves Do, Cleanup, Spin(false) and Close usable.",
-          "verify": "go test -race ./internal/cuda/device -count=1 -run '^TestCancelledSpinLeavesWorkerAvailable$' \u0026\u0026 go test ./internal/cuda/device -count=1 -run '^(TestWorkerHandoffCost|TestWorkerCloseMemoizesShutdownError)$'",
-          "files": [
-            "internal/cuda/device/worker.go",
-            "internal/cuda/device/worker_test.go"
-          ],
-          "rationale": "Note: SQA-810. Reproduced on a parked host worker. Spin publishes polling before its cancellable wake-up. Add the failing state assertion to worker_test.go before attempting a handoff. Cover cancellation before send and service, concurrency, zero allocations and shutdown. Keep the API stable for undo. For SQA-811 retain aa109b1a8 polling as recorded in 791f22c77. Treat delayed failure detection separately and claim no serving gain."
-        }
-      ]
-    },
-    {
       "id": "linux-evidence",
       "title": "Build the read-only checks for Linux publication and closure before spending another full cycle",
       "steps": [

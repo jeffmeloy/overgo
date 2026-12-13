@@ -125,17 +125,6 @@
       "title": "Run only missing comparisons and account for every historical target before Linux preflight",
       "steps": [
         {
-          "id": "tabfm-load",
-          "title": "A training load names the files it reads, so TabFM's load can be frozen against a recorded start",
-          "verify": "go test ./cmd/train -count=1 -run '^TestATrainingLoadNamesTheFilesItReads$'",
-          "files": [
-            "cmd/train",
-            "cmd/recipe",
-            "cmd/validate"
-          ],
-          "rationale": "From linux-evidence/reconstruct: TabFM's training load (scorecard-regressed-7c1f81e862bd12f9) cannot be frozen, as no command names its training load's files, so its start can be neither dropped nor recorded. cmd/train names the files a training load reads (the one load-files home recipe measure uses), and the protocol records a partly resident start for it, since training does not drop files."
-        },
-        {
           "id": "loads",
           "title": "Compare the ten load times against their own controls. Preserve exactly the six approved substitutions.",
           "verify": "go run ./cmd/validate -check-restoration-controls load-time",

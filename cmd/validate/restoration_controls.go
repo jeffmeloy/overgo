@@ -34,6 +34,7 @@ import (
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/servingattempt"
 	"overgo/internal/tensorstats"
+	"overgo/internal/trainingworkflow"
 )
 
 // The verbs of -restoration-controls.
@@ -91,7 +92,7 @@ func (draft controlDraft) keys() []string {
 // controlDrafts are the controls the restorations ask for, keys that set their targets from one cell under one commit
 // sharing one control, as two readings of one attempt share it; and, by key, why a restoration asks for none that can
 // be frozen: a target set by no reading or by several, a column no control reads, attempts that measured different
-// cells or name no commit, or a training proof, whose load files no command names. A target set to a reading by hand
+// cells or name no commit. A target set to a reading by hand
 // takes the margin substitution names (substitutionBare, substitutionMeasured), and awaits it where it names none.
 func controlDrafts(ctx context.Context, store artifact.Reader, restorations []scorecard.Restoration, substitution string) ([]controlDraft, map[string]string, error) {
 	var drafts []controlDraft
@@ -161,9 +162,6 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 		case observation.CodeCommit == "":
 			return controlDraft{}, fmt.Sprintf("attempt %s, which set its target, names no commit to build its control from", observation.ID), nil
 		}
-	}
-	if first.Task == recipe.TaskTraining {
-		return controlDraft{}, "a training proof's load reads files no command names (cmd/train drops and lists none), so no trial can drop them or record their start", nil
 	}
 	draft := controlDraft{model: first.Model, recipe: first.Recipe, policy: first.Policy, task: first.Task, userSize: first.UserSize, preset: first.Preset,
 		control: newest.CodeCommit}
@@ -394,9 +392,9 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 }
 
 // freezeControls freezes and publishes the protocol of each draft: the cell's command as a run measures it, the files
-// recipe load-files names for it, the machine as plan.MachineIdentity reads it, a dropped start, scorecard's
-// RestorationTrials trials an arm in the one order, stop rule and set of protected costs a control has, at the time it
-// is frozen. A draft whose margin awaits the substitution allowance, and a key no control can be frozen for, is
+// its load reads and the start that load is timed from (loadListing), the machine as plan.MachineIdentity reads it,
+// scorecard's RestorationTrials trials an arm in the one order, stop rule and set of protected costs a control has, at
+// the time it is frozen. A draft whose margin awaits the substitution allowance, and a key no control can be frozen for, is
 // refused, with every other draft frozen.
 func freezeControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, drafts []controlDraft, unresolved map[string]string) error {
 	var refused []string
@@ -447,10 +445,10 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 	if err != nil {
 		return runrecord.RestorationProtocol{}, err
 	}
-	if name != "go" || len(args) < 3 || args[0] != "run" || args[2] != "measure" {
-		return runrecord.RestorationProtocol{}, fmt.Errorf("the cell's command %s %s is no recipe measure a control can build and run", name, strings.Join(args, " "))
+	listing, start, startSource, err := loadListing(cells[at], name, args)
+	if err != nil {
+		return runrecord.RestorationProtocol{}, err
 	}
-	listing := slices.Concat([]string{"run", args[1], "load-files"}, args[3:])
 	var listed, said bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: "go", Args: listing, Dir: root, Env: mergeEnvironment(os.Environ(), []string{dataroot.Env + "=" + filepath.Dir(roots.Store)}),
 		Stdout: &listed, Stderr: &said})
@@ -474,11 +472,11 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 	}
 	sources := maps.Clone(draft.sources)
 	maps.Copy(sources, map[string]string{
-		"inputs":         fmt.Sprintf("recipe load-files for the cell, the files measure drops before its clock, from the checkout at %.12s", strings.TrimSpace(string(head))),
+		"inputs":         fmt.Sprintf("go %s, the files the cell's load reads, from the checkout at %.12s", strings.Join(listing[1:], " "), strings.TrimSpace(string(head))),
 		"machine":        "plan.MachineIdentity and the host's name, as the freeze read them",
 		"package":        "the cell's command as validate -run measures it (cellCommand)",
 		"arguments":      "the cell's command as validate -run measures it (cellCommand)",
-		"start":          "dropped, the start a serving cell's load is timed from (cmd/recipe droppedLoad)",
+		"start":          startSource,
 		"trials":         "scorecard.RestorationTrials, the attempts that judge a cell under a new environment",
 		"order":          "the one order a restoration control runs",
 		"protected":      "every cost a restoration control protects (runrecord.RestorationCosts)",
@@ -488,9 +486,26 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 	return runrecord.RestorationProtocol{
 		Version: artifact.InitialDocumentVersion, Comparisons: draft.comparisons, Model: draft.model, Recipe: draft.recipe, Task: draft.task, UserSize: draft.userSize,
 		Preset: draft.preset, Policy: draft.policy, Inputs: inputs, Machine: machine, Control: draft.control, Package: args[1], Arguments: args[2:],
-		Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
+		Start: start, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: time.Now().UnixNano(), Sources: sources,
 	}, nil
+}
+
+// loadListing is the command that names the files the load of cell, measured by the command name args, reads
+// (runrecord.WriteLoadFiles), the start a control's trials time that load from, and where that start came from: a
+// serving cell's recipe measure lists them by recipe load-files and drops them before its clock, so its trials start
+// from a drop; a training proof's cmd/train lists them by -load-files and drops none, so its trials start partly
+// resident, each recording how much of them is. Any other command is no load a control can build and run.
+func loadListing(cell ModelValidation, name string, args []string) ([]string, runrecord.LoadStart, string, error) {
+	switch {
+	case name == "go" && len(args) >= 3 && args[0] == "run" && args[2] == "measure":
+		return slices.Concat([]string{"run", args[1], "load-files"}, args[3:]), runrecord.LoadStartDropped,
+			"dropped, the start a serving cell's load is timed from (cmd/recipe droppedLoad)", nil
+	case cell.Validation == trainingProof && name == "go" && len(args) >= 2 && args[0] == "run":
+		return slices.Concat(args, []string{"-load-files"}), runrecord.LoadStartResident,
+			"partly resident: a training load drops none of its files (cmd/train), so each trial records how much of them is resident before its clock", nil
+	}
+	return nil, "", "", fmt.Errorf("the cell's command %s %s is no recipe measure or training proof a control can build and run", name, strings.Join(args, " "))
 }
 
 // controlMachine is the machine a control runs on, as a freeze and every trial read it: the host's name and
@@ -675,8 +690,9 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 // changed; it drops the inputs from the page cache, or reads what is resident of them where the protocol starts from a
 // partly resident cache, and records their bytes and resident bytes before the clock; then it runs the arm's binary
 // with the protocol's arguments in the arm's worktree, as a timed cell runs (landing.Measuring), under the data root of
-// the store, the handoff of its attempts (servingattempt.OutputEnvironment), the mark that its load's files are dropped
-// already (servingattempt.LoadDroppedEnvironment) and the mark that the measurement holds the quiet machine; and it
+// the store, the handoff of its attempts (servingattempt.OutputEnvironment), or of a training proof's verification
+// whose run depends on them (provenAttempts), the mark that its load's files are dropped already
+// (servingattempt.LoadDroppedEnvironment) and the mark that the measurement holds the quiet machine; and it
 // records the process's wall, user and system time and peak resident memory, the work seen beside it, the first
 // attempt it handed off, and why it failed, where it did. It returns the trial and every attempt the arm handed off.
 func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, protocol runrecord.RestorationProtocol, arm runrecord.RestorationArm, built controlArm, sequence int) (runrecord.RestorationTrial, []artifact.ID) {
@@ -704,6 +720,18 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 	if protocol.Start == runrecord.LoadStartDropped {
 		environment = append(environment, servingattempt.LoadDroppedEnvironment+"=1")
 	}
+	// A training proof hands off its verification, whose run depends on its session's attempts (provenAttempts).
+	var before uint64
+	training := protocol.Task == recipe.TaskTraining
+	if training {
+		environment = append(environment, trainingworkflow.VerificationOutputEnvironment+"="+handoff)
+		head, err := storeSequence(roots.Store)
+		if err != nil {
+			trial.Failure = err.Error()
+			return trial, nil
+		}
+		before = head
+	}
 	var said bytes.Buffer
 	var receipt processcontrol.Receipt
 	reading, err := landing.Measuring(ctx, output, func() error {
@@ -715,7 +743,11 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 	trial.Competing = reading.Competing
 	trial.WallNS, trial.UserNS, trial.SystemNS, trial.PeakHostBytes = uint64(max(receipt.WallNS, 0)), uint64(max(receipt.UserNS, 0)), uint64(max(receipt.SystemNS, 0)), receipt.PeakResidentBytes
 	var attempts []artifact.ID
-	if readErr := jsonfile.DecodeStrict(handoff, &attempts); readErr == nil && len(attempts) > 0 {
+	readErr := jsonfile.DecodeStrict(handoff, &attempts)
+	if training {
+		attempts, readErr = trainingAttempts(ctx, roots.Store, protocol.Recipe, handoff, before)
+	}
+	if readErr == nil && len(attempts) > 0 {
 		trial.Attempt = attempts[0]
 	} else if err == nil && receipt.ExitCode == 0 {
 		err = fmt.Errorf("the arm handed off no serving attempt: %v", readErr)
@@ -728,6 +760,27 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 		trial.Failure = err.Error()
 	}
 	return trial, attempts
+}
+
+// storeSequence is the head sequence of the store at storeRoot, read-only: what a training trial's handoff must follow.
+func storeSequence(storeRoot string) (uint64, error) {
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return 0, err
+	}
+	_, sequence := store.Head()
+	return sequence, store.Close()
+}
+
+// trainingAttempts are the attempts of the training proof a trial ran, read-only from the store at storeRoot
+// (provenAttempts).
+func trainingAttempts(ctx context.Context, storeRoot string, recipeID artifact.ID, handoff string, before uint64) ([]artifact.ID, error) {
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return nil, err
+	}
+	attempts, _, err := provenAttempts(ctx, store, recipeID, handoff, before)
+	return attempts, errors.Join(err, store.Close())
 }
 
 // trialSaid says a trial in a line: what changed, or its start, wall and failure.

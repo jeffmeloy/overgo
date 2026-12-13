@@ -20,6 +20,8 @@ import (
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
+	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/tabularicl"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/trainingdata"
@@ -52,15 +54,25 @@ func trainTabular(ctx context.Context, flags *flag.FlagSet, args []string) error
 	out := flags.String("out", "", "directory the trained decoder's checkpoint publishes to")
 	recipeText := flags.String("recipe", "", "training recipe artifact ID to train under; omitted trains under the objective's own")
 	proof := flags.Bool("proof", false, "re-verify the recipe by the training run alone, judging no head and publishing no held-out verdict")
-	if err := parseProving(flags, args, proof); err != nil {
+	loadFiles := flags.Bool("load-files", false, "print, as JSON, each file the training load reads and its size (runrecord.WriteLoadFiles), as recipe load-files does a serving load's, and train nothing")
+	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	// Listing the load's files proves and trains nothing, so a -proof among the arguments it is given asks nothing of it.
+	if !*loadFiles {
+		if err := provable(*proof); err != nil {
+			return err
+		}
+	}
+	if *model == "" || *objectiveAlias == "" || *out == "" || *steps <= 0 {
+		return fmt.Errorf("%s: model, objective, out, and positive steps required", flags.Name())
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	if *model == "" || *objectiveAlias == "" || *out == "" || *steps <= 0 {
-		return fmt.Errorf("%s: model, objective, out, and positive steps required", flags.Name())
+	if *loadFiles {
+		return tableLoadFiles(ctx, roots, *objectiveAlias, *model)
 	}
 	var recipeID artifact.ID
 	if *recipeText != "" {
@@ -95,15 +107,10 @@ func trainTabular(ctx context.Context, flags *flag.FlagSet, args []string) error
 // the first update: the head, the requests and the trainer.
 func trainTableObjective(ctx context.Context, store *overgodb.Store, alias, model, out string, steps int, recipeID artifact.ID, proof bool) (_ trainingworkflow.HeldoutResult, err error) {
 	loadStarted := time.Now()
-	objective, err := trainingworkflow.LoadObjectiveAlias(ctx, store, alias)
+	objective, task, headDir, err := tableHead(ctx, store, alias, model)
 	if err != nil {
 		return trainingworkflow.HeldoutResult{}, err
 	}
-	task, found := tableObjectiveTasks[objective.Metric]
-	if objective.Kind != trainingprogram.ObjectiveTablePrediction || !found {
-		return trainingworkflow.HeldoutResult{}, fmt.Errorf("objective %q trains %q judged by %q, which no TabFM head answers", alias, objective.Kind, objective.Metric)
-	}
-	headDir := filepath.Join(model, task)
 	head, err := tabularicl.LoadHead(headDir)
 	if err != nil {
 		return trainingworkflow.HeldoutResult{}, err
@@ -144,6 +151,40 @@ func trainTableObjective(ctx context.Context, store *overgodb.Store, alias, mode
 			return predictQueryRows(head, requests[example.Record])
 		},
 	})
+}
+
+// tableHead is the registered table-prediction objective alias names, the TabFM head its metric names, and that head's
+// folder under the model's.
+func tableHead(ctx context.Context, store *overgodb.Store, alias, model string) (trainingprogram.ObjectiveDocument, string, string, error) {
+	objective, err := trainingworkflow.LoadObjectiveAlias(ctx, store, alias)
+	if err != nil {
+		return trainingprogram.ObjectiveDocument{}, "", "", err
+	}
+	task, found := tableObjectiveTasks[objective.Metric]
+	if objective.Kind != trainingprogram.ObjectiveTablePrediction || !found {
+		return trainingprogram.ObjectiveDocument{}, "", "", fmt.Errorf("objective %q trains %q judged by %q, which no TabFM head answers", alias, objective.Kind, objective.Metric)
+	}
+	return objective, task, filepath.Join(model, task), nil
+}
+
+// tableLoadFiles prints the files the tabular route's training load reads (runrecord.WriteLoadFiles): those the head
+// the objective's metric names is loaded from (tabularicl.LoadHead, safetensors.SourceFiles). A training load drops
+// none of them, so a restoration control records how much of them is resident at its start. It loads no head and
+// reads the store's objective alone.
+func tableLoadFiles(ctx context.Context, roots dataroot.Roots, alias, model string) error {
+	store, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	_, _, headDir, err := tableHead(ctx, store, alias, model)
+	if err = errors.Join(err, store.Close()); err != nil {
+		return err
+	}
+	files, err := safetensors.SourceFiles(headDir)
+	if err != nil {
+		return err
+	}
+	return runrecord.WriteLoadFiles(os.Stdout, files...)
 }
 
 // objectiveRequests reads both of the objective's memberships as request

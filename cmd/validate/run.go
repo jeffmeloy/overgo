@@ -1510,37 +1510,51 @@ func acquireTraining(ctx context.Context, output io.Writer, root string, store *
 	if err = errors.Join(err, store.Refresh(context.WithoutCancel(ctx))); err != nil {
 		return nil, err
 	}
+	attempts, handoff, err := provenAttempts(ctx, store, cell.Recipe, path, before)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(output, "validate -run: acquired training proof %s/%s\n", handoff.Gate, handoff.Run)
+	return attempts, nil
+}
+
+// provenAttempts are the serving observations the verified run of the training proof handed off at path depends on,
+// its session's: the handoff (trainingworkflow.VerificationOutputEnvironment) must name a gate and run that verify
+// recipeID (runrecord.VerifyGateRun), each introduced to store after the head sequence before the proof started, and
+// the run must depend on one at least. A proof's measurement and a restoration control's training trial take its
+// attempts so, as a serving producer's are handed off (servingattempt.OutputEnvironment).
+func provenAttempts(ctx context.Context, store *overgodb.Store, recipeID artifact.ID, path string, before uint64) ([]artifact.ID, modelrecipe.Verification, error) {
 	var handoff modelrecipe.Verification
 	if err := jsonfile.DecodeStrict(path, &handoff); err != nil {
-		return nil, fmt.Errorf("training proof handoff: %w", err)
+		return nil, handoff, fmt.Errorf("training proof handoff: %w", err)
 	}
-	verified, err := runrecord.VerifyGateRun(ctx, store, cell.Recipe, handoff.Gate, handoff.Run)
+	verified, err := runrecord.VerifyGateRun(ctx, store, recipeID, handoff.Gate, handoff.Run)
 	if err != nil {
-		return nil, fmt.Errorf("training proof handoff: %w", err)
+		return nil, handoff, fmt.Errorf("training proof handoff: %w", err)
 	}
 	for _, id := range []artifact.ID{handoff.Gate, handoff.Run} {
 		introduced, found, err := store.ArtifactIntroduction(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, handoff, err
 		}
 		if !found || introduced.Sequence <= before {
-			return nil, errors.New("training proof handoff predates this producer attempt")
+			return nil, handoff, errors.New("training proof handoff predates this producer attempt")
 		}
 	}
+	var attempts []artifact.ID
 	for _, input := range verified.Run.Inputs {
 		described, found, err := store.Artifact(ctx, input)
 		if err != nil {
-			return nil, err
+			return nil, handoff, err
 		}
 		if found && described.Schema == runrecord.ServingObservationSchema {
 			attempts = append(attempts, input)
 		}
 	}
 	if len(attempts) == 0 {
-		return nil, fmt.Errorf("training proof handoff: run %s depends on no serving observation of its session", handoff.Run)
+		return nil, handoff, fmt.Errorf("training proof handoff: run %s depends on no serving observation of its session", handoff.Run)
 	}
-	fmt.Fprintf(output, "validate -run: acquired training proof %s/%s\n", handoff.Gate, handoff.Run)
-	return attempts, nil
+	return attempts, handoff, nil
 }
 
 // displayName names a cell by its model name when present, else its identity.

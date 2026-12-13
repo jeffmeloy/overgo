@@ -255,10 +255,13 @@ type PairedServingVerdict struct {
 	Reasons  []string             `json:"reasons,omitempty"`
 }
 
-// PairedServingBound is one protected metric judged at one prompt, or at none for the load's usable context: the
-// median of each arm's measured rounds, how far the control moved between consecutive rounds of its own
+// PairedServingBound is one protected metric at one prompt, or at none for the load's usable context: the median of
+// each arm's measured rounds, how far the control moved between consecutive rounds of its own
 // (tensorstats.ConsecutiveSpread), and how much worse than the control the candidate read in each round. It is broken
-// when the candidate read worse in every round by more than the control moves alone.
+// when the candidate read worse in every round by more than the control moves alone, and held when it read worse by no
+// more than that in every round: positive evidence, round by round, that the candidate keeps the bound. A bound neither
+// broken nor held is mixed, rounds of harm beside rounds within the control's own movement, or unread, a prompt the
+// record holds no complete passes of (no harms): evidence of neither.
 type PairedServingBound struct {
 	Tokens    int         `json:"tokens,omitzero"`
 	Metric    metric.Name `json:"metric"`
@@ -267,6 +270,7 @@ type PairedServingBound struct {
 	Noise     float64     `json:"noise"`
 	Harms     []float64   `json:"harms"`
 	Broken    bool        `json:"broken"`
+	Held      bool        `json:"held"`
 }
 
 // usableContext names the longest context a load serves on an arm: no scorecard column, and a bound of the load.
@@ -306,15 +310,21 @@ func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol Pa
 // inference surface is surface. Evidence of another protocol, checkpoint, control, candidate path, chunk, forced continuation or code, or
 // whose arms executed one path or changed path between passes, compares nothing: inconclusive. Otherwise a candidate
 // that failed a pass or broke a bound of a fully measured prompt or of the load is measured harm: fail. Otherwise a
-// prompt the record lacks or holds other than the protocol's warmups and rounds of, or a control that failed, leaves
-// the evidence short: inconclusive. Only complete evidence with every bound held passes.
+// prompt the record lacks or holds other than the protocol's warmups and rounds of, a control that failed, or a bound
+// the rounds hold mixed evidence of, leaves the evidence short: inconclusive. Only complete evidence with every bound
+// held passes. The verdict reports each protected metric at each of the protocol's prompts and the load's usable
+// context, the unread among them.
 //
 // A bound is broken when the candidate read worse than the control in every measured round by more than the control
-// moved between consecutive rounds of its own, its noise as the scorecard measures a cell's (record.go judged). The
-// scorecard allows a reading eight times that noise, a multiple it fitted to readings taken in separate runs beside
-// other work; the arms here alternate on one load, so what moves both between runs is in neither arm's difference, and
-// a bound asks every round to agree, so one noisy round breaks nothing. A peak memory or context that repeats to the
-// unit has no noise, and the candidate breaks it by holding more memory, or serving less context, in every round.
+// moved between consecutive rounds of its own, its noise as the scorecard measures a cell's (record.go judged), and held
+// when it read worse by no more than that in every round. The scorecard allows a reading eight times that noise, a
+// multiple it fitted to readings taken in separate runs beside other work; the arms here alternate on one load, so what
+// moves both between runs is in neither arm's difference, and a bound asks every round to agree, so one noisy round
+// neither breaks a bound nor holds it: four rounds that lose 10 ms and one that ties, against a control that does not
+// move, are no evidence the candidate keeps its first output, and no more evidence it loses it than the tie denies. A
+// peak memory or context that repeats to the unit has no noise: the candidate breaks it by holding more memory, or
+// serving less context, in every round, and holds it by holding no more, or serving no less, in every round. The rule is
+// frozen before the measurements it judges: no more rounds than the protocol's, no margin past the control's own.
 func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
 	var mismatched, harmed, short []string
@@ -348,9 +358,16 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 	if len(record.Prompts) > len(protocol.Prompts) {
 		mismatched = append(mismatched, fmt.Sprintf("the record measured %d prompts, more than the protocol's %d", len(record.Prompts), len(protocol.Prompts)))
 	}
+	// unread reports each protected metric of a prompt the record holds no complete passes of, with no harms.
+	unread := func(tokens int) {
+		for _, protected := range pairedServingMetrics {
+			verdict.Bounds = append(verdict.Bounds, PairedServingBound{Tokens: tokens, Metric: protected.name})
+		}
+	}
 	for index, want := range protocol.Prompts {
 		if index >= len(record.Prompts) || record.Prompts[index].Tokens != want.Tokens || record.Prompts[index].Digest != want.Digest {
 			short = append(short, fmt.Sprintf("the record holds no passes of the protocol's %d-token prompt in its place", want.Tokens))
+			unread(want.Tokens)
 			continue
 		}
 		prompt := record.Prompts[index]
@@ -369,6 +386,7 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 			}
 		}
 		if !complete {
+			unread(want.Tokens)
 			continue
 		}
 		for _, protected := range pairedServingMetrics {
@@ -378,8 +396,11 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 			}
 			bound := pairedServingBound(want.Tokens, protected.name, controls, candidates, protected.higher)
 			verdict.Bounds = append(verdict.Bounds, bound)
-			if bound.Broken {
+			switch {
+			case bound.Broken:
 				harmed = append(harmed, fmt.Sprintf("%s at %d tokens: the candidate read %.9g against the control's %.9g, worse in every round by %v, more than the control's own %.9g", bound.Metric, bound.Tokens, bound.Candidate, bound.Control, bound.Harms, bound.Noise))
+			case !bound.Held:
+				short = append(short, fmt.Sprintf("%s at %d tokens: the candidate read worse than the control by more than the control's own %.9g in some rounds and not in others (%v), evidence neither that it keeps the bound nor that it breaks it", bound.Metric, bound.Tokens, bound.Noise, bound.Harms))
 			}
 		}
 	}
@@ -409,17 +430,19 @@ func executedPaths(paths []string, reading PairedServingReading) []string {
 	return append(paths, reading.Executed)
 }
 
-// pairedServingBound judges one protected metric from each arm's readings in round order (PairedServingBound).
+// pairedServingBound judges one protected metric from each arm's readings in round order, at least one round
+// (PairedServingBound): broken where every round's harm is past the control's noise, held where none is.
 func pairedServingBound(tokens int, name metric.Name, controls, candidates []float64, higher bool) PairedServingBound {
 	bound := PairedServingBound{Tokens: tokens, Metric: name, Control: tensorstats.Median(controls),
 		Candidate: tensorstats.Median(candidates), Noise: tensorstats.ConsecutiveSpread(controls),
-		Harms: make([]float64, len(controls)), Broken: true}
+		Harms: make([]float64, len(controls)), Broken: true, Held: true}
 	for round := range controls {
 		bound.Harms[round] = candidates[round] - controls[round]
 		if higher {
 			bound.Harms[round] = -bound.Harms[round]
 		}
-		bound.Broken = bound.Broken && bound.Harms[round] > bound.Noise
+		past := bound.Harms[round] > bound.Noise
+		bound.Broken, bound.Held = bound.Broken && past, bound.Held && !past
 	}
 	return bound
 }

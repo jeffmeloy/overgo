@@ -24,9 +24,11 @@ import (
 // (testdata/packed_tf32_paired.json) through benchmark -record-paired's commit and -check-paired's read of the store,
 // under the design the probe ran: one warmup pass and two measured rounds a prompt. It fails on the warm 312-token first output, which it lost in
 // both rounds by more than the control moved between them, although it gained 180 and 410 ms at 4096 and 8504 tokens.
-// Within every bound the same evidence passes; with a prompt missing, fewer rounds than its protocol freezes, other
-// code than the checked tree, or no record, it is inconclusive; a failed pass, one more byte of peak in every round or
-// a shorter usable context fails it; and a tree other than the one it measured cannot commit it.
+// Within every bound the same evidence passes: the 312-token first output within the control's noise, and the
+// 8504-token throughput, whose rounds the probe read 0.281 worse against a noise of 0.184 and then 0.08 better, mixed
+// evidence, tied with the control's. With a prompt missing, fewer rounds than its protocol freezes, other code than the
+// checked tree, or no record, it is inconclusive; a failed pass, one more byte of peak in every round or a shorter
+// usable context fails it; and a tree other than the one it measured cannot commit it.
 func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 	var probe struct {
 		Provenance string `json:"provenance"`
@@ -70,41 +72,9 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 		record.Prompts = append(record.Prompts, benchmarkrecord.PairedServingPrompt{Tokens: prompt.Tokens, Digest: digest(prompt.Source),
 			Warmups: passes[:protocol.Warmups], Rounds: passes[protocol.Warmups:]})
 	}
-	// measuredStore is a store of its own holding the checkpoint, and the protocol and the record, if any, measured
-	// under it, written where benchmark -record-paired and -check-paired read them.
-	measuredStore := func(t *testing.T, protocol benchmarkrecord.PairedServingProtocol, record *benchmarkrecord.PairedServingRecord) (*overgodb.Store, string, string) {
-		t.Helper()
-		root := t.TempDir()
-		store := overgodbtest.Create(t, filepath.Join(root, "store"))
-		testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: model}}}))(t)
-		protocolPath, recordPath := filepath.Join(root, "protocol.json"), filepath.Join(root, "record.json")
-		testcheck.NoError(t, os.WriteFile(protocolPath, testcheck.Must(json.Marshal(protocol))(t), 0o644))
-		if record != nil {
-			measured := *record
-			measured.Protocol = testcheck.Must(protocol.ID())(t)
-			testcheck.NoError(t, os.WriteFile(recordPath, testcheck.Must(json.Marshal(measured))(t), 0o644))
-		}
-		return store, protocolPath, recordPath
-	}
-	// check commits the record, if any, as benchmark -record-paired does from the measured tree, and judges it as
-	// benchmark -check-paired does for the tree whose surface is checked.
 	check := func(t *testing.T, protocol benchmarkrecord.PairedServingProtocol, record *benchmarkrecord.PairedServingRecord, checked string) benchmarkrecord.PairedServingVerdict {
 		t.Helper()
-		store, protocolPath, recordPath := measuredStore(t, protocol, record)
-		if record != nil {
-			testcheck.Must(recordPaired(t.Context(), protocolPath, recordPath, store, surface))(t)
-		}
-		return testcheck.Must(checkPaired(t.Context(), protocolPath, store, checked))(t)
-	}
-	// changed is base with each prompt's rounds copied, so a case's change stays its own.
-	changed := func(base benchmarkrecord.PairedServingRecord, change func(*benchmarkrecord.PairedServingRecord)) *benchmarkrecord.PairedServingRecord {
-		copied := base
-		copied.Prompts = slices.Clone(base.Prompts)
-		for index := range copied.Prompts {
-			copied.Prompts[index].Rounds = slices.Clone(copied.Prompts[index].Rounds)
-		}
-		change(&copied)
-		return &copied
+		return judgedPaired(t, protocol, record, surface, checked)
 	}
 
 	verdict := check(t, protocol, &record, surface)
@@ -121,17 +91,21 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 		t.Fatalf("the packed TF32 replay = %s with broken bounds %v of %d (%q), want a fail on the 312-token first output alone despite its long-prompt gains", verdict.Outcome, broken, len(verdict.Bounds), verdict.Reasons)
 	}
 
-	within := changed(record, func(record *benchmarkrecord.PairedServingRecord) {
+	within := changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) {
 		for index, round := range record.Prompts[0].Rounds {
 			round.Candidate.FirstOutputMilliseconds = round.Control.FirstOutputMilliseconds + verdictNoise(t, verdict, metric.FirstOutput, 312)/2
 			record.Prompts[0].Rounds[index] = round
+		}
+		for index, round := range record.Prompts[2].Rounds {
+			round.Candidate.ThroughputTokensPerSecond = round.Control.ThroughputTokensPerSecond
+			record.Prompts[2].Rounds[index] = round
 		}
 	})
 	if got := check(t, protocol, within, surface); got.Outcome != benchmarkrecord.PairedServingPass || len(got.Reasons) != 0 {
 		t.Errorf("a candidate within the control's own noise at 312 tokens and ahead at length = %s (%q), want a pass", got.Outcome, got.Reasons)
 	}
 
-	store, protocolPath, recordPath := measuredStore(t, protocol, &record)
+	store, protocolPath, recordPath := measuredPairedStore(t, protocol, &record)
 	if _, err := recordPaired(t.Context(), protocolPath, recordPath, store, digest("another tree")); err == nil || !strings.Contains(err.Error(), "inference surface") {
 		t.Errorf("committing the record from a tree other than the one it measured = %v, want a refusal", err)
 	}
@@ -145,21 +119,21 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 		want     benchmarkrecord.PairedServingOutcome
 		reason   string
 	}{
-		"missing size": {protocol, changed(*within, func(record *benchmarkrecord.PairedServingRecord) {
+		"missing size": {protocol, changedPaired(*within, func(record *benchmarkrecord.PairedServingRecord) {
 			record.Prompts = record.Prompts[:2]
 		}), surface, benchmarkrecord.PairedServingInconclusive, "8504-token prompt"},
 		"too few rounds": {frozen, &record, surface, benchmarkrecord.PairedServingInconclusive, "2 rounds, not the protocol's 1 and 5"},
 		"other code":     {protocol, &record, digest("the checked tree"), benchmarkrecord.PairedServingInconclusive, "inference surface"},
 		"no record":      {protocol, nil, surface, benchmarkrecord.PairedServingInconclusive, "no record"},
-		"failed pass": {protocol, changed(*within, func(record *benchmarkrecord.PairedServingRecord) {
+		"failed pass": {protocol, changedPaired(*within, func(record *benchmarkrecord.PairedServingRecord) {
 			record.Prompts[1].Rounds[1].Candidate = benchmarkrecord.PairedServingReading{Failure: "out of device memory"}
 		}), surface, benchmarkrecord.PairedServingFail, "failed pass 2 of the 4096-token prompt"},
-		"one more byte": {protocol, changed(*within, func(record *benchmarkrecord.PairedServingRecord) {
+		"one more byte": {protocol, changedPaired(*within, func(record *benchmarkrecord.PairedServingRecord) {
 			for index := range record.Prompts[1].Rounds {
 				record.Prompts[1].Rounds[index].Candidate.PeakDeviceBytes++
 			}
 		}), surface, benchmarkrecord.PairedServingFail, "peak-device-memory at 4096 tokens"},
-		"shorter context": {protocol, changed(*within, func(record *benchmarkrecord.PairedServingRecord) {
+		"shorter context": {protocol, changedPaired(*within, func(record *benchmarkrecord.PairedServingRecord) {
 			record.Candidate.ContextTokens = probe.Context - probe.Chunk
 		}), surface, benchmarkrecord.PairedServingFail, "usable-context"},
 	} {
@@ -182,4 +156,144 @@ func verdictNoise(t *testing.T, verdict benchmarkrecord.PairedServingVerdict, na
 		t.Fatalf("no noise judged %s at %d tokens in %+v", name, tokens, verdict.Bounds)
 	}
 	return verdict.Bounds[at].Noise
+}
+
+// measuredPairedStore is a store of its own holding the protocol's checkpoint, and the protocol and the record, if any,
+// measured under it, written where benchmark -record-paired and -check-paired read them.
+func measuredPairedStore(t *testing.T, protocol benchmarkrecord.PairedServingProtocol, record *benchmarkrecord.PairedServingRecord) (*overgodb.Store, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: protocol.Model}}}))(t)
+	protocolPath, recordPath := filepath.Join(root, "protocol.json"), filepath.Join(root, "record.json")
+	testcheck.NoError(t, os.WriteFile(protocolPath, testcheck.Must(json.Marshal(protocol))(t), 0o644))
+	if record != nil {
+		measured := *record
+		measured.Protocol = testcheck.Must(protocol.ID())(t)
+		testcheck.NoError(t, os.WriteFile(recordPath, testcheck.Must(json.Marshal(measured))(t), 0o644))
+	}
+	return store, protocolPath, recordPath
+}
+
+// judgedPaired commits the record, if any, as benchmark -record-paired does from the tree whose inference surface is
+// measured, and judges the store as benchmark -check-paired does for the tree whose surface is checked.
+func judgedPaired(t *testing.T, protocol benchmarkrecord.PairedServingProtocol, record *benchmarkrecord.PairedServingRecord, measured, checked string) benchmarkrecord.PairedServingVerdict {
+	t.Helper()
+	store, protocolPath, recordPath := measuredPairedStore(t, protocol, record)
+	if record != nil {
+		testcheck.Must(recordPaired(t.Context(), protocolPath, recordPath, store, measured))(t)
+	}
+	return testcheck.Must(checkPaired(t.Context(), protocolPath, store, checked))(t)
+}
+
+// changedPaired is base with each prompt's rounds copied and change made to the copy, so a case's change stays its own.
+func changedPaired(base benchmarkrecord.PairedServingRecord, change func(*benchmarkrecord.PairedServingRecord)) *benchmarkrecord.PairedServingRecord {
+	copied := base
+	copied.Prompts = slices.Clone(base.Prompts)
+	for index := range copied.Prompts {
+		copied.Prompts[index].Rounds = slices.Clone(copied.Prompts[index].Rounds)
+	}
+	change(&copied)
+	return &copied
+}
+
+// TestMixedPairedServingEvidenceCannotPass replays records of a candidate against a control that reads the same in
+// every pass, so the control moves by nothing between its rounds, through benchmark -record-paired's commit and
+// -check-paired's judgement, the protocol's one warmup and five rounds at three prompts. A candidate 10 ms slower to its
+// first output in four rounds and tied in the fifth, holding 1 GiB more at its peak in four, or decoding 3 tokens a
+// second slower in four, has kept no bound, wherever its tie falls among the rounds: the evidence is inconclusive,
+// never a pass, and the reasons name the metric and its length. Slower in all five rounds it fails, as it does serving
+// a shorter context; tied in every round, or ahead in four and tied in one, it passes. A record lacking a prompt is
+// inconclusive, and its verdict reports every protected metric at every length the protocol names.
+func TestMixedPairedServingEvidenceCannotPass(t *testing.T) {
+	digest := func(text string) string {
+		sum := sha256.Sum256([]byte(text))
+		return hex.EncodeToString(sum[:])
+	}
+	model := testcheck.Must(artifact.IdentifyBytes(artifact.KindModel, []byte("a native BF16 checkpoint")))(t)
+	environment := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, []byte("one card")))(t)
+	surface := digest("the candidate's inference surface")
+	control := benchmarkrecord.PairedServingPath{Name: "control path", Commit: "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92"}
+	protocol := benchmarkrecord.PairedServingProtocol{
+		Model: model, Control: control, Candidate: benchmarkrecord.PairedServingPath{Name: "candidate path"},
+		Forced: benchmarkrecord.PairedServingTokens{Tokens: 7, Digest: digest("forced")}, Chunk: 8192, Warmups: 1, Rounds: 5,
+		Sources: map[string]string{"model": "a checkpoint", "control": "a path", "candidate": "another path", "prompts": "three prompts",
+			"forced": "seven tokens", "chunk_tokens": "the load's chunk", "warmups": "one", "rounds": "five"},
+	}
+	steady := benchmarkrecord.PairedServingReading{FirstOutputMilliseconds: 80, ThroughputTokensPerSecond: 33, PeakDeviceBytes: 24 << 30}
+	record := benchmarkrecord.PairedServingRecord{
+		Model: model, Environment: environment, Surface: surface, Forced: protocol.Forced.Digest, Chunk: protocol.Chunk,
+		Control:   benchmarkrecord.PairedServingArm{Path: control.Name, Commit: control.Commit, ContextTokens: 262144},
+		Candidate: benchmarkrecord.PairedServingArm{Path: protocol.Candidate.Name, Commit: "3b98e34a17eede4d78b6ce8a785de345c13982b3", ContextTokens: 262144},
+	}
+	turn := benchmarkrecord.PairedServingTurn{Control: steady, Candidate: steady}
+	turn.Control.Executed, turn.Candidate.Executed = digest("control kernels"), digest("candidate kernels")
+	for _, tokens := range []int{312, 4096, 8504} {
+		prompt := benchmarkrecord.PairedServingTokens{Tokens: tokens, Digest: digest(fmt.Sprint("prompt of ", tokens))}
+		protocol.Prompts = append(protocol.Prompts, prompt)
+		record.Prompts = append(record.Prompts, benchmarkrecord.PairedServingPrompt{Tokens: tokens, Digest: prompt.Digest,
+			Warmups: []benchmarkrecord.PairedServingTurn{turn}, Rounds: slices.Repeat([]benchmarkrecord.PairedServingTurn{turn}, protocol.Rounds)})
+	}
+	// rounds is the record with the candidate's reading in each round of the prompt at index changed by harm, where
+	// harm holds one round's change each.
+	rounds := func(index int, harm func(round int, reading *benchmarkrecord.PairedServingReading)) *benchmarkrecord.PairedServingRecord {
+		return changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) {
+			for round := range record.Prompts[index].Rounds {
+				harm(round, &record.Prompts[index].Rounds[round].Candidate)
+			}
+		})
+	}
+	judged := func(t *testing.T, record *benchmarkrecord.PairedServingRecord, want benchmarkrecord.PairedServingOutcome, reason string) {
+		t.Helper()
+		got := judgedPaired(t, protocol, record, surface, surface)
+		if got.Outcome != want || !strings.Contains(strings.Join(got.Reasons, "; "), reason) {
+			t.Fatalf("verdict = %s (%q), want %s naming %q", got.Outcome, got.Reasons, want, reason)
+		}
+	}
+	judged(t, &record, benchmarkrecord.PairedServingPass, "")
+	for tie := range protocol.Rounds {
+		t.Run(fmt.Sprint("tie in round ", tie+1), func(t *testing.T) {
+			judged(t, rounds(0, func(round int, reading *benchmarkrecord.PairedServingReading) {
+				if round != tie {
+					reading.FirstOutputMilliseconds += 10
+				}
+			}), benchmarkrecord.PairedServingInconclusive, "first-output at 312 tokens")
+			judged(t, rounds(1, func(round int, reading *benchmarkrecord.PairedServingReading) {
+				if round != tie {
+					reading.PeakDeviceBytes += 1 << 30
+				}
+			}), benchmarkrecord.PairedServingInconclusive, "peak-device-memory at 4096 tokens")
+			judged(t, rounds(2, func(round int, reading *benchmarkrecord.PairedServingReading) {
+				if round != tie {
+					reading.ThroughputTokensPerSecond -= 3
+				}
+			}), benchmarkrecord.PairedServingInconclusive, "throughput at 8504 tokens")
+			judged(t, rounds(0, func(round int, reading *benchmarkrecord.PairedServingReading) {
+				if round != tie {
+					reading.FirstOutputMilliseconds -= 10
+				}
+			}), benchmarkrecord.PairedServingPass, "")
+		})
+	}
+	judged(t, rounds(0, func(_ int, reading *benchmarkrecord.PairedServingReading) { reading.FirstOutputMilliseconds += 10 }),
+		benchmarkrecord.PairedServingFail, "first-output at 312 tokens")
+	judged(t, changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) { record.Candidate.ContextTokens /= 2 }),
+		benchmarkrecord.PairedServingFail, "usable-context")
+	missing := judgedPaired(t, protocol, changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) {
+		record.Prompts = record.Prompts[:2]
+	}), surface, surface)
+	var reported []string
+	for _, bound := range missing.Bounds {
+		reported = append(reported, fmt.Sprintf("%s@%d", bound.Metric, bound.Tokens))
+	}
+	var want []string
+	for _, prompt := range protocol.Prompts {
+		for _, name := range []metric.Name{metric.FirstOutput, metric.Throughput, metric.PeakMemory} {
+			want = append(want, fmt.Sprintf("%s@%d", name, prompt.Tokens))
+		}
+	}
+	want = append(want, "usable-context@0")
+	if missing.Outcome != benchmarkrecord.PairedServingInconclusive || !slices.Equal(reported, want) {
+		t.Fatalf("a record lacking the 8504-token prompt = %s reporting %v, want inconclusive reporting %v", missing.Outcome, reported, want)
+	}
 }

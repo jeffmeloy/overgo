@@ -128,16 +128,6 @@
       "title": "Require proof of every protected bound before changing serving defaults",
       "steps": [
         {
-          "id": "verdict",
-          "title": "Keep mixed paired results inconclusive and report each protected metric at each length.",
-          "verify": "go test ./cmd/benchmark -count=1 -run '^TestMixedPairedServingEvidenceCannotPass$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedServingRequiresEveryProtectedBound$'",
-          "files": [
-            "internal/benchmarkrecord/paired_serving.go",
-            "cmd/benchmark/paired_serving_test.go"
-          ],
-          "rationale": "At zero control noise the checker passed four rounds losing 10 ms and one tie. It also passed four 1 GiB peak increases and one tie. Replay both, the inverse throughput case and all round orders. Require positive evidence every bound holds. Keep outright losses, failed attempts and shorter context as failures. Preserve the packed TF32 short loss despite longer gains. Freeze the rule before new measurements. No extra rounds or new margins."
-        },
-        {
           "id": "capture",
           "title": "Bind paired records to the observed load, environment, execution order and actual code paths. Keep previous verdicts reproducible.",
           "verify": "go test ./cmd/benchmark -count=1 -run '^TestPairedCaptureBindsTheExecutedArms$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedEvidencePreservesEarlierCandidates$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^TestPairedComparison$'",

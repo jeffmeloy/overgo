@@ -1055,7 +1055,10 @@ var errNoProgress = errors.New("its run holds no more attempts after another was
 // was dropped short of its attempts (SQA-766). The newest alone does not either: a cell whose run held one attempt
 // however many it took, as one whose requests time no load apart did, read a new newest each pass and was measured
 // without end (SQA-777), so a cell whose run, the same as before its last measuring, holds no more than it did fails
-// by name (errNoProgress).
+// by name (errNoProgress). An attempt that lost part of its record reads nothing and counts as none (scorecard.Own.Lost),
+// so a cell whose newest attempt lost one is never judged or counted, is measured again where the run has not measured
+// it since, and fails by name, saying what it lost, where its last measuring was lost so: five such attempts had judged
+// it (SQA-820).
 // A measuring taken beside other work, whose attempt is set aside, is taken again on the next pass, and a cell measured
 // so twice running fails by name (errMeasuredBesideWork), as a cell the run measured first does; a contended pass had
 // dropped its cell short of its attempts with nothing said. One whose attempts no cell of its own reads is measured no
@@ -1097,7 +1100,11 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 				cell.acquired()
 				continue
 			case !cell.contended && holds.Run == cell.last.Run && holds.Held <= cell.last.Held:
-				ended(cell.subject, fmt.Errorf("%w: %d before it and %d after, of the run at %q, so its cells never hold the attempts that read and judge them", errNoProgress, cell.last.Held, holds.Held, holds.Run))
+				why := "so its cells never hold the attempts that read and judge them"
+				if holds.Lost != "" {
+					why = "since its newest attempt reads nothing, having lost part of its record: " + holds.Lost
+				}
+				ended(cell.subject, fmt.Errorf("%w: %d before it and %d after, of the run at %q, %s", errNoProgress, cell.last.Held, holds.Held, holds.Run, why))
 				continue
 			}
 			// A run cancelled takes no attempt more, and the cells still young stay owed.

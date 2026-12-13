@@ -939,9 +939,6 @@ type servingSummary struct {
 	userSize *servingSummary
 	// warm reads, the same way, the successes timed again on the model they had loaded and served.
 	warm *servingSummary
-	// lost names what each attempt of the window lost of its record (lostBy): a cell read from a window one of whose
-	// attempts lost a reading is unknown (lostCell), never a value read without it nor another source's in its place.
-	lost []string
 }
 
 // failureTally is what a recipe's attempts, read newest first, say of how it fails (tally). It is the recipe's, not the
@@ -1042,6 +1039,8 @@ type servingSample struct {
 	// rate, of a reading at a longer prompt, is the prompt tokens it read uncached per second of its prefill, and tokens
 	// how many it read so.
 	rate, tokens float64
+	// lost names what the attempt lost of its record (lostBy): such a sample holds no reading (join).
+	lost []string
 }
 
 // runAttempts is how many attempts a measurement run takes of the summary's cells for their reading (run):
@@ -1061,9 +1060,43 @@ func (summary *servingSummary) runAttempts(userSize bool) int {
 	return recentAttempts
 }
 
-// sampleOf is an attempt's sample before its timings are read: which attempt, when it started and the code it ran.
+// sampleOf is an attempt's sample before its timings are read: which attempt, when it started, the code it ran, and
+// what it lost of its record (lostBy), the one place an attempt's completeness is judged for every window it joins.
 func sampleOf(observation runrecord.ServingObservation) servingSample {
-	return servingSample{attempt: observation.ID, started: observation.StartedUnixNS, commit: observation.CodeCommit}
+	return servingSample{attempt: observation.ID, started: observation.StartedUnixNS, commit: observation.CodeCommit, lost: lostBy(observation)}
+}
+
+// join adds sample to the summary's window, the one way a sample joins one. A sample of an attempt that lost any part of
+// its record joins holding no timing, peak or rate, so neither a time a lost sample shortened nor a whole request's in
+// place of a lost prefill is read as a reading, and a cell whose newest sample it is reads unknown (lostCell); it
+// counts as no reading (readings), so a run that took it owes another. An older one leaves the cell to the readings
+// beside it, no reading of its own among them: a window one lost attempt kept unknown for referenceWindow attempts had
+// a measurement run take as many more of it.
+func (summary *servingSummary) join(sample servingSample) {
+	if len(sample.lost) != 0 {
+		sample = servingSample{attempt: sample.attempt, started: sample.started, commit: sample.commit, lost: sample.lost}
+	}
+	summary.window = append(summary.window, sample)
+}
+
+// readings is how many of samples read anything: those of attempts that lost no part of their record (join).
+func readings(samples []servingSample) int {
+	read := 0
+	for _, sample := range samples {
+		if len(sample.lost) == 0 {
+			read++
+		}
+	}
+	return read
+}
+
+// newestLost names what the newest sample of the summary's window lost of its record, none where it lost nothing or the
+// window is empty: its cells read unknown (lostCell), and its cells are not judged (OwnAttempts).
+func (summary *servingSummary) newestLost() []string {
+	if summary == nil || len(summary.window) == 0 {
+		return nil
+	}
+	return summary.window[0].lost
 }
 
 // half is the quantile that is a median, and the share of a normal reading's two tails on one side.
@@ -1191,27 +1224,29 @@ func lostBy(observation runrecord.ServingObservation) []string {
 	return lost
 }
 
-// lostCell is the cell of metric a summary reads from a window one of whose attempts lost a reading of its record:
-// unknown, saying what each lost, so neither a low a lost sample left nor an older or a benchmark's value stands as the
-// cell. It reports false where no attempt of the window lost one.
+// lostCell is the cell of metric a summary reads where the newest attempt of its window lost a part of its record:
+// unknown, saying what it lost, and read from no attempt, so neither a low a lost sample left nor an older or a
+// benchmark's value stands as the cell, and no reader takes its source for one that read it. It reports false where
+// that attempt lost nothing.
 func (summary *servingSummary) lostCell(unit, metric, label string) (Cell, bool) {
-	if summary == nil || len(summary.lost) == 0 {
+	lost := summary.newestLost()
+	if len(lost) == 0 {
 		return Cell{}, false
 	}
-	cell := summary.cell(summary.measured, 0, unit, metric, label)
-	cell.Reason = "unknown, since its attempts lost readings of their record: " + strings.Join(summary.lost, "; ")
+	cell := summary.cell(artifact.ID{}, 0, unit, metric, label)
+	cell.Reason = "unknown, since its newest attempt lost part of its record: " + strings.Join(lost, "; ")
 	return cell, true
 }
 
 // readLength adds a success at a longer prompt to its length's window: the newest opens it under its
 // environment, and the next older ones under that environment join it, referenceWindow at most. A length
-// is read from its prompt alone, so a success that timed no prefill is no first output and is passed. Its
-// memory is the newest's peak.
+// is read from its prompt alone, so a success that timed no prefill is no first output and is passed, unless it lost
+// part of its record, a prefill sample perhaps, which joins as no reading (join). Its memory is the newest's peak.
 func (summary *servingSummary) readLength(length int, observation runrecord.ServingObservation) {
 	at := slices.IndexFunc(observation.Hardware, func(sample runrecord.ServingHardwareSample) bool {
 		return sample.Stage == runrecord.ServingHardwarePrefill && sample.ElapsedNS != 0
 	})
-	if at < 0 {
+	if at < 0 && len(observation.Lost) == 0 {
 		return
 	}
 	if summary.lengths == nil {
@@ -1225,16 +1260,17 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
 		return
 	}
-	read.lost = append(read.lost, lostBy(observation)...)
 	sample := sampleOf(observation)
 	sample.peak = float64(observedPeak(observation))
-	sample.took[timingFirstOutput] = milliseconds(observation.Hardware[at].ElapsedNS)
-	// The work a prefill did is the tokens it read and no cache answered, not its prompt's length bucket (SQA-336).
-	if uncached := observation.Usage.InputTokens - min(observation.Usage.CachedTokens, observation.Usage.InputTokens); uncached > 0 {
-		sample.rate = float64(uncached) / time.Duration(observation.Hardware[at].ElapsedNS).Seconds()
-		sample.tokens = float64(uncached)
+	if at >= 0 {
+		sample.took[timingFirstOutput] = milliseconds(observation.Hardware[at].ElapsedNS)
+		// The work a prefill did is the tokens it read and no cache answered, not its prompt's length bucket (SQA-336).
+		if uncached := observation.Usage.InputTokens - min(observation.Usage.CachedTokens, observation.Usage.InputTokens); uncached > 0 {
+			sample.rate = float64(uncached) / time.Duration(observation.Hardware[at].ElapsedNS).Seconds()
+			sample.tokens = float64(uncached)
+		}
 	}
-	read.window = append(read.window, sample)
+	read.join(sample)
 }
 
 // readWarm adds a success timed again on its loaded model to the warm window: the newest opens it under its
@@ -1248,7 +1284,6 @@ func (summary *servingSummary) readWarm(observation runrecord.ServingObservation
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
 		return
 	}
-	read.lost = append(read.lost, lostBy(observation)...)
 	sample := sampleOf(observation)
 	for _, hardware := range observation.Hardware {
 		if hardware.Stage == runrecord.ServingHardwarePrefill {
@@ -1260,7 +1295,7 @@ func (summary *servingSummary) readWarm(observation runrecord.ServingObservation
 			sample.took[timingDecodeRate] = float64(observation.Usage.OutputTokens) / time.Duration(phase.DurationNS).Seconds()
 		}
 	}
-	read.window = append(read.window, sample)
+	read.join(sample)
 }
 
 // warmTimed is a timing of the warm request, read as timed reads the measured attempt's, where its attempts took it.
@@ -1284,11 +1319,10 @@ func (summary *servingSummary) readUserSize(observation runrecord.ServingObserva
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) || observation.Preset != read.preset {
 		return
 	}
-	read.lost = append(read.lost, lostBy(observation)...)
 	sample := sampleOf(observation)
 	sample.peak = float64(observation.Resources.PeakDeviceBytes)
 	sample.took[timingWholeOutput] = milliseconds(observation.MeasuredNS)
-	read.window = append(read.window, sample)
+	read.join(sample)
 }
 
 // userSizeStages are where the newest attempt at the size a person asks for spent its wall, where one was timed.
@@ -1310,7 +1344,7 @@ func userSizeCells(observed *servingSummary) []Cell {
 		return nil
 	}
 	cells := []Cell{cell}
-	if read.peakDeviceBytes != 0 || len(read.lost) != 0 {
+	if read.peakDeviceBytes != 0 || len(read.newestLost()) != 0 {
 		cells = append(cells, read.peakCell(userSizeMemoryMetric, "serving "+userSizeMemoryMetric+", the newest attempt"))
 	}
 	return cells
@@ -1336,7 +1370,7 @@ func lengthCells(task recipe.Task, observed *servingSummary) []Cell {
 			}
 			cell.Prompt = length
 			cells = append(cells, cell)
-			if read.peakDeviceBytes != 0 || len(read.lost) != 0 {
+			if read.peakDeviceBytes != 0 || len(read.newestLost()) != 0 {
 				memory := read.peakCell(lengthPeakMetric(length), "serving peak device memory at "+at+", the newest attempt")
 				memory.Prompt = length
 				cells = append(cells, memory)
@@ -1393,6 +1427,12 @@ func (summary *servingSummary) cell(source artifact.ID, value float64, unit, met
 // way, so its recipe's cells keep what the earlier attempts gave them. An
 // attempt made while nothing stood behind its model is left out too
 // (unverifiedAside), so a recipe activated since does not read it as its own.
+// An attempt that lost part of its record (runrecord.ServingObservation.Lost)
+// is counted and routed as any other, cold, warm, at a longer prompt or at a
+// person's size, and joins its window holding no reading (join): a cell whose
+// newest attempt it is, and a failure share that counts it, read unknown
+// (lostCell, failureCell), never a low, a whole request in place of a lost
+// prefill, an older attempt's value or a benchmark's.
 func servingByRecipe(ctx context.Context, store *overgodb.Store, environments onMachine) (map[artifact.ID]*servingSummary, error) {
 	summaries := map[artifact.ID]*servingSummary{}
 	proofs := map[artifact.ID]artifact.ID{}
@@ -1480,13 +1520,12 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		if summary.loaded || summary.measured.Valid() && !measured.loaded {
 			// An attempt of another preset is no repeat of the measured one, as one under another environment is not.
 			if summary.loaded == measured.loaded && len(summary.window) < referenceWindow && summary.repeatedBy(observation) && observation.Preset == summary.preset {
-				summary.window = append(summary.window, timings)
-				summary.lost = append(summary.lost, lostBy(observation)...)
+				summary.join(timings)
 			}
 			return nil
 		}
 		measured.failureTally, measured.latest, measured.recipe, measured.task = summary.failureTally, summary.latest, summary.recipe, summary.task
-		measured.window, measured.lost = []servingSample{timings}, lostBy(observation)
+		measured.join(timings)
 		*summary = measured
 		return nil
 	})
@@ -1505,7 +1544,10 @@ type Own struct {
 	RunNeeds     int
 	Readings     int
 	ReadingsNeed int
-	Judged       bool
+	// Lost names what the newest attempt lost of its record (lostBy), which leaves its cells unknown: an attempt that lost
+	// any part reads nothing, so Held and Readings count none such, and cells whose newest attempt lost one are not judged.
+	Lost   string
+	Judged bool
 }
 
 // OwnAttempts reads the store's serving attempts on this machine as a scorecard reads them (servingByRecipe) and says,
@@ -1539,10 +1581,10 @@ func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifa
 			return Own{}
 		}
 		own := Own{
-			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Held: len(summary.run()), RunNeeds: summary.runAttempts(userSize),
-			Readings: len(summary.window), ReadingsNeed: fewestReadings,
+			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Held: readings(summary.run()), RunNeeds: summary.runAttempts(userSize),
+			Readings: readings(summary.window), ReadingsNeed: fewestReadings, Lost: strings.Join(summary.newestLost(), "; "),
 		}
-		own.Judged = own.Held >= own.RunNeeds && own.Readings >= own.ReadingsNeed
+		own.Judged = own.Lost == "" && own.Held >= own.RunNeeds && own.Readings >= own.ReadingsNeed
 		return own
 	}, nil
 }

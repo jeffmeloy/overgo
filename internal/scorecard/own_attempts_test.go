@@ -20,7 +20,8 @@ import (
 // attempt of its run, and names that attempt; an attempt set aside as measured beside other work names nothing new, so
 // it is taken again, and the cell is judged once its run at the newer commit holds three and its cells five. A training
 // session is judged by one of its run and five of its own, and a request at a person's size the same way, beside the
-// cell of its model's verified request.
+// cell of its model's verified request. An attempt that lost part of its record reads nothing (SQA-820): five such had
+// judged a cell, which now holds none of them in its run and is not judged, and a complete attempt after them is one.
 func TestATimedCellReachesItsAttempts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -29,12 +30,14 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 	model := testutil.ArtifactID(t, artifact.KindModel, "own-attempts-model")
 	served := testutil.ArtifactID(t, artifact.KindRecipe, "own-attempts-served")
 	session := testutil.ArtifactID(t, artifact.KindRecipe, "own-attempts-session")
-	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "own-attempts/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: served}, {ID: session}}}))(t)
+	lossy := testutil.ArtifactID(t, artifact.KindRecipe, "own-attempts-lossy")
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "own-attempts/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: served}, {ID: session}, {ID: lossy}}}))(t)
 	testcheck.Must(store.Commit(ctx, testcheck.Must(environment.Batch("own-attempts/environment"))(t)))(t)
 	before, now := strings.Repeat("b", 40), strings.Repeat("a", 40)
-	started := int64(0)
+	started, losing := int64(0), false
 	// attempt records one attempt of a recipe on a fresh load under this machine's environment, at the code a run ran:
-	// a training session's for the session, and one at a person's size where sized says so.
+	// a training session's for the session, one at a person's size where sized says so, and one that lost its finish
+	// sample while losing says so.
 	attempt := func(recipeID artifact.ID, commit string, sized bool) artifact.ID {
 		t.Helper()
 		started++
@@ -46,6 +49,9 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 		}
 		if recipeID == session {
 			observation.Task = recipe.TaskTraining
+		}
+		if losing {
+			observation.Lost = []string{"the finish hardware sample, which the device did not give: refused"}
 		}
 		return testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t).ID
 	}
@@ -85,6 +91,14 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 	holds("four sessions", session, false, last, 3, false)
 	last = attempt(session, now, false)
 	holds("five sessions", session, false, last, 4, true)
+	losing = true
+	for range 5 {
+		last = attempt(lossy, now, false)
+	}
+	holds("five attempts that lost a sample", lossy, false, last, 0, false)
+	losing = false
+	last = attempt(lossy, now, false)
+	holds("a complete attempt after them", lossy, false, last, 1, false)
 }
 
 // TestAnAttemptThatTimesNoLoadJoinsItsRun holds a recipe whose attempts time no load apart, as RxBrain's picture

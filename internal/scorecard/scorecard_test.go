@@ -3,8 +3,10 @@ package scorecard
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +32,9 @@ import (
 // attempts of its recipe, so it compares only with the same population. A
 // recipe that has only failed reads its failure cell under the environment
 // its attempts ran in, so its first success holds against that cell, and its
-// timing cells are gaps: no attempt took a timing.
+// timing cells are gaps: no attempt took a timing. A success that names an
+// attempt before it whose record was lost (SQA-820) leaves the share it
+// counts unknown, never fewer failures than happened, and reads no time.
 func TestServingCountsWhatUsersHit(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -100,6 +104,14 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 	}
 	if verdict, why := holds(metric.Failures, failing, failureCell(summaries[never])); verdict != holding {
 		t.Fatalf("the first success of a recipe that had only failed = %q (%s), want it to hold against the failure cell before it", verdict, why)
+	}
+	const lostRecord = "a image-gen attempt before this one, whose record failed: refused"
+	observe("lost-before", runrecord.ServingObservation{Recipe: never, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: 3, MeasuredNS: wholeOutputNS, Lost: []string{lostRecord}})
+	summaries = testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)
+	for name, cell := range map[string]Cell{"failure": failureCell(summaries[never]), "first-output": firstOutputCell(recipe.TaskImageGen, none, false, summaries[never])} {
+		if cell.Measured() || cell.Value != 0 || !strings.Contains(cell.Reason, lostRecord) || cell.Contract.Scope != never {
+			t.Errorf("%s cell of a recipe whose newest success names an attempt before it whose record was lost = %+v, want it unknown, naming the lost record", name, cell)
+		}
 	}
 }
 
@@ -223,7 +235,12 @@ func TestServingTimingsReadTheMedianOfTheNewestMeasuredAttempts(t *testing.T) {
 // sampled nothing, or whose only sample is the prefill that times its first
 // output, measured no peak and stays a gap. Samples that held memory read
 // as their peak, whatever the task, and a benchmark's peak fills in only
-// where no attempt measured one.
+// where no attempt measured one. An attempt that lost part of its record
+// (SQA-820) reads nothing: one that lost its finish sample holds no peak, so
+// neither a benchmark's, a zero nor its whole request as its first output
+// stands for what it lost, nor an older complete attempt's values; one whose
+// policy was not bound, or that names an attempt before it whose record was
+// lost, the same, a sampled zero among them.
 func TestPeakMemoryReadsASampledZero(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -287,5 +304,29 @@ func TestPeakMemoryReadsASampledZero(t *testing.T) {
 	}
 	if cell := peakMemoryCell(benchmarked, true, summaries[recipes["unsampled"]]); cell.Value != 2*peak || cell.Contract.Origin != originBenchmark {
 		t.Fatalf("peak-memory cell no attempt measured = %+v, want the benchmark's %d bytes", cell, 2*peak)
+	}
+	timedBenchmark := evaluation.BenchmarkSummary{PeakDeviceBytes: 2 * peak, FirstTokenMS: 5}
+	for name, lossy := range map[string]runrecord.ServingObservation{
+		"lost sample": {Lost: []string{"the finish hardware sample, which the device did not give: refused"}},
+		"lost policy": {Hardware: attempts["device"], Lost: []string{"its serving policy, which could not be bound: unreadable"}},
+		"lost before": {Hardware: attempts["host"], Lost: []string{"a forecast attempt before this one, whose record failed: refused"}},
+	} {
+		lostRecipe := testutil.ArtifactID(t, artifact.KindRecipe, "sampled-recipe-"+name)
+		testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "sampled/" + name + "/authority", Artifacts: []artifact.Descriptor{{ID: lostRecipe}}}))(t)
+		older := runrecord.ServingObservation{Hardware: attempts["device"]}
+		for at, attempt := range []runrecord.ServingObservation{older, lossy} {
+			attempt.Model, attempt.Recipe, attempt.Environment, attempt.Task = model, lostRecipe, environment, recipe.TaskForecast
+			attempt.Outcome, attempt.StartedUnixNS, attempt.MeasuredNS = runrecord.OutcomeSucceeded, int64(at+1), wall
+			observation := testcheck.Must(runrecord.NewServingObservation(attempt))(t)
+			testcheck.Must(store.Commit(ctx, testcheck.Must(observation.Batch(fmt.Sprintf("sampled/%s/%d", name, at)))(t)))(t)
+		}
+		read := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)[lostRecipe]
+		for column, cell := range map[string]Cell{
+			"peak memory": peakMemoryCell(timedBenchmark, true, read), "first output": firstOutputCell(recipe.TaskForecast, timedBenchmark, true, read), "failures": failureCell(read),
+		} {
+			if cell.Measured() || cell.Value != 0 || !strings.Contains(cell.Reason, lossy.Lost[0]) || cell.Contract.Origin != originServing {
+				t.Errorf("%s cell of an attempt that %s = %+v, want it unknown on its serving contract, naming the loss", column, name, cell)
+			}
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -413,6 +414,90 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 			t.Errorf("a run cancelled after its first measuring measured %v and counted %d cells, want %v and none", measured, acquired, want)
 		}
 	})
+}
+
+// TestIncompleteServingAttemptsEarnNoCycleCredit holds a timed cell to complete evidence before a measurement run counts
+// it among its model's (measureYoung, SQA-820): an attempt that lost part of its record (runrecord.ServingObservation.Lost)
+// reads nothing, whether it lost a hardware sample, its serving policy, or names an attempt measured before it whose record
+// was lost. A cell five such attempts of which it holds is not judged, where it had been, so it is measured again, and a
+// measuring lost the same way fails it by name, saying what it lost, after that one measuring and never again: it is not
+// counted. A cell whose newest attempt alone was lost is measured once more and counted once that measuring reads; a cycle
+// resumed at a newer commit whose first measuring was lost owes its run every attempt still, that one counting as none.
+func TestIncompleteServingAttemptsEarnNoCycleCredit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	losses := map[string]string{
+		"sample": "the finish hardware sample, which the device did not give: refused",
+		"policy": "its serving policy, which could not be bound: unreadable",
+		"before": "a inference attempt before this one, whose record failed: refused",
+	}
+	names := []string{"sample", "policy", "before", "recovers", "resumed"}
+	store, recipes, attempt := youngStore(t, "incomplete", names)
+	before, now := strings.Repeat("b", 40), strings.Repeat("a", 40)
+	// lost makes an attempt that timed its load one that lost what name's cell loses, as the server records it.
+	lost := func(name string) func(*runrecord.ServingObservation) {
+		return func(observation *runrecord.ServingObservation) {
+			loaded(observation)
+			observation.Lost = []string{cmp.Or(losses[name], losses["sample"])}
+		}
+	}
+	for name := range losses {
+		for range 5 {
+			attempt(name, now, lost(name))
+		}
+	}
+	for range 4 {
+		attempt("recovers", now, loaded)
+	}
+	attempt("recovers", now, lost("recovers"))
+	for range 2 {
+		attempt("resumed", before, loaded)
+	}
+	testcheck.NoError(t, store.Refresh(ctx))
+	own := testcheck.Must(scorecard.OwnAttempts(ctx, store))(t)
+	for _, name := range []string{"sample", "policy", "before", "recovers"} {
+		if holds := own(recipes[name], false); holds.Judged {
+			t.Errorf("%s: OwnAttempts judges a cell whose newest attempt lost part of its record, holding %d of its run: %+v", name, holds.Held, holds)
+		}
+	}
+	measured, acquired := map[string]int{}, map[string]int{}
+	var cells []youngCell
+	for _, name := range names {
+		cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
+			if measured[name]++; measured[name] > 9 {
+				t.Fatalf("%s was measured %d times and counting", name, measured[name])
+			}
+			switch {
+			case losses[name] != "" || name == "resumed" && measured[name] == 1:
+				attempt(name, now, lost(name))
+			default:
+				attempt(name, now, loaded)
+			}
+			return false, nil
+		}})
+	}
+	failed := map[string]string{}
+	testcheck.NoError(t, measureYoung(ctx, io.Discard, store, cells, func(subject string, err error) bool {
+		if !errors.Is(err, errNoProgress) {
+			t.Errorf("%s failed: %v, want it failed as making no progress", subject, err)
+		}
+		failed[subject] = err.Error()
+		return true
+	}))
+	if want := map[string]int{"sample": 1, "policy": 1, "before": 1, "recovers": 1, "resumed": 4}; !maps.Equal(measured, want) {
+		t.Errorf("cells measured again = %v, want %v: a lost measuring adds no reading, so the cells it left owe theirs", measured, want)
+	}
+	if want := map[string]int{"recovers": 1, "resumed": 1}; !maps.Equal(acquired, want) {
+		t.Errorf("cells counted among their models' = %v, want %v: none whose newest attempt lost part of its record", acquired, want)
+	}
+	for name, loss := range losses {
+		if why := failed[name+", measured again"]; !strings.Contains(why, loss) {
+			t.Errorf("%s failed as %q, want it failed by name, saying it lost %q", name, why, loss)
+		}
+	}
+	if len(failed) != len(losses) {
+		t.Errorf("cells failed = %v, want only the %d whose every measuring was lost", failed, len(losses))
+	}
 }
 
 // TestFailedRepeatLeavesTrainedModelOwed holds a trained model's one measurement to every attempt its cells owe

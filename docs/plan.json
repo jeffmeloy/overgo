@@ -20,20 +20,6 @@
       "title": "P0. Use the same evidence for scheduling, scorecards, restoration and campaign checks",
       "steps": [
         {
-          "id": "losses",
-          "title": "SQA-820. Make lost serving evidence visible before a run earns measurement or publication credit.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestIncompleteServingAttemptsEarnNoCycleCredit$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestServingCountsWhatUsersHit|TestPeakMemoryReadsASampledZero|TestATimedCellReachesItsAttempts)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestATimedCellReachesItsAttempts|TestYoungCellWithoutLoadMakesProgress)$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate/run.go",
-            "cmd/validate/own_run_test.go",
-            "cmd/validate/check_cycle.go",
-            "cmd/validate/check_cycle_test.go",
-            "cmd/validate/scorecard_test.go"
-          ],
-          "rationale": "SQA-820. Five attempts with Lost set still made OwnAttempts.Judged true. Assess completeness once before cold, warm, long and user-size aggregation. Propagate lost samples, policies or prior attempts to affected cells and measureYoung. Preserve sampled zero. Forbid whole-request first output for missing prefill, fallback peaks and false 0% failures. Verify no acquired credit, stale fallback or endless retry through resume, scorecard and cycle checks. Keep failures visible. Reuse the existing records."
-        },
-        {
           "id": "starts",
           "title": "SQA-818. Recover a cache start only from unanimous complete source attempts and use the same result in replay and restoration.",
           "verify": "go test ./cmd/validate -count=1 -run '^TestRecoveredLoadStartIsSharedByGapAndCampaign$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationInventoryAccountsForEveryFiledKey$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestMissingLoadStatesCannotProveRestoration|TestRestorationReplaysTheFiledAllowanceOnce)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestOpenGapRefusesIncompatibleRestoration|TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing)$'",

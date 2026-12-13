@@ -19,6 +19,8 @@ type DeviceFlowPeripheralSession struct {
 	resources device.AllocationSet
 	plan      FlowPlan
 	image     FlowImagePlan
+	// rope is the request geometry's patch rotary embedding, its angles evaluated once for every step.
+	rope      patchRope
 	patch     flowDeviceProgram
 	dense     flowDeviceProgram
 	condition flowDeviceProgram
@@ -56,6 +58,7 @@ func NewDeviceFlowPeripheralSession(
 	}
 	session := &DeviceFlowPeripheralSession{
 		worker: worker, cuda: cuda, resources: device.NewAllocationSet(worker), plan: plan, image: image,
+		rope:    newPatchRope(image, plan.VisionHidden, plan.VisionRopeTheta),
 		patchIn: make([]float32, image.GridHeight*image.GridWidth*plan.VisionChannels*plan.VisionPatch*plan.VisionPatch),
 		denseIn: make([]float32, image.Tokens*plan.VisionHidden*plan.ImageMerge*plan.ImageMerge),
 		headIn:  make([]float32, image.Tokens*plan.Hidden),
@@ -291,10 +294,7 @@ func (s *DeviceFlowPeripheralSession) VisionEmbedTokens(ctx context.Context, pla
 		return nil, err
 	}
 	for patch := range patchRows {
-		ropePatch2D(
-			patches[patch*s.plan.VisionHidden:(patch+1)*s.plan.VisionHidden],
-			patch/s.image.GridWidth, patch%s.image.GridWidth, s.plan.VisionRopeTheta,
-		)
+		s.rope.turn(patches[patch*s.plan.VisionHidden:(patch+1)*s.plan.VisionHidden], patch)
 	}
 	denseIn := s.plan.VisionHidden * s.plan.ImageMerge * s.plan.ImageMerge
 	for token := range s.image.Tokens {

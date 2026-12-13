@@ -524,25 +524,51 @@ func patchVector(dst, image []float32, patch int, shape FlowImagePlan, channels 
 	}
 }
 
-// ropePatch2D: in-place 2-D rotary embedding over one patch row (port of
-// media_patch_rope_2d): first half rotates with the x position, second half
-// with y; adjacent pairs (d, d+1); f32 products/sums, single bf16 round.
-func ropePatch2D(row []float32, y, x int, theta float64) {
-	dim := len(row)
-	half := dim / 2
-	for part := range 2 {
-		pos := float64(x)
-		if part == 1 {
-			pos = float64(y)
+// patchRope is the 2-D rotary embedding of an image's patch rows (port of media_patch_rope_2d): the F32 cosine and sine
+// of every angle it turns a row by, evaluated once for the patch grid. A row's first half turns with its patch's x
+// position and its second half with its y, pair p by pos*theta^(-2p/half). A flow request's vision embedding turns every
+// patch at every step by these same angles, and had evaluated them again for each patch of each step: at 2048 x 2048,
+// 16,384 rows of 512 pairs took 541 ms a step on the host of 2026-12-13, about 27 s of a 50-step picture, and take 16 ms
+// from the table, which itself takes under 1 ms.
+type patchRope struct {
+	width, half int
+	x, y        []rotation
+}
+
+// rotation is the cosine and sine of one angle a patch row turns by.
+type rotation struct{ cos, sin float32 }
+
+// newPatchRope evaluates the angles that rows of dim values on shape's patch grid turn by at theta.
+func newPatchRope(shape FlowImagePlan, dim int, theta float64) patchRope {
+	rope := patchRope{width: shape.GridWidth, half: dim / 2}
+	frequencies := make([]float64, rope.half/2)
+	for pair := range frequencies {
+		frequencies[pair] = math.Pow(theta, -2.0*float64(pair)/float64(rope.half))
+	}
+	angles := func(positions int) []rotation {
+		table := make([]rotation, 0, positions*len(frequencies))
+		for pos := range positions {
+			for _, frequency := range frequencies {
+				angle := float64(pos) * frequency
+				table = append(table, rotation{cos: float32(math.Cos(angle)), sin: float32(math.Sin(angle))})
+			}
 		}
-		for local := 0; local+1 < half; local += 2 {
-			d := part*half + local
-			pair := local / 2
-			angle := pos * math.Pow(theta, -2.0*float64(pair)/float64(half))
-			c, s := float32(math.Cos(angle)), float32(math.Sin(angle))
+		return table
+	}
+	rope.x, rope.y = angles(shape.GridWidth), angles(shape.GridHeight)
+	return rope
+}
+
+// turn rotates patch's row in place: adjacent pairs (d, d+1), F32 products and sums, a single BF16 round.
+func (rope patchRope) turn(row []float32, patch int) {
+	pairs := rope.half / 2
+	y, x := patch/rope.width, patch%rope.width
+	for part, angles := range [...][]rotation{rope.x[x*pairs : (x+1)*pairs], rope.y[y*pairs : (y+1)*pairs]} {
+		for pair, angle := range angles {
+			d := part*rope.half + 2*pair
 			a, b := row[d], row[d+1]
-			row[d] = dtype.RoundBF16(a*c - b*s)
-			row[d+1] = dtype.RoundBF16(a*s + b*c)
+			row[d] = dtype.RoundBF16(a*angle.cos - b*angle.sin)
+			row[d+1] = dtype.RoundBF16(a*angle.sin + b*angle.cos)
 		}
 	}
 }

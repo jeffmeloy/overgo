@@ -100,6 +100,7 @@ func visionEmbedTokens(w VisionEmbedderWeights, plan FlowPlan, image []float32, 
 	patchIn := plan.VisionChannels * plan.VisionPatch * plan.VisionPatch
 	patchRows := shape.GridHeight * shape.GridWidth
 	patches := make([]float32, patchRows*plan.VisionHidden)
+	rope := newPatchRope(shape, plan.VisionHidden, plan.VisionRopeTheta)
 	hostmath.ParallelRangeF64(patchRows, patchIn*plan.VisionHidden, func(lo, hi int) {
 		gathered := make([]float32, patchIn)
 		for patch := lo; patch < hi; patch++ {
@@ -107,7 +108,7 @@ func visionEmbedTokens(w VisionEmbedderWeights, plan FlowPlan, image []float32, 
 			row := patches[patch*plan.VisionHidden : (patch+1)*plan.VisionHidden]
 			linearBiasRounded(row, gathered, w.Patch, w.PatchBias, 1)
 			geluExactRounded(row)
-			ropePatch2D(row, patch/shape.GridWidth, patch%shape.GridWidth, plan.VisionRopeTheta)
+			rope.turn(row, patch)
 		}
 	})
 	denseIn := plan.VisionHidden * plan.ImageMerge * plan.ImageMerge

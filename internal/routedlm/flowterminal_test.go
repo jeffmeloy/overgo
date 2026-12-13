@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"overgo/internal/tensor/dtype"
@@ -236,27 +237,42 @@ func TestVisionGatherLayouts(t *testing.T) {
 	}
 }
 
-// Rope: half per axis (x first), adjacent pairs, angle = pos*theta^(-2p/half).
-func TestRopePatch2DSmallCase(t *testing.T) {
-	theta := 100.0
-	row := []float32{1, 0, 1, 0}
-	ropePatch2D(row, 0, 0, theta) // both positions zero: identity
-	for i, w := range []float32{1, 0, 1, 0} {
-		if row[i] != w {
-			t.Fatalf("zero-position rope changed row: %v", row)
+// TestPatchRopeTurnsTheServedGridAsTheFormulaDoes holds the patch rotary embedding's table (patchRope) to the formula of
+// media_patch_rope_2d, evaluated afresh for every element as the vision embedding had evaluated it at every step: half
+// a row per axis, x first, adjacent pairs, pair p of a position pos turned by pos*theta^(-2p/half) with the F32 cosine
+// and sine, F32 products and sums and a single BF16 round. Every patch row of the 2048 x 2048 picture the scorecard
+// times must come out bit for bit, so the served picture, and its exact pins, cannot move.
+func TestPatchRopeTurnsTheServedGridAsTheFormulaDoes(t *testing.T) {
+	// SenseNova-U1's config.json: patch_size 16, downsample_ratio 0.5, vision_config.hidden_size 1024 and
+	// rope_theta_vision 10000; noise_scale_base_image_seq_len 64.
+	plan := FlowPlan{VisionPatch: 16, ImageMerge: 2, VisionHidden: 1024, VisionRopeTheta: 10000, NoiseScaleBase: 64}
+	shape := testcheck.Must(plan.ImagePlan(2048, 2048))(t)
+	rows := shape.GridHeight * shape.GridWidth
+	got := make([]float32, rows*plan.VisionHidden)
+	for index := range got {
+		// BF16 values of both signs and many magnitudes, as the patch projection stores them.
+		got[index] = dtype.RoundBF16(float32(math.Sin(float64(index)) * math.Exp2(float64(index%23-11))))
+	}
+	want := slices.Clone(got)
+	rope := newPatchRope(shape, plan.VisionHidden, plan.VisionRopeTheta)
+	half := plan.VisionHidden / 2
+	for patch := range rows {
+		rope.turn(got[patch*plan.VisionHidden:(patch+1)*plan.VisionHidden], patch)
+		row := want[patch*plan.VisionHidden : (patch+1)*plan.VisionHidden]
+		for part, pos := range [...]int{patch % shape.GridWidth, patch / shape.GridWidth} {
+			for pair := range half / 2 {
+				angle := float64(pos) * math.Pow(plan.VisionRopeTheta, -2.0*float64(pair)/float64(half))
+				c, s := float32(math.Cos(angle)), float32(math.Sin(angle))
+				d := part*half + 2*pair
+				a, b := row[d], row[d+1]
+				row[d], row[d+1] = dtype.RoundBF16(a*c-b*s), dtype.RoundBF16(a*s+b*c)
+			}
 		}
 	}
-	row = []float32{1, 0, 1, 0}
-	ropePatch2D(row, 2, 1, theta) // dim=4, half=2: x-pair angle=1, y-pair angle=2
-	wantAt := func(angle float64, a, b float32) (float32, float32) {
-		c, s := float32(math.Cos(angle)), float32(math.Sin(angle))
-		return dtype.RoundBF16(a*c - b*s), dtype.RoundBF16(a*s + b*c)
-	}
-	x0, x1 := wantAt(1, 1, 0)
-	y0, y1 := wantAt(2, 1, 0)
-	for i, w := range []float32{x0, x1, y0, y1} {
-		if row[i] != w {
-			t.Fatalf("rope row = %v, want %v", row, []float32{x0, x1, y0, y1})
+	for index := range want {
+		if math.Float32bits(got[index]) != math.Float32bits(want[index]) {
+			patch, element := index/plan.VisionHidden, index%plan.VisionHidden
+			t.Fatalf("patch %d element %d = %v (%#08x), the formula's %v (%#08x)", patch, element, got[index], math.Float32bits(got[index]), want[index], math.Float32bits(want[index]))
 		}
 	}
 }

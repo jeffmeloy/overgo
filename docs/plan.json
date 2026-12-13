@@ -96,24 +96,6 @@
       ]
     },
     {
-      "id": "sensenova-vision-rope",
-      "title": "SenseNova's patch rotary angles are evaluated once per request, not at every step",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Build the patch rotary table once when the flow session opens and apply it each step, every element bit-identical to the formula.",
-          "verify": "go test ./internal/routedlm -count=1 -run '^TestPatchRopeTurnsTheServedGridAsTheFormulaDoes$'",
-          "files": [
-            "internal/routedlm/flowterminal.go",
-            "internal/routedlm/flowperipheral_cuda.go",
-            "internal/routedlm/flowterminal_test.go",
-            "internal/routedlm/flowterminal_model_test.go"
-          ],
-          "rationale": "Note: The patch rotary embedding recomputed Pow, Cos and Sin per patch per step (flowperipheral_cuda.go:294): 541 ms a step at 2048x2048, about 27 s of 120 s integration. A table built once (0.6 ms) applies in 16 ms a step. Exact pins and the real-artifact terminal must hold on the card. Then re-measure scorecard-regressed-32302de5df125913: its baseline loaded warm, now loads cold (11e4f6a25), 6.4-8.9 s of the gap."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-32302de5df125913",
       "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
       "steps": [

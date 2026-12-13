@@ -972,13 +972,14 @@
       "title": "Review selector cost alongside deferred runtime cleanup",
       "steps": [
         {
-          "id": "tags-decision",
-          "title": "Keep the minimum test selectors that preserve portable builds and complete coverage",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
+          "id": "selection-check",
+          "title": "Every test is compiled by exactly one run's build, read from the lane table, and no tagged test sits where it only skips",
+          "verify": "go test -tags=wholetree ./internal/landing -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
           "files": [
-            "internal/repoanalysis"
+            "internal/landing/test_selection_wholetree_test.go",
+            "internal/landing/cuda_synthetic_wholetree_test.go"
           ],
-          "rationale": "Note: SQA-779. Compare exact package and test identities per required host, cgo, CUDA and integration build on the same inputs. Replay a known fault where checks consolidate. Reject renamed-away, skipped or uncovered cases even when totals match. Keep portability boundaries. Migrate callers together only on equivalent detection and measured time saved or a concrete fix. Otherwise keep existing selectors."
+          "rationale": "From test-selection/tags-decision's work: keep every selector (6,437 tests, each run by exactly one run; no consolidation saves a run). The check reads the runs' builds from landing's lane table, so it lives in internal/landing (repoanalysis's external tests may not import landing, and a second table was SQA-737's defect); it replaces TestEveryTestFileBuildsWhereARunBuildsIt."
         }
       ]
     },
@@ -1718,5 +1719,40 @@
         "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol"
       }
     }
+  ],
+  "campaign_obligations": [
+    {
+      "test": "overgo/internal/audioparity.TestSpeechAlignmentAcceptance",
+      "since": "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92",
+      "why": "SQA-806"
+    },
+    {
+      "test": "overgo/internal/audioparity.TestSpeakerDiarizationAcceptance",
+      "since": "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92",
+      "why": "SQA-806"
+    },
+    {
+      "test": "overgo/internal/audioparity.TestASRModelSwitchAcceptance",
+      "since": "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92",
+      "why": "SQA-806"
+    },
+    {
+      "test": "overgo/internal/audioparity.TestASRLiveOperationsAcceptance",
+      "since": "aa109b1a88c2df5a0e60ac942e30d7ba5d882a92",
+      "why": "SQA-806"
+    },
+    {
+      "test": "overgo/internal/server.TestModelJourneyFirstRun",
+      "since": "3fa95d798436e20a8395f510020d41e36cdcbb76",
+      "why": "SQA-812"
+    },
+    {
+      "test": "overgo/cmd/train.TestTrainingCommandRunsAWorkbenchRewardRun",
+      "since": "8d82ffb7abb948fd92c2a7080ad1fca8334bc015",
+      "why": "SQA-814"
+    }
+  ],
+  "campaign_paired_evidence": [
+    "docs/verification/gemma-native-precision.json"
   ]
 }

@@ -74,7 +74,7 @@ func TestScorecardGapsBecomeProposals(t *testing.T) {
 	baseline := scorecard.Record{Commit: "a", Rows: []scorecard.Row{scoredRow(t, source, "alpha", recipe.TaskInference, 0.5, 0, measured)}}
 	image := scoredRow(t, source, "gamma", recipe.TaskImageGen, 0.5, 0, unmeasured)
 	image.Cells[metric.Throughput] = scorecard.Cell{Reason: "image-gen returns its output whole", NotApplicable: true}
-	published := scorecard.Record{Commit: "b", Name: "scorecard-20260929T120000Z.json", Rows: []scorecard.Row{
+	published := scorecard.Record{Commit: "b", Name: "scorecard-20260929T120000Z.json", Digest: "b0", Rows: []scorecard.Row{
 		scoredRow(t, source, "alpha", recipe.TaskInference, 0.4, 0.25, unmeasured),
 		scoredRow(t, source, "beta", recipe.TaskInference, 0.7, 0, unmeasured),
 		image,
@@ -94,10 +94,11 @@ func TestScorecardGapsBecomeProposals(t *testing.T) {
 	var keys []string
 	for _, item := range document.Items {
 		keys = append(keys, item.ID)
-		// A decline's row carries the value its cell is to be restored to, which no later pass rewrites.
+		// A decline's row carries the value its cell is to be restored to and the record it was filed from, which no later
+		// pass rewrites.
 		verify := "go run ./cmd/validate -scorecard -gap " + item.ID
 		if item.ID == decline {
-			verify += " -target 0.5"
+			verify += " -target 0.5 -filed scorecard-20260929T120000Z.json@b0"
 		}
 		if len(item.Steps) != 1 || item.Steps[0].Verify != verify || !slices.Equal(item.Steps[0].Files, []string{plan.Path}) || !strings.Contains(item.Steps[0].Rationale, published.Name) {
 			t.Fatalf("row %+v is not verified by its gap closing on the store's scorecard with triage file scope [%s]", item, plan.Path)
@@ -197,8 +198,9 @@ func TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain(t *testing.T) {
 		t.Fatalf("a cycle against the record before it proposed %d row(s), %v; want the one decline", added, err)
 	}
 	document, err := plan.Load(improver.plan)
-	if err != nil || len(document.Items) != 1 || !strings.HasPrefix(document.Items[0].ID, "scorecard-regressed-") || !strings.HasSuffix(document.Items[0].Steps[0].Verify, " -target 0.5") {
-		t.Fatalf("plan = %+v (%v), want the decline's row, to be restored to 0.5", document.Items, err)
+	newest, _ := testcheck.Must(scorecard.OpenHistory(t.Context(), store))(t).Newest()
+	if err != nil || len(document.Items) != 1 || !strings.HasPrefix(document.Items[0].ID, "scorecard-regressed-") || !strings.HasSuffix(document.Items[0].Steps[0].Verify, " -target 0.5 -filed "+newest.Name+"@"+newest.Digest) {
+		t.Fatalf("plan = %+v (%v), want the decline's row, to be restored to 0.5, filed from %s", document.Items, err, newest.Name)
 	}
 }
 

@@ -81,7 +81,7 @@ func TestAReconvertedModelKeepsItsDeclines(t *testing.T) {
 	if pairs := heir.Pairs(records[len(records)-1]); len(pairs) != 1 || pairs[0].Before == nil || pairs[0].Before.Model != converted || pairs[0].After.Model != native {
 		t.Errorf("the pairs of the model in the converted model's place = %+v, want it beside the converted model's row", pairs)
 	}
-	filing, target := History{records: records}, map[string]float64{open[0].Key: open[0].Target}
+	filing, target := History{records: records}, map[string]Target{open[0].Key: {Value: open[0].Target}}
 	if err := filing.Restored(heir.Rows, target); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
 		t.Errorf("the open row's key on the model in its place at 30 = %v, want found and open", err)
 	}

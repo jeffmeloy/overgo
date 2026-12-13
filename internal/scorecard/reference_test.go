@@ -84,7 +84,7 @@ func TestScorecardUsesCompatibleFixedReferencesAndMetricSpecificEvidence(t *test
 	}
 	for ms, want := range map[float64]bool{108: true, 109: false} {
 		rows := read(metric.Load, Cell{Value: ms, Unit: "ms", Contract: load, Start: runrecord.LoadStartDropped}).Rows
-		if err := filing.Restored(rows, map[string]float64{key: 108}); (err == nil) != want || err != nil && !strings.Contains(err.Error(), "not back at its restoration target 108") {
+		if err := filing.Restored(rows, map[string]Target{key: {Value: 108}}); (err == nil) != want || err != nil && !strings.Contains(err.Error(), "not back at its restoration target 108") {
 			t.Errorf("the cell at %v ms against its target of 108 = %v, want restored %t", ms, err, want)
 		}
 	}

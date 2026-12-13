@@ -382,7 +382,8 @@ func gitWrite(ctx context.Context, directory string, arguments ...string) error 
 // Propose appends a row for each gap the plan does not hold, owned by the
 // plan's lane and verified by the gap closing on the scorecard the store
 // holds, and reports how many it added. A row that exists is never rewritten,
-// so a decline's row keeps the value it was first to be restored to. A
+// so a decline's row keeps the value it was first to be restored to and the
+// record it was filed from, whatever record is published after. A
 // decline of a held-out quality its readings' cases do not support is
 // printed and not filed (scorecard.Supported), and so is a gap the plan's
 // campaign does not take (leftBecause).
@@ -412,7 +413,13 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 		}
 		verify := "go run ./cmd/validate -scorecard -gap " + gap.Key
 		if gap.Restore {
-			verify += " -target " + strconv.FormatFloat(gap.Target, 'g', -1, targetBits)
+			// A decline's target is bound to the record it was filed from, by its name and the SHA-256 of its bytes: that
+			// filing's reference, as the history judges it, alone sets the target (scorecard.History.Restored), however the
+			// row moves or leaves the plan. A record not read from its published bytes binds nothing, and files no decline.
+			if published.Name == "" || published.Digest == "" {
+				return added, fmt.Errorf("%s (%s) is not filed: the record %q it was found on was not read from its published bytes, so nothing binds its target", gap.Key, gap.Title, published.Name)
+			}
+			verify += " -target " + strconv.FormatFloat(gap.Target, 'g', -1, targetBits) + " -filed " + scorecard.Target{Record: published.Name, Digest: published.Digest}.Filing()
 		}
 		// A gap that opens again after its row landed is filed under its key and the scorecard it was found on: under the
 		// key alone, a landing refuses the row as a landed step reopened, and nine rows the measurement at 3a7b3877d filed

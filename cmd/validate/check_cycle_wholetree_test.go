@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
+	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 )
 
@@ -34,7 +35,7 @@ func TestTheRestorationPlanHoldsOnlyTheSixMatchedTargets(t *testing.T) {
 		} `json:"items"`
 	}
 	testcheck.NoError(t, json.Unmarshal(data, &document))
-	targets := testcheck.Must(func() (map[string]float64, error) { targets, _, err := planTargets(data); return targets, err }())(t)
+	targets := testcheck.Must(func() (map[string]scorecard.Target, error) { targets, _, err := planTargets(data); return targets, err }())(t)
 	filed := regexp.MustCompile(`^Restore (.+) to (\S+) `)
 	var substituted []string
 	for _, item := range document.Items {
@@ -45,7 +46,7 @@ func TestTheRestorationPlanHoldsOnlyTheSixMatchedTargets(t *testing.T) {
 		}
 		title := testcheck.Must(strconv.ParseFloat(match[2], 64))(t)
 		// A title prints the target to nine digits (scorecard.Gap.Title).
-		if strconv.FormatFloat(target, 'g', 9, 64) != strconv.FormatFloat(title, 'g', 9, 64) {
+		if strconv.FormatFloat(target.Value, 'g', 9, 64) != strconv.FormatFloat(title, 'g', 9, 64) {
 			substituted = append(substituted, match[1])
 		}
 	}
@@ -61,7 +62,7 @@ func TestTheRestorationPlanHoldsOnlyTheSixMatchedTargets(t *testing.T) {
 	held := testcheck.Must(restorationTargets(t.Context(), root, restorationPlan))(t)
 	for key, target := range targets {
 		if held[key] != target {
-			t.Errorf("%s is held to %g, the restoration plan's %g", key, held[key], target)
+			t.Errorf("%s is held to %v, the restoration plan's %v", key, held[key], target)
 		}
 	}
 	if extra := slices.DeleteFunc(slices.Collect(maps.Keys(held)), func(key string) bool { _, pinned := targets[key]; return pinned }); len(extra) != 0 {

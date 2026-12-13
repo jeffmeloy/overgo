@@ -39,7 +39,7 @@ func TestAPublicationFilesOnlyItsCampaignsGaps(t *testing.T) {
 	quality := uncompared.Cells[metric.Quality]
 	quality.Compared = ""
 	uncompared.Cells[metric.Quality] = quality
-	published := scorecard.Record{Commit: "b", Name: "scorecard-20261210T062900Z.json", Rows: []scorecard.Row{
+	published := scorecard.Record{Commit: "b", Name: "scorecard-20261210T062900Z.json", Digest: "b0", Rows: []scorecard.Row{
 		scoredRow(t, source, "alpha", recipe.TaskInference, 0.4, 0.25, unmeasured), unscored, uncompared,
 	}}
 	gaps := published.Gaps(&baseline)

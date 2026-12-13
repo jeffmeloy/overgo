@@ -244,7 +244,7 @@ func TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing(t *testing.T) {
 	pinned := commit(document(row(pinnedKey, "2.5")), "pinned")
 	commit(document(row(pinnedKey, "2.5"), row(leftKey, "7e-05")), "filed")
 	commit(document(row(pinnedKey, "2.5")), "landed")
-	if targets, err := restorationTargets(ctx, repo, pinned); err != nil || !maps.Equal(targets, map[string]float64{pinnedKey: 2.5, leftKey: 7e-05}) {
+	if targets, err := restorationTargets(ctx, repo, pinned); err != nil || !maps.Equal(targets, map[string]scorecard.Target{pinnedKey: {Value: 2.5}, leftKey: {Value: 7e-05}}) {
 		t.Fatalf("restoration targets after the second decline's row left = %v, %v; want both declines at the targets they were filed with", targets, err)
 	}
 

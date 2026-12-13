@@ -20,21 +20,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "filing",
-          "title": "Keep the reference and measurement conditions with every future restoration target when the loop files it.",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestDeclineFilingPreservesItsReferenceAcrossRepublication$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestRestorationReplaysTheFiledAllowanceOnce$'",
-          "files": [
-            "cmd/loop",
-            "internal/scorecard",
-            "internal/runrecord",
-            "cmd/validate"
-          ],
-          "rationale": "Bind the key and exact target to immutable scorecard and observation IDs, reference window, source commit, model, recipe, workload, preset, protocol, policy, environment and libraries, cache state where applicable, direction, units, value and margin. Reuse stored records. Prove restart, refiling and row removal preserve the binding and apply the margin once. File incomplete evidence as an open obligation. Reject changed or missing bindings even if a later reading has the same value.",
-          "depends_on": [
-            "linux-evidence/recover"
-          ]
-        },
-        {
           "id": "reconstruct",
           "title": "Implement matched reconstruction of missing controls with the historical implementation. Freeze the comparison before measuring current code.",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestReconstructedControlsRequireMatchedAttempts$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationReusesOnlyExactEvidence$'",

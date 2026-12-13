@@ -538,7 +538,7 @@ func TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget(t *testing.T) {
 		"within the noise of it": {rows(0.8, 0.7*(1-1e-8)), ""},
 		"another model's cell":   {[]Row{{Model: testutil.ArtifactID(t, artifact.KindModel, "other"), Task: recipe.TaskInference, Cells: row(0.8, 0.7).Cells, Heldout: row(0.8, 0.7).Heldout}}, "no measured cell carries its key"},
 	} {
-		err := filing.Restored(test.rows, map[string]float64{first[0].Key: 0.7})
+		err := filing.Restored(test.rows, map[string]Target{first[0].Key: {Value: 0.7}})
 		if test.open == "" && err != nil || test.open != "" && (err == nil || !strings.Contains(err.Error(), test.open)) {
 			t.Errorf("%s: Restored = %v, want it open saying %q (none: closed)", name, err, test.open)
 		}

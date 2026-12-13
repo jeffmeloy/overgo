@@ -23,13 +23,13 @@ import (
 // it was read from, with the page-cache start each attempt's own record in store states (recordedStarts); and why the
 // target is open. A start a reading did not record is recovered only where every one of its attempts' own records
 // states one start: no value, date or other attempt recovers it. It reads, and grants nothing.
-func restorationInventory(ctx context.Context, output io.Writer, root string, store *overgodb.Store, history scorecard.History, targets map[string]float64) error {
+func restorationInventory(ctx context.Context, output io.Writer, root string, store *overgodb.Store, history scorecard.History, targets map[string]scorecard.Target) error {
 	keys := slices.Sorted(maps.Keys(targets))
 	lives, err := planLives(ctx, root, keys)
 	if err != nil {
 		return err
 	}
-	filed := map[string]float64{}
+	filed := map[string]scorecard.Target{}
 	for _, key := range keys {
 		if target, moved := lives[key].filedAt(targets[key]); moved {
 			filed[key] = target
@@ -42,7 +42,7 @@ func restorationInventory(ctx context.Context, output io.Writer, root string, st
 	inventory := history.Restorations(targets)
 	fmt.Fprintf(output, "restoration inventory: %d targets, each once by its key; it grants no restoration and no cycle credit\n", len(inventory))
 	for _, restoration := range inventory {
-		fmt.Fprintf(output, "- %s %s %s %s %q: target %g\n  plan: %s\n", restoration.Key, restoration.Row, restoration.Task, restoration.Column, restoration.Measure,
+		fmt.Fprintf(output, "- %s %s %s %s %q: target %v\n  plan: %s\n", restoration.Key, restoration.Row, restoration.Task, restoration.Column, restoration.Measure,
 			restoration.Target, lives[restoration.Key].say())
 		sets := []scorecard.Restoration{restoration}
 		if earlier, moved := original[restoration.Key]; moved {
@@ -50,14 +50,14 @@ func restorationInventory(ctx context.Context, output io.Writer, root string, st
 		}
 		for _, set := range sets {
 			if len(set.Sources) == 0 {
-				fmt.Fprintf(output, "  target %g: set by nothing the history holds\n", set.Target)
+				fmt.Fprintf(output, "  target %g: set by nothing the history holds\n", set.Target.Value)
 			}
 			for _, source := range set.Sources {
 				recovery, err := recordedStarts(ctx, store, source)
 				if err != nil {
 					return fmt.Errorf("%s: %w", restoration.Key, err)
 				}
-				fmt.Fprintf(output, "  target %g: set by %s: %g %s, allowed %g, under %s\n    %d attempts: %s\n    %s\n", set.Target, source.From, source.Value, source.Unit,
+				fmt.Fprintf(output, "  target %g: set by %s: %g %s, allowed %g, under %s\n    %d attempts: %s\n    %s\n", set.Target.Value, source.From, source.Value, source.Unit,
 					source.Allowed, source.Conditions(), len(source.Attempts), joinIDs(source.Attempts), recovery)
 			}
 		}
@@ -124,11 +124,11 @@ func joinIDs(ids []artifact.ID) string {
 	return strings.Join(said, ", ")
 }
 
-// planEvent is a key's check as a revision of the plan left it: filed with a target (held), checked with none
-// (untargeted) or left out.
+// planEvent is a key's check as a revision of the plan left it: filed with a target and the filing it names (held),
+// checked with none (untargeted) or left out.
 type planEvent struct {
 	revision         string
-	target           float64
+	target           scorecard.Target
 	held, untargeted bool
 }
 
@@ -173,7 +173,7 @@ func planLives(ctx context.Context, root string, keys []string) (map[string]plan
 
 // filedAt is the target the key was filed with by the filing whose check holds target: the revision that filed it after
 // the plan last left it out, before the first revision that holds target, where the plan has moved it to target since.
-func (life planLife) filedAt(target float64) (float64, bool) {
+func (life planLife) filedAt(target scorecard.Target) (scorecard.Target, bool) {
 	holds := slices.IndexFunc(life, func(event planEvent) bool { return event.held && event.target == target })
 	began := 0
 	for at := range holds + 1 {
@@ -182,7 +182,7 @@ func (life planLife) filedAt(target float64) (float64, bool) {
 		}
 	}
 	if holds < 0 {
-		return 0, false
+		return scorecard.Target{}, false
 	}
 	return life[began].target, life[began].held && life[began].target != target
 }
@@ -196,9 +196,9 @@ func (life planLife) say() string {
 	for at, event := range life {
 		switch {
 		case event.held && (at == 0 || !life[at-1].held && !life[at-1].untargeted):
-			said[at] = fmt.Sprintf("filed at %g in %.12s", event.target, event.revision)
+			said[at] = fmt.Sprintf("filed at %v in %.12s", event.target, event.revision)
 		case event.held:
-			said[at] = fmt.Sprintf("moved to %g in %.12s", event.target, event.revision)
+			said[at] = fmt.Sprintf("moved to %v in %.12s", event.target, event.revision)
 		case event.untargeted:
 			said[at] = fmt.Sprintf("checked with no target in %.12s", event.revision)
 		default:

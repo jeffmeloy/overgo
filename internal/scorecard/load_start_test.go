@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -221,7 +222,7 @@ func TestRestorationRequiresTheOriginalMeasurementConditions(t *testing.T) {
 			last := len(records) - 1
 			records[last-1], records[last] = records[last], records[last-1]
 		}
-		err := (History{records: records}).CheckCampaign("baseline", map[string]float64{key: test.target})
+		err := (History{records: records}).CheckCampaign("baseline", map[string]Target{key: {Value: test.target}})
 		switch {
 		case test.open == "" && err != nil:
 			t.Errorf("%s: the campaign does not close: %v", test.name, err)
@@ -282,24 +283,24 @@ func TestMissingLoadStatesCannotProveRestoration(t *testing.T) {
 		name    string
 		history []Record
 		now     Record
-		targets map[string]float64
+		targets map[string]Target
 		open    []string
 	}{
 		{"a faster load of an unrecorded start, the decline filed against loads of unrecorded starts", unrecorded, record(metric.Load, "load phase", 95, ""),
-			map[string]float64{unrecordedGap.Key: unrecordedGap.Target}, []string{unrecordedGap.Key + " is open: the reference record 7 filed it against", unmatched}},
+			map[string]Target{unrecordedGap.Key: {Value: unrecordedGap.Target}}, []string{unrecordedGap.Key + " is open: the reference record 7 filed it against", unmatched}},
 		{"a load of the value of the reading a plan set its target to, neither start recorded", unrecorded[:6], record(metric.Load, "load phase", 101, ""),
-			map[string]float64{unrecordedGap.Key: 101}, []string{unrecordedGap.Key + " is open: the reading of record 2 it was set to", unmatched}},
+			map[string]Target{unrecordedGap.Key: {Value: 101}}, []string{unrecordedGap.Key + " is open: the reading of record 2 it was set to", unmatched}},
 		{"a faster prefill, the decline filed against prefills", prefills, record(metric.FirstOutput, "time to prefill", 95, ""),
-			map[string]float64{prefillGap.Key: prefillGap.Target}, nil},
+			map[string]Target{prefillGap.Key: {Value: prefillGap.Target}}, nil},
 		{"a faster load from dropped files, the decline filed against loads from dropped files", dropped, record(metric.Load, "load phase", 95, runrecord.LoadStartDropped),
-			map[string]float64{droppedGap.Key: droppedGap.Target}, nil},
+			map[string]Target{droppedGap.Key: {Value: droppedGap.Target}}, nil},
 		{"the same, the decline found again at its target by a later record", append(slices.Clone(dropped), record(metric.Load, "load phase", 128, runrecord.LoadStartDropped)),
-			record(metric.Load, "load phase", 95, runrecord.LoadStartDropped), map[string]float64{droppedGap.Key: droppedGap.Target}, nil},
+			record(metric.Load, "load phase", 95, runrecord.LoadStartDropped), map[string]Target{droppedGap.Key: {Value: droppedGap.Target}}, nil},
 		{"a load of the value two different readings from dropped files read", append(slices.Clone(dropped[:6]), record(metric.Load, "load phase", 101, runrecord.LoadStartDropped)),
-			record(metric.Load, "load phase", 101, runrecord.LoadStartDropped), map[string]float64{droppedGap.Key: 101},
+			record(metric.Load, "load phase", 101, runrecord.LoadStartDropped), map[string]Target{droppedGap.Key: {Value: 101}},
 			[]string{droppedGap.Key + " is open: 2 different readings set its target 101"}},
 		{"a faster load from dropped files, the decline filed under its own key and its recipe's", dropped, record(metric.Load, "load phase", 95, runrecord.LoadStartDropped),
-			map[string]float64{droppedGap.Key: droppedGap.Target, droppedGap.Aliases[0]: droppedGap.Target},
+			map[string]Target{droppedGap.Key: {Value: droppedGap.Target}, droppedGap.Aliases[0]: {Value: droppedGap.Target}},
 			[]string{droppedGap.Key + " is open: ", droppedGap.Aliases[0] + " is open: ", "name its one cell, so one decline holds two targets"}},
 	} {
 		err := History{records: test.history}.Restored(test.now.Rows, test.targets)
@@ -308,6 +309,70 @@ func TestMissingLoadStatesCannotProveRestoration(t *testing.T) {
 			t.Errorf("%s: not restored: %v", test.name, err)
 		case len(test.open) > 0 && (err == nil || slices.ContainsFunc(test.open, func(want string) bool { return !strings.Contains(err.Error(), want) })):
 			t.Errorf("%s: restored or open with %v; want it open saying each of %q", test.name, err, test.open)
+		}
+	}
+}
+
+// TestRestorationReplaysTheFiledAllowanceOnce holds a target that names its filing (Target.Record, Target.Digest) to
+// that filing alone (linux-evidence/filing). A load read six times near 100 ms from dropped files and then 130 ms files
+// a decline whose target is its reference's level and allowance, once; later readings widen what the cell's readings
+// allow. A reading at the target is back, and one a step past it is not, whatever later readings would allow: the
+// allowance stands in the target once. The same reading, faster still, does not restore a target whose filing is
+// published with other bytes, is not published, or files no decline of it at its value, though a decline or a reading of
+// the same value stands elsewhere in the history; a target that names no filing is read from the history as before.
+func TestRestorationReplaysTheFiledAllowanceOnce(t *testing.T) {
+	t.Parallel()
+	model := testutil.ArtifactID(t, artifact.KindModel, "filed allowance model")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "filed allowance environment")
+	scope := testutil.ArtifactID(t, artifact.KindRecipe, "filed allowance recipe")
+	// record is the record named name whose row's load from dropped files reads value, from an attempt of its own.
+	record := func(name string, value float64) Record {
+		row := Row{Model: model, Name: "filed allowance", Task: recipe.TaskImageGen, Cells: map[metric.Name]Cell{}}
+		for _, column := range metric.Columns {
+			row.Cells[column] = gap("not read by this test")
+		}
+		row.Cells[metric.Load] = Cell{Value: value, Unit: "ms", Environment: environment, Start: runrecord.LoadStartDropped,
+			Contract: Contract{Metric: "load phase", Origin: originServing, Scope: scope}, Source: testutil.ArtifactID(t, artifact.KindEvidence, "filed allowance "+name)}
+		return Record{Name: name, Digest: name + " bytes", Rows: []Row{row}}
+	}
+	var records []Record
+	for index, value := range []float64{100, 101, 99, 100, 102, 100, 130, 128, 92, 127} {
+		records = append(records, record(fmt.Sprintf("record %d", index), value))
+	}
+	reference := Reference(History{records: records[:7]})
+	gaps := slices.DeleteFunc(records[6].Gaps(reference), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+	referenced := reference.Rows[0].Cells[metric.Load]
+	if len(gaps) != 1 || gaps[0].Target != referenced.Value+referenced.allowed {
+		t.Fatalf("130 ms after six readings near 100 ms files %+v; want one decline to %g, its reference's level and allowance", gaps, referenced.Value+referenced.allowed)
+	}
+	key, filed := gaps[0].Key, Target{Value: gaps[0].Target, Record: records[6].Name, Digest: records[6].Digest}
+	past := math.Nextafter(filed.Value, math.Inf(1))
+	if later := Reference(History{records: append(slices.Clone(records), record("now", past))}).Rows[0].Cells[metric.Load]; later.allowed <= past-filed.Value {
+		t.Fatalf("the later readings allow %g; want more than the step past the target, %g", later.allowed, past-filed.Value)
+	}
+	republished := slices.Clone(records)
+	republished[6].Digest = "other bytes"
+	before := Target{Value: filed.Value, Record: records[5].Name, Digest: records[5].Digest}
+	for _, test := range []struct {
+		name    string
+		history []Record
+		target  Target
+		now     float64
+		open    string
+	}{
+		{"a reading at the filed target", records, filed, filed.Value, ""},
+		{"a reading a step past it", records, filed, past, "not back at its restoration target"},
+		{"the filing published again with other bytes", republished, filed, referenced.Value, "is published as sha256 other bytes, not as the sha256 record 6 bytes it was filed from"},
+		{"a filing no record holds", records, Target{Value: filed.Value, Record: "gone", Digest: "gone bytes"}, referenced.Value, "the record that filed it, gone, is not published"},
+		{"a filing that files no decline of it", records, before, referenced.Value, fmt.Sprintf("the record that filed it, record 5, files no decline of it at %g", filed.Value)},
+		{"a target that names no filing", records, Target{Value: filed.Value}, filed.Value, ""},
+	} {
+		err := History{records: test.history}.Restored(record("now", test.now).Rows, map[string]Target{key: test.target})
+		switch {
+		case test.open == "" && err != nil:
+			t.Errorf("%s: not restored: %v", test.name, err)
+		case test.open != "" && (err == nil || !strings.Contains(err.Error(), key+" is open: ") || !strings.Contains(err.Error(), test.open)):
+			t.Errorf("%s: restored or open with %v; want it open saying %q", test.name, err, test.open)
 		}
 	}
 }

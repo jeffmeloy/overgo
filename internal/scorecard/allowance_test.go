@@ -124,7 +124,7 @@ func TestEveryAllowanceIsDerivedForItsColumn(t *testing.T) {
 	peaks := series(metric.PeakMemory, serving("peak device memory"), here, append(repeat(5650920832), 5650921340), nil)
 	declined := peaks[len(peaks)-1].Rows[0]
 	key := regressionKey(declined, metric.PeakMemory, declined.Cells[metric.PeakMemory])
-	if err := (History{records: peaks}).Restored([]Row{declined}, map[string]float64{key: 5650920832}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+	if err := (History{records: peaks}).Restored([]Row{declined}, map[string]Target{key: {Value: 5650920832}}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
 		t.Errorf("a peak memory 508 bytes above its target = %v, want it open, not back at its target", err)
 	}
 

@@ -446,6 +446,18 @@ func TestOpenGapRefusesIncompatibleRestoration(t *testing.T) {
 			case test.open != "" && (err == nil || !strings.Contains(err.Error(), gaps[0].Key+" is open") || !strings.Contains(err.Error(), test.open)):
 				t.Errorf("the store's %g against the target %g set under another environment = (%v, %q), want it open saying %q", now, gaps[0].Target, err, output.String(), test.open)
 			}
+			if test.open != "" {
+				return
+			}
+			// The row the loop files binds the target to the record it was filed from (-filed): bound to it as published, the
+			// gap closes; bound to other bytes of that record, it stays open, whatever the store's reading.
+			for filing, open := range map[string]string{newest.Name + "@" + newest.Digest: "", newest.Name + "@" + strings.Repeat("0", len(newest.Digest)): "is published as sha256 " + newest.Digest} {
+				output.Reset()
+				err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", gaps[0].Key, "-target", strconv.FormatFloat(gaps[0].Target, 'g', -1, 64), "-filed", filing}, &output)
+				if open == "" && err != nil || open != "" && (err == nil || !strings.Contains(err.Error(), open)) {
+					t.Errorf("the store's %g against the target %g filed by %s = (%v, %q), want it open saying %q, or closed where that is empty", now, gaps[0].Target, filing, err, output.String(), open)
+				}
+			}
 		})
 	}
 }

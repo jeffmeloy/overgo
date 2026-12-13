@@ -112,7 +112,7 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 		for _, value := range append(slices.Repeat([]float64{test.target}, fewestReadings), 2*test.target) {
 			filing.records = append(filing.records, Record{Rows: []Row{at(timing(value, 0, 0))}})
 		}
-		if err := filing.Restored([]Row{row}, map[string]float64{key: test.target}); (err == nil) != test.restored || err != nil && !strings.Contains(err.Error(), "not back at its restoration target") {
+		if err := filing.Restored([]Row{row}, map[string]Target{key: {Value: test.target}}); (err == nil) != test.restored || err != nil && !strings.Contains(err.Error(), "not back at its restoration target") {
 			t.Errorf("%s = %v, want restored %t: a decline is restored by reaching its target, never by the cell's own spread", test.name, err, test.restored)
 		}
 	}
@@ -147,7 +147,7 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 	if again := declines(settled...); len(again) != 0 {
 		t.Errorf("declines of a throughput at 80 for nine readings = %+v, want none: 100 has left the readings it is judged by, and 80 is what it holds", again)
 	}
-	if err := (History{records: append(slices.Clone(history), fell)}).Restored(stayed.Rows, map[string]float64{key: 100}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target 100") {
+	if err := (History{records: append(slices.Clone(history), fell)}).Restored(stayed.Rows, map[string]Target{key: {Value: 100}}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target 100") {
 		t.Errorf("a throughput still at 80 against its target of 100 = %v, want found and not restored", err)
 	}
 }

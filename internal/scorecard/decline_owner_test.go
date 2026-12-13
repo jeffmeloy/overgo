@@ -54,7 +54,7 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 		t.Errorf("the next publication at that level filed %+v, want the same decline under %s", again, decline.Key)
 	}
 	// Its target is below the accepted level: the row's verifier reads the cell open there.
-	filing, target := published(plain, accepted), map[string]float64{decline.Key: decline.Target}
+	filing, target := published(plain, accepted), map[string]Target{decline.Key: {Value: decline.Target}}
 	if err := filing.Restored([]Row{row(accepted)}, target); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
 		t.Errorf("the decline's verifier at the accepted level reads %v, want it open", err)
 	}

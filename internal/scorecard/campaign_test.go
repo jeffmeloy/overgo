@@ -46,7 +46,7 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 			Direction: runrecord.DirectionMaximize, Value: 1}
 		return Record{Name: name, Rows: []Row{row}}
 	}
-	check := func(why string, records []Record, targets map[string]float64, want, not string) {
+	check := func(why string, records []Record, targets map[string]Target, want, not string) {
 		t.Helper()
 		err := (History{records: records}).CheckCampaign("frozen", targets)
 		switch {
@@ -61,12 +61,12 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	// The baseline filed its load as a decline from the 99 ms the record before it read five times, to be restored to 99.
 	set, frozen := record("set", 99), record("frozen", 100)
 	key := regressionKey(frozen.Rows[0], metric.Load, frozen.Rows[0].Cells[metric.Load])
-	target := map[string]float64{key: 99}
+	target := map[string]Target{key: {Value: 99}}
 
 	check("a baseline with nothing after it", []Record{set, frozen}, nil, "a record published after it", "")
 	check("a load back at its target", []Record{set, frozen, record("restored", 99)}, target, "", "")
 	check("a load short of its target", []Record{set, frozen, record("short", 100)}, target, key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
-	check("a target nothing filed and no cell carries", []Record{set, frozen, record("restored", 99)}, map[string]float64{"scorecard-regressed-0123456789abcdef": 99},
+	check("a target nothing filed and no cell carries", []Record{set, frozen, record("restored", 99)}, map[string]Target{"scorecard-regressed-0123456789abcdef": {Value: 99}},
 		"scorecard-regressed-0123456789abcdef is open: no measured cell carries its key", "")
 	elsewhere := record("elsewhere", 99)
 	elsewhere.Machine = runrecord.Machine{Host: "other", OS: "linux", Arch: "amd64"}

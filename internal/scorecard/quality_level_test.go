@@ -56,7 +56,7 @@ func TestASlowQualityDeclineIsFiledAgainstItsLevel(t *testing.T) {
 		t.Fatalf("six cases gone from the level: kept %+v and dropped %q, want both qualities filed", kept, dropped)
 	}
 	// The row filed for the decline finds its cell by the key and reads it not yet back at its target.
-	if err := (History{records: records}).Restored(records[last].Rows, map[string]float64{kept[0].Key: kept[0].Target}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+	if err := (History{records: records}).Restored(records[last].Rows, map[string]Target{kept[0].Key: {Value: kept[0].Target}}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
 		t.Fatalf("the decline's verifier reads %v, want its cell found and not restored", err)
 	}
 	for _, gap := range kept {

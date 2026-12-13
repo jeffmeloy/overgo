@@ -39,7 +39,7 @@ func (finding CampaignFinding) Error() string {
 
 // CheckCampaign judges the history's newest record for a campaign's close, each problem one error of those it joins
 // (CampaignFindings).
-func (history History) CheckCampaign(baseline string, targets map[string]float64) error {
+func (history History) CheckCampaign(baseline string, targets map[string]Target) error {
 	findings, err := history.CampaignFindings(baseline, targets)
 	if err != nil {
 		return err
@@ -63,7 +63,7 @@ func (history History) CheckCampaign(baseline string, targets map[string]float64
 // start, or that too few readings judge, is unknown (holds), and an unknown is a problem here as a decline is, though a
 // cycle files no row for one. So is a row whose activation is stale, and a carried reading the run owed (Record.Carry).
 // The newest record may be the baseline itself, published again after it, which compares the baseline with itself.
-func (history History) CampaignFindings(baseline string, targets map[string]float64) ([]CampaignFinding, error) {
+func (history History) CampaignFindings(baseline string, targets map[string]Target) ([]CampaignFinding, error) {
 	start := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == baseline })
 	now, ok := history.Newest()
 	if !ok || start < 0 || start == len(history.records)-1 {
@@ -108,5 +108,6 @@ func (history History) CampaignFindings(baseline string, targets map[string]floa
 			}
 		}
 	}
-	return append(findings, history.restorations(now.Rows, targets, history.restorationSources(targets))...), nil
+	sources, unbound := history.restorationSources(targets)
+	return append(findings, history.restorations(now.Rows, targets, sources, unbound)...), nil
 }

@@ -82,7 +82,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	document := testcheck.Must(plan.Load(world.plan))(t)
 	filed := slices.DeleteFunc(document.Items, func(item plan.Item) bool { return !strings.HasPrefix(item.ID, "scorecard-regressed-") })
 	restore := " -target " + strconv.FormatFloat(quiet, 'g', -1, targetBits)
-	if len(filed) != 1 || !strings.HasSuffix(filed[0].Steps[0].Verify, restore) || !strings.Contains(filed[0].Steps[0].Rationale, fmt.Sprint(prompt)) {
+	if len(filed) != 1 || !strings.Contains(filed[0].Steps[0].Verify, restore+" -filed ") || !strings.Contains(filed[0].Steps[0].Rationale, fmt.Sprint(prompt)) {
 		var rows []string
 		for _, item := range filed {
 			rows = append(rows, item.Steps[0].Verify+": "+item.Steps[0].Rationale)

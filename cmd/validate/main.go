@@ -119,6 +119,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	publish := flags.Bool("publish", false, "with -scorecard: write it as the newest record in the scorecards directory beside the store and list what moved since the previous record")
 	gap := flags.String("gap", "", "with -scorecard: fail while the gap this key names is open on the scorecard the store holds, compared with the measurements published before it; the verifier of the row the loop proposed for it")
 	target := flags.Float64("target", math.NaN(), "with -gap, for the key of a decline: the value its cell is to be restored to, which the row carries from the cycle that found the decline")
+	filed := flags.String("filed", "", "with -target: the published record whose decline the target was filed from, its name and the SHA-256 of its bytes joined by @, as the row the loop filed names it; only that filing sets the target")
 	passedSince := flags.String("passed-since", "", "answer from the passes the lanes and the landings keep whether each test named after the flags, <package>.<Test>, last passed at this commit or one descending from it: a step whose evidence is the slow tests' asks this, never their log (passes-query)")
 	lanesPassed := flags.String("lanes-passed-at", "", "answer from the lanes' records the trunk keeps whether one whole slow run passed at this commit: every cycle lane's last pass, and every package's of a lane run package by package, is of it; a run cut to what changed passes no package it cut (slow-whole)")
 	testReads := flags.String("reads", "", "run the tests of this package (./dir) once, with no kept pass, and say what their test binary read and how often the trunk's last commits moved each input outside the package, which reruns it under go test's cache (observed-inputs/measure)")
@@ -259,9 +260,15 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		}
 		defer store.Close()
 		if *gap != "" {
-			var restoreTo *float64
+			var restoreTo *scorecard.Target
 			if !math.IsNaN(*target) {
-				restoreTo = target
+				parsed, err := scorecard.ParseTarget(*target, *filed)
+				if err != nil {
+					return err
+				}
+				restoreTo = &parsed
+			} else if *filed != "" {
+				return errors.New("-filed names the filing of a -target, and none is given")
 			}
 			return openGap(ctx, store, *root, storeRoot, *gap, restoreTo, output)
 		}

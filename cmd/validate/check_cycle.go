@@ -355,15 +355,16 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 
 // restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the
 // plan at revision pinned filed it with, and those every revision of the plan since, and the plan in the checkout at
-// root, file at theirs: a decline filed since whose row has left the plan, landed or retired, keeps its target, which the
-// checkout's plan alone had lost. A decline a later plan holds to another target than an earlier one, or checks with no
-// target, has had its target moved.
-func restorationTargets(ctx context.Context, root, pinned string) (map[string]float64, error) {
+// root, file at theirs, each with the filing it names: a decline filed since whose row has left the plan, landed or
+// retired, keeps its target and its filing, which the checkout's plan alone had lost. A decline a later plan holds to
+// another target or filing than an earlier one, its filing dropped included, or checks with no target, has had its
+// target moved.
+func restorationTargets(ctx context.Context, root, pinned string) (map[string]scorecard.Target, error) {
 	revisions, err := gitauthority.Query(ctx, root, "rev-list", "--reverse", pinned+"..HEAD", "--", plan.Path)
 	if err != nil {
 		return nil, err
 	}
-	targets := map[string]float64{}
+	targets := map[string]scorecard.Target{}
 	held := map[string]string{}
 	take := func(name string, data []byte) error {
 		filed, untargeted, err := planTargets(data)
@@ -372,12 +373,12 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]fl
 		}
 		for _, key := range untargeted {
 			if target, kept := targets[key]; kept {
-				return fmt.Errorf("%s is checked with no target in %s where %s filed %g", key, name, held[key], target)
+				return fmt.Errorf("%s is checked with no target in %s where %s filed %v", key, name, held[key], target)
 			}
 		}
 		for _, key := range slices.Sorted(maps.Keys(filed)) {
 			if was, kept := targets[key]; kept && was != filed[key] {
-				return fmt.Errorf("%s is held to %g in %s where %s filed %g", key, filed[key], name, held[key], was)
+				return fmt.Errorf("%s is held to %v in %s where %s filed %v", key, filed[key], name, held[key], was)
 			}
 			if _, kept := targets[key]; !kept {
 				targets[key], held[key] = filed[key], name
@@ -405,10 +406,12 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]fl
 }
 
 // planTargets reads each step of the plan document data whose check is validate's gap verifier (openGap), go run
-// ./cmd/validate -scorecard -gap <key> -target <value> as the loop files a decline: the target of each key, and the keys
-// checked with none. One key at two targets is refused. A plan of another revision is read for its checks alone, as
-// landing reads one for its steps, so a field the plan has gained or lost since does not refuse it.
-func planTargets(data []byte) (targets map[string]float64, untargeted []string, err error) {
+// ./cmd/validate -scorecard -gap <key> -target <value> -filed <filing> as the loop files a decline: the target of each
+// key with the filing it names (scorecard.ParseTarget), none where a decline filed before the loop named its filing
+// names none, and the keys checked with none. One key at two targets is refused. A plan of another revision is read
+// for its checks alone, as landing reads one for its steps, so a field the plan has gained or lost since does not
+// refuse it.
+func planTargets(data []byte) (targets map[string]scorecard.Target, untargeted []string, err error) {
 	var document struct {
 		Items []struct {
 			ID    string `json:"id"`
@@ -421,7 +424,7 @@ func planTargets(data []byte) (targets map[string]float64, untargeted []string, 
 	if err := json.Unmarshal(data, &document); err != nil {
 		return nil, nil, err
 	}
-	targets = map[string]float64{}
+	targets = map[string]scorecard.Target{}
 	for _, item := range document.Items {
 		for _, step := range item.Steps {
 			check, err := runrecord.ParseVerify(step.Verify)
@@ -443,10 +446,14 @@ func planTargets(data []byte) (targets map[string]float64, untargeted []string, 
 					if err != nil {
 						return nil, nil, fmt.Errorf("%s/%s: %w", item.ID, step.ID, err)
 					}
-					if was, held := targets[key]; held && was != value {
-						return nil, nil, fmt.Errorf("%s is held to %g and to %g", key, was, value)
+					filed, err := scorecard.ParseTarget(value, flagValue(fields, "-filed"))
+					if err != nil {
+						return nil, nil, fmt.Errorf("%s/%s: %w", item.ID, step.ID, err)
 					}
-					targets[key] = value
+					if was, held := targets[key]; held && was != filed {
+						return nil, nil, fmt.Errorf("%s is held to %v and to %v", key, was, filed)
+					}
+					targets[key] = filed
 				}
 			}
 		}

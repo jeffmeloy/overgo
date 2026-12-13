@@ -394,13 +394,14 @@ func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string
 // holds now, compared with the measurements published before it: the verifier
 // of the row the loop proposed for the gap. A decline's key names one cell and
 // target is the value it is to be restored to, which the row carries from the
-// cycle that first found the decline; the gap is closed when the cell is back at
-// it, read under the conditions of the reading the history says set it
+// cycle that first found the decline, with the record whose decline it was filed
+// from; the gap is closed when the cell is back at it, read under the conditions
+// of the reading that filing, or where it names none the history, says set it
 // (scorecard.History.Restored). A key that names no gap the
 // scorecard can propose fails too: it would read as closed for ever. The
 // measurements are those published beside the store at storeRoot, as the store
 // judges them now (scorecard.ReadHistory).
-func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key string, target *float64, output io.Writer) error {
+func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key string, target *scorecard.Target, output io.Writer) error {
 	if !scorecard.KnownGapKey(key) {
 		return fmt.Errorf("%q names no gap: a gap key is scorecard, a kind of gap and a task, or the decline of one cell, as the row the loop proposed carries it", key)
 	}
@@ -422,7 +423,7 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 		return err
 	}
 	if target != nil {
-		if err := history.Restored(current.Rows, map[string]float64{key: *target}); err != nil {
+		if err := history.Restored(current.Rows, map[string]scorecard.Target{key: *target}); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(output, "%s is closed.\n", key)

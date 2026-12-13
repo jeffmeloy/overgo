@@ -80,14 +80,25 @@ def start_qwen():
     if wait_http(QWEN_URL + "/health", timeout_sec=3):
         return
     stop_comfy()
-    gguf_candidates = sorted(Path("/content/llama_cpp").glob("*Swift*Qwen4*Q3_K_M*.gguf")) + sorted(
-        Path("/content/llama_cpp").glob("*Qwen4*.gguf")
-    )
-    gguf_candidates = [p for p in gguf_candidates if "mmproj" not in p.name.lower()]
-    if not gguf_candidates:
-        raise RuntimeError("No Qwen4 GGUF found under /content/llama_cpp")
-    gguf = gguf_candidates[0]
-    mmproj_candidates = sorted(Path("/content/llama_cpp").glob("*mmproj*.gguf"))
+    search_roots = [
+        Path("/content/overgo_data/models/Swift-Qwen4-35B-A3B-LiberShift"),
+        Path("/content/overgo_data/models"),
+        Path("/content/llama_cpp"),
+    ]
+    gguf = None
+    mmproj = None
+    for root in search_roots:
+        if not root.exists():
+            continue
+        cands = [p for p in sorted(root.rglob("*Swift*Qwen4*Q3_K_M*.gguf")) if "mmproj" not in p.name.lower()]
+        if cands:
+            gguf = cands[0]
+            mms = sorted(gguf.parent.glob("*mmproj*.gguf"))
+            if mms:
+                mmproj = mms[0]
+            break
+    if gguf is None:
+        raise RuntimeError("No Swift-Qwen4 GGUF found under /content/overgo_data/models or /content/llama_cpp")
     env = os.environ.copy()
     cuda_dirs = [
         "/content/llama_cpp",
@@ -105,8 +116,8 @@ def start_qwen():
         "--host", "127.0.0.1",
         "--port", "8081",
     ]
-    if mmproj_candidates:
-        cmd += ["--mmproj", str(mmproj_candidates[0])]
+    if mmproj is not None:
+        cmd += ["--mmproj", str(mmproj)]
     log = open("/content/qwen4_act1.log", "w")
     subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     if not wait_http(QWEN_URL + "/health", timeout_sec=120):

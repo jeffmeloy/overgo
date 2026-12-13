@@ -16,21 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-255b61214e7f9bda",
-      "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-255b61214e7f9bda -target 3495.043034000001",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "time to the whole output in ms, recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f. 3141.36199 to 3508.95532.\n\nNote: Scorecard scorecard-20261212T035053Z.json. ViTXL reconstruction uses hostmath in the decoder. The 367.6 ms increase matches the calibration cost removed in 042fdc984. Check specialized-proof at the existing target before large image work."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-59d564ead45b5f58",
       "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
       "steps": [
@@ -56,7 +41,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 58009.7972 to 64945.202.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Last attempts in 013459Z and 035053Z: prompt encoding took 6.70 then 13.16 s reading 32.45 GB. Denoising took 49.06 then 48.85 s. Check actual cache starts, file reads and transfer overlap. Keep the target."
+          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 58009.7972 to 64945.202.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Last attempts in 013459Z and 035053Z: prompt encoding took 6.70 then 13.16 s reading 32.45 GB. Denoising took 49.06 then 48.85 s. Check actual cache starts, file reads and transfer overlap. Keep the target. Separate prepareGeneration binding from encoding."
         }
       ]
     },
@@ -71,7 +56,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee. 125150.974 to 132867.177.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Last attempts in 013459Z and 035053Z: session lease took 6.06 then 13.22 s reading 33.38 GB. Integration took 118.61 then 118.52 s. Compare the weight path with Krea. Keep the target and verify independently."
+          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee. 125150.974 to 132867.177.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Last attempts in 013459Z and 035053Z: session lease took 6.06 then 13.22 s reading 33.38 GB. Integration took 118.61 then 118.52 s. Compare the weight path with Krea. Keep the target and verify independently. Check duplicate first-layer reads in BranchWeightBytes against metadata sizing."
         }
       ]
     },
@@ -133,9 +118,6 @@
           ],
           "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
           "depends_on": [
-            "scorecard-regressed-4f4c71f5d82471cf/do",
-            "scorecard-regressed-e1b6dd8ef99a22ad/do",
-            "scorecard-regressed-2af660c27dcb3d51/do",
             "scorecard-regressed-081dfaaf34e1c67a/do",
             "scorecard-regressed-255b61214e7f9bda/do",
             "scorecard-regressed-32302de5df125913/do",

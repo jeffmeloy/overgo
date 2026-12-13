@@ -45,8 +45,9 @@ import (
 // the reader names from its gate alone: an exact verification whose plan ran
 // the committed suite re-runs it through recipe verify -reverify against the
 // projector its activation binds, one the E4B serving producer published
-// against the committed oracle runs that producer into the selected store,
-// and an exact verification of another suite grounds nothing.
+// against the committed oracle re-runs recipe verify's protocol acceptance of
+// the committed protocol input against that projector into the selected
+// store, and an exact verification of another suite grounds nothing.
 func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
@@ -196,7 +197,7 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 
 	// A recipe that keeps no command, of a kind with no declared reason, still runs and still refuses.
 	refusals := map[string]string{
-		unrecorded.ModelName: "keeps no command", otherSuite.ModelName: "no committed exact suite or oracle grounds",
+		unrecorded.ModelName: "keeps no command", otherSuite.ModelName: "no committed exact suite or protocol input grounds",
 	}
 	refusing := 0
 	commands, environments := map[string][]string{}, map[string][]string{}
@@ -205,10 +206,10 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 		name, args, env, err := cellCommand(sel.ModelValidation, selected)
 		environments[sel.ModelName] = env
 		if sel.ModelName == protocol.ModelName {
-			if err != nil || name != "go" || !slices.Equal(args, protocolProducer) ||
-				!slices.Contains(env, protocolStore+selected) || !slices.Contains(env, protocolPublish) ||
-				!slices.Contains(env, protocolDevice) || !slices.Contains(env, wantEnv) {
-				t.Fatalf("%s %s bound (%q, %v, %v) under %v, want the serving producer publishing into the selected store", sel.ModelName, sel.Validation, name, args, err, env)
+			want := []string{"run", "./cmd/recipe", "verify", "-task", string(recipe.TaskProjection), "-protocol",
+				"-projector", projectorPaths[protocol.ModelName], "-input-file", e4bProtocol, "-reverify", protocol.Location}
+			if err != nil || name != "go" || !slices.Equal(args, want) || !slices.Contains(env, wantEnv) {
+				t.Fatalf("%s %s bound (%q, %v, %v) under %v, want the protocol acceptance %v re-verifying into the selected store", sel.ModelName, sel.Validation, name, args, err, env, want)
 			}
 			continue
 		}

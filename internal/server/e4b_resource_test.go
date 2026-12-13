@@ -5,13 +5,12 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -20,17 +19,68 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
+	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
-	"overgo/internal/modelintake"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/projector"
-	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
+	"overgo/internal/tokenizer"
 )
+
+// e4bServingTrace serves through the runner, keeping the prompt tokens of the request it last generated for, and
+// observes the device before generating, once the prompt is evaluated, and at each token.
+type e4bServingTrace struct {
+	*inference.Runner
+	ids            []tokenizer.TokenID
+	beforeGenerate func(context.Context) error
+	afterPrompt    func(context.Context) error
+	observationErr error
+	onToken        func(modelapi.TokenEvent) error
+	generationErr  error
+}
+
+func (r *e4bServingTrace) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	r.ids = slices.Clone(options.PromptTokenIDs)
+	if r.ids == nil {
+		var err error
+		r.ids, err = r.TokenizeText(prompt, true, options.ParseSpecial)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	if r.beforeGenerate != nil {
+		if err := r.beforeGenerate(ctx); err != nil {
+			return nil, "", err
+		}
+	}
+	if r.afterPrompt != nil {
+		callback := options.OnPromptEvaluated
+		options.OnPromptEvaluated = func(event modelapi.PromptEvaluation) {
+			r.observationErr = r.afterPrompt(ctx)
+			if callback != nil {
+				callback(event)
+			}
+		}
+	}
+	if r.onToken != nil {
+		callback := options.OnToken
+		options.OnToken = func(event modelapi.TokenEvent) error {
+			if err := r.onToken(event); err != nil {
+				return err
+			}
+			if callback != nil {
+				return callback(event)
+			}
+			return nil
+		}
+	}
+	ids, text, err := r.Runner.Generate(ctx, prompt, options)
+	r.generationErr = err
+	return ids, text, err
+}
 
 // TestE4BMediaResourceRecovery exercises real request preparation, projection,
 // interrupted generation and complete native-matching recovery. The first full
@@ -38,36 +88,23 @@ import (
 // reloads may grow it. The separate 32768-token text guard remains required.
 func TestE4BMediaResourceRecovery(t *testing.T) {
 	t.Parallel()
-	startedAll := time.Now()
-	publish := os.Getenv("OVERGO_E4B_PUBLISH_RESOURCES") == "1"
-	var revision string
-	if publish {
-		revision = testcheck.Must(runrecord.VerifyingCommit(testcheck.RepoRoot(t)))(t)
-	}
-	environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
-	var observations []runrecord.ServingObservation
-	var steps []runrecord.GateStep
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
-	store := overgodbtest.OpenReadOnly(t, roots.Store)
-	var paths []string
-	for _, input := range []struct {
-		id   string
-		kind artifact.LocationKind
-	}{
-		{"tensor-set:sha256:cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501", artifact.LocationFile},
-		{"tensor-set:sha256:185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e", artifact.LocationFile},
-		{"dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3", artifact.LocationDirectory},
-	} {
-		id := testcheck.Must(artifact.ParseID(input.id))(t)
-		path := testcheck.Must(artifact.AvailablePath(ctx, store, id, input.kind))(t)
-		paths = append(paths, path)
+	// E4B and its projector, read by name, activated in a store of the test's own with the model config E4B's checkpoint
+	// declares; the cases are the chat ones of E4B's committed protocol input (recipe verify -protocol): the live store
+	// had located the model, its projector and the LibriSpeech row the cases were drawn from and held the activation, and
+	// a switch had published this run's proof into it (store-pins/producers).
+	converted := filepath.Join(roots.Checkpoints, dataroot.ConversionDirectory)
+	paths := []string{filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"), filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf")}
+	activatedRoots, _, activation := activated.Store(t, paths[0], paths[1], filepath.Join(roots.Models, "gemma-4-E4B-it"))
+	input := testcheck.Must(evaluation.ParseProtocolInput(testcheck.Must(artifact.ReadContentFile(testcheck.FixturePath(t, "fixtures/e4b_protocol/cases.json")))(t)))(t)
+	input = testcheck.Must(input.Resolve(func(name string) ([]byte, error) { return artifact.ReadContentFile(testcheck.FixturePath(t, name)) }))(t)
+	var cases []evaluation.ProtocolCase
+	for _, test := range input.Cases {
+		if test.Route == "/v1/chat/completions" {
+			cases = append(cases, test)
+		}
 	}
-	candidate := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, paths[0], paths[1]))(t)
-	cases, oracleBytes := prepareE4BServingCases(t, ctx, paths[2])
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, store, paths[0], nil))(t)
-	identity := testcheck.Must(loaded.Identity())(t)
-	steps = append(steps, runrecord.GateStep{Name: "media-resource-contract", Phase: runrecord.PhaseTest, Outcome: runrecord.StepSucceeded, DurationNS: uint64(time.Since(startedAll)), Evidence: fmt.Sprintf("contract=e4b-media-resources-v1;oracle_sha256=%x;model_definition=%s;modes=6;reloads=3;cycles=3;actions=5", sha256.Sum256(oracleBytes), identity.Definition)})
 	observer := testcheck.Must(device.New(0))(t)
 	defer func() {
 		if err := observer.Close(); err != nil {
@@ -87,20 +124,20 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 	var ceiling devicestats.MemoryStats
 	for reload := range 3 {
 		t.Run(fmt.Sprintf("reload-%d", reload), func(t *testing.T) {
-			runner := testcheck.Must(modelcli.OpenRunner(ctx, roots.Store, paths[0], inference.OpenOptions{}))(t)
+			runner := testcheck.Must(modelcli.OpenRunner(ctx, activatedRoots.Store, paths[0], inference.OpenOptions{}))(t)
 			defer func() {
 				if err := runner.Close(); err != nil {
 					t.Error(err)
 				}
 			}()
-			projection := testcheck.Must(projector.OpenSession(ctx, paths[1], projector.OpenOptions{CUDA: true, MediaPreprocess: candidate.Processor}))(t)
+			projection := testcheck.Must(projector.OpenSession(ctx, paths[1], projector.OpenOptions{CUDA: true, MediaPreprocess: activation.Projection.Processor}))(t)
 			defer func() {
 				if err := projection.Close(); err != nil {
 					t.Error(err)
 				}
 			}()
 			trace := &e4bServingTrace{Runner: runner}
-			handler := testcheck.Must(New(Config{RuntimePolicy: runner.RuntimePolicy(), MaxConcurrent: 1, MaxTokens: 128, ImageProjector: projection, AudioProjector: projection, VideoFPS: 1, VideoMaxFrames: 2}, trace))(t)
+			handler := testcheck.Must(New(Config{RuntimePolicy: runner.RuntimePolicy(), MaxConcurrent: 1, MaxTokens: 128, ImageProjector: projection, AudioProjector: projection, VideoFPS: input.Video.FPS, VideoMaxFrames: input.Video.MaxFrames}, trace))(t)
 			defer func() {
 				if err := handler.Close(); err != nil {
 					t.Error(err)
@@ -115,7 +152,6 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			var projectionPeak uint64
 			var phaseSample runrecord.ServingHardwareSample
 			var requestStarted time.Time
-			var currentCycle, action int
 			trace.beforeGenerate = func(callCtx context.Context) error {
 				language, err := runner.DeviceMemoryStats(callCtx)
 				if err != nil {
@@ -142,7 +178,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 				phaseSample = runrecord.ServingHardwareSample{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(time.Since(requestStarted)), DeviceCurrentBytes: language.CurrentBytes + media.CurrentBytes, DevicePeakBytes: max(projectionPeak, language.PeakBytes+media.CurrentBytes), DeviceAllocations: language.Allocations + media.Allocations}
 				return nil
 			}
-			request := func(test e4bServingCase, interrupt string) {
+			request := func(test evaluation.ProtocolCase, interrupt string) {
 				t.Helper()
 				if _, err := projection.DeviceMemoryStats(ctx, true); err != nil {
 					t.Fatal(err)
@@ -164,26 +200,23 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 						return injected
 					}
 				}
-				encoded := encodeE4BServingRequest(t, runner, test, "/v1/chat/completions")
 				response := httptest.NewRecorder()
-				beforeLanguage, beforeMedia := memory()
 				started := time.Now()
 				requestStarted = started
-				handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(encoded)).WithContext(callCtx))
+				handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(test.Body)).WithContext(callCtx))
 				if trace.observationErr != nil || phaseSample.Stage != runrecord.ServingHardwarePrefill {
 					t.Fatalf("missing prefill observation: %v", trace.observationErr)
 				}
-				if !slices.Equal(trace.ids, test.promptIDs) {
-					t.Fatalf("%s prompt differs from native oracle", test.name)
+				if !slices.Equal(trace.ids, test.PromptIDs) {
+					t.Fatalf("%s prompt differs from native oracle", test.Name)
 				}
-				actual := ""
 				if interrupt != "" {
 					want := injected
 					if interrupt == "cancel" {
 						want = context.Canceled
 					}
 					if callbacks == 0 || !errors.Is(trace.generationErr, want) {
-						t.Fatalf("%s %s did not interrupt actual generation: callbacks=%d err=%v", test.name, interrupt, callbacks, trace.generationErr)
+						t.Fatalf("%s %s did not interrupt actual generation: callbacks=%d err=%v", test.Name, interrupt, callbacks, trace.generationErr)
 					}
 				} else {
 					var result struct {
@@ -193,41 +226,19 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 						}
 					}
 					testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
-					if response.Code != http.StatusOK || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" || !slices.Contains(test.outputs, result.Choices[0].Message.Content) {
-						t.Fatalf("%s recovery differs from complete native output: HTTP %d %s", test.name, response.Code, response.Body.String())
+					if response.Code != http.StatusOK || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" || !test.Answers(result.Choices[0].Message.Content) {
+						t.Fatalf("%s recovery differs from complete native output: HTTP %d %s", test.Name, response.Code, response.Body.String())
 					}
-					actual = result.Choices[0].Message.Content
 				}
 				language, media := memory()
 				peak := max(projectionPeak, language.PeakBytes+media.CurrentBytes)
 				if projectionPeak == 0 || peak < language.CurrentBytes+media.CurrentBytes {
 					t.Fatal("missing or inconsistent device peak")
 				}
-				duration := uint64(time.Since(started))
-				outcome, failure := executionOutcome(trace.generationErr)
-				observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{
-					Model: runner.ModelID(), Recipe: candidate.Definition.ID, Environment: environment.ID, Task: recipe.TaskInference,
-					Outcome: outcome, Failure: failure, StartedUnixNS: started.UnixNano(), MeasuredNS: duration,
-					SessionReused: currentCycle != 0 || action != 0 || test.name != cases[0].name,
-					Usage:         runrecord.ServingUsage{InputTokens: uint64(len(trace.ids)), InputBytes: uint64(len(encoded)), OutputBytes: uint64(response.Body.Len())},
-					Resources:     runrecord.ServingResources{PeakDeviceBytes: peak},
-					Hardware: []runrecord.ServingHardwareSample{
-						{Stage: runrecord.ServingHardwareStart, DeviceCurrentBytes: beforeLanguage.CurrentBytes + beforeMedia.CurrentBytes, DevicePeakBytes: beforeLanguage.CurrentBytes + beforeMedia.CurrentBytes, DeviceAllocations: beforeLanguage.Allocations + beforeMedia.Allocations},
-						phaseSample,
-						{Stage: runrecord.ServingHardwareFinish, ElapsedNS: duration, DeviceCurrentBytes: language.CurrentBytes + media.CurrentBytes, DevicePeakBytes: peak, DeviceAllocations: language.Allocations + media.Allocations},
-					},
-				}))(t)
-				observations = append(observations, observation)
-				promptBytes := testcheck.Must(json.Marshal(trace.ids))(t)
-				evidence := testcheck.Must(json.Marshal(map[string]any{"observation": observation.ID, "output_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(actual))), "input_sha256": fmt.Sprintf("%x", sha256.Sum256(encoded)), "prompt_sha256": fmt.Sprintf("%x", sha256.Sum256(promptBytes)), "mode": test.name, "reload": reload, "cycle": currentCycle, "action": action}))(t)
-				steps = append(steps, runrecord.GateStep{Name: fmt.Sprintf("media-r%d-c%d-%s-a%d", reload, currentCycle, test.name, action), Phase: runrecord.PhaseTest, Outcome: runrecord.StepSucceeded, DurationNS: duration, Evidence: string(evidence)})
-				action++
-				t.Logf("mode=%s interrupt=%q wall=%s peak=%d retained=%d allocations=%d", test.name, interrupt, time.Since(started), peak, language.CurrentBytes+media.CurrentBytes, language.Allocations+media.Allocations)
+				t.Logf("mode=%s interrupt=%q wall=%s peak=%d retained=%d allocations=%d", test.Name, interrupt, time.Since(started), peak, language.CurrentBytes+media.CurrentBytes, language.Allocations+media.Allocations)
 			}
 			for cycle := range 3 {
-				currentCycle = cycle
 				for _, test := range cases {
-					action = 0
 					request(test, "")
 					request(test, "cancel")
 					request(test, "")
@@ -246,7 +257,6 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			}
 			language, media := memory()
 			owned := language.CurrentBytes + media.CurrentBytes
-			releaseStarted := time.Now()
 			before := freeDevice()
 			testcheck.NoError(t, errors.Join(handler.Close(), projection.Close(), runner.Close()))
 			after := freeDevice()
@@ -260,35 +270,10 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 				t.Fatal("closed runner accepted generation")
 			}
 			t.Logf("reload=%d released=%d owned=%d", reload, after-before, owned)
-			release := testcheck.Must(json.Marshal(map[string]uint64{"before": before, "after": after, "owned": owned}))(t)
-			steps = append(steps, runrecord.GateStep{Name: fmt.Sprintf("media-release-%d", reload), Phase: runrecord.PhaseTest, Outcome: runrecord.StepSucceeded, DurationNS: uint64(time.Since(releaseStarted)), Evidence: string(release)})
 		})
 		if t.Failed() {
 			return
 		}
 	}
-	if publish && !t.Failed() {
-		current, err := runrecord.VerifyingCommit(testcheck.RepoRoot(t))
-		if err != nil || current != revision {
-			t.Fatalf("resource producer source changed: %v", err)
-		}
-		writer := overgodbtest.Create(t, roots.Store)
-		testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, writer, candidate))
-		record := testcheck.Must(runrecord.NewGateRecord(candidate.Definition.ID, environment.ID, revision, runrecord.OutcomeSucceeded, "", uint64(time.Since(startedAll)), steps))(t)
-		batch := testcheck.Must(record.Batch("validation/media-resources/" + record.Result.ID.String()))(t)
-		content := testcheck.Must(environment.Content())(t)
-		batch.Contents = append(batch.Contents, content)
-		for _, observation := range observations {
-			content := testcheck.Must(observation.Content())(t)
-			batch.Contents = append(batch.Contents, content)
-			batch.Lineage = append(batch.Lineage, observation.Lineage()...)
-			batch.Lineage = append(batch.Lineage, artifact.DependencyLineage(record.Result.ID, observation.ID)...)
-		}
-		if _, err := artifact.CommitBatch(ctx, writer, batch); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("published media resource proof: gate=%s run=%s recipe=%s observations=%d; no quality or promotion credit", record.Result.ID, record.Run.ID, candidate.Definition.ID, len(observations))
-	}
-
 	t.Log("6 modes x 3 reloads x 3 cycles: 162 complete native-matching generations, 54 cancellations, 54 consumer errors; projector and language allocation windows, stable retention and verified release; producer check only, no corpus-quality or promotion credit")
 }

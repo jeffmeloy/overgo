@@ -648,7 +648,8 @@ const pictureManifest = "pictures"
 
 // producerReads are the committed files in the checkout at root a cell's producer reads by its own path or through a
 // manifest, read by the producer's own reader: a DNA guard's smoke oracles and the references they declare, the pictures
-// a training proof's picture manifest names, and the files an exact projection suite's cases name, wherever they stand.
+// a training proof's picture manifest names, the files an exact projection suite's cases name, wherever they stand, and
+// the media a protocol input's cases send.
 func producerReads(root string, cell ModelValidation) ([]string, error) {
 	switch {
 	case dnaGuard(cell):
@@ -687,6 +688,16 @@ func producerReads(root string, cell ModelValidation) ([]string, error) {
 			return nil, err
 		}
 		return suite.ProjectionFiles()
+	case cell.Grounding == protocolInput:
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(protocolInput)))
+		if err != nil {
+			return nil, err
+		}
+		input, err := evaluation.ParseProtocolInput(data)
+		if err != nil {
+			return nil, err
+		}
+		return input.MediaFiles(), nil
 	}
 	return nil, nil
 }

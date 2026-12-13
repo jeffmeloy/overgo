@@ -1168,19 +1168,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "producers",
-          "title": "cmd/validate produces the E4B protocol and resource proofs itself, and the tests that did keep checks over stores of their own",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestE4BProofsAreProducedByValidate$'",
-          "files": [
-            "cmd/validate",
-            "internal/server"
-          ],
-          "rationale": "cmd/validate produces the E4B protocol proof (projection_proof.go) and the resource proof media_coverage.go reads itself; e4b_modalities and e4b_resource keep their checks over stores of their own.",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "audio-references",
           "title": "The audioparity references are testdata and references, and no audioparity test opens the live store",
           "verify": "go test ./internal/audioparity -count=1 -run '^TestAudioReferencesReadNoStore$'",

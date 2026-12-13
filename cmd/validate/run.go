@@ -68,7 +68,7 @@ func reacquireCommand(cell ModelValidation, store string) (string, []string, err
 		}
 		return "go", args, nil
 	case projectionProof:
-		args, _, err := projectionRun(cell, store)
+		args, err := projectionRun(cell)
 		if err != nil {
 			return "", nil, err
 		}
@@ -841,7 +841,7 @@ func cellCommand(cell ModelValidation, store string) (name string, args, environ
 		args, err = trainingRun(cell)
 		name = "go"
 	case projectionProof:
-		args, environment, err = projectionRun(cell, store)
+		args, err = projectionRun(cell)
 		name = "go"
 	default:
 		name, args, err = reacquireCommand(cell, store)

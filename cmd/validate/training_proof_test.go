@@ -45,6 +45,7 @@ func TestEveryTrainingProofRunsFromItsRecipe(t *testing.T) {
 		testcheck.WriteTextFile(t, root, suite, "{}\n")
 	}
 	testcheck.WriteTextFile(t, root, protocolOracle, "fixture\n")
+	testcheck.WriteTextFile(t, root, e4bProtocol, "fixture\n")
 	publish := func(content artifact.Content, err error) artifact.ID {
 		t.Helper()
 		testcheck.NoError(t, err)

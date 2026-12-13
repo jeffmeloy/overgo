@@ -309,6 +309,10 @@
       "obtained": [
         "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): docs/SPEC.md, sha256 194542c41b2e113bafac9ba3f80f7eb46808f8c8287285e0285e791920f0e945, lines 461-467 (§14's corrected-rate worked examples and their declared tolerance)"
       ]
+    },
+    {
+      "path": "fixtures/e4b_protocol/cases.json",
+      "recorded": "E4B's eighteen protocol cases, each of six input modes over the three serving routes, written once from the request preparation TestE4BHTTPModalities had done in internal/server (6ca79e2c3) when it moved to recipe verify's protocol input (store-pins/producers): each case's prompt tokens and accepted answers are fixtures/e4b_multimodal_golden.json's native FP32 and BF16 SDPA captures of checkpoint ee0ef6023621cff504d758262d4e04895a5af4a2, and the identities it names are the media it sends, held to their bytes: the picture and the LibriSpeech clean validation waveform of row 2277-149896-0000 the captures read (the oracle's image_sha256 and audio_wav_sha256), that picture mirrored, and the two pictures as a lossless PNG-codec Matroska clip"
     }
   ]
 }

@@ -61,6 +61,7 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 	testcheck.WriteTextFile(t, repository, "cmd/evaluate/main.go", "package main\n\n"+imports+"\nfunc main() {}\n")
 	// The committed data a dry run's projection grounding reads.
 	testcheck.WriteTextFile(t, repository, protocolOracle, "fixture\n")
+	testcheck.WriteTextFile(t, repository, e4bProtocol, "fixture\n")
 	for _, suite := range projectionSuites {
 		testcheck.WriteTextFile(t, repository, suite, "{}\n")
 	}

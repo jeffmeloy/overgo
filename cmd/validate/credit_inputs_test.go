@@ -16,8 +16,8 @@ import (
 )
 
 // TestACellsCreditFollowsWhatItRunsAndReads holds SQA-687 and SQA-688's second half: a cell is credited while what its
-// command builds and reads is as it was, and only that. The E4B projection proof runs go test -tags modeltest over
-// internal/server, so its test file, a file only its tag builds and the fixture tree it reads stand it again; the guard
+// command builds and reads is as it was, and only that. The E4B projection proof runs recipe verify's protocol
+// acceptance, so the command, its protocol input and the media the input sends stand it again; the guard
 // runs cmd/longform over a committed corpus; the dit proof trains on fixtures/wan, which its recorded command names; an
 // exact projection suite is read with the pictures its cases name, in another suite's directory, and the moss proof's
 // picture manifest with the pictures it names; a DNA guard's smoke reads the committed oracles and the reference they declare; and an edit to a package
@@ -34,13 +34,13 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 		"go.mod":                                        "module overgo\n\ngo 1.26\n",
 		"internal/server/server.go":                     "package server\n\n// Serve serves.\nfunc Serve() int { return 1 }\n",
 		"internal/server/tagged.go":                     "//go:build modeltest\n\npackage server\n\nconst tagged = 1\n",
-		"internal/server/e4b_modalities_test.go":        "//go:build modeltest\n\npackage server\n\nimport \"testing\"\n\nfunc TestE4BHTTPModalities(t *testing.T) { _ = tagged }\n",
 		"internal/latentvideo/bounds.go":                "package latentvideo\n\nconst bound = 1\n",
 		"cmd/longform/main.go":                          "package main\n\nfunc main() {}\n",
 		"cmd/train/main.go":                             "package main\n\nfunc main() {}\n",
 		"cmd/recipe/main.go":                            "package main\n\nfunc main() {}\n",
 		"cmd/validate/main.go":                          "package main\n\nfunc main() {}\n",
-		protocolOracle:                                  "{\"cases\": []}\n",
+		e4bProtocol:                                     `{"media": {"fixtures/e4b_protocol/audio.wav": "file:sha256:370a4ebdc663ee7e78b53f8a1b2cd4ae068c8574e04fc4d6e96245bfadb85042"}, "cases": [{"name": "audio", "route": "/v1/chat/completions", "body": {"data": "@base64:fixtures/e4b_protocol/audio.wav"}}]}` + "\n",
+		"fixtures/e4b_protocol/audio.wav":               "a recording\n",
 		guardCorpus:                                     "a guard's text\n",
 		"fixtures/wan/g3_denoise.json":                  "{\"seed\": 1}\n",
 		exactSuite:                                      `{"cases": [{"name": "image-0", "prompt": "{\"kind\": \"image\", \"files\": [{\"kind\": \"image\", \"path\": \"docs/verification/fixtures/qwen27/image-0.png\"}], \"text\": [\"\", \"a\"]}"}]}`,
@@ -59,7 +59,7 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 	dit := &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-fixtures", "fixtures/wan", "-schedule-index", "0", "-model-dir", elsewhere("wan")}}
 	moss := &trainingworkflow.RecordedCommand{Route: "moss", Args: []string{"-pictures", mossPictures, "-size", "64", "-model", elsewhere("moss")}}
 	cells := map[string]ModelValidation{
-		"proof": {Model: model, ModelName: "e4b", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: protocolOracle},
+		"proof": {Model: model, ModelName: "e4b", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: e4bProtocol, Location: elsewhere("e4b"), Projector: elsewhere("e4b-projector")},
 		"guard": {Model: model, ModelName: "guarded", Kind: recipe.TaskInference, Validation: guardValidation, Recipe: recipeID, Location: elsewhere("model")},
 		"dit":   {Model: model, ModelName: "wan", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Recorded: dit, Location: elsewhere("wan")},
 		"exact": {Model: model, ModelName: "qwen27", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: exactSuite, Location: elsewhere("weights"), Projector: elsewhere("projector")},
@@ -76,14 +76,15 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 		file, content string
 		stood         []string
 	}{
-		{"internal/server/e4b_modalities_test.go", "", []string{"proof"}},
-		{"internal/server/tagged.go", "", []string{"proof"}},
-		{protocolOracle, "{\"cases\": [1]}\n", []string{"proof"}},
+		{"cmd/recipe/main.go", "", []string{"exact", "proof"}},
+		{"internal/server/tagged.go", "", nil},
+		{e4bProtocol, files[e4bProtocol] + "\n", []string{"proof"}},
+		{"fixtures/e4b_protocol/audio.wav", "another recording\n", []string{"proof"}},
 		{guardCorpus, "", []string{"guard"}},
 		{"internal/latentvideo/bounds.go", "", nil},
-		{"fixtures/wan/g3_denoise.json", "{\"seed\": 2}\n", []string{"dit", "proof"}},
+		{"fixtures/wan/g3_denoise.json", "{\"seed\": 2}\n", []string{"dit"}},
 		{"docs/verification/fixtures/qwen27/image-0.png", "", []string{"exact"}},
-		{"fixtures/moss/training-pictures/pic.png", "", []string{"moss", "proof"}},
+		{"fixtures/moss/training-pictures/pic.png", "", []string{"moss"}},
 		{"docs/verification/measured_models.json", "{\"edited\": true}\n", nil},
 		{smokeOraclePath, "[{\"reference_file\": \"docs/verification/smoke-carbon-reference.json\", \"claim\": \"edited\"}]\n", []string{"dna"}},
 		{"docs/verification/smoke-carbon-reference.json", "[{}]\n", []string{"dna"}},

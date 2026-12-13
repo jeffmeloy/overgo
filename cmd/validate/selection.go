@@ -36,9 +36,9 @@ type ModelValidation struct {
 	Inapplicable   string      `json:"inapplicable,omitzero"` // why the model's declared evaluation domains exclude the cell
 	OperatorOnly   bool        `json:"operator_only,omitzero"`
 	OperatorReason string      `json:"operator_reason,omitzero"`
-	// Grounding is the committed exact suite or oracle a projection recipe's
-	// verification ran, and Projector the projector an exact projection suite
-	// runs on; Recorded is the command a training recipe keeps, the run that
+	// Grounding is the committed exact suite or protocol input a projection
+	// recipe's verification ran, and Projector the projector its proof runs
+	// on; Recorded is the command a training recipe keeps, the run that
 	// verified it, which its proof re-runs (groundTraining).
 	Grounding string                            `json:"grounding,omitzero"`
 	Projector string                            `json:"projector,omitzero"`

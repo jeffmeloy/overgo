@@ -89,7 +89,7 @@ func run() error {
 	inputFile := flags.String("input-file", "", "a file holding the task input, in place of -input (verify, run)")
 	recorded := flags.Bool("recorded", false, "re-verify a model whose active inference recipe this build no longer derives, on the exact suite its accepted verification ran, read from the store, and activate the recipe this build derives once every case passes (verify -task inference, no -input)")
 	reverify := flags.Bool("reverify", false, "re-verify the model's active projection recipe on the verification this run records; refused when the code derives another recipe (verify -task projection)")
-	protocol := flags.Bool("protocol", false, "the input lists protocol cases sent through the serving handlers, each with its expected answer, in place of an exact suite; the verification is published only when every case is accepted and the closed runtime leaves no device bytes (verify -task inference)")
+	protocol := flags.Bool("protocol", false, "the input lists protocol cases sent through the serving handlers, each with the answers it accepts, in place of an exact suite; the verification is published only when every case is accepted and the closed runtime leaves no device bytes (verify -task inference or projection)")
 	alias := flags.String("alias", "", "OvergoDB model alias (run)")
 	selection := flags.String("selection", string(modelrecipe.SessionWarm), "alias session selection: pin | warm | spillover (run)")
 	fresh := flags.Bool("fresh", false, "run the request as its own operation, where an identical request this build already answered is answered with what the store kept of it (run)")
@@ -164,7 +164,7 @@ func run() error {
 				return residencyErr
 			}
 			if selectedTask == recipe.TaskProjection {
-				return verifyProjection(repository, path, roots.ResolveModelPath(*projectorPath), rawInput, sessionOverride, residency, *reverify)
+				return verifyProjection(repository, path, roots.ResolveModelPath(*projectorPath), rawInput, sessionOverride, residency, *reverify, *protocol)
 			}
 			return verifyInference(repository, path, rawInput, sessionOverride, residency, *protocol)
 		}

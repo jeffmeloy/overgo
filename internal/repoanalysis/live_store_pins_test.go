@@ -116,13 +116,12 @@ func readsLiveStore(source string) (bool, error) {
 // store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
 // reading was their only value, store-pins/frozen-inputs the frozen requests to references, and
 // store-pins/activated-store and render-request the served and rendering models to stores of their own activated from
-// the models' files; these wait on a change outside a test: a producer that writes the store moved out of its test, the
-// browser journey's store prepared without the live one, or a reason to load real weights.
+// the models' files, and store-pins/producers E4B's protocol producer to recipe verify over a committed input; these
+// wait on a change outside a test: the audio references read without a store, the browser journey's store prepared
+// without the live one, or a reason to load real weights.
 var liveStoreInputs = map[string]string{
 	"internal/audioparity/reference_roots_test.go":             "the reference store it hands the CPU acceptances, and the retained alignment annotation located there",
 	"internal/audioparity/second_asr_test.go":                  "the second ASR's captures and their tensors, kept as store content",
-	"internal/server/e4b_resource_test.go":                     "E4B's activation and locations, and a publication its switch writes into the live store",
-	"internal/server/e4b_modalities_test.go":                   "E4B's activation and locations, the protocol producer validate -run publishes through",
 	"internal/server/webui_browser_library_validation_test.go": "the browser journey's store, prepared from the live one",
 	"internal/server/webui_browser_preparation_test.go":        "the browser journey's store, prepared from the live one",
 	// Each reads its model's location or activation there, and loads real weights with no reason

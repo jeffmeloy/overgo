@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +40,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/server"
-	"overgo/internal/strictjson"
 	"overgo/internal/tokenizer"
 )
 
@@ -56,7 +57,13 @@ func verifyInference(
 	}
 	var suite evaluation.ExactSuite
 	var exactPlan evaluation.ExactPlan
-	if !protocol {
+	var protocolInput evaluation.ProtocolInput
+	var digest string
+	if protocol {
+		if protocolInput, digest, err = readProtocol(input, artifact.ReadContentFile); err != nil {
+			return err
+		}
+	} else {
 		if err := json.Unmarshal([]byte(input), &suite); err != nil {
 			return fmt.Errorf("recipe: decode inference suite: %w", err)
 		}
@@ -74,14 +81,15 @@ func verifyInference(
 	if err != nil {
 		return err
 	}
-	open := func(ctx context.Context) (exactRuntime, error) {
-		return openExactCandidate(ctx, store, path, candidate)
-	}
 	if protocol {
-		_, err = acceptProtocol(ctx, store, candidate.Definition, candidate.Resolved.Document.ID, revision, input, open)
-	} else {
-		_, err = verifyExactRuntime(ctx, store, candidate.Definition, revision, suite, exactPlan, candidate.Resolved.Document.ID, &deferredExactRuntime{open: open, libraries: cardLibraries})
+		_, err = acceptProtocol(ctx, store, candidate.Definition, candidate.Resolved.Document.ID, revision, protocolInput, digest, func(ctx context.Context) (exactRuntime, error) {
+			return openExactCandidate(ctx, store, path, candidate)
+		}, server.Config{MaxConcurrent: 1}, true)
+		return err
 	}
+	_, err = verifyExactRuntime(ctx, store, candidate.Definition, revision, suite, exactPlan, candidate.Resolved.Document.ID, &deferredExactRuntime{open: func(ctx context.Context) (exactRuntime, error) {
+		return openExactCandidate(ctx, store, path, candidate)
+	}, libraries: cardLibraries})
 	return err
 }
 
@@ -280,6 +288,10 @@ func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, 
 // projection recipe records.
 const projectionReverification = "an exact suite ran again under the active projection recipe and matched every case"
 
+// protocolReverification is the decision a re-verification of the active projection recipe on a protocol acceptance
+// records.
+const protocolReverification = "a protocol ran again under the active projection recipe and every case answered as its independent reference does"
+
 // verifyProjection runs an exact suite through the projection recipe the code
 // derives for the model and projector, and with reverify re-verifies the
 // model's active recipe on the verification it records, as a training run
@@ -288,19 +300,27 @@ const projectionReverification = "an exact suite ran again under the active proj
 // since re-verification adopts no recipe and activating another is a reviewed
 // decision.
 func verifyProjection(repository, path, projectorPath, input string,
-	override modelintake.SessionOverride, residency recipe.ResidencyPolicy, reverify bool,
+	override modelintake.SessionOverride, residency recipe.ResidencyPolicy, reverify, protocol bool,
 ) error {
 	revision, err := modelintake.CleanRevision(context.Background())
 	if err != nil {
 		return err
 	}
 	var suite evaluation.ExactSuite
-	if err := json.Unmarshal([]byte(input), &suite); err != nil {
-		return err
-	}
-	exactPlan, err := evaluation.CompileExact(suite)
-	if err != nil {
-		return err
+	var exactPlan evaluation.ExactPlan
+	var protocolInput evaluation.ProtocolInput
+	var digest string
+	if protocol {
+		if protocolInput, digest, err = readProtocol(input, artifact.ReadContentFile); err != nil {
+			return err
+		}
+	} else {
+		if err := json.Unmarshal([]byte(input), &suite); err != nil {
+			return err
+		}
+		if exactPlan, err = evaluation.CompileExact(suite); err != nil {
+			return err
+		}
 	}
 	ctx := context.Background()
 	store, err := overgodb.Open(repository)
@@ -354,21 +374,31 @@ func verifyProjection(repository, path, projectorPath, input string,
 	if err != nil {
 		return err
 	}
-	if err := requireProjectionCoverage(suite, projection.Capabilities()); err != nil {
-		return errors.Join(err, projection.Close())
-	}
-	runtime := &deferredExactRuntime{release: projection.Close, libraries: cardLibraries, open: func(ctx context.Context) (exactRuntime, error) {
-		runner, err := openExactCandidate(ctx, store, path, candidate)
-		if err != nil {
-			return nil, err
+	var verification modelrecipe.Verification
+	decision := projectionReverification
+	if protocol {
+		decision = protocolReverification
+		verification, err = acceptProtocol(ctx, store, definition, candidate.Resolved.Document.ID, revision, protocolInput, digest, func(ctx context.Context) (exactRuntime, error) {
+			return openExactCandidate(ctx, store, path, candidate)
+		}, projectionServing(projection), false)
+		err = errors.Join(err, projection.Close())
+	} else {
+		if err := requireProjectionCoverage(suite, projection.Capabilities()); err != nil {
+			return errors.Join(err, projection.Close())
 		}
-		return &projectedExactRuntime{runner: runner, projection: projection}, nil
-	}}
-	verification, err := verifyExactRuntime(ctx, store, definition, revision, suite, exactPlan, candidate.Resolved.Document.ID, runtime)
+		runtime := &deferredExactRuntime{release: projection.Close, libraries: cardLibraries, open: func(ctx context.Context) (exactRuntime, error) {
+			runner, err := openExactCandidate(ctx, store, path, candidate)
+			if err != nil {
+				return nil, err
+			}
+			return &projectedExactRuntime{runner: runner, projection: projection}, nil
+		}}
+		verification, err = verifyExactRuntime(ctx, store, definition, revision, suite, exactPlan, candidate.Resolved.Document.ID, runtime)
+	}
 	if err != nil || !reverify {
 		return err
 	}
-	if err := modelrecipe.ActivateCapability(ctx, store, definition, verification, recipe.EvidenceVerified, projectionReverification); err != nil {
+	if err := modelrecipe.ActivateCapability(ctx, store, definition, verification, recipe.EvidenceVerified, decision); err != nil {
 		return err
 	}
 	fmt.Printf("projection recipe re-verified and active: %s (run %s at %.12s)\n", definition.ID, verification.Run, revision)
@@ -566,59 +596,108 @@ func verifyExactRuntime(ctx context.Context, store *overgodb.Store, definition r
 // each case it sent, with what the served model gave for it.
 const protocolObservation = "overgo/protocol-acceptance/v1"
 
-// protocolCase is one request a protocol acceptance sends through the serving
-// handlers, with the answer an independent reader expects of it, and what
-// came back. A case that cancels hangs up once streamed content reaches it.
+// protocolCase is one case of a protocol input (evaluation.ProtocolCase) with what came back for it: the status, the
+// answer and how its turn finished, whether it was accepted, and the response whole.
 type protocolCase struct {
-	Name     string          `json:"name"`
-	Route    string          `json:"route"`
-	Body     json.RawMessage `json:"body"`
-	Expected string          `json:"expected,omitzero"`
-	Cancel   bool            `json:"cancel,omitzero"`
-	Status   int             `json:"status,omitzero"`
-	Answer   string          `json:"answer,omitzero"`
-	Finish   string          `json:"finish,omitzero"`
-	Accepted bool            `json:"accepted,omitzero"`
-	Response string          `json:"response,omitzero"`
+	evaluation.ProtocolCase
+	Status   int    `json:"status,omitzero"`
+	Answer   string `json:"answer,omitzero"`
+	Finish   string `json:"finish,omitzero"`
+	Passed   bool   `json:"accepted,omitzero"`
+	Response string `json:"response,omitzero"`
 }
 
-// acceptProtocol sends the listed cases through the serving handlers of the
-// runtime open loads. Only when every case is accepted, the runtime closes and
-// the process then holds no device memory does it publish the verification,
-// whose run binds the observation as its input; otherwise it publishes nothing.
-// It also records the first chat case as an exact plan on the same runtime and
-// names the plan in the gate's evidence, so recipe measure can replay it.
-func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recipe.Definition, modelDefinition artifact.ID,
-	revision, input string, open func(context.Context) (exactRuntime, error),
-) (modelrecipe.Verification, error) {
-	var cases []protocolCase
-	if err := strictjson.DecodeBytes([]byte(input), &cases); err != nil || len(cases) == 0 {
-		return modelrecipe.Verification{}, errors.Join(errors.New("recipe: the protocol input lists no cases"), err)
+// promptTrace serves through the runner and keeps the prompt tokens of the request it last generated for, which a case
+// whose independent reader recorded them is held to.
+type promptTrace struct {
+	*inference.Runner
+	ids []tokenizer.TokenID
+}
+
+// Generate keeps the request's prompt tokens and generates on the runner.
+func (trace *promptTrace) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	trace.ids = slices.Clone(options.PromptTokenIDs)
+	if trace.ids == nil {
+		ids, err := trace.TokenizeText(prompt, true, options.ParseSpecial)
+		if err != nil {
+			return nil, "", err
+		}
+		trace.ids = ids
 	}
+	return trace.Runner.Generate(ctx, prompt, options)
+}
+
+// projectionServing is the serving a projection's protocol acceptance sends its cases through: one request at a time,
+// the projection reading both pictures and sound.
+func projectionServing(projection modelapi.ProjectorSession) server.Config {
+	return server.Config{MaxConcurrent: 1, ImageProjector: projection, AudioProjector: projection}
+}
+
+// readProtocol reads a protocol input, the files its cases name read by read (from the checkout the command runs in,
+// artifact.ReadContentFile) and held to their identities, and the SHA-256 of its bytes, which the verification's
+// evidence names (cmd/validate grounds a projection cell by it).
+func readProtocol(raw string, read func(name string) ([]byte, error)) (evaluation.ProtocolInput, string, error) {
+	input, err := evaluation.ParseProtocolInput([]byte(raw))
+	if err != nil {
+		return evaluation.ProtocolInput{}, "", err
+	}
+	input, err = input.Resolve(read)
+	return input, fmt.Sprintf("%x", sha256.Sum256([]byte(raw))), err
+}
+
+// serveProtocol sends the input's cases through the serving handlers, configured as serving and the input's video
+// sampling, over runtime, and says which came back unaccepted. A runner's prompt tokens are traced, which a case
+// recording them is held to; a runtime that is no runner accepts no such case.
+func serveProtocol(ctx context.Context, runtime exactRuntime, serving server.Config, input evaluation.ProtocolInput) ([]protocolCase, error) {
+	if input.Video != nil {
+		serving.VideoFPS, serving.VideoMaxFrames = input.Video.FPS, input.Video.MaxFrames
+	}
+	var generator modelapi.Generator = runtime
+	var trace *promptTrace
+	if runner, isRunner := runtime.(*inference.Runner); isRunner {
+		trace = &promptTrace{Runner: runner}
+		generator = trace
+	}
+	handler, err := server.New(serving, generator)
+	if err != nil {
+		return nil, err
+	}
+	cases := make([]protocolCase, len(input.Cases))
+	var failure error
+	for index, test := range input.Cases {
+		cases[index] = protocolCase{ProtocolCase: test}
+		if !serveProtocolCase(ctx, handler, trace, &cases[index]) {
+			failure = errors.Join(failure, fmt.Errorf("recipe: protocol case %s answered %q, finishing %q", test.Name, cases[index].Answer, cases[index].Finish))
+		}
+	}
+	return cases, errors.Join(failure, handler.Close())
+}
+
+// acceptProtocol sends the input's cases through the serving handlers, configured as serving, of the runtime open
+// loads. Only when every case is accepted, the runtime closes and the process then holds no device memory does it publish the
+// verification, whose run binds the observation as its input and whose evidence names the input by digest; otherwise
+// it publishes nothing. With bind it also records the first chat case as an exact plan on the same runtime and names
+// the plan in the gate's evidence, so recipe measure can replay it.
+func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recipe.Definition, modelDefinition artifact.ID,
+	revision string, input evaluation.ProtocolInput, digest string, open func(context.Context) (exactRuntime, error), serving server.Config, bind bool,
+) (modelrecipe.Verification, error) {
 	started := time.Now()
 	runtime, err := open(ctx)
 	if err != nil {
 		return modelrecipe.Verification{}, err
 	}
-	handler, err := server.New(server.Config{MaxConcurrent: 1}, runtime)
-	if err != nil {
-		return modelrecipe.Verification{}, errors.Join(err, runtime.Close())
-	}
-	var failure error
-	for index := range cases {
-		if test := &cases[index]; !serveProtocolCase(ctx, handler, test) {
-			failure = errors.Join(failure, fmt.Errorf("recipe: protocol case %s answered %q, finishing %q", test.Name, test.Answer, test.Finish))
-		}
-	}
+	cases, failure := serveProtocol(ctx, runtime, serving, input)
 	// Named once the runtime has served, the environment names the libraries its card loaded: the plan and the
 	// verification are kept under it.
 	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
 	failure = errors.Join(failure, err)
-	var planID, reportID artifact.ID
-	if failure == nil {
+	planned := ""
+	if failure == nil && bind {
+		var planID, reportID artifact.ID
 		planID, reportID, failure = bindProtocolExact(ctx, store, definition, modelDefinition, revision, runtime, cases, environment)
+		planned = fmt.Sprintf(";plan=%s;report=%s", planID, reportID)
 	}
-	failure = errors.Join(failure, handler.Close(), runtime.Close())
+	failure = errors.Join(failure, runtime.Close())
 	if held := driver.ProcessCurrentBytes(); held != 0 {
 		failure = errors.Join(failure, fmt.Errorf("recipe: the process holds %d device bytes after close", held))
 	}
@@ -628,7 +707,7 @@ func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recip
 	var verification modelrecipe.Verification
 	if failure == nil {
 		verification, failure = modelintake.PublishMeasuredVerification(ctx, store, definition, revision, time.Since(started), environment,
-			fmt.Sprintf("contract=protocol;observation=%s;cases=%d;plan=%s;report=%s; every case answered as expected through the serving handlers, the runtime closed and the process held no device bytes after", observation.Descriptor.ID, len(cases), planID, reportID),
+			fmt.Sprintf("contract=protocol;input=%s;observation=%s;cases=%d%s; every case answered as expected through the serving handlers, the runtime closed and the process held no device bytes after", digest, observation.Descriptor.ID, len(cases), planned),
 			capabilityruntime.Measured{Input: observation})
 		result["gate_id"], result["run_id"] = verification.Gate.String(), verification.Run.String()
 	}
@@ -707,7 +786,7 @@ func protocolEvidencePlan(evidence string) artifact.ID {
 // back. The answer is the text of whichever protocol's fields hold it, whole
 // or streamed, and a case is accepted when it is the expected answer of a
 // finished turn; a cancelled case is accepted when its turn did not finish.
-func serveProtocolCase(ctx context.Context, handler http.Handler, test *protocolCase) bool {
+func serveProtocolCase(ctx context.Context, handler http.Handler, trace *promptTrace, test *protocolCase) bool {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, test.Route, bytes.NewReader(test.Body))
@@ -736,11 +815,12 @@ func serveProtocolCase(ctx context.Context, handler http.Handler, test *protocol
 		answer, finish := turn.answer()
 		test.Answer, test.Finish = test.Answer+answer, cmp.Or(finish, test.Finish)
 	}
-	test.Accepted = parsed && test.Status == http.StatusOK && test.Finish == "stop" && strings.TrimSpace(test.Answer) == test.Expected
+	prepared := len(test.PromptIDs) == 0 || trace != nil && slices.Equal(trace.ids, test.PromptIDs)
+	test.Passed = parsed && prepared && test.Status == http.StatusOK && test.Finish == "stop" && test.Answers(strings.TrimSpace(test.Answer))
 	if test.Cancel {
-		test.Accepted = ctx.Err() != nil && test.Finish == ""
+		test.Passed = ctx.Err() != nil && test.Finish == ""
 	}
-	return test.Accepted
+	return test.Passed
 }
 
 // hangUp is a client that hangs up once streamed content reaches it.
@@ -768,10 +848,12 @@ type protocolTurn struct {
 		Delta        struct{ Content string }
 		FinishReason string `json:"finish_reason"`
 	}
-	Output     []struct{ Content []struct{ Text string } }
-	Content    []struct{ Text string }
+	Output []struct{ Content []struct{ Text string } }
+	// Content is the messages route's parts, or the completion route's text whole.
+	Content    json.RawMessage
 	Status     string
 	StopReason string `json:"stop_reason"`
+	StopType   string `json:"stop_type"`
 }
 
 // answer is the turn's text and how it finished, stop for a finished turn
@@ -794,10 +876,16 @@ func (turn protocolTurn) answer() (string, string) {
 			text += part.Text
 		}
 	}
-	for _, part := range turn.Content {
-		text += part.Text
+	var whole string
+	var parts []struct{ Text string }
+	if json.Unmarshal(turn.Content, &whole) == nil {
+		text += whole
+	} else if json.Unmarshal(turn.Content, &parts) == nil {
+		for _, part := range parts {
+			text += part.Text
+		}
 	}
-	if turn.Status == "completed" || turn.StopReason == "end_turn" {
+	if turn.Status == "completed" || turn.StopReason == "end_turn" || turn.StopType == "eos" || turn.StopType == "word" {
 		finish = "stop"
 	}
 	return text, finish

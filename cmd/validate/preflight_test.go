@@ -19,8 +19,8 @@ import (
 // would be refused before any is measured. The runner stands in for the producers: the guard's
 // refuses, as Flash-Next's did for want of a bound short-prompt benchmark, and every other
 // passes. A cell with no bound command is refused as the run refuses it, a training proof's
-// checkpoint goes to the preflight's scratch and not where the cell names, a cell measured by a
-// go test is named as checked only when measured, and no lane runs.
+// checkpoint goes to the preflight's scratch and not where the cell names, the projection proof's
+// protocol acceptance is run as any producer is, and no lane runs.
 func TestPreflightRefusesAnUnmeetableCell(t *testing.T) {
 	t.Parallel()
 	cell := func(name, validation, location string) Selected {
@@ -28,8 +28,8 @@ func TestPreflightRefusesAnUnmeetableCell(t *testing.T) {
 	}
 	trained := cell("trained", trainingProof, "C:/models/trained/model.safetensors")
 	trained.Recorded = &trainingworkflow.RecordedCommand{Args: []string{"-objective", "objective.registered.text-text", "-model", "C:/models/trained"}}
-	oracle := cell("oracle", projectionProof, "")
-	oracle.Grounding = protocolOracle
+	oracle := cell("oracle", projectionProof, "C:/models/oracle.gguf")
+	oracle.Grounding, oracle.Projector = e4bProtocol, "C:/models/oracle-projector.gguf"
 	cells := []Selected{
 		cell("ready", servingValidation, "C:/models/ready.gguf"),
 		cell("unmet", guardValidation, "C:/models/unmet.gguf"),
@@ -56,10 +56,8 @@ func TestPreflightRefusesAnUnmeetableCell(t *testing.T) {
 		!strings.Contains(err.Error(), "unmet guard: no bound finite positive short-prompt benchmark") || !strings.Contains(err.Error(), "unbound "+servingValidation) {
 		t.Fatalf("the preflight ended %v, want the guard's refusal and the unbound cell named\n%s", err, out.String())
 	}
-	if len(ran) != 3 || !strings.Contains(ran[0], "./cmd/recipe measure") || !strings.Contains(ran[1], "./cmd/longform") || !strings.Contains(ran[2], "./cmd/train") {
-		t.Errorf("the preflight ran %q, want the three bound producers that are no go test, in the cells' order", ran)
-	}
-	if !strings.Contains(out.String(), "checked only when measured: oracle "+projectionProof) {
-		t.Errorf("the preflight did not name the cell a go test measures\n%s", out.String())
+	if len(ran) != 4 || !strings.Contains(ran[0], "./cmd/recipe measure") || !strings.Contains(ran[1], "./cmd/longform") || !strings.Contains(ran[2], "./cmd/train") ||
+		!strings.Contains(ran[3], "./cmd/recipe verify -task projection -protocol") {
+		t.Errorf("the preflight ran %q, want the four bound producers, the projection proof's protocol acceptance among them, in the cells' order", ran)
 	}
 }

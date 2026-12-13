@@ -52,7 +52,7 @@
     {
       "model": "gemma-4-E4B-it",
       "task": "projection",
-      "package": "internal/server",
+      "package": "cmd/recipe",
       "test": "TestE4BHTTPModalities",
       "holds": "image, audio, several-image, video and mixed requests over the three served protocols, from the request to the complete output, to captures of transformers running the model"
     },

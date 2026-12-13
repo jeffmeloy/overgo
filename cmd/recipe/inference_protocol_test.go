@@ -16,6 +16,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/server"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -141,8 +142,10 @@ func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
 			candidate := testcheck.Must(prepareExactCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 			head, sequence := store.Head()
 			model := &protocolFixture{wrong: wrong}
-			verification, err := acceptProtocol(ctx, store, candidate.Definition, candidate.Resolved.Document.ID, strings.Repeat("a", 40), string(document),
-				func(context.Context) (exactRuntime, error) { return model, nil })
+			input, digest, err := readProtocol(string(document), artifact.ReadContentFile)
+			testcheck.NoError(t, err)
+			verification, err := acceptProtocol(ctx, store, candidate.Definition, candidate.Resolved.Document.ID, strings.Repeat("a", 40), input, digest,
+				func(context.Context) (exactRuntime, error) { return model, nil }, server.Config{MaxConcurrent: 1}, true)
 			if !model.closed {
 				t.Fatal("the served model was not closed")
 			}
@@ -172,7 +175,7 @@ func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
 				t.Fatalf("observation %s found %t, %v, %d cases; want the %d cases", run.Inputs[0], found, err, len(cases), len(protocolAnswers))
 			}
 			for _, test := range cases {
-				if !test.Accepted {
+				if !test.Passed {
 					t.Fatalf("observed case %+v unaccepted", test)
 				}
 			}

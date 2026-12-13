@@ -28,7 +28,8 @@ const unboundValidation = "no-such-validation"
 // attempt, the capability runtime, text generation, the model's command-line opening and the server; evaluate the
 // evaluation and the benchmark record. The answers are go list's over that module, and a table by task had reached
 // none of the cells below from an edit to any of those packages. Every cell of the twelve tasks that table named, a
-// benchmark, a guard, a judge's calibration, the upscale reading and the projection proof, a go test, are judged. A
+// benchmark, a guard, a judge's calibration, the upscale reading and the projection proof, a protocol acceptance recipe
+// verify sends, are judged. A
 // change the cycle's trigger counts (scorecard.SurfaceClosure) inside a cell's command always reaches that cell, so no
 // cell an edit can move is carried as unchosen.
 func TestReachedCellsCoverCommandDependencies(t *testing.T) {
@@ -82,7 +83,8 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	write("internal/unlinked/doc.go", "package unlinked\n")
 	write("kernels/cuda/ops.cu", "// kernel\n")
 	write(guardCorpus, "corpus\n")
-	write(protocolOracle, "{}\n")
+	write(e4bProtocol, `{"media": {"fixtures/e4b_protocol/image.png": "file:sha256:4be03b812f1f04284e6e69ea2426be3e933fc2c6b771ccabf57aff9670c8b2ac"}, "cases": [{"name": "image", "route": "/v1/chat/completions", "body": {"image": "data:image/png;base64,@base64:fixtures/e4b_protocol/image.png"}}]}`+"\n")
+	write("fixtures/e4b_protocol/image.png", "a picture\n")
 	write("docs/notes.md", "notes\n")
 	before := commit("the fixture's commands")
 
@@ -105,7 +107,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	judge := cell("judge", recipe.TaskProjection, judgeCalibration)
 	judge.Projector = "/models/judge/projector.gguf"
 	proof := cell("proof", recipe.TaskProjection, projectionProof)
-	proof.Grounding = protocolOracle
+	proof.Grounding, proof.Projector = e4bProtocol, "/models/proof/projector.gguf"
 	cells = append(cells,
 		cell("benchmark", recipe.TaskInference, "mmlu-pro"), cell("guard", recipe.TaskInference, guardValidation), judge, proof,
 		ModelValidation{ModelName: "upscale", Kind: recipe.TaskVideoGen, Validation: upscaleReading, Consumed: "runtime"},
@@ -132,16 +134,17 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		{"the benchmark record", "internal/benchmarkrecord/doc.go", false, with(evaluate)},
 		{"a file deleted from a package evaluate links", "internal/benchmarkrecord/extra.go", true, with(evaluate)},
 		{"the serving attempt, which recipe and the server's tests link", "internal/servingattempt/doc.go", false, with(serving, []string{"proof"})},
-		{"the capability runtime", "internal/capabilityruntime/doc.go", false, with(serving)},
-		{"text generation, which recipe and longform link", "internal/textgeneration/doc.go", false, with(serving, []string{"guard"})},
-		{"the model's command-line opening, which recipe and evaluate link", "internal/modelcli/doc.go", false, with(serving, evaluate)},
+		{"the capability runtime", "internal/capabilityruntime/doc.go", false, with(serving, []string{"proof"})},
+		{"text generation, which recipe and longform link", "internal/textgeneration/doc.go", false, with(serving, []string{"guard", "proof"})},
+		{"the model's command-line opening, which recipe and evaluate link", "internal/modelcli/doc.go", false, with(serving, evaluate, []string{"proof"})},
 		{"the server", "internal/server/doc.go", false, with(serving, []string{"proof"})},
-		{"the video runtime, which recipe links for every task", "internal/latentvideo/doc.go", false, with(serving)},
-		{"a test compiled into the proof's binary", "internal/server/server_test.go", false, with([]string{"proof"})},
-		{"an external test compiled into the proof's binary", "internal/server/external_test.go", false, with([]string{"proof"})},
-		{"the proof's package's test data", "internal/server/testdata/request.json", false, with([]string{"proof"})},
-		{"the fixture tree a go test reads", "fixtures/other.json", false, with([]string{"proof"})},
-		{"the oracle the proof is grounded on", protocolOracle, false, with([]string{"proof"})},
+		{"the video runtime, which recipe links for every task", "internal/latentvideo/doc.go", false, with(serving, []string{"proof"})},
+		{"a test of a package recipe links", "internal/server/server_test.go", false, with()},
+		{"an external test of a package recipe links", "internal/server/external_test.go", false, with()},
+		{"a package's test data", "internal/server/testdata/request.json", false, with()},
+		{"a fixture no command reads", "fixtures/other.json", false, with()},
+		{"the protocol input the proof is grounded on", e4bProtocol, false, with([]string{"proof"})},
+		{"a medium the protocol input sends", "fixtures/e4b_protocol/image.png", false, with([]string{"proof"})},
 		{"the guard's corpus", guardCorpus, false, with([]string{"guard"})},
 		{"a test of a package a go run links", "internal/evaluation/evaluation_test.go", false, with()},
 		{"a package no command links", "internal/unlinked/doc.go", false, with()},

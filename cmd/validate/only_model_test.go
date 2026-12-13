@@ -118,6 +118,7 @@ func selectionRoot(t *testing.T) string {
 	t.Helper()
 	root, _ := fixtureRepository(t)
 	testcheck.WriteTextFile(t, root, protocolOracle, "fixture\n")
+	testcheck.WriteTextFile(t, root, e4bProtocol, "fixture\n")
 	for _, suite := range projectionSuites {
 		testcheck.WriteTextFile(t, root, suite, "{}\n")
 	}

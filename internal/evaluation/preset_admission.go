@@ -40,12 +40,11 @@ type PresetVerdict struct {
 // is a suite drawn at the size a person asks for, person giving the settings PersonRequest asks with: an arm drawn at
 // any other setting of person's, in a format the other arm was not drawn in, or a reference drawn with a preset is
 // refused, as the Wan student was first read at 17 frames and 416 x 240 against a person's 81 at 832 x 480, and so are
-// arms whose draws are not matched (MatchArms). The cases
-// pair by name, both arms answering the same ones, and media names what each case asks about (CaseMedia): the several
-// questions a suite asks of one clip are one unit of evidence, so the null flips each medium's net at once
-// (tensorstats.GroupedSignTail), where 524 questions of 80 clips were read as 524 independent pairs (SQA-342). The
-// preset is admitted when that test finds no loss beyond chance (falseGain): a preset that does not lower quality is
-// offered, one that does is not.
+// arms whose draws are not matched (MatchArms). media names each case the suite declares and what it asks about
+// (CaseMedia), and both arms answer every one of them and no other (declaredCases): the several questions a suite asks
+// of one clip are one unit of evidence, so the null flips each medium's net at once (tensorstats.GroupedSignTail), where
+// 524 questions of 80 clips were read as 524 independent pairs (SQA-342). The preset is admitted when that test finds no
+// loss beyond chance (falseGain): a preset that does not lower quality is offered, one that does is not.
 func AdmitPreset(person map[string]float64, reference, candidate PresetArm, referenceRight, candidateRight map[string]bool, media map[string]string) (PresetVerdict, error) {
 	if reference.Preset != "" || candidate.Preset == "" {
 		return PresetVerdict{}, fmt.Errorf("evaluation: a preset is read against its model's reference, not %q against %q", candidate.Preset, reference.Preset)
@@ -61,16 +60,14 @@ func AdmitPreset(person map[string]float64, reference, candidate PresetArm, refe
 			}
 		}
 	}
-	if !slices.Equal(slices.Sorted(maps.Keys(referenceRight)), slices.Sorted(maps.Keys(candidateRight))) {
-		return PresetVerdict{}, errors.New("evaluation: the preset and its reference answered different cases, which do not pair")
+	cases, err := declaredCases(media, referenceRight, candidateRight)
+	if err != nil {
+		return PresetVerdict{}, fmt.Errorf("evaluation: %s against its reference: %w", candidate.Preset, err)
 	}
 	var wins, losses, ties uint64
 	nets := map[string]int64{}
-	for name, right := range referenceRight {
-		medium, named := media[name]
-		if !named {
-			return PresetVerdict{}, fmt.Errorf("evaluation: case %s asks about no medium the suite names, so its evidence has no unit", name)
-		}
+	for _, name := range cases {
+		medium, right := media[name], referenceRight[name]
 		net := nets[medium]
 		switch {
 		case candidateRight[name] == right:
@@ -85,6 +82,32 @@ func AdmitPreset(person map[string]float64, reference, candidate PresetArm, refe
 		nets[medium] = net
 	}
 	return presetVerdict(candidate.Preset, wins, losses, ties, nets), nil
+}
+
+// declaredCases are, in order, the cases a suite declares, media naming what each asks about (CaseMedia), once every
+// arm answers each of them and no other (CaseOutcomes): the one place a reading's cases meet its arms' answers
+// (AdmitPreset, ReadPairwise, ReadingRoomOf). A case an arm left unanswered would be read as though its suite never
+// asked it, as 0 and then 1 of 2 cases answered alike in both arms admitted a preset (preset-evidence/do), so a suite
+// that declares no case, an answer to a case it does not declare and a declared case an arm left unanswered are each
+// refused.
+func declaredCases(media map[string]string, arms ...map[string]bool) ([]string, error) {
+	if len(media) == 0 {
+		return nil, errors.New("evaluation: the suite declares no case, so a reading of it has no evidence")
+	}
+	cases := slices.Sorted(maps.Keys(media))
+	for _, answered := range arms {
+		for _, name := range slices.Sorted(maps.Keys(answered)) {
+			if _, declared := media[name]; !declared {
+				return nil, fmt.Errorf("evaluation: case %s asks about no medium the suite names, so its evidence has no unit", name)
+			}
+		}
+		for _, name := range cases {
+			if _, held := answered[name]; !held {
+				return nil, fmt.Errorf("evaluation: the suite declares case %s, which an arm left unanswered; a reading reads every case its suite declares", name)
+			}
+		}
+	}
+	return cases, nil
 }
 
 // Gained says the verdict shows a gain beyond chance: were the preset no better, a net gain at least its own over its

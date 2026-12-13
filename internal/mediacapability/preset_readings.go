@@ -3,6 +3,7 @@ package mediacapability
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -22,8 +23,45 @@ var presetReadingsJSON []byte
 // model offers alike).
 type presetRecord struct {
 	Judge    string                              `json:"judge"`
-	Suites   map[string]string                   `json:"suites"`
+	Suites   map[string]presetSuite              `json:"suites"`
 	Readings map[string]map[string]presetReading `json:"readings"`
+}
+
+// presetSuite is the suite a model's presets are read on: what it asks, and the questions and media it declares, every
+// one of which a verdict counts (preset-evidence/do).
+type presetSuite struct {
+	Asks      string `json:"asks"`
+	Questions uint64 `json:"questions"`
+	Media     int    `json:"media"`
+}
+
+// whole says a verdict counts the suite whole, units its units: each question of a verdict by questions, each medium of
+// a pairwise one, which reads each medium once. A suite asks each of its media at least one question.
+func (suite presetSuite) whole(verdict evaluation.PresetVerdict, units uint64) bool {
+	return suite.Media > 0 && units >= uint64(suite.Media) && verdict.Media == suite.Media && verdict.Wins+verdict.Losses+verdict.Ties == units
+}
+
+// UnmarshalJSON reads the record, refusing a reading whose verdict, or pairwise verdict, does not count the whole suite
+// its model declares (presetSuite.whole): a verdict over fewer questions or media was read with cases omitted, alike in
+// both arms where its arms paired, as 0 and 1 of 2 answers in both arms admitted a speed preset (preset-evidence/do), and
+// a page offers no preset on it.
+func (record *presetRecord) UnmarshalJSON(data []byte) error {
+	type fields presetRecord
+	if err := strictjson.DecodeBytes(data, (*fields)(record)); err != nil {
+		return err
+	}
+	for _, model := range slices.Sorted(maps.Keys(record.Readings)) {
+		suite := record.Suites[model]
+		for _, preset := range slices.Sorted(maps.Keys(record.Readings[model])) {
+			reading := record.Readings[model][preset]
+			if reading.Verdict != nil && !suite.whole(*reading.Verdict, suite.Questions) ||
+				reading.Pairwise != nil && !suite.whole(reading.Pairwise.Verdict, uint64(suite.Media)) {
+				return fmt.Errorf("media capability: %s's preset %s is read by %+v and pairwise %+v, which do not count the %d questions over %d media its suite declares",
+					model, preset, reading.Verdict, reading.Pairwise, suite.Questions, suite.Media)
+			}
+		}
+	}
+	return nil
 }
 
 // presetReading is one preset's reading on its model: pending while it has no verdict.

@@ -226,8 +226,20 @@
     }
   },
   "suites": {
-    "MOSS-Image-SFT": "tifa-v1.0's image questions: 524 questions over 80 media at 1024 x 1024",
-    "SenseNova-U1-8B-MoT-Infographic-V3": "tifa-v1.0's image questions: 524 questions over 80 media at 1024 x 1024",
-    "Wan2.1-T2V-1.3B": "VidGen-1M's captions: 289 questions over 100 clips at 832 x 480, 81 frames"
+    "MOSS-Image-SFT": {
+      "asks": "tifa-v1.0's image questions at 1024 x 1024",
+      "media": 80,
+      "questions": 524
+    },
+    "SenseNova-U1-8B-MoT-Infographic-V3": {
+      "asks": "tifa-v1.0's image questions at 1024 x 1024",
+      "media": 80,
+      "questions": 524
+    },
+    "Wan2.1-T2V-1.3B": {
+      "asks": "VidGen-1M's captions at 832 x 480, 81 frames",
+      "media": 100,
+      "questions": 289
+    }
   }
 }

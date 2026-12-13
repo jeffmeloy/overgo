@@ -133,13 +133,9 @@ func readPairwiseVerdict(ctx context.Context, repository, presetDirectory, recor
 		return err
 	}
 	defer store.Close()
-	chose, found := evaluation.CaseOutcomes(ctx, store, id)
-	if !found {
-		return fmt.Errorf("evaluate: no case outcomes can be read from evaluation %s", id)
-	}
-	media, found := evaluation.CaseMedia(ctx, store, id)
-	if !found {
-		return fmt.Errorf("evaluate: what each case asks about cannot be read from evaluation %s", id)
+	chose, media, err := judgedCases(ctx, store, id)
+	if err != nil {
+		return err
 	}
 	verdict, err := evaluation.ReadPairwise(preset.Preset, chose, media)
 	if err != nil {
@@ -164,13 +160,9 @@ func printReadingRoom(ctx context.Context, repository, record string, said io.Wr
 		return err
 	}
 	defer store.Close()
-	outcomes, found := evaluation.CaseOutcomes(ctx, store, id)
-	if !found {
-		return fmt.Errorf("evaluate: no case outcomes can be read from evaluation %s", id)
-	}
-	media, found := evaluation.CaseMedia(ctx, store, id)
-	if !found {
-		return fmt.Errorf("evaluate: what each case asks about cannot be read from evaluation %s", id)
+	outcomes, media, err := judgedCases(ctx, store, id)
+	if err != nil {
+		return err
 	}
 	room, err := evaluation.ReadingRoomOf(outcomes, media)
 	if err != nil {

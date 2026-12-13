@@ -101,3 +101,76 @@ func TestAPresetVerdictRefusesArmsOfAnotherRequest(t *testing.T) {
 		t.Errorf("arms of one request but the preset were refused as another's: %v", err)
 	}
 }
+
+// TestAPresetReadingRejectsSharedOmissions holds each reading of a preset's renders (-admit-preset, -pairwise-preset,
+// -reading-room) to every case its suite declares (preset-evidence/do): a reference and a preset that drew two prompts
+// are read as their arms (matchedRenders), their pairwise suite is composed of both (pairedDraws,
+// evaluation.BuildPairwise), and one question is asked of each prompt's picture. Answered whole, the preset is
+// admitted and both readings count both media. With one prompt's answers left out alike in both arms, as 0 and 1 of 2
+// answers in both arms admitted a synthetic reading, every reading is refused, and two renders that drew nothing are
+// no one reading.
+func TestAPresetReadingRejectsSharedOmissions(t *testing.T) {
+	t.Parallel()
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "environment")
+	painter, painting := testutil.ArtifactID(t, artifact.KindModel, "painter"), testutil.ArtifactID(t, artifact.KindRecipe, "painting")
+	person := map[string]float64{"width": 1024, "height": 1024, "steps": 30}
+	render := func(preset string, prompts ...string) renderManifest {
+		draws := map[string]renderedMedia{}
+		for _, prompt := range prompts {
+			request := map[string]any{"prompt": prompt, "width": 1024, "height": 1024, "steps": 30}
+			if preset != "" {
+				request["preset"] = preset
+			}
+			draws[preset+prompt] = renderedMedia{File: prompt + ".png", Request: testcheck.Must(json.Marshal(request))(t), Environment: environment}
+		}
+		return renderManifest{Model: painter, Recipe: painting, Task: recipe.TaskImageGen, Preset: preset, Draws: draws}
+	}
+	const preset = "eight-bit-attention"
+	prompts := []string{"a fox", "a hare"}
+	referenceArm, presetArm, pairs, err := pairedDraws(render("", prompts...), render(preset, prompts...))
+	testcheck.NoError(t, err)
+	asked := map[string]string{}
+	for medium, pair := range pairs {
+		asked[medium] = pair.prompt
+	}
+	pairwise := testcheck.Must(evaluation.BuildPairwise(referenceArm, presetArm, asked))(t)
+	// Each reading's answers, by case, and the medium each case asks about, as evaluation.CaseMedia names them.
+	right, media, chose, sides := map[string]bool{}, map[string]string{}, map[string]bool{}, map[string]string{}
+	for _, prompt := range prompts {
+		right["question/"+prompt], media["question/"+prompt] = true, prompt
+	}
+	for _, asked := range pairwise.Cases {
+		chose[asked.Name], sides[asked.Name] = true, asked.Group
+	}
+	if verdict, err := evaluation.AdmitPreset(person, referenceArm, presetArm, right, right, media); err != nil || !verdict.Admitted || verdict.Media != len(prompts) {
+		t.Errorf("a preset answered whole beside its reference read %+v, %v; want admitted over both media", verdict, err)
+	}
+	if verdict, err := evaluation.ReadPairwise(preset, chose, sides); err != nil || verdict.Media != len(prompts) {
+		t.Errorf("a pairwise reading answered whole read %+v, %v; want both media", verdict, err)
+	}
+	testcheck.Must(evaluation.ReadingRoomOf(right, media))(t)
+
+	omitted := prompts[1]
+	for name := range media {
+		if media[name] == omitted {
+			delete(right, name)
+		}
+	}
+	for name := range sides {
+		if sides[name] == omitted {
+			delete(chose, name)
+		}
+	}
+	if verdict, err := evaluation.AdmitPreset(person, referenceArm, presetArm, right, right, media); err == nil {
+		t.Errorf("both arms left %s unanswered, and the preset was judged: %+v", omitted, verdict)
+	}
+	if verdict, err := evaluation.ReadPairwise(preset, chose, sides); err == nil {
+		t.Errorf("the pairwise reading left %s unanswered, and was judged: %+v", omitted, verdict)
+	}
+	if room, err := evaluation.ReadingRoomOf(right, media); err == nil {
+		t.Errorf("the reference left %s unanswered, and its room was read: %+v", omitted, room)
+	}
+	if _, _, _, err := matchedRenders(render(""), render(preset)); err == nil || !strings.Contains(err.Error(), "no one reading") {
+		t.Errorf("two renders that drew nothing were read as one reading: %v", err)
+	}
+}

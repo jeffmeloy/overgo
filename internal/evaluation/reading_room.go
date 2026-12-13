@@ -1,7 +1,6 @@
 package evaluation
 
 import (
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -32,18 +31,18 @@ type ReadingRoom struct {
 // Possible says a gain could reach the pass mark against this reference.
 func (room ReadingRoom) Possible() bool { return room.BestTail <= room.PassMark }
 
-// ReadingRoomOf is the room a reading has against the reference whose cases' outcomes are outcomes (CaseOutcomes),
-// each case's medium named by media (CaseMedia).
+// ReadingRoomOf is the room a reading has against the reference whose outcomes (CaseOutcomes) answer every case its
+// suite declares, each case's medium named by media (CaseMedia, declaredCases).
 func ReadingRoomOf(outcomes map[string]bool, media map[string]string) (ReadingRoom, error) {
+	cases, err := declaredCases(media, outcomes)
+	if err != nil {
+		return ReadingRoom{}, err
+	}
 	wrong, asked := map[string]int64{}, map[string]bool{}
-	for name, right := range outcomes {
-		medium, named := media[name]
-		if !named {
-			return ReadingRoom{}, fmt.Errorf("evaluation: case %s asks about no medium the suite names, so the room has no unit", name)
-		}
-		asked[medium] = true
-		if !right {
-			wrong[medium]++
+	for _, name := range cases {
+		asked[media[name]] = true
+		if !outcomes[name] {
+			wrong[media[name]]++
 		}
 	}
 	room := ReadingRoom{Media: len(asked), Room: len(wrong), PassMark: falseGain,

@@ -15,8 +15,8 @@ import (
 func TestAPresetVerdictSaysItScreensHarm(t *testing.T) {
 	t.Parallel()
 	person := map[string]float64{"width": 1024, "height": 1024, "steps": 30}
-	reference := PresetArm{Settings: person, Format: "png"}
-	candidate := PresetArm{Preset: "cfg-zero-star", Settings: person, Format: "png"}
+	reference := drawnOnce(t, PresetArm{Settings: person, Format: "png"})
+	candidate := drawnOnce(t, PresetArm{Preset: "cfg-zero-star", Settings: person, Format: "png"})
 	// arms are 400 cases, the reference right on the first half, the preset winning the cases from 200 on up to wins
 	// and losing the first losses.
 	arms := func(wins, losses int) (map[string]bool, map[string]bool) {

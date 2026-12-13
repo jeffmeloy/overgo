@@ -1,9 +1,11 @@
 package mediacapability
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -23,7 +25,8 @@ import (
 // recording (TestTheOfficialWanLatentMeetsItsFloor), and Wan's eight-bit-attention, a speed choice its clips' frame
 // bound holds (TestWanEightBitAttentionKeepsItsClipsWithinTheirBound). The record reads only presets its model declares;
 // a verdict holds two evaluation records, its model's reference the same for each of its presets, and the counts its
-// words say, and its model's suite is named. SenseNova's page, whose presets its recipe declares with no model files, is
+// words say, and its judge is named, where the record reads no verdict that does not count its model's suite whole
+// (presetRecord.UnmarshalJSON). SenseNova's page, whose presets its recipe declares with no model files, is
 // read whole.
 func TestOnlyAnAdmittedGuidancePresetIsOffered(t *testing.T) {
 	t.Parallel()
@@ -85,11 +88,13 @@ func TestOnlyAnAdmittedGuidancePresetIsOffered(t *testing.T) {
 				t.Errorf("%s's preset %s is read against %s, its arm %s; its other presets against %s", name, preset, reading.Reference, reading.Arm, reference)
 			}
 			reference = reading.Reference
-			if err := verdictSaid(*verdict); err != nil {
-				t.Errorf("%s's preset %s: %v", name, preset, err)
+			// The record holds only verdicts that count their suite whole (presetRecord.UnmarshalJSON); each says its counts.
+			if counts := fmt.Sprintf("%d wins, %d losses and %d ties over %d media", verdict.Wins, verdict.Losses, verdict.Ties, verdict.Media); !strings.HasSuffix(verdict.Says, counts) ||
+				strings.HasPrefix(verdict.Says, "refused") == verdict.Admitted {
+				t.Errorf("%s's preset %s holds %s, admitted %t, saying %q", name, preset, counts, verdict.Admitted, verdict.Says)
 			}
-			if record.Judge == "" || record.Suites[name] == "" {
-				t.Errorf("%s's preset %s was read with judge %q and suite %q", name, preset, record.Judge, record.Suites[name])
+			if record.Judge == "" {
+				t.Errorf("%s's preset %s was read by no judge the record names", name, preset)
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"errors"
 	"fmt"
 
 	"overgo/internal/artifact"
@@ -17,17 +18,25 @@ type MatchedDraw struct {
 
 // MatchArms pairs a candidate arm's draws with its native arm's: the one rule by which a screen and every reading of a
 // candidate against its native path match their evidence (forward-fit/measure-path). The arms are written in one
-// format, every draw of both ran in one environment, and each request is drawn once by each arm and by neither alone.
-// It gives, by each native draw's key, the key of the candidate's draw of the same request; any other evidence is
-// refused, as is a draw that names no environment, its environment unknown.
+// format, every draw of both ran in one environment, each request is drawn once by each arm and by neither alone, and
+// each draw of an arm is held under a key of its own. It gives, by each native draw's key, the key of the candidate's
+// draw of the same request; any other evidence is refused, as are arms that drew nothing, which pair no evidence, and a
+// draw that names no environment, its environment unknown.
 func MatchArms(native, candidate PresetArm) (map[string]string, error) {
 	if native.Format != candidate.Format {
 		return nil, fmt.Errorf("evaluation: the native arm was written as %q and the candidate as %q; a matched reading compares one format", native.Format, candidate.Format)
 	}
+	if len(native.Draws) == 0 {
+		return nil, errors.New("evaluation: the native arm drew nothing, so a matched reading has no draw to compare")
+	}
 	var environment artifact.ID
 	byRequest := func(arm PresetArm, side string) (map[string]string, error) {
-		keys := map[string]string{}
+		keys, keyed := map[string]string{}, map[string]bool{}
 		for _, draw := range arm.Draws {
+			if keyed[draw.Key] {
+				return nil, fmt.Errorf("evaluation: the %s arm holds two draws under key %s; a matched reading reads each draw by a key of its own", side, draw.Key)
+			}
+			keyed[draw.Key] = true
 			if draw.Environment.Kind() != artifact.KindEvidence {
 				return nil, fmt.Errorf("evaluation: the %s arm's draw %s names no environment it ran in, so it matches no other draw: draw it again", side, draw.Key)
 			}

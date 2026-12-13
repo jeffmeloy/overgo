@@ -86,16 +86,12 @@ func admitPresetReading(ctx context.Context, repository, modelPath, referenceDir
 		if err := judgedRender(record, inputs, scorer, arm.drawn, &judge); err != nil {
 			return err
 		}
-		outcomes, found := evaluation.CaseOutcomes(ctx, store, record)
-		if !found {
-			return fmt.Errorf("evaluate: no case outcomes can be read from evaluation %s", record)
-		}
-		arm.right = outcomes
-		if arm.media, found = evaluation.CaseMedia(ctx, store, record); !found {
-			return fmt.Errorf("evaluate: what each case asks about cannot be read from evaluation %s", record)
+		if arm.right, arm.media, err = judgedCases(ctx, store, record); err != nil {
+			return err
 		}
 	}
-	// The null flips each medium's cases together (AdmitPreset), so both arms' suites name each case's medium alike.
+	// The null flips each medium's cases together, and each arm answers every case its suite declares (AdmitPreset), so
+	// both arms' suites declare the same cases and name each case's medium alike.
 	if !maps.Equal(reference.media, preset.media) {
 		return errors.New("evaluate: the preset's suite and its reference's name different media for their cases, which do not pair")
 	}
@@ -126,6 +122,20 @@ func admitPresetReading(ctx context.Context, repository, modelPath, referenceDir
 	}
 	_, err = fmt.Fprintf(said, "%s\n", encoded)
 	return err
+}
+
+// judgedCases reads an evaluation record's judged cases: whether each was answered right (evaluation.CaseOutcomes) and
+// what each case its suite declares asks about (evaluation.CaseMedia), which a reading holds the answers to whole.
+func judgedCases(ctx context.Context, store *overgodb.Store, record artifact.ID) (map[string]bool, map[string]string, error) {
+	outcomes, found := evaluation.CaseOutcomes(ctx, store, record)
+	if !found {
+		return nil, nil, fmt.Errorf("evaluate: no case outcomes can be read from evaluation %s", record)
+	}
+	media, found := evaluation.CaseMedia(ctx, store, record)
+	if !found {
+		return nil, nil, fmt.Errorf("evaluate: what each case asks about cannot be read from evaluation %s", record)
+	}
+	return outcomes, media, nil
 }
 
 // matchedRenders reads a preset's render and its reference's as the two arms of one reading (SQA-379): the renders are

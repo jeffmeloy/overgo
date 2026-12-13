@@ -329,23 +329,6 @@
       ]
     },
     {
-      "id": "preset-evidence",
-      "title": "Refuse a preset comparison when both arms omit the same required evidence",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Require the complete declared set of cases and media in both arms before judging a preset or reusing a screen.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestPresetAdmissionRequiresTheDeclaredCases$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestAPresetReadingRejectsSharedOmissions$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestAPresetVerdictSaysItScreensHarm|TestPresetAdmissionReadsItsNullFromItsGroups)$' \u0026\u0026 go test ./internal/mediacapability -count=1 -run '^TestIncompletePresetEvidenceCannotBeOffered$' \u0026\u0026 go test ./internal/mediacapability -count=1 -run '^TestAGuidancePresetIsOfferedOnlyOnAGain$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/mediacapability"
-          ],
-          "rationale": "With 0/2 and 1/2 answers in both arms, AdmitPreset admitted the synthetic reading and presetReading.offered allowed the speed preset. Trace declared cases through report, command and offer. Check empty or duplicate sets, symmetric omissions, duplicate draw keys and media groups across MatchArms and CaseOutcomes callers. Preserve grouped uncertainty, explicit exclusions and the distinction between harm screening and gain. Keep complete speed and guidance controls."
-        }
-      ]
-    },
-    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

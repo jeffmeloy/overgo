@@ -1,10 +1,14 @@
 package mediacapability
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/evaluation"
+	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
 
@@ -52,6 +56,43 @@ func TestAGuidancePresetIsOfferedOnlyOnAGain(t *testing.T) {
 				!(reading.Verdict.Gained() || reading.Pairwise != nil && reading.Pairwise.Verdict.Gained()) {
 				t.Errorf("%s's preset %s is offered with no gain on any reading", model, preset)
 			}
+		}
+	}
+}
+
+// TestIncompletePresetEvidenceCannotBeOffered holds a page's read presets to readings of their model's whole suite
+// (preset-evidence/do): with 0 and then 1 of a suite's 2 questions answered alike in both arms, AdmitPreset admitted the
+// reading, and presetReading.offered offered the speed preset on it, a speed tier needing no gain. The record declares
+// each read model's suite by its questions and media, and a record whose verdict or pairwise verdict counts fewer, or
+// that reads a model whose suite it does not declare, is refused, so no page offers a preset on it; the speed preset
+// read on the whole suite, by its questions and pairwise, is offered.
+func TestIncompletePresetEvidenceCannotBeOffered(t *testing.T) {
+	t.Parallel()
+	// verdict is a verdict admitting the preset with ties alone, over as many media.
+	verdict := func(ties uint64, media int) evaluation.PresetVerdict {
+		return evaluation.PresetVerdict{Ties: ties, Media: media, Tail: 1, Admitted: true,
+			Says: fmt.Sprintf("admitted on no loss beyond chance, which shows no gain: 0 wins, 0 losses and %d ties over %d media", ties, media)}
+	}
+	suite := map[string]any{"Model": map[string]any{"asks": "one question of each of two pictures", "questions": 2, "media": 2}}
+	for name, read := range map[string]struct {
+		suites            map[string]any
+		verdict, pairwise evaluation.PresetVerdict
+	}{
+		"the whole suite":                   {suite, verdict(2, 2), verdict(2, 2)},
+		"0 of 2 answers in both arms":       {suite, verdict(0, 0), verdict(2, 2)},
+		"1 of 2 answers in both arms":       {suite, verdict(1, 1), verdict(2, 2)},
+		"1 of 2 media answered pairwise":    {suite, verdict(2, 2), verdict(1, 1)},
+		"a suite the record does not state": {nil, verdict(2, 2), verdict(2, 2)},
+	} {
+		// The record is written as the embedded one is, in JSON, and read as it is.
+		data := testcheck.Must(json.Marshal(map[string]any{"judge": "a judge", "suites": read.suites, "readings": map[string]map[string]any{
+			"Model": {speedPreset: map[string]any{"verdict": read.verdict, "pairwise": map[string]any{"verdict": read.pairwise}}},
+		}}))(t)
+		var record presetRecord
+		err := strictjson.DecodeBytes(data, &record)
+		offered := err == nil && slices.Contains(offeredPresets(record, "Model", []string{speedPreset}), speedPreset)
+		if whole := name == "the whole suite"; offered != whole || !whole && (err == nil || !strings.Contains(err.Error(), "its suite declares")) {
+			t.Errorf("the speed preset read on %s is offered %t, its record refused for %v; want it offered only on the whole suite, and the record refused otherwise for what its suite declares", name, offered, err)
 		}
 	}
 }

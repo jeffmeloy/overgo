@@ -5,8 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
 )
+
+// drawnOnce is arm with one draw, in the environment every arm of these readings ran in, so its arms match
+// (MatchArms) and a reading is judged by its cases.
+func drawnOnce(t *testing.T, arm PresetArm) PresetArm {
+	t.Helper()
+	arm.Draws = []MatchedDraw{{Request: "a fox at dawn", Key: "drawn", Environment: testcheck.Must(artifact.JSONID(artifact.KindEvidence, "environment"))(t)}}
+	return arm
+}
 
 // alone names each case its own medium, a suite whose every question asks of a medium of its own.
 func alone(cases map[string]bool) map[string]string {
@@ -25,8 +34,8 @@ func alone(cases map[string]bool) map[string]string {
 func TestPresetAdmissionReadsItsNullFromItsGroups(t *testing.T) {
 	t.Parallel()
 	person := map[string]float64{"width": 1024, "height": 1024, "steps": 30}
-	reference := PresetArm{Settings: person, Format: "png"}
-	candidate := PresetArm{Preset: "apg", Settings: person, Format: "png"}
+	reference := drawnOnce(t, PresetArm{Settings: person, Format: "png"})
+	candidate := drawnOnce(t, PresetArm{Preset: "apg", Settings: person, Format: "png"})
 	referenceRight, presetRight, clips := map[string]bool{}, map[string]bool{}, map[string]string{}
 	for at := range 32 {
 		name := fmt.Sprintf("question-%02d", at)

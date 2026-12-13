@@ -1213,6 +1213,10 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 		dur = shot.TargetSeconds
 	}
 	frames := int(math.Ceil(dur * float64(fps)))
+	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
+		// Reserve 5 guide overlap frames so net story duration survives the 5-frame seam trim.
+		frames += 5
+	}
 	maxSeg := maxInt(fps, p.VRAMPlan.MaxFramesPerSegment)
 	if frames > maxSeg {
 		frames = maxSeg
@@ -1472,8 +1476,13 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 
+	customUNet := ""
+	if vm := strings.TrimSpace(p.Config.VideoModel); strings.HasSuffix(strings.ToLower(vm), ".safetensors") {
+		customUNet = vm
+	}
 	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
 		Graph:               graph,
+		UNETFile:            customUNet,
 		Prompt:              prompt,
 		Width:               p.Config.Width,
 		Height:              p.Config.Height,

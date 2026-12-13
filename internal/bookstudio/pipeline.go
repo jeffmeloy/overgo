@@ -1241,6 +1241,43 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	if sh.StageBlocking != nil {
 		blockingNote = sh.StageBlocking.DescribeBlocking()
 	}
+	// M5 structured screenplay & 180-degree screen-direction lock:
+	// Compile shared world positions, prop ownership, and screen-left/right constraints across the scene
+	// so characters never cross the 180-degree axis or swap seats across continuous_latent cuts.
+	if sc != nil {
+		if compiled, err := CompileSceneDirection(p, sc); err == nil {
+			for _, cs := range compiled {
+				if cs != nil && cs.ShotID == sh.ID {
+					if desc := cs.DescribeBlocking(); desc != "" {
+						blockingNote = desc
+					}
+					break
+				}
+			}
+		}
+		var axisLock []string
+		for _, prev := range sc.Shots {
+			if prev.ID == sh.ID {
+				break
+			}
+			if len(prev.CharacterIDs) >= 2 && sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") {
+				leftName, rightName := prev.CharacterIDs[0], prev.CharacterIDs[1]
+				if c, ok := byID[leftName]; ok {
+					leftName = c.Name
+				}
+				if c, ok := byID[rightName]; ok {
+					rightName = c.Name
+				}
+				axisLock = append(axisLock, fmt.Sprintf("180-DEGREE AXIS LOCK (continuous cut from %s): keep %s on SCREEN-LEFT and %s on SCREEN-RIGHT; do NOT flip sides across the table or hearth.", prev.ID, leftName, rightName))
+			}
+		}
+		if len(axisLock) > 0 {
+			if blockingNote != "" {
+				blockingNote += "\n"
+			}
+			blockingNote += axisLock[len(axisLock)-1]
+		}
+	}
 	dur := sh.MeasuredAudioSec
 	if dur <= 0 {
 		dur = sh.TargetSeconds

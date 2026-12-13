@@ -119,12 +119,10 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		}
 		if it.PreserveVideoAudio && (ext == ".mp4" || ext == ".mov" || ext == ".webm" || ext == ".mkv") {
 			// Preserve MiniMax H3's native 32 kHz lip-synced audio track directly from input 0.
-			af := "apad"
-			if opts.NormalizeAudio {
-				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"
-			}
-			fadeOutStart := math.Max(0.1, dur-0.05)
-			af += fmt.Sprintf(",afade=t=in:st=0:d=0.030,afade=t=out:st=%.3f:d=0.040", fadeOutStart)
+			// Use short 18ms micro-fades to eliminate click seams without pumping room tone;
+			// loudness normalization is applied globally across the stitched master track below.
+			fadeOutStart := math.Max(0.1, dur-0.022)
+			af := fmt.Sprintf("apad,afade=t=in:st=0:d=0.018,afade=t=out:st=%.3f:d=0.022", fadeOutStart)
 			args = append(args,
 				"-map", "0:v:0", "-map", "0:a:0?",
 				"-vf", vf,
@@ -135,13 +133,8 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				segOut,
 			)
 		} else if it.AudioAbs != "" {
-			af := "apad"
-			if opts.NormalizeAudio {
-				af = "loudnorm=I=-16:TP=-1.5:LRA=11,apad"
-			}
-			// Gentle 35ms head/tail audio micro-fades eliminate hard click boundaries between clips.
-			fadeOutStart := math.Max(0.1, dur-0.05)
-			af += fmt.Sprintf(",afade=t=in:st=0:d=0.035,afade=t=out:st=%.3f:d=0.045", fadeOutStart)
+			fadeOutStart := math.Max(0.1, dur-0.025)
+			af := fmt.Sprintf("apad,afade=t=in:st=0:d=0.020,afade=t=out:st=%.3f:d=0.025", fadeOutStart)
 			args = append(args, "-i", it.AudioAbs,
 				"-map", "0:v:0", "-map", "1:a:0",
 				"-vf", vf,
@@ -182,7 +175,7 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			hasMusic = false
 		}
 	}
-	if hasMusic || opts.BurnSubtitles {
+	if opts.NormalizeAudio || hasMusic || opts.BurnSubtitles {
 		concatTarget = filepath.Join(segDir, "pre_post.mp4")
 	}
 	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", concatTarget)
@@ -190,6 +183,26 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
 	}
 	curInput := concatTarget
+	if opts.NormalizeAudio {
+		normOut := outMP4
+		if hasMusic || opts.BurnSubtitles {
+			normOut = filepath.Join(segDir, "global_loudnorm.mp4")
+		}
+		// Global loudness pass keeps room-tone/ambience consistent across cuts while copying video losslessly.
+		normCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+			"-i", curInput,
+			"-map", "0:v:0", "-map", "0:a:0",
+			"-c:v", "copy",
+			"-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+			"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k",
+			"-movflags", "+faststart",
+			normOut,
+		)
+		if out, err := normCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("ffmpeg global loudnorm: %v (%s)", err, truncateText(string(out), 280))
+		}
+		curInput = normOut
+	}
 	if hasMusic {
 		musicOut := outMP4
 		if opts.BurnSubtitles {

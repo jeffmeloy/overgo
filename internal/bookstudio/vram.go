@@ -144,7 +144,12 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 	case usable >= 40:
 		plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*10)/math.Sqrt(pixelRatio))), fps*4, fps*15)
 	case usable >= 20: // Colab L4 24 GB (~21.6 GB usable)
-		plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*5)/math.Sqrt(pixelRatio))), fps*3, fps*8)
+		if isH3 && cfg.UseSparseAttention {
+			// BlockSparseAttention + MiniMaxH3LowVRAM chunking supports up to ~9s (209 H3 frames) on 24 GB L4.
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*9)/math.Sqrt(pixelRatio))), fps*4, fps*9)
+		} else {
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*5)/math.Sqrt(pixelRatio))), fps*3, fps*8)
+		}
 	case usable >= 13: // 16 GB consumer card
 		plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*4)/math.Sqrt(pixelRatio))), fps*2, fps*5)
 	default: // 8-12 GB consumer card

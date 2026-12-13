@@ -326,7 +326,7 @@ func BuildWorkflowGraphWithTail(spec RenderSpec, uploadedRefs []string, uploaded
 	sampler := spec.SamplerName
 	scheduler := spec.SchedulerName
 	steps := spec.Steps
-	if spec.UseSpeedLoRA {
+	if spec.UseSpeedLoRA || (steps > 0 && steps <= 10) {
 		if sampler == "" {
 			sampler = "er_sde"
 		}
